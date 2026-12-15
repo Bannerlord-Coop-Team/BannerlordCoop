@@ -161,6 +161,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         Agent spawned = null!;
         host.Instance.Call(() =>
         {
+            // An active town encounter lets AddEntry's ChangeLocation reach the mission notify that spawns the NPC.
             Campaign.Current.LocationEncounter = new TownEncounter(host.Settlement);
             // Stands in for vanilla SpawnEnteringLocationCharacter, which spawns the arrival inside ChangeLocation.
             Mock.Get(host.Instance.CampaignMissionContext)
@@ -170,6 +171,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
                     spawned = Mission.Current.SpawnAgent(entry.GetAgentBuildData()
                         .Controller(AgentControllerType.AI).Team(host.Mission.DefenderTeam.Shell)));
         });
+        // An active town encounter lets the peer's AddEntry notify its mission through ChangeLocation.
         peer.Instance.Call(() => Campaign.Current.LocationEncounter = new TownEncounter(peer.Settlement));
 
         this.AddCharacterToLocation(instanceId.Split('|')[1], characterId);
@@ -181,11 +183,134 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         Assert.NotNull(spawned);
         var batch = Assert.Single(peer.Instance.InternalMessages.GetMessages<NetworkSpawnLocationAgents>());
         Assert.True(new LocationAgentSpawnBatchCodec().TryDecode(batch, out var records));
-        Assert.Equal(entryId, Assert.Single(records, record => record.CharacterId == characterId).RosterEntry.EntryId);
+        var record = Assert.Single(records, candidate => candidate.CharacterId == characterId);
+        Assert.Equal(entryId, record.RosterEntry.EntryId);
+        var puppet = GetAgentInfo(peer, record.AgentId).Agent;
         peer.Instance.Call(() =>
         {
             var entry = Assert.Single(peer.Location.GetCharacterList());
             Assert.Equal(entryId, peer.Instance.Resolve<ILocationNpcRoster>().GetEntryId(entry));
+            Assert.Same(entry.AgentOrigin, puppet.Origin);
+        });
+    }
+
+    [Fact]
+    public void RebuiltNpc_OlderSnapshotThenServerAdd_KeepsItsEntry()
+    {
+        var (peer, data, partyId) = SpawnSecondNpcOnHost();
+        var lateAdd = Server.NetworkSentMessages.GetMessages<NetworkAddLocationCharacter>().Last();
+        // Built while the peer still holds both NPCs, so applying it changes nothing.
+        var snapshot = BroadcastRosterSnapshot(peer, partyId);
+        var older = new NetworkLocationRosterSnapshot(snapshot.SettlementId,
+            snapshot.Entries.Where(entry => entry.EntryId != lateAdd.Data.EntryId).ToArray());
+        LocationCharacter first = null!;
+        LocationCharacter rebuilt = null!;
+        peer.Instance.Call(() =>
+        {
+            // The puppet record beats the second add, so the binder rebuilds that NPC.
+            Assert.True(peer.Location._characterList.Remove(peer.Location.GetCharacterList().Last()));
+            first = Assert.Single(peer.Location.GetCharacterList());
+            var binder = peer.Instance.Resolve<ILocationPuppetRosterBinder>();
+            Assert.True(binder.TryBindOrReconstruct(data, out rebuilt));
+        });
+
+        peer.Instance.SimulateMessage(this, older);
+        peer.Instance.Call(() =>
+        {
+            Assert.Equal(new[] { first, rebuilt }, peer.Location.GetCharacterList());
+            LocationCharacterListPatches.AddEntry(peer.Instance.Resolve<ILocationNpcRoster>(),
+                peer.Location, LocationRosterSetup.CreateEntry(rebuilt.Character), lateAdd.Data.EntryId);
+            Assert.Equal(new[] { first, rebuilt }, peer.Location.GetCharacterList());
+        });
+
+        // The add confirmed the entry, so a snapshot without it now removes it.
+        peer.Instance.SimulateMessage(this, older);
+        peer.Instance.Call(() => Assert.Equal(new[] { first }, peer.Location.GetCharacterList()));
+    }
+
+    [Fact]
+    public void RebuiltNpc_MatchedBySnapshot_LaterSnapshotWithoutItRemovesIt()
+    {
+        var (peer, data, partyId) = SpawnSecondNpcOnHost();
+        LocationCharacter first = null!;
+        peer.Instance.Call(() =>
+        {
+            Assert.True(peer.Location._characterList.Remove(peer.Location.GetCharacterList().Last()));
+            first = Assert.Single(peer.Location.GetCharacterList());
+            var binder = peer.Instance.Resolve<ILocationPuppetRosterBinder>();
+            Assert.True(binder.TryBindOrReconstruct(data, out _));
+        });
+
+        // This snapshot's row for the rebuilt entry confirms it.
+        var snapshot = BroadcastRosterSnapshot(peer, partyId);
+        peer.Instance.SimulateMessage(this, new NetworkLocationRosterSnapshot(snapshot.SettlementId,
+            snapshot.Entries.Where(entry => entry.EntryId != data.EntryId).ToArray()));
+
+        peer.Instance.Call(() => Assert.Equal(new[] { first }, peer.Location.GetCharacterList()));
+    }
+
+    [Fact]
+    public void ServerRemovalOfUnconfirmedRebuiltNpc_RemovesThatEntryOnPeer()
+    {
+        var (peer, data, _) = SpawnSecondNpcOnHost();
+        LocationCharacter first = null!;
+        peer.Instance.Call(() =>
+        {
+            Assert.True(peer.Location._characterList.Remove(peer.Location.GetCharacterList().Last()));
+            first = Assert.Single(peer.Location.GetCharacterList());
+            var binder = peer.Instance.Resolve<ILocationPuppetRosterBinder>();
+            Assert.True(binder.TryBindOrReconstruct(data, out _));
+        });
+
+        // No server add or snapshot confirmed the rebuilt entry, and the removal still finds it by id.
+        var serverLocation = Server.GetRegisteredObject<Location>(peer.InstanceId.Split('|')[1]);
+        Server.Call(() => serverLocation.RemoveLocationCharacter(serverLocation.GetCharacterList().Last()));
+
+        peer.Instance.Call(() => Assert.Equal(new[] { first }, peer.Location.GetCharacterList()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AddEntry_MissionNotifyThrows_ReplayLeavesOneAgentOnTheEntry(bool spawnedBeforeThrow)
+    {
+        var (instanceId, _) = CreateSettlement("A");
+        var characterId = this.CreateSyncedCharacter();
+        var client = EnterLocation(Clients.First(), instanceId);
+        var failure = new InvalidOperationException("spawn failed");
+        client.Instance.Call(() =>
+        {
+            // An active town encounter lets AddEntry's ChangeLocation reach the mission notify.
+            Campaign.Current.LocationEncounter = new TownEncounter(client.Settlement);
+            // Stands in for vanilla SpawnEnteringLocationCharacter; its first call throws before or after the spawn.
+            var calls = 0;
+            Mock.Get(client.Instance.CampaignMissionContext)
+                .Setup(mission =>
+                    mission.OnCharacterLocationChanged(It.IsAny<LocationCharacter>(), null, client.Location))
+                .Callback<LocationCharacter, Location, Location>((arrival, _, _) =>
+                {
+                    var firstCall = calls++ == 0;
+                    if (firstCall && !spawnedBeforeThrow) throw failure;
+                    Mission.Current.SpawnAgent(arrival.GetAgentBuildData()
+                        .Controller(AgentControllerType.AI).Team(client.Mission.DefenderTeam.Shell));
+                    if (firstCall) throw failure;
+                });
+            var character = client.Instance.GetRegisteredObject<CharacterObject>(characterId);
+            var roster = client.Instance.Resolve<ILocationNpcRoster>();
+
+            using (new AllowedThread())
+            {
+                Assert.Same(failure, Assert.Throws<InvalidOperationException>(() =>
+                    LocationCharacterListPatches.AddEntry(
+                        roster, client.Location, LocationRosterSetup.CreateEntry(character), "7")));
+                LocationCharacterListPatches.AddEntry(
+                    roster, client.Location, LocationRosterSetup.CreateEntry(character), "7");
+            }
+
+            var entry = Assert.Single(client.Location.GetCharacterList());
+            Assert.Equal("7", roster.GetEntryId(entry));
+            var agent = Assert.Single(Mission.Current.Agents, candidate => candidate.Character == character);
+            Assert.Same(entry.AgentOrigin, agent.Origin);
         });
     }
 

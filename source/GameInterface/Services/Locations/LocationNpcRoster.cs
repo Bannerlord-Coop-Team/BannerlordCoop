@@ -10,7 +10,8 @@ namespace GameInterface.Services.Locations;
 /// <summary>
 /// Gives each synced NPC a stable entry id, since entries can share a template and shift on removal.
 /// Server: the ids issued at an entry's first send; heroes get none. Client: entries received from
-/// the server, with a null id for heroes. Local ambience is never registered.
+/// the server (null id for heroes) and puppet entries rebuilt with a server id. Local ambience is never
+/// registered.
 /// </summary>
 public interface ILocationNpcRoster : IGameAbstraction
 {
@@ -19,6 +20,12 @@ public interface ILocationNpcRoster : IGameAbstraction
     string GetEntryId(LocationCharacter entry);
     bool IsSynced(LocationCharacter entry);
     void Register(LocationCharacter entry, string entryId);
+
+    /// <summary>Registers a rebuilt puppet entry that an older snapshot must not remove.</summary>
+    void RegisterUnconfirmed(LocationCharacter entry, string entryId);
+    bool IsUnconfirmed(LocationCharacter entry);
+    void Confirm(LocationCharacter entry);
+
     void Unregister(LocationCharacter entry);
     LocationCharacter FindById(Location location, string entryId);
 
@@ -38,6 +45,8 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
 {
     private readonly IMessageBroker messageBroker;
     private readonly ConditionalWeakTable<LocationCharacter, string> syncedCharacters = new();
+    // Rebuilt puppet entries that no server add or snapshot row has matched yet.
+    private readonly ConditionalWeakTable<LocationCharacter, object> unconfirmed = new();
     private long nextEntryId;
 
     public LocationNpcRoster(IMessageBroker messageBroker)
@@ -64,6 +73,16 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
         syncedCharacters.Remove(entry);
         syncedCharacters.Add(entry, entryId);
     }
+
+    public void RegisterUnconfirmed(LocationCharacter entry, string entryId)
+    {
+        Register(entry, entryId);
+        unconfirmed.Add(entry, null);
+    }
+
+    public bool IsUnconfirmed(LocationCharacter entry) => unconfirmed.TryGetValue(entry, out _);
+
+    public void Confirm(LocationCharacter entry) => unconfirmed.Remove(entry);
 
     public void Unregister(LocationCharacter entry) => syncedCharacters.Remove(entry);
 

@@ -209,10 +209,15 @@ internal class LocationCharacterListPatches
     {
         if (IsLocalPrisonBreakLocation(location)) return;
         // A puppet rebuild or roster snapshot may have added this entry before the server add arrived.
-        if (roster.FindById(location, entryId) != null) return;
+        var existing = roster.FindById(location, entryId);
+        if (existing != null)
+        {
+            roster.Confirm(existing);
+            return;
+        }
 
         // Registered first because ChangeLocation can spawn the NPC on the location host, which reads
-        // the entry id for its puppet record; unregistered again if the add throws.
+        // the entry id for its puppet record.
         roster.Register(locationCharacter, entryId);
         try
         {
@@ -226,9 +231,17 @@ internal class LocationCharacterListPatches
                 location._ownerComplex.ChangeLocation(locationCharacter, null, location);
             }
         }
-        catch
+        catch (Exception exception)
         {
-            roster.Unregister(locationCharacter);
+            Logger.Warning(exception, "[LocationNpc] Adding roster entry {EntryId} to {Location} threw",
+                entryId, location.StringId);
+            // Unless the mission already spawned the NPC, undo the add so a replay or the next snapshot
+            // retries it. Vanilla ChangeLocation inserts the entry before the mission notify that can throw.
+            if (!LocationPuppetRosterBinder.IsBoundToLiveAgent(locationCharacter))
+            {
+                location._characterList?.Remove(locationCharacter);
+                roster.Unregister(locationCharacter);
+            }
             throw;
         }
     }

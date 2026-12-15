@@ -339,7 +339,15 @@ public class LocationHandler : IHandler
 
             foreach (var entry in toRemove)
             {
+                // A puppet rebuilt before its server add can meet an older snapshot that lacks it.
+                if (roster.IsUnconfirmed(entry)) continue;
                 LocationCharacterListPatches.RemoveEntry(roster, location, entry);
+            }
+
+            // A matching row confirms a rebuilt puppet entry, so later snapshots manage it.
+            foreach (var (entry, _, _) in currentSynced.Where(current => !toRemove.Contains(current.Entry)))
+            {
+                roster.Confirm(entry);
             }
 
             foreach (var missing in toAdd)
