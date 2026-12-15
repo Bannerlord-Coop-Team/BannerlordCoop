@@ -80,25 +80,14 @@ internal class LoadingInterface : ILoadingInterface
             description = currentDescriptionText;
         }
 
-        var rendered = Render(title, description);
-        if (rendered == null) return;
+        if (title == null && description == null) return;
 
         var viewModel = GetLoadingWindowViewModel();
         if (viewModel == null) return;
 
         viewModel.GameModeText = GameModeText.ToString();
-        viewModel.TitleText = rendered.Value.Title;
-        viewModel.DescriptionText = rendered.Value.Description;
-    }
-
-    /// <summary>
-    /// Renders the loading texts, or null when there is no message to show. Call on the game thread.
-    /// </summary>
-    internal static (string Title, string Description)? Render(TextObject title, TextObject description)
-    {
-        if (title == null && description == null) return null;
-
-        return (title?.ToString() ?? string.Empty, description?.ToString() ?? string.Empty);
+        viewModel.TitleText = title?.ToString() ?? string.Empty;
+        viewModel.DescriptionText = description?.ToString() ?? string.Empty;
     }
 
     public void HideLoadingScreen()

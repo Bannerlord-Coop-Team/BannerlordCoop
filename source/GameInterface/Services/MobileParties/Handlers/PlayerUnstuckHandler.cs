@@ -192,8 +192,8 @@ internal class PlayerUnstuckHandler : IHandler
         {
             // The captivity release flow owns the menus and the party restore; racing it here would
             // fight the release that the server just started.
-            actions.Add(new TextObject("{=str_coop_unstuck_awaiting_captivity_release}Awaiting the server captivity release; " +
-                "local state is restored by the release flow."));
+            actions.Add(new TextObject("{=str_coop_unstuck_awaiting_captivity_release}" +
+                "Awaiting the server captivity release; local state is restored by the release flow."));
         }
         else if (PlayerEncounter.Current != null || mainParty.CurrentSettlement != null || GetLocalEncounterSettlementSafe() != null)
         {

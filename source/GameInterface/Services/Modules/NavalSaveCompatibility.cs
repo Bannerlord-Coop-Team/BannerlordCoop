@@ -27,14 +27,13 @@ public class NavalSaveCompatibility : INavalSaveCompatibility
         TextObject text;
         if (ModInformation.IsNavalEnabled)
         {
-            text = new TextObject("{=str_coop_modules_save_missing_naval}Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. " +
-                "Host a save made with NavalDLC, or turn War Sails off.");
+            text = new TextObject("{=str_coop_modules_save_missing_naval}" +
+                "Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off.");
         }
         else
         {
-            text = new TextObject("{=str_coop_modules_save_has_naval}Save '{SAVE_NAME}' was made with NavalDLC, " +
-                "which War Sails off can't load. " +
-                "Host a save made without NavalDLC, or turn War Sails on.");
+            text = new TextObject("{=str_coop_modules_save_has_naval}" +
+                "Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on.");
         }
         return text.SetTextVariable("SAVE_NAME", LiteralText.From(saveName));
     }

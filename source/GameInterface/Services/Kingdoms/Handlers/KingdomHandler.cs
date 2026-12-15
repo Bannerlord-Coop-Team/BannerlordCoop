@@ -468,7 +468,7 @@ public class KingdomHandler : IHandler
 
     private static void ShowInformationMessage(string text)
     {
-        GameThread.RunSafe(() => InformationText.Show(LiteralText.From(text)), context: nameof(KingdomHandler));
+        InformationText.Show(LiteralText.From(text));
     }
 
     private void HandleApplyKingdomDecisionResolved(MessagePayload<ApplyKingdomDecisionResolved> obj)

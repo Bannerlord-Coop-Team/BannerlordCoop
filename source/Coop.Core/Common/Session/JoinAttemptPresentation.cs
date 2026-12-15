@@ -47,8 +47,7 @@ public sealed class JoinAttemptPresentation
         JoinIntent.HostLoopback => new JoinAttemptPresentation(intent, ConnectionTexts.HostingTitle,
             new TextObject("{=str_coop_connection_waiting_for_server_load}Waiting for the server to load the campaign save..."),
             new TextObject("{=str_coop_connection_stop_waiting}Stop Waiting"),
-            new TextObject("{=str_coop_connection_stopped_waiting}Stopped waiting for the co-op server. " +
-                "Its window stays open until you close it.")),
+            new TextObject("{=str_coop_connection_stopped_waiting}Stopped waiting for the co-op server. Its window stays open until you close it.")),
 
         _ => throw new ArgumentOutOfRangeException(nameof(intent), intent, "Unknown join intent"),
     };

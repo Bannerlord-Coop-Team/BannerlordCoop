@@ -18,9 +18,8 @@ public class DonatePopupVM : ViewModel
     }
 
     public string PromptText => new TextObject(
-        "{=str_coop_donate_prompt}Bannerlord Coop is free and developed by volunteers.\n\n" +
-        "Donations help cover servers, development tools, and other project costs so we can keep improving the mod.\n\n" +
-        "If you enjoy the project and would like to support its development, consider donating.").ToString();
+        "{=str_coop_donate_prompt}" +
+        "Bannerlord Coop is free and developed by volunteers.\n\nDonations help cover servers, development tools, and other project costs so we can keep improving the mod.\n\nIf you enjoy the project and would like to support its development, consider donating.").ToString();
     public string PatreonButtonText => "Patreon";
     public string PayPalButtonText => "PayPal";
     public string BuyMeACoffeeButtonText => new TextObject("{=str_coop_donate_buy_coffee}Buy a Coffee").ToString();

@@ -107,13 +107,12 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
 
     [DataSourceProperty]
     public HintViewModel ServerAddressHint { get; } = new HintViewModel(new TextObject(
-        "{=str_coop_connect_server_address_hint}The co-op server's IP address or host name. " +
-            "Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted."));
+        "{=str_coop_connect_server_address_hint}" +
+            "The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted."));
 
     [DataSourceProperty]
     public HintViewModel PasswordHint { get; } = new HintViewModel(new TextObject(
-        "{=str_coop_connect_password_hint}The session password set by the host. " +
-            "Leave empty if the host has not set one."));
+        "{=str_coop_connect_password_hint}The session password set by the host. Leave empty if the host has not set one."));
 
     [DataSourceProperty]
     public string PasswordFilterButtonText => SteamLobbyPasswordFilter switch
@@ -402,8 +401,7 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
     {
         if (!TryParseServerAddress(connectIP, out var host, out var port))
         {
-            var invalidAddressText = new TextObject("{=str_coop_connect_invalid_address}ERROR: " +
-                "Enter a valid server address with an optional port");
+            var invalidAddressText = new TextObject("{=str_coop_connect_invalid_address}ERROR: Enter a valid server address with an optional port");
             InformationText.Show(invalidAddressText);
             return;
         }
@@ -442,8 +440,7 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
         }
         catch (Exception ex)
         {
-            TextObject error = new TextObject("{=str_coop_connect_resolve_failed_error}ERROR: " +
-                    "The connection address could not be resolved: {ERROR}")
+            TextObject error = new TextObject("{=str_coop_connect_resolve_failed_error}ERROR: The connection address could not be resolved: {ERROR}")
                 .SetTextVariable("ERROR", LiteralText.From(ex.Message));
             InformationText.Show(error);
         }

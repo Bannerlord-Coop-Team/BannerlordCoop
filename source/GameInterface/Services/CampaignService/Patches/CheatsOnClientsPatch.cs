@@ -8,8 +8,8 @@ namespace GameInterface.Services.CampaignService.Patches;
 [HarmonyPatch(typeof(CampaignCheats))]
 internal class CheatsOnClientsPatch
 {
-    private static TextObject CheatsDisabledText => new TextObject("{=str_coop_campaign_cheats_disabled_on_clients}Cheats are disabled on clients. " +
-        "Run on the server instead.");
+    private static TextObject CheatsDisabledText => new TextObject("{=str_coop_campaign_cheats_disabled_on_clients}" +
+        "Cheats are disabled on clients. Run on the server instead.");
 
     [HarmonyPatch(nameof(CampaignCheats.CheckCheatUsage))]
     [HarmonyPrefix]

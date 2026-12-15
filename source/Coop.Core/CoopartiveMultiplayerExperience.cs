@@ -64,8 +64,8 @@ namespace Coop.Core
         public static readonly TimeSpan HostedServerStartTimeout = TimeSpan.FromMinutes(5);
 
         private static TextObject HostClientStartFailedNotice =>
-            new TextObject("{=str_coop_session_host_client_start_failed}Could not start the co-op client; " +
-                "the standalone server remains open until you close it");
+            new TextObject("{=str_coop_session_host_client_start_failed}" +
+                "Could not start the co-op client; the standalone server remains open until you close it");
 
         // Keep this signature for already-compiled callers. The dedicated host uses the overload below.
         public CoopartiveMultiplayerExperience(
@@ -154,7 +154,7 @@ namespace Coop.Core
 
             if (!StartAsClient(configuration, advertisementConfig, JoinIntent.PlayerDirect))
             {
-                ShowNotice(ConnectionTexts.StartRefused);
+                InformationText.Show(ConnectionTexts.StartRefused);
             }
         }
 
@@ -163,7 +163,7 @@ namespace Coop.Core
             if (!GameStateQuery.IsAtMainMenu)
             {
                 TextObject returnToMenu = new TextObject("{=str_coop_session_return_to_menu_to_host}Return to the main menu to host a co-op session");
-                ShowNotice(returnToMenu);
+                InformationText.Show(returnToMenu);
                 return;
             }
 
@@ -174,7 +174,7 @@ namespace Coop.Core
             var password = obj.What.Password ?? string.Empty;
             if (!ConnectionPassword.IsValid(password))
             {
-                ShowNotice(CoopMenuTexts.PasswordTooLong(ConnectionPassword.MaxLength));
+                InformationText.Show(CoopMenuTexts.PasswordTooLong(ConnectionPassword.MaxLength));
                 return;
             }
 
@@ -182,7 +182,7 @@ namespace Coop.Core
             if (!Enum.IsDefined(typeof(ServerVisibility), visibility))
             {
                 TextObject invalidVisibility = new TextObject("{=str_coop_session_invalid_visibility}Choose a valid server visibility setting");
-                ShowNotice(invalidVisibility);
+                InformationText.Show(invalidVisibility);
                 return;
             }
 
@@ -210,9 +210,9 @@ namespace Coop.Core
 
             if (serverProcessManager.IsRunning)
             {
-                var serverStillRunning = new TextObject("{=str_coop_session_hosted_server_still_running}A hosted co-op server is still running; " +
-                    "close its standalone server window before hosting again");
-                ShowNotice(serverStillRunning);
+                var serverStillRunning = new TextObject("{=str_coop_session_hosted_server_still_running}" +
+                    "A hosted co-op server is still running; close its standalone server window before hosting again");
+                InformationText.Show(serverStillRunning);
                 return;
             }
 
@@ -230,7 +230,7 @@ namespace Coop.Core
                 hostedSession = false;
                 Logger.Error(ex, "Failed to spawn the co-op server process");
                 TextObject startFailed = new TextObject("{=str_coop_session_server_process_start_failed}Could not start the co-op server process");
-                ShowNotice(startFailed);
+                InformationText.Show(startFailed);
                 return;
             }
 
@@ -253,27 +253,26 @@ namespace Coop.Core
                 if (!StartAsClient(configuration, advertisementConfig, JoinIntent.HostLoopback))
                 {
                     hostedSession = false;
-                    ShowNotice(HostClientStartFailedNotice);
+                    InformationText.Show(HostClientStartFailedNotice);
                     return;
                 }
 
-                var startTimedOut = new TextObject("{=str_coop_session_hosted_server_start_timeout}The co-op server did not finish starting. " +
-                    "Check that the save loads in singleplayer. " +
-                    "The standalone server remains open until you close it.");
+                var startTimedOut = new TextObject("{=str_coop_session_hosted_server_start_timeout}" +
+                    "The co-op server did not finish starting. Check that the save loads in singleplayer. The standalone server remains open until you close it.");
                 container.Resolve<SteamJoinWatchdog>().Arm(configuration.Address, configuration.Port,
                     timeout: HostedServerStartTimeout,
                     timeoutText: startTimedOut);
 
-                var startingServer = new TextObject("{=str_coop_session_starting_server}Starting the co-op server; " +
-                    "you will join it automatically once it is up");
-                ShowNotice(startingServer);
+                var startingServer = new TextObject("{=str_coop_session_starting_server}" +
+                    "Starting the co-op server; you will join it automatically once it is up");
+                InformationText.Show(startingServer);
             }
             catch (Exception ex)
             {
                 Logger.Error(ex, "Hosted co-op session failed to start");
                 hostedSession = false;
                 DestroyContainer();
-                ShowNotice(HostClientStartFailedNotice);
+                InformationText.Show(HostClientStartFailedNotice);
             }
         }
 
@@ -373,9 +372,9 @@ namespace Coop.Core
             // tunnel-only lobby doesn't have; an empty address would resolve to this machine.
             if (!prepared.HasAddress)
             {
-                var noAddress = new TextObject("{=str_coop_session_steam_connection_no_address}Could not set up the Steam connection to the host, " +
-                    "and the host has not shared a public address to fall back to");
-                ShowNotice(noAddress);
+                var noAddress = new TextObject("{=str_coop_session_steam_connection_no_address}" +
+                    "Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to");
+                InformationText.Show(noAddress);
                 return;
             }
 
@@ -392,7 +391,7 @@ namespace Coop.Core
                 // A refusal leaves the process-wide tunnel and lobby to the start still in flight.
                 if (!StartAsClient(configuration, intent: JoinIntent.PlayerSteam))
                 {
-                    ShowNotice(ConnectionTexts.StartRefused);
+                    InformationText.Show(ConnectionTexts.StartRefused);
                     return;
                 }
 
@@ -408,7 +407,7 @@ namespace Coop.Core
                 TextObject connectFailed = new TextObject("{=str_coop_session_advertised_address_failed}Could not connect to the advertised address '{ADDRESS}:{PORT}'")
                     .SetTextVariable("ADDRESS", LiteralText.From(prepared.Address))
                     .SetTextVariable("PORT", prepared.Port.ToString());
-                ShowNotice(connectFailed);
+                InformationText.Show(connectFailed);
             }
         }
 
@@ -417,30 +416,27 @@ namespace Coop.Core
             // Steam callbacks can fire at any moment, so every prompt and callback rechecks state.
             if (container != null)
             {
-                TextObject alreadyInSession = new TextObject("{=str_coop_session_already_in_session}Already in a co-op session; " +
-                    "leave it before joining another");
-                ShowNotice(alreadyInSession);
+                TextObject alreadyInSession = new TextObject("{=str_coop_session_already_in_session}" +
+                    "Already in a co-op session; leave it before joining another");
+                InformationText.Show(alreadyInSession);
                 return false;
             }
 
             if (!GameStateQuery.IsAtMainMenu)
             {
                 TextObject returnToMenu = new TextObject("{=str_coop_session_return_to_menu_to_join}Return to the main menu to join a co-op session");
-                ShowNotice(returnToMenu);
+                InformationText.Show(returnToMenu);
                 return false;
             }
 
             return true;
         }
 
-        // Shown directly: the broker handler only exists while a session container is alive.
-        private static void ShowNotice(TextObject text) => GameThread.RunSafe(() => InformationText.Show(text), context: nameof(ShowNotice));
-
         private void Handle(MessagePayload<SessionJoinFailed> obj)
         {
             Logger.Warning("Session join failed: {Reason} {HostModVersion}", obj.What.Reason, obj.What.HostModVersion);
             var notice = SessionJoinFailureTexts.For(obj.What);
-            ShowNotice(notice);
+            InformationText.Show(notice);
         }
 
         private void Handle(MessagePayload<HostSaveGame> obj)

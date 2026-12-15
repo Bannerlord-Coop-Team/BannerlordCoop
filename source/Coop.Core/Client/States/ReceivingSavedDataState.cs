@@ -51,8 +51,8 @@ public class ReceivingSavedDataState : ClientStateBase
             return;
         }
 
-        TextObject description = new TextObject("{=str_coop_connection_waiting_for_save_data_remaining}Waiting for host save data... " +
-                "{COUNT} save packets remaining")
+        TextObject description = new TextObject("{=str_coop_connection_waiting_for_save_data_remaining}" +
+                "Waiting for host save data... {COUNT} save packets remaining")
             .SetTextVariable("COUNT", remaining.ToString("N0", CultureInfo.InvariantCulture));
 
         loadingInterface.SetLoadingMessage(

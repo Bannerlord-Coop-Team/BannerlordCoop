@@ -23,8 +23,8 @@ public class NetworkSection : CoopOptionsSectionVM
 
     public string TitleText => new TextObject("{=str_coop_options_network_movement_bandwidth}Movement Bandwidth").ToString();
     public string DescriptionText => new TextObject(
-        "{=str_coop_options_network_description}Limits compressed movement data uploaded and downloaded by this client. " +
-            "Changes apply when the next mission opens.").ToString();
+        "{=str_coop_options_network_description}" +
+            "Limits compressed movement data uploaded and downloaded by this client. Changes apply when the next mission opens.").ToString();
     public string UploadText => new TextObject("{=str_coop_options_network_upload_limit}Upload limit").ToString();
     public string DownloadText => new TextObject("{=str_coop_options_network_download_limit}Download limit").ToString();
     public string UnitText => new TextObject("{=str_coop_options_network_unit}MiB/s").ToString();

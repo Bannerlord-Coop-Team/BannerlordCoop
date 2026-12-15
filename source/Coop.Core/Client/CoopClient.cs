@@ -40,8 +40,6 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
     public IPEndPoint ServerEndpoint { get; private set; }
 
     private static readonly ILogger Logger = LogManager.GetLogger<CoopClient>();
-    private static TextObject RetryingText => new TextObject("{=str_coop_connection_retrying}Retrying connection to server...");
-
     private readonly IMessageBroker messageBroker;
     private readonly IPacketManager packetManager;
     private readonly IMessagePacketHandler messagePacketHandler;
@@ -121,8 +119,7 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         {
             isConnected = true;
 
-            var connected = new TextObject("{=str_coop_connection_connected_wait_transfer}Connected! " +
-                "Please wait for transfer");
+            var connected = new TextObject("{=str_coop_connection_connected_wait_transfer}Connected! Please wait for transfer");
             messageBroker.Publish(this, new ShowLocalizedInformation(connected));
             messageBroker.Publish(this, new NetworkConnected());
         }
@@ -268,9 +265,8 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         {
             GameThread.EnqueueSafe(() =>
             {
-                var incompatible = new TextObject("{=str_coop_connection_incompatible_litenetlib}Bannerlord loaded a LiteNetLib.dll that Coop cannot use. " +
-                    "Close the game, check Coop_client.log for its loaded path, then remove or update that copy and reinstall Coop. " +
-                    "If joining still fails, send the new log to support.");
+                var incompatible = new TextObject("{=str_coop_connection_incompatible_litenetlib}" +
+                    "Bannerlord loaded a LiteNetLib.dll that Coop cannot use. Close the game, check Coop_client.log for its loaded path, then remove or update that copy and reinstall Coop. If joining still fails, send the new log to support.");
                 messageBroker.Publish(this, new SendPopupMessage(incompatible));
                 messageBroker.Publish(this, new EndCoopMode());
             }, context: "IncompatibleLiteNetLib");
@@ -335,7 +331,8 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         {
             reconnectPending = false;
 
-            messageBroker.Publish(this, new ShowLocalizedInformation(RetryingText));
+            var retryingText = new TextObject("{=str_coop_connection_retrying}Retrying connection to server...");
+            messageBroker.Publish(this, new ShowLocalizedInformation(retryingText));
             Logger.Information("Retrying connection to {Endpoint}...", ServerEndpoint);
             netManager.Connect(ServerEndpoint, Config.Token);
         }

@@ -29,8 +29,6 @@ namespace GameInterface.Services.Barters.Patches;
 internal static class LordBarterPatch
 {
     private static TextObject UnsendableMessage => new TextObject("{=str_coop_barter_lord_unsendable}Unable to send the lord barter to the server.");
-    private static TextObject TermSetToZeroText => new TextObject("{=str_coop_barter_term_set_to_zero}The offered {TERM} is set to 0.");
-    private static TextObject TermCannotBeSentText => new TextObject("{=str_coop_barter_term_cannot_be_sent}The offered {TERM} cannot be sent.");
     private static readonly ILogger Logger = LogManager.GetLogger(typeof(LordBarterPatch));
     private static BarterData authorizedBarter;
     private static TextObject authorizationFailure;
@@ -488,8 +486,13 @@ internal static class LordBarterPatch
 
         bool isZero = barterable != null && barterable.CurrentAmount <= 0;
         if (isZero)
-            return TermSetToZeroText.SetTextVariable("TERM", term);
-        return TermCannotBeSentText.SetTextVariable("TERM", term);
+        {
+            return new TextObject("{=str_coop_barter_term_set_to_zero}The offered {TERM} is set to 0.")
+                .SetTextVariable("TERM", term);
+        }
+
+        return new TextObject("{=str_coop_barter_term_cannot_be_sent}The offered {TERM} cannot be sent.")
+            .SetTextVariable("TERM", term);
     }
 
     /// <summary>

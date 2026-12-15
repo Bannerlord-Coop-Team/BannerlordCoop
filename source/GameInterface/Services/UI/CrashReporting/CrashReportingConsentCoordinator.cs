@@ -13,10 +13,8 @@ public class CrashReportingConsentCoordinator
     public const string SectionId = "Consent";
     public static TextObject PromptTitle => new TextObject("{=str_coop_crashreport_title}Automatic Crash Reports");
     public static TextObject PromptText => new TextObject(
-        "{=str_coop_crashreport_body}Enable Bannerlord's automatic crash-report mode? " +
-        "A full report may include process memory, logs, configuration files, and your newest save. " +
-        "BannerlordCoop separately keeps local crash diagnostics and never uploads them. " +
-        "Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files.");
+        "{=str_coop_crashreport_body}" +
+        "Enable Bannerlord's automatic crash-report mode? A full report may include process memory, logs, configuration files, and your newest save. BannerlordCoop separately keeps local crash diagnostics and never uploads them. Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files.");
 
     private readonly ICoopOptionsStore optionsStore;
     private readonly Action requestAutoreport;

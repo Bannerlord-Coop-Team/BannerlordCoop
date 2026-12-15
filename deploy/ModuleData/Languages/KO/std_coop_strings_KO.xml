@@ -288,8 +288,8 @@ Enrolled competitors:
     <string id="str_coop_connect_password_label" text="비밀번호:" /> <!-- Password: -->
     <string id="str_coop_connect_password_required" text="비밀번호 필요" /> <!-- Password required -->
     <string id="str_coop_connect_protocol_mismatch" text="호스트의 프로토콜 버전은 {HOST_VERSION}이고, 당신의 프로토콜 버전은 {LOCAL_VERSION}입니다." /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
-    <string id="str_coop_connect_resolve_failed_error" text="ERROR: The connection address could not be resolved: {ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
-    <string id="str_coop_connect_search_failed_error" text="Could not search Steam lobbies: {ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
+    <string id="str_coop_connect_resolve_failed_error" text="오류: 연결 주소를 확인할 수 없습니다: {ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
+    <string id="str_coop_connect_search_failed_error" text="Steam 로비를 검색할 수 없습니다: {ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
     <string id="str_coop_connect_searching_lobbies" text="호스팅 중인 Steam 로비를 검색하는 중..." /> <!-- Searching for hosted Steam lobbies... -->
     <string id="str_coop_connect_server_address" text="서버 주소:" /> <!-- Server Address: -->
     <string id="str_coop_connect_server_address_hint" text="협동 서버의 IP 주소 또는 호스트 이름입니다. 사용자 지정 포트는 localhost:4300처럼 콜론 뒤에 추가하십시오. 생략하면 포트 4200을 사용합니다." /> <!-- The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted. -->
@@ -524,7 +524,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_menu_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_menu_donate" text="후원하기" /> <!-- Donate -->
     <string id="str_coop_menu_host_sandbox" text="협동 샌드박스 호스팅" /> <!-- Host Co-op Sandbox -->
-    <string id="str_coop_menu_invite_overlay_unavailable" text="Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game" /> <!-- Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game -->
+    <string id="str_coop_menu_invite_overlay_unavailable" text="Steam 오버레이를 사용할 수 없습니다. 친구가 Steam 친구 목록에서 당신을 우클릭하고 게임 참가를 선택할 수 있습니다" /> <!-- Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game -->
     <string id="str_coop_menu_join_community" text="커뮤니티 참여" /> <!-- Join the Community -->
     <string id="str_coop_menu_join_sandbox" text="협동 샌드박스 참여" /> <!-- Join Co-op Sandbox -->
     <string id="str_coop_menu_options_header" text="Coop 설정" /> <!-- Coop Options -->
@@ -629,7 +629,7 @@ Continue at your own risk. -->
     <string id="str_coop_ransom_no_longer_enough_gold" text="몸값을 지불할 골드가 더 이상 부족합니다." /> <!-- You no longer have enough gold to pay the ransom. -->
     <string id="str_coop_romance_server_rejected" text="서버가 구애 요청을 거부했습니다." /> <!-- The server rejected the romance request. -->
     <string id="str_coop_server_managed_player_received_damage" text="클라이언트에서는 이 설정을 관리할 수 없습니다. 서버가 관리합니다." /> <!-- Managing this option is disabled on clients; the server does this. -->
-    <string id="str_coop_server_stopped" text="Server has been stopped" /> <!-- Server has been stopped -->
+    <string id="str_coop_server_stopped" text="서버가 중지되었습니다" /> <!-- Server has been stopped -->
     <string id="str_coop_session_advertised_address_failed" text="공개된 주소 '{ADDRESS}:{PORT}'에 연결할 수 없습니다" /> <!-- Could not connect to the advertised address '{ADDRESS}:{PORT}' -->
     <string id="str_coop_session_already_in_session" text="이미 협동 세션에 있습니다. 다른 세션에 참여하려면 먼저 나가십시오" /> <!-- Already in a co-op session; leave it before joining another -->
     <string id="str_coop_session_host_client_start_failed" text="협동 클라이언트를 시작할 수 없습니다. 독립 실행형 서버는 직접 닫을 때까지 열려 있습니다" /> <!-- Could not start the co-op client; the standalone server remains open until you close it -->
@@ -639,14 +639,14 @@ Continue at your own risk. -->
     <string id="str_coop_session_hosted_server_still_running" text="호스팅한 협동 서버가 아직 실행 중입니다. 다시 호스팅하기 전에 독립 실행형 서버 창을 닫으십시오" /> <!-- A hosted co-op server is still running; close its standalone server window before hosting again -->
     <string id="str_coop_session_invalid_visibility" text="올바른 서버 공개 범위 설정을 선택하십시오" /> <!-- Choose a valid server visibility setting -->
     <string id="str_coop_session_invites_unreachable" text="Steam 초대가 켜져 있지만 사용할 수 있는 공개 주소나 Steam 릴레이가 없습니다. 친구가 연결할 수 없습니다" /> <!-- Steam invites are on but no public address or Steam relay is available; friends cannot connect -->
-    <string id="str_coop_session_join_host_mod_version_missing" text="The host did not advertise a co-op mod version" /> <!-- The host did not advertise a co-op mod version -->
-    <string id="str_coop_session_join_host_newer_version" text="The host is running a newer co-op version; update your mod to join" /> <!-- The host is running a newer co-op version; update your mod to join -->
-    <string id="str_coop_session_join_invalid_port" text="The co-op lobby has no valid port" /> <!-- The co-op lobby has no valid port -->
-    <string id="str_coop_session_join_lobby_join_failed" text="Could not join the Steam lobby" /> <!-- Could not join the Steam lobby -->
-    <string id="str_coop_session_join_lobby_read_failed" text="Could not read the Steam lobby" /> <!-- Could not read the Steam lobby -->
-    <string id="str_coop_session_join_mod_version_mismatch" text="The host is running co-op mod {HOST_VERSION}; this client is running {CLIENT_VERSION}" /> <!-- The host is running co-op mod {HOST_VERSION}; this client is running {CLIENT_VERSION} -->
-    <string id="str_coop_session_join_no_public_address" text="The host has not set a public address on their co-op screen, so this session cannot be joined yet" /> <!-- The host has not set a public address on their co-op screen, so this session cannot be joined yet -->
-    <string id="str_coop_session_join_not_coop_lobby" text="This Steam lobby is not a co-op session" /> <!-- This Steam lobby is not a co-op session -->
+    <string id="str_coop_session_join_host_mod_version_missing" text="호스트가 협동 모드 버전을 알리지 않았습니다" /> <!-- The host did not advertise a co-op mod version -->
+    <string id="str_coop_session_join_host_newer_version" text="호스트가 더 새로운 협동 버전을 실행 중입니다. 참가하려면 모드를 업데이트하십시오" /> <!-- The host is running a newer co-op version; update your mod to join -->
+    <string id="str_coop_session_join_invalid_port" text="협동 로비에 유효한 포트가 없습니다" /> <!-- The co-op lobby has no valid port -->
+    <string id="str_coop_session_join_lobby_join_failed" text="Steam 로비에 참가할 수 없습니다" /> <!-- Could not join the Steam lobby -->
+    <string id="str_coop_session_join_lobby_read_failed" text="Steam 로비를 읽을 수 없습니다" /> <!-- Could not read the Steam lobby -->
+    <string id="str_coop_session_join_mod_version_mismatch" text="호스트는 협동 모드 {HOST_VERSION}을(를) 실행 중이고, 이 클라이언트는 {CLIENT_VERSION}을(를) 실행 중입니다" /> <!-- The host is running co-op mod {HOST_VERSION}; this client is running {CLIENT_VERSION} -->
+    <string id="str_coop_session_join_no_public_address" text="호스트가 협동 화면에서 공개 주소를 설정하지 않아 아직 이 세션에 참가할 수 없습니다" /> <!-- The host has not set a public address on their co-op screen, so this session cannot be joined yet -->
+    <string id="str_coop_session_join_not_coop_lobby" text="이 Steam 로비는 협동 세션이 아닙니다" /> <!-- This Steam lobby is not a co-op session -->
     <string id="str_coop_session_password_required" text="이 서버는 비밀번호가 필요합니다." /> <!-- This server requires a password. -->
     <string id="str_coop_session_password_title" text="서버 비밀번호" /> <!-- Server Password -->
     <string id="str_coop_session_password_too_long" text="비밀번호는 {MAX_LENGTH}자를 초과할 수 없습니다" /> <!-- Password cannot exceed {MAX_LENGTH} characters -->
@@ -687,9 +687,9 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_time_label" text="지도 시간: {MODE}" /> <!-- Map Time: {MODE} -->
     <string id="str_coop_unstuck_awaiting_captivity_release" text="서버의 포로 해방을 기다리는 중입니다. 해방 절차에서 로컬 상태가 복원됩니다." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="로컬 정착지/조우 상태를 초기화했습니다." /> <!-- Cleared the local settlement/encounter state. -->
-    <string id="str_coop_unstuck_encounter_cleanup_failed" text="Failed to clear the local encounter: {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
+    <string id="str_coop_unstuck_encounter_cleanup_failed" text="로컬 조우를 초기화하지 못했습니다: {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
     <string id="str_coop_unstuck_exited_menu" text="멈춰 있던 게임 메뉴에서 나왔습니다." /> <!-- Exited the stuck game menu. -->
-    <string id="str_coop_unstuck_menu_exit_failed" text="Failed to exit the game menu: {ERROR}" /> <!-- Failed to exit the game menu: {ERROR} -->
+    <string id="str_coop_unstuck_menu_exit_failed" text="게임 메뉴에서 나가지 못했습니다: {ERROR}" /> <!-- Failed to exit the game menu: {ERROR} -->
     <string id="str_coop_unstuck_report_line" text="[갇힘 해제] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
     <string id="str_coop_village_denied_cooldown" text="적대적 행동을 시작할 수 없습니다: 마을이 최근의 적대적 행동에서 회복하는 중입니다." /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
     <string id="str_coop_village_denied_generic" text="적대적 행동을 시작할 수 없습니다." /> <!-- Unable to start hostile action. -->

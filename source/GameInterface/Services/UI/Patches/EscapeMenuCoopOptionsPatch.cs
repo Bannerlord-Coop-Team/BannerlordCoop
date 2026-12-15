@@ -33,8 +33,7 @@ internal class EscapeMenuCoopOptionsPatch
     private static readonly TextObject UnstuckText = new TextObject("{=str_coop_escmenu_unstuck}I'm stuck");
 
     private static readonly TextObject UnstuckConfirmText = new TextObject(
-        "{=str_coop_escmenu_unstuck_confirm}Force your party out of any captivity, battle, siege camp, " +
-            "settlement or followed army?");
+        "{=str_coop_escmenu_unstuck_confirm}Force your party out of any captivity, battle, siege camp, settlement or followed army?");
 
     [HarmonyPostfix]
     static void AddCoopOptionsItem(MapScreen __instance, List<EscapeMenuItemVM> __result)

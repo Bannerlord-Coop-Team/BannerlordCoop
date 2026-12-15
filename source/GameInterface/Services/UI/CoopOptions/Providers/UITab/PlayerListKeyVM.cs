@@ -31,8 +31,8 @@ public sealed class PlayerListKeyVM : GameKeyOptionVM
         Name = new TextObject("{=str_coop_options_player_list_key}Player list").ToString();
         Description = new TextObject("{=str_coop_options_player_list_key_description}Toggle the player list on the campaign map.").ToString();
         OptionValueText = CurrentKey.InputKey.ToString();
-        ExtraInformationText = new TextObject("{=str_coop_options_player_list_key_extra}Choose a key not used by another control. " +
-            "Default: O.").ToString();
+        ExtraInformationText = new TextObject("{=str_coop_options_player_list_key_extra}" +
+            "Choose a key not used by another control. Default: O.").ToString();
     }
 
     // Displays the keyboard binding even when a controller is active.

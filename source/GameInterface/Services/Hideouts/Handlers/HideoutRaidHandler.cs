@@ -133,8 +133,8 @@ internal sealed class HideoutRaidHandler : IHandler
             Campaign.Current.MapEventManager.MapEvents.Contains(mapEvent),
             DateTime.UtcNow + configuration.ObjectCreationTimeout))
         {
-            var notSynchronizedText = new TextObject("{=str_coop_hideout_battle_not_synchronized}The hideout battle has not finished synchronizing. " +
-                "Try joining again.");
+            var notSynchronizedText = new TextObject("{=str_coop_hideout_battle_not_synchronized}" +
+                "The hideout battle has not finished synchronizing. Try joining again.");
             InformationText.Show(notSynchronizedText);
             return;
         }
@@ -145,8 +145,8 @@ internal sealed class HideoutRaidHandler : IHandler
             !objectManager.TryGetIdWithLogging(MobileParty.MainParty, out var partyId) ||
             !coordinator.RequestBlocking(BattleStartMode.Mission, reply.MapEventId, partyId))
         {
-            var openFailedText = new TextObject("{=str_coop_hideout_mission_open_failed}Unable to open the hideout mission. " +
-                "You can try joining the attack again.");
+            var openFailedText = new TextObject("{=str_coop_hideout_mission_open_failed}" +
+                "Unable to open the hideout mission. You can try joining the attack again.");
             InformationText.Show(openFailedText);
         }
     }
@@ -166,8 +166,7 @@ internal sealed class HideoutRaidHandler : IHandler
             if (!GameThread.WaitWhilePumping(() => pending.Completed.IsSet,
                     DateTime.UtcNow + configuration.ObjectCreationTimeout))
             {
-                var noAnswerText = new TextObject("{=str_coop_hideout_server_no_answer}The server has not answered the hideout request. " +
-                    "Try again.");
+                var noAnswerText = new TextObject("{=str_coop_hideout_server_no_answer}The server has not answered the hideout request. Try again.");
                 InformationText.Show(noAnswerText);
                 return false;
             }

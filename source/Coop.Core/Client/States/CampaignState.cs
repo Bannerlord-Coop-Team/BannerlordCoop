@@ -230,8 +230,7 @@ public class CampaignState : ClientStateBase
     {
         TextObject description = lastJoinPacketsRemaining switch
         {
-            > 0 => new TextObject("{=str_coop_connection_catching_up_remaining}Catching up to the host... " +
-                    "{COUNT} packets remaining")
+            > 0 => new TextObject("{=str_coop_connection_catching_up_remaining}Catching up to the host... {COUNT} packets remaining")
                 .SetTextVariable("COUNT", lastJoinPacketsRemaining.ToString("N0", CultureInfo.InvariantCulture)),
             0 => new TextObject("{=str_coop_connection_finishing_sync}Finishing synchronization..."),
             _ => new TextObject("{=str_coop_connection_catching_up}Catching up to the host..."),

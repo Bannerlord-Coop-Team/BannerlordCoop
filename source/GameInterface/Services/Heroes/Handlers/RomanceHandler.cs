@@ -168,12 +168,8 @@ internal class RomanceHandler : IHandler
 
         string serverReason = payload.What.Reason;
 
-        // Rendered on the game thread, which owns the game's text engine.
-        GameThread.RunSafe(() =>
-        {
-            var fallback = new TextObject("{=str_coop_romance_server_rejected}The server rejected the romance request.");
-            InformationText.Show(LiteralText.OrFallback(serverReason, fallback));
-        }, context: nameof(Handle_NetworkRomanceRequestRejected));
+        var fallback = new TextObject("{=str_coop_romance_server_rejected}The server rejected the romance request.");
+        InformationText.Show(LiteralText.OrFallback(serverReason, fallback));
     }
 
     private bool TryResolveRequester(object sender, out NetPeer peer, out Player player, out Hero playerHero)

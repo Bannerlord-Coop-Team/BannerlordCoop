@@ -1,10 +1,8 @@
 ﻿using Common;
-using Common.Logging;
 using Common.Messaging;
-using GameInterface.Localization;
 using GameInterface.Services.GameDebug.Messages;
-using Serilog;
 using System;
+using TaleWorlds.Library;
 using TaleWorlds.Localization;
 
 namespace GameInterface.Services.GameDebug.Handlers;
@@ -14,8 +12,6 @@ namespace GameInterface.Services.GameDebug.Handlers;
 /// </summary>
 internal class InformationMessageHandler : IHandler
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<InformationMessageHandler>();
-
     private readonly IMessageBroker messageBroker;
     private readonly Action<Action> runOnGameThread;
     private readonly Action<string> showInformation;
@@ -23,8 +19,8 @@ internal class InformationMessageHandler : IHandler
     public InformationMessageHandler(IMessageBroker messageBroker)
         : this(
             messageBroker,
-            action => GameThread.Run(action),
-            rendered => InformationText.Display(rendered))
+            action => GameThread.RunSafe(action, context: nameof(InformationMessageHandler)),
+            rendered => InformationManager.DisplayMessage(new InformationMessage(rendered)))
     {
     }
 
@@ -60,16 +56,6 @@ internal class InformationMessageHandler : IHandler
     {
         // DisplayMessage touches UI and rendering a TextObject is not thread-safe, so both run on the main thread.
         // No campaign guard: these messages also fire outside a loaded campaign (connecting, disconnected, etc.).
-        runOnGameThread(() =>
-        {
-            try
-            {
-                showInformation(render());
-            }
-            catch (Exception e)
-            {
-                Logger.Error(e, "Failed to display information message");
-            }
-        });
+        runOnGameThread(() => showInformation(render()));
     }
 }

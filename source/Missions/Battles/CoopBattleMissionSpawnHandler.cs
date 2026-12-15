@@ -26,8 +26,8 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<CoopBattleMissionSpawnHandler>();
     internal static TextObject InvalidPlayerReserveMessage =>
-        new TextObject("{=str_coop_battle_reserve_not_received}Unable to start the battle because your party's troop reserve was not received. " +
-            "Returning to the campaign map.");
+        new TextObject("{=str_coop_battle_reserve_not_received}" +
+            "Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map.");
 
     // Hold this long for a still-in-flight reserve before sizing with whatever landed. A dropped or server-rejected
     // reserve request would otherwise never populate a supplier, and the deployment controller (which gates on

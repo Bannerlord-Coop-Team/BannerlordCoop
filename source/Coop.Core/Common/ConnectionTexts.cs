@@ -14,8 +14,8 @@ public static class ConnectionTexts
     public static TextObject ApplyingPatches => new TextObject("{=str_coop_connection_applying_patches}Applying patches...");
     public static TextObject RegisteringCampaignObjects => new TextObject("{=str_coop_connection_registering_campaign_objects}Registering campaign objects...");
     public static TextObject ApplyingObjectLifetimes => new TextObject("{=str_coop_connection_applying_object_lifetimes}Applying synced object lifetimes...");
-    public static TextObject StartRefused => new TextObject("{=str_coop_connection_start_refused}Another co-op session is still starting; " +
-        "try joining again shortly");
-    public static TextObject ServerRestarting => new TextObject("{=str_coop_connection_server_restarting}The server is restarting. " +
-        "Try again in a few minutes.");
+    public static TextObject StartRefused => new TextObject("{=str_coop_connection_start_refused}" +
+        "Another co-op session is still starting; try joining again shortly");
+    public static TextObject ServerRestarting => new TextObject("{=str_coop_connection_server_restarting}" +
+        "The server is restarting. Try again in a few minutes.");
 }

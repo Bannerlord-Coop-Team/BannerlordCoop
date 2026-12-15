@@ -420,26 +420,14 @@ internal class PlayerDeletionHandler : IHandler
         // Network handlers run on the poller thread; the display and its text are game-thread work.
         GameThread.RunSafe(() =>
         {
-            (TextObject shown, string eventReason) = DescribeDenial(serverReason);
-            messageBroker.Publish(this, new PlayerDeleteDenied(eventReason));
-            InformationText.Show(shown);
+            messageBroker.Publish(this, new PlayerDeleteDenied(serverReason));
+            var fallback = new TextObject("{=str_coop_player_delete_denied}The server denied the delete request.");
+            TextObject deniedLine = new TextObject("{=str_coop_player_delete_denied_line}[DeletePlayer] {REASON}")
+                .SetTextVariable("REASON", LiteralText.OrFallback(serverReason, fallback));
+            InformationText.Show(deniedLine);
         }, context: nameof(PlayerDeletionHandler));
     }
 
-    /// <summary>
-    /// The line to show and the reason for <see cref="PlayerDeleteDenied"/> subscribers, which get the
-    /// server's raw reason rather than display text.
-    /// </summary>
-    internal static (TextObject Shown, string EventReason) DescribeDenial(string serverReason)
-    {
-        var fallback = new TextObject("{=str_coop_player_delete_denied}The server denied the delete request.");
-        bool hasReason = !string.IsNullOrWhiteSpace(serverReason);
-        TextObject reason = hasReason ? LiteralText.From(serverReason) : fallback;
-        string eventReason = hasReason ? serverReason : fallback.ToString();
-        TextObject shown = new TextObject("{=str_coop_player_delete_denied_line}[DeletePlayer] {REASON}")
-            .SetTextVariable("REASON", reason);
-        return (shown, eventReason);
-    }
 
     private static void TryStep(string step, Action apply)
     {

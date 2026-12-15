@@ -77,8 +77,8 @@ internal static class BanditBarterPatch
                 objectManager,
                 out var request))
         {
-            var invalidTermsText = new TextObject("{=str_coop_barter_bandit_invalid_terms}Safe-passage offers in co-op can only transfer gold, " +
-                "items, or prisoners to the bandits.");
+            var invalidTermsText = new TextObject("{=str_coop_barter_bandit_invalid_terms}" +
+                "Safe-passage offers in co-op can only transfer gold, items, or prisoners to the bandits.");
             InformationText.Show(invalidTermsText);
             return false;
         }

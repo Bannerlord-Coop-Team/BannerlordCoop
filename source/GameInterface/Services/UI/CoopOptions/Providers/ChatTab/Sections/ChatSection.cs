@@ -22,8 +22,8 @@ public class ChatSection : CoopOptionsSectionVM
 
     public override string Id => SectionId;
     public string TitleText => Title.ToString();
-    public string DescriptionText => new TextObject("{=str_coop_options_chat_description}Configure co-op player chat. " +
-        "Game event lines still show in the bottom-left log.").ToString();
+    public string DescriptionText => new TextObject("{=str_coop_options_chat_description}" +
+        "Configure co-op player chat. Game event lines still show in the bottom-left log.").ToString();
     public string ShowChatText => new TextObject("{=str_coop_options_show_player_chat}Show Player Chat").ToString();
 
     [DataSourceProperty]

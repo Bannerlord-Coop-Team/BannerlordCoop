@@ -54,8 +54,8 @@ namespace Coop.UI.LoadGameUI
             string friendsText = new TextObject("{=str_coop_host_visibility_friends}Friends Only").ToString();
             string friendsHint = new TextObject("{=str_coop_host_visibility_friends_hint}Listed in Server Discovery for your Steam friends only.").ToString();
             string noneText = new TextObject("{=str_coop_host_visibility_none}None").ToString();
-            string noneHint = new TextObject("{=str_coop_host_visibility_none_hint}Hidden from Server Discovery; " +
-                "Steam joins, direct connections, and owner loopback still work.").ToString();
+            string noneHint = new TextObject("{=str_coop_host_visibility_none_hint}" +
+                "Hidden from Server Discovery; Steam joins, direct connections, and owner loopback still work.").ToString();
             var visibilityOptions = new List<InquiryElement>
             {
                 new InquiryElement(ServerVisibility.Public, publicText, null, true, publicHint),
@@ -84,8 +84,8 @@ namespace Coop.UI.LoadGameUI
         private void ShowPasswordInquiry(ServerVisibility visibility)
         {
             string title = CoopMenuTexts.ServerPasswordTitle.ToString();
-            string body = new TextObject("{=str_coop_host_password_body}Set an optional password for this server. " +
-                "Leave it blank to allow anyone to join.").ToString();
+            string body = new TextObject("{=str_coop_host_password_body}" +
+                "Set an optional password for this server. Leave it blank to allow anyone to join.").ToString();
             string hostText = new TextObject("{=str_coop_host_host}Host").ToString();
             string cancelText = SharedTexts.Cancel.ToString();
             InformationManager.ShowTextInquiry(new TextInquiryData(

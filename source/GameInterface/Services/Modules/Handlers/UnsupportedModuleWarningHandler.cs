@@ -195,8 +195,8 @@ public class UnsupportedModuleWarningHandler
     private static string BuildPromptText(string[] moduleLabels)
     {
         string moduleList = string.Join("\n", moduleLabels.Select(label => "- " + label));
-        TextObject prompt = new TextObject("{=str_coop_modules_unsupported_body}Bannerlord Coop may be unstable when used with additional modules. " +
-                "The following active modules are not supported:\n\n{MODULES}\n\nContinue at your own risk.")
+        TextObject prompt = new TextObject("{=str_coop_modules_unsupported_body}" +
+                "Bannerlord Coop may be unstable when used with additional modules. The following active modules are not supported:\n\n{MODULES}\n\nContinue at your own risk.")
             .SetTextVariable("MODULES", LiteralText.From(moduleList));
         return prompt.ToString();
     }

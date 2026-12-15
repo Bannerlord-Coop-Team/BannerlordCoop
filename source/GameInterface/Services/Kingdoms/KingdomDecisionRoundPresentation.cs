@@ -70,8 +70,7 @@ namespace GameInterface.Services.Kingdoms
         {
             if (waitingClans == null || waitingClans.Count == 0)
             {
-                var allVotesReceived = new TextObject("{=str_coop_kingdom_all_votes_received}All votes received. " +
-                    "Resolving...");
+                var allVotesReceived = new TextObject("{=str_coop_kingdom_all_votes_received}All votes received. Resolving...");
                 return new KingdomDecisionWaitingFeedback(
                     FormatHeader(hasSubmitted, allVotesReceived),
                     CreateEmptyColumns());

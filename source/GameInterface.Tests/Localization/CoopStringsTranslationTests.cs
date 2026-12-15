@@ -55,6 +55,36 @@ public class CoopStringsTranslationTests
         Assert.Empty(problems);
     }
 
+    // Text that reads the same in every language, so English in each file is the translation.
+    private static readonly HashSet<string> SameInEveryLanguage = new()
+    {
+        "coop_player_list_presence_names",
+        "str_coop_menu_discord",
+        "str_coop_options_network_unit",
+        "str_coop_player_delete_denied_line",
+    };
+
+    [Fact]
+    public void Translations_AreNotEnglishInEveryLanguage()
+    {
+        string languagesDirectory = FindLanguagesDirectory();
+        Dictionary<string, string> reference = LoadStrings(Path.Combine(languagesDirectory, "std_coop_strings.xml"));
+        List<Dictionary<string, string>> translations = Languages()
+            .Select(row => (string)row[0])
+            .Select(language => LoadStrings(Path.Combine(languagesDirectory, language, $"std_coop_strings_{language}.xml")))
+            .ToList();
+
+        List<string> untranslated = reference
+            .Where(entry => !SameInEveryLanguage.Contains(entry.Key))
+            .Where(entry => translations.All(translation =>
+                translation.TryGetValue(entry.Key, out string? text) && text == entry.Value))
+            .Select(entry => entry.Key)
+            .ToList();
+
+        Assert.True(untranslated.Count == 0,
+            "Still English in every language file; translate them:\n" + string.Join("\n", untranslated));
+    }
+
     // The game loads a translation only through language_data.xml, and only when its tag names the same language.
     [Theory]
     [MemberData(nameof(Languages))]

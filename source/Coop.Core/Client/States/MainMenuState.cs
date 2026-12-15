@@ -29,8 +29,7 @@ public class MainMenuState : ClientStateBase
     private static readonly ILogger Logger = LogManager.GetLogger<MainMenuState>();
 
     private static TextObject ValidationStartFailedNotice =>
-        new TextObject("{=str_coop_connection_validation_start_failed}Coop could not start validating modules. " +
-            "See the coop log for details.");
+        new TextObject("{=str_coop_connection_validation_start_failed}Coop could not start validating modules. See the coop log for details.");
 
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;

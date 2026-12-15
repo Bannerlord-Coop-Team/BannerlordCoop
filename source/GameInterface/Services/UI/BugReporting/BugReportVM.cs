@@ -36,8 +36,8 @@ internal sealed class BugReportVM : ViewModel
 
     [DataSourceProperty]
     public string DisclosureText => new TextObject(
-        "{=str_coop_bugreport_disclosure}Your network ID, summary, and description will be published in a public GitHub issue. " +
-        "Included logs are available through public links, with no guaranteed remote expiry.").ToString();
+        "{=str_coop_bugreport_disclosure}" +
+        "Your network ID, summary, and description will be published in a public GitHub issue. Included logs are available through public links, with no guaranteed remote expiry.").ToString();
 
     [DataSourceProperty]
     public string SummaryLabel => new TextObject("{=str_coop_bugreport_summary}Summary").ToString();

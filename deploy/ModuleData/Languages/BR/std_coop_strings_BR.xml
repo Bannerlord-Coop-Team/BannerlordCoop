@@ -288,8 +288,8 @@ Enrolled competitors:
     <string id="str_coop_connect_password_label" text="Senha:" /> <!-- Password: -->
     <string id="str_coop_connect_password_required" text="Senha obrigatória" /> <!-- Password required -->
     <string id="str_coop_connect_protocol_mismatch" text="A versão de protocolo do anfitrião é {HOST_VERSION}, enquanto a sua é {LOCAL_VERSION}." /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
-    <string id="str_coop_connect_resolve_failed_error" text="ERROR: The connection address could not be resolved: {ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
-    <string id="str_coop_connect_search_failed_error" text="Could not search Steam lobbies: {ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
+    <string id="str_coop_connect_resolve_failed_error" text="ERRO: Não foi possível resolver o endereço de conexão: {ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
+    <string id="str_coop_connect_search_failed_error" text="Não foi possível buscar lobbies do Steam: {ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
     <string id="str_coop_connect_searching_lobbies" text="Buscando lobbies do Steam hospedados..." /> <!-- Searching for hosted Steam lobbies... -->
     <string id="str_coop_connect_server_address" text="Endereço do Servidor:" /> <!-- Server Address: -->
     <string id="str_coop_connect_server_address_hint" text="O endereço IP ou nome do host do servidor co-op. Adicione uma porta personalizada após dois-pontos, como localhost:4300. A porta 4200 é usada quando omitida." /> <!-- The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted. -->
@@ -524,7 +524,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_menu_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_menu_donate" text="Doar" /> <!-- Donate -->
     <string id="str_coop_menu_host_sandbox" text="Hospedar Mundo Aberto Co-op" /> <!-- Host Co-op Sandbox -->
-    <string id="str_coop_menu_invite_overlay_unavailable" text="Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game" /> <!-- Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game -->
+    <string id="str_coop_menu_invite_overlay_unavailable" text="Sobreposição do Steam indisponível; amigos podem clicar com o botão direito em você na lista de amigos do Steam e escolher Entrar no jogo" /> <!-- Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game -->
     <string id="str_coop_menu_join_community" text="Junte-se à Comunidade" /> <!-- Join the Community -->
     <string id="str_coop_menu_join_sandbox" text="Entrar no Mundo Aberto Co-op" /> <!-- Join Co-op Sandbox -->
     <string id="str_coop_menu_options_header" text="Opções do Coop" /> <!-- Coop Options -->
@@ -629,7 +629,7 @@ Continue at your own risk. -->
     <string id="str_coop_ransom_no_longer_enough_gold" text="Você não tem mais ouro suficiente para pagar o resgate." /> <!-- You no longer have enough gold to pay the ransom. -->
     <string id="str_coop_romance_server_rejected" text="O servidor rejeitou o pedido de romance." /> <!-- The server rejected the romance request. -->
     <string id="str_coop_server_managed_player_received_damage" text="Gerenciar esta opção está desativado nos clientes; o servidor faz isso." /> <!-- Managing this option is disabled on clients; the server does this. -->
-    <string id="str_coop_server_stopped" text="Server has been stopped" /> <!-- Server has been stopped -->
+    <string id="str_coop_server_stopped" text="O servidor foi parado" /> <!-- Server has been stopped -->
     <string id="str_coop_session_advertised_address_failed" text="Não foi possível conectar ao endereço anunciado '{ADDRESS}:{PORT}'" /> <!-- Could not connect to the advertised address '{ADDRESS}:{PORT}' -->
     <string id="str_coop_session_already_in_session" text="Você já está em uma sessão co-op; saia dela antes de entrar em outra" /> <!-- Already in a co-op session; leave it before joining another -->
     <string id="str_coop_session_host_client_start_failed" text="Não foi possível iniciar o cliente co-op; o servidor independente continua aberto até você fechá-lo" /> <!-- Could not start the co-op client; the standalone server remains open until you close it -->
@@ -639,14 +639,14 @@ Continue at your own risk. -->
     <string id="str_coop_session_hosted_server_still_running" text="Um servidor co-op hospedado ainda está em execução; feche a janela do servidor independente antes de hospedar novamente" /> <!-- A hosted co-op server is still running; close its standalone server window before hosting again -->
     <string id="str_coop_session_invalid_visibility" text="Escolha uma configuração válida de visibilidade do servidor" /> <!-- Choose a valid server visibility setting -->
     <string id="str_coop_session_invites_unreachable" text="Os convites do Steam estão ativados, mas não há endereço público nem relay do Steam disponível; os amigos não conseguem se conectar" /> <!-- Steam invites are on but no public address or Steam relay is available; friends cannot connect -->
-    <string id="str_coop_session_join_host_mod_version_missing" text="The host did not advertise a co-op mod version" /> <!-- The host did not advertise a co-op mod version -->
-    <string id="str_coop_session_join_host_newer_version" text="The host is running a newer co-op version; update your mod to join" /> <!-- The host is running a newer co-op version; update your mod to join -->
-    <string id="str_coop_session_join_invalid_port" text="The co-op lobby has no valid port" /> <!-- The co-op lobby has no valid port -->
-    <string id="str_coop_session_join_lobby_join_failed" text="Could not join the Steam lobby" /> <!-- Could not join the Steam lobby -->
-    <string id="str_coop_session_join_lobby_read_failed" text="Could not read the Steam lobby" /> <!-- Could not read the Steam lobby -->
-    <string id="str_coop_session_join_mod_version_mismatch" text="The host is running co-op mod {HOST_VERSION}; this client is running {CLIENT_VERSION}" /> <!-- The host is running co-op mod {HOST_VERSION}; this client is running {CLIENT_VERSION} -->
-    <string id="str_coop_session_join_no_public_address" text="The host has not set a public address on their co-op screen, so this session cannot be joined yet" /> <!-- The host has not set a public address on their co-op screen, so this session cannot be joined yet -->
-    <string id="str_coop_session_join_not_coop_lobby" text="This Steam lobby is not a co-op session" /> <!-- This Steam lobby is not a co-op session -->
+    <string id="str_coop_session_join_host_mod_version_missing" text="O anfitrião não informou uma versão do mod co-op" /> <!-- The host did not advertise a co-op mod version -->
+    <string id="str_coop_session_join_host_newer_version" text="O anfitrião está usando uma versão mais recente do co-op; atualize seu mod para entrar" /> <!-- The host is running a newer co-op version; update your mod to join -->
+    <string id="str_coop_session_join_invalid_port" text="O lobby co-op não tem uma porta válida" /> <!-- The co-op lobby has no valid port -->
+    <string id="str_coop_session_join_lobby_join_failed" text="Não foi possível entrar no lobby do Steam" /> <!-- Could not join the Steam lobby -->
+    <string id="str_coop_session_join_lobby_read_failed" text="Não foi possível ler o lobby do Steam" /> <!-- Could not read the Steam lobby -->
+    <string id="str_coop_session_join_mod_version_mismatch" text="O anfitrião está usando o mod co-op {HOST_VERSION}; este cliente está usando {CLIENT_VERSION}" /> <!-- The host is running co-op mod {HOST_VERSION}; this client is running {CLIENT_VERSION} -->
+    <string id="str_coop_session_join_no_public_address" text="O anfitrião não definiu um endereço público na tela do co-op, então ainda não é possível entrar nesta sessão" /> <!-- The host has not set a public address on their co-op screen, so this session cannot be joined yet -->
+    <string id="str_coop_session_join_not_coop_lobby" text="Este lobby do Steam não é uma sessão co-op" /> <!-- This Steam lobby is not a co-op session -->
     <string id="str_coop_session_password_required" text="Este servidor exige uma senha." /> <!-- This server requires a password. -->
     <string id="str_coop_session_password_title" text="Senha do Servidor" /> <!-- Server Password -->
     <string id="str_coop_session_password_too_long" text="A senha não pode ter mais de {MAX_LENGTH} caracteres" /> <!-- Password cannot exceed {MAX_LENGTH} characters -->
@@ -687,9 +687,9 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_time_label" text="Tempo do Mapa: {MODE}" /> <!-- Map Time: {MODE} -->
     <string id="str_coop_unstuck_awaiting_captivity_release" text="Aguardando o servidor liberar o cativeiro; o estado local será restaurado pelo processo de libertação." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="O estado local de povoamento/encontro foi limpo." /> <!-- Cleared the local settlement/encounter state. -->
-    <string id="str_coop_unstuck_encounter_cleanup_failed" text="Failed to clear the local encounter: {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
+    <string id="str_coop_unstuck_encounter_cleanup_failed" text="Falha ao limpar o encontro local: {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
     <string id="str_coop_unstuck_exited_menu" text="Saiu do menu do jogo travado." /> <!-- Exited the stuck game menu. -->
-    <string id="str_coop_unstuck_menu_exit_failed" text="Failed to exit the game menu: {ERROR}" /> <!-- Failed to exit the game menu: {ERROR} -->
+    <string id="str_coop_unstuck_menu_exit_failed" text="Falha ao sair do menu do jogo: {ERROR}" /> <!-- Failed to exit the game menu: {ERROR} -->
     <string id="str_coop_unstuck_report_line" text="[Destravar] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
     <string id="str_coop_village_denied_cooldown" text="Não foi possível iniciar a ação hostil: o vilarejo está se recuperando de uma ação hostil recente." /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
     <string id="str_coop_village_denied_generic" text="Não foi possível iniciar a ação hostil." /> <!-- Unable to start hostile action. -->

@@ -133,8 +133,8 @@ public class ValidateModuleState : ClientStateBase
             "Timed out after {Timeout}s waiting for the server to validate the connection",
             ValidationTimeout.TotalSeconds);
 
-        disconnectReason = new TextObject("{=str_coop_connection_validation_timed_out}Timed out waiting for the server to validate the connection.\n" +
-            "The server may be running an incompatible version of the mod.");
+        disconnectReason = new TextObject("{=str_coop_connection_validation_timed_out}" +
+            "Timed out waiting for the server to validate the connection.\nThe server may be running an incompatible version of the mod.");
         TearDown();
     }
 
@@ -158,8 +158,8 @@ public class ValidateModuleState : ClientStateBase
         // The server can only see that this client enabled a DLC it accepts, not whether this client can run it.
         if (!moduleValidator.ValidateNoDlc(moduleInfoProvider.GetModuleInfos(), out _))
         {
-            var unsupportedDlc = new TextObject("{=str_coop_connection_server_needs_unsupported_dlc}The server needs a DLC this co-op build can't run. " +
-                "The co-op log has the details.");
+            var unsupportedDlc = new TextObject("{=str_coop_connection_server_needs_unsupported_dlc}" +
+                "The server needs a DLC this co-op build can't run. The co-op log has the details.");
             RejectModuleValidation(unsupportedDlc);
             return;
         }
@@ -171,15 +171,13 @@ public class ValidateModuleState : ClientStateBase
     {
         if (string.IsNullOrEmpty(serverBuildVersion))
         {
-            return new TextObject("{=str_coop_connection_incompatible_build_unknown_server}Incompatible co-op mod build. " +
-                    "This client uses '{CLIENT_BUILD}', but the server did not report an exact build. " +
-                    "Update the co-op mod on both sides.")
+            return new TextObject("{=str_coop_connection_incompatible_build_unknown_server}" +
+                    "Incompatible co-op mod build. This client uses '{CLIENT_BUILD}', but the server did not report an exact build. Update the co-op mod on both sides.")
                 .SetTextVariable("CLIENT_BUILD", LiteralText.From(ModInformation.BuildVersion));
         }
 
-        return new TextObject("{=str_coop_connection_incompatible_build}Incompatible co-op mod build. " +
-                "This client uses '{CLIENT_BUILD}', but the server uses '{SERVER_BUILD}'. " +
-                "Update the co-op mod on both sides.")
+        return new TextObject("{=str_coop_connection_incompatible_build}" +
+                "Incompatible co-op mod build. This client uses '{CLIENT_BUILD}', but the server uses '{SERVER_BUILD}'. Update the co-op mod on both sides.")
             .SetTextVariable("CLIENT_BUILD", LiteralText.From(ModInformation.BuildVersion))
             .SetTextVariable("SERVER_BUILD", LiteralText.From(serverBuildVersion));
     }
@@ -187,8 +185,7 @@ public class ValidateModuleState : ClientStateBase
     private void RejectModuleValidation(TextObject reason)
     {
         // Not rendered here: this runs on the poller, and the message handler renders it on the game thread.
-        TextObject message = new TextObject("{=str_coop_connection_module_validation_failed}Module validation failed!\n" +
-                "Reason: {REASON}")
+        TextObject message = new TextObject("{=str_coop_connection_module_validation_failed}Module validation failed!\nReason: {REASON}")
             .SetTextVariable("REASON", reason);
         messageBroker.Publish(this, new ShowLocalizedInformation(message));
 

@@ -91,16 +91,6 @@ public class PatchFailureReportTests
     }
 
     [Fact]
-    public void Describe_MessageWithBraces_IsShownLiterally()
-    {
-        var failure = new InvalidOperationException("Bad value {NAME} in {=x}");
-
-        string text = ReportWith().Describe(failure).ToString();
-
-        Assert.EndsWith(" Bad value (NAME) in (=x)", text);
-    }
-
-    [Fact]
     public void Describe_WhenAssembliesCannotBeListed_FallsBack()
     {
         var report = new PatchFailureReport(() => throw new InvalidOperationException("unavailable"));

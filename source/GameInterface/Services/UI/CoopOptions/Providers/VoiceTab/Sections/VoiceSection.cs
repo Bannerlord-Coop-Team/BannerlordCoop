@@ -58,8 +58,8 @@ public sealed class VoiceSection : CoopOptionsSectionVM, ICoopKeybindingSection
     public override string Id => SectionId;
     public override bool CanApply => false;
     public string TitleText => new TextObject("{=str_coop_options_voice_title}Proximity voice").ToString();
-    public string DescriptionText => new TextObject("{=str_coop_options_voice_description}Talk to nearby players. " +
-        "Changes are saved immediately.").ToString();
+    public string DescriptionText => new TextObject("{=str_coop_options_voice_description}" +
+        "Talk to nearby players. Changes are saved immediately.").ToString();
     public string EnabledText => new TextObject("{=str_coop_options_voice_enable}Enable voice chat").ToString();
     public string InputText => new TextObject("{=str_coop_options_voice_input}Input").ToString();
     public string PlaybackText => new TextObject("{=str_coop_options_voice_playback}Playback").ToString();
@@ -252,8 +252,8 @@ public sealed class VoiceSection : CoopOptionsSectionVM, ICoopKeybindingSection
         }
         catch (Exception ex)
         {
-            settingsError = new TextObject("{=str_coop_options_voice_save_failed}Voice settings could not be saved. " +
-                "Change a setting to retry.").ToString();
+            settingsError = new TextObject("{=str_coop_options_voice_save_failed}" +
+                "Voice settings could not be saved. Change a setting to retry.").ToString();
             Logger.Warning(ex, "Voice settings update failed; gameplay continues");
         }
         RefreshStatus();

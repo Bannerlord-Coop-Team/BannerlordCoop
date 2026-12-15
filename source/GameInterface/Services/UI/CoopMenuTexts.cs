@@ -15,8 +15,8 @@ public static class CoopMenuTexts
     public static TextObject CoopOptionsHeader => new TextObject("{=str_coop_menu_options_header}Coop Options");
     public static TextObject ReportBug => new TextObject("{=str_coop_menu_report_bug}Report Coop Bug");
     public static TextObject InviteOverlayUnavailable => new TextObject(
-        "{=str_coop_menu_invite_overlay_unavailable}Steam overlay unavailable; " +
-        "friends can right-click you in the Steam friends list and choose Join Game");
+        "{=str_coop_menu_invite_overlay_unavailable}" +
+        "Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game");
 
     public static TextObject NoPassword => new TextObject("{=str_coop_connect_no_password}No password");
     public static TextObject PasswordRequired => new TextObject("{=str_coop_connect_password_required}Password required");

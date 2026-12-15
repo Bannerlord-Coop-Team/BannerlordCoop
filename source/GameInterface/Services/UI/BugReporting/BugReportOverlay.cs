@@ -156,8 +156,7 @@ internal sealed class BugReportOverlay : GlobalLayer, IBugReportOverlay
     private void HandleSubmitted()
     {
         ReleaseInputFocus();
-        var submitted = new TextObject("{=str_coop_bugreport_submitted}[Bug Report] Submitted to the server. " +
-            "Collecting consenting client logs.");
+        var submitted = new TextObject("{=str_coop_bugreport_submitted}[Bug Report] Submitted to the server. Collecting consenting client logs.");
         InformationText.Show(submitted);
     }
 
