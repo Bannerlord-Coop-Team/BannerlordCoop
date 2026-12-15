@@ -177,8 +177,9 @@ internal class LocationCharacterListPatches
         if (IsLocalPrisonBreakLocation(location)) return;
 
         // Registered first because ChangeLocation can spawn the NPC on the location host, which reads
-        // the entry id for its puppet record; unregistered if the add throws before the entry is in the
-        // list, so the next snapshot retries it.
+        // the entry id for its puppet record. If the add throws, an entry already in the list stays
+        // registered so a replay or the next snapshot matches it instead of adding a copy; one that
+        // never got in is unregistered.
         SyncedLocationCharacters.Register(locationCharacter, entryId);
         try
         {

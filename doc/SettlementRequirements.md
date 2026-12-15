@@ -221,10 +221,10 @@ via ilspycmd. File/line references are to the decompiled sources.
 - **R1 — Roster reconstruction replaces parallel seeded rolling.** Non-hosts suppress
   `SpawnLocationCharacters` wholesale (the roster event never fires locally), so their rosters hold
   only server-synced entries: heroes, plus non-hero NPCs the server added, each with a server entry
-  id. Ambient puppet records embed `LocationCharacterData` with that entry id; the non-host binder
-  first tries an existing **unbound** local entry with the same character and entry id (heroes match
-  on their null id), else reconstructs one (registered under the record's entry id when it has one)
-  via `LocationCharacterFactory` and the existing apply-side
+  id. Ambient puppet records embed `LocationCharacterData` with its entry id when the server issued
+  one; the non-host binder first tries an existing **unbound** local entry with the same character
+  and entry id (heroes match on their null id), else reconstructs one (registered under the record's
+  entry id when it has one) via `LocationCharacterFactory` and the existing apply-side
   helpers. This removes the fragile cross-client determinism contract (entry-time-dependent
   time-of-day/weather/prosperity counts) that occurrence-index matching would have needed; the
   ambient seed patch (`AmbientSpawnSeedPatch`) remains only for the host's own roll and is a

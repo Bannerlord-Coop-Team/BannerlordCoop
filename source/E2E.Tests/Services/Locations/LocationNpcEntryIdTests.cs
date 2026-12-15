@@ -172,7 +172,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         Assert.NotNull(spawned);
         var batch = Assert.Single(peer.Instance.InternalMessages.GetMessages<NetworkSpawnLocationAgents>());
         Assert.True(new LocationAgentSpawnBatchCodec().TryDecode(batch, out var records));
-        var record = Assert.Single(records, record => record.CharacterId == characterId);
+        var record = Assert.Single(records, candidate => candidate.CharacterId == characterId);
         Assert.Equal(entryId, record.RosterEntry.EntryId);
         var puppet = GetAgentInfo(peer, record.AgentId).Agent;
         peer.Instance.Call(() =>
@@ -201,15 +201,15 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
                 .Throws(failure)
                 .Pass();
             var character = client.Instance.GetRegisteredObject<CharacterObject>(characterId);
-            var location = client.Location;
 
             using (new AllowedThread())
             {
                 Assert.Same(failure, Assert.Throws<InvalidOperationException>(() =>
-                    LocationCharacterListPatches.AddEntry(location, LocationRosterSetup.CreateEntry(character), "7")));
+                    LocationCharacterListPatches.AddEntry(
+                        client.Location, LocationRosterSetup.CreateEntry(character), "7")));
             }
             var replay = LocationRosterSetup.CreateEntry(character);
-            LocationCharacterListPatches.AddLocationCharacter(location, replay, "7");
+            LocationCharacterListPatches.AddLocationCharacter(client.Location, replay, "7");
 
             var entry = Assert.Single(client.Location.GetCharacterList());
             Assert.Equal("7", SyncedLocationCharacters.GetEntryId(entry));
