@@ -177,7 +177,8 @@ internal class LocationCharacterListPatches
         if (IsLocalPrisonBreakLocation(location)) return;
 
         // Registered first because ChangeLocation can spawn the NPC on the location host, which reads
-        // the entry id for its puppet record; unregistered again if the add throws.
+        // the entry id for its puppet record; unregistered if the add throws before the entry is in the
+        // list, so the next snapshot retries it.
         SyncedLocationCharacters.Register(locationCharacter, entryId);
         try
         {
@@ -191,9 +192,12 @@ internal class LocationCharacterListPatches
                 location._ownerComplex.ChangeLocation(locationCharacter, null, location);
             }
         }
-        catch
+        catch (Exception exception)
         {
-            SyncedLocationCharacters.Unregister(locationCharacter);
+            Logger.Warning(exception, "[LocationNpc] Adding roster entry {EntryId} to {Location} threw",
+                entryId, location.StringId);
+            if (!location.GetCharacterList().Contains(locationCharacter))
+                SyncedLocationCharacters.Unregister(locationCharacter);
             throw;
         }
     }

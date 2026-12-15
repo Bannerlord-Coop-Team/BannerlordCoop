@@ -1,4 +1,5 @@
-﻿using GameInterface.Services.Locations;
+﻿using Common.Util;
+using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Messages;
 using GameInterface.Services.Locations.Patches;
 using Missions.Locations;
@@ -149,6 +150,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         Agent spawned = null!;
         host.Instance.Call(() =>
         {
+            // An active town encounter lets AddEntry's ChangeLocation reach the mission notify that spawns the NPC.
             Campaign.Current.LocationEncounter = new TownEncounter(host.Settlement);
             // Stands in for vanilla SpawnEnteringLocationCharacter, which spawns the arrival inside ChangeLocation.
             Mock.Get(host.Instance.CampaignMissionContext)
@@ -158,6 +160,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
                     spawned = Mission.Current.SpawnAgent(entry.GetAgentBuildData()
                         .Controller(AgentControllerType.AI).Team(host.Mission.DefenderTeam.Shell)));
         });
+        // An active town encounter lets the peer's AddEntry notify its mission through ChangeLocation.
         peer.Instance.Call(() => Campaign.Current.LocationEncounter = new TownEncounter(peer.Settlement));
 
         this.AddCharacterToLocation(instanceId.Split('|')[1], characterId);
@@ -169,11 +172,47 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         Assert.NotNull(spawned);
         var batch = Assert.Single(peer.Instance.InternalMessages.GetMessages<NetworkSpawnLocationAgents>());
         Assert.True(new LocationAgentSpawnBatchCodec().TryDecode(batch, out var records));
-        Assert.Equal(entryId, Assert.Single(records, record => record.CharacterId == characterId).RosterEntry.EntryId);
+        var record = Assert.Single(records, record => record.CharacterId == characterId);
+        Assert.Equal(entryId, record.RosterEntry.EntryId);
+        var puppet = GetAgentInfo(peer, record.AgentId).Agent;
         peer.Instance.Call(() =>
         {
             var entry = Assert.Single(peer.Location.GetCharacterList());
             Assert.Equal(entryId, SyncedLocationCharacters.GetEntryId(entry));
+            Assert.Same(entry.AgentOrigin, puppet.Origin);
+        });
+    }
+
+    [Fact]
+    public void AddEntry_MissionNotifyThrowsAfterInsert_KeepsEntryTrackedForReplay()
+    {
+        var (instanceId, _) = CreateSettlement("A");
+        var characterId = this.CreateSyncedCharacter();
+        var client = EnterLocation(Clients.First(), instanceId);
+        var failure = new InvalidOperationException("spawn failed");
+        client.Instance.Call(() =>
+        {
+            // An active town encounter lets AddEntry's ChangeLocation reach the mission notify.
+            Campaign.Current.LocationEncounter = new TownEncounter(client.Settlement);
+            // Vanilla ChangeLocation inserts the entry before the notify, so this throw leaves it in the list.
+            Mock.Get(client.Instance.CampaignMissionContext)
+                .SetupSequence(mission =>
+                    mission.OnCharacterLocationChanged(It.IsAny<LocationCharacter>(), null, client.Location))
+                .Throws(failure)
+                .Pass();
+            var character = client.Instance.GetRegisteredObject<CharacterObject>(characterId);
+            var location = client.Location;
+
+            using (new AllowedThread())
+            {
+                Assert.Same(failure, Assert.Throws<InvalidOperationException>(() =>
+                    LocationCharacterListPatches.AddEntry(location, LocationRosterSetup.CreateEntry(character), "7")));
+            }
+            var replay = LocationRosterSetup.CreateEntry(character);
+            LocationCharacterListPatches.AddLocationCharacter(location, replay, "7");
+
+            var entry = Assert.Single(client.Location.GetCharacterList());
+            Assert.Equal("7", SyncedLocationCharacters.GetEntryId(entry));
         });
     }
 }

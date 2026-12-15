@@ -85,7 +85,6 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
         // No matching local entry (ambient crowd, which non-hosts never roll themselves, R1, or a server
         // NPC whose add has not arrived yet): reconstruct one from the record and add it DIRECTLY to the
         // character list. No ChangeLocation notify (the puppet spawner owns the spawning).
-        // The entry keeps its entry id, so a later server add can't replace a fallback built here.
         MobileParty originParty = null;
         if (!string.IsNullOrEmpty(rosterData.OriginPartyId) &&
             !objectManager.TryGetObject(rosterData.OriginPartyId, out originParty))
@@ -117,8 +116,8 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
 
         location._characterList ??= new List<LocationCharacter>();
         location._characterList.Add(entry);
-        // Records with a server entry id join the synced roster, so the next snapshot matches this
-        // entry instead of re-adding it.
+        // Records with a server entry id join the synced roster, so the next snapshot or a late server
+        // add matches this entry instead of adding it again.
         if (!string.IsNullOrEmpty(rosterData.EntryId))
             SyncedLocationCharacters.Register(entry, rosterData.EntryId);
         return true;
