@@ -63,8 +63,9 @@ internal static class PeaceBarterPatch
 
         if (!ContainerProvider.TryResolve<IObjectManager>(out var objectManager) ||
             !ContainerProvider.TryResolve<INetwork>(out var network) ||
+            !ContainerProvider.TryResolve<IBarterConversationContextResolver>(out var contextResolver) ||
             !objectManager.TryGetId(targetHero, out var targetHeroId) ||
-            !LordBarterPatch.TryGetConversationContext(barterData, objectManager, out var context, out var contextId))
+            !contextResolver.TryGetConversationContext(barterData, out var context, out var contextId))
         {
             ShowMessage("Unable to send the peace barter to the server.");
             return false;
@@ -209,7 +210,8 @@ internal static class PeaceBarterPatch
                    settlementId == pendingContextId;
         }
 
-        // The server always answers, and peace can free the lord before that answer arrives.
+        // Keep the offer pending until the server answers. Accepted peace can free the lord first,
+        // so custody can't show whether the talk ended.
         if (pendingContext == PeaceConversationContext.PlayerPartyPrisoner)
             return true;
 

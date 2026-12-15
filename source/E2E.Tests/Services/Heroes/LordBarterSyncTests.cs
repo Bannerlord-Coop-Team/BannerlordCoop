@@ -193,9 +193,8 @@ public class LordBarterSyncTests : MapEventTestBase
             Assert.Null(targetHero.PartyBelongedTo);
 
             var barter = new BarterData(playerHero, targetHero, playerParty.Party, null, null);
-            Assert.True(LordBarterPatch.TryGetConversationContext(
+            Assert.True(client.Resolve<IBarterConversationContextResolver>().TryGetConversationContext(
                 barter,
-                client.ObjectManager,
                 out var lordContext,
                 out var lordContextId));
             Assert.Equal(PeaceConversationContext.Settlement, lordContext);
@@ -255,8 +254,8 @@ public class LordBarterSyncTests : MapEventTestBase
 
             var barter = new BarterData(playerHero, targetHero, playerParty.Party, targetParty.Party, null);
 
-            Assert.True(LordBarterPatch.TryGetConversationContext(
-                barter, client.ObjectManager, out var lordContext, out var lordContextId));
+            Assert.True(client.Resolve<IBarterConversationContextResolver>().TryGetConversationContext(
+                barter, out var lordContext, out var lordContextId));
             Assert.Equal(PeaceConversationContext.Settlement, lordContext);
             Assert.Equal(settlementId, lordContextId);
         });
@@ -287,8 +286,8 @@ public class LordBarterSyncTests : MapEventTestBase
 
             var barter = new BarterData(playerHero, targetHero, playerParty.Party, targetParty.Party, null);
 
-            Assert.True(LordBarterPatch.TryGetConversationContext(
-                barter, client.ObjectManager, out var lordContext, out _));
+            Assert.True(client.Resolve<IBarterConversationContextResolver>().TryGetConversationContext(
+                barter, out var lordContext, out _));
             Assert.Equal(PeaceConversationContext.MapParty, lordContext);
         });
     }
@@ -1213,8 +1212,8 @@ public class LordBarterSyncTests : MapEventTestBase
 
                 // conversation_leave_faction_barter_consequence passes PartyBelongedTo?.Party, null here.
                 var barter = new BarterData(playerHero, targetHero, playerParty.Party, null, null);
-                Assert.True(LordBarterPatch.TryGetConversationContext(
-                    barter, client.ObjectManager, out var context, out var contextId));
+                Assert.True(client.Resolve<IBarterConversationContextResolver>().TryGetConversationContext(
+                    barter, out var context, out var contextId));
                 Assert.Equal(PeaceConversationContext.PlayerPartyPrisoner, context);
                 Assert.Equal(player.PartyId, contextId);
             });
@@ -1225,9 +1224,11 @@ public class LordBarterSyncTests : MapEventTestBase
         }
     }
 
-    /// <summary>Peace can free the held lord before the server answers; the offer must still wait for it (#4712).</summary>
+    /// <summary>
+    /// Peace with a held lord sends the captor context and waits for the server even if the lord is freed.
+    /// </summary>
     [Fact]
-    public void PeaceBarter_PrisonerReleasedBeforeServerAnswers_SecondOfferWaitsAndAnswerCompletes()
+    public void PeaceBarter_PrisonerHeldByPlayerParty_SendsCaptorContextAndWaitsForServerAnswer()
     {
         var client = Clients.First();
         var router = Server.Resolve<TestNetworkRouter>();

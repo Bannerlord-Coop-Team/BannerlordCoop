@@ -223,6 +223,12 @@ internal sealed class PeaceBarterHandler : IHandler
         }
 
         var context = (PeaceConversationContext)request.Context;
+        if (targetHero.IsPrisoner && context != PeaceConversationContext.PlayerPartyPrisoner)
+        {
+            reason = "That lord cannot negotiate this peace agreement.";
+            return false;
+        }
+
         if (context == PeaceConversationContext.MapParty)
         {
             if (!objectManager.TryGetObject(request.ContextId, out PartyBase targetPartyBase) ||
@@ -276,13 +282,13 @@ internal sealed class PeaceBarterHandler : IHandler
             return false;
         }
 
-        if (!CanNegotiatePeace(playerHero, playerParty, targetHero, out reason))
+        if (!CanNegotiatePeace(playerHero, targetHero, out reason))
             return false;
 
         return true;
     }
 
-    private static bool CanNegotiatePeace(Hero playerHero, PartyBase playerParty, Hero targetHero, out string reason)
+    private static bool CanNegotiatePeace(Hero playerHero, Hero targetHero, out string reason)
     {
         reason = null;
         var playerClan = playerHero?.Clan;
@@ -297,12 +303,10 @@ internal sealed class PeaceBarterHandler : IHandler
             return false;
         }
 
-        var heldByAnotherParty = targetHero.IsPrisoner && targetHero.PartyBelongedToAsPrisoner != playerParty;
         var minorFactionAtConstantWar = targetClan.IsMinorFaction &&
             Campaign.Current.Models.DiplomacyModel.IsAtConstantWar(targetFaction, playerFaction);
         var bothInKingdoms = targetClan.Kingdom != null && playerClan.Kingdom != null;
-        if (heldByAnotherParty ||
-            targetClan.IsRebelClan ||
+        if (targetClan.IsRebelClan ||
             targetClan.IsUnderMercenaryService ||
             minorFactionAtConstantWar ||
             bothInKingdoms)
