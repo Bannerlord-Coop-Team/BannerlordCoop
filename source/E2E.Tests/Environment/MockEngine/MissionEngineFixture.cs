@@ -1309,8 +1309,11 @@ public sealed class MissionEngineFixture : IDisposable
         return false;
     }
 
-    private static bool Agent_SetWeaponAmountInSlot(Agent __instance, EquipmentIndex __0, short __1, bool __2) =>
-        !__2 || !TrySetMirroredWeaponAmount(__instance, __0, __1);
+    private static bool Agent_SetWeaponAmountInSlot(Agent __instance, EquipmentIndex __0, short __1, bool __2)
+    {
+        if (!__2) return true;
+        return !TrySetMirroredWeaponAmount(__instance, __0, __1);
+    }
 
     // Sets the slot's amount on the agent's mirror; false when the agent has no mirror.
     internal static bool TrySetMirroredWeaponAmount(Agent agent, EquipmentIndex slot, short amount)

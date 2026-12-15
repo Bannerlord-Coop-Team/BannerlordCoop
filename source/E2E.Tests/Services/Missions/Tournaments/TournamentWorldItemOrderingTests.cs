@@ -4522,7 +4522,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                 Agent picker = ObjectHelper.SkipConstructor<Agent>();
                 MissionWeapon original = CreateWeapon(itemObject);
                 original.Amount = 1;
-                // Synthetic inputs to the rollback queue: vanilla would fill this 1 of 10 slot to 10 from the nine round pile.
+                // The picker fills its 1 of 10 quiver from a 15 round pile, fires 3 and fills it again from that pile.
                 MissionEquipment equipment = CreateEquipment(original);
                 AgentEquipmentShim.Track(picker, equipment);
                 Guid pickerId = Guid.NewGuid();
@@ -4530,11 +4530,11 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                 Assert.True(agentRegistry.TryRegisterAgent("observer", pickerId, picker));
 
                 MissionWeapon worldWeapon = CreateWeapon(itemObject);
-                worldWeapon.Amount = 9;
-                MissionWeapon firstResult = CreateWeapon(itemObject);
-                firstResult.Amount = 3;
-                MissionWeapon secondResult = firstResult;
-                secondResult.Amount = 6;
+                worldWeapon.Amount = 15;
+                MissionWeapon filled = CreateWeapon(itemObject);
+                filled.Amount = 10;
+                MissionWeapon afterFiring = filled;
+                afterFiring.Amount = 7;
                 SpawnedItemEntity worldItem = new RecordingWorldItemSpawner().AddPresent(worldWeapon);
                 worldItem.Id = new MissionObjectId(91, true);
 
@@ -4547,7 +4547,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     objectManager);
                 messageBroker.Publish(this, new WorldItemIdentityPending(worldItem));
 
-                equipment[EquipmentIndex.Weapon0] = firstResult;
+                equipment[EquipmentIndex.Weapon0] = filled;
                 messageBroker.Publish(
                     this,
                     new WeaponPickedup(
@@ -4559,14 +4559,14 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         null,
                         new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
                         original.Amount,
-                        9,
-                        3,
-                        7,
+                        15,
+                        10,
+                        6,
                         false,
-                        firstResult,
+                        filled,
                         previousSlotWeapon: original));
 
-                equipment[EquipmentIndex.Weapon0] = secondResult;
+                // The picker fires 3 rounds, then refills from the pile, so the slot holds 10 again.
                 messageBroker.Publish(
                     this,
                     new WeaponPickedup(
@@ -4577,18 +4577,20 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         null,
                         null,
                         new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
-                        3,
-                        7,
+                        afterFiring.Amount,
                         6,
-                        4,
+                        10,
+                        3,
                         false,
-                        secondResult,
-                        previousSlotWeapon: firstResult));
+                        filled,
+                        previousSlotWeapon: afterFiring));
 
                 messageBroker.Publish(this, new WorldItemIdentityAbandoned(worldItem));
 
+                // The later refill rolls back first, to the 7 left after firing. The first pickup's 10 is then gone, so
+                // it is stale and the fired rounds are not given back; in forward order the slot would end at 1.
                 Assert.Same(original.Item, equipment[EquipmentIndex.Weapon0].Item);
-                Assert.Equal(original.Amount, equipment[EquipmentIndex.Weapon0].Amount);
+                Assert.Equal(afterFiring.Amount, equipment[EquipmentIndex.Weapon0].Amount);
             }
             finally
             {

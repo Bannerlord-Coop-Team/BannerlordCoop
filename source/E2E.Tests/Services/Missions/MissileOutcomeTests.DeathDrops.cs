@@ -28,6 +28,7 @@ public partial class MissileOutcomeTests
     private const short LargeBagExtraRounds = 5;
     private const short ResyncedPickups = 9; // One past the pending limit, which is when a client asks for a resync.
     private const short ResyncedRemainder = QuiverRounds - ResyncedPickups;
+    private const EquipmentIndex CasualtySlot = EquipmentIndex.Weapon0;
 
     [Theory]
     [InlineData(WeaponClass.OneHandedSword, 0)]
@@ -82,7 +83,7 @@ public partial class MissileOutcomeTests
         {
             client.Instance.Call(() => ReplayDeath(client));
             client.Receive(drop);
-            PickUpAfterLateNativeDrop(client, native, drop, 0);
+            PickUpAfterLateNativeDrop(client, native, drop, expectedSlotAmount: 0);
         });
     }
 
@@ -103,7 +104,7 @@ public partial class MissileOutcomeTests
                 client.Mission.Shell.CurrentState = Mission.State.Continuing;
                 client.Drops.Tick(0f);
             });
-            PickUpAfterLateNativeDrop(client, native, drop, 0);
+            PickUpAfterLateNativeDrop(client, native, drop, expectedSlotAmount: 0);
         });
     }
 
@@ -145,7 +146,7 @@ public partial class MissileOutcomeTests
         RunVictimDrop(WeaponClass.OneHandedSword, (client, _, native, drop) =>
         {
             client.Instance.Call(() => ReplayBufferedDeath(client, () => client.Receive(drop)));
-            PickUpAfterLateNativeDrop(client, native, drop, 0);
+            PickUpAfterLateNativeDrop(client, native, drop, expectedSlotAmount: 0);
         }, bufferVictim: true);
     }
 
@@ -156,7 +157,7 @@ public partial class MissileOutcomeTests
         {
             client.Receive(drop);
             client.Instance.Call(() => ReplayBufferedDeath(client));
-            PickUpAfterLateNativeDrop(client, native, drop, 0);
+            PickUpAfterLateNativeDrop(client, native, drop, expectedSlotAmount: 0);
         }, bufferVictim: true);
     }
 
@@ -167,24 +168,64 @@ public partial class MissileOutcomeTests
         {
             var agents = client.Instance.Resolve<INetworkAgentRegistry>();
             using var tracker = new DeathDropTracker(agents);
-            const EquipmentIndex slot = EquipmentIndex.Weapon0;
-            NetworkWeaponDropped Drop(Guid agentId) => new(Guid.NewGuid(), agentId, slot, Guid.NewGuid(), "peer",
-                "enemy_drop", null, null, 0, Vec3.Zero, Mat3.Identity, 0, false, 0f, null, false, isCasualtyDrop: true);
-
             Guid unspawned = Guid.NewGuid();
-            tracker.Expect(Drop(unspawned));
-            Assert.True(tracker.TryTake(unspawned, slot, out _));
+            tracker.Expect(CasualtyDrop(unspawned));
+            Assert.True(tracker.TryTake(unspawned, CasualtySlot, out _));
 
             Assert.True(agents.RemoveAgent(client.VictimId));
             agents.ForgetCosmeticAgent(client.Victim);
-            tracker.Expect(Drop(client.VictimId));
-            Assert.False(tracker.TryTake(client.VictimId, slot, out _));
+            tracker.Expect(CasualtyDrop(client.VictimId));
+            Assert.False(tracker.TryTake(client.VictimId, CasualtySlot, out _));
 
             Assert.True(agents.TryRegisterAgent("peer", client.VictimId, client.Victim));
-            tracker.Expect(Drop(client.VictimId));
-            Assert.True(tracker.TryTake(client.VictimId, slot, out _));
+            tracker.Expect(CasualtyDrop(client.VictimId));
+            Assert.True(tracker.TryTake(client.VictimId, CasualtySlot, out _));
         }));
     }
+
+    [Fact]
+    public void CasualtyDrop_IsNotAwaitedOnceAnotherAgentRegistersUnderItsVictimsId()
+    {
+        RunReplacedCasualtyWait((agents, _, victimId) =>
+        {
+            Agent replacement = ObjectHelper.SkipConstructor<Agent>();
+            Assert.True(agents.TryRegisterAgent("peer", victimId, replacement));
+            Assert.True(agents.TryGetAgentInfo(victimId, out var info));
+            Assert.Same(replacement, info.Agent);
+        });
+    }
+
+    [Fact]
+    public void CasualtyDrop_IsNotAwaitedOnceItsVictimRegistersUnderANewId()
+    {
+        RunReplacedCasualtyWait((agents, victim, _) =>
+        {
+            Guid newId = Guid.NewGuid();
+            Assert.True(agents.TryRegisterAgent("peer", newId, victim));
+            Assert.True(agents.TryGetAgentInfo(newId, out var info));
+            Assert.Same(victim, info.Agent);
+        });
+    }
+
+    // The victim deregisters with its casualty drop awaited, then a new registration takes its id or its agent.
+    private void RunReplacedCasualtyWait(Action<INetworkAgentRegistry, Agent, Guid> register)
+    {
+        RunClients((client, _, _) => client.Instance.Call(() =>
+        {
+            var agents = client.Instance.Resolve<INetworkAgentRegistry>();
+            using var tracker = new DeathDropTracker(agents);
+            Assert.True(agents.RemoveAgent(client.VictimId));
+            tracker.Expect(CasualtyDrop(client.VictimId));
+
+            register(agents, client.Victim, client.VictimId);
+
+            Assert.False(tracker.TryTake(client.VictimId, CasualtySlot, out _));
+        }));
+    }
+
+    private static NetworkWeaponDropped CasualtyDrop(Guid agentId) => new(Guid.NewGuid(), agentId, CasualtySlot,
+        Guid.NewGuid(), "peer", "enemy_drop", null, null, 0, Vec3.Zero, Mat3.Identity, 0, false, 0f, null, false,
+        isCasualtyDrop: true);
 
     [Fact]
     public void ReplicatedDeathDrop_PartialPickupThenOwnerDrop_LateNativeDropLeavesOnlyRemainder()
@@ -198,7 +239,7 @@ public partial class MissileOutcomeTests
                     drop.WorldItemId, resultingWorldItemAmount: 7, worldItemConsumed: false, pickupId: Guid.NewGuid()));
             });
             client.Receive(drop);
-            PickUpAfterLateNativeDrop(client, native, drop, 7);
+            PickUpAfterLateNativeDrop(client, native, drop, expectedSlotAmount: 7);
         });
     }
 
@@ -365,7 +406,8 @@ public partial class MissileOutcomeTests
         TakeDrop(client, client.Shooter, remaining, native);
     }
 
-    private static void PickUpAfterLateNativeDrop(Client client, NativeFixture native, NetworkWeaponDropped drop, short amount)
+    private static void PickUpAfterLateNativeDrop(Client client, NativeFixture native, NetworkWeaponDropped drop,
+        short expectedSlotAmount)
     {
         client.Instance.Call(() => Assert.True(client.Items.TryGet(drop.WorldItemId, out _)));
         AssertLateCopyRemoved(client, native, drop);
@@ -376,7 +418,7 @@ public partial class MissileOutcomeTests
             TakeDrop(client, client.Shooter, canonical, native);
             var pickup = Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
             Assert.Equal(drop.WorldItemId, pickup.WorldItemId);
-            Assert.Equal(amount, pickup.ResultingSlotAmount);
+            Assert.Equal(expectedSlotAmount, pickup.ResultingSlotAmount);
         });
     }
 

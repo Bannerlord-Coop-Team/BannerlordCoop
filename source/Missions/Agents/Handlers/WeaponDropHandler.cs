@@ -751,13 +751,6 @@ public class WeaponDropHandler : IWeaponDropHandler
         }
     }
 
-    // No native copy was seen and the victim is not registered here, so a casualty's later copy must be removed.
-    private void RecordUnobservedDrop(NetworkWeaponDropped message, SpawnedItemEntity item)
-    {
-        RecordApplied(message, item);
-        deathDrops.Expect(message);
-    }
-
     private void TrackObservedDrop(Guid agentId, WeaponDropped dropped)
     {
         var key = (agentId, dropped.EquipmentIndex);
@@ -974,7 +967,9 @@ public class WeaponDropHandler : IWeaponDropHandler
                 !TrySpawnCanonical(message, ref canonical, out registeredItem))
                 return;
 
-            RecordUnobservedDrop(message, registeredItem);
+            RecordApplied(message, registeredItem);
+            // No native copy was seen and the victim is not registered here, so a casualty's later copy is removed.
+            deathDrops.Expect(message);
             ForwardAcceptedDrop(message);
             return;
         }
