@@ -5,6 +5,7 @@ using Common.Network;
 using Common.Network.Coalescing;
 using Common.Network.Messages;
 using Common.Util;
+using GameInterface.Localization;
 using GameInterface.Configuration;
 using GameInterface.Services.AnchorPoints.Interfaces;
 using GameInterface.Services.BloodFeuds.Interfaces;
@@ -1369,64 +1370,64 @@ internal class PlayerPartyInteractionHandler : IHandler
         var message = GetTradeRefusalMessage(tradeRefusedReason) ?? GetOutcomeMessage(outcomeType);
         if (message == null) return;
 
-        InformationManager.DisplayMessage(new InformationMessage(message));
+        InformationText.Show(message);
     }
 
     // Why the server refused a trade both players accepted, or null when it didn't.
-    private static string GetTradeRefusalMessage(PlayerPartyTradeRefusedReason tradeRefusedReason)
+    private static TextObject GetTradeRefusalMessage(PlayerPartyTradeRefusedReason tradeRefusedReason)
     {
         switch (tradeRefusedReason)
         {
             case PlayerPartyTradeRefusedReason.PartyMissing:
-                return GameTexts.FindText("str_coop_player_trade_refused_party_missing").ToString();
+                return GameTexts.FindText("str_coop_player_trade_refused_party_missing");
             case PlayerPartyTradeRefusedReason.LastShipAtSea:
-                return GameTexts.FindText("str_coop_player_trade_refused_last_ship_at_sea").ToString();
+                return GameTexts.FindText("str_coop_player_trade_refused_last_ship_at_sea");
             case PlayerPartyTradeRefusedReason.MarriageUnavailable:
-                return GameTexts.FindText("str_coop_player_trade_refused_marriage_unavailable").ToString();
+                return GameTexts.FindText("str_coop_player_trade_refused_marriage_unavailable");
             case PlayerPartyTradeRefusedReason.BloodFeudLeaderChanged:
-                return GameTexts.FindText("str_coop_player_trade_refused_blood_feud_leader_changed").ToString();
+                return GameTexts.FindText("str_coop_player_trade_refused_blood_feud_leader_changed");
             case PlayerPartyTradeRefusedReason.BloodFeudEnded:
-                return GameTexts.FindText("str_coop_player_trade_refused_blood_feud_ended").ToString();
+                return GameTexts.FindText("str_coop_player_trade_refused_blood_feud_ended");
             case PlayerPartyTradeRefusedReason.Error:
-                return GameTexts.FindText("str_coop_player_trade_refused_error").ToString();
+                return GameTexts.FindText("str_coop_player_trade_refused_error");
             default:
                 return null;
         }
     }
 
     // The message an ended interaction shows, or null for outcomes that show none.
-    internal static string GetOutcomeMessage(PlayerPartyInteractionOutcomeType outcomeType)
+    internal static TextObject GetOutcomeMessage(PlayerPartyInteractionOutcomeType outcomeType)
     {
         switch (outcomeType)
         {
             case PlayerPartyInteractionOutcomeType.TradeAccepted:
-                return new TextObject("{=str_coop_interaction_barter_accepted}Barter offer accepted.").ToString();
+                return new TextObject("{=str_coop_interaction_barter_accepted}Barter offer accepted.");
             case PlayerPartyInteractionOutcomeType.TradeDeclined:
-                return new TextObject("{=str_coop_interaction_trade_declined}Trade proposal declined.").ToString();
+                return new TextObject("{=str_coop_interaction_trade_declined}Trade proposal declined.");
             case PlayerPartyInteractionOutcomeType.ProposalWithdrawn:
-                return GameTexts.FindText("str_coop_player_interaction_withdrawn").ToString();
+                return GameTexts.FindText("str_coop_player_interaction_withdrawn");
             case PlayerPartyInteractionOutcomeType.ClanJoinAccepted:
-                return new TextObject("{=str_coop_interaction_clan_service_accepted}Clan service proposal accepted.").ToString();
+                return new TextObject("{=str_coop_interaction_clan_service_accepted}Clan service proposal accepted.");
             case PlayerPartyInteractionOutcomeType.ClanJoinDeclined:
-                return new TextObject("{=str_coop_interaction_clan_service_declined}Clan service proposal declined.").ToString();
+                return new TextObject("{=str_coop_interaction_clan_service_declined}Clan service proposal declined.");
             case PlayerPartyInteractionOutcomeType.MarriageAccepted:
-                return GameTexts.FindText("str_coop_marriage_accepted").ToString();
+                return GameTexts.FindText("str_coop_marriage_accepted");
             case PlayerPartyInteractionOutcomeType.MarriageDeclined:
-                return GameTexts.FindText("str_coop_marriage_declined").ToString();
+                return GameTexts.FindText("str_coop_marriage_declined");
             case PlayerPartyInteractionOutcomeType.VassalAccepted:
-                return new TextObject("{=str_coop_interaction_vassalage_accepted}Vassalage offer accepted.").ToString();
+                return new TextObject("{=str_coop_interaction_vassalage_accepted}Vassalage offer accepted.");
             case PlayerPartyInteractionOutcomeType.VassalDeclined:
-                return new TextObject("{=str_coop_interaction_vassalage_declined}Vassalage offer declined.").ToString();
+                return new TextObject("{=str_coop_interaction_vassalage_declined}Vassalage offer declined.");
             case PlayerPartyInteractionOutcomeType.MercenaryAccepted:
-                return new TextObject("{=str_coop_interaction_mercenary_accepted}Mercenary offer accepted.").ToString();
+                return new TextObject("{=str_coop_interaction_mercenary_accepted}Mercenary offer accepted.");
             case PlayerPartyInteractionOutcomeType.MercenaryDeclined:
-                return new TextObject("{=str_coop_interaction_mercenary_declined}Mercenary offer declined.").ToString();
+                return new TextObject("{=str_coop_interaction_mercenary_declined}Mercenary offer declined.");
             case PlayerPartyInteractionOutcomeType.MapTrackingAccepted:
-                return GameTexts.FindText("str_coop_map_tracking_accepted").ToString();
+                return GameTexts.FindText("str_coop_map_tracking_accepted");
             case PlayerPartyInteractionOutcomeType.MapTrackingDeclined:
-                return GameTexts.FindText("str_coop_map_tracking_declined").ToString();
+                return GameTexts.FindText("str_coop_map_tracking_declined");
             case PlayerPartyInteractionOutcomeType.MapTrackingStopped:
-                return GameTexts.FindText("str_coop_map_tracking_stopped").ToString();
+                return GameTexts.FindText("str_coop_map_tracking_stopped");
             default:
                 return null;
         }

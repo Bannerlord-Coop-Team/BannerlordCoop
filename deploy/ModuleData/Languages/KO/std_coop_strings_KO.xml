@@ -146,9 +146,7 @@ Enrolled competitors:
     <string id="str_coop_blood_feud_not_enough_gold" text="피의 대가를 지불할 골드가 부족하여 {CLAN}와(과)의 피의 분쟁이 끝나지 않았습니다." /> <!-- You no longer have enough gold to pay the blood money, so your blood feud with the {CLAN} hasn't ended. -->
     <string id="str_coop_blood_feud_player_clan_agreement_only" text="다른 플레이어의 클랜과의 피의 분쟁은 그 클랜을 이끄는 플레이어와의 거래에서 합의해야만 끝낼 수 있습니다." /> <!-- A blood feud with another player's clan can only be ended by agreeing to it in a trade with the player who leads that clan. -->
     <string id="str_coop_boardgame_already_playing" text="이미 보드게임을 하고 있습니다." /> <!-- You are already playing a board game. -->
-    <string id="str_coop_boardgame_challenge_accept" text="수락" /> <!-- Accept -->
     <string id="str_coop_boardgame_challenge_body" text="{PLAYER_NAME}이(가) {GAME_NAME}을(를) 하고 싶어 합니다." /> <!-- {PLAYER_NAME} wants to play {GAME_NAME}. -->
-    <string id="str_coop_boardgame_challenge_decline" text="거절" /> <!-- Decline -->
     <string id="str_coop_boardgame_challenge_declined" text="보드 게임 도전이 거절되었습니다." /> <!-- Board game challenge declined. -->
     <string id="str_coop_boardgame_challenge_sent" text="보드게임 도전을 보냈습니다." /> <!-- Board game challenge sent. -->
     <string id="str_coop_boardgame_challenge_title" text="보드게임 도전" /> <!-- Board Game Challenge -->
@@ -164,7 +162,6 @@ Enrolled competitors:
     <string id="str_coop_bugreport_enter_summary" text="요약을 입력하십시오." /> <!-- Enter a summary. -->
     <string id="str_coop_bugreport_logsharing_body" text="전용 서버가 진단용 버그 리포트를 생성할 때, 이 클라이언트의 현재 BannerlordCoop 로그를 전용 서버로 전송하고, 동의한 다른 클라이언트의 로그와 함께 묶어 BannerlordCoop 버그 리포트 서비스에 제출하도록 허용하시겠습니까? 리포트는 신고한 플레이어의 네트워크 ID가 포함된 공개 GitHub 이슈를 생성합니다. 서버는 또한 모든 리포트마다 현재 캠페인 저장 파일과 해당 협동 세션 데이터를 생성하여 업로드합니다. 저장 데이터와 포함된 서버 및 클라이언트 로그는 공개적으로 접근 가능한 링크에 업로드되며, 원격 삭제나 만료는 보장되지 않습니다. 리포트는 coop unstuck 명령어와 같은 복구 동작에 의해 자동으로 생성될 수 있습니다. 서버 저장 파일과 로그에는 플레이어 이름, Steam ID, IP 주소, 파일 경로, 게임플레이 또는 네트워크 세부 정보가 포함될 수 있습니다. 실행 시 명령어 인수와 일반적인 자격 증명 값은 로그에서 가려집니다. 클라이언트 저장 파일, 설정 파일, 메모리 덤프는 포함되지 않습니다. 이 클라이언트의 로그를 로컬에만 보관하려면 '괜찮습니다'를 선택하세요. 이 경우에도 서버 캠페인 저장 파일과 해당 협동 세션 데이터는 포함됩니다. 나중에 coop.bug_report_log_sharing enable 또는 disable로 변경할 수 있습니다." /> <!-- When the dedicated server creates a diagnostic bug report, allow this client's current BannerlordCoop log to be sent to the dedicated server, packaged with logs from other consenting clients, and submitted to BannerlordCoop's bug-report service? Reports create a public GitHub issue containing the reporting player's network ID. The server also creates and uploads its current campaign save and paired co-op session data for every report. The save data and included server and client logs are uploaded to publicly accessible links, and remote deletion or expiry is not guaranteed. Reports may be triggered automatically by recovery actions such as the coop unstuck command. The server save and logs may contain player names, Steam IDs, IP addresses, file paths, and gameplay or network details. Runtime command arguments and common credential values are redacted from logs. Client saves, configuration files, and memory dumps are not included. Choose No thanks to keep this client's log local; the server campaign save and paired co-op session data are still included. Change this later with coop.bug_report_log_sharing enable or disable. -->
     <string id="str_coop_bugreport_logsharing_title" text="협동 진단 로그를 공유하시겠습니까?" /> <!-- Share Co-op Diagnostic Logs? -->
-    <string id="str_coop_bugreport_report_bug" text="Coop 버그 신고" /> <!-- Report Coop Bug -->
     <string id="str_coop_bugreport_send_failed" text="버그 보고서를 보낼 수 없습니다." /> <!-- The bug report could not be sent. -->
     <string id="str_coop_bugreport_submit_consent_body" text="이 리포트를 제출하면 네트워크 ID, 요약 및 설명이 전용 서버와 BannerlordCoop 버그 리포트 서비스로 전송됩니다. 신고자의 네트워크 ID는 공개 GitHub 이슈에 게시됩니다. 서버는 리포트와 함께 현재 캠페인 저장 파일과 해당 협동 세션 데이터를 생성하여 업로드합니다. 저장 데이터와 포함된 서버 및 클라이언트 로그는 공개적으로 접근 가능한 링크에 업로드되며, 원격 삭제나 만료는 보장되지 않습니다. 허용하면 이 클라이언트의 현재 BannerlordCoop 로그를 리포트와 함께 공유하는 기능도 활성화됩니다. 서버 저장 파일과 로그에는 플레이어 이름, Steam ID, IP 주소, 파일 경로, 게임플레이 또는 네트워크 세부 정보가 포함될 수 있습니다. 실행 시 명령어 인수와 일반적인 자격 증명 값은 로그에서 가려집니다. 클라이언트 저장 파일, 설정 파일, 메모리 덤프는 포함되지 않습니다. 진단 로그 공유를 활성화하고 이 리포트를 제출하려면 '허용'을 선택하세요. 이 버그 리포트를 취소하려면 '괜찮습니다'를 선택하세요. 로그 공유는 나중에 coop.bug_report_log_sharing enable 또는 disable로 변경할 수 있습니다." /> <!-- Submitting this report sends your network ID, summary, and description to the dedicated server and BannerlordCoop's bug-report service. The reporting network ID is published in a public GitHub issue. The server creates and uploads its current campaign save and paired co-op session data with the report. The save data and included server and client logs are uploaded to publicly accessible links, and remote deletion or expiry is not guaranteed. Allowing also enables sharing this client's current BannerlordCoop log with the report. The server save and logs may contain player names, Steam IDs, IP addresses, file paths, and gameplay or network details. Runtime command arguments and common credential values are redacted from logs. Client saves, configuration files, and memory dumps are not included. Choose Allow to enable diagnostic log sharing and submit this report. Choose No thanks to cancel this bug report. Change log sharing later with coop.bug_report_log_sharing enable or disable. -->
     <string id="str_coop_bugreport_submit_consent_title" text="진단 정보를 공유하고 버그 보고서를 제출하시겠습니까?" /> <!-- Share Diagnostics and Submit Bug Report? -->
@@ -267,11 +264,8 @@ Enrolled competitors:
     <string id="str_coop_clan_workshops_leader_only" text="클랜 지도자만 작업장을 구매할 수 있습니다." /> <!-- Only the clan leader can buy workshops. -->
     <string id="str_coop_clanless" text="클랜 없음" /> <!-- Clanless -->
     <string id="str_coop_common_allow" text="허용" /> <!-- Allow -->
-    <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
-    <string id="str_coop_common_donate" text="후원하기" /> <!-- Donate -->
-    <string id="str_coop_common_join_community" text="커뮤니티 참여" /> <!-- Join the Community -->
     <string id="str_coop_common_no_thanks" text="괜찮습니다" /> <!-- No thanks -->
-    <string id="str_coop_common_rent_server" text="서버 대여" /> <!-- Rent a Server -->
+    <string id="str_coop_common_refresh" text="새로고침" /> <!-- Refresh -->
     <string id="str_coop_common_submit" text="제출" /> <!-- Submit -->
     <string id="str_coop_connect_access" text="접근" /> <!-- Access -->
     <string id="str_coop_connect_compatible" text="호환됨" /> <!-- Compatible -->
@@ -279,8 +273,6 @@ Enrolled competitors:
     <string id="str_coop_connect_direct_header" text="직접 연결" /> <!-- Direct Connection -->
     <string id="str_coop_connect_discovery_unavailable" text="Steam 로비 검색을 사용할 수 없습니다." /> <!-- Steam lobby discovery is unavailable. -->
     <string id="str_coop_connect_filter_any_password" text="비밀번호 무관" /> <!-- Any Password -->
-    <string id="str_coop_connect_filter_no_password" text="비밀번호 없음" /> <!-- No Password -->
-    <string id="str_coop_connect_filter_password_required" text="비밀번호 필요" /> <!-- Password Required -->
     <string id="str_coop_connect_hide" text="숨기기" /> <!-- Hide -->
     <string id="str_coop_connect_host_name" text="호스트 이름" /> <!-- Host Name -->
     <string id="str_coop_connect_host_search_placeholder" text="호스트 이름 입력..." /> <!-- Type a host name... -->
@@ -297,11 +289,9 @@ Enrolled competitors:
     <string id="str_coop_connect_password_hint" text="호스트가 설정한 세션 비밀번호입니다. 호스트가 설정하지 않았다면 비워 두십시오." /> <!-- The session password set by the host. Leave empty if the host has not set one. -->
     <string id="str_coop_connect_password_label" text="비밀번호:" /> <!-- Password: -->
     <string id="str_coop_connect_password_required" text="비밀번호 필요" /> <!-- Password required -->
-    <string id="str_coop_connect_password_too_long" text="오류: 비밀번호는 {MAX_LENGTH}자를 초과할 수 없습니다" /> <!-- ERROR: The password cannot exceed {MAX_LENGTH} characters -->
     <string id="str_coop_connect_protocol_mismatch" text="호스트의 프로토콜 버전은 {HOST_VERSION}이고, 당신의 프로토콜 버전은 {LOCAL_VERSION}입니다." /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
-    <string id="str_coop_connect_refresh" text="새로고침" /> <!-- Refresh -->
-    <string id="str_coop_connect_resolve_failed" text="오류: 연결 주소를 확인할 수 없습니다:" /> <!-- ERROR: The connection address could not be resolved: -->
-    <string id="str_coop_connect_search_failed" text="Steam 로비를 검색할 수 없습니다:" /> <!-- Could not search Steam lobbies: -->
+    <string id="str_coop_connect_resolve_failed_error" text="ERROR: The connection address could not be resolved: {ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
+    <string id="str_coop_connect_search_failed_error" text="Could not search Steam lobbies: {ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
     <string id="str_coop_connect_searching_lobbies" text="호스팅 중인 Steam 로비를 검색하는 중..." /> <!-- Searching for hosted Steam lobbies... -->
     <string id="str_coop_connect_server_address" text="서버 주소:" /> <!-- Server Address: -->
     <string id="str_coop_connect_server_address_hint" text="협동 서버의 IP 주소 또는 호스트 이름입니다. 사용자 지정 포트는 localhost:4300처럼 콜론 뒤에 추가하십시오. 생략하면 포트 4200을 사용합니다." /> <!-- The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted. -->
@@ -364,6 +354,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_sending_character" text="캐릭터를 호스트로 보내는 중..." /> <!-- Sending your character to the host... -->
     <string id="str_coop_connection_server_needs_unsupported_dlc" text="서버에 이 협동 빌드가 실행할 수 없는 DLC가 필요합니다. 자세한 내용은 Coop 로그를 확인하십시오." /> <!-- The server needs a DLC this co-op build can't run. The co-op log has the details. -->
     <string id="str_coop_connection_server_restarting" text="서버가 다시 시작하는 중입니다. 몇 분 후에 다시 시도하십시오." /> <!-- The server is restarting. Try again in a few minutes. -->
+    <string id="str_coop_connection_start_refused" text="다른 협동 세션이 아직 시작 중입니다. 잠시 후 다시 참여해 보십시오" /> <!-- Another co-op session is still starting; try joining again shortly -->
     <string id="str_coop_connection_stop_waiting" text="대기 중단" /> <!-- Stop Waiting -->
     <string id="str_coop_connection_stopped_waiting" text="협동 서버 대기를 중단했습니다. 서버 창은 직접 닫을 때까지 열려 있습니다." /> <!-- Stopped waiting for the co-op server. Its window stays open until you close it. -->
     <string id="str_coop_connection_switching_to_hero" text="당신의 영웅으로 전환하는 중..." /> <!-- Switching to your hero... -->
@@ -490,7 +481,6 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_loading_game_mode" text="Coop" /> <!-- Coop -->
     <string id="str_coop_location_character_busy" text="다른 플레이어가 대화 중인 인물과는 대화할 수 없습니다" /> <!-- You cannot talk to this character while another player is talking to them -->
     <string id="str_coop_location_fixed_npc_farewell" text="잘 가게." /> <!-- Farewell. -->
-    <string id="str_coop_location_interaction_title" text="상호작용" /> <!-- INTERACTION -->
     <string id="str_coop_map_tracking_accepted" text="이제 지도에서 서로의 위치를 추적합니다." /> <!-- You are now tracking each other on the map. -->
     <string id="str_coop_map_tracking_declined" text="지도 추적 요청이 거절되었습니다." /> <!-- Map tracking request declined. -->
     <string id="str_coop_map_tracking_request" text="서로의 위치를 계속 파악해 둡시다." /> <!-- We should keep track of each other. -->
@@ -533,8 +523,15 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_marriage_spouse_too_many_workshops" text="{SPOUSE}이(가) 합류하면 당신 클랜의 작업장 한도를 초과합니다. 상대가 먼저 작업장을 매각해야 합니다." /> <!-- {SPOUSE} joining would exceed your clan's workshop limit. They must sell workshops first. -->
     <string id="str_coop_marriage_spouse_vassal" text="{SPOUSE}은(는) 당신의 클랜에 합류하기 전에 자신의 왕국을 떠나야 합니다." /> <!-- {SPOUSE} must leave their kingdom before joining your clan. -->
     <string id="str_coop_menu_cannot_delete_saves" text="여기서는 저장 파일을 삭제할 수 없습니다" /> <!-- Cannot delete saves from here -->
+    <string id="str_coop_menu_discord" text="Discord" /> <!-- Discord -->
+    <string id="str_coop_menu_donate" text="후원하기" /> <!-- Donate -->
     <string id="str_coop_menu_host_sandbox" text="협동 샌드박스 호스팅" /> <!-- Host Co-op Sandbox -->
+    <string id="str_coop_menu_invite_overlay_unavailable" text="Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game" /> <!-- Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game -->
+    <string id="str_coop_menu_join_community" text="커뮤니티 참여" /> <!-- Join the Community -->
     <string id="str_coop_menu_join_sandbox" text="협동 샌드박스 참여" /> <!-- Join Co-op Sandbox -->
+    <string id="str_coop_menu_options_header" text="Coop 설정" /> <!-- Coop Options -->
+    <string id="str_coop_menu_rent_server" text="서버 대여" /> <!-- Rent a Server -->
+    <string id="str_coop_menu_report_bug" text="Coop 버그 신고" /> <!-- Report Coop Bug -->
     <string id="str_coop_modules_save_has_naval" text="'{SAVE_NAME}' 저장 파일은 NavalDLC로 만들어져 War Sails를 끈 상태에서는 불러올 수 없습니다. NavalDLC 없이 만든 저장 파일로 호스팅하거나 War Sails를 켜십시오." /> <!-- Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on. -->
     <string id="str_coop_modules_save_missing_naval" text="'{SAVE_NAME}' 저장 파일은 NavalDLC 없이 만들어졌으며, 캠페인에 나중에 추가할 수 없습니다. NavalDLC로 만든 저장 파일로 호스팅하거나 War Sails를 끄십시오." /> <!-- Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off. -->
     <string id="str_coop_modules_unsupported_body" text="Bannerlord Coop은 추가 모듈과 함께 사용하면 불안정할 수 있습니다. 다음 활성 모듈은 지원되지 않습니다:&#xA;&#xA;{MODULES}&#xA;&#xA;계속 진행할 경우 그에 따른 위험은 본인이 부담합니다." /> <!-- Bannerlord Coop may be unstable when used with additional modules. The following active modules are not supported:
@@ -545,7 +542,6 @@ Continue at your own risk. -->
     <string id="str_coop_modules_unsupported_dont_show_again" text="다시 표시하지 않음" /> <!-- Don't Show Again -->
     <string id="str_coop_modules_unsupported_title" text="추가 모듈 감지됨" /> <!-- Additional Modules Detected -->
     <string id="str_coop_naval_setup_failed" text="해상 전투를 시작할 수 없습니다." /> <!-- Unable to start the naval battle. -->
-    <string id="str_coop_notice_ok" text="확인" /> <!-- Ok -->
     <string id="str_coop_notice_title" text="공지" /> <!-- Notice -->
     <string id="str_coop_options_apply_failed" text="Coop 설정을 업데이트하지 못했습니다." /> <!-- Coop options unsuccessfully updated. -->
     <string id="str_coop_options_apply_succeeded" text="Coop 설정이 업데이트되었습니다." /> <!-- Coop options successfully updated. -->
@@ -554,7 +550,6 @@ Continue at your own risk. -->
     <string id="str_coop_options_color_blue" text="파란색" /> <!-- Blue -->
     <string id="str_coop_options_color_green" text="초록색" /> <!-- Green -->
     <string id="str_coop_options_color_red" text="빨간색" /> <!-- Red -->
-    <string id="str_coop_options_header" text="Coop 설정" /> <!-- Coop Options -->
     <string id="str_coop_options_kill_feed_description" text="당신과 당신의 소대가 처치한 기록이 모든 플레이어의 처치 피드에 이 색으로 표시됩니다" /> <!-- Kills from you and your own troops will show this color in the kill-feed to all players -->
     <string id="str_coop_options_map_time_description" text="임무 중에 표시되는 지도 시간 표시를 설정합니다." /> <!-- Configure the map time display shown while inside missions. -->
     <string id="str_coop_options_nameplates_always" text="항상" /> <!-- Always -->
@@ -616,6 +611,7 @@ Continue at your own risk. -->
     <string id="str_coop_party_parley_unavailable" text="공유 캠페인에서는 아직 부대와 협상을 시작할 수 없습니다." /> <!-- You can't start a parley with a party in a shared campaign yet. -->
     <string id="str_coop_party_pending_changes_reset" text="부대가 업데이트되었습니다. 대기 중인 변경 사항이 초기화되었습니다." /> <!-- Party updated. Pending changes reset. -->
     <string id="str_coop_player_delete_denied" text="서버가 삭제 요청을 거부했습니다." /> <!-- The server denied the delete request. -->
+    <string id="str_coop_player_delete_denied_line" text="[DeletePlayer] {REASON}" /> <!-- [DeletePlayer] {REASON} -->
     <string id="str_coop_player_interaction_waiting_cancel" text="{NAME}의 응답을 기다리는 중... (Esc로 취소)" /> <!-- Awaiting response from {NAME}... (Esc to cancel) -->
     <string id="str_coop_player_interaction_withdrawn" text="요청이 철회되었습니다." /> <!-- The request was withdrawn. -->
     <string id="str_coop_player_party_blood_feud_barterable" text="피의 분쟁 종식" /> <!-- End blood feud -->
@@ -635,6 +631,7 @@ Continue at your own risk. -->
     <string id="str_coop_ransom_no_longer_enough_gold" text="몸값을 지불할 골드가 더 이상 부족합니다." /> <!-- You no longer have enough gold to pay the ransom. -->
     <string id="str_coop_romance_server_rejected" text="서버가 구애 요청을 거부했습니다." /> <!-- The server rejected the romance request. -->
     <string id="str_coop_server_managed_player_received_damage" text="클라이언트에서는 이 설정을 관리할 수 없습니다. 서버가 관리합니다." /> <!-- Managing this option is disabled on clients; the server does this. -->
+    <string id="str_coop_server_stopped" text="Server has been stopped" /> <!-- Server has been stopped -->
     <string id="str_coop_session_advertised_address_failed" text="공개된 주소 '{ADDRESS}:{PORT}'에 연결할 수 없습니다" /> <!-- Could not connect to the advertised address '{ADDRESS}:{PORT}' -->
     <string id="str_coop_session_already_in_session" text="이미 협동 세션에 있습니다. 다른 세션에 참여하려면 먼저 나가십시오" /> <!-- Already in a co-op session; leave it before joining another -->
     <string id="str_coop_session_host_client_start_failed" text="협동 클라이언트를 시작할 수 없습니다. 독립 실행형 서버는 직접 닫을 때까지 열려 있습니다" /> <!-- Could not start the co-op client; the standalone server remains open until you close it -->
@@ -644,15 +641,21 @@ Continue at your own risk. -->
     <string id="str_coop_session_hosted_server_still_running" text="호스팅한 협동 서버가 아직 실행 중입니다. 다시 호스팅하기 전에 독립 실행형 서버 창을 닫으십시오" /> <!-- A hosted co-op server is still running; close its standalone server window before hosting again -->
     <string id="str_coop_session_invalid_visibility" text="올바른 서버 공개 범위 설정을 선택하십시오" /> <!-- Choose a valid server visibility setting -->
     <string id="str_coop_session_invites_unreachable" text="Steam 초대가 켜져 있지만 사용할 수 있는 공개 주소나 Steam 릴레이가 없습니다. 친구가 연결할 수 없습니다" /> <!-- Steam invites are on but no public address or Steam relay is available; friends cannot connect -->
+    <string id="str_coop_session_join_host_mod_version_missing" text="The host did not advertise a co-op mod version" /> <!-- The host did not advertise a co-op mod version -->
+    <string id="str_coop_session_join_host_newer_version" text="The host is running a newer co-op version; update your mod to join" /> <!-- The host is running a newer co-op version; update your mod to join -->
+    <string id="str_coop_session_join_invalid_port" text="The co-op lobby has no valid port" /> <!-- The co-op lobby has no valid port -->
+    <string id="str_coop_session_join_lobby_join_failed" text="Could not join the Steam lobby" /> <!-- Could not join the Steam lobby -->
+    <string id="str_coop_session_join_lobby_read_failed" text="Could not read the Steam lobby" /> <!-- Could not read the Steam lobby -->
+    <string id="str_coop_session_join_mod_version_mismatch" text="The host is running co-op mod {HOST_VERSION}; this client is running {CLIENT_VERSION}" /> <!-- The host is running co-op mod {HOST_VERSION}; this client is running {CLIENT_VERSION} -->
+    <string id="str_coop_session_join_no_public_address" text="The host has not set a public address on their co-op screen, so this session cannot be joined yet" /> <!-- The host has not set a public address on their co-op screen, so this session cannot be joined yet -->
+    <string id="str_coop_session_join_not_coop_lobby" text="This Steam lobby is not a co-op session" /> <!-- This Steam lobby is not a co-op session -->
     <string id="str_coop_session_password_required" text="이 서버는 비밀번호가 필요합니다." /> <!-- This server requires a password. -->
     <string id="str_coop_session_password_title" text="서버 비밀번호" /> <!-- Server Password -->
     <string id="str_coop_session_password_too_long" text="비밀번호는 {MAX_LENGTH}자를 초과할 수 없습니다" /> <!-- Password cannot exceed {MAX_LENGTH} characters -->
     <string id="str_coop_session_return_to_menu_to_host" text="협동 세션을 호스팅하려면 주 메뉴로 돌아가십시오" /> <!-- Return to the main menu to host a co-op session -->
     <string id="str_coop_session_return_to_menu_to_join" text="협동 세션에 참여하려면 주 메뉴로 돌아가십시오" /> <!-- Return to the main menu to join a co-op session -->
     <string id="str_coop_session_server_closed_before_start" text="세션이 시작되기 전에 협동 서버가 닫혔습니다" /> <!-- The co-op server closed before the session could start -->
-    <string id="str_coop_session_server_password_too_long" text="서버 비밀번호는 {MAX_LENGTH}자를 초과할 수 없습니다" /> <!-- The server password cannot exceed {MAX_LENGTH} characters -->
     <string id="str_coop_session_server_process_start_failed" text="협동 서버 프로세스를 시작할 수 없습니다" /> <!-- Could not start the co-op server process -->
-    <string id="str_coop_session_start_refused" text="다른 협동 세션이 아직 시작 중입니다. 잠시 후 다시 참여해 보십시오" /> <!-- Another co-op session is still starting; try joining again shortly -->
     <string id="str_coop_session_starting_server" text="협동 서버를 시작하는 중입니다. 서버가 준비되면 자동으로 참여합니다" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
     <string id="str_coop_session_steam_connection_no_address" text="호스트와의 Steam 연결을 설정할 수 없으며, 대신 사용할 공개 주소도 호스트가 공유하지 않았습니다" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
     <string id="str_coop_siege_break_in_changed_losses" text="침입이 완료되기 전에 공성전 상황이 바뀌었습니다. 그곳까지 가는 동안 이미 소대 {LOST}명을 잃었습니다." /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
@@ -686,7 +689,9 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_time_label" text="지도 시간: {MODE}" /> <!-- Map Time: {MODE} -->
     <string id="str_coop_unstuck_awaiting_captivity_release" text="서버의 포로 해방을 기다리는 중입니다. 해방 절차에서 로컬 상태가 복원됩니다." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="로컬 정착지/조우 상태를 초기화했습니다." /> <!-- Cleared the local settlement/encounter state. -->
+    <string id="str_coop_unstuck_encounter_cleanup_failed" text="Failed to clear the local encounter: {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
     <string id="str_coop_unstuck_exited_menu" text="멈춰 있던 게임 메뉴에서 나왔습니다." /> <!-- Exited the stuck game menu. -->
+    <string id="str_coop_unstuck_menu_exit_failed" text="Failed to exit the game menu: {ERROR}" /> <!-- Failed to exit the game menu: {ERROR} -->
     <string id="str_coop_unstuck_report_line" text="[갇힘 해제] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
     <string id="str_coop_village_denied_cooldown" text="적대적 행동을 시작할 수 없습니다: 마을이 최근의 적대적 행동에서 회복하는 중입니다." /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
     <string id="str_coop_village_denied_generic" text="적대적 행동을 시작할 수 없습니다." /> <!-- Unable to start hostile action. -->

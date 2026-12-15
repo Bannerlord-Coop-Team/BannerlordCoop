@@ -1,4 +1,5 @@
-﻿using GameInterface.Services.Kingdoms.Data;
+﻿using GameInterface.Localization;
+using GameInterface.Services.Kingdoms.Data;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -53,8 +54,10 @@ namespace GameInterface.Services.Kingdoms
         {
             if (waitingClans == null || waitingClans.Count == 0)
             {
+                var allVotesReceived = new TextObject("{=str_coop_kingdom_all_votes_received}All votes received. " +
+                    "Resolving...");
                 return new KingdomDecisionWaitingFeedback(
-                    FormatHeader(hasSubmitted, new TextObject("{=str_coop_kingdom_all_votes_received}All votes received. Resolving...")),
+                    FormatHeader(hasSubmitted, allVotesReceived),
                     CreateEmptyColumns());
             }
 
@@ -65,8 +68,9 @@ namespace GameInterface.Services.Kingdoms
                 names.Add(FormatWaitingClan(clan));
             }
 
+            var waitingForPlayers = new TextObject("{=str_coop_kingdom_waiting_for_remaining_players}Waiting for remaining players:");
             return new KingdomDecisionWaitingFeedback(
-                FormatHeader(hasSubmitted, new TextObject("{=str_coop_kingdom_waiting_for_remaining_players}Waiting for remaining players:")),
+                FormatHeader(hasSubmitted, waitingForPlayers),
                 SplitIntoColumns(names));
         }
 
@@ -81,19 +85,26 @@ namespace GameInterface.Services.Kingdoms
 
         internal static string FormatWaitingClan(KingdomDecisionRoundClanStatusData clan)
         {
-            bool showClan = !string.Equals(clan.PlayerNames, clan.ClanName, StringComparison.OrdinalIgnoreCase);
-            if (!showClan && clan.IsConnected) return clan.PlayerNames;
+            bool namesMatchClan = string.Equals(clan.PlayerNames, clan.ClanName, StringComparison.OrdinalIgnoreCase);
+            if (namesMatchClan && clan.IsConnected) return clan.PlayerNames;
 
-            TextObject label = (showClan, clan.IsConnected) switch
+            TextObject label;
+            if (namesMatchClan)
             {
-                (true, true) => new TextObject("{=str_coop_kingdom_waiting_clan}{PLAYERS} ({CLAN})"),
-                (true, false) => new TextObject("{=str_coop_kingdom_waiting_clan_disconnected}{PLAYERS} ({CLAN}, disconnected)"),
-                _ => new TextObject("{=str_coop_kingdom_waiting_disconnected}{PLAYERS} (disconnected)"),
-            };
+                label = new TextObject("{=str_coop_kingdom_waiting_disconnected}{PLAYERS} (disconnected)");
+            }
+            else if (clan.IsConnected)
+            {
+                label = new TextObject("{=str_coop_kingdom_waiting_clan}{PLAYERS} ({CLAN})");
+            }
+            else
+            {
+                label = new TextObject("{=str_coop_kingdom_waiting_clan_disconnected}{PLAYERS} ({CLAN}, disconnected)");
+            }
 
             return label
-                .SetTextVariable("PLAYERS", clan.PlayerNames)
-                .SetTextVariable("CLAN", clan.ClanName)
+                .SetTextVariable("PLAYERS", LiteralText.From(clan.PlayerNames))
+                .SetTextVariable("CLAN", LiteralText.From(clan.ClanName))
                 .ToString();
         }
 

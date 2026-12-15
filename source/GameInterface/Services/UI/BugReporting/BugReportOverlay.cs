@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Messaging;
+using GameInterface.Localization;
 using GameInterface.Services.BugReporting;
 using GameInterface.Services.UI.CoopOptions;
 using GameInterface.Services.UI.CoopOptions.Providers.BugReportTab;
@@ -147,7 +148,7 @@ internal sealed class BugReportOverlay : GlobalLayer, IBugReportOverlay
         }
         catch (Exception)
         {
-            dataSource.SetSubmissionError(BugReportVM.SendFailedText);
+            dataSource.SetSubmissionFailed();
             FocusForm();
         }
     }
@@ -155,8 +156,9 @@ internal sealed class BugReportOverlay : GlobalLayer, IBugReportOverlay
     private void HandleSubmitted()
     {
         ReleaseInputFocus();
-        InformationManager.DisplayMessage(new InformationMessage(
-            new TextObject("{=str_coop_bugreport_submitted}[Bug Report] Submitted to the server. Collecting consenting client logs.").ToString()));
+        var submitted = new TextObject("{=str_coop_bugreport_submitted}[Bug Report] Submitted to the server. " +
+            "Collecting consenting client logs.");
+        InformationText.Show(submitted);
     }
 
     private void FocusForm()

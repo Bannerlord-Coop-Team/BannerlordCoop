@@ -1,4 +1,5 @@
-﻿using GameInterface.Services.Chat.Messages;
+﻿using GameInterface.Localization;
+using GameInterface.Services.Chat.Messages;
 using System;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
@@ -63,9 +64,13 @@ internal sealed class ChatChannelVM : ViewModel
     {
         get
         {
-            string name = IsMuted
-                ? new TextObject("{=str_coop_chat_channel_muted}{NAME} (Muted)").SetTextVariable("NAME", displayName).ToString()
-                : displayName;
+            string name = displayName;
+            if (IsMuted)
+            {
+                TextObject mutedName = new TextObject("{=str_coop_chat_channel_muted}{NAME} (Muted)")
+                    .SetTextVariable("NAME", LiteralText.From(displayName));
+                name = mutedName.ToString();
+            }
             return HasUnreadMessages ? $"{name} *" : name;
         }
     }

@@ -28,8 +28,9 @@ public class MainMenuState : ClientStateBase
 {
     private static readonly ILogger Logger = LogManager.GetLogger<MainMenuState>();
 
-    private static string ValidationStartFailedNotice =>
-        new TextObject("{=str_coop_connection_validation_start_failed}Coop could not start validating modules. See the coop log for details.").ToString();
+    private static TextObject ValidationStartFailedNotice =>
+        new TextObject("{=str_coop_connection_validation_start_failed}Coop could not start validating modules. " +
+            "See the coop log for details.");
 
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
@@ -102,7 +103,7 @@ public class MainMenuState : ClientStateBase
         {
             loadingInterface.ShowLoadingScreen(
                 joinAttempt.Title,
-                SharedTexts.ApplyingPatches);
+                ConnectionTexts.ApplyingPatches);
             gameInterface.PatchAll();
         }
         catch (Exception e)
@@ -116,7 +117,7 @@ public class MainMenuState : ClientStateBase
         {
             loadingInterface.SetLoadingMessage(
                 joinAttempt.Title,
-                new TextObject("{=str_coop_connection_validating_modules}Validating modules...").ToString());
+                new TextObject("{=str_coop_connection_validating_modules}Validating modules..."));
             Logic.ValidateModules();
         }
         catch (Exception e)
@@ -149,7 +150,7 @@ public class MainMenuState : ClientStateBase
             AbandonJoin(closeText: null);
 
             HideJoinAttempt();
-            InformationManager.DisplayMessage(new InformationMessage(joinAttempt.CancelledNotice));
+            InformationText.Show(joinAttempt.CancelledNotice);
         }
         catch
         {
@@ -158,7 +159,7 @@ public class MainMenuState : ClientStateBase
         }
     }
 
-    private void AbandonJoin(string closeText)
+    private void AbandonJoin(TextObject closeText)
     {
         // Held lobby membership would keep a host slot and make a retried join no-op.
         if (joinAttempt.Intent == JoinIntent.PlayerSteam)
@@ -187,7 +188,7 @@ public class MainMenuState : ClientStateBase
             loadingInterface.ShowLoadingScreen(joinAttempt.Title, joinAttempt.Description);
             try
             {
-                joinAttemptOverlay.Show(joinAttempt.CancelLabel);
+                joinAttemptOverlay.Show(joinAttempt.CancelLabel.ToString());
             }
             catch
             {

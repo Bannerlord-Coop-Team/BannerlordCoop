@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Network;
+using GameInterface.Localization;
 using GameInterface.Policies;
 using GameInterface.Services.Barters.Messages;
 using GameInterface.Services.Heroes.Extensions;
@@ -14,7 +15,6 @@ using TaleWorlds.CampaignSystem.BarterSystem.Barterables;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
-using TaleWorlds.Library;
 using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Barters.Patches;
@@ -58,7 +58,8 @@ internal static class PeaceBarterPatch
         var targetHero = barterData.OtherHero;
         if (targetHero == null)
         {
-            ShowMessage(new TextObject("{=str_coop_barter_peace_counterparty_unavailable}The peace counterparty is no longer available.").ToString());
+            var unavailableText = new TextObject("{=str_coop_barter_peace_counterparty_unavailable}The peace counterparty is no longer available.");
+            InformationText.Show(unavailableText);
             return false;
         }
 
@@ -67,13 +68,15 @@ internal static class PeaceBarterPatch
             !objectManager.TryGetId(targetHero, out var targetHeroId) ||
             !TryGetConversationContext(barterData, objectManager, out var context, out var contextId))
         {
-            ShowMessage(new TextObject("{=str_coop_barter_peace_unsendable}Unable to send the peace barter to the server.").ToString());
+            var unsendableText = new TextObject("{=str_coop_barter_peace_unsendable}Unable to send the peace barter to the server.");
+            InformationText.Show(unsendableText);
             return false;
         }
 
         if (!TryCreateTerms(offeredBarterables, objectManager, out var terms))
         {
-            ShowMessage(new TextObject("{=str_coop_barter_peace_invalid_term}This peace offer contains a barter term that co-op cannot validate.").ToString());
+            var invalidTerm = new TextObject("{=str_coop_barter_peace_invalid_term}This peace offer contains a barter term that co-op cannot validate.");
+            InformationText.Show(invalidTerm);
             return false;
         }
 
@@ -132,9 +135,9 @@ internal static class PeaceBarterPatch
             if (shouldCompleteUi)
                 ContinueConversationIfInProgress();
 
-            ShowMessage(string.IsNullOrWhiteSpace(result.Reason)
-                ? new TextObject("{=str_coop_barter_peace_server_rejected}The server rejected the peace barter.").ToString()
-                : result.Reason);
+            var fallback = new TextObject("{=str_coop_barter_peace_server_rejected}The server rejected the peace barter.");
+            TextObject reason = LiteralText.OrFallback(result.Reason, fallback);
+            InformationText.Show(reason);
             return;
         }
 
@@ -368,7 +371,4 @@ internal static class PeaceBarterPatch
         term = new PeaceBarterTerm(type, ownerHeroId, prisonerId, null, true, amount);
         return true;
     }
-
-    private static void ShowMessage(string message)
-        => InformationManager.DisplayMessage(new InformationMessage(message));
 }

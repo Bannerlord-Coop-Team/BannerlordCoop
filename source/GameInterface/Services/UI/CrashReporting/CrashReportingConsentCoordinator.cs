@@ -11,12 +11,12 @@ public class CrashReportingConsentCoordinator
 {
     public const string TabId = "CrashReporting";
     public const string SectionId = "Consent";
-    public static string PromptTitle => new TextObject("{=str_coop_crashreport_title}Automatic Crash Reports").ToString();
-    public static string PromptText => new TextObject(
+    public static TextObject PromptTitle => new TextObject("{=str_coop_crashreport_title}Automatic Crash Reports");
+    public static TextObject PromptText => new TextObject(
         "{=str_coop_crashreport_body}Enable Bannerlord's automatic crash-report mode? " +
         "A full report may include process memory, logs, configuration files, and your newest save. " +
         "BannerlordCoop separately keeps local crash diagnostics and never uploads them. " +
-        "Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files.").ToString();
+        "Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files.");
 
     private readonly ICoopOptionsStore optionsStore;
     private readonly Action requestAutoreport;
@@ -55,13 +55,17 @@ public class CrashReportingConsentCoordinator
             return;
 
         promptShown = true;
+        string title = PromptTitle.ToString();
+        string body = PromptText.ToString();
+        string affirmativeText = new TextObject("{=str_coop_crashreport_enable}Enable").ToString();
+        string negativeText = SharedTexts.NoThanks.ToString();
         showInquiry(new InquiryData(
-            PromptTitle,
-            PromptText,
+            title,
+            body,
             true,
             true,
-            new TextObject("{=str_coop_crashreport_enable}Enable").ToString(),
-            SharedTexts.NoThanks,
+            affirmativeText,
+            negativeText,
             () => RecordDecision(true),
             () => RecordDecision(false)));
     }

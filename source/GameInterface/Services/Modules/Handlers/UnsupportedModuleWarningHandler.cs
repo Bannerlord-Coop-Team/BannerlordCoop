@@ -17,7 +17,7 @@ namespace GameInterface.Services.Modules.Handlers;
 /// </summary>
 public class UnsupportedModuleWarningHandler
 {
-    public static string PromptTitle => new TextObject("{=str_coop_modules_unsupported_title}Additional Modules Detected").ToString();
+    public static TextObject PromptTitle => new TextObject("{=str_coop_modules_unsupported_title}Additional Modules Detected");
     public const string TabId = "Warnings";
     public const string SectionId = "UnsupportedModules";
 
@@ -77,13 +77,17 @@ public class UnsupportedModuleWarningHandler
         }
         
         promptShown = true;
+        string title = PromptTitle.ToString();
+        string body = BuildPromptText(unsupportedModuleLabels);
+        string affirmativeText = SharedTexts.Continue.ToString();
+        string negativeText = new TextObject("{=str_coop_modules_unsupported_dont_show_again}Don't Show Again").ToString();
         showInquiry(new InquiryData(
-            PromptTitle,
-            BuildPromptText(unsupportedModuleLabels),
+            title,
+            body,
             true,
             true,
-            SharedTexts.Continue,
-            new TextObject("{=str_coop_modules_unsupported_dont_show_again}Don't Show Again").ToString(),
+            affirmativeText,
+            negativeText,
             null,
             SupressWarning));
     }
@@ -190,10 +194,11 @@ public class UnsupportedModuleWarningHandler
 
     private static string BuildPromptText(string[] moduleLabels)
     {
-        return new TextObject("{=str_coop_modules_unsupported_body}Bannerlord Coop may be unstable when used with additional modules. " +
-                              "The following active modules are not supported:\n\n{MODULES}\n\nContinue at your own risk.")
-            .SetTextVariable("MODULES", string.Join("\n", moduleLabels.Select(label => "- " + label)))
-            .ToString();
+        string moduleList = string.Join("\n", moduleLabels.Select(label => "- " + label));
+        TextObject prompt = new TextObject("{=str_coop_modules_unsupported_body}Bannerlord Coop may be unstable when used with additional modules. " +
+                "The following active modules are not supported:\n\n{MODULES}\n\nContinue at your own risk.")
+            .SetTextVariable("MODULES", LiteralText.From(moduleList));
+        return prompt.ToString();
     }
 }
 /// <summary>

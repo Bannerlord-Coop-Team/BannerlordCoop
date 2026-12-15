@@ -1,6 +1,5 @@
 ﻿using Common;
 using Common.Messaging;
-using GameInterface.Localization;
 using GameInterface.Services.MobileParties.Messages.Unstuck;
 using GameInterface.Services.UI.BugReporting;
 using GameInterface.Services.UI.CoopOptions;
@@ -34,7 +33,8 @@ internal class EscapeMenuCoopOptionsPatch
     private static readonly TextObject UnstuckText = new TextObject("{=str_coop_escmenu_unstuck}I'm stuck");
 
     private static readonly TextObject UnstuckConfirmText = new TextObject(
-        "{=str_coop_escmenu_unstuck_confirm}Force your party out of any captivity, battle, siege camp, settlement or followed army?");
+        "{=str_coop_escmenu_unstuck_confirm}Force your party out of any captivity, battle, siege camp, " +
+            "settlement or followed army?");
 
     [HarmonyPostfix]
     static void AddCoopOptionsItem(MapScreen __instance, List<EscapeMenuItemVM> __result)
@@ -46,7 +46,7 @@ internal class EscapeMenuCoopOptionsPatch
 
         int coopOptionsIndex = campaignOptionsIndex + 1;
         __result.Insert(coopOptionsIndex, new EscapeMenuItemVM(
-            SharedTexts.CoopOptionsHeader,
+            CoopMenuTexts.CoopOptionsHeader,
             _ => ScreenManager.PushScreen(ViewCreatorManager.CreateScreenView<CoopOptionsUI>()),
             identifier: null,
             getIsDisabledAndReason: () => new Tuple<bool, TextObject>(false, new TextObject("")),
@@ -56,7 +56,7 @@ internal class EscapeMenuCoopOptionsPatch
         if (TryGetAvailableBugReportOverlay(out var overlay))
         {
             __result.Insert(nextIndex++, new EscapeMenuItemVM(
-                SharedTexts.ReportBug,
+                CoopMenuTexts.ReportBug,
                 _ => OpenBugReport(__instance, overlay),
                 identifier: null,
                 getIsDisabledAndReason: GetBugReportDisabledState,
@@ -142,7 +142,7 @@ internal class MissionEscapeMenuCoopOptionsPatch
 
         const int coopOptionsIndex = 2;
         __result.Insert(coopOptionsIndex, new EscapeMenuItemVM(
-            SharedTexts.CoopOptionsHeader,
+            CoopMenuTexts.CoopOptionsHeader,
             _ => OpenCoopOptions(__instance),
             identifier: null,
             getIsDisabledAndReason: () => new Tuple<bool, TextObject>(false, new TextObject("")),
@@ -151,7 +151,7 @@ internal class MissionEscapeMenuCoopOptionsPatch
         if (TryGetAvailableBugReportOverlay(out var overlay))
         {
             __result.Insert(coopOptionsIndex + 1, new EscapeMenuItemVM(
-                SharedTexts.ReportBug,
+                CoopMenuTexts.ReportBug,
                 _ => OpenBugReport(__instance, overlay),
                 identifier: null,
                 getIsDisabledAndReason: () => new Tuple<bool, TextObject>(false, new TextObject("")),

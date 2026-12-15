@@ -13,46 +13,71 @@ public class CoopStringsTranslationTests
 {
     // Variables like {NAME}, plus conditional markers like {?PLAYER.GENDER}, {?} and {\?}.
     private static readonly Regex Placeholder = new(@"\{\\?\??[A-Z0-9_.]*\}");
-
-    // Mirrors Sync-Translations.ps1: a plain C# literal starting with {=id}, plus literals "+"-joined onto it.
-    private const string Literal = @"""(?<part>(?:[^""\\\r\n]|\\.)*)""";
-    private static readonly Regex SourceString = new(
-        @"(?<![@$])""\{=(?<id>(?:str_coop_|coop_)[A-Za-z0-9_.\-]*)\}(?<text>(?:[^""\\\r\n]|\\.)*)""(?<joined>(?:\s*\+\s*" + Literal + ")*)");
-    private static readonly Regex JoinedToMore = new(@"\G\s*\+");
-    private static readonly Regex ModToken = new(@"\{=(?<id>(?:str_coop_|coop_)[A-Za-z0-9_.\-]*)\}");
-    private static readonly Regex XmlString = new(@"^\{=(?<id>(?:str_coop_|coop_)[A-Za-z0-9_.\-]*)\}(?<text>.*)$", RegexOptions.Singleline);
+    private static readonly Lazy<Regex> CommentDash =
+        new(() => new Regex(CoopSourceStringScanner.LoadRule(RepoRoot(), "commentDash")));
 
     public static IEnumerable<object[]> Languages()
     {
         return Directory.GetDirectories(FindLanguagesDirectory())
-            .Where(directory => File.Exists(Path.Combine(directory, "language_data.xml")))
             .Select(directory => new object[] { Path.GetFileName(directory) });
     }
 
     [Theory]
     [MemberData(nameof(Languages))]
-    public void Translation_MatchesReferenceIdsAndPlaceholders(string language)
+    public void Translation_MatchesReferenceIdsPlaceholdersAndCurrentEnglish(string language)
     {
         string languagesDirectory = FindLanguagesDirectory();
+        string translationPath = Path.Combine(languagesDirectory, language, $"std_coop_strings_{language}.xml");
         Dictionary<string, string> reference = LoadStrings(Path.Combine(languagesDirectory, "std_coop_strings.xml"));
-        Dictionary<string, string> translation = LoadStrings(
-            Path.Combine(languagesDirectory, language, $"std_coop_strings_{language}.xml"));
+        Dictionary<string, string> translation = LoadStrings(translationPath);
+        Dictionary<string, string> translatedFrom = LoadSourceComments(translationPath);
 
-        Assert.Equal(reference.Keys.OrderBy(id => id), translation.Keys.OrderBy(id => id));
-        List<string> mismatches = reference
-            .Where(entry => !Placeholders(entry.Value).SetEquals(Placeholders(translation[entry.Key])))
-            .Select(entry => $"{language}/{entry.Key}: English \"{entry.Value}\"")
-            .ToList();
+        var problems = new List<string>();
+        problems.AddRange(reference.Keys.Except(translation.Keys).Select(id => $"{language}/{id} is missing"));
+        problems.AddRange(translation.Keys.Except(reference.Keys).Select(id => $"{language}/{id} is not in std_coop_strings.xml"));
+        foreach (KeyValuePair<string, string> entry in reference)
+        {
+            if (!translation.TryGetValue(entry.Key, out string? translated)) continue;
 
-        Assert.Empty(mismatches);
+            bool placeholdersMatch = Placeholders(entry.Value).SetEquals(Placeholders(translated));
+            if (!placeholdersMatch)
+            {
+                problems.Add($"{language}/{entry.Key}: placeholders differ from English \"{entry.Value}\"");
+            }
+
+            bool translatedFromCurrentEnglish = translatedFrom.TryGetValue(entry.Key, out string? source) && source == ToCommentText(entry.Value);
+            if (!translatedFromCurrentEnglish)
+            {
+                problems.Add($"{language}/{entry.Key} was translated from outdated English; run Sync-Translations.ps1");
+            }
+        }
+
+        Assert.Empty(problems);
+    }
+
+    // The game loads a translation only through language_data.xml, and only when its tag names the same language.
+    [Theory]
+    [MemberData(nameof(Languages))]
+    public void LanguageData_RegistersTheTranslationFile(string language)
+    {
+        string languagesDirectory = FindLanguagesDirectory();
+        string languageDataPath = Path.Combine(languagesDirectory, language, "language_data.xml");
+        Assert.True(File.Exists(languageDataPath), $"{language} has no language_data.xml");
+
+        XElement languageData = XDocument.Load(languageDataPath).Root!;
+        string registeredPath = languageData.Element("LanguageFile")?.Attribute("xml_path")?.Value ?? string.Empty;
+        Assert.Equal($"{language}/std_coop_strings_{language}.xml", registeredPath);
+
+        XElement strings = XDocument.Load(Path.Combine(languagesDirectory, registeredPath)).Root!;
+        string? tagLanguage = strings.Element("tags")?.Element("tag")?.Attribute("language")?.Value;
+        Assert.Equal(languageData.Attribute("id")?.Value, tagLanguage);
     }
 
     [Fact]
     public void Reference_MatchesSourceStrings()
     {
         Dictionary<string, string> reference = LoadStrings(Path.Combine(FindLanguagesDirectory(), "std_coop_strings.xml"));
-        var problems = new List<string>();
-        Dictionary<string, string> source = LoadSourceStrings(problems);
+        (Dictionary<string, string> source, List<string> problems) = CoopSourceStringScanner.Scan(RepoRoot());
 
         problems.AddRange(source.Keys.Except(reference.Keys).Select(id => $"{id} is missing from std_coop_strings.xml"));
         problems.AddRange(reference.Keys.Except(source.Keys).Select(id => $"{id} is no longer in the source"));
@@ -65,78 +90,6 @@ public class CoopStringsTranslationTests
             string.Join("\n", problems));
     }
 
-    // Records the same problems the script stops on: an id it can't read whole, and one id with two texts.
-    private static Dictionary<string, string> LoadSourceStrings(List<string> problems)
-    {
-        string repoRoot = Path.GetFullPath(Path.Combine(FindLanguagesDirectory(), "..", "..", ".."));
-        var strings = new Dictionary<string, string>();
-        var sources = new Dictionary<string, string>();
-
-        void Add(string id, string text, string where)
-        {
-            if (!strings.TryGetValue(id, out string? existing))
-            {
-                strings[id] = text;
-                sources[id] = where;
-            }
-            else if (existing != text)
-            {
-                problems.Add($"{id} has different text in {sources[id]} and {where}");
-            }
-        }
-
-        IEnumerable<string> csFiles = Directory
-            .EnumerateFiles(Path.Combine(repoRoot, "source"), "*.cs", SearchOption.AllDirectories)
-            .Where(file => !Regex.IsMatch(file, @"[\\/](bin|obj)[\\/]|[\\/][^\\/]*Tests[^\\/]*[\\/]"))
-            .OrderBy(file => file, StringComparer.Ordinal);
-        foreach (string file in csFiles)
-        {
-            string content = File.ReadAllText(file);
-            string name = Path.GetFileName(file);
-            var readTokens = new HashSet<int>();
-            foreach (Match match in SourceString.Matches(content))
-            {
-                // The "{=" right after the opening quote.
-                readTokens.Add(match.Index + 1);
-                string id = match.Groups["id"].Value;
-                if (JoinedToMore.IsMatch(content, match.Index + match.Length))
-                {
-                    problems.Add($"{id} in {name} is joined to a non-literal, so only part of its text is read");
-                }
-
-                string text = match.Groups["text"].Value + string.Concat(
-                    Regex.Matches(match.Groups["joined"].Value, Literal).Select(part => part.Groups["part"].Value));
-                Add(id, Unescape(text), name);
-            }
-
-            problems.AddRange(ModToken.Matches(content)
-                .Where(token => !readTokens.Contains(token.Index))
-                .Select(token => $"{token.Groups["id"].Value} in {name} is not in a plain string literal"));
-        }
-
-        foreach (string file in Directory.EnumerateFiles(Path.Combine(repoRoot, "deploy", "ModuleData"), "*.xml")
-            .OrderBy(file => file, StringComparer.Ordinal))
-        {
-            foreach (XAttribute attribute in XDocument.Load(file).Descendants().Attributes())
-            {
-                Match match = XmlString.Match(attribute.Value);
-                if (match.Success) Add(match.Groups["id"].Value, match.Groups["text"].Value, Path.GetFileName(file));
-            }
-        }
-
-        return strings;
-    }
-
-    private static string Unescape(string literal)
-    {
-        return Regex.Replace(literal, @"\\(?<escaped>[""\\nt])", match => match.Groups["escaped"].Value switch
-        {
-            "n" => "\n",
-            "t" => "\t",
-            string other => other,
-        });
-    }
-
     private static Dictionary<string, string> LoadStrings(string path)
     {
         return XDocument.Load(path)
@@ -144,10 +97,24 @@ public class CoopStringsTranslationTests
             .ToDictionary(element => element.Attribute("id")!.Value, element => element.Attribute("text")!.Value);
     }
 
+    // The "<!-- English -->" comment after each entry records the English it was translated from.
+    private static Dictionary<string, string> LoadSourceComments(string path)
+    {
+        return XDocument.Load(path)
+            .Descendants("string")
+            .Where(element => element.NextNode is XComment)
+            .ToDictionary(element => element.Attribute("id")!.Value, element => ((XComment)element.NextNode!).Value);
+    }
+
+    // The format Sync-Translations.ps1 writes, from the shared commentDash rule in scan-rules.json.
+    private static string ToCommentText(string english) => " " + CommentDash.Value.Replace(english, "- ") + " ";
+
     private static HashSet<string> Placeholders(string text)
     {
         return new HashSet<string>(Placeholder.Matches(text).Select(match => match.Value));
     }
+
+    private static string RepoRoot() => Path.GetFullPath(Path.Combine(FindLanguagesDirectory(), "..", "..", ".."));
 
     private static string FindLanguagesDirectory([CallerFilePath] string sourceFile = "")
     {

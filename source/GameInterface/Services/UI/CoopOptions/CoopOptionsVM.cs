@@ -26,13 +26,13 @@ public class CoopOptionsVM : ViewModel
     private CoopOptionsTabVM selectedTab;
     private bool finalized;
 
-    public string MovieTextHeader => SharedTexts.CoopOptionsHeader.ToString();
-    public string ApplyButtonText => new TextObject("{=BAaS5Dkc}Apply").ToString();
-    public string CommunityText => SharedTexts.JoinCommunity;
-    public string CreditsButtonText => SharedTexts.Credits;
-    public string DonateButtonText => SharedTexts.Donate;
-    public string RentServerButtonText => SharedTexts.RentServer;
-    public string DiscordButtonText => SharedTexts.Discord;
+    public string MovieTextHeader => CoopMenuTexts.CoopOptionsHeader.ToString();
+    public string ApplyButtonText => SharedTexts.Apply.ToString();
+    public string CommunityText => CoopMenuTexts.JoinCommunity.ToString();
+    public string CreditsButtonText => SharedTexts.Credits.ToString();
+    public string DonateButtonText => CoopMenuTexts.Donate.ToString();
+    public string RentServerButtonText => CoopMenuTexts.RentServer.ToString();
+    public string DiscordButtonText => CoopMenuTexts.Discord.ToString();
 
     public CoopOptionsVM(
         ICoopOptionsStore optionsStore,
@@ -91,7 +91,7 @@ public class CoopOptionsVM : ViewModel
         var tab = SelectedTab;
         if (tab?.CanApply != true) return;
 
-        string message = new TextObject("{=str_coop_options_apply_succeeded}Coop options successfully updated.").ToString();
+        var message = new TextObject("{=str_coop_options_apply_succeeded}Coop options successfully updated.");
 
         try
         {
@@ -103,10 +103,10 @@ public class CoopOptionsVM : ViewModel
         }
         catch
         {
-            message = new TextObject("{=str_coop_options_apply_failed}Coop options unsuccessfully updated.").ToString();
+            message = new TextObject("{=str_coop_options_apply_failed}Coop options unsuccessfully updated.");
         }
 
-        InformationManager.DisplayMessage(new InformationMessage(message));
+        InformationText.Show(message);
     }
 
     public void ActionCancel()

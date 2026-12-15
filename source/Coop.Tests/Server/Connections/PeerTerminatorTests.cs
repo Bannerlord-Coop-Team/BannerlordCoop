@@ -7,6 +7,7 @@ using Coop.Core.Client.Messages;
 using Coop.Core.Client.Services.Connection.Handlers;
 using Coop.Core.Common;
 using Coop.Core.Server.Connections;
+using Coop.Tests.Extensions;
 using GameInterface.Services.GameState.Interfaces;
 using LiteNetLib;
 using Moq;
@@ -15,7 +16,6 @@ using System.Diagnostics;
 using System.Linq;
 using System.Net;
 using System.Threading;
-using TaleWorlds.Localization;
 using Xunit;
 
 namespace Coop.Tests.Server.Connections;
@@ -73,9 +73,9 @@ public class PeerTerminatorTests
         var gameState = new Mock<IGameStateInterface>(MockBehavior.Strict);
         var finalizer = new Mock<ICoopFinalizer>(MockBehavior.Strict);
         var sequence = new MockSequence();
-        finalizer.InSequence(sequence).Setup(value => value.SetCloseText(Rendered(expectedMessage)));
+        finalizer.InSequence(sequence).Setup(value => value.SetCloseText(TextArg.Rendered(expectedMessage)));
         gameState.InSequence(sequence).Setup(value => value.GoToMainMenu());
-        finalizer.InSequence(sequence).Setup(value => value.Finalize(Rendered(expectedMessage)));
+        finalizer.InSequence(sequence).Setup(value => value.Finalize(TextArg.Rendered(expectedMessage)));
         using var handler = new DisconnectHandler(broker, finalizer.Object, gameState.Object);
 
         var config = new Mock<INetworkConfig>();
@@ -110,7 +110,7 @@ public class PeerTerminatorTests
             Assert.Equal(expectedReason, disconnected.ServerReason);
             Assert.True(disconnected.DisconnectInfo.AdditionalData.IsNull);
             gameState.Verify(value => value.GoToMainMenu(), Times.Once);
-            finalizer.Verify(value => value.Finalize(Rendered(expectedMessage)), Times.Once);
+            finalizer.Verify(value => value.Finalize(TextArg.Rendered(expectedMessage)), Times.Once);
         }
         finally
         {
@@ -133,7 +133,4 @@ public class PeerTerminatorTests
 
         Assert.True(complete(), "The bounded loopback join disconnect did not finish.");
     }
-
-    private static TextObject Rendered(string expected) =>
-        It.Is<TextObject>(text => text.ToString() == expected);
 }

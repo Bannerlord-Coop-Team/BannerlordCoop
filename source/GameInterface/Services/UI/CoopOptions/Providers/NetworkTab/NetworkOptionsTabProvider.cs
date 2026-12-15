@@ -10,13 +10,7 @@ namespace GameInterface.Services.UI.CoopOptions.Providers.NetworkTab;
 public class NetworkOptionsTabProvider : ICoopOptionsTabProvider
 {
     public const string TabId = "NetworkTab";
-    public static string TabName => new TextObject("{=str_coop_options_tab_network}Network").ToString();
-    public static string SectionTitleText => new TextObject("{=str_coop_options_network_movement_bandwidth}Movement Bandwidth").ToString();
-    public static string SectionDescriptionText => new TextObject(
-        "{=str_coop_options_network_description}Limits compressed movement data uploaded and downloaded by this client. Changes apply when the next mission opens.").ToString();
-    public static string UploadText => new TextObject("{=str_coop_options_network_upload_limit}Upload limit").ToString();
-    public static string DownloadText => new TextObject("{=str_coop_options_network_download_limit}Download limit").ToString();
-    public static string UnitText => new TextObject("{=str_coop_options_network_unit}MiB/s").ToString();
+    public static TextObject TabName => new TextObject("{=str_coop_options_tab_network}Network");
 
     public string Id => TabId;
 
@@ -42,7 +36,7 @@ public class NetworkOptionsTabProvider : ICoopOptionsTabProvider
 
         return new CoopOptionsTabVM(
             Id,
-            TabName,
+            TabName.ToString(),
             new CoopOptionsSectionVM[]
             {
                 new NetworkSection(upload, download),

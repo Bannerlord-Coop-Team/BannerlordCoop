@@ -58,7 +58,7 @@ public class ValidateModuleState : ClientStateBase
     // firing as the state cleanly transitions finds completion handled instead of tearing the next
     // state down.
     private int completionClaimed;
-    private string disconnectReason;
+    private TextObject disconnectReason;
 
     // Claims this state's single completion for the calling terminal path; returns false if another
     // terminal path (forward transition, teardown, or Dispose) already claimed it.
@@ -133,8 +133,8 @@ public class ValidateModuleState : ClientStateBase
             "Timed out after {Timeout}s waiting for the server to validate the connection",
             ValidationTimeout.TotalSeconds);
 
-        disconnectReason = new TextObject(
-            "{=str_coop_connection_validation_timed_out}Timed out waiting for the server to validate the connection.\nThe server may be running an incompatible version of the mod.").ToString();
+        disconnectReason = new TextObject("{=str_coop_connection_validation_timed_out}Timed out waiting for the server to validate the connection.\n" +
+            "The server may be running an incompatible version of the mod.");
         TearDown();
     }
 
@@ -151,42 +151,46 @@ public class ValidateModuleState : ClientStateBase
             string.Equals(obj.What.Reason, NetworkModuleVersionsValidated.UnsupportedCoopModuleReason, StringComparison.Ordinal);
         if (!accepted)
         {
-            RejectModuleValidation(obj.What.Reason);
+            RejectModuleValidation(LiteralText.From(obj.What.Reason));
             return;
         }
 
         // The server can only see that this client enabled a DLC it accepts, not whether this client can run it.
         if (!moduleValidator.ValidateNoDlc(moduleInfoProvider.GetModuleInfos(), out _))
         {
-            RejectModuleValidation(new TextObject(
-                "{=str_coop_connection_server_needs_unsupported_dlc}The server needs a DLC this co-op build can't run. The co-op log has the details.").ToString());
+            var unsupportedDlc = new TextObject("{=str_coop_connection_server_needs_unsupported_dlc}The server needs a DLC this co-op build can't run. " +
+                "The co-op log has the details.");
+            RejectModuleValidation(unsupportedDlc);
             return;
         }
 
         network.SendAll(new NetworkClientValidate(controllerIdProvider.ControllerId));
     }
 
-    private static string GetIncompatibleBuildReason(string? serverBuildVersion)
+    private static TextObject GetIncompatibleBuildReason(string? serverBuildVersion)
     {
         if (string.IsNullOrEmpty(serverBuildVersion))
         {
-            return new TextObject("{=str_coop_connection_incompatible_build_unknown_server}Incompatible co-op mod build. This client uses '{CLIENT_BUILD}', but the server did not report an exact build. Update the co-op mod on both sides.")
-                .SetTextVariable("CLIENT_BUILD", ModInformation.BuildVersion)
-                .ToString();
+            return new TextObject("{=str_coop_connection_incompatible_build_unknown_server}Incompatible co-op mod build. " +
+                    "This client uses '{CLIENT_BUILD}', but the server did not report an exact build. " +
+                    "Update the co-op mod on both sides.")
+                .SetTextVariable("CLIENT_BUILD", LiteralText.From(ModInformation.BuildVersion));
         }
 
-        return new TextObject("{=str_coop_connection_incompatible_build}Incompatible co-op mod build. This client uses '{CLIENT_BUILD}', but the server uses '{SERVER_BUILD}'. Update the co-op mod on both sides.")
-            .SetTextVariable("CLIENT_BUILD", ModInformation.BuildVersion)
-            .SetTextVariable("SERVER_BUILD", serverBuildVersion)
-            .ToString();
+        return new TextObject("{=str_coop_connection_incompatible_build}Incompatible co-op mod build. " +
+                "This client uses '{CLIENT_BUILD}', but the server uses '{SERVER_BUILD}'. " +
+                "Update the co-op mod on both sides.")
+            .SetTextVariable("CLIENT_BUILD", LiteralText.From(ModInformation.BuildVersion))
+            .SetTextVariable("SERVER_BUILD", LiteralText.From(serverBuildVersion));
     }
 
-    private void RejectModuleValidation(string? reason)
+    private void RejectModuleValidation(TextObject reason)
     {
-        var message = new TextObject("{=str_coop_connection_module_validation_failed}Module validation failed!\nReason: {REASON}")
-            .SetTextVariable("REASON", reason ?? string.Empty)
-            .ToString();
-        messageBroker.Publish(this, new SendInformationMessage(message));
+        // Not rendered here: this runs on the poller, and the message handler renders it on the game thread.
+        TextObject message = new TextObject("{=str_coop_connection_module_validation_failed}Module validation failed!\n" +
+                "Reason: {REASON}")
+            .SetTextVariable("REASON", reason);
+        messageBroker.Publish(this, new ShowLocalizedInformation(message));
 
         // Carry the reason into the teardown pop-up: the information message above lands in the
         // chat log, which is invisible behind the forced loading screen the player is watching.
@@ -226,7 +230,8 @@ public class ValidateModuleState : ClientStateBase
         catch (Exception e)
         {
             Logger.Error(e, "Failed to start character creation");
-            coopFinalizer.Finalize(new TextObject("{=str_coop_connection_character_creation_failed}Failed to start character creation.").ToString());
+            var creationFailed = new TextObject("{=str_coop_connection_character_creation_failed}Failed to start character creation.");
+            coopFinalizer.Finalize(creationFailed);
         }
     }
 
@@ -261,7 +266,7 @@ public class ValidateModuleState : ClientStateBase
         // Finalize tears down coop (EndCoopMode -> DestroyContainer), which disposes the container the
         // state machine resolves from — so do NOT SetState afterwards (it would resolve from a disposed
         // container and throw). This matches the teardown in the other states (e.g. CampaignState).
-        coopFinalizer.Finalize(disconnectReason ?? SharedTexts.ClientStoppedReason);
+        coopFinalizer.Finalize(disconnectReason ?? ConnectionTexts.ClientStoppedReason);
     }
 
     public override void EnterCampaignState()

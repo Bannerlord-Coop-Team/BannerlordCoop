@@ -146,9 +146,7 @@ Enrolled competitors:
     <string id="str_coop_blood_feud_not_enough_gold" text="Nie masz już dość złota, by zapłacić główszczyznę, więc twój krwawy spór z klanem {CLAN} nie dobiegł końca." /> <!-- You no longer have enough gold to pay the blood money, so your blood feud with the {CLAN} hasn't ended. -->
     <string id="str_coop_blood_feud_player_clan_agreement_only" text="Krwawy spór z klanem innego gracza można zakończyć tylko za porozumieniem, w ramach wymiany z graczem przewodzącym temu klanowi." /> <!-- A blood feud with another player's clan can only be ended by agreeing to it in a trade with the player who leads that clan. -->
     <string id="str_coop_boardgame_already_playing" text="Już grasz w grę planszową." /> <!-- You are already playing a board game. -->
-    <string id="str_coop_boardgame_challenge_accept" text="Przyjmij" /> <!-- Accept -->
     <string id="str_coop_boardgame_challenge_body" text="{PLAYER_NAME} chce zagrać w {GAME_NAME}." /> <!-- {PLAYER_NAME} wants to play {GAME_NAME}. -->
-    <string id="str_coop_boardgame_challenge_decline" text="Odrzuć" /> <!-- Decline -->
     <string id="str_coop_boardgame_challenge_declined" text="Wyzwanie do gry planszowej odrzucone." /> <!-- Board game challenge declined. -->
     <string id="str_coop_boardgame_challenge_sent" text="Wysłano wyzwanie do gry planszowej." /> <!-- Board game challenge sent. -->
     <string id="str_coop_boardgame_challenge_title" text="Wyzwanie do gry planszowej" /> <!-- Board Game Challenge -->
@@ -164,7 +162,6 @@ Enrolled competitors:
     <string id="str_coop_bugreport_enter_summary" text="Wpisz podsumowanie." /> <!-- Enter a summary. -->
     <string id="str_coop_bugreport_logsharing_body" text="Czy gdy serwer dedykowany utworzy diagnostyczny raport błędu, zezwolić na wysłanie bieżącego logu BannerlordCoop tego klienta do serwera dedykowanego, spakowanie go razem z logami innych klientów, którzy wyrazili zgodę, i przesłanie do usługi raportowania błędów BannerlordCoop? Raporty tworzą publiczne zgłoszenie (issue) na GitHubie zawierające identyfikator sieciowy zgłaszającego gracza. Serwer dla każdego raportu tworzy również i przesyła swój bieżący zapis kampanii oraz powiązane dane sesji co-op. Dane zapisu oraz dołączone logi serwera i klientów są przesyłane pod publicznie dostępne linki, a zdalne usunięcie ani wygaśnięcie nie jest gwarantowane. Raporty mogą być wysyłane automatycznie przez działania naprawcze, takie jak polecenie coop unstuck. Zapis i logi serwera mogą zawierać nazwy graczy, identyfikatory Steam, adresy IP, ścieżki plików oraz szczegóły rozgrywki lub sieci. Argumenty poleceń w czasie działania i typowe dane uwierzytelniające są usuwane z logów. Zapisy klientów, pliki konfiguracyjne i zrzuty pamięci nie są dołączane. Wybierz Nie, dziękuję, aby zachować log tego klienta lokalnie; zapis kampanii serwera i powiązane dane sesji co-op nadal zostaną dołączone. Możesz to później zmienić poleceniem coop.bug_report_log_sharing enable lub disable." /> <!-- When the dedicated server creates a diagnostic bug report, allow this client's current BannerlordCoop log to be sent to the dedicated server, packaged with logs from other consenting clients, and submitted to BannerlordCoop's bug-report service? Reports create a public GitHub issue containing the reporting player's network ID. The server also creates and uploads its current campaign save and paired co-op session data for every report. The save data and included server and client logs are uploaded to publicly accessible links, and remote deletion or expiry is not guaranteed. Reports may be triggered automatically by recovery actions such as the coop unstuck command. The server save and logs may contain player names, Steam IDs, IP addresses, file paths, and gameplay or network details. Runtime command arguments and common credential values are redacted from logs. Client saves, configuration files, and memory dumps are not included. Choose No thanks to keep this client's log local; the server campaign save and paired co-op session data are still included. Change this later with coop.bug_report_log_sharing enable or disable. -->
     <string id="str_coop_bugreport_logsharing_title" text="Udostępnić dzienniki diagnostyczne co-op?" /> <!-- Share Co-op Diagnostic Logs? -->
-    <string id="str_coop_bugreport_report_bug" text="Zgłoś błąd Coop" /> <!-- Report Coop Bug -->
     <string id="str_coop_bugreport_send_failed" text="Nie udało się wysłać zgłoszenia błędu." /> <!-- The bug report could not be sent. -->
     <string id="str_coop_bugreport_submit_consent_body" text="Wysłanie tego raportu przekazuje Twój identyfikator sieciowy, podsumowanie i opis do serwera dedykowanego oraz usługi raportowania błędów BannerlordCoop. Identyfikator sieciowy zgłaszającego jest publikowany w publicznym zgłoszeniu (issue) na GitHubie. Serwer tworzy i przesyła wraz z raportem swój bieżący zapis kampanii oraz powiązane dane sesji co-op. Dane zapisu oraz dołączone logi serwera i klientów są przesyłane pod publicznie dostępne linki, a zdalne usunięcie ani wygaśnięcie nie jest gwarantowane. Zezwolenie włącza również udostępnianie bieżącego logu BannerlordCoop tego klienta wraz z raportem. Zapis i logi serwera mogą zawierać nazwy graczy, identyfikatory Steam, adresy IP, ścieżki plików oraz szczegóły rozgrywki lub sieci. Argumenty poleceń w czasie działania i typowe dane uwierzytelniające są usuwane z logów. Zapisy klientów, pliki konfiguracyjne i zrzuty pamięci nie są dołączane. Wybierz Zezwól, aby włączyć udostępnianie logów diagnostycznych i wysłać ten raport. Wybierz Nie, dziękuję, aby anulować ten raport błędu. Udostępnianie logów możesz później zmienić poleceniem coop.bug_report_log_sharing enable lub disable." /> <!-- Submitting this report sends your network ID, summary, and description to the dedicated server and BannerlordCoop's bug-report service. The reporting network ID is published in a public GitHub issue. The server creates and uploads its current campaign save and paired co-op session data with the report. The save data and included server and client logs are uploaded to publicly accessible links, and remote deletion or expiry is not guaranteed. Allowing also enables sharing this client's current BannerlordCoop log with the report. The server save and logs may contain player names, Steam IDs, IP addresses, file paths, and gameplay or network details. Runtime command arguments and common credential values are redacted from logs. Client saves, configuration files, and memory dumps are not included. Choose Allow to enable diagnostic log sharing and submit this report. Choose No thanks to cancel this bug report. Change log sharing later with coop.bug_report_log_sharing enable or disable. -->
     <string id="str_coop_bugreport_submit_consent_title" text="Udostępnić diagnostykę i wysłać zgłoszenie błędu?" /> <!-- Share Diagnostics and Submit Bug Report? -->
@@ -267,11 +264,8 @@ Enrolled competitors:
     <string id="str_coop_clan_workshops_leader_only" text="Tylko przywódca klanu może kupować warsztaty." /> <!-- Only the clan leader can buy workshops. -->
     <string id="str_coop_clanless" text="Bez klanu" /> <!-- Clanless -->
     <string id="str_coop_common_allow" text="Zezwól" /> <!-- Allow -->
-    <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
-    <string id="str_coop_common_donate" text="Wesprzyj" /> <!-- Donate -->
-    <string id="str_coop_common_join_community" text="Dołącz do społeczności" /> <!-- Join the Community -->
     <string id="str_coop_common_no_thanks" text="Nie, dziękuję" /> <!-- No thanks -->
-    <string id="str_coop_common_rent_server" text="Wynajmij serwer" /> <!-- Rent a Server -->
+    <string id="str_coop_common_refresh" text="Odśwież" /> <!-- Refresh -->
     <string id="str_coop_common_submit" text="Wyślij" /> <!-- Submit -->
     <string id="str_coop_connect_access" text="Dostęp" /> <!-- Access -->
     <string id="str_coop_connect_compatible" text="Zgodny" /> <!-- Compatible -->
@@ -279,8 +273,6 @@ Enrolled competitors:
     <string id="str_coop_connect_direct_header" text="Połączenie bezpośrednie" /> <!-- Direct Connection -->
     <string id="str_coop_connect_discovery_unavailable" text="Wyszukiwanie lobby Steam jest niedostępne." /> <!-- Steam lobby discovery is unavailable. -->
     <string id="str_coop_connect_filter_any_password" text="Dowolne hasło" /> <!-- Any Password -->
-    <string id="str_coop_connect_filter_no_password" text="Bez hasła" /> <!-- No Password -->
-    <string id="str_coop_connect_filter_password_required" text="Wymagane hasło" /> <!-- Password Required -->
     <string id="str_coop_connect_hide" text="Ukryj" /> <!-- Hide -->
     <string id="str_coop_connect_host_name" text="Nazwa gospodarza" /> <!-- Host Name -->
     <string id="str_coop_connect_host_search_placeholder" text="Wpisz nazwę gospodarza..." /> <!-- Type a host name... -->
@@ -297,11 +289,9 @@ Enrolled competitors:
     <string id="str_coop_connect_password_hint" text="Hasło sesji ustawione przez gospodarza. Pozostaw puste, jeśli gospodarz go nie ustawił." /> <!-- The session password set by the host. Leave empty if the host has not set one. -->
     <string id="str_coop_connect_password_label" text="Hasło:" /> <!-- Password: -->
     <string id="str_coop_connect_password_required" text="Wymagane hasło" /> <!-- Password required -->
-    <string id="str_coop_connect_password_too_long" text="BŁĄD: Hasło nie może przekraczać {MAX_LENGTH} znaków" /> <!-- ERROR: The password cannot exceed {MAX_LENGTH} characters -->
     <string id="str_coop_connect_protocol_mismatch" text="Wersja protokołu gospodarza to {HOST_VERSION}, a twoja wersja protokołu to {LOCAL_VERSION}." /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
-    <string id="str_coop_connect_refresh" text="Odśwież" /> <!-- Refresh -->
-    <string id="str_coop_connect_resolve_failed" text="BŁĄD: Nie udało się rozwiązać adresu połączenia:" /> <!-- ERROR: The connection address could not be resolved: -->
-    <string id="str_coop_connect_search_failed" text="Nie udało się przeszukać lobby Steam:" /> <!-- Could not search Steam lobbies: -->
+    <string id="str_coop_connect_resolve_failed_error" text="ERROR: The connection address could not be resolved: {ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
+    <string id="str_coop_connect_search_failed_error" text="Could not search Steam lobbies: {ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
     <string id="str_coop_connect_searching_lobbies" text="Wyszukiwanie lobby Steam..." /> <!-- Searching for hosted Steam lobbies... -->
     <string id="str_coop_connect_server_address" text="Adres serwera:" /> <!-- Server Address: -->
     <string id="str_coop_connect_server_address_hint" text="Adres IP lub nazwa hosta serwera co-op. Własny port dodaj po dwukropku, np. localhost:4300. Jeśli go pominiesz, zostanie użyty port 4200." /> <!-- The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted. -->
@@ -364,6 +354,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_sending_character" text="Wysyłanie twojej postaci do gospodarza..." /> <!-- Sending your character to the host... -->
     <string id="str_coop_connection_server_needs_unsupported_dlc" text="Serwer wymaga DLC, którego ta kompilacja co-op nie obsługuje. Szczegóły znajdziesz w dzienniku co-op." /> <!-- The server needs a DLC this co-op build can't run. The co-op log has the details. -->
     <string id="str_coop_connection_server_restarting" text="Serwer jest uruchamiany ponownie. Spróbuj za kilka minut." /> <!-- The server is restarting. Try again in a few minutes. -->
+    <string id="str_coop_connection_start_refused" text="Inna sesja co-op wciąż się uruchamia; spróbuj dołączyć za chwilę" /> <!-- Another co-op session is still starting; try joining again shortly -->
     <string id="str_coop_connection_stop_waiting" text="Przestań czekać" /> <!-- Stop Waiting -->
     <string id="str_coop_connection_stopped_waiting" text="Przestano czekać na serwer co-op. Jego okno pozostanie otwarte, dopóki go nie zamkniesz." /> <!-- Stopped waiting for the co-op server. Its window stays open until you close it. -->
     <string id="str_coop_connection_switching_to_hero" text="Przełączanie na twojego bohatera..." /> <!-- Switching to your hero... -->
@@ -490,7 +481,6 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_loading_game_mode" text="Coop" /> <!-- Coop -->
     <string id="str_coop_location_character_busy" text="Nie możesz rozmawiać z tą postacią, gdy rozmawia z nią inny gracz" /> <!-- You cannot talk to this character while another player is talking to them -->
     <string id="str_coop_location_fixed_npc_farewell" text="Bywaj." /> <!-- Farewell. -->
-    <string id="str_coop_location_interaction_title" text="INTERAKCJA" /> <!-- INTERACTION -->
     <string id="str_coop_map_tracking_accepted" text="Od teraz śledzicie się nawzajem na mapie." /> <!-- You are now tracking each other on the map. -->
     <string id="str_coop_map_tracking_declined" text="Prośba o śledzenie na mapie została odrzucona." /> <!-- Map tracking request declined. -->
     <string id="str_coop_map_tracking_request" text="Powinniśmy mieć się nawzajem na oku." /> <!-- We should keep track of each other. -->
@@ -533,8 +523,15 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_marriage_spouse_too_many_workshops" text="Dołączenie {SPOUSE} przekroczyłoby limit warsztatów twojego klanu. Najpierw trzeba sprzedać warsztaty." /> <!-- {SPOUSE} joining would exceed your clan's workshop limit. They must sell workshops first. -->
     <string id="str_coop_marriage_spouse_vassal" text="{SPOUSE} musi opuścić swoje królestwo przed dołączeniem do twojego klanu." /> <!-- {SPOUSE} must leave their kingdom before joining your clan. -->
     <string id="str_coop_menu_cannot_delete_saves" text="Nie można tutaj usuwać zapisów" /> <!-- Cannot delete saves from here -->
+    <string id="str_coop_menu_discord" text="Discord" /> <!-- Discord -->
+    <string id="str_coop_menu_donate" text="Wesprzyj" /> <!-- Donate -->
     <string id="str_coop_menu_host_sandbox" text="Hostuj piaskownicę co-op" /> <!-- Host Co-op Sandbox -->
+    <string id="str_coop_menu_invite_overlay_unavailable" text="Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game" /> <!-- Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game -->
+    <string id="str_coop_menu_join_community" text="Dołącz do społeczności" /> <!-- Join the Community -->
     <string id="str_coop_menu_join_sandbox" text="Dołącz do piaskownicy co-op" /> <!-- Join Co-op Sandbox -->
+    <string id="str_coop_menu_options_header" text="Opcje Coop" /> <!-- Coop Options -->
+    <string id="str_coop_menu_rent_server" text="Wynajmij serwer" /> <!-- Rent a Server -->
+    <string id="str_coop_menu_report_bug" text="Zgłoś błąd Coop" /> <!-- Report Coop Bug -->
     <string id="str_coop_modules_save_has_naval" text="Zapis '{SAVE_NAME}' utworzono z NavalDLC, którego nie da się wczytać przy wyłączonym War Sails. Hostuj zapis utworzony bez NavalDLC lub włącz War Sails." /> <!-- Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on. -->
     <string id="str_coop_modules_save_missing_naval" text="Zapis '{SAVE_NAME}' utworzono bez NavalDLC, a kampania nie może go później zyskać. Hostuj zapis utworzony z NavalDLC lub wyłącz War Sails." /> <!-- Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off. -->
     <string id="str_coop_modules_unsupported_body" text="Bannerlord Coop może działać niestabilnie z dodatkowymi modułami. Następujące aktywne moduły nie są obsługiwane:&#xA;&#xA;{MODULES}&#xA;&#xA;Kontynuujesz na własne ryzyko." /> <!-- Bannerlord Coop may be unstable when used with additional modules. The following active modules are not supported:
@@ -545,7 +542,6 @@ Continue at your own risk. -->
     <string id="str_coop_modules_unsupported_dont_show_again" text="Nie pokazuj ponownie" /> <!-- Don't Show Again -->
     <string id="str_coop_modules_unsupported_title" text="Wykryto dodatkowe moduły" /> <!-- Additional Modules Detected -->
     <string id="str_coop_naval_setup_failed" text="Nie można rozpocząć bitwy morskiej." /> <!-- Unable to start the naval battle. -->
-    <string id="str_coop_notice_ok" text="OK" /> <!-- Ok -->
     <string id="str_coop_notice_title" text="Powiadomienie" /> <!-- Notice -->
     <string id="str_coop_options_apply_failed" text="Nie udało się zaktualizować opcji Coop." /> <!-- Coop options unsuccessfully updated. -->
     <string id="str_coop_options_apply_succeeded" text="Opcje Coop zostały zaktualizowane." /> <!-- Coop options successfully updated. -->
@@ -554,7 +550,6 @@ Continue at your own risk. -->
     <string id="str_coop_options_color_blue" text="Niebieski" /> <!-- Blue -->
     <string id="str_coop_options_color_green" text="Zielony" /> <!-- Green -->
     <string id="str_coop_options_color_red" text="Czerwony" /> <!-- Red -->
-    <string id="str_coop_options_header" text="Opcje Coop" /> <!-- Coop Options -->
     <string id="str_coop_options_kill_feed_description" text="Zabójstwa dokonane przez ciebie i twoich żołnierzy będą wyświetlane w tym kolorze w dzienniku zabójstw u wszystkich graczy" /> <!-- Kills from you and your own troops will show this color in the kill-feed to all players -->
     <string id="str_coop_options_map_time_description" text="Skonfiguruj wyświetlanie czasu mapy podczas misji." /> <!-- Configure the map time display shown while inside missions. -->
     <string id="str_coop_options_nameplates_always" text="Zawsze" /> <!-- Always -->
@@ -616,6 +611,7 @@ Continue at your own risk. -->
     <string id="str_coop_party_parley_unavailable" text="We wspólnej kampanii nie można jeszcze pertraktować z grupą." /> <!-- You can't start a parley with a party in a shared campaign yet. -->
     <string id="str_coop_party_pending_changes_reset" text="Grupa zaktualizowana. Oczekujące zmiany zresetowano." /> <!-- Party updated. Pending changes reset. -->
     <string id="str_coop_player_delete_denied" text="Serwer odrzucił żądanie usunięcia." /> <!-- The server denied the delete request. -->
+    <string id="str_coop_player_delete_denied_line" text="[DeletePlayer] {REASON}" /> <!-- [DeletePlayer] {REASON} -->
     <string id="str_coop_player_interaction_waiting_cancel" text="Oczekiwanie na odpowiedź od: {NAME}... (Esc, aby anulować)" /> <!-- Awaiting response from {NAME}... (Esc to cancel) -->
     <string id="str_coop_player_interaction_withdrawn" text="Prośba została wycofana." /> <!-- The request was withdrawn. -->
     <string id="str_coop_player_party_blood_feud_barterable" text="Zakończ krwawy spór" /> <!-- End blood feud -->
@@ -635,6 +631,7 @@ Continue at your own risk. -->
     <string id="str_coop_ransom_no_longer_enough_gold" text="Nie masz już dość złota, by zapłacić okup." /> <!-- You no longer have enough gold to pay the ransom. -->
     <string id="str_coop_romance_server_rejected" text="Serwer odrzucił prośbę dotyczącą romansu." /> <!-- The server rejected the romance request. -->
     <string id="str_coop_server_managed_player_received_damage" text="Zarządzanie tą opcją jest wyłączone na klientach; zajmuje się tym serwer." /> <!-- Managing this option is disabled on clients; the server does this. -->
+    <string id="str_coop_server_stopped" text="Server has been stopped" /> <!-- Server has been stopped -->
     <string id="str_coop_session_advertised_address_failed" text="Nie udało się połączyć z ogłoszonym adresem '{ADDRESS}:{PORT}'" /> <!-- Could not connect to the advertised address '{ADDRESS}:{PORT}' -->
     <string id="str_coop_session_already_in_session" text="Już uczestniczysz w sesji co-op; opuść ją przed dołączeniem do innej" /> <!-- Already in a co-op session; leave it before joining another -->
     <string id="str_coop_session_host_client_start_failed" text="Nie udało się uruchomić klienta co-op; samodzielny serwer pozostanie otwarty, dopóki go nie zamkniesz" /> <!-- Could not start the co-op client; the standalone server remains open until you close it -->
@@ -644,15 +641,21 @@ Continue at your own risk. -->
     <string id="str_coop_session_hosted_server_still_running" text="Hostowany serwer co-op nadal działa; zamknij okno samodzielnego serwera, zanim ponownie zaczniesz hostować" /> <!-- A hosted co-op server is still running; close its standalone server window before hosting again -->
     <string id="str_coop_session_invalid_visibility" text="Wybierz prawidłowe ustawienie widoczności serwera" /> <!-- Choose a valid server visibility setting -->
     <string id="str_coop_session_invites_unreachable" text="Zaproszenia Steam są włączone, ale nie ma dostępnego adresu publicznego ani przekaźnika Steam; znajomi nie mogą się połączyć" /> <!-- Steam invites are on but no public address or Steam relay is available; friends cannot connect -->
+    <string id="str_coop_session_join_host_mod_version_missing" text="The host did not advertise a co-op mod version" /> <!-- The host did not advertise a co-op mod version -->
+    <string id="str_coop_session_join_host_newer_version" text="The host is running a newer co-op version; update your mod to join" /> <!-- The host is running a newer co-op version; update your mod to join -->
+    <string id="str_coop_session_join_invalid_port" text="The co-op lobby has no valid port" /> <!-- The co-op lobby has no valid port -->
+    <string id="str_coop_session_join_lobby_join_failed" text="Could not join the Steam lobby" /> <!-- Could not join the Steam lobby -->
+    <string id="str_coop_session_join_lobby_read_failed" text="Could not read the Steam lobby" /> <!-- Could not read the Steam lobby -->
+    <string id="str_coop_session_join_mod_version_mismatch" text="The host is running co-op mod {HOST_VERSION}; this client is running {CLIENT_VERSION}" /> <!-- The host is running co-op mod {HOST_VERSION}; this client is running {CLIENT_VERSION} -->
+    <string id="str_coop_session_join_no_public_address" text="The host has not set a public address on their co-op screen, so this session cannot be joined yet" /> <!-- The host has not set a public address on their co-op screen, so this session cannot be joined yet -->
+    <string id="str_coop_session_join_not_coop_lobby" text="This Steam lobby is not a co-op session" /> <!-- This Steam lobby is not a co-op session -->
     <string id="str_coop_session_password_required" text="Ten serwer wymaga hasła." /> <!-- This server requires a password. -->
     <string id="str_coop_session_password_title" text="Hasło serwera" /> <!-- Server Password -->
     <string id="str_coop_session_password_too_long" text="Hasło nie może przekraczać {MAX_LENGTH} znaków" /> <!-- Password cannot exceed {MAX_LENGTH} characters -->
     <string id="str_coop_session_return_to_menu_to_host" text="Wróć do menu głównego, aby hostować sesję co-op" /> <!-- Return to the main menu to host a co-op session -->
     <string id="str_coop_session_return_to_menu_to_join" text="Wróć do menu głównego, aby dołączyć do sesji co-op" /> <!-- Return to the main menu to join a co-op session -->
     <string id="str_coop_session_server_closed_before_start" text="Serwer co-op został zamknięty przed rozpoczęciem sesji" /> <!-- The co-op server closed before the session could start -->
-    <string id="str_coop_session_server_password_too_long" text="Hasło serwera nie może przekraczać {MAX_LENGTH} znaków" /> <!-- The server password cannot exceed {MAX_LENGTH} characters -->
     <string id="str_coop_session_server_process_start_failed" text="Nie udało się uruchomić procesu serwera co-op" /> <!-- Could not start the co-op server process -->
-    <string id="str_coop_session_start_refused" text="Inna sesja co-op wciąż się uruchamia; spróbuj dołączyć za chwilę" /> <!-- Another co-op session is still starting; try joining again shortly -->
     <string id="str_coop_session_starting_server" text="Uruchamianie serwera co-op; dołączysz do niego automatycznie, gdy będzie gotowy" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
     <string id="str_coop_session_steam_connection_no_address" text="Nie udało się zestawić połączenia Steam z gospodarzem, a gospodarz nie udostępnił adresu publicznego jako alternatywy" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
     <string id="str_coop_siege_break_in_changed_losses" text="Oblężenie zmieniło się, zanim udało ci się przedrzeć do środka. W drodze utracono już {LOST} żołnierzy." /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
@@ -686,7 +689,9 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_time_label" text="Czas mapy: {MODE}" /> <!-- Map Time: {MODE} -->
     <string id="str_coop_unstuck_awaiting_captivity_release" text="Oczekiwanie na zwolnienie z niewoli przez serwer; stan lokalny zostanie przywrócony w ramach procesu zwolnienia." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="Wyczyszczono lokalny stan osiedla/starcia." /> <!-- Cleared the local settlement/encounter state. -->
+    <string id="str_coop_unstuck_encounter_cleanup_failed" text="Failed to clear the local encounter: {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
     <string id="str_coop_unstuck_exited_menu" text="Opuszczono zablokowane menu gry." /> <!-- Exited the stuck game menu. -->
+    <string id="str_coop_unstuck_menu_exit_failed" text="Failed to exit the game menu: {ERROR}" /> <!-- Failed to exit the game menu: {ERROR} -->
     <string id="str_coop_unstuck_report_line" text="[Odblokowanie] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
     <string id="str_coop_village_denied_cooldown" text="Nie można podjąć wrogiego działania: wieś dochodzi do siebie po niedawnym wrogim działaniu." /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
     <string id="str_coop_village_denied_generic" text="Nie można podjąć wrogiego działania." /> <!-- Unable to start hostile action. -->

@@ -16,8 +16,8 @@ public interface IBugReportSubmissionConsent
 /// <inheritdoc />
 public class BugReportSubmissionConsent : IBugReportSubmissionConsent
 {
-    public static string PromptTitle => new TextObject("{=str_coop_bugreport_submit_consent_title}Share Diagnostics and Submit Bug Report?").ToString();
-    public static string PromptText => new TextObject(
+    public static TextObject PromptTitle => new TextObject("{=str_coop_bugreport_submit_consent_title}Share Diagnostics and Submit Bug Report?");
+    public static TextObject PromptText => new TextObject(
         "{=str_coop_bugreport_submit_consent_body}Submitting this report sends your network ID, summary, and description to the dedicated " +
         "server and BannerlordCoop's bug-report service. The reporting network ID is published in a " +
         "public GitHub issue. The server creates and uploads its current campaign save and paired co-op " +
@@ -29,7 +29,7 @@ public class BugReportSubmissionConsent : IBugReportSubmissionConsent
         "credential values are redacted from logs. Client saves, configuration files, and memory dumps are " +
         "not included. Choose Allow to enable diagnostic log sharing and submit this report. " +
         "Choose No thanks to cancel this bug report. Change log sharing later with " +
-        "coop.bug_report_log_sharing enable or disable.").ToString();
+        "coop.bug_report_log_sharing enable or disable.");
 
     private readonly IBugReportLogSharingPreference preference;
     private readonly ILogger logger;
@@ -51,13 +51,17 @@ public class BugReportSubmissionConsent : IBugReportSubmissionConsent
         if (allow == null) throw new ArgumentNullException(nameof(allow));
         if (decline == null) throw new ArgumentNullException(nameof(decline));
 
+        string title = PromptTitle.ToString();
+        string body = PromptText.ToString();
+        string affirmativeText = SharedTexts.Allow.ToString();
+        string negativeText = SharedTexts.NoThanks.ToString();
         return new InquiryData(
-            PromptTitle,
-            PromptText,
+            title,
+            body,
             true,
             true,
-            SharedTexts.Allow,
-            SharedTexts.NoThanks,
+            affirmativeText,
+            negativeText,
             () =>
             {
                 SaveDecision(true);

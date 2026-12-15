@@ -12,7 +12,7 @@ namespace GameInterface.Services.UI.CoopOptions.Providers.MapTimeTab;
 public class MapTimeOptionsTabProvider : ICoopOptionsTabProvider
 {
     public const string TabId = "MapTimeTab";
-    public static string TabName => new TextObject("{=str_coop_options_tab_map_time}Map Time").ToString();
+    public static TextObject TabName => MapTimeSection.Title;
     
     public string Id => TabId;
     public bool IsAvailable(ModOptions modOptions) => true;
@@ -22,7 +22,7 @@ public class MapTimeOptionsTabProvider : ICoopOptionsTabProvider
     {
         return new CoopOptionsTabVM(
             Id,
-            TabName,
+            TabName.ToString(),
             new CoopOptionsSectionVM[]
             {
                 new MapTimeSection(GetShowMapTimeInMissionsOrDefault(options))

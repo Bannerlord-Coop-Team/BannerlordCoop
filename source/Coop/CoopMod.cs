@@ -4,6 +4,7 @@ using Common.Logging;
 #if DEBUG
 using Common.LiveTesting;
 #endif
+using Coop.Core.Common;
 using Coop.Core.Common.Configuration;
 using Common.Serialization;
 using Coop.Core;
@@ -15,8 +16,8 @@ using Coop.Lib.NoHarmony;
 using Coop.LiveTesting;
 #endif
 using Coop.UI.LoadGameUI;
-using GameInterface;
 using GameInterface.Localization;
+using GameInterface;
 using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Handlers;
 using GameInterface.Services.Modules.Validators;
@@ -561,7 +562,7 @@ namespace Coop
                     "CoOp Campaign",
                     isServer
                         ? HostSandboxText
-                        : SharedTexts.JoinSandbox,
+                        : CoopMenuTexts.JoinSandbox,
                     9990,
                     () =>
                     {
@@ -573,8 +574,7 @@ namespace Coop
                         }
                         else if (!Coop.StartAsClient())
                         {
-                            InformationManager.DisplayMessage(new InformationMessage(
-                                CoopartiveMultiplayerExperience.StartRefusedNotice));
+                            InformationText.Show(ConnectionTexts.StartRefused);
                         }
                     },
                     () => { return (false, new TextObject("")); }
@@ -600,7 +600,7 @@ namespace Coop
             JoinCoopGame =
                 new InitialStateOption(
                   "Join Coop Game",
-                  SharedTexts.JoinSandbox,
+                  CoopMenuTexts.JoinSandbox,
                   9991,
                   JoinWindow,
               () => { return (false, new TextObject("")); }

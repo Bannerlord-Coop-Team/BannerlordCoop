@@ -233,7 +233,8 @@ namespace GameInterface.Services.Kingdoms.Patches
     internal class DecisionItemBaseVMPatches
     {
         private static readonly TextObject SubmittedCloseHint =
-            new TextObject("{=str_coop_kingdom_vote_submitted_close_hint}Your vote is submitted. Close this screen; the result is announced when voting ends.");
+            new TextObject("{=str_coop_kingdom_vote_submitted_close_hint}Your vote is submitted. " +
+                "Close this screen; the result is announced when voting ends.");
 
         [HarmonyPatch("OnChangeVote")]
         [HarmonyPostfix]

@@ -17,6 +17,8 @@ public sealed class VoiceSection : CoopOptionsSectionVM, ICoopKeybindingSection
 {
     public const string SectionId = "VoiceSection";
     private static readonly ILogger Logger = LogManager.GetLogger<VoiceSection>();
+    private static TextObject StopTestText => new TextObject("{=str_coop_options_voice_stop_test}Stop");
+    private static TextObject StartTestText => new TextObject("{=str_coop_options_voice_test_microphone}Test microphone");
     private readonly IVoiceClient client;
     private readonly ICoopOptionsStore store;
     private readonly VoiceSettings settings;
@@ -32,12 +34,10 @@ public sealed class VoiceSection : CoopOptionsSectionVM, ICoopKeybindingSection
         this.store = store;
         this.settings = settings.Validated();
         microphones = client.Microphones();
+        string pushToTalk = VoicePushToTalkKeyVM.NameText.ToString();
+        string voiceActivation = new TextObject("{=str_coop_options_voice_activation}Voice activation").ToString();
         ActivationSelector = new SelectorVM<SelectorItemVM>(
-            new[]
-            {
-                VoicePushToTalkKeyVM.NameText,
-                new TextObject("{=str_coop_options_voice_activation}Voice activation").ToString(),
-            },
+            new[] { pushToTalk, voiceActivation },
             (int)this.settings.Activation, null);
         ActivationSelector.SetOnChangeAction(SelectActivation);
         MicrophoneSelector = new SelectorVM<SelectorItemVM>(MicrophoneChoices(), this.settings.Microphone + 1, null);
@@ -58,7 +58,8 @@ public sealed class VoiceSection : CoopOptionsSectionVM, ICoopKeybindingSection
     public override string Id => SectionId;
     public override bool CanApply => false;
     public string TitleText => new TextObject("{=str_coop_options_voice_title}Proximity voice").ToString();
-    public string DescriptionText => new TextObject("{=str_coop_options_voice_description}Talk to nearby players. Changes are saved immediately.").ToString();
+    public string DescriptionText => new TextObject("{=str_coop_options_voice_description}Talk to nearby players. " +
+        "Changes are saved immediately.").ToString();
     public string EnabledText => new TextObject("{=str_coop_options_voice_enable}Enable voice chat").ToString();
     public string InputText => new TextObject("{=str_coop_options_voice_input}Input").ToString();
     public string PlaybackText => new TextObject("{=str_coop_options_voice_playback}Playback").ToString();
@@ -79,9 +80,7 @@ public sealed class VoiceSection : CoopOptionsSectionVM, ICoopKeybindingSection
     [DataSourceProperty] public bool InputLevelHigh => InputLevel >= 0.25f;
     [DataSourceProperty] public bool InputLevelVeryHigh => InputLevel >= 0.5f;
     [DataSourceProperty] public bool InputLevelPeak => InputLevel >= 0.85f;
-    [DataSourceProperty] public string TestText => client.IsTestingMicrophone
-        ? new TextObject("{=str_coop_options_voice_stop_test}Stop").ToString()
-        : new TextObject("{=str_coop_options_voice_test_microphone}Test microphone").ToString();
+    [DataSourceProperty] public string TestText => (client.IsTestingMicrophone ? StopTestText : StartTestText).ToString();
     [DataSourceProperty] public string StatusText
     {
         get
@@ -171,8 +170,9 @@ public sealed class VoiceSection : CoopOptionsSectionVM, ICoopKeybindingSection
     private IEnumerable<string> MicrophoneChoices()
     {
         // Keep an unavailable saved device visible instead of silently selecting another microphone.
+        string unavailable = new TextObject("{=str_coop_options_voice_microphone_unavailable}Unavailable").ToString();
         return microphones.Concat(Enumerable.Repeat(
-            new TextObject("{=str_coop_options_voice_microphone_unavailable}Unavailable").ToString(),
+            unavailable,
             Math.Max(0, settings.Microphone + 2 - microphones.Count)));
     }
 
@@ -252,7 +252,8 @@ public sealed class VoiceSection : CoopOptionsSectionVM, ICoopKeybindingSection
         }
         catch (Exception ex)
         {
-            settingsError = new TextObject("{=str_coop_options_voice_save_failed}Voice settings could not be saved. Change a setting to retry.").ToString();
+            settingsError = new TextObject("{=str_coop_options_voice_save_failed}Voice settings could not be saved. " +
+                "Change a setting to retry.").ToString();
             Logger.Warning(ex, "Voice settings update failed; gameplay continues");
         }
         RefreshStatus();

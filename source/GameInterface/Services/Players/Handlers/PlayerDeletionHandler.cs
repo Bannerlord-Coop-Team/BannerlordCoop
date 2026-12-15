@@ -4,6 +4,7 @@ using Common.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.CoopSessionData;
+using GameInterface.Localization;
 using GameInterface.Services.Actions.Patches;
 using GameInterface.Services.CampaignService.Statistics.Interfaces;
 using GameInterface.Services.Heroes.HeirSelection.Interfaces;
@@ -419,10 +420,25 @@ internal class PlayerDeletionHandler : IHandler
         // Network handlers run on the poller thread; the display and its text are game-thread work.
         GameThread.RunSafe(() =>
         {
-            string reason = serverReason ?? new TextObject("{=str_coop_player_delete_denied}The server denied the delete request.").ToString();
-            messageBroker.Publish(this, new PlayerDeleteDenied(reason));
-            ShowMessage($"[DeletePlayer] {reason}");
+            (TextObject shown, string eventReason) = DescribeDenial(serverReason);
+            messageBroker.Publish(this, new PlayerDeleteDenied(eventReason));
+            InformationText.Show(shown);
         }, context: nameof(PlayerDeletionHandler));
+    }
+
+    /// <summary>
+    /// The line to show and the reason for <see cref="PlayerDeleteDenied"/> subscribers, which get the
+    /// server's raw reason rather than display text.
+    /// </summary>
+    internal static (TextObject Shown, string EventReason) DescribeDenial(string serverReason)
+    {
+        var fallback = new TextObject("{=str_coop_player_delete_denied}The server denied the delete request.");
+        bool hasReason = !string.IsNullOrWhiteSpace(serverReason);
+        TextObject reason = hasReason ? LiteralText.From(serverReason) : fallback;
+        string eventReason = hasReason ? serverReason : fallback.ToString();
+        TextObject shown = new TextObject("{=str_coop_player_delete_denied_line}[DeletePlayer] {REASON}")
+            .SetTextVariable("REASON", reason);
+        return (shown, eventReason);
     }
 
     private static void TryStep(string step, Action apply)
@@ -436,18 +452,6 @@ internal class PlayerDeletionHandler : IHandler
             // The registration is already gone and the peer kicked; a failed world-side step must
             // not abort the rest of the teardown.
             Logger.Error(e, "Player teardown step {Step} failed", step);
-        }
-    }
-
-    private static void ShowMessage(string text)
-    {
-        try
-        {
-            InformationManager.DisplayMessage(new InformationMessage(text));
-        }
-        catch (Exception e)
-        {
-            Logger.Error(e, "Failed to display the delete player message");
         }
     }
 }

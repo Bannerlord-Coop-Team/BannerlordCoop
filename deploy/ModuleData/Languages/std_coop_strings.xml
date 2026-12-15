@@ -139,9 +139,7 @@
     <string id="str_coop_blood_feud_not_enough_gold" text="You no longer have enough gold to pay the blood money, so your blood feud with the {CLAN} hasn't ended." />
     <string id="str_coop_blood_feud_player_clan_agreement_only" text="A blood feud with another player's clan can only be ended by agreeing to it in a trade with the player who leads that clan." />
     <string id="str_coop_boardgame_already_playing" text="You are already playing a board game." />
-    <string id="str_coop_boardgame_challenge_accept" text="Accept" />
     <string id="str_coop_boardgame_challenge_body" text="{PLAYER_NAME} wants to play {GAME_NAME}." />
-    <string id="str_coop_boardgame_challenge_decline" text="Decline" />
     <string id="str_coop_boardgame_challenge_declined" text="Board game challenge declined." />
     <string id="str_coop_boardgame_challenge_sent" text="Board game challenge sent." />
     <string id="str_coop_boardgame_challenge_title" text="Board Game Challenge" />
@@ -157,7 +155,6 @@
     <string id="str_coop_bugreport_enter_summary" text="Enter a summary." />
     <string id="str_coop_bugreport_logsharing_body" text="When the dedicated server creates a diagnostic bug report, allow this client's current BannerlordCoop log to be sent to the dedicated server, packaged with logs from other consenting clients, and submitted to BannerlordCoop's bug-report service? Reports create a public GitHub issue containing the reporting player's network ID. The server also creates and uploads its current campaign save and paired co-op session data for every report. The save data and included server and client logs are uploaded to publicly accessible links, and remote deletion or expiry is not guaranteed. Reports may be triggered automatically by recovery actions such as the coop unstuck command. The server save and logs may contain player names, Steam IDs, IP addresses, file paths, and gameplay or network details. Runtime command arguments and common credential values are redacted from logs. Client saves, configuration files, and memory dumps are not included. Choose No thanks to keep this client's log local; the server campaign save and paired co-op session data are still included. Change this later with coop.bug_report_log_sharing enable or disable." />
     <string id="str_coop_bugreport_logsharing_title" text="Share Co-op Diagnostic Logs?" />
-    <string id="str_coop_bugreport_report_bug" text="Report Coop Bug" />
     <string id="str_coop_bugreport_send_failed" text="The bug report could not be sent." />
     <string id="str_coop_bugreport_submit_consent_body" text="Submitting this report sends your network ID, summary, and description to the dedicated server and BannerlordCoop's bug-report service. The reporting network ID is published in a public GitHub issue. The server creates and uploads its current campaign save and paired co-op session data with the report. The save data and included server and client logs are uploaded to publicly accessible links, and remote deletion or expiry is not guaranteed. Allowing also enables sharing this client's current BannerlordCoop log with the report. The server save and logs may contain player names, Steam IDs, IP addresses, file paths, and gameplay or network details. Runtime command arguments and common credential values are redacted from logs. Client saves, configuration files, and memory dumps are not included. Choose Allow to enable diagnostic log sharing and submit this report. Choose No thanks to cancel this bug report. Change log sharing later with coop.bug_report_log_sharing enable or disable." />
     <string id="str_coop_bugreport_submit_consent_title" text="Share Diagnostics and Submit Bug Report?" />
@@ -260,11 +257,8 @@
     <string id="str_coop_clan_workshops_leader_only" text="Only the clan leader can buy workshops." />
     <string id="str_coop_clanless" text="Clanless" />
     <string id="str_coop_common_allow" text="Allow" />
-    <string id="str_coop_common_discord" text="Discord" />
-    <string id="str_coop_common_donate" text="Donate" />
-    <string id="str_coop_common_join_community" text="Join the Community" />
     <string id="str_coop_common_no_thanks" text="No thanks" />
-    <string id="str_coop_common_rent_server" text="Rent a Server" />
+    <string id="str_coop_common_refresh" text="Refresh" />
     <string id="str_coop_common_submit" text="Submit" />
     <string id="str_coop_connect_access" text="Access" />
     <string id="str_coop_connect_compatible" text="Compatible" />
@@ -272,8 +266,6 @@
     <string id="str_coop_connect_direct_header" text="Direct Connection" />
     <string id="str_coop_connect_discovery_unavailable" text="Steam lobby discovery is unavailable." />
     <string id="str_coop_connect_filter_any_password" text="Any Password" />
-    <string id="str_coop_connect_filter_no_password" text="No Password" />
-    <string id="str_coop_connect_filter_password_required" text="Password Required" />
     <string id="str_coop_connect_hide" text="Hide" />
     <string id="str_coop_connect_host_name" text="Host Name" />
     <string id="str_coop_connect_host_search_placeholder" text="Type a host name..." />
@@ -290,11 +282,9 @@
     <string id="str_coop_connect_password_hint" text="The session password set by the host. Leave empty if the host has not set one." />
     <string id="str_coop_connect_password_label" text="Password:" />
     <string id="str_coop_connect_password_required" text="Password required" />
-    <string id="str_coop_connect_password_too_long" text="ERROR: The password cannot exceed {MAX_LENGTH} characters" />
     <string id="str_coop_connect_protocol_mismatch" text="The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}." />
-    <string id="str_coop_connect_refresh" text="Refresh" />
-    <string id="str_coop_connect_resolve_failed" text="ERROR: The connection address could not be resolved:" />
-    <string id="str_coop_connect_search_failed" text="Could not search Steam lobbies:" />
+    <string id="str_coop_connect_resolve_failed_error" text="ERROR: The connection address could not be resolved: {ERROR}" />
+    <string id="str_coop_connect_search_failed_error" text="Could not search Steam lobbies: {ERROR}" />
     <string id="str_coop_connect_searching_lobbies" text="Searching for hosted Steam lobbies..." />
     <string id="str_coop_connect_server_address" text="Server Address:" />
     <string id="str_coop_connect_server_address_hint" text="The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted." />
@@ -351,6 +341,7 @@
     <string id="str_coop_connection_sending_character" text="Sending your character to the host..." />
     <string id="str_coop_connection_server_needs_unsupported_dlc" text="The server needs a DLC this co-op build can't run. The co-op log has the details." />
     <string id="str_coop_connection_server_restarting" text="The server is restarting. Try again in a few minutes." />
+    <string id="str_coop_connection_start_refused" text="Another co-op session is still starting; try joining again shortly" />
     <string id="str_coop_connection_stop_waiting" text="Stop Waiting" />
     <string id="str_coop_connection_stopped_waiting" text="Stopped waiting for the co-op server. Its window stays open until you close it." />
     <string id="str_coop_connection_switching_to_hero" text="Switching to your hero..." />
@@ -471,7 +462,6 @@
     <string id="str_coop_loading_game_mode" text="Coop" />
     <string id="str_coop_location_character_busy" text="You cannot talk to this character while another player is talking to them" />
     <string id="str_coop_location_fixed_npc_farewell" text="Farewell." />
-    <string id="str_coop_location_interaction_title" text="INTERACTION" />
     <string id="str_coop_map_tracking_accepted" text="You are now tracking each other on the map." />
     <string id="str_coop_map_tracking_declined" text="Map tracking request declined." />
     <string id="str_coop_map_tracking_request" text="We should keep track of each other." />
@@ -514,15 +504,21 @@
     <string id="str_coop_marriage_spouse_too_many_workshops" text="{SPOUSE} joining would exceed your clan's workshop limit. They must sell workshops first." />
     <string id="str_coop_marriage_spouse_vassal" text="{SPOUSE} must leave their kingdom before joining your clan." />
     <string id="str_coop_menu_cannot_delete_saves" text="Cannot delete saves from here" />
+    <string id="str_coop_menu_discord" text="Discord" />
+    <string id="str_coop_menu_donate" text="Donate" />
     <string id="str_coop_menu_host_sandbox" text="Host Co-op Sandbox" />
+    <string id="str_coop_menu_invite_overlay_unavailable" text="Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game" />
+    <string id="str_coop_menu_join_community" text="Join the Community" />
     <string id="str_coop_menu_join_sandbox" text="Join Co-op Sandbox" />
+    <string id="str_coop_menu_options_header" text="Coop Options" />
+    <string id="str_coop_menu_rent_server" text="Rent a Server" />
+    <string id="str_coop_menu_report_bug" text="Report Coop Bug" />
     <string id="str_coop_modules_save_has_naval" text="Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on." />
     <string id="str_coop_modules_save_missing_naval" text="Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off." />
     <string id="str_coop_modules_unsupported_body" text="Bannerlord Coop may be unstable when used with additional modules. The following active modules are not supported:&#xA;&#xA;{MODULES}&#xA;&#xA;Continue at your own risk." />
     <string id="str_coop_modules_unsupported_dont_show_again" text="Don't Show Again" />
     <string id="str_coop_modules_unsupported_title" text="Additional Modules Detected" />
     <string id="str_coop_naval_setup_failed" text="Unable to start the naval battle." />
-    <string id="str_coop_notice_ok" text="Ok" />
     <string id="str_coop_notice_title" text="Notice" />
     <string id="str_coop_options_apply_failed" text="Coop options unsuccessfully updated." />
     <string id="str_coop_options_apply_succeeded" text="Coop options successfully updated." />
@@ -531,7 +527,6 @@
     <string id="str_coop_options_color_blue" text="Blue" />
     <string id="str_coop_options_color_green" text="Green" />
     <string id="str_coop_options_color_red" text="Red" />
-    <string id="str_coop_options_header" text="Coop Options" />
     <string id="str_coop_options_kill_feed_description" text="Kills from you and your own troops will show this color in the kill-feed to all players" />
     <string id="str_coop_options_map_time_description" text="Configure the map time display shown while inside missions." />
     <string id="str_coop_options_nameplates_always" text="Always" />
@@ -593,6 +588,7 @@
     <string id="str_coop_party_parley_unavailable" text="You can't start a parley with a party in a shared campaign yet." />
     <string id="str_coop_party_pending_changes_reset" text="Party updated. Pending changes reset." />
     <string id="str_coop_player_delete_denied" text="The server denied the delete request." />
+    <string id="str_coop_player_delete_denied_line" text="[DeletePlayer] {REASON}" />
     <string id="str_coop_player_interaction_waiting_cancel" text="Awaiting response from {NAME}... (Esc to cancel)" />
     <string id="str_coop_player_interaction_withdrawn" text="The request was withdrawn." />
     <string id="str_coop_player_party_blood_feud_barterable" text="End blood feud" />
@@ -612,6 +608,7 @@
     <string id="str_coop_ransom_no_longer_enough_gold" text="You no longer have enough gold to pay the ransom." />
     <string id="str_coop_romance_server_rejected" text="The server rejected the romance request." />
     <string id="str_coop_server_managed_player_received_damage" text="Managing this option is disabled on clients; the server does this." />
+    <string id="str_coop_server_stopped" text="Server has been stopped" />
     <string id="str_coop_session_advertised_address_failed" text="Could not connect to the advertised address '{ADDRESS}:{PORT}'" />
     <string id="str_coop_session_already_in_session" text="Already in a co-op session; leave it before joining another" />
     <string id="str_coop_session_host_client_start_failed" text="Could not start the co-op client; the standalone server remains open until you close it" />
@@ -621,15 +618,21 @@
     <string id="str_coop_session_hosted_server_still_running" text="A hosted co-op server is still running; close its standalone server window before hosting again" />
     <string id="str_coop_session_invalid_visibility" text="Choose a valid server visibility setting" />
     <string id="str_coop_session_invites_unreachable" text="Steam invites are on but no public address or Steam relay is available; friends cannot connect" />
+    <string id="str_coop_session_join_host_mod_version_missing" text="The host did not advertise a co-op mod version" />
+    <string id="str_coop_session_join_host_newer_version" text="The host is running a newer co-op version; update your mod to join" />
+    <string id="str_coop_session_join_invalid_port" text="The co-op lobby has no valid port" />
+    <string id="str_coop_session_join_lobby_join_failed" text="Could not join the Steam lobby" />
+    <string id="str_coop_session_join_lobby_read_failed" text="Could not read the Steam lobby" />
+    <string id="str_coop_session_join_mod_version_mismatch" text="The host is running co-op mod {HOST_VERSION}; this client is running {CLIENT_VERSION}" />
+    <string id="str_coop_session_join_no_public_address" text="The host has not set a public address on their co-op screen, so this session cannot be joined yet" />
+    <string id="str_coop_session_join_not_coop_lobby" text="This Steam lobby is not a co-op session" />
     <string id="str_coop_session_password_required" text="This server requires a password." />
     <string id="str_coop_session_password_title" text="Server Password" />
     <string id="str_coop_session_password_too_long" text="Password cannot exceed {MAX_LENGTH} characters" />
     <string id="str_coop_session_return_to_menu_to_host" text="Return to the main menu to host a co-op session" />
     <string id="str_coop_session_return_to_menu_to_join" text="Return to the main menu to join a co-op session" />
     <string id="str_coop_session_server_closed_before_start" text="The co-op server closed before the session could start" />
-    <string id="str_coop_session_server_password_too_long" text="The server password cannot exceed {MAX_LENGTH} characters" />
     <string id="str_coop_session_server_process_start_failed" text="Could not start the co-op server process" />
-    <string id="str_coop_session_start_refused" text="Another co-op session is still starting; try joining again shortly" />
     <string id="str_coop_session_starting_server" text="Starting the co-op server; you will join it automatically once it is up" />
     <string id="str_coop_session_steam_connection_no_address" text="Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to" />
     <string id="str_coop_siege_break_in_changed_losses" text="The siege changed before your break in went through. {LOST} troops were already lost getting there." />
@@ -663,7 +666,9 @@
     <string id="str_coop_time_map_time_label" text="Map Time: {MODE}" />
     <string id="str_coop_unstuck_awaiting_captivity_release" text="Awaiting the server captivity release; local state is restored by the release flow." />
     <string id="str_coop_unstuck_cleared_local_encounter" text="Cleared the local settlement/encounter state." />
+    <string id="str_coop_unstuck_encounter_cleanup_failed" text="Failed to clear the local encounter: {ERROR}" />
     <string id="str_coop_unstuck_exited_menu" text="Exited the stuck game menu." />
+    <string id="str_coop_unstuck_menu_exit_failed" text="Failed to exit the game menu: {ERROR}" />
     <string id="str_coop_unstuck_report_line" text="[Unstuck] {ACTION}" />
     <string id="str_coop_village_denied_cooldown" text="Unable to start hostile action: the village is recovering from a recent hostile action." />
     <string id="str_coop_village_denied_generic" text="Unable to start hostile action." />

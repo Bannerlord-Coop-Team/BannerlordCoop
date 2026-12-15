@@ -1,6 +1,6 @@
 ﻿using Common.Messaging;
 using Coop.Core.Client.Messages;
-using GameInterface.Localization;
+using Coop.Core.Common;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.UI.Interfaces;
 using System.Globalization;
@@ -30,8 +30,8 @@ public class ReceivingSavedDataState : ClientStateBase
         messageBroker.Subscribe<NetworkGameSaveDataProgress>(Handle_NetworkGameSaveDataProgress);
 
         loadingInterface.ShowLoadingScreen(
-            SharedTexts.JoiningCampaignTitle,
-            new TextObject("{=str_coop_connection_waiting_for_save_data}Waiting for host save data...").ToString());
+            ConnectionTexts.JoiningCampaignTitle,
+            new TextObject("{=str_coop_connection_waiting_for_save_data}Waiting for host save data..."));
     }
 
     public override void Dispose()
@@ -43,23 +43,28 @@ public class ReceivingSavedDataState : ClientStateBase
     internal void Handle_NetworkGameSaveDataProgress(MessagePayload<NetworkGameSaveDataProgress> obj)
     {
         int remaining = obj.What.PacketsRemaining;
-        TextObject template = remaining > 0
-            ? new TextObject("{=str_coop_connection_waiting_for_save_data_remaining}Waiting for host save data... {COUNT} save packets remaining")
-            : new TextObject("{=str_coop_connection_save_data_received}Host save data received.");
-        string description = template
-            .SetTextVariable("COUNT", remaining.ToString("N0", CultureInfo.InvariantCulture))
-            .ToString();
+        if (remaining <= 0)
+        {
+            loadingInterface.SetLoadingMessage(
+                ConnectionTexts.JoiningCampaignTitle,
+                new TextObject("{=str_coop_connection_save_data_received}Host save data received."));
+            return;
+        }
+
+        TextObject description = new TextObject("{=str_coop_connection_waiting_for_save_data_remaining}Waiting for host save data... " +
+                "{COUNT} save packets remaining")
+            .SetTextVariable("COUNT", remaining.ToString("N0", CultureInfo.InvariantCulture));
 
         loadingInterface.SetLoadingMessage(
-            SharedTexts.JoiningCampaignTitle,
+            ConnectionTexts.JoiningCampaignTitle,
             description);
     }
 
     internal void Handle_NetworkGameSaveDataReceived(MessagePayload<NetworkGameSaveDataReceived> obj)
     {
         loadingInterface.SetLoadingMessage(
-            SharedTexts.JoiningCampaignTitle,
-            new TextObject("{=str_coop_connection_preparing_save_data}Preparing host save data...").ToString());
+            ConnectionTexts.JoiningCampaignTitle,
+            new TextObject("{=str_coop_connection_preparing_save_data}Preparing host save data..."));
 
         gameStateInterface.GoToMainMenu();
 
@@ -69,8 +74,8 @@ public class ReceivingSavedDataState : ClientStateBase
         if (saveData.Length == 0) return;
 
         loadingInterface.SetLoadingMessage(
-            SharedTexts.LoadingHostCampaignTitle,
-            new TextObject("{=str_coop_connection_loading_save_data}Loading host save data...").ToString());
+            ConnectionTexts.LoadingHostCampaignTitle,
+            new TextObject("{=str_coop_connection_loading_save_data}Loading host save data..."));
 
         gameStateInterface.LoadSaveData(saveData);
 

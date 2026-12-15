@@ -10,7 +10,7 @@ namespace GameInterface.Services.UI.CoopOptions.Providers.PlayerNameplatesTab;
 public class PlayerNameplatesOptionsTabProvider : ICoopOptionsTabProvider
 {
     public const string TabId = "PlayerNameplatesTab";
-    public static string TabName => new TextObject("{=str_coop_options_tab_nameplates}Nameplates").ToString();
+    public static TextObject TabName => new TextObject("{=str_coop_options_tab_nameplates}Nameplates");
 
     public string Id => TabId;
     public bool IsAvailable(ModOptions modOptions) => modOptions.ShowPlayerNameplates;
@@ -22,7 +22,7 @@ public class PlayerNameplatesOptionsTabProvider : ICoopOptionsTabProvider
     {
         return new CoopOptionsTabVM(
             Id,
-            TabName,
+            TabName.ToString(),
             new CoopOptionsSectionVM[]
             {
                 new PlayerNameplatesSection(GetDisplayModeOrDefault(options), messageBroker)

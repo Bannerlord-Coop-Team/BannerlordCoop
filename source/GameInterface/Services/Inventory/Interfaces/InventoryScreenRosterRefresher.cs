@@ -23,7 +23,8 @@ public interface IInventoryScreenRosterRefresher : IGameAbstraction
 
 internal class InventoryScreenRosterRefresher : IInventoryScreenRosterRefresher
 {
-    private const string PendingChangesResetMessage = "{=str_coop_inventory_pending_changes_reset}Inventory updated. Pending changes reset.";
+    private static TextObject PendingChangesResetMessage =>
+        new TextObject("{=str_coop_inventory_pending_changes_reset}Inventory updated. Pending changes reset.");
     private readonly ConditionalWeakTable<InventoryLogic, InventoryBaseline> inventoryBaselines = new();
     private readonly IInventoryScreenViewInterface screenView;
 
@@ -67,7 +68,7 @@ internal class InventoryScreenRosterRefresher : IInventoryScreenRosterRefresher
             {
                 RestoreInventoryBackup(logic);
                 logic.Reset(false);
-                MBInformationManager.AddQuickInformation(new TextObject(PendingChangesResetMessage));
+                MBInformationManager.AddQuickInformation(PendingChangesResetMessage);
             }
 
             baseline.Rosters[side].AddToCounts(element, amount);

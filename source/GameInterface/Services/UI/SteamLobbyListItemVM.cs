@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Network.Session;
+using GameInterface.Localization;
 using System;
 using TaleWorlds.Core.ViewModelCollection.Information;
 using TaleWorlds.Library;
@@ -14,6 +15,10 @@ public sealed class SteamLobbyListItemVM : ViewModel
 {
     private const string CompatibleStatusColor = "#F4E1C4FF";
     private const string IncompatibleStatusColor = "#FF8080FF";
+    private static TextObject UnknownHostText => new TextObject("{=str_coop_connect_unknown_host}Unknown host");
+    private static TextObject UnknownVersionText => new TextObject("{=str_coop_connect_unknown_version}unknown");
+    private static TextObject CompatibleText => new TextObject("{=str_coop_connect_compatible}Compatible");
+    private static TextObject IncompatibleText => new TextObject("{=str_coop_connect_incompatible}Incompatible");
 
     private readonly Action<ulong> onJoin;
 
@@ -39,12 +44,10 @@ public sealed class SteamLobbyListItemVM : ViewModel
         TextObject hintText;
         if (!ModInformation.MatchesBuildVersion(ModVersion))
         {
-            string hostVersion = string.IsNullOrWhiteSpace(ModVersion)
-                ? new TextObject("{=str_coop_connect_unknown_version}unknown").ToString()
-                : ModVersion;
+            TextObject hostVersion = string.IsNullOrWhiteSpace(ModVersion) ? UnknownVersionText : LiteralText.From(ModVersion);
             hintText = new TextObject("{=str_coop_connect_version_mismatch}The host's version is {HOST_VERSION} while your version is {LOCAL_VERSION}.")
                 .SetTextVariable("HOST_VERSION", hostVersion)
-                .SetTextVariable("LOCAL_VERSION", ModInformation.BuildVersion);
+                .SetTextVariable("LOCAL_VERSION", LiteralText.From(ModInformation.BuildVersion));
         }
         else
         {
@@ -64,30 +67,23 @@ public sealed class SteamLobbyListItemVM : ViewModel
     public bool IsCompatible { get; }
 
     [DataSourceProperty]
-    public string HostText => !string.IsNullOrWhiteSpace(OwnerName)
-        ? OwnerName
-        : new TextObject("{=str_coop_connect_unknown_host}Unknown host").ToString();
+    public string HostText => string.IsNullOrWhiteSpace(OwnerName) ? UnknownHostText.ToString() : OwnerName;
 
     [DataSourceProperty]
     public string ConnectedPlayersText => ConnectedPlayers.ToString();
 
     [DataSourceProperty]
-    public string StatusText => IsCompatible
-        ? new TextObject("{=str_coop_connect_compatible}Compatible").ToString()
-        : IncompatibleText;
+    public string StatusText => (IsCompatible ? CompatibleText : IncompatibleText).ToString();
 
+    // Untranslated info-icon marker, matching the "(i)" glyph in CoopConnectionUIMovie.xml.
     [DataSourceProperty]
-    public string IncompatibleHintText => IncompatibleText + " (i)";
-
-    private static string IncompatibleText => new TextObject("{=str_coop_connect_incompatible}Incompatible").ToString();
+    public string IncompatibleHintText => IncompatibleText.ToString() + " (i)";
 
     [DataSourceProperty]
     public string StatusColor => IsCompatible ? CompatibleStatusColor : IncompatibleStatusColor;
 
     [DataSourceProperty]
-    public string PasswordText => PasswordRequired
-        ? new TextObject("{=str_coop_connect_password_required}Password required").ToString()
-        : new TextObject("{=str_coop_connect_no_password}No password").ToString();
+    public string PasswordText => (PasswordRequired ? CoopMenuTexts.PasswordRequired : CoopMenuTexts.NoPassword).ToString();
 
     [DataSourceProperty]
     public bool IsCompatibleStatusVisible => IsCompatible;

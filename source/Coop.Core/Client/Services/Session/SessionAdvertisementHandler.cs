@@ -64,8 +64,9 @@ public class SessionAdvertisementHandler : IHandler
 
             if (!info.HasAddress && !sessionTunnelHost.IsListening)
             {
-                messageBroker.Publish(this, new SendInformationMessage(
-                    new TextObject("{=str_coop_session_invites_unreachable}Steam invites are on but no public address or Steam relay is available; friends cannot connect").ToString()));
+                var unreachable = new TextObject("{=str_coop_session_invites_unreachable}Steam invites are on but no public address or Steam relay is available; " +
+                    "friends cannot connect");
+                messageBroker.Publish(this, new ShowLocalizedInformation(unreachable));
             }
         }, context: "AdvertiseSession");
     }

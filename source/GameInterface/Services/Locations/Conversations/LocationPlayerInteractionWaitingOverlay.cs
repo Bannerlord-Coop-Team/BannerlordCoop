@@ -52,14 +52,12 @@ internal sealed class LocationPlayerInteractionWaitingOverlayVM : ViewModel
 {
     public LocationPlayerInteractionWaitingOverlayVM(string otherPlayerName)
     {
-        var name = string.IsNullOrEmpty(otherPlayerName)
-            ? SharedTexts.AnotherPlayer
-            : otherPlayerName;
-        WaitingText = SharedTexts.AwaitingProposalFrom(name);
+        TextObject name = PlayerInteractionTexts.PlayerNameOrFallback(otherPlayerName);
+        WaitingText = PlayerInteractionTexts.AwaitingProposalFrom(name).ToString();
     }
 
     [DataSourceProperty]
-    public string TitleText { get; } = new TextObject("{=str_coop_location_interaction_title}INTERACTION").ToString();
+    public string TitleText { get; } = PlayerInteractionTexts.Title.ToString().ToUpper();
 
     [DataSourceProperty]
     public string WaitingText { get; }

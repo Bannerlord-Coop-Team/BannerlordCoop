@@ -9,7 +9,7 @@ namespace GameInterface.Services.UI.CoopOptions.Providers.ChatTab;
 public class ChatOptionsTabProvider : ICoopOptionsTabProvider
 {
     public const string TabId = "ChatTab";
-    public static string TabName => new TextObject("{=str_coop_options_tab_chat}Chat").ToString();
+    public static TextObject TabName => ChatSection.Title;
 
     public string Id => TabId;
     public bool IsAvailable(ModOptions modOptions) => true;
@@ -21,7 +21,7 @@ public class ChatOptionsTabProvider : ICoopOptionsTabProvider
     {
         return new CoopOptionsTabVM(
             Id,
-            TabName,
+            TabName.ToString(),
             new CoopOptionsSectionVM[]
             {
                 new ChatSection(GetShowChatOrDefault(options), messageBroker)

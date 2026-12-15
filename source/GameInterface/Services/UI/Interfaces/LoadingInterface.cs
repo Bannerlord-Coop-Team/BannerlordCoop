@@ -1,4 +1,5 @@
-﻿using GameInterface.Services.UI.Patches;
+﻿using Common;
+using GameInterface.Services.UI.Patches;
 using HarmonyLib;
 using System.Reflection;
 using TaleWorlds.Engine;
@@ -12,15 +13,22 @@ public interface ILoadingInterface : IGameAbstraction
     bool IsLoadingScreenAvailable { get; }
     void HideLoadingScreen();
     void ShowLoadingScreen();
-    void ShowLoadingScreen(string titleText, string descriptionText = "");
-    void SetLoadingMessage(string titleText, string descriptionText = "");
+    void ShowLoadingScreen(TextObject titleText, TextObject descriptionText = null);
+
+    /// <summary>
+    /// Safe from any thread: the text renders on the game thread.
+    /// </summary>
+    void SetLoadingMessage(TextObject titleText, TextObject descriptionText = null);
 }
 
 internal class LoadingInterface : ILoadingInterface
 {
-    private static string GameModeText => new TextObject("{=str_coop_loading_game_mode}Coop").ToString();
-    private static string currentTitleText = string.Empty;
-    private static string currentDescriptionText = string.Empty;
+    private static TextObject GameModeText => new TextObject("{=str_coop_loading_game_mode}Coop");
+
+    // Written by any thread and read on the game thread, so set and read together under the gate.
+    private static readonly object messageGate = new object();
+    private static TextObject currentTitleText;
+    private static TextObject currentDescriptionText;
 
     private static readonly FieldInfo LoadingWindowViewModelField =
         AccessTools.Field(typeof(GauntletDefaultLoadingWindowManager), "_loadingWindowViewModel");
@@ -39,41 +47,68 @@ internal class LoadingInterface : ILoadingInterface
         LoadingWindow.EnableGlobalLoadingWindow();
     }
 
-    public void ShowLoadingScreen(string titleText, string descriptionText = "")
+    public void ShowLoadingScreen(TextObject titleText, TextObject descriptionText = null)
     {
         ShowLoadingScreen();
         SetLoadingMessage(titleText, descriptionText);
     }
 
-    public void SetLoadingMessage(string titleText, string descriptionText = "")
+    public void SetLoadingMessage(TextObject titleText, TextObject descriptionText = null)
     {
-        currentTitleText = titleText ?? string.Empty;
-        currentDescriptionText = descriptionText ?? string.Empty;
+        lock (messageGate)
+        {
+            currentTitleText = titleText;
+            currentDescriptionText = descriptionText;
+        }
 
         ApplyCurrentLoadingMessage();
     }
 
     internal static void ApplyCurrentLoadingMessage()
     {
-        if (string.IsNullOrEmpty(currentTitleText) &&
-            string.IsNullOrEmpty(currentDescriptionText))
+        // The join flow sets messages from the network thread, and TextObjects must render on the game thread.
+        GameThread.RunSafe(ApplyOnGameThread, context: nameof(ApplyCurrentLoadingMessage));
+    }
+
+    private static void ApplyOnGameThread()
+    {
+        TextObject title;
+        TextObject description;
+        lock (messageGate)
         {
-            return;
+            title = currentTitleText;
+            description = currentDescriptionText;
         }
+
+        var rendered = Render(title, description);
+        if (rendered == null) return;
 
         var viewModel = GetLoadingWindowViewModel();
         if (viewModel == null) return;
 
-        viewModel.GameModeText = GameModeText;
-        viewModel.TitleText = currentTitleText;
-        viewModel.DescriptionText = currentDescriptionText;
+        viewModel.GameModeText = GameModeText.ToString();
+        viewModel.TitleText = rendered.Value.Title;
+        viewModel.DescriptionText = rendered.Value.Description;
+    }
+
+    /// <summary>
+    /// Renders the loading texts, or null when there is no message to show. Call on the game thread.
+    /// </summary>
+    internal static (string Title, string Description)? Render(TextObject title, TextObject description)
+    {
+        if (title == null && description == null) return null;
+
+        return (title?.ToString() ?? string.Empty, description?.ToString() ?? string.Empty);
     }
 
     public void HideLoadingScreen()
     {
         LoadingWindowPatches.ForceLoadingWindow = false;
-        currentTitleText = string.Empty;
-        currentDescriptionText = string.Empty;
+        lock (messageGate)
+        {
+            currentTitleText = null;
+            currentDescriptionText = null;
+        }
 
         LoadingWindow.DisableGlobalLoadingWindow();
     }

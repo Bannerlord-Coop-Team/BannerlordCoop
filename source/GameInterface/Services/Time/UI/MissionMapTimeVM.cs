@@ -36,13 +36,13 @@ public sealed class MissionMapTimeVM : ViewModel
             .ToString();
     }
     
-    internal static string GetModeText(TimeControlEnum mode)
+    internal static TextObject GetModeText(TimeControlEnum mode)
     {
         return mode switch
         {
-            TimeControlEnum.Pause => new TextObject("{=str_coop_time_map_mode_paused}Paused").ToString(),
-            TimeControlEnum.Play_1x => new TextObject("{=str_coop_time_map_mode_normal}Normal").ToString(),
-            TimeControlEnum.Play_2x => new TextObject("{=str_coop_time_map_mode_fast_forward}Fast Forward").ToString(),
+            TimeControlEnum.Pause => new TextObject("{=str_coop_time_map_mode_paused}Paused"),
+            TimeControlEnum.Play_1x => new TextObject("{=str_coop_time_map_mode_normal}Normal"),
+            TimeControlEnum.Play_2x => new TextObject("{=str_coop_time_map_mode_fast_forward}Fast Forward"),
             _ => throw new ArgumentOutOfRangeException(nameof(mode)),
         };
     }

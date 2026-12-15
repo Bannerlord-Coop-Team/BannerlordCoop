@@ -5,7 +5,6 @@ using Common.Network;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common;
 using Coop.Core.Server.Connections.Messages;
-using GameInterface.Localization;
 using GameInterface.Registry;
 using GameInterface.Services.CharacterCreation.Messages;
 using GameInterface.Services.Entity;
@@ -74,8 +73,8 @@ public class CharacterCreationState : ClientStateBase
         // Cover the client's own (character-creation) world with a loading screen until the
         // server campaign is ready, so the local world isn't briefly visible while we join.
         loadingInterface.ShowLoadingScreen(
-            SharedTexts.JoiningCampaignTitle,
-            new TextObject("{=str_coop_connection_sending_character}Sending your character to the host...").ToString());
+            ConnectionTexts.JoiningCampaignTitle,
+            new TextObject("{=str_coop_connection_sending_character}Sending your character to the host..."));
 
         registryManager.RegisterAllGameObjects();
 
@@ -97,7 +96,7 @@ public class CharacterCreationState : ClientStateBase
 
     internal void Handle_MainMenuEntered(MessagePayload<MainMenuEntered> obj)
     {
-        coopFinalizer.Finalize(SharedTexts.ClientStoppedReason);
+        coopFinalizer.Finalize(ConnectionTexts.ClientStoppedReason);
 
         Logic.SetState<MainMenuState>();
     }

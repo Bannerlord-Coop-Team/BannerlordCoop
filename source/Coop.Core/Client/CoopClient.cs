@@ -8,9 +8,8 @@ using Common.Serialization;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common.Network;
 using Coop.Core.Common.Services.Connection.Messages;
-using Coop.Core.Common.Session;
 using Coop.Core.Common.Session.Messages;
-using GameInterface.Localization;
+using Coop.Core.Common;
 using GameInterface.Services.GameDebug.Messages;
 using LiteNetLib;
 using Serilog;
@@ -41,6 +40,7 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
     public IPEndPoint ServerEndpoint { get; private set; }
 
     private static readonly ILogger Logger = LogManager.GetLogger<CoopClient>();
+    private static TextObject RetryingText => new TextObject("{=str_coop_connection_retrying}Retrying connection to server...");
 
     private readonly IMessageBroker messageBroker;
     private readonly IPacketManager packetManager;
@@ -121,11 +121,9 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         {
             isConnected = true;
 
-            // Rendered on the game thread, which owns the game's text engine.
-            GameThread.RunSafe(
-                () => messageBroker.Publish(this, new SendInformationMessage(
-                    new TextObject("{=str_coop_connection_connected_wait_transfer}Connected! Please wait for transfer").ToString())),
-                context: nameof(OnPeerConnected));
+            var connected = new TextObject("{=str_coop_connection_connected_wait_transfer}Connected! " +
+                "Please wait for transfer");
+            messageBroker.Publish(this, new ShowLocalizedInformation(connected));
             messageBroker.Publish(this, new NetworkConnected());
         }
     }
@@ -140,7 +138,8 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
             Logger.Warning("Connection rejected by server: {Reason}", rejectCode);
             GameThread.RunSafe(() =>
             {
-                messageBroker.Publish(this, new SendPopupMessage(GetRejectMessage(rejectCode)));
+                TextObject rejected = GetRejectMessage(rejectCode);
+                messageBroker.Publish(this, new SendPopupMessage(rejected));
                 messageBroker.Publish(this, new EndCoopMode());
             }, context: "ConnectionRejected");
             return;
@@ -184,16 +183,16 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         }
     }
 
-    private static string GetRejectMessage(ConnectionRejectCode rejectCode)
+    private static TextObject GetRejectMessage(ConnectionRejectCode rejectCode)
     {
         switch (rejectCode)
         {
             case ConnectionRejectCode.IncorrectPassword:
-                return new TextObject("{=str_coop_connection_rejected_incorrect_password}The server password is incorrect.").ToString();
+                return new TextObject("{=str_coop_connection_rejected_incorrect_password}The server password is incorrect.");
             case ConnectionRejectCode.ServerRestarting:
-                return SharedTexts.ServerRestarting.ToString();
+                return ConnectionTexts.ServerRestarting;
             default:
-                return new TextObject("{=str_coop_connection_rejected}The server rejected the connection.").ToString();
+                return new TextObject("{=str_coop_connection_rejected}The server rejected the connection.");
         }
     }
 
@@ -220,7 +219,8 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
     /// <summary>Opens the client socket on the configured bind address and connects to the configured server.</summary>
     public override void Start()
     {
-        messageBroker.Publish(this, new SendInformationMessage(new TextObject("{=str_coop_connection_connecting}Connecting...").ToString()));
+        var connecting = new TextObject("{=str_coop_connection_connecting}Connecting...");
+        messageBroker.Publish(this, new ShowLocalizedInformation(connecting));
 
         if (isConnected)
         {
@@ -268,8 +268,10 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         {
             GameThread.EnqueueSafe(() =>
             {
-                messageBroker.Publish(this, new SendPopupMessage(
-                    new TextObject("{=str_coop_connection_incompatible_litenetlib}Bannerlord loaded a LiteNetLib.dll that Coop cannot use. Close the game, check Coop_client.log for its loaded path, then remove or update that copy and reinstall Coop. If joining still fails, send the new log to support.").ToString()));
+                var incompatible = new TextObject("{=str_coop_connection_incompatible_litenetlib}Bannerlord loaded a LiteNetLib.dll that Coop cannot use. " +
+                    "Close the game, check Coop_client.log for its loaded path, then remove or update that copy and reinstall Coop. " +
+                    "If joining still fails, send the new log to support.");
+                messageBroker.Publish(this, new SendPopupMessage(incompatible));
                 messageBroker.Publish(this, new EndCoopMode());
             }, context: "IncompatibleLiteNetLib");
         }
@@ -333,7 +335,7 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         {
             reconnectPending = false;
 
-            messageBroker.Publish(this, new SendInformationMessage(new TextObject("{=str_coop_connection_retrying}Retrying connection to server...").ToString()));
+            messageBroker.Publish(this, new ShowLocalizedInformation(RetryingText));
             Logger.Information("Retrying connection to {Endpoint}...", ServerEndpoint);
             netManager.Connect(ServerEndpoint, Config.Token);
         }

@@ -1,10 +1,10 @@
 ﻿using Common;
 using Common.Network.Session;
+using GameInterface.Localization;
 using HarmonyLib;
 using SandBox.View.Map;
 using System;
 using System.Collections.Generic;
-using TaleWorlds.Library;
 using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade.ViewModelCollection.EscapeMenu;
 
@@ -30,7 +30,7 @@ internal class EscapeMenuInviteFriendsPatch
             {
                 if (!advertiser.InviteFriends())
                 {
-                    InformationManager.DisplayMessage(new InformationMessage(SessionInviteText.OverlayUnavailableHint));
+                    InformationText.Show(CoopMenuTexts.InviteOverlayUnavailable);
                 }
             },
             identifier: null,

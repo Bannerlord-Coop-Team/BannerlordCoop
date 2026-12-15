@@ -1,4 +1,5 @@
-﻿using TaleWorlds.Engine.GauntletUI;
+﻿using GameInterface.Localization;
+using TaleWorlds.Engine.GauntletUI;
 using TaleWorlds.GauntletUI.Data;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
@@ -57,6 +58,11 @@ internal class PlayerPartyTradeOverlay : GlobalLayer
 
 internal class PlayerPartyTradeOverlayVM : ViewModel
 {
+    private static TextObject YouAcceptedText => new TextObject("{=str_coop_interaction_trade_you_accepted}You have accepted");
+    private static TextObject YouNotAcceptedText => new TextObject("{=str_coop_interaction_trade_you_not_accepted}You have not accepted");
+    private static TextObject OtherAcceptedText => new TextObject("{=str_coop_interaction_trade_other_accepted}{PLAYER_NAME} has accepted");
+    private static TextObject OtherNotAcceptedText => new TextObject("{=str_coop_interaction_trade_other_not_accepted}{PLAYER_NAME} has not accepted");
+
     private bool localAccepted;
     private bool remoteAccepted;
 
@@ -94,14 +100,15 @@ internal class PlayerPartyTradeOverlayVM : ViewModel
     }
 
     [DataSourceProperty]
-    public string LocalAcceptedText => LocalAccepted
-        ? new TextObject("{=str_coop_interaction_trade_you_accepted}You have accepted").ToString()
-        : new TextObject("{=str_coop_interaction_trade_you_not_accepted}You have not accepted").ToString();
+    public string LocalAcceptedText => (LocalAccepted ? YouAcceptedText : YouNotAcceptedText).ToString();
 
     [DataSourceProperty]
-    public string RemoteAcceptedText => (RemoteAccepted
-            ? new TextObject("{=str_coop_interaction_trade_other_accepted}{PLAYER_NAME} has accepted")
-            : new TextObject("{=str_coop_interaction_trade_other_not_accepted}{PLAYER_NAME} has not accepted"))
-        .SetTextVariable("PLAYER_NAME", OtherPlayerName)
-        .ToString();
+    public string RemoteAcceptedText
+    {
+        get
+        {
+            TextObject text = RemoteAccepted ? OtherAcceptedText : OtherNotAcceptedText;
+            return text.SetTextVariable("PLAYER_NAME", LiteralText.From(OtherPlayerName)).ToString();
+        }
+    }
 }

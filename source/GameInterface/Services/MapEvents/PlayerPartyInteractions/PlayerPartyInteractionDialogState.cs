@@ -1,7 +1,7 @@
-﻿using Common.Logging;
+﻿using GameInterface.Localization;
+using Common.Logging;
 using Common.Messaging;
 using GameInterface.Configuration;
-using GameInterface.Localization;
 using GameInterface.Services.Clans;
 using GameInterface.Services.Clans.Data;
 using GameInterface.Services.Kingdoms;
@@ -40,7 +40,8 @@ public static class PlayerPartyInteractionDialogState
     public static string SessionId => hasState ? currentState.SessionId : null;
     public static string PartyId => hasState ? currentState.PartyId : null;
     public static string OtherPartyId => hasState ? currentState.OtherPartyId : null;
-    public static string OtherPlayerName => hasState ? currentState.OtherPlayerName : new TextObject("{=str_coop_interaction_the_other_player}the other player").ToString();
+    private static TextObject OtherPlayerNameText =>
+        PlayerInteractionTexts.OtherPlayerNameOrFallback(hasState ? currentState.OtherPlayerName : null);
     public static PlayerPartyInteractionPhase Phase => hasState ? currentState.Phase : PlayerPartyInteractionPhase.None;
     public static PlayerPartyInteractionProposal Proposal => hasState ? currentState.Proposal : PlayerPartyInteractionProposal.None;
     public static bool InitiatorAcceptedTrade => hasState && currentState.InitiatorAcceptedTrade;
@@ -193,7 +194,7 @@ public static class PlayerPartyInteractionDialogState
             ClanJoinUnavailableReason.TargetIsNotClanLeader => localJoins ? "str_coop_marriage_spouse_not_leader" : "str_coop_marriage_not_leader",
             _ => (localJoins ? textIds.Self : textIds.Spouse) ?? "str_coop_marriage_clan_unavailable"
         };
-        return GameTexts.FindText(textId).SetTextVariable("SPOUSE", OtherPlayerName);
+        return GameTexts.FindText(textId).SetTextVariable("SPOUSE", OtherPlayerNameText);
     }
 
     private static (string Self, string Spouse) GetClanJoinUnavailableTextIds(ClanJoinUnavailableReason reason) => reason switch
@@ -260,24 +261,24 @@ public static class PlayerPartyInteractionDialogState
         switch (Phase)
         {
             case PlayerPartyInteractionPhase.WaitingForProposal:
-                return SharedTexts.AwaitingProposalFrom(OtherPlayerName);
+                return PlayerInteractionTexts.AwaitingProposalFrom(OtherPlayerNameText).ToString();
             case PlayerPartyInteractionPhase.WaitingForResponse:
                 if (CanCancelWaiting)
                 {
                     return GameTexts.FindText("str_coop_player_interaction_waiting_cancel")
-                        .SetTextVariable("NAME", OtherPlayerName)
+                        .SetTextVariable("NAME", OtherPlayerNameText)
                         .ToString();
                 }
 
                 return new TextObject("{=str_coop_interaction_awaiting_response}Awaiting response from {PLAYER_NAME}...")
-                    .SetTextVariable("PLAYER_NAME", OtherPlayerName)
+                    .SetTextVariable("PLAYER_NAME", OtherPlayerNameText)
                     .ToString();
             case PlayerPartyInteractionPhase.ProposalPending:
                 return GetProposalText();
             case PlayerPartyInteractionPhase.HostileDemandConfirm:
-                return new TextObject(PlayerPartyInteractionCampaignBehavior.HostilePromptText).ToString();
+                return PlayerPartyInteractionTexts.HostilePrompt.ToString();
             case PlayerPartyInteractionPhase.HostileDemandPending:
-                return new TextObject(PlayerPartyInteractionCampaignBehavior.HostileDemandText).ToString();
+                return PlayerPartyInteractionTexts.HostileDemand.ToString();
             case PlayerPartyInteractionPhase.TradeActive:
                 return new TextObject("{=str_coop_interaction_review_trade}Let us review the trade.").ToString();
             case PlayerPartyInteractionPhase.OfferServices:
@@ -604,18 +605,18 @@ public static class PlayerPartyInteractionDialogState
         switch (Proposal)
         {
             case PlayerPartyInteractionProposal.Trade:
-                return new TextObject(PlayerPartyInteractionCampaignBehavior.TradeProposalText).ToString();
+                return PlayerPartyInteractionTexts.TradeProposal.ToString();
             case PlayerPartyInteractionProposal.JoinClan:
-                return new TextObject(PlayerPartyInteractionCampaignBehavior.JoinClanText).ToString();
+                return PlayerPartyInteractionTexts.JoinClan.ToString();
             case PlayerPartyInteractionProposal.Vassal:
-                return new TextObject(PlayerPartyInteractionCampaignBehavior.SwearAllegianceText).ToString();
+                return PlayerPartyInteractionTexts.SwearAllegiance.ToString();
             case PlayerPartyInteractionProposal.Mercenary:
                 var mercenaryProposalText = new TextObject("{=coop_player_party_mercenary_proposal}{OTHER_NAME} offers to serve as a mercenary. The kingdom will pay {MERCENARY_AWARD}{GOLD_ICON} gold per influence point earned, whenever the contract is honored. Do you accept?");
-                mercenaryProposalText.SetTextVariable("OTHER_NAME", OtherPlayerName);
+                mercenaryProposalText.SetTextVariable("OTHER_NAME", OtherPlayerNameText);
                 mercenaryProposalText.SetTextVariable("MERCENARY_AWARD", MercenaryAwardMultiplier);
                 return mercenaryProposalText.ToString();
             case PlayerPartyInteractionProposal.HostileDemand:
-                return new TextObject(PlayerPartyInteractionCampaignBehavior.HostileDemandText).ToString();
+                return PlayerPartyInteractionTexts.HostileDemand.ToString();
             case PlayerPartyInteractionProposal.PatrilinealMarriage:
                 return GameTexts.FindText("str_coop_marriage_patrilineal_request").ToString();
             case PlayerPartyInteractionProposal.MatrilinealMarriage:
@@ -624,7 +625,7 @@ public static class PlayerPartyInteractionDialogState
                 return GameTexts.FindText("str_coop_map_tracking_request").ToString();
             default:
                 return new TextObject("{=str_coop_interaction_proposal_made}{PLAYER_NAME} has made a proposal.")
-                    .SetTextVariable("PLAYER_NAME", OtherPlayerName)
+                    .SetTextVariable("PLAYER_NAME", OtherPlayerNameText)
                     .ToString();
         }
     }

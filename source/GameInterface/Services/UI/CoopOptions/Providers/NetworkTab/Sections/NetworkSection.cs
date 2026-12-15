@@ -1,4 +1,5 @@
-﻿using TaleWorlds.Library;
+﻿using TaleWorlds.Localization;
+using TaleWorlds.Library;
 
 namespace GameInterface.Services.UI.CoopOptions.Providers.NetworkTab.Sections;
 
@@ -20,11 +21,13 @@ public class NetworkSection : CoopOptionsSectionVM
 
     public override string Id => SectionId;
 
-    public string TitleText => NetworkOptionsTabProvider.SectionTitleText;
-    public string DescriptionText => NetworkOptionsTabProvider.SectionDescriptionText;
-    public string UploadText => NetworkOptionsTabProvider.UploadText;
-    public string DownloadText => NetworkOptionsTabProvider.DownloadText;
-    public string UnitText => NetworkOptionsTabProvider.UnitText;
+    public string TitleText => new TextObject("{=str_coop_options_network_movement_bandwidth}Movement Bandwidth").ToString();
+    public string DescriptionText => new TextObject(
+        "{=str_coop_options_network_description}Limits compressed movement data uploaded and downloaded by this client. " +
+            "Changes apply when the next mission opens.").ToString();
+    public string UploadText => new TextObject("{=str_coop_options_network_upload_limit}Upload limit").ToString();
+    public string DownloadText => new TextObject("{=str_coop_options_network_download_limit}Download limit").ToString();
+    public string UnitText => new TextObject("{=str_coop_options_network_unit}MiB/s").ToString();
 
     [DataSourceProperty]
     public float MovementUploadMiBPerSecond

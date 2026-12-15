@@ -28,7 +28,7 @@ public class NavalSetupGuard : MissionLogic
 {
     private static readonly ILogger Logger = LogManager.GetLogger<NavalSetupGuard>();
 
-    internal static string SetupFailedMessage => new TextObject("{=str_coop_naval_setup_failed}Unable to start the naval battle.").ToString();
+    internal static TextObject SetupFailedMessage => new TextObject("{=str_coop_naval_setup_failed}Unable to start the naval battle.");
 
     private readonly IMessageBroker messageBroker;
     private NavalSetupEndReason? endReason;
@@ -49,14 +49,14 @@ public class NavalSetupGuard : MissionLogic
     /// [Game thread] Ends the mission from its next tick and tells the player <paramref name="message"/> once; a setup failure
     /// is latched even after an earlier end. True when this call recorded anything.
     /// </summary>
-    protected bool End(NavalSetupEndReason reason, string message)
+    protected bool End(NavalSetupEndReason reason, TextObject message)
     {
         bool newFailure = reason == NavalSetupEndReason.TeamSetupFailed && !SetupFailed;
         if (newFailure) SetupFailed = true;
         if (endReason != null) return newFailure;
 
         endReason = reason;
-        messageBroker.Publish(this, new SendInformationMessage(message));
+        messageBroker.Publish(this, new ShowLocalizedInformation(message));
         // Mission.AfterStart sets the state back to Continuing after EarlyStart, and CheckMissionEnd then never ends an
         // already ended mission, so the end waits for the first tick (R41a).
         endPending = true;

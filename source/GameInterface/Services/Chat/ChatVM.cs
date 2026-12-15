@@ -1,4 +1,5 @@
-﻿using GameInterface.Services.Chat.Messages;
+﻿using GameInterface.Localization;
+using GameInterface.Services.Chat.Messages;
 using GameInterface.Services.UI;
 using System;
 using System.Collections.Generic;
@@ -16,11 +17,17 @@ internal sealed class ChatVM : ViewModel
     internal const string ClanChannelId = "__clan__";
     internal const string KingdomChannelId = "__kingdom__";
 
-    private static string AllChannelName => new TextObject("{=str_coop_chat_channel_all}All").ToString();
-    private static string EventsChannelName => new TextObject("{=str_coop_chat_channel_events}Events").ToString();
-    private static string GlobalChannelName => new TextObject("{=str_coop_chat_channel_global}Global").ToString();
-    private static string ClanChannelName => new TextObject("{=str_coop_chat_channel_clan}Clan").ToString();
-    private static string KingdomChannelName => new TextObject("{=str_coop_chat_channel_kingdom}Kingdom").ToString();
+    private static TextObject AllChannelName => new TextObject("{=str_coop_chat_channel_all}All");
+    private static TextObject EventsChannelName => new TextObject("{=str_coop_chat_channel_events}Events");
+    private static TextObject GlobalChannelName => new TextObject("{=str_coop_chat_channel_global}Global");
+    private static TextObject ClanChannelName => new TextObject("{=str_coop_chat_channel_clan}Clan");
+    private static TextObject KingdomChannelName => new TextObject("{=str_coop_chat_channel_kingdom}Kingdom");
+    private static TextObject GlobalChatTitle => new TextObject("{=str_coop_chat_global_chat}Global chat");
+    private static TextObject ClanChatTitle => new TextObject("{=str_coop_chat_clan_chat}Clan chat");
+    private static TextObject KingdomChatTitle => new TextObject("{=str_coop_chat_kingdom_chat}Kingdom chat");
+    private static TextObject MuteText => new TextObject("{=str_coop_chat_mute}Mute");
+    private static TextObject UnmuteText => new TextObject("{=str_coop_chat_unmute}Unmute");
+    private static TextObject SenderFallbackText => new TextObject("{=str_coop_chat_player}Player");
 
     private const int MaxHistoryPerChannel = 50;
     private const int VisibleHistoryLines = 12;
@@ -68,12 +75,17 @@ internal sealed class ChatVM : ViewModel
         chatBoxSizeX = DefaultChatBoxSizeX;
         chatBoxSizeY = DefaultChatBoxSizeY;
 
-        EnsureFixedChannel(AllChannelId, AllChannelName, ChatChannelKind.All, addToList: true);
-        EnsureFixedChannel(EventsChannelId, EventsChannelName, ChatChannelKind.Events, addToList: true);
-        EnsureFixedChannel(GlobalChannelId, GlobalChannelName, ChatChannelKind.Global, addToList: true);
+        string allName = AllChannelName.ToString();
+        string eventsName = EventsChannelName.ToString();
+        string globalName = GlobalChannelName.ToString();
+        string clanName = ClanChannelName.ToString();
+        string kingdomName = KingdomChannelName.ToString();
+        EnsureFixedChannel(AllChannelId, allName, ChatChannelKind.All, addToList: true);
+        EnsureFixedChannel(EventsChannelId, eventsName, ChatChannelKind.Events, addToList: true);
+        EnsureFixedChannel(GlobalChannelId, globalName, ChatChannelKind.Global, addToList: true);
         // Listed only while the local player belongs to that group
-        EnsureFixedChannel(ClanChannelId, ClanChannelName, ChatChannelKind.Clan, addToList: false);
-        EnsureFixedChannel(KingdomChannelId, KingdomChannelName, ChatChannelKind.Kingdom, addToList: false);
+        EnsureFixedChannel(ClanChannelId, clanName, ChatChannelKind.Clan, addToList: false);
+        EnsureFixedChannel(KingdomChannelId, kingdomName, ChatChannelKind.Kingdom, addToList: false);
         SelectChannel(channelsById[AllChannelId]);
     }
 
@@ -94,14 +106,17 @@ internal sealed class ChatVM : ViewModel
         get
         {
             if (selectedChannel.IsDirect)
-                return new TextObject("{=str_coop_chat_direct_message}Direct message: {NAME}")
-                    .SetTextVariable("NAME", selectedChannel.Name.TrimEnd(' ', '*'))
-                    .ToString();
-            if (selectedChannel.IsEvents) return EventsChannelName;
-            if (selectedChannel.IsGlobal) return new TextObject("{=str_coop_chat_global_chat}Global chat").ToString();
-            if (selectedChannel.IsClan) return new TextObject("{=str_coop_chat_clan_chat}Clan chat").ToString();
-            if (selectedChannel.IsKingdom) return new TextObject("{=str_coop_chat_kingdom_chat}Kingdom chat").ToString();
-            return AllChannelName;
+            {
+                string directName = selectedChannel.Name.TrimEnd(' ', '*');
+                TextObject directLabel = new TextObject("{=str_coop_chat_direct_message}Direct message: {NAME}")
+                    .SetTextVariable("NAME", LiteralText.From(directName));
+                return directLabel.ToString();
+            }
+            if (selectedChannel.IsEvents) return EventsChannelName.ToString();
+            if (selectedChannel.IsGlobal) return GlobalChatTitle.ToString();
+            if (selectedChannel.IsClan) return ClanChatTitle.ToString();
+            if (selectedChannel.IsKingdom) return KingdomChatTitle.ToString();
+            return AllChannelName.ToString();
         }
     }
 
@@ -109,9 +124,7 @@ internal sealed class ChatVM : ViewModel
     public bool IsMuteButtonVisible => selectedChannel.IsDirect;
 
     [DataSourceProperty]
-    public string MuteButtonText => selectedChannel.IsMuted
-        ? new TextObject("{=str_coop_chat_unmute}Unmute").ToString()
-        : new TextObject("{=str_coop_chat_mute}Mute").ToString();
+    public string MuteButtonText => (selectedChannel.IsMuted ? UnmuteText : MuteText).ToString();
 
     [DataSourceProperty]
     public string WrittenText
@@ -309,17 +322,17 @@ internal sealed class ChatVM : ViewModel
         {
             case ChatChannel.Global:
                 channelId = GlobalChannelId;
-                line = $"[{GlobalChannelName}] {DisplayName(message.SenderName, message.SenderControllerId)}: {message.Text}";
+                line = FormatLine(GlobalChannelName, DisplayName(message.SenderName, message.SenderControllerId), message.Text);
                 AddParticipant(message.SenderControllerId, message.SenderName);
                 break;
             case ChatChannel.Clan:
                 channelId = ClanChannelId;
-                line = $"[{ClanChannelName}] {DisplayName(message.SenderName, message.SenderControllerId)}: {message.Text}";
+                line = FormatLine(ClanChannelName, DisplayName(message.SenderName, message.SenderControllerId), message.Text);
                 AddParticipant(message.SenderControllerId, message.SenderName);
                 break;
             case ChatChannel.Kingdom:
                 channelId = KingdomChannelId;
-                line = $"[{KingdomChannelName}] {DisplayName(message.SenderName, message.SenderControllerId)}: {message.Text}";
+                line = FormatLine(KingdomChannelName, DisplayName(message.SenderName, message.SenderControllerId), message.Text);
                 AddParticipant(message.SenderControllerId, message.SenderName);
                 break;
             case ChatChannel.Direct:
@@ -333,17 +346,7 @@ internal sealed class ChatVM : ViewModel
                     ? DisplayName(message.RecipientName, message.RecipientControllerId)
                     : DisplayName(message.SenderName, message.SenderControllerId);
                 EnsureDirectChannel(channelId, otherName);
-                if (sentByLocalPlayer)
-                {
-                    string toLabel = new TextObject("{=str_coop_chat_direct_to}To {NAME}").SetTextVariable("NAME", otherName).ToString();
-                    string you = new TextObject("{=str_coop_chat_you}You").ToString();
-                    line = $"[{toLabel}] {you}: {message.Text}";
-                }
-                else
-                {
-                    string fromLabel = new TextObject("{=str_coop_chat_direct_from}From {NAME}").SetTextVariable("NAME", otherName).ToString();
-                    line = $"[{fromLabel}] {otherName}: {message.Text}";
-                }
+                line = FormatDirectLine(sentByLocalPlayer, otherName, message.Text);
                 break;
             case ChatChannel.System:
                 if (string.IsNullOrEmpty(message.RecipientControllerId))
@@ -358,8 +361,8 @@ internal sealed class ChatVM : ViewModel
                     channelId = message.RecipientControllerId;
                     EnsureDirectChannel(channelId, DisplayName(message.RecipientName, channelId));
                 }
-                string chatTag = new TextObject("{=str_coop_chat_tag_chat}Chat").ToString();
-                line = $"[{chatTag}] {message.Text}";
+                TextObject chatTag = new TextObject("{=str_coop_chat_tag_chat}Chat");
+                line = FormatLine(chatTag, message.Text);
                 break;
             default:
                 return;
@@ -567,6 +570,31 @@ internal sealed class ChatVM : ViewModel
     {
         if (!string.IsNullOrWhiteSpace(name)) return name;
         if (controllerId != null) return controllerId;
-        return new TextObject("{=str_coop_chat_player}Player").ToString();
+        return SenderFallbackText.ToString();
+    }
+
+    private static string FormatLine(TextObject channel, string sender, string text)
+    {
+        string tag = channel.ToString();
+        return $"[{tag}] {sender}: {text}";
+    }
+
+    private static string FormatLine(TextObject channel, string text)
+    {
+        string tag = channel.ToString();
+        return $"[{tag}] {text}";
+    }
+
+    private static string FormatDirectLine(bool sentByLocalPlayer, string otherName, string text)
+    {
+        if (sentByLocalPlayer)
+        {
+            TextObject toLabel = new TextObject("{=str_coop_chat_direct_to}To {NAME}").SetTextVariable("NAME", LiteralText.From(otherName));
+            string you = new TextObject("{=str_coop_chat_you}You").ToString();
+            return FormatLine(toLabel, you, text);
+        }
+
+        TextObject fromLabel = new TextObject("{=str_coop_chat_direct_from}From {NAME}").SetTextVariable("NAME", LiteralText.From(otherName));
+        return FormatLine(fromLabel, otherName, text);
     }
 }

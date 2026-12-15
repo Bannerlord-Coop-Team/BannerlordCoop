@@ -114,7 +114,9 @@ public class BattleResultReadyLogic : MissionLogic
 
     private void EndBattleMission()
     {
-        messageBroker.Publish(this, new SendInformationMessage(new TextObject("{=str_coop_battle_ended_returning_to_map}This battle has ended. Returning to the map.").ToString()));
+        var battleEnded = new TextObject("{=str_coop_battle_ended_returning_to_map}This battle has ended. " +
+            "Returning to the map.");
+        messageBroker.Publish(this, new ShowLocalizedInformation(battleEnded));
         Mission.EndMission();
     }
 

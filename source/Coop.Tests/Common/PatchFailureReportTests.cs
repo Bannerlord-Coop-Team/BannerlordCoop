@@ -28,7 +28,7 @@ public class PatchFailureReportTests
 
         Assert.Equal(
             $"Coop could not apply its patches. Could not load a type from {Immutable} 1.2.5.0 at {StrayPath}.",
-            report.Describe(ImmutableTypeLoad));
+            report.Describe(ImmutableTypeLoad).ToString());
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public class PatchFailureReportTests
 
         Assert.Equal(
             $"Coop could not apply its patches. Could not load {Immutable} 8.0.0.0.",
-            ReportWith().Describe(wrapped));
+            ReportWith().Describe(wrapped).ToString());
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public class PatchFailureReportTests
             "\"System.Collections.Immutable, Version=1.2.5.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a\" " +
             "konnte nicht geladen werden.");
 
-        Assert.Contains($"{Immutable} 1.2.5.0", ReportWith().Describe(german));
+        Assert.Contains($"{Immutable} 1.2.5.0", ReportWith().Describe(german).ToString());
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public class PatchFailureReportTests
 
         Assert.Equal(
             "Coop could not apply its patches. Patching failed earlier in this session.",
-            ReportWith().Describe(failure));
+            ReportWith().Describe(failure).ToString());
     }
 
     [Theory]
@@ -75,19 +75,29 @@ public class PatchFailureReportTests
     {
         Exception? failure = message == null ? null : new InvalidOperationException(message);
 
-        Assert.Equal(PatchFailureReport.Fallback, ReportWith().Describe(failure!));
+        Assert.Equal(PatchFailureReport.Fallback.ToString(), ReportWith().Describe(failure!).ToString());
     }
 
     [Fact]
-    public void Describe_LongText_IsCapped()
+    public void Describe_LongPath_IsCapped()
     {
         string longPath = @"D:\" + new string('a', 400) + @"\System.Collections.Immutable.dll";
         var report = ReportWith(new FakeAssembly(Immutable, "1.2.5.0", longPath));
 
-        string text = report.Describe(ImmutableTypeLoad);
+        string text = report.Describe(ImmutableTypeLoad).ToString();
 
-        Assert.Equal(PatchFailureReport.MaxPopupLength, text.Length);
-        Assert.EndsWith("...", text);
+        string cappedPath = longPath.Substring(0, PatchFailureReport.MaxDetailLength - 3) + "...";
+        Assert.EndsWith($" at {cappedPath}.", text);
+    }
+
+    [Fact]
+    public void Describe_MessageWithBraces_IsShownLiterally()
+    {
+        var failure = new InvalidOperationException("Bad value {NAME} in {=x}");
+
+        string text = ReportWith().Describe(failure).ToString();
+
+        Assert.EndsWith(" Bad value (NAME) in (=x)", text);
     }
 
     [Fact]
@@ -95,7 +105,7 @@ public class PatchFailureReportTests
     {
         var report = new PatchFailureReport(() => throw new InvalidOperationException("unavailable"));
 
-        Assert.Equal(PatchFailureReport.EnglishFallback, report.Describe(ImmutableTypeLoad));
+        Assert.Equal(PatchFailureReport.Fallback.ToString(), report.Describe(ImmutableTypeLoad).ToString());
     }
 
     [Fact]

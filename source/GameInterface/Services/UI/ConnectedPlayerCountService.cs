@@ -31,8 +31,10 @@ public class ConnectedPlayerCountService : IConnectedPlayerCountService
 
     public string FormatEncyclopediaTitle(string title)
     {
-        string suffix = " " + new TextObject("{=str_coop_encyclopedia_online_count}({COUNT} online)")
-            .SetTextVariable("COUNT", ConnectedPlayers).ToString();
+        string onlineCount = new TextObject("{=str_coop_encyclopedia_online_count}({COUNT} online)")
+            .SetTextVariable("COUNT", ConnectedPlayers)
+            .ToString();
+        string suffix = " " + onlineCount;
         return title.EndsWith(suffix, StringComparison.Ordinal) ? title : title + suffix;
     }
 }

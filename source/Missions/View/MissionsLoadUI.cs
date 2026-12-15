@@ -1,4 +1,5 @@
-﻿using SandBox.View;
+﻿using GameInterface.Localization;
+using SandBox.View;
 using SandBox.ViewModelCollection.SaveLoad;
 using System;
 using System.Collections.Generic;
@@ -311,7 +312,8 @@ namespace Missions.View
         /// <param name="savedGame">Copy of the save game view</param>
         private void OnDeleteSavedGame(SavedGameVM savedGame)
         {
-            InformationManager.DisplayMessage(new InformationMessage(new TextObject("{=str_coop_menu_cannot_delete_saves}Cannot delete saves from here").ToString()));
+            var cannotDelete = new TextObject("{=str_coop_menu_cannot_delete_saves}Cannot delete saves from here");
+            InformationText.Show(cannotDelete);
         }
 
 

@@ -26,7 +26,7 @@ public class DonatePopupVM : ViewModel
     public string BuyMeACoffeeButtonText => new TextObject("{=str_coop_donate_buy_coffee}Buy a Coffee").ToString();
     public string AfdianButtonText => "Afdian";
     public string BoostyButtonText => "Boosty";
-    public string CloseButtonText => SharedTexts.Close;
+    public string CloseButtonText => SharedTexts.Close.ToString();
 
     // Opens the general Patreon join page.
     public void ActionPatreon() => CommunityLinks.OpenPatreon();

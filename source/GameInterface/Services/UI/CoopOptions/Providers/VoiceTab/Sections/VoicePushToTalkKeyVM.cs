@@ -11,7 +11,7 @@ namespace GameInterface.Services.UI.CoopOptions.Providers.VoiceTab.Sections;
 // An unregistered GameKey keeps vanilla's editing VM without changing global controls.
 public sealed class VoicePushToTalkKeyVM : GameKeyOptionVM
 {
-    internal static string NameText => new TextObject("{=str_coop_options_voice_push_to_talk}Push to talk").ToString();
+    internal static TextObject NameText => new TextObject("{=str_coop_options_voice_push_to_talk}Push to talk");
 
     public VoicePushToTalkKeyVM(InputKey key, Action<KeyOptionVM> request)
         : base(new GameKey(0, "PushToTalk", "CoopVoice", key), request,
@@ -31,7 +31,7 @@ public sealed class VoicePushToTalkKeyVM : GameKeyOptionVM
 
     public override void RefreshValues()
     {
-        Name = NameText;
+        Name = NameText.ToString();
         Description = new TextObject("{=str_coop_options_voice_push_to_talk_description}Keyboard / mouse binding for proximity voice").ToString();
         OptionValueText = Module.CurrentModule?.GlobalTextManager
             .GetHotKeyGameTextFromKeyID(CurrentKey.ToString().ToLowerInvariant()).ToString() ?? CurrentKey.InputKey.ToString();

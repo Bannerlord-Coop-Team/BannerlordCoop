@@ -10,7 +10,7 @@ namespace GameInterface.Services.UI.CoopOptions.Providers.BugReportTab;
 public class BugReportOptionsTabProvider : ICoopOptionsTabProvider
 {
     public const string TabId = "BugReporting";
-    public static string TabName => new TextObject("{=str_coop_options_tab_bug_report}Bug Report").ToString();
+    public static TextObject TabName => BugReportSection.Title;
 
     public string Id => TabId;
     public bool IsAvailable(ModOptions modOptions) => true;
@@ -22,7 +22,7 @@ public class BugReportOptionsTabProvider : ICoopOptionsTabProvider
     {
         return new CoopOptionsTabVM(
             Id,
-            TabName,
+            TabName.ToString(),
             new CoopOptionsSectionVM[]
             {
                 new BugReportSection(GetShowBugReportButtonOrDefault(options), messageBroker)

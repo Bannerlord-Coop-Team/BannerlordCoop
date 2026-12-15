@@ -25,6 +25,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Shared with CoopStringsTranslationTests, so the script and the test find the same strings.
+$scanRules = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'scan-rules.json') | ConvertFrom-Json
+foreach ($rule in $scanRules.PSObject.Properties) {
+    $rule.Value = $rule.Value.Replace('%id%', $scanRules.id).Replace('%literalBody%', $scanRules.literalBody)
+}
+
 # Folder name => the game's LanguageData id (must match vanilla exactly).
 $languages = [ordered]@{
     'BR'  = 'Português (BR)'
@@ -42,43 +48,40 @@ $languages = [ordered]@{
 }
 
 function ConvertFrom-CSharpLiteral([string]$s) {
-    return [regex]::Replace($s, '\\(["\\nt])', {
+    return [regex]::Replace($s, $scanRules.escape, {
         param($m)
-        switch ($m.Groups[1].Value) { 'n' { "`n" } 't' { "`t" } default { $m.Groups[1].Value } }
+        switch ($m.Groups['escaped'].Value) {
+            'n' { "`n" }
+            't' { "`t" }
+            default { $m.Groups['escaped'].Value }
+        }
     })
-}
-
-# Other ids are vanilla's, which the game already translates.
-function Test-ModId([string]$id) {
-    return $id.StartsWith('str_coop_') -or $id.StartsWith('coop_')
 }
 
 # Yields an Id/Text/Where entry per mod string in source/**/*.cs, and a Conflict entry for any the scan can't read whole.
 function Get-CSharpStrings([string]$repoRoot) {
+    # Relative, so a checkout under a "Tests" folder still scans.
     $csFiles = Get-ChildItem -Path (Join-Path $repoRoot 'source') -Filter '*.cs' -Recurse |
-        Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' -and $_.FullName -notmatch '[\\/][^\\/]*Tests[^\\/]*[\\/]' }
-    # A regular (non-verbatim) C# string literal that starts with {=id}, plus any literals "+"-concatenated onto it.
-    $literal = '"((?:[^"\\\r\n]|\\.)*)"'
-    $pattern = '(?<![@$])"\{=([A-Za-z0-9_.\-]+)\}((?:[^"\\\r\n]|\\.)*)"((?:\s*\+\s*' + $literal + ')*)'
-    $joined = New-Object regex '\G\s*\+'
+        Where-Object { $_.FullName.Substring($repoRoot.Length) -notmatch $scanRules.excludedPath }
+    $joined = New-Object regex $scanRules.joinedToMore
     foreach ($file in $csFiles) {
         $content = [IO.File]::ReadAllText($file.FullName)
         $read = @{}
-        foreach ($m in [regex]::Matches($content, $pattern)) {
+        foreach ($m in [regex]::Matches($content, $scanRules.sourceString)) {
             $tokenIndex = $m.Index + 1  # the "{=" after the opening quote
             $read[$tokenIndex] = $true
-            if (-not (Test-ModId $m.Groups[1].Value)) { continue }
+            $id = $m.Groups['id'].Value
             if ($joined.IsMatch($content, $m.Index + $m.Length)) {
-                [pscustomobject]@{ Conflict = "Id '$($m.Groups[1].Value)' in $($file.Name) is joined to a non-literal; the script would read only part of its text." }
+                [pscustomobject]@{ Conflict = "Id '$id' in $($file.Name) is joined to a non-literal; the script would read only part of its text." }
             }
-            $text = $m.Groups[2].Value
-            foreach ($part in [regex]::Matches($m.Groups[3].Value, $literal)) { $text += $part.Groups[1].Value }
-            [pscustomobject]@{ Id = $m.Groups[1].Value; Text = (ConvertFrom-CSharpLiteral $text); Where = $file.Name }
+            $text = $m.Groups['text'].Value
+            foreach ($part in $m.Groups['part'].Captures) { $text += $part.Value }
+            [pscustomobject]@{ Id = $id; Text = (ConvertFrom-CSharpLiteral $text); Where = $file.Name }
         }
-        # Ids in $"..." or @"..." literals don't match the pattern above, so they would silently go untranslated.
-        foreach ($token in [regex]::Matches($content, '\{=((?:str_coop_|coop_)[A-Za-z0-9_.\-]*)\}')) {
+        # Ids in $"..." or @"..." literals don't match sourceString, so they would silently go untranslated.
+        foreach ($token in [regex]::Matches($content, $scanRules.modToken)) {
             if (-not $read.Contains($token.Index)) {
-                [pscustomobject]@{ Conflict = "Id '$($token.Groups[1].Value)' in $($file.Name) is not in a plain string literal the script can read." }
+                [pscustomobject]@{ Conflict = "Id '$($token.Groups['id'].Value)' in $($file.Name) is not in a plain string literal the script can read." }
             }
         }
     }
@@ -91,9 +94,9 @@ function Get-XmlStrings([string]$repoRoot) {
         $xml = New-Object System.Xml.XmlDocument
         $xml.Load($file.FullName)
         foreach ($attr in $xml.SelectNodes('//@*')) {
-            $m = [regex]::Match($attr.Value, '^\{=([A-Za-z0-9_.\-]+)\}(.*)$', 'Singleline')
-            if ($m.Success -and (Test-ModId $m.Groups[1].Value)) {
-                [pscustomobject]@{ Id = $m.Groups[1].Value; Text = $m.Groups[2].Value; Where = $file.Name }
+            $m = [regex]::Match($attr.Value, $scanRules.xmlString)
+            if ($m.Success) {
+                [pscustomobject]@{ Id = $m.Groups['id'].Value; Text = $m.Groups['text'].Value; Where = $file.Name }
             }
         }
     }
@@ -140,8 +143,7 @@ function Read-Translations([string]$path) {
 
 # XML comments can't contain "--" or end in "-", so the English is padded and the dashes split.
 function ConvertTo-CommentText([string]$english) {
-    # Replace doesn't rescan its own output, so "---" needs a second pass.
-    return ' ' + $english.Replace('--', '- -').Replace('--', '- -') + ' '
+    return ' ' + [regex]::Replace($english, $scanRules.commentDash, '- ') + ' '
 }
 
 # Returns the language file's Entries, keeping each translation whose English is unchanged,
@@ -157,7 +159,9 @@ function Merge-Translations($modStrings, $existing) {
         }
         else {
             # New string, or its English changed since it was translated: fall back to English until retranslated.
-            if ($old -and ($old.Source -or $old.Text -ne $english)) { $outdated.Add($id) }
+            # Report it only when an earlier entry had been translated or annotated, not for a brand-new id.
+            $wasTranslated = $old -and ($old.Source -or $old.Text -ne $english)
+            if ($wasTranslated) { $outdated.Add($id) }
             $entries[$id] = $english
         }
     }
@@ -212,7 +216,8 @@ function New-LanguageDataXml([string]$folder, [string]$languageId) {
 
 # Returns $true when the file is out of date; writes it unless $checkOnly.
 function Write-IfChanged([string]$path, [byte[]]$bytes, [bool]$checkOnly) {
-    if ((Test-Path $path) -and [Linq.Enumerable]::SequenceEqual([byte[]][IO.File]::ReadAllBytes($path), $bytes)) { return $false }
+    $upToDate = (Test-Path $path) -and [Linq.Enumerable]::SequenceEqual([byte[]][IO.File]::ReadAllBytes($path), $bytes)
+    if ($upToDate) { return $false }
     if (-not $checkOnly) {
         New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
         [IO.File]::WriteAllBytes($path, $bytes)

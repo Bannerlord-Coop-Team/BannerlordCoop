@@ -572,7 +572,7 @@ internal class ConversationRequestHandler : IHandler
             // Mark both players before broadcasting so a synchronous end callback cannot reinsert the pair.
             conversationPartyTracker.BeginPvpConversation(request.AttackerId, request.DefenderId);
 
-            var attackerName = attacker.LeaderHero?.Name?.ToString() ?? attacker.Name?.ToString() ?? "Another player";
+            var attackerName = attacker.LeaderHero?.Name?.ToString() ?? attacker.Name?.ToString();
             shouldDrainNotifications = EnqueuePvpInteractionNotification(
                 new NetworkPlayerInteractionStarted(request.DefenderId, attackerName));
         }

@@ -13,10 +13,8 @@ namespace Coop.Core.Common;
 /// </summary>
 public interface ICoopFinalizer
 {
-    void Finalize(string closeText);
-
     /// <summary>
-    /// Like <see cref="Finalize(string)"/>, for a caller off the game thread: the popup renders the text there.
+    /// Ends coop and shows <paramref name="closeText"/>, if any, in a popup. Safe from any thread: the popup renders the text on the game thread.
     /// </summary>
     void Finalize(TextObject closeText);
 
@@ -24,9 +22,6 @@ public interface ICoopFinalizer
     /// Makes every finalize in this session whose teardown has not run yet, including one queued after its hide timed out,
     /// show <paramref name="closeText"/> once instead of its own text.
     /// </summary>
-    void SetCloseText(string closeText);
-
-    /// <inheritdoc cref="SetCloseText(string)"/>
     void SetCloseText(TextObject closeText);
 
     /// <summary>
@@ -41,7 +36,7 @@ public class CoopFinalizer : ICoopFinalizer
     private readonly IMessageBroker messageBroker;
     private readonly ILoadingInterface loadingInterface;
     // Set on the network thread and read by a finalize on the game thread.
-    private volatile SendPopupMessage closeTextOverride;
+    private volatile TextObject closeTextOverride;
     // Set when a finalize or ShowCloseText reaches its popup, so the SetCloseText text shows only once.
     private int closeTextShown;
 
@@ -51,36 +46,23 @@ public class CoopFinalizer : ICoopFinalizer
         this.loadingInterface = loadingInterface;
     }
 
-    public void SetCloseText(string closeText)
-    {
-        closeTextOverride = ToPopup(closeText);
-    }
-
     public void SetCloseText(TextObject closeText)
     {
-        closeTextOverride = ToPopup(closeText);
+        closeTextOverride = closeText;
     }
 
     public void ShowCloseText()
     {
         if (Interlocked.Exchange(ref closeTextShown, 1) != 0) return;
 
-        SendPopupMessage closeText = closeTextOverride;
+        TextObject closeText = closeTextOverride;
         if (closeText != null)
         {
-            messageBroker.Publish(this, closeText);
+            messageBroker.Publish(this, new SendPopupMessage(closeText));
         }
     }
 
-    /// <summary>
-    /// Sends relevant events to end the coop mod
-    /// </summary>
-    /// <param name="closeText">Text for ending notification pop-up message</param>
-    public void Finalize(string closeText = null) => Finalize(ToPopup(closeText));
-
-    public void Finalize(TextObject closeText) => Finalize(ToPopup(closeText));
-
-    private void Finalize(SendPopupMessage closeText)
+    public void Finalize(TextObject closeText)
     {
         // A join/load flow may have force-shown the global loading window (ILoadingInterface keeps
         // it up across state transitions via the static LoadingWindowPatches.ForceLoadingWindow
@@ -98,27 +80,21 @@ public class CoopFinalizer : ICoopFinalizer
         GameThread.RunCleanupSafe(loadingInterface.HideLoadingScreen, then: () => EndCoop(closeText));
     }
 
-    private static SendPopupMessage ToPopup(string closeText) =>
-        string.IsNullOrEmpty(closeText) ? null : new SendPopupMessage(closeText);
-
-    private static SendPopupMessage ToPopup(TextObject closeText) =>
-        closeText == null ? null : new SendPopupMessage(closeText);
-
-    private void EndCoop(SendPopupMessage closeText)
+    private void EndCoop(TextObject closeText)
     {
         // Read here rather than when Finalize starts, so a SetCloseText that arrives while a timed-out hide
         // waits in the queue still wins.
-        SendPopupMessage overrideText = closeTextOverride;
-        closeText = overrideText ?? closeText;
+        TextObject pendingOverride = closeTextOverride;
+        closeText = pendingOverride ?? closeText;
 
         // After the hide above, whose marshal throws once the session is cancelled, and before EndCoopMode,
         // whose teardown can wake a caller that shows the close text itself.
         bool firstToShow = Interlocked.Exchange(ref closeTextShown, 1) == 0;
 
         // Only show pop-up with valid message, and the SetCloseText text only once
-        if (closeText != null && (overrideText == null || firstToShow))
+        if (closeText != null && (pendingOverride == null || firstToShow))
         {
-            messageBroker.Publish(this, closeText);
+            messageBroker.Publish(this, new SendPopupMessage(closeText));
         }
 
         messageBroker.Publish(this, new EndCoopMode());

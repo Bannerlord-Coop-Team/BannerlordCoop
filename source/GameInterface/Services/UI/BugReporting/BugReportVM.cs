@@ -9,7 +9,7 @@ namespace GameInterface.Services.UI.BugReporting;
 /// <summary>Backs the in-game bug-report button and submission form.</summary>
 internal sealed class BugReportVM : ViewModel
 {
-    internal static string SendFailedText => new TextObject("{=str_coop_bugreport_send_failed}The bug report could not be sent.").ToString();
+    private static TextObject SendFailedText => new TextObject("{=str_coop_bugreport_send_failed}The bug report could not be sent.");
 
     private readonly Func<string, string, bool> submit;
     private string summary = string.Empty;
@@ -29,10 +29,10 @@ internal sealed class BugReportVM : ViewModel
     public event Action Submitted;
 
     [DataSourceProperty]
-    public string ButtonText => SharedTexts.ReportBug.ToString();
+    public string ButtonText => CoopMenuTexts.ReportBug.ToString();
 
     [DataSourceProperty]
-    public string TitleText => ButtonText;
+    public string TitleText => CoopMenuTexts.ReportBug.ToString();
 
     [DataSourceProperty]
     public string DisclosureText => new TextObject(
@@ -46,10 +46,10 @@ internal sealed class BugReportVM : ViewModel
     public string DescriptionLabel => new TextObject("{=str_coop_bugreport_description}Description").ToString();
 
     [DataSourceProperty]
-    public string SubmitButtonText => new TextObject("{=str_coop_common_submit}Submit").ToString();
+    public string SubmitButtonText => SharedTexts.Submit.ToString();
 
     [DataSourceProperty]
-    public string CancelButtonText => SharedTexts.Cancel;
+    public string CancelButtonText => SharedTexts.Cancel.ToString();
 
     [DataSourceProperty]
     public int MaximumSummaryLength => NetworkRequestBugReport.MaximumSummaryLength;
@@ -168,7 +168,7 @@ internal sealed class BugReportVM : ViewModel
         }
         catch (Exception)
         {
-            ValidationMessage = SendFailedText;
+            SetSubmissionFailed();
             return;
         }
 
@@ -194,6 +194,11 @@ internal sealed class BugReportVM : ViewModel
     internal void SetSubmissionError(string message)
     {
         ValidationMessage = message;
+    }
+
+    internal void SetSubmissionFailed()
+    {
+        ValidationMessage = SendFailedText.ToString();
     }
 
     internal void SetPresentationVisible(bool visible)

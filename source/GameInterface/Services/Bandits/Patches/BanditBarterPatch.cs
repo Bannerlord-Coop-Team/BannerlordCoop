@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Network;
+using GameInterface.Localization;
 using GameInterface.Policies;
 using GameInterface.Services.Barters;
 using GameInterface.Services.Bandits.Messages;
@@ -16,7 +17,6 @@ using TaleWorlds.CampaignSystem.BarterSystem.Barterables;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
-using TaleWorlds.Library;
 using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Bandits.Patches;
@@ -63,7 +63,8 @@ internal static class BanditBarterPatch
             !ContainerProvider.TryResolve<INetwork>(out var network) ||
             !objectManager.TryGetId(banditParty, out var banditPartyId))
         {
-            ShowMessage(new TextObject("{=str_coop_barter_bandit_unsendable}Unable to send the bandit barter to the server.").ToString());
+            var unsendableText = new TextObject("{=str_coop_barter_bandit_unsendable}Unable to send the bandit barter to the server.");
+            InformationText.Show(unsendableText);
             return false;
         }
 
@@ -76,7 +77,9 @@ internal static class BanditBarterPatch
                 objectManager,
                 out var request))
         {
-            ShowMessage(new TextObject("{=str_coop_barter_bandit_invalid_terms}Safe-passage offers in co-op can only transfer gold, items, or prisoners to the bandits.").ToString());
+            var invalidTermsText = new TextObject("{=str_coop_barter_bandit_invalid_terms}Safe-passage offers in co-op can only transfer gold, " +
+                "items, or prisoners to the bandits.");
+            InformationText.Show(invalidTermsText);
             return false;
         }
 
@@ -114,9 +117,9 @@ internal static class BanditBarterPatch
 
         if (!result.Accepted)
         {
-            ShowMessage(string.IsNullOrWhiteSpace(result.Reason)
-                ? new TextObject("{=str_coop_barter_bandit_server_rejected}The server rejected the bandit barter.").ToString()
-                : result.Reason);
+            var fallback = new TextObject("{=str_coop_barter_bandit_server_rejected}The server rejected the bandit barter.");
+            TextObject reason = LiteralText.OrFallback(result.Reason, fallback);
+            InformationText.Show(reason);
             return;
         }
 
@@ -276,7 +279,4 @@ internal static class BanditBarterPatch
         prisoners.Add(new TroopRosterElementData(prisonerId, barterable.CurrentAmount, 0, 0));
         return true;
     }
-
-    private static void ShowMessage(string message)
-        => InformationManager.DisplayMessage(new InformationMessage(message));
 }

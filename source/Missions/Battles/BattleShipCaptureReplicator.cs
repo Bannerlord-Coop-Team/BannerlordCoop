@@ -309,16 +309,17 @@ public class BattleShipCaptureReplicator : IBattleShipCaptureReplicator
         followsHost && promoted && sincePromotion < PromotionSettleSeconds;
 
     // Vanilla has no failed capture, so the player gets one line naming why.
-    private void TellPlayer(ShipCaptureRefusal reason) =>
-        messageBroker.Publish(this, new SendInformationMessage(
-            new TextObject("{=str_coop_battle_ship_capture_failed}The ship could not be captured: {REASON}.")
-                .SetTextVariable("REASON", DescribeReason(reason))
-                .ToString()));
+    private void TellPlayer(ShipCaptureRefusal reason)
+    {
+        var captureFailed = new TextObject("{=str_coop_battle_ship_capture_failed}The ship could not be captured: {REASON}.")
+            .SetTextVariable("REASON", DescribeReason(reason));
+        messageBroker.Publish(this, new ShowLocalizedInformation(captureFailed));
+    }
 
     /// <summary>The player-facing words for a capture refusal.</summary>
-    internal static string DescribeReason(ShipCaptureRefusal reason)
+    internal static TextObject DescribeReason(ShipCaptureRefusal reason)
     {
-        TextObject words = reason switch
+        return reason switch
         {
             ShipCaptureRefusal.NotVacant => new TextObject("{=str_coop_battle_ship_capture_not_vacant}its crew still holds it"),
             ShipCaptureRefusal.Busy => new TextObject("{=str_coop_battle_ship_capture_busy}it is changing hands, try again"),
@@ -331,7 +332,6 @@ public class BattleShipCaptureReplicator : IBattleShipCaptureReplicator
             ShipCaptureRefusal.NotAuthority => new TextObject("{=str_coop_battle_ship_capture_not_authority}it changed hands, try again"),
             _ => new TextObject("{=str_coop_battle_ship_capture_not_in_battle}you are not in the battle")
         };
-        return words.ToString();
     }
 
     // Whether this client simulates the hull now.

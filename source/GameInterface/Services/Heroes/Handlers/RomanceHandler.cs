@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Network;
 using Common.Util;
+using GameInterface.Localization;
 using GameInterface.Registry.Messages;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.Messages.RomanceFlow;
@@ -170,10 +171,8 @@ internal class RomanceHandler : IHandler
         // Rendered on the game thread, which owns the game's text engine.
         GameThread.RunSafe(() =>
         {
-            string reason = string.IsNullOrWhiteSpace(serverReason)
-                ? new TextObject("{=str_coop_romance_server_rejected}The server rejected the romance request.").ToString()
-                : serverReason;
-            InformationManager.DisplayMessage(new InformationMessage(reason));
+            var fallback = new TextObject("{=str_coop_romance_server_rejected}The server rejected the romance request.");
+            InformationText.Show(LiteralText.OrFallback(serverReason, fallback));
         }, context: nameof(Handle_NetworkRomanceRequestRejected));
     }
 

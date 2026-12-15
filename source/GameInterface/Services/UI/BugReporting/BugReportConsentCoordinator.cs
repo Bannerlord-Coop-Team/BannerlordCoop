@@ -13,8 +13,8 @@ public class BugReportConsentCoordinator
     public const string TabId = "BugReporting";
     public const string SectionId = "BugReportLogSharingConsent";
     public const int CurrentDisclosureVersion = 4;
-    public static string PromptTitle => new TextObject("{=str_coop_bugreport_logsharing_title}Share Co-op Diagnostic Logs?").ToString();
-    public static string PromptText => new TextObject(
+    public static TextObject PromptTitle => new TextObject("{=str_coop_bugreport_logsharing_title}Share Co-op Diagnostic Logs?");
+    public static TextObject PromptText => new TextObject(
         "{=str_coop_bugreport_logsharing_body}When the dedicated server creates a diagnostic bug report, allow this client's current " +
         "BannerlordCoop log to be sent to the dedicated server, packaged with logs from other consenting " +
         "clients, and submitted to BannerlordCoop's bug-report service? Reports create a public GitHub " +
@@ -27,7 +27,7 @@ public class BugReportConsentCoordinator
         "command arguments and common credential values are redacted from logs. Client saves, configuration " +
         "files, and memory dumps are not included. Choose No thanks to keep this client's log local; the server " +
         "campaign save and paired co-op session data are still included. " +
-        "Change this later with coop.bug_report_log_sharing enable or disable.").ToString();
+        "Change this later with coop.bug_report_log_sharing enable or disable.");
 
     private readonly ICoopOptionsStore optionsStore;
     private readonly Action<Exception> reportError;
@@ -60,13 +60,17 @@ public class BugReportConsentCoordinator
     {
         if (showInquiry == null) throw new ArgumentNullException(nameof(showInquiry));
 
+        string title = PromptTitle.ToString();
+        string body = PromptText.ToString();
+        string affirmativeText = SharedTexts.Allow.ToString();
+        string negativeText = SharedTexts.NoThanks.ToString();
         showInquiry(new InquiryData(
-            PromptTitle,
-            PromptText,
+            title,
+            body,
             true,
             true,
-            SharedTexts.Allow,
-            SharedTexts.NoThanks,
+            affirmativeText,
+            negativeText,
             () => RecordDecision(true),
             () => RecordDecision(false)));
     }

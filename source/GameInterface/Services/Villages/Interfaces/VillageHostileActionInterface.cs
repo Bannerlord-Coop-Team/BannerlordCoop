@@ -2,7 +2,6 @@
 using Common.Logging;
 using Common.Messaging;
 using Common.Util;
-using GameInterface.Localization;
 using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Heroes.Patches;
@@ -34,7 +33,6 @@ using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
-using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Villages.Interfaces;
 
@@ -940,7 +938,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
                     "ForceTransfer supplies screen denied, dummy roster empty (Settlement={SettlementId}, Request={RequestId})",
                     pool.SettlementId,
                     pool.RequestId);
-                messageBroker.Publish(this, new SendInformationMessage(SharedTexts.VillageNothingLeftToGive));
+                messageBroker.Publish(this, new ShowLocalizedInformation(VillageTexts.NothingLeftToGive));
                 return;
             }
 
@@ -963,7 +961,8 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
                 !objectManager.TryGetObjectWithLogging<CharacterObject>(pool.TroopId, out var troop) ||
                 !objectManager.TryGetObject<Settlement>(pool.SettlementId, out var settlement))
             {
-                messageBroker.Publish(this, new SendInformationMessage(new TextObject("{=str_coop_village_no_recruits_left_to_give}The village has no recruits left to give.").ToString()));
+                var noRecruits = new TextObject("{=str_coop_village_no_recruits_left_to_give}The village has no recruits left to give.");
+                messageBroker.Publish(this, new ShowLocalizedInformation(noRecruits));
                 return;
             }
 
