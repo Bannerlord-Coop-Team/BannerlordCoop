@@ -15,18 +15,21 @@ internal class QuestEventRelay : IQuestEventRelay
 
     private readonly IOutcomeDispatcher dispatcher;
     private readonly IQuestTypeRegistry registry;
-    private readonly IIssueCancellationCoordinator cancellation;
 
-    public QuestEventRelay(IOutcomeDispatcher dispatcher, IQuestTypeRegistry registry, IIssueCancellationCoordinator cancellation)
+    public QuestEventRelay(IOutcomeDispatcher dispatcher, IQuestTypeRegistry registry)
     {
         this.dispatcher = dispatcher;
         this.registry = registry;
-        this.cancellation = cancellation;
     }
 
     public void Relay(string listenerName, Type[] parameterTypes, params object[] arguments)
     {
-        dispatcher.RunAsOwners<QuestBase>(quest => InvokeListener(quest, listenerName, parameterTypes, arguments));
+        Relay(null, listenerName, parameterTypes, arguments);
+    }
+
+    public void Relay(Func<QuestBase, Action, bool> intercept, string listenerName, Type[] parameterTypes, params object[] arguments)
+    {
+        dispatcher.RunAsOwners<QuestBase>(quest => InvokeListener(quest, listenerName, parameterTypes, arguments, intercept));
     }
 
     public void RelayToOwner(Hero owner, string listenerName, Type[] parameterTypes, params object[] arguments)
@@ -34,7 +37,8 @@ internal class QuestEventRelay : IQuestEventRelay
         dispatcher.RunAsOwner<QuestBase>(owner, quest => InvokeListener(quest, listenerName, parameterTypes, arguments));
     }
 
-    private void InvokeListener(QuestBase quest, string listenerName, Type[] parameterTypes, object[] arguments)
+    private void InvokeListener(QuestBase quest, string listenerName, Type[] parameterTypes, object[] arguments,
+        Func<QuestBase, Action, bool> intercept = null)
     {
         var issue = quest.QuestGiver?.Issue;
         if (issue?.IssueQuest != quest || !registry.IsRegistered(issue.GetType()))
@@ -58,13 +62,7 @@ internal class QuestEventRelay : IQuestEventRelay
             Listeners.TryAdd(key, listener);
         }
 
-        if (listenerName == "OnHeroKilled" && cancellation.IsPending(issue))
-        {
-            // Only the giver's death belongs to this retry. Other quests already heard the event.
-            if (quest.QuestGiver == (Hero)arguments[0])
-                cancellation.DeferGiverDeath(issue, () => listener.Invoke(quest, arguments));
-            return;
-        }
+        if (intercept != null && intercept(quest, () => listener.Invoke(quest, arguments))) return;
 
         listener.Invoke(quest, arguments);
     }

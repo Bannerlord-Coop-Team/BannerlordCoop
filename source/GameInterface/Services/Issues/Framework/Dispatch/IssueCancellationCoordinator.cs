@@ -9,6 +9,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Localization;
@@ -27,36 +28,38 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
     private readonly IIssueOwnerResolver ownerResolver;
     private readonly IIssueEndingCoordinator endings;
     private readonly IOutcomeDispatcher outcomes;
+    private readonly IQuestEventRelay relay;
     private readonly Dictionary<IssueBase, PendingCancellation> pending = new();
 
     /// <summary>Keeps the original giver-death listener with its quest until the owner has a party again.</summary>
     private sealed class PendingCancellation
     {
         public TextObject Log;
-        public QuestBase GiverQuest;
         public Action OnGiverDeath;
 
-        public bool IsCurrent(IssueBase issue) => issue.IssueOwner?.Issue == issue &&
-            (GiverQuest == null || (issue.IssueQuest == GiverQuest && GiverQuest.IsOngoing));
+        public bool IsStillAttached(IssueBase issue) =>
+            issue.IssueOwner?.Issue == issue && (OnGiverDeath == null || issue.IssueQuest?.IsOngoing == true);
     }
 
     public IssueCancellationCoordinator(IQuestTypeRegistry registry, IIssueResolver issues, IIssueOwnerResolver ownerResolver,
-        IIssueEndingCoordinator endings, IOutcomeDispatcher outcomes)
+        IIssueEndingCoordinator endings, IOutcomeDispatcher outcomes, IQuestEventRelay relay)
     {
         this.registry = registry;
         this.issues = issues;
         this.ownerResolver = ownerResolver;
         this.endings = endings;
         this.outcomes = outcomes;
+        this.relay = relay;
     }
 
     public bool IsPending(IssueBase issue) => issue != null && pending.ContainsKey(issue);
 
-    public void DeferGiverDeath(IssueBase issue, Action listener)
+    private bool TryDeferGiverDeath(Hero victim, QuestBase quest, Action listener)
     {
-        var retry = pending[issue];
-        retry.GiverQuest = issue.IssueQuest;
-        retry.OnGiverDeath = listener;
+        if (!pending.TryGetValue(quest.QuestGiver.Issue, out var retry)) return false;
+
+        if (quest.QuestGiver == victim) retry.OnGiverDeath = listener;
+        return true;
     }
 
     private PendingCancellation GetOrAddPending(IssueBase issue)
@@ -69,19 +72,22 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         return retry;
     }
 
-    public bool BeforeGiverDeath(Hero victim, out IDisposable owner)
+    public bool BeforeGiverDeath(Hero victim, Hero killer, KillCharacterAction.KillCharacterActionDetail detail,
+        bool showNotification, out IDisposable owner)
     {
         owner = null;
         var issue = victim.Issue;
-        if (issue == null) return true;
-        if (!PrepareCancellation(issue, out owner))
-        {
-            if (CanRetry(issue))
-                GetOrAddPending(issue).Log = BuildGiverDeathLog(issue);
-            return false;
-        }
+        var runVanilla = issue == null || PrepareCancellation(issue, out owner, out _);
+        if (!runVanilla && CanRetry(issue))
+            GetOrAddPending(issue).Log = BuildGiverDeathLog(issue);
 
-        return true;
+        // Mark blocked cancellations pending before relaying, while the giver's quest is still attached.
+        relay.Relay((quest, listener) => TryDeferGiverDeath(victim, quest, listener), "OnHeroKilled",
+            new[] { typeof(Hero), typeof(Hero), typeof(KillCharacterAction.KillCharacterActionDetail), typeof(bool) },
+            victim, killer, detail, showNotification);
+
+        var listenerEndedIssue = victim.Issue != issue;
+        return runVanilla && !listenerEndedIssue;
     }
 
     public bool BeforeGiverOwnerChange(IssueBase issue, Hero deadOwner)
@@ -92,7 +98,7 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
             return true;
         }
 
-        if (!PrepareCancellation(issue, out var owner))
+        if (!PrepareCancellation(issue, out var owner, out _))
         {
             if (ModInformation.IsServer && issue.IssueOwner?.Issue == issue && issue.IssueQuest?.IsOngoing == true)
                 GetOrAddPending(issue).Log = BuildGiverDeathLog(issue);
@@ -124,8 +130,7 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
 
     public bool BeforeCancellation(IssueBase issue, TextObject log, out IDisposable owner)
     {
-        pending.TryGetValue(issue, out var retry);
-        if (!PrepareCancellation(issue, out owner))
+        if (!PrepareCancellation(issue, out owner, out var retry))
         {
             if (log != null && CanRetry(issue)) GetOrAddPending(issue).Log = log;
             return false;
@@ -133,12 +138,11 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
 
         if (issue.IssueQuest != null && issue.IssueQuest.IsOngoing && registry.IsRegistered(issue.GetType()))
         {
-            // PrepareCancellation opens the owner scope and removes the retry before the listener can re-enter.
             if (retry?.OnGiverDeath != null)
             {
-                if (!retry.IsCurrent(issue)) return false;
                 retry.OnGiverDeath();
-                if (!retry.IsCurrent(issue)) return false;
+                // The listener may have ended the quest itself.
+                if (!retry.IsStillAttached(issue)) return false;
             }
 
             // OnQuestCompleted ends the issue; letting the enclosing issue method run would end it twice.
@@ -150,8 +154,9 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         return true;
     }
 
-    private bool PrepareCancellation(IssueBase issue, out IDisposable owner)
+    private bool PrepareCancellation(IssueBase issue, out IDisposable owner, out PendingCancellation retry)
     {
+        retry = null;
         owner = null;
         if (!registry.IsRegistered(issue.GetType())) return true;
 
@@ -200,7 +205,7 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
                 return false;
             }
 
-            pending.Remove(issue);
+            if (pending.TryGetValue(issue, out retry)) pending.Remove(issue);
             owner = scope;
             return true;
         }
@@ -224,7 +229,7 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
             var issue = entry.Key;
             try
             {
-                if (!entry.Value.IsCurrent(issue))
+                if (!entry.Value.IsStillAttached(issue))
                 {
                     pending.Remove(issue);
                     continue;

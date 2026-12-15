@@ -54,18 +54,56 @@ public class QuestWorldEventRelayTests : IDisposable
         });
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void GiverDeathReachesEachQuestOnceAndWaitsForTheOwnerBeforeCancellation(bool hasParty)
+    [Fact]
+    public void GiverDeathRunsTheGiversListenerBeforeCancellationAndOtherQuestsOnce()
+    {
+        WithTwoQuests((quest, otherQuest, deathsAtCancellation) =>
+        {
+            CampaignEventDispatcher.Instance.OnHeroKilled(quest.QuestGiver, null,
+                KillCharacterAction.KillCharacterActionDetail.DiedInBattle, false);
+
+            Assert.Equal(1, otherQuest.Deaths);
+            Assert.Equal(1, Assert.Single(deathsAtCancellation));
+            Assert.Equal(1, quest.Deaths);
+        });
+
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+    }
+
+    [Fact]
+    public void GiverDeathWithoutAnOwnerPartyDefersOnlyTheGiversListenerUntilTheRetry()
+    {
+        WithTwoQuests((quest, otherQuest, deathsAtCancellation) =>
+        {
+            var issue = quest.QuestGiver.Issue;
+            var owner = scenario.Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+            using (new AllowedThread()) owner.PartyBelongedTo = null;
+
+            CampaignEventDispatcher.Instance.OnHeroKilled(quest.QuestGiver, null,
+                KillCharacterAction.KillCharacterActionDetail.DiedInBattle, false);
+
+            Assert.Equal(1, otherQuest.Deaths);
+            Assert.Empty(deathsAtCancellation);
+            Assert.Equal(0, quest.Deaths);
+            Assert.True(scenario.Server.Resolve<IIssueCancellationCoordinator>().IsPending(issue));
+
+            using (new AllowedThread()) owner.PartyBelongedTo = scenario.Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId);
+            CampaignEventDispatcher.Instance.HourlyTick();
+
+            Assert.Equal(1, otherQuest.Deaths);
+            Assert.Equal(1, Assert.Single(deathsAtCancellation));
+            Assert.Equal(1, quest.Deaths);
+        });
+
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+    }
+
+    private void WithTwoQuests(Action<ListenerQuest, ListenerQuest, List<int>> test)
     {
         var otherGiverId = scenario.AddIssue();
         scenario.Server.Call(() =>
         {
             var quest = AttachListenerQuest();
-            var giver = quest.QuestGiver;
-            var issue = giver.Issue;
-            var owner = scenario.Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
             var otherGiver = scenario.Server.GetRegisteredObject<Hero>(otherGiverId);
             var otherQuest = new ListenerQuest(otherGiver, scenario.Server.GetRegisteredObject<Hero>(scenario.OtherHeroId));
             otherGiver.Issue.IssueQuest = otherQuest;
@@ -74,29 +112,8 @@ public class QuestWorldEventRelayTests : IDisposable
 
             var deathsAtCancellation = new List<int>();
             CampaignEvents.OnQuestCompletedEvent.AddNonSerializedListener(this, (_, _) => deathsAtCancellation.Add(quest.Deaths));
-            if (!hasParty)
-            {
-                using (new AllowedThread()) owner.PartyBelongedTo = null;
-            }
-
-            CampaignEventDispatcher.Instance.OnHeroKilled(giver, null, KillCharacterAction.KillCharacterActionDetail.DiedInBattle, false);
-
-            Assert.Equal(1, otherQuest.Deaths);
-            if (!hasParty)
-            {
-                Assert.Empty(deathsAtCancellation);
-                Assert.Equal(0, quest.Deaths);
-                Assert.True(scenario.Server.Resolve<IIssueCancellationCoordinator>().IsPending(issue));
-                using (new AllowedThread()) owner.PartyBelongedTo = scenario.Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId);
-                CampaignEventDispatcher.Instance.HourlyTick();
-                Assert.Equal(1, otherQuest.Deaths);
-            }
-
-            Assert.Equal(1, Assert.Single(deathsAtCancellation));
-            Assert.Equal(1, quest.Deaths);
+            test(quest, otherQuest, deathsAtCancellation);
         }, new[] { AccessTools.Method(typeof(StringHelpers), nameof(StringHelpers.GetCharacterProperties)) });
-
-        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
     [Fact]
