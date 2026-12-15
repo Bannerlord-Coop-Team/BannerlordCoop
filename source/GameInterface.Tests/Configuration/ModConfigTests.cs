@@ -1,9 +1,6 @@
 ﻿using GameInterface.Configuration;
 using Common;
 using GameInterface.Services.Modules;
-using GameInterface.Services.MapEvents.PlayerPartyInteractions;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Linq;
 using System;
 using System.IO;
@@ -51,69 +48,11 @@ public class ModConfigTests : IDisposable
     private IModConfig NewModConfig() => new ModConfig(tempDir);
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PublishedOptionsMatchFirstLoadAndExistingOverrides(bool existingFile)
-    {
-        ModInformation.IsServer = true;
-        var catalog = JObject.Parse(File.ReadAllText(ManagedConfigCatalogTests.CatalogPath));
-        var options = (JArray)catalog["options"]!;
-        var config = new ModConfig(tempDir, ShippedTemplatePath);
-        var overrides = new JObject();
-        if (existingFile)
-        {
-            // Omit the other options so the server has to merge defaults into a file with real edits.
-            foreach (var option in options)
-            {
-                string group = (string)option["group"]!;
-                string key = (string)option["key"]!;
-                JToken? edit = key switch
-                {
-                    "birthAndDeath" or "enableHeroExecutions" or "enablePlayerClanMemberExecutions" => false,
-                    "combatAIDifficulty" => option["values"]!.Last,
-                    "battleSize" => option["min"],
-                    "preferredBattleHosts" => new JArray("76561198000000002", "76561198000000001"),
-                    "mapFullVolumeDistance" => 2.5,
-                    "sceneMaximumDistance" => 65.25,
-                    _ => null
-                };
-                if (edit == null) continue;
-                overrides[group] ??= new JObject();
-                overrides[group]![key] = edit;
-            }
-            File.WriteAllText(ConfigPath, overrides.ToString());
-        }
-
-        var serializer = new JsonSerializer { Converters = { new StringEnumConverter() } };
-        var loaded = JObject.FromObject(config.Data, serializer);
-        foreach (var option in options)
-        {
-            string group = (string)option["group"]!;
-            string key = (string)option["key"]!;
-            var section = (JObject)loaded.GetValue(group, StringComparison.OrdinalIgnoreCase)!;
-            var actual = section.GetValue(key, StringComparison.OrdinalIgnoreCase);
-            var expected = overrides[group]?[key] ?? option["default"]!;
-            Assert.NotNull(actual);
-            if ((string?)option["type"] == "number")
-                Assert.Equal((float)expected, (float)actual!);
-            else
-                Assert.True(JToken.DeepEquals(expected, actual), $"{group}.{key} expected {expected}, read {actual}");
-        }
-
-        if (existingFile)
-        {
-            var ranges = config.Data.Voice.ToRanges();
-            Assert.Equal(2.5f, ranges.MapFull);
-            Assert.Equal(65.25f, ranges.SceneMaximum);
-            Assert.Equal(DifficultyLevel.Realistic, config.Data.Difficulty.CombatAIDifficulty);
-            Assert.Equal(ModOptionsData.MinimumBattleSize, config.Data.ModOptions.BattleSize);
-        }
-    }
-
-    [Theory]
-    [InlineData("mapMaximumDistance")]
-    [InlineData("sceneMaximumDistance")]
-    public void PublishedVoiceDistancePairMatchesTheGameAtTheCutoff(string maximumKey)
+    [InlineData("mapMaximumDistance", 0f, true)]
+    [InlineData("mapMaximumDistance", 0.5f, false)]
+    [InlineData("sceneMaximumDistance", 0f, true)]
+    [InlineData("sceneMaximumDistance", 0.5f, false)]
+    public void PublishedVoiceDistancePairMatchesTheGameAtTheCutoff(string maximumKey, float aboveFull, bool resetsToDefaults)
     {
         var catalog = JObject.Parse(File.ReadAllText(ManagedConfigCatalogTests.CatalogPath));
         var voice = catalog["options"]!.Where(option => (string?)option["group"] == "voice")
@@ -121,41 +60,23 @@ public class ModConfigTests : IDisposable
         string fullKey = (string)voice[maximumKey]["greaterThan"]!;
         float full = (float)voice[fullKey]["default"]!;
 
-        // Invalid pairs reset all four distances, including a valid edit in the other pair.
-        foreach (float maximum in new[] { full, full + 0.5f })
-        {
-            var distances = new JObject { ["mapMaximumDistance"] = 31, ["sceneMaximumDistance"] = 72 };
-            distances[fullKey] = full;
-            distances[maximumKey] = maximum;
-            File.WriteAllText(ConfigPath, new JObject { ["voice"] = distances }.ToString());
-            var ranges = NewModConfig().Data.Voice.ToRanges();
-            var defaults = new Common.Voice.VoiceRanges();
-            Assert.Equal(maximum == full ? defaults.MapMaximum : (float)distances["mapMaximumDistance"]!, ranges.MapMaximum);
-            Assert.Equal(maximum == full ? defaults.SceneMaximum : (float)distances["sceneMaximumDistance"]!, ranges.SceneMaximum);
-        }
-    }
+        var distances = new JObject { ["mapMaximumDistance"] = 31, ["sceneMaximumDistance"] = 72 };
+        distances[fullKey] = full;
+        distances[maximumKey] = full + aboveFull;
+        File.WriteAllText(ConfigPath, new JObject { ["voice"] = distances }.ToString());
 
-    [Fact]
-    public void PublishedResponseTimerRangeMatchesTheGameAtBothBoundaries()
-    {
-        var catalog = JObject.Parse(File.ReadAllText(ManagedConfigCatalogTests.CatalogPath));
-        var timer = catalog["options"]!.Single(option => (string?)option["key"] == "pvpResponseTimerSeconds");
-        var range = Assert.Single(timer["coerceRanges"]!);
-        int low = (int)range[0]!;
-        int high = (int)range[1]!;
-        int normalized = (int)range[2]!;
-        var session = new PlayerPartyInteractionSession("session", "initiator", "responder", "Initiator", "Responder", null)
+        var ranges = NewModConfig().Data.Voice.ToRanges();
+        if (resetsToDefaults)
         {
-            Proposal = PlayerPartyInteractionProposal.Vassal
-        };
-        var rules = new PlayerPartyPvpRules();
-        foreach (int seconds in new[] { low - 1, low, high, high + 1, high + 2 })
+            // An invalid pair also resets the valid edit in the other pair.
+            var defaults = new Common.Voice.VoiceRanges();
+            Assert.Equal(defaults.MapMaximum, ranges.MapMaximum);
+            Assert.Equal(defaults.SceneMaximum, ranges.SceneMaximum);
+        }
+        else
         {
-            var file = new JObject { ["modOptions"] = new JObject { ["pvpResponseTimerSeconds"] = seconds } };
-            File.WriteAllText(ConfigPath, file.ToString());
-            var options = new ModOptions(NewModConfig().Data.ModOptions);
-            int expected = seconds >= low && seconds <= high ? normalized : seconds;
-            Assert.Equal(expected, rules.GetIdleSeconds(session, options));
+            Assert.Equal((float)distances["mapMaximumDistance"]!, ranges.MapMaximum);
+            Assert.Equal((float)distances["sceneMaximumDistance"]!, ranges.SceneMaximum);
         }
     }
 

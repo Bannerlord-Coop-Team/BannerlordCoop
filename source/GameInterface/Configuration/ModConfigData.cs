@@ -16,8 +16,6 @@ public sealed class ManagedConfigOptionAttribute : Attribute
     // NaN uses the underlying C# type limit.
     public double Min { get; set; } = double.NaN;
     public double Max { get; set; } = double.NaN;
-    /// <summary>Pattern for validating shipped list defaults. Readers use the named item format.</summary>
-    public string ItemPattern { get; set; }
     /// <summary>Item kind of a list option for the website; only "steamId64" is accepted.</summary>
     public string ItemFormat { get; set; }
     /// <summary>Raises positive values below this threshold to the threshold and leaves zero unchanged.</summary>
@@ -109,6 +107,11 @@ public sealed class ModOptionsData
 {
     public const int MinimumBattleSize = 200;
     public const int MaximumBattleSize = 1000;
+    internal const int DisabledAiJoinWindowHours = 0;
+    internal const int DisabledPostBattleAiAmnestySeconds = 0;
+    internal const float MinimumLooterMultiplier = 0f;
+    internal const int DisabledPvpResponseTimerSeconds = 0;
+    internal const int UnlimitedClansPerKingdom = 0;
 
     // Give a player time to read the dialog even with a very short timer.
     internal const int MinimumPvpResponseTimerSeconds = 10;
@@ -146,10 +149,10 @@ public sealed class ModOptionsData
     [ManagedConfigOption(Label = "Block AI declarations of war against offline players", AvailableSince = "0.1.6")]
     public bool? BlockAiWarDeclarationsOnOfflinePlayers { get; set; }
 
-    [ManagedConfigOption(Label = "Time for AI parties to join player battles (hours)", AvailableSince = "0.1.2", Min = 0)]
+    [ManagedConfigOption(Label = "Time for AI parties to join player battles (hours)", AvailableSince = "0.1.2", Min = DisabledAiJoinWindowHours)]
     public int? PlayerBattleAiJoinWindowHours { get; set; }
 
-    [ManagedConfigOption(Label = "Protection from AI attacks after battle (seconds)", AvailableSince = "0.1.8", Min = 0)]
+    [ManagedConfigOption(Label = "Protection from AI attacks after battle (seconds)", AvailableSince = "0.1.8", Min = DisabledPostBattleAiAmnestySeconds)]
     public int? PostBattleAiAmnestySeconds { get; set; }
 
     [ManagedConfigOption(Label = "Limit speed while players are in battle", AvailableSince = "0.1.2")]
@@ -161,7 +164,7 @@ public sealed class ModOptionsData
     [ManagedConfigOption(Label = "Wanderer limit", AvailableSince = "0.1.2")]
     public int? WandererLimit { get; set; }
 
-    [ManagedConfigOption(Label = "Wanderers spawned per day", AvailableSince = "0.1.7", Min = 0)]
+    [ManagedConfigOption(Label = "Wanderers spawned per day", AvailableSince = "0.1.7")]
     public int? SpawnRateWanderers { get; set; }
 
     [ManagedConfigOption(Label = "Scale the wanderer limit with player count", AvailableSince = "0.1.2")]
@@ -179,10 +182,10 @@ public sealed class ModOptionsData
     [ManagedConfigOption(Label = "Smithing stamina recovery multiplier", AvailableSince = "0.1.2")]
     public float? SmithingStaminaRecoveryMultiplier { get; set; }
 
-    [ManagedConfigOption(Label = "Looter party count multiplier", AvailableSince = "0.1.2", Min = 0)]
+    [ManagedConfigOption(Label = "Looter party count multiplier", AvailableSince = "0.1.2", Min = MinimumLooterMultiplier)]
     public float? MaximumLootersMultiplier { get; set; }
 
-    [ManagedConfigOption(Label = "Looter party size multiplier", AvailableSince = "0.1.3", Min = 0)]
+    [ManagedConfigOption(Label = "Looter party size multiplier", AvailableSince = "0.1.3", Min = MinimumLooterMultiplier)]
     public float? LooterPartySizeMultiplier { get; set; }
 
     [ManagedConfigOption(Label = "Lord recruitment retries", AvailableSince = "0.1.2")]
@@ -203,24 +206,24 @@ public sealed class ModOptionsData
     [ManagedConfigOption(Label = "Show player nameplates", AvailableSince = "0.1.3")]
     public bool? ShowPlayerNameplates { get; set; }
 
-    [ManagedConfigOption(Label = "Kingdom vote timeout (seconds)", AvailableSince = "0.1.7", Min = 1)]
+    [ManagedConfigOption(Label = "Kingdom vote timeout (seconds)", AvailableSince = "0.1.7")]
     public int? KingdomDecisionVoteTimeoutSeconds { get; set; }
 
     [ManagedConfigOption(Label = "Clans after kingdom destruction", AvailableSince = "0.1.8")]
     public ClansAfterKingdomDestructionMode? ClansAfterKingdomDestruction { get; set; }
 
     [ManagedConfigOption(Label = "Preferred battle hosts (Steam IDs in priority order)",
-        AvailableSince = "0.1.8", ItemPattern = @"\A[0-9]{17}\z", ItemFormat = "steamId64")]
+        AvailableSince = "0.1.8", ItemFormat = "steamId64")]
     public List<string> PreferredBattleHosts { get; set; }
 
     [ManagedConfigOption(Label = "Stop players leaving hostile PvP encounters", AvailableSince = "0.1.8")]
     public bool? PvpBlockLeave { get; set; }
 
     [ManagedConfigOption(Label = "PvP response time (seconds)",
-        AvailableSince = "0.1.8", Min = 0, CoercePositiveBelow = MinimumPvpResponseTimerSeconds)]
+        AvailableSince = "0.1.8", Min = DisabledPvpResponseTimerSeconds, CoercePositiveBelow = MinimumPvpResponseTimerSeconds)]
     public int? PvpResponseTimerSeconds { get; set; }
 
-    [ManagedConfigOption(Label = "Maximum clans per kingdom", AvailableSince = "0.1.8", Min = 0)]
+    [ManagedConfigOption(Label = "Maximum clans per kingdom", AvailableSince = "0.1.8", Min = UnlimitedClansPerKingdom)]
     public int? MaxClansPerKingdom { get; set; }
 
     [ManagedConfigOption(Label = "Count mercenaries toward the clan limit", AvailableSince = "0.1.8")]
