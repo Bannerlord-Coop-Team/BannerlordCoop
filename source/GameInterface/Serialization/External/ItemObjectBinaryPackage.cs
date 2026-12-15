@@ -18,9 +18,7 @@ namespace GameInterface.Serialization.External
         {
             stringId = ResolveId(Object);
 
-            // Only the game's item list (ItemObjectRegistry.RegisterAllObjects) is on every peer, so send those
-            // as their id. A Created_ runtime item (AutoRegistryHandler) or a player crafted item may be missing
-            // on a peer, so it keeps its fields. A receiver that misses an id-only item unpacks null
+            // Only the game's item list is on every peer, so those travel as their id; other items keep their fields
             if (ItemObjectRegistry.IsGameListItem(Object, stringId)) return;
 
             base.PackFields();
