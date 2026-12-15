@@ -1041,10 +1041,10 @@ public class CoopTournamentController : CoopMissionController
         {
             TournamentAgentSpawnData data = latestManifest.Agents.FirstOrDefault(record =>
                 record.AgentId == agentId || record.MountAgentId == agentId);
-            if (data == null) continue;
             // Nothing respawns a horse whose rider is gone, so a departure that took it must not stall the state.
-            if (agentId == data.MountAgentId && !registry.TryGetAgentInfo(data.AgentId, out _)) continue;
-            if (!TournamentRuntimeAuthority.ShouldApplyHostAggregate(
+            if (data == null ||
+                (agentId == data.MountAgentId && !registry.TryGetAgentInfo(data.AgentId, out _)) ||
+                !TournamentRuntimeAuthority.ShouldApplyHostAggregate(
                     agentId,
                     latestManifest,
                     snapshot,
@@ -1638,11 +1638,8 @@ public class CoopTournamentController : CoopMissionController
         IReadOnlyDictionary<Guid, TournamentAgentRuntimeData> runtimeAgents)
     {
         var registry = coopMissionComponent.AgentRegistry;
-        // The registry logs a refused hand-over, and the horse then keeps its state rather than take a stale row.
-        if (runtimeAgents.TryGetValue(mountId, out var runtime) &&
-            registry.TryGetAgentInfo(mountId, out _) &&
-            !registry.TryTransferAuthority(runtime.Authority, mountId, runtime.AuthorityRevision))
-            return;
+        if (runtimeAgents.TryGetValue(mountId, out var runtime) && registry.TryGetAgentInfo(mountId, out _))
+            registry.TryTransferAuthority(runtime.Authority, mountId, runtime.AuthorityRevision);
         ApplyHostAggregate(mountId, runtimeAgents);
     }
 
@@ -1997,16 +1994,14 @@ public class CoopTournamentController : CoopMissionController
         foreach (TournamentAgentSpawnData data in latestManifest.Agents)
         {
             bool riderRegistered = registry.TryGetAgentInfo(data.AgentId, out _);
-            string mountAuthority = registry.TryGetAgentInfo(data.MountAgentId, out var mount)
-                ? mount.CurrentAuthority
-                : null;
+            registry.TryGetAgentInfo(data.MountAgentId, out var mount);
             if (TournamentManifestAuthority.HeldHorseOfMissingRider(
-                    data, riderRegistered, mountAuthority, previousHost))
+                    data, riderRegistered, mount?.CurrentAuthority, previousHost))
             {
                 TransferAgentToHost(data.MountAgentId);
                 continue;
             }
-            TournamentContestantData contestant = contestants.TryGetValue(data.SlotId, out var found) ? found : null;
+            contestants.TryGetValue(data.SlotId, out var contestant);
             if (!TournamentManifestAuthority.IsHostFighter(data, contestant, previousHost)) continue;
             if (data.MountAgentId != Guid.Empty)
                 TransferAgentToHost(data.MountAgentId);
