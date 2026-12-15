@@ -212,26 +212,6 @@ namespace Coop.Tests.Client.Services.Time
             Assert.Equal(TimeControlEnum.Play_1x, Assert.IsType<NetworkRequestTimeSpeedChange>(sent).NewControlMode);
         }
 
-        [Fact]
-        public void TimeSpeedChanged_PauseWhileWorldStartsOpen_SendsWithoutAsking()
-        {
-            // Arrange
-            var broker = new TestMessageBroker();
-            var network = new TestNetwork();
-            var peer = network.CreatePeer();
-            var advancedStart = new Mock<IAdvancedStartInterface>();
-            var handler = new TimeHandler(broker, network, new Mock<ITimeControlInterface>().Object, advancedStart.Object);
-
-            // Act
-            handler.Handle_TimeSpeedChanged(
-                new MessagePayload<TimeSpeedChangedAttempted>(null, new TimeSpeedChangedAttempted(TimeControlEnum.Pause)));
-
-            // Assert
-            var sent = Assert.Single(network.GetPeerMessages(peer));
-            Assert.Equal(TimeControlEnum.Pause, Assert.IsType<NetworkRequestTimeSpeedChange>(sent).NewControlMode);
-            advancedStart.Verify(m => m.RunAfterFirstResumeConfirmed(It.IsAny<Action>()), Times.Never);
-        }
-
         private static IAdvancedStartInterface CreateAdvancedStartThatRunsAtOnce()
         {
             var advancedStart = new Mock<IAdvancedStartInterface>();

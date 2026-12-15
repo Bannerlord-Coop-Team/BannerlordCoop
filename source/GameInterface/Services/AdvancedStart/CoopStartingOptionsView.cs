@@ -159,14 +159,16 @@ internal sealed class CoopStartingOptionsView : GlobalLayer
         try
         {
             onJoin(options);
-            Remove();
         }
         catch (Exception exception)
         {
             // No hero was sent, so the player would wait under the joining screen forever.
             Logger.Error(exception, "Failed to join with the picked starting options; going back to the main menu");
             Leave();
+            return;
         }
+
+        Remove();
     }
 
     private void Leave()

@@ -64,12 +64,7 @@ internal class AdvancedStartPatches
     }
 }
 
-/// <summary>
-/// Rewrites vanilla's start methods for a shared world. Vanilla rolls each start from the campaign seed, which would
-/// give every player with the same start the same town, castle or workshop, so each start reads a seed mixed with
-/// the hero it's applied to instead. A start's workshop also skips one another player owns. Public so other
-/// start types' patches, such as War Sails', can run the same <see cref="Transpiler"/> over their start methods.
-/// </summary>
+/// <summary>Gives each joining player's start its own seed and a workshop no other player owns.</summary>
 // Applied at game start, once AutoSync has patched the setters. Applied earlier, the JIT inlines the unpatched setters
 // into these methods, and a king start's new ruler never reaches clients.
 [HarmonyPatch]

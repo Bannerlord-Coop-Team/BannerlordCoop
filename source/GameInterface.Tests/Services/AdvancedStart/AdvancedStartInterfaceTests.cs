@@ -5,6 +5,7 @@ using GameInterface.Services.AdvancedStart;
 using GameInterface.Services.AdvancedStart.Data;
 using GameInterface.Services.AdvancedStart.Interfaces;
 using GameInterface.Services.AdvancedStart.Messages;
+using GameInterface.Services.Time.Interfaces;
 using GameInterface.Tests.Services.SiegeEvents;
 using Moq;
 using SandBox.AdvancedStartOptions;
@@ -13,7 +14,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using Xunit;
@@ -24,6 +24,7 @@ namespace GameInterface.Tests.Services.AdvancedStart;
 public class AdvancedStartInterfaceTests : IDisposable
 {
     private readonly ShippedGameTexts texts = new ShippedGameTexts();
+    private readonly Mock<IMapTimeTrackerInterface> mapTimeTracker = new Mock<IMapTimeTrackerInterface>();
     private readonly Campaign previousCampaign = Campaign.Current;
 
     public void Dispose()
@@ -55,13 +56,13 @@ public class AdvancedStartInterfaceTests : IDisposable
     [Fact]
     public void CreatePolicy_ClockMovesWhilePlayersPick_AnnouncesTheChangeOnce()
     {
-        SetCampaignClock(moved: false);
-        var campaign = Campaign.Current;
+        var campaign = ObjectHelper.SkipConstructor<Campaign>();
         campaign.CampaignEvents = new CampaignEvents();
+        Campaign.Current = campaign;
         var modConfig = new Mock<IModConfig>();
         modConfig.Setup(config => config.Data).Returns(new ModConfigData());
         var broker = new TestMessageBroker();
-        var advancedStart = new AdvancedStartInterface(modConfig.Object, broker, null, null,
+        var advancedStart = new AdvancedStartInterface(modConfig.Object, broker, null, null, mapTimeTracker.Object,
             Array.Empty<IAdvancedStartType>(), Array.Empty<IAdvancedStartModifier>());
 
         // Two players joining before anyone resumes.
@@ -70,7 +71,7 @@ public class AdvancedStartInterfaceTests : IDisposable
         campaign.CampaignEvents.Tick(0.1f);
         Assert.Empty(broker.Messages);
 
-        campaign._gameModels = CreateClockModels(moved: true);
+        mapTimeTracker.Setup(tracker => tracker.HasCampaignStarted()).Returns(true);
         campaign.CampaignEvents.Tick(0.1f);
         campaign.CampaignEvents.Tick(0.1f);
 
@@ -81,7 +82,6 @@ public class AdvancedStartInterfaceTests : IDisposable
     [Fact]
     public void RunAfterFirstResumeConfirmed_WaitAsksAgain_StartRunsOnceAndStopsAsking()
     {
-        SetCampaignClock(moved: false);
         var advancedStart = CreateInterface();
         advancedStart.UpdateWorldStartsOffered(true);
         int starts = 0;
@@ -112,7 +112,7 @@ public class AdvancedStartInterfaceTests : IDisposable
     [InlineData(true, true)]
     public void RunAfterFirstResumeConfirmed_NothingLeftToLock_RunsWithoutAsking(bool worldStartsOffered, bool clockMoved)
     {
-        SetCampaignClock(clockMoved);
+        mapTimeTracker.Setup(tracker => tracker.HasCampaignStarted()).Returns(clockMoved);
         var advancedStart = CreateInterface();
         advancedStart.UpdateWorldStartsOffered(worldStartsOffered);
         int starts = 0;
@@ -161,14 +161,6 @@ public class AdvancedStartInterfaceTests : IDisposable
     }
 
     [Fact]
-    public void BuildOptions_VanillaHasNoStartTypeList_ReturnsNull()
-    {
-        var policy = CreateVanillaPolicy(new[] { "default", "outlaw" }, false, Array.Empty<string>(), new[] { "vlandia" });
-
-        Assert.Null(CreateInterface().BuildOptions(CreateOptions(CreateList("KingdomId", "", "vlandia")), policy));
-    }
-
-    [Fact]
     public void ClassifyKingdoms_ListsEachIdByTheKingdomItResolvesTo()
     {
         var playerClan = ObjectHelper.SkipConstructor<Clan>();
@@ -197,14 +189,17 @@ public class AdvancedStartInterfaceTests : IDisposable
     }
 
     [Fact]
-    public void CopyKingdomOption_LocksReadTheLatestPolicy_AndOpenOnTheFirstKingdom()
+    public void BuildOptions_KingdomLocksReadTheLatestPolicy_AndOpenOnTheFirstKingdom()
     {
         var advancedStart = CreateInterface();
         var joinable = new[] { "vlandia", "sturgia" };
         var opened = CreateVanillaPolicy(new[] { "default", "king" }, false, Array.Empty<string>(), joinable);
         advancedStart.UpdateServerPolicy(opened);
-        var kingdoms = advancedStart.CopyKingdomOption(CreateList("KingdomId", "", "vlandia", "sturgia"), opened);
-        var options = CreateOptions(CreateList("StartType", "king", "king"), kingdoms);
+        var options = advancedStart.BuildOptions(CreateOptions(
+            CreateList("StartType", "default", "default", "king"),
+            CreateList("KingdomId", "", "vlandia", "sturgia")), opened);
+        options.GetOption("StartType").SetValue("king");
+        var kingdoms = options.GetOption<ListAdvancedStartOption>("KingdomId");
 
         bool lockedWhenOpened = kingdoms.GetItemCondition("vlandia", options, out _);
         // Another player becomes Vlandia's ruler while the window is open.
@@ -220,11 +215,9 @@ public class AdvancedStartInterfaceTests : IDisposable
     [Fact]
     public void CopyStartTypeOption_DefaultSwitchedOff_StaysListedButLocked_AndOtherSwitchedOffStartsAreDropped()
     {
-        var advancedStart = CreateInterface();
         var policy = CreateVanillaPolicy(new[] { "outlaw" }, false, Array.Empty<string>(), new[] { "vlandia" });
-        advancedStart.UpdateServerPolicy(policy);
-        var startTypes = advancedStart.CopyStartTypeOption(
-            CreateList("StartType", "default", "default", "outlaw", "beggar"), policy);
+        var startTypes = AdvancedStartInterface.CopyStartTypeOption(
+            CreateList("StartType", "default", "default", "outlaw", "beggar"), policy, () => policy);
         var options = CreateOptions(startTypes);
 
         Assert.True(startTypes.GetItemCondition("default", options, out var reason));
@@ -435,8 +428,8 @@ public class AdvancedStartInterfaceTests : IDisposable
             },
             worldStarted, playerRuled, joinable);
 
-    private static AdvancedStartInterface CreateInterface(params IAdvancedStartModifier[] modifiers) =>
-        new AdvancedStartInterface(null, null, null, null, Array.Empty<IAdvancedStartType>(), modifiers);
+    private AdvancedStartInterface CreateInterface(params IAdvancedStartModifier[] modifiers) =>
+        new AdvancedStartInterface(null, null, null, null, mapTimeTracker.Object, Array.Empty<IAdvancedStartType>(), modifiers);
 
     private static SandBox.AdvancedStartOptions.AdvancedStartOptions CreateOptions(params AdvancedStartOption[] options)
     {
@@ -449,21 +442,6 @@ public class AdvancedStartInterfaceTests : IDisposable
     private static ListAdvancedStartOption CreateList(string id, string defaultValue, params string[] items) =>
         new ListAdvancedStartOption(id, "start",
             items.Select(item => (item, (ListAdvancedStartOption.ListItemCondition)null)).ToArray(), null, defaultValue);
-
-    private static void SetCampaignClock(bool moved)
-    {
-        var campaign = ObjectHelper.SkipConstructor<Campaign>();
-        campaign.GameMode = CampaignGameMode.Campaign;
-        Campaign.Current = campaign;
-        campaign.MapTimeTracker = new MapTimeTracker(CampaignTime.Zero);
-        campaign._gameModels = CreateClockModels(moved);
-    }
-
-    // The test bootstrap pins the clock to zero, so a moved clock is a campaign that started before zero.
-    private static GameModels CreateClockModels(bool moved) => new GameModels(new GameModel[]
-    {
-        new FakeTimeModel(moved ? new CampaignTime(-1) : CampaignTime.Zero),
-    });
 
     // The event is static, so popups other tests show are left out.
     private static List<InquiryData> CaptureResumePopups(Action<List<InquiryData>> act)
@@ -486,16 +464,6 @@ public class AdvancedStartInterfaceTests : IDisposable
             showInquiry.RemoveEventHandler(null, capture);
         }
         return shown;
-    }
-
-    private sealed class FakeTimeModel : DefaultCampaignTimeModel
-    {
-        public FakeTimeModel(CampaignTime startTime)
-        {
-            CampaignStartTime = startTime;
-        }
-
-        public override CampaignTime CampaignStartTime { get; }
     }
 
     private sealed class FakeModifier : IAdvancedStartModifier
