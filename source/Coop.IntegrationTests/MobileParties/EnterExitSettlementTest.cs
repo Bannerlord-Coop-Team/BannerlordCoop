@@ -265,7 +265,8 @@ namespace Coop.IntegrationTests.MobileParties
                 client1.SimulateMessage(this, new StartSettlementEncounterAttempted(party, settlement)));
 
             // The refusal arrives a tick after the request, and the wait starts when it arrives.
-            now = 1;
+            long rejectedAt = 1;
+            now = rejectedAt;
             GameThreadTestRunner.Run(() =>
                 client1.SimulateMessage(
                     TestEnvironment.Server.NetPeer,
@@ -273,13 +274,13 @@ namespace Coop.IntegrationTests.MobileParties
                         new NetworkRequestStartSettlementEncounter(
                             Handle(client1, party), Handle(client1, settlement)))));
 
-            now = 1 + ClientSettlementExitEnterHandler.RejectedEntryRetryTicks - 1;
+            now = rejectedAt + ClientSettlementExitEnterHandler.RejectedEntryRetryTicks - 1;
             GameThreadTestRunner.Run(() =>
                 client1.SimulateMessage(this, new StartSettlementEncounterAttempted(party, settlement)));
 
             Assert.Equal(1, client1.NetworkSentMessages.GetMessageCount<NetworkRequestStartSettlementEncounter>());
 
-            now = 1 + ClientSettlementExitEnterHandler.RejectedEntryRetryTicks;
+            now = rejectedAt + ClientSettlementExitEnterHandler.RejectedEntryRetryTicks;
             GameThreadTestRunner.Run(() =>
                 client1.SimulateMessage(this, new StartSettlementEncounterAttempted(party, settlement)));
 
