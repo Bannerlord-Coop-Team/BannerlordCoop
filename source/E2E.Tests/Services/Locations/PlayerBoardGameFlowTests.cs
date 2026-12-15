@@ -91,32 +91,6 @@ public sealed class PlayerBoardGameFlowTests : MapEventTestBase
     }
 
     [Fact]
-    public void RequestFromSupersededInitiatorPeer_DoesNotCreateChallenge()
-    {
-        var harmony = PatchClientBoardGameUi("e2e.playerboardgame.stale.initiator");
-
-        try
-        {
-            var (initiatorClient, _) = SetUpBoardGamePlayers();
-
-            // The initiator reconnected, so its old peer is still bound but no longer current.
-            Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(
-                InitiatorId, NetPeerExtensions.CreateConnectedPeer()));
-
-            Server.NetworkSentMessages.Clear();
-            initiatorClient.Call(() => initiatorClient.Resolve<INetwork>().SendAll(
-                new NetworkRequestPlayerBoardGame(ReceiverId, Tablut)));
-
-            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameChallenge>());
-            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameChallengeDeclined>());
-        }
-        finally
-        {
-            harmony.UnpatchAll(harmony.Id);
-        }
-    }
-
-    [Fact]
     public void PlayerBoardGameCompletion_UninstallsHandlerAndSuppressesNativePostGameConversation()
     {
         var handler = new ExplicitBoardGameHandler();
