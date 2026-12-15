@@ -145,6 +145,8 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         PlayAgainstLord(client, opposingHeroId, AIDifficulty.Hard, BoardGameState.Win, b => b._renownGained = true);
 
         Assert.Equal(LordBoardGameReward.Renown, SentLordResult(client).Reward);
+
+        // Vanilla GainRenownAction.Apply(playerHero, 1f) credits the player's clan.
         Assert.Equal(renownBefore + 1f, ClanRenown(heroId));
     }
 
@@ -203,18 +205,22 @@ public sealed class BoardGameRewardTests : MapEventTestBase
 
     // rollOutcome stands in for vanilla's rolls, which run between the prefix and postfix.
     // Pass a behavior to replay on one instance, as vanilla does across games.
-    private static void PlayAgainstLord(EnvironmentInstance client, string opposingHeroId,
-        AIDifficulty difficulty, BoardGameState state, Action<BoardGameCampaignBehavior>? rollOutcome = null,
+    private static void PlayAgainstLord(
+        EnvironmentInstance client,
+        string opposingHeroId,
+        AIDifficulty difficulty,
+        BoardGameState state,
+        Action<BoardGameCampaignBehavior>? rollOutcome = null,
         BoardGameCampaignBehavior? behavior = null)
     {
         client.Call(() =>
         {
             var opposing = client.GetRegisteredObject<Hero>(opposingHeroId);
-            var game = behavior ?? new BoardGameCampaignBehavior();
-            game._difficulty = difficulty;
-            BoardGameRewardPatches.Prefix(game, out int bet);
-            rollOutcome?.Invoke(game);
-            BoardGameRewardPatches.Postfix(game, opposing, state, bet);
+            var instance = behavior ?? new BoardGameCampaignBehavior();
+            instance._difficulty = difficulty;
+            BoardGameRewardPatches.Prefix(instance, out int capturedBet);
+            rollOutcome?.Invoke(instance);
+            BoardGameRewardPatches.Postfix(instance, opposing, state, capturedBet);
         });
     }
 
