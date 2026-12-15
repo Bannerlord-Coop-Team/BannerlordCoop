@@ -95,6 +95,8 @@ public readonly struct ModOptions
     public readonly bool MaxClansPerKingdomCountsMercenaries { get; } = false;
     [ProtoMember(36)]
     public readonly bool MapClickChangesTime { get; } = true;
+    [ProtoMember(37)]
+    public readonly bool EnableRegularPrisonerExecutions { get; } = false;
 
     public ModOptions(ModOptions previous, bool voiceEnabled)
     {
@@ -131,6 +133,7 @@ public readonly struct ModOptions
         EnableHeroExecutions = modOptionsData.EnableHeroExecutions ?? EnableHeroExecutions;
         EnablePlayerClanMemberExecutions = modOptionsData.EnablePlayerClanMemberExecutions ?? EnablePlayerClanMemberExecutions;
         EnablePlayerExecutions = modOptionsData.EnablePlayerExecutions ?? EnablePlayerExecutions;
+        EnableRegularPrisonerExecutions = modOptionsData.EnableRegularPrisonerExecutions ?? EnableRegularPrisonerExecutions;
         ShowPlayerNameplates = modOptionsData.ShowPlayerNameplates ?? ShowPlayerNameplates;
         PlayerWoundedBattleEntry = modOptionsData.PlayerWoundedBattleEntry ?? PlayerWoundedBattleEntry;
         KingdomDecisionVoteTimeoutSeconds = modOptionsData.KingdomDecisionVoteTimeoutSeconds ?? KingdomDecisionVoteTimeoutSeconds;

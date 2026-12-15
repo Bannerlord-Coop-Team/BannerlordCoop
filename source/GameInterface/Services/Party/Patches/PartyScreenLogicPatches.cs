@@ -16,6 +16,7 @@ using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
+using TaleWorlds.Localization;
 using MathF = TaleWorlds.Library.MathF;
 
 namespace GameInterface.Services.Party.Patches;
@@ -275,10 +276,32 @@ internal class PartyScreenLogicPatches
         ForceTransferScreenTracker.Clear();
     }
 
+    /// <summary>
+    /// Vanilla's ExecuteTroop kills the troop's hero, which a regular troop does not have. The server
+    /// removes a regular prisoner instead, and the screen updates from the replicated roster change.
+    /// </summary>
+    [HarmonyPatch(nameof(PartyScreenLogic.ExecuteTroop))]
+    [HarmonyPrefix]
+    public static bool ExecuteTroopPrefix(PartyScreenLogic __instance, PartyScreenLogic.PartyCommand command)
+    {
+        var character = command.Character;
+        if (character == null || character.IsHero) return true;
+
+        var roster = __instance.PrisonerRosters[(int)command.RosterSide];
+        if (__instance.ValidateCommand(command) && roster.FindIndexOfTroop(character) >= 0)
+        {
+            MessageBroker.Instance.Publish(__instance, new RegularPrisonerExecutionAttempted(character));
+        }
+
+        return false;
+    }
+
     [HarmonyPatch(nameof(PartyScreenLogic.ExecuteTroop))]
     [HarmonyPostfix]
     public static void ExecuteTroopPostfix(PartyScreenLogic __instance, PartyScreenLogic.PartyCommand command)
     {
+        // Regular prisoners are handled by ExecuteTroopPrefix.
+        if (command.Character?.IsHero != true) return;
         if (!__instance.ValidateCommand(command)) return;
 
         // Send message to server to run KillCharacterAction.ApplyByExecution
@@ -288,8 +311,21 @@ internal class PartyScreenLogicPatches
 
     [HarmonyPatch(nameof(PartyScreenLogic.IsExecutable))]
     [HarmonyPrefix]
-    public static bool IsExecutablePrefix(ref bool __result, CharacterObject character)
+    public static bool IsExecutablePrefix(
+        ref bool __result,
+        PartyScreenLogic.TroopType troopType,
+        CharacterObject character,
+        PartyScreenLogic.PartyRosterSide side)
     {
+        if (character?.IsHero == false)
+        {
+            // Vanilla never executes regular troops, the host can allow it.
+            if (!ContainerProvider.TryResolve<IRegularPrisonerExecutor>(out var executor)) return true;
+
+            __result = executor.CanExecute(troopType, character, side);
+            return false;
+        }
+
         if (!HeroExecutionRules.IsExecutable(character.HeroObject, out var _))
         {
             __result = false;
@@ -302,11 +338,22 @@ internal class PartyScreenLogicPatches
     /// <summary>
     /// Replace execute button's tooltip for player heroes and companions.
     /// Vanilla doesn't have messages for these because you are not able to capture a player or companion normally.
+    /// Regular prisoners get vanilla's hero tooltip when the host allows executing them.
     /// </summary>
     [HarmonyPatch(nameof(PartyScreenLogic.GetExecutableReasonString))]
     [HarmonyPrefix]
-    public static bool GetExecutableReasonStringPrefix(ref string __result, CharacterObject character)
+    public static bool GetExecutableReasonStringPrefix(ref string __result, CharacterObject character, bool isExecutable)
     {
+        if (character?.IsHero == false &&
+            ContainerProvider.TryResolve<IRegularPrisonerExecutor>(out var executor) &&
+            executor.IsEnabled)
+        {
+            __result = isExecutable
+                ? new TextObject("{=Fa16r8MN}Execute Prisoner").ToString()
+                : new TextObject("{=str_coop_cannot_execute_prisoner_now}Cannot execute prisoners right now.").ToString();
+            return false;
+        }
+
         if (!HeroExecutionRules.IsExecutable(character.HeroObject, out var reason))
         {
             __result = reason;

@@ -174,6 +174,9 @@ public sealed class ModOptionsData
 
     [ManagedConfigOption(AvailableSince = "0.1.6")]
     public bool? EnablePlayerExecutions { get; set; }
+
+    [ManagedConfigOption(AvailableSince = "0.1.10")]
+    public bool? EnableRegularPrisonerExecutions { get; set; }
     
     [ManagedConfigOption(AvailableSince = "0.1.4")]
     public bool? PlayerWoundedBattleEntry { get; set; }

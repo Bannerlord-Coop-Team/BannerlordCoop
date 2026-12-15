@@ -239,6 +239,11 @@
     // Default is false and won't have any effect if enableHeroExecutions is false.
     "enablePlayerExecutions": false,
 
+    // Toggle players being able to execute regular (non-hero) prisoners from the party screen.
+    // Vanilla only allows executing heroes. Each execution removes one prisoner, healthy before wounded.
+    // Default is false and won't have any effect if enableHeroExecutions is false.
+    "enableRegularPrisonerExecutions": false,
+
     // Toggle player nameplates in co-op missions.
     // (Default) true: Clients may show nameplates above allied remote players.
     // false: Player nameplates are disabled and the client option is hidden.

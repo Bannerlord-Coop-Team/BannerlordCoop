@@ -236,6 +236,7 @@ public class ModConfigTests : IDisposable
         Assert.True(options.CoopClansEnabled);
         Assert.True(options.EnableHeroExecutions);
         Assert.True(options.EnablePlayerClanMemberExecutions);
+        Assert.False(options.EnableRegularPrisonerExecutions);
         Assert.False(options.BlockAiWarDeclarationsOnOfflinePlayers);
         Assert.Equal(ClansAfterKingdomDestructionMode.Vanilla, options.ClansAfterKingdomDestruction);
         Assert.Empty(options.PreferredBattleHosts);

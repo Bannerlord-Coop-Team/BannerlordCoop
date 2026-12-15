@@ -82,6 +82,7 @@ namespace Coop.IntegrationTests.Serialization
                 EnableHeroExecutions = true,
                 EnablePlayerClanMemberExecutions = true,
                 EnablePlayerExecutions = true,
+                EnableRegularPrisonerExecutions = true,
                 ShowPlayerNameplates = true,
                 PlayerWoundedBattleEntry = false,
                 BlockAiWarDeclarationsOnOfflinePlayers = true,
@@ -113,6 +114,7 @@ namespace Coop.IntegrationTests.Serialization
             Assert.True(copy.EnableHeroExecutions);
             Assert.True(copy.EnablePlayerClanMemberExecutions);
             Assert.True(copy.EnablePlayerExecutions);
+            Assert.True(copy.EnableRegularPrisonerExecutions);
             Assert.False(copy.PlayerWoundedBattleEntry);
             Assert.True(copy.BlockAiWarDeclarationsOnOfflinePlayers);
             Assert.Equal(ClansAfterKingdomDestructionMode.KeepClans, copy.ClansAfterKingdomDestruction);

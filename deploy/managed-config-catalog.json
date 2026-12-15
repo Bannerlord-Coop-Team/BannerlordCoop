@@ -1,5 +1,5 @@
 {
-  "contentDigest": "52fb038ff6ab6f77debe627d645ec27e107db882f565b48260d30818145f8267",
+  "contentDigest": "04ff468e332625739c66c0963e8bdce97604325a266d65546d42c2b600af2c6d",
   "options": [
     {
       "key": "voiceEnabled",
@@ -179,6 +179,12 @@
       "key": "enablePlayerExecutions",
       "type": "boolean",
       "availableSince": "0.1.6",
+      "default": false
+    },
+    {
+      "key": "enableRegularPrisonerExecutions",
+      "type": "boolean",
+      "availableSince": "0.1.10",
       "default": false
     },
     {
