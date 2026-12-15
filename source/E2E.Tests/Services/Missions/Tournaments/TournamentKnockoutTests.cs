@@ -7,6 +7,7 @@ using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Tournaments.Data;
 using Missions;
 using Missions.Agents.Patches;
+using Missions.Messages;
 using Missions.Tournaments;
 using Missions.Tournaments.Messages;
 using Moq;
@@ -55,6 +56,47 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             Assert.True(info.Agent.IsActive(), "Runtime reconciliation faded the living horse");
             Assert.Null(info.Agent.RiderAgent);
             Assert.Equal(75f, info.Agent.Health);
+        });
+    }
+
+    [Fact]
+    public void RiderOwnerLeavingBeforeItsKnockoutArrives_KeepsRuntimeStateFlowing()
+    {
+        using var fixture = new MissionEngineFixture();
+        var observer = Clients.First();
+        SetControllerId(observer, "observer");
+        observer.Call(() =>
+        {
+            var mock = CreateConnectedMission(fixture, observer, "mission");
+            Guid attackerId = Guid.NewGuid();
+            Guid riderId = Guid.NewGuid();
+            Guid mountId = Guid.NewGuid();
+            Configure(observer.Resolve<CoopTournamentController>(), CreateManifest(attackerId, riderId, mountId));
+            var registry = observer.Resolve<INetworkAgentRegistry>();
+            Agent attacker = mock.SpawnAgent(
+                new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
+            Agent rider = mock.SpawnAgent(
+                new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
+            Agent mount = mock.SpawnMount(rider);
+            Assert.True(registry.TryRegisterAgent("host", attackerId, attacker));
+            Assert.True(registry.TryRegisterAgent("victim", riderId, rider));
+            Assert.True(registry.TryRegisterAgent("victim", mountId, mount));
+            var broker = observer.Resolve<IMessageBroker>();
+            // The host still lists the knocked out rider's horse, but the departure took it here first.
+            broker.Publish(this, new MissionPeerDisconnected("victim", "mission"));
+            Assert.False(registry.TryGetAgentInfo(mountId, out _));
+
+            var empty = Array.Empty<TournamentMissionWeaponData>();
+            var agents = new[]
+            {
+                new TournamentAgentRuntimeData(attackerId, 40, empty, currentEquipment: null),
+                new TournamentAgentRuntimeData(mountId, 75, empty, currentEquipment: null)
+            };
+            broker.Publish(this, new NetworkTournamentRuntimeState(
+                "session", "match", 1, "host", 1, Array.Empty<TournamentTeamScoreData>(),
+                agents, Array.Empty<TournamentWorldItemRuntimeData>()));
+
+            Assert.Equal(40f, attacker.Health);
         });
     }
 
