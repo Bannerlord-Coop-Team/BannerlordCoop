@@ -474,7 +474,7 @@ internal sealed partial class LordBarterHandler : IHandler
             if (entry.Value.ExpiresAtUtc <= now) continue;
             if (entry.Value.TargetHeroId != targetHeroId) continue;
             // A map-party reservation ends with its hold, so the party's next holder
-            // isn't blocked until the old authorization expires.
+            // doesn't have to wait for the old authorization to expire.
             if (entry.Value.IsMapPartyConversation && !StillHoldsMapParty(entry.Key, entry.Value.ContextId)) continue;
 
             return true;
