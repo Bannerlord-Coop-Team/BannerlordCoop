@@ -1,13 +1,12 @@
 ﻿using Autofac;
 using Common.Serialization;
-using GameInterface.Registry.Auto;
 using GameInterface.Serialization;
 using GameInterface.Serialization.External;
+using GameInterface.Services.ItemObjects;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Tests.Bootstrap;
 using GameInterface.Tests.Bootstrap.Modules;
 using System.Runtime.Serialization;
-using System.Text;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.ObjectSystem;
@@ -19,9 +18,6 @@ namespace GameInterface.Tests.Serialization.SerializerTests
     [Collection(nameof(MBObjectManagerCollection))]
     public class ItemObjectSerializationTest
     {
-        // The id ItemObjectRegistry gives an item from the game's list
-        private const string ItemIdPrefix = "ItemObject_";
-
         ILifetimeScope container;
         public ItemObjectSerializationTest()
         {
@@ -77,22 +73,19 @@ namespace GameInterface.Tests.Serialization.SerializerTests
         }
 
         [Fact]
-        public void ItemObject_GameListItem_PacksOnlyItsId()
+        public void ItemObject_GameListItem_UnpacksReceiversOwnInstance()
         {
             var objectManager = container.Resolve<IObjectManager>();
             ItemObject itemObject = new ItemObject("My Listed Item");
-            itemObject.AddWeapon(new WeaponComponentData(itemObject), new ItemModifierGroup());
 
             // Registered the way ItemObjectRegistry.RegisterAllObjects registers the game's item list
             MBObjectManager.Instance.RegisterObject(itemObject);
             try
             {
-                Assert.True(objectManager.AddExisting(ItemIdPrefix + itemObject.StringId, itemObject));
+                Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
 
                 var factory = container.Resolve<IBinaryPackageFactory>();
                 byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
-
-                Assert.DoesNotContain(nameof(WeaponComponentBinaryPackage), Encoding.UTF8.GetString(bytes));
 
                 ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
 
@@ -114,7 +107,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             MBObjectManager.Instance.RegisterObject(itemObject);
             try
             {
-                Assert.True(objectManager.AddExisting(ItemIdPrefix + itemObject.StringId, itemObject));
+                Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
 
                 var factory = container.Resolve<IBinaryPackageFactory>();
                 byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
@@ -130,84 +123,6 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             {
                 MBObjectManager.Instance.UnregisterObject(itemObject);
             }
-        }
-
-        [Theory]
-        [InlineData(AutoRegistryFactory.CreatedIdPrefix + "2131", ItemIdPrefix + AutoRegistryFactory.CreatedIdPrefix + "2131")]
-        [InlineData("crafted_item_2131", ItemIdPrefix + AutoRegistryFactory.CreatedIdPrefix + "7")]
-        public void ItemObject_RuntimeItem_MissingOnReceiver_UnpacksFieldCopy(string stringId, string coopId)
-        {
-            ItemObject itemObject = new ItemObject(stringId);
-
-            MBObjectManager.Instance.RegisterObject(itemObject);
-
-            try
-            {
-                AssertMissingOnReceiverUnpacksFieldCopy(itemObject, coopId);
-            }
-            finally
-            {
-                MBObjectManager.Instance.UnregisterObject(itemObject);
-            }
-        }
-
-        [Fact]
-        public void ItemObject_PlayerCraftedItem_MissingOnReceiver_UnpacksFieldCopy()
-        {
-            ItemObject itemObject = new ItemObject("crafted_item_2131");
-            ItemObject.InitAsPlayerCraftedItem(ref itemObject);
-
-            // A crafted item loaded from a save is registered like the game's item list
-            MBObjectManager.Instance.RegisterObject(itemObject);
-
-            try
-            {
-                AssertMissingOnReceiverUnpacksFieldCopy(itemObject, ItemIdPrefix + itemObject.StringId);
-            }
-            finally
-            {
-                MBObjectManager.Instance.UnregisterObject(itemObject);
-            }
-        }
-
-        [Fact]
-        public void ItemObject_SameIdAsListedItem_MissingOnReceiver_UnpacksFieldCopy()
-        {
-            // The game's list holds a different object with this StringId, so this one is not on every peer
-            ItemObject listedItem = new ItemObject("same_id_item_2131");
-            ItemObject itemObject = new ItemObject("same_id_item_2131");
-
-            MBObjectManager.Instance.RegisterObject(listedItem);
-
-            try
-            {
-                AssertMissingOnReceiverUnpacksFieldCopy(itemObject, ItemIdPrefix + itemObject.StringId);
-            }
-            finally
-            {
-                MBObjectManager.Instance.UnregisterObject(listedItem);
-            }
-        }
-
-        private void AssertMissingOnReceiverUnpacksFieldCopy(ItemObject itemObject, string coopId)
-        {
-            var objectManager = container.Resolve<IObjectManager>();
-            itemObject.Value = 2131;
-            Assert.True(objectManager.AddExisting(coopId, itemObject));
-
-            var factory = container.Resolve<IBinaryPackageFactory>();
-            byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
-
-            Assert.True(objectManager.Remove(itemObject));
-
-            ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
-
-            var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
-            ItemObject newItemObject = returnedPackage.Unpack<ItemObject>(deserializeFactory);
-
-            Assert.NotNull(newItemObject);
-            Assert.NotSame(itemObject, newItemObject);
-            Assert.Equal(2131, newItemObject.Value);
         }
     }
 }

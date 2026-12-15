@@ -35,20 +35,18 @@ namespace GameInterface.Serialization.External
             base.UnpackFields();
 
             // An item sent as its id is null here when this peer lacks it, so drop it rather than fail the whole unpack
-            int kept = 0;
+            int dropped = 0;
             for (int i = 0; i < Object._count; i++)
             {
-                if (Object._data[i].EquipmentElement.Item != null)
-                    Object._data[kept++] = Object._data[i];
+                if (Object._data[i].EquipmentElement.Item != null) continue;
+                Object._data[i].Clear();
+                dropped++;
             }
 
-            if (kept < Object._count)
-            {
-                Logger.Error("Dropped {Count} item roster elements whose item is missing on this peer", Object._count - kept);
-                for (int i = kept; i < Object._count; i++)
-                    Object._data[i] = ItemRosterElement.Invalid;
-                Object._count = kept;
-            }
+            if (dropped > 0)
+                Logger.Error("Dropped {Count} item roster elements whose item is missing on this peer", dropped);
+
+            ItemRoster.RemoveZeroCountsFromRoster(Object);
 
             // The cached totals are excluded above, so rebuild them from _data like vanilla's DeserializeFrom does
             Object.CalculateCachedStats();

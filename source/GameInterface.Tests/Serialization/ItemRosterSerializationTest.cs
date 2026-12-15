@@ -2,9 +2,11 @@
 using Common.Serialization;
 using GameInterface.Serialization;
 using GameInterface.Serialization.External;
+using GameInterface.Services.ItemObjects;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Tests.Bootstrap;
 using GameInterface.Tests.Bootstrap.Modules;
+using System.Linq;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
 using TaleWorlds.ObjectSystem;
@@ -77,7 +79,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
         }
 
         [Fact]
-        public void ItemRoster_Unpack_DropsItemsMissingOnReceiver()
+        public void ItemRoster_Unpack_DropsMissingItem_KeepsOthersInOrder()
         {
             var objectManager = container.Resolve<IObjectManager>();
             ItemObject grain = MBObjectManager.Instance.CreateObject<ItemObject>();
@@ -86,15 +88,18 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             missing.Value = 1000;
             ItemObject fish = MBObjectManager.Instance.CreateObject<ItemObject>();
             fish.Value = 4;
+            ItemObject salt = MBObjectManager.Instance.CreateObject<ItemObject>();
+            salt.Value = 1;
             try
             {
                 // A game-list item packs as its id alone, so removing it here leaves the receiver without it
-                Assert.True(objectManager.AddExisting("ItemObject_" + missing.StringId, missing));
+                Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + missing.StringId, missing));
                 ItemRoster itemRoster = new ItemRoster
                 {
                     new ItemRosterElement(new EquipmentElement(grain), 3),
                     new ItemRosterElement(new EquipmentElement(missing), 2),
                     new ItemRosterElement(new EquipmentElement(fish), 5),
+                    new ItemRosterElement(new EquipmentElement(salt), 7),
                 };
                 var factory = container.Resolve<IBinaryPackageFactory>();
                 byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemRoster));
@@ -103,16 +108,18 @@ namespace GameInterface.Tests.Serialization.SerializerTests
                 var returnedPackage = BinaryPackageSerializer.Deserialize<ItemRosterBinaryPackage>(bytes);
                 ItemRoster newRoster = returnedPackage.Unpack<ItemRoster>(container.Resolve<IBinaryPackageFactory>());
 
-                Assert.Equal(2, newRoster.Count);
-                Assert.Equal(3, newRoster.GetElementNumber(0));
-                Assert.Equal(5, newRoster.GetElementNumber(1));
-                Assert.Equal(50, newRoster.TotalValue);
+                var kept = Enumerable.Range(0, newRoster.Count)
+                    .Select(i => newRoster.GetElementCopyAtIndex(i))
+                    .Select(element => (element.EquipmentElement.Item?.StringId, element.Amount));
+                Assert.Equal(new (string?, int)[] { (grain.StringId, 3), (fish.StringId, 5), (salt.StringId, 7) }, kept);
+                Assert.Equal(57, newRoster.TotalValue);
             }
             finally
             {
                 MBObjectManager.Instance.UnregisterObject(grain);
                 MBObjectManager.Instance.UnregisterObject(missing);
                 MBObjectManager.Instance.UnregisterObject(fish);
+                MBObjectManager.Instance.UnregisterObject(salt);
             }
         }
     }

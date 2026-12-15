@@ -13,7 +13,7 @@ namespace GameInterface.Services.ItemObjects;
 
 public class ItemObjectRegistry : AutoRegistryBase<ItemObject>
 {
-    private const string IdPrefix = nameof(ItemObject) + "_";
+    internal const string IdPrefix = nameof(ItemObject) + "_";
     private readonly HashSet<uint> handlesKnownToClients = new();
     private bool seededKnownHandles;
 
@@ -44,12 +44,13 @@ public class ItemObjectRegistry : AutoRegistryBase<ItemObject>
             seededKnownHandles = true;
     }
 
-    // True when coopId is the id RegisterAllObjects gave this exact object from the game's item list
-    internal static bool IsGameListItem(ItemObject item, string coopId) =>
+    // True when item is listedItem, the game's item list entry for its StringId, under the id RegisterAllObjects gives it.
+    // A Created_ runtime item or a player crafted item may be missing on a peer, so it keeps its fields.
+    internal static bool IsGameListItem(ItemObject item, string coopId, ItemObject listedItem) =>
         coopId == IdPrefix + item.StringId &&
         !item.StringId.StartsWith(AutoRegistryFactory.CreatedIdPrefix, StringComparison.Ordinal) &&
         !item.IsCraftedByPlayer &&
-        MBObjectManager.Instance?.GetObject<ItemObject>(item.StringId) == item;
+        listedItem == item;
 
     public bool TryRegisterExistingItem(
         ItemObject item,
