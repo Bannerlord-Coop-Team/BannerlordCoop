@@ -17,7 +17,7 @@ public interface ISettlementRejectionMessageTracker : IDisposable
 /// <summary>Tracks the last explanation sent for each party, settlement and reason until expiry or party destruction.</summary>
 internal class SettlementRejectionMessageTracker : ISettlementRejectionMessageTracker
 {
-    // A client whose party is ahead of the server's copy retries its arrival until the copy catches up, so one reason is enough.
+    // A client whose party is ahead of the server's copy retries until the copy catches up, so each reason is shown once per interval instead of on every retry.
     internal static readonly long RepeatedRejectionMessageTicks = Stopwatch.Frequency * 10L;
 
     private readonly Dictionary<(uint PartyId, uint SettlementId, string Reason), long> lastRejectionMessageSentAt = new();

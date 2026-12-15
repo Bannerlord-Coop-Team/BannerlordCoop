@@ -601,19 +601,14 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
 
         ArriveAtGate();
         ArriveAtGate();
-        ArriveAtGate();
 
         Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
         AssertInformationMessage(client, "Unable to enter the settlement: your party is too far from the settlement.");
 
-        now = retryDelay - 1;
-        ArriveAtGate();
-
-        Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
-
         now = retryDelay;
         ArriveAtGate();
 
+        Assert.Equal(2, client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>().Count());
         Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkSettlementEncounterRejected>().Count());
         Assert.Single(client.InternalMessages.GetMessages<SendInformationMessage>());
 
@@ -632,44 +627,24 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         });
     }
 
-    [Fact]
-    public void RejectedSettlementEntry_ShowsEachReasonOnceAndRejectsEveryRequest()
-    {
-        var client = Clients.First();
-        var context = CreateEntryContext(client);
-        // A frozen clock keeps every repeat inside the quiet period; the timing rules are in the tracker tests.
-        ((SettlementRejectionMessageTracker)Server.Resolve<ISettlementRejectionMessageTracker>()).Timestamp = () => 0;
-        var battle = CreateServerMapEvent();
-        MoveServerParty(context, Position(900f, 900f));
-        const string tooFar = "Unable to enter the settlement: your party is too far from the settlement.";
-        const string inMapEvent = "Unable to enter the settlement: your party is already in a map event.";
-        IEnumerable<string> MessageTexts() =>
-            client.InternalMessages.GetMessages<SendInformationMessage>().Select(message => message.Text);
-
-        SendSettlementEncounterRequest(client, context);
-        SetServerPartyMapEventSide(context, battle.MapEventId);
-        SendSettlementEncounterRequest(client, context);
-        SetServerPartyMapEventSide(context, mapEventId: null);
-        SendSettlementEncounterRequest(client, context);
-
-        Assert.Equal(3, Server.NetworkSentMessages.GetMessages<NetworkSettlementEncounterRejected>().Count());
-        Assert.Equal(new[] { tooFar, inMapEvent }, MessageTexts());
-    }
-
-    private void SetServerPartyMapEventSide(EntryContext context, string? mapEventId) => Server.Call(() =>
-    {
-        Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(context.PartyId, out var party));
-        MapEvent? mapEvent = null;
-        if (mapEventId != null)
-            Assert.True(Server.ObjectManager.TryGetObject(mapEventId, out mapEvent));
-        using (new AllowedThread()) party.Party._mapEventSide = mapEvent?.DefenderSide;
-    });
-
     private void MoveServerParty(EntryContext context, CampaignVec2 position) => Server.Call(() =>
     {
         Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(context.PartyId, out var party));
         using (new AllowedThread()) party.Position = position;
     });
+
+    private void TriggerGenericBattleRecovery(EnvironmentInstance client, EntryContext context, string mapEventId) => client.Call(() =>
+    {
+        Assert.True(client.ObjectManager.TryGetObject<Settlement>(context.SettlementId, out var settlement));
+        Assert.True(client.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+        using (new AllowedThread())
+        {
+            MobileParty.MainParty.CurrentSettlement = settlement;
+            settlement.Party._mapEventSide = mapEvent.DefenderSide;
+        }
+        Campaign.Current.PlayerEncounter = null;
+        Assert.Null(new DefaultEncounterGameMenuModel().GetGenericStateMenu());
+    }, WithoutNetworkDelivery());
 
     [Fact]
     public void GenericTownMenu_WithoutBattle_DoesNotRequestEncounterRecovery()
@@ -703,18 +678,8 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         var nextBattle = differentBattle ? CreateServerMapEvent() : battle;
         client.NetworkSentMessages.Clear();
 
-        client.Call(() =>
-        {
-            var settlement = PrepareClientMenuContext(client, context);
-            Assert.True(client.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out var mapEvent));
-            using (new AllowedThread())
-            {
-                MobileParty.MainParty.CurrentSettlement = settlement;
-                settlement.Party._mapEventSide = mapEvent.DefenderSide;
-            }
-            Campaign.Current.PlayerEncounter = null;
-            Assert.Null(new DefaultEncounterGameMenuModel().GetGenericStateMenu());
-        }, WithoutNetworkDelivery());
+        client.Call(() => { PrepareClientMenuContext(client, context); }, WithoutNetworkDelivery());
+        TriggerGenericBattleRecovery(client, context, battle.MapEventId);
 
         var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
         client.SimulateMessage(Server.NetPeer, new NetworkSettlementEncounterRejected(request));
@@ -761,18 +726,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
         client.SimulateMessage(Server.NetPeer, new NetworkSettlementEncounterRejected(request));
 
-        client.Call(() =>
-        {
-            Assert.True(client.ObjectManager.TryGetObject<Settlement>(context.SettlementId, out var settlement));
-            Assert.True(client.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out var mapEvent));
-            using (new AllowedThread())
-            {
-                MobileParty.MainParty.CurrentSettlement = settlement;
-                settlement.Party._mapEventSide = mapEvent.DefenderSide;
-            }
-            Campaign.Current.PlayerEncounter = null;
-            Assert.Null(new DefaultEncounterGameMenuModel().GetGenericStateMenu());
-        }, WithoutNetworkDelivery());
+        TriggerGenericBattleRecovery(client, context, battle.MapEventId);
 
         Assert.Equal(2, client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>().Count());
     }

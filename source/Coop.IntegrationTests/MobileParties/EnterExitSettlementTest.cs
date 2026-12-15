@@ -271,6 +271,7 @@ namespace Coop.IntegrationTests.MobileParties
                         new NetworkRequestStartSettlementEncounter(
                             Handle(client1, party), Handle(client1, settlement)))));
 
+            now = ClientSettlementExitEnterHandler.RejectedEntryRetryTicks - 1;
             GameThreadTestRunner.Run(() =>
                 client1.SimulateMessage(this, new StartSettlementEncounterAttempted(party, settlement)));
 
