@@ -10,6 +10,8 @@ namespace GameInterface.Services.Locations;
 /// <summary>
 /// Tracks server roster entries separately from local ambience. Each synced NPC has a stable
 /// entry id because several entries can share a template and roster positions change on removal.
+/// Server: the ids issued at an entry's first send; heroes get none. Client: entries received from
+/// the server, with a null id for heroes.
 /// </summary>
 public interface ILocationNpcRoster : IGameAbstraction
 {
@@ -24,7 +26,7 @@ public interface ILocationNpcRoster : IGameAbstraction
     /// <summary>
     /// Finds a roster entry for the given character template, preferring synced entries so that a
     /// broadcast removal never consumes a locally generated ambient entry of the same template.
-    /// Falls back to any matching entry for untracked rosters.
+    /// Falls back to any matching unregistered entry, such as a hero or an NPC not yet sent on the server.
     /// </summary>
     LocationCharacter Find(Location location, CharacterObject character);
 
@@ -47,6 +49,8 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
     public string AssignEntryId(LocationCharacter entry)
     {
         if (entry.Character.IsHero) return null;
+
+        // Adds an id only when the entry has none, so later snapshots reuse it.
         return syncedCharacters.GetValue(entry, _ => (++nextEntryId).ToString());
     }
 
@@ -64,9 +68,12 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
 
     public void Unregister(LocationCharacter entry) => syncedCharacters.Remove(entry);
 
-    public LocationCharacter FindById(Location location, string entryId) =>
-        string.IsNullOrEmpty(entryId) ? null :
-            location.GetCharacterList()?.FirstOrDefault(entry => GetEntryId(entry) == entryId);
+    public LocationCharacter FindById(Location location, string entryId)
+    {
+        if (string.IsNullOrEmpty(entryId)) return null;
+
+        return location.GetCharacterList()?.FirstOrDefault(entry => GetEntryId(entry) == entryId);
+    }
 
     public LocationCharacter Find(Location location, CharacterObject character)
     {
