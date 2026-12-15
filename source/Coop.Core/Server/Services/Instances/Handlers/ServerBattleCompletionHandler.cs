@@ -284,7 +284,7 @@ public class ServerBattleCompletionHandler : IHandler
         RunSerialized(() =>
         {
             completionTracker.RecordRefusedFinalize(mapEventId);
-            // The leader's own departure can empty the mission before this refusal is recorded.
+            // A refusal recorded for an already empty mission gets no later departure to apply it.
             TryConcludeReportedBattle(mapEventId);
         });
     }

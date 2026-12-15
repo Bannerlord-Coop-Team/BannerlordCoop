@@ -175,6 +175,7 @@ public class AuthoritativeCompletionTests : MapEventTestBase
     public void RefusedLeaderLeave_FinalizesOnceTheMissionEmptiesWithoutAResult()
     {
         var mapEventId = SetupAlliedPlayersWithHost();
+        var leader = Clients.First();
         var ally = Clients.Last();
         Server.Call(() =>
         {
@@ -182,11 +183,10 @@ public class AuthoritativeCompletionTests : MapEventTestBase
                 new BattleHostAssignment(GuestControllerId, Array.Empty<string>()));
             Assert.True(Server.Resolve<IMissionManager>().TryEnterMission(ally.NetPeer, GuestControllerId, mapEventId, out _));
         });
-        SetMockPlayerEncounter(Clients.First());
-        SetMockPlayerEncounter(Clients.Last());
+        SetMockPlayerEncounter(leader);
+        SetMockPlayerEncounter(ally);
         var disabled = LeaveDisabledMethods();
 
-        var leader = Clients.First();
         leader.Call(() =>
         {
             Assert.True(leader.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
@@ -197,9 +197,10 @@ public class AuthoritativeCompletionTests : MapEventTestBase
 
         Server.Call(() =>
         {
-            Assert.True(Server.Resolve<IMissionManager>().TryLeaveMission(ally.NetPeer, GuestControllerId, mapEventId, out _));
-            Server.Resolve<IMessageBroker>().Publish(this,
-                new MissionMemberDeparted(GuestControllerId, mapEventId, wasRetreat: true, isInstanceEmpty: true, withdraws: true));
+            var missionManager = Server.Resolve<IMissionManager>();
+            Assert.True(missionManager.TryLeaveMission(ally.NetPeer, GuestControllerId, mapEventId, out var departure));
+            Server.Resolve<IMessageBroker>().Publish(this, new MissionMemberDeparted(
+                GuestControllerId, mapEventId, wasRetreat: true, departure.IsInstanceEmpty, withdraws: true));
         }, disabled);
 
         AssertMapEventRemoved(Server, mapEventId);
@@ -217,18 +218,27 @@ public class AuthoritativeCompletionTests : MapEventTestBase
     public void RefusedNonLeaderFinalize_KeepsTheBattleOpenOnceTheMissionEmpties()
     {
         var mapEventId = SetupAlliedPlayersWithHost();
+        var host = Clients.First();
+        var guest = Clients.Last();
+        Server.Call(() => Assert.True(
+            Server.Resolve<IMissionManager>().TryEnterMission(host.NetPeer, HostControllerId, mapEventId, out _)));
         var disabled = LeaveDisabledMethods();
 
-        var guest = Clients.Last();
         guest.Call(() =>
         {
             Assert.True(guest.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
             guest.Resolve<IMessageBroker>().Publish(this, new MapEventFinalizeAttempted(mapEvent));
         }, disabled);
+        Assert.Single(Server.InternalMessages.GetMessages<NetworkMapEventFinalizeAttempted>(),
+            finalize => finalize.MapEventId == mapEventId);
 
-        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this,
-            new MissionMemberDeparted(HostControllerId, mapEventId, wasRetreat: true, isInstanceEmpty: true, withdraws: true)),
-            disabled);
+        Server.Call(() =>
+        {
+            var missionManager = Server.Resolve<IMissionManager>();
+            Assert.True(missionManager.TryLeaveMission(host.NetPeer, HostControllerId, mapEventId, out var departure));
+            Server.Resolve<IMessageBroker>().Publish(this, new MissionMemberDeparted(
+                HostControllerId, mapEventId, wasRetreat: true, departure.IsInstanceEmpty, withdraws: true));
+        }, disabled);
 
         Server.Call(() =>
         {

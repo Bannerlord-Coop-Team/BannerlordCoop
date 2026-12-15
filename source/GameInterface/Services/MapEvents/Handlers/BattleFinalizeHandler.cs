@@ -156,7 +156,7 @@ internal class BattleFinalizeHandler : IHandler
                     payload.What.MapEventId, requester.Id);
                 // Coop's Leave sends a finalize only for the side leader; joiners leave through
                 // PlayerLeaveBattleAttempted. So only a side leader's refusal is kept.
-                if (LeadsItsSide(requestingPlayer))
+                if (LeadsItsSide(requestingPlayer, payload.What.MapEventId))
                     messageBroker.Publish(this, new SideLeaderFinalizeRefused(payload.What.MapEventId));
                 return;
             }
@@ -232,7 +232,7 @@ internal class BattleFinalizeHandler : IHandler
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
     }
 
-    private bool LeadsItsSide(Player player)
+    private bool LeadsItsSide(Player player, string mapEventId)
     {
         if (player == null)
             return false;
@@ -240,7 +240,9 @@ internal class BattleFinalizeHandler : IHandler
         if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
             return false;
 
-        return party.Party.LeadsItsMapEventSide();
+        return objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent)
+            && party.MapEvent == mapEvent
+            && party.Party.LeadsItsMapEventSide();
     }
 
     private bool HasConnectedPlayerOnSameSide(MobileParty party)

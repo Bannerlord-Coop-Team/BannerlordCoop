@@ -74,7 +74,7 @@ public static class MapEventExtensions
     public static bool WaitsForServerResults(this MapEvent mapEvent)
         => mapEvent.IsHideoutBattle || mapEvent.IsNavalMapEvent;
 
-    /// <summary>Whether the party leads its map event side, so Coop's Leave finalizes the battle instead of leaving it.</summary>
+    /// <summary>Whether the party leads its map event side.</summary>
     public static bool LeadsItsMapEventSide(this PartyBase party)
         => party.MapEventSide?.LeaderParty == party;
 

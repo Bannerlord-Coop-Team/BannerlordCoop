@@ -99,7 +99,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Assert.Single(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
     }
 
-    // The leader's own departure can empty the mission before its refused finalize is recorded.
+    // A refusal recorded for an already empty mission gets no later departure to apply it, so recording applies it.
     [Fact]
     [Trait("Requirement", "BR-017")]
     public void RefusalRecordedAfterTheMissionEmptied_AppliesTheRefusedLeave()
