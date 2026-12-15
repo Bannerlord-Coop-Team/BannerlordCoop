@@ -207,24 +207,11 @@ public class AgentActionHandler : IAgentActionHandler
 
         if (afterNativeTick)
         {
-            agentRegistry.GetAgents(controllerIdProvider.ControllerId, polledAgents);
-            try
-            {
-                for (int i = 0; i < polledAgents.Count; i++)
-                {
-                    PollAgentAction(
-                        polledAgents[i],
-                        afterNativeTick: true,
-                        sampleAmbientActionSpeed,
-                        ref ids,
-                        ref actions,
-                        ref sequences);
-                }
-            }
-            finally
-            {
-                polledAgents.Clear();
-            }
+            PollOwnedAgents(
+                sampleAmbientActionSpeed,
+                ref ids,
+                ref actions,
+                ref sequences);
         }
         else
         {
@@ -257,6 +244,32 @@ public class AgentActionHandler : IAgentActionHandler
             sequences,
             client.GetMaxUnreliablePayloadBytes(),
             sendToAll);
+    }
+
+    private void PollOwnedAgents(
+        bool sampleAmbientActionSpeed,
+        ref List<Guid> ids,
+        ref List<AgentActionData> actions,
+        ref List<long> sequences)
+    {
+        agentRegistry.GetAgents(controllerIdProvider.ControllerId, polledAgents);
+        try
+        {
+            for (int i = 0; i < polledAgents.Count; i++)
+            {
+                PollAgentAction(
+                    polledAgents[i],
+                    afterNativeTick: true,
+                    sampleAmbientActionSpeed,
+                    ref ids,
+                    ref actions,
+                    ref sequences);
+            }
+        }
+        finally
+        {
+            polledAgents.Clear();
+        }
     }
 
     private void PollAgentAction(
