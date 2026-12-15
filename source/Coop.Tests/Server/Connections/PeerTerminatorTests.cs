@@ -90,7 +90,7 @@ public class PeerTerminatorTests
         NetPeer? serverPeer = null;
         serverListener.PeerConnectedEvent += peer => serverPeer = peer;
         var serverTransport = new NetManager(serverListener);
-        var clientTransport = new NetManager(client);
+        var clientTransport = new NetManager(client) { AutoRecycle = true };
 
         try
         {

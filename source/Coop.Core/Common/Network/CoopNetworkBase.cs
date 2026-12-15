@@ -62,6 +62,8 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
 
         netManager = new NetManager(this)
         {
+            // Pools each received reader after its callback, so receive paths must copy what they keep.
+            AutoRecycle = true,
             DisconnectTimeout = (int)configuration.DisconnectTimeout.TotalMilliseconds,
             // Reliable lanes: 0 for the world-change stream, BulkChannel for large transfers and
             // RelayChannel for relayed battle traffic. Each channel has its own (small, fixed) reliable

@@ -173,10 +173,6 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         {
             return null;
         }
-        finally
-        {
-            data.Recycle();
-        }
     }
 
     private static string GetRejectMessage(ConnectionRejectCode rejectCode)
@@ -197,19 +193,12 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         var data = disconnectInfo.AdditionalData;
         if (data == null || data.IsNull) return ConnectionRejectCode.None;
 
-        try
+        if (data.TryGetByte(out var raw) && Enum.IsDefined(typeof(ConnectionRejectCode), raw))
         {
-            if (data.TryGetByte(out var raw) && Enum.IsDefined(typeof(ConnectionRejectCode), raw))
-            {
-                return (ConnectionRejectCode)raw;
-            }
+            return (ConnectionRejectCode)raw;
+        }
 
-            return ConnectionRejectCode.None;
-        }
-        finally
-        {
-            data.Recycle();
-        }
+        return ConnectionRejectCode.None;
     }
 
     /// <summary>Opens the client socket on the configured bind address and connects to the configured server.</summary>
