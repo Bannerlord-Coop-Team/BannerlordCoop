@@ -38,10 +38,10 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             const BattleSideEnum side = BattleSideEnum.Defender;
             var mission = fixture.CreateMission(client);
             mission.PlayerTeam = mission.AttackerTeam;
-            mission.AddTeam(side);
+            var mainTeam = mission.AddTeam(side);
             var resolvedTeam = mission.AddTeam(side);
             var teams = new Mock<IBattleTeamResolver>();
-            teams.Setup(resolver => resolver.ResolveReinforcementTeam(It.IsAny<Team>(), It.IsAny<IAgentOriginBase>()))
+            teams.Setup(resolver => resolver.ResolveReinforcementTeam(mainTeam, It.IsAny<IAgentOriginBase>()))
                 .Returns(resolvedTeam);
             var controller = client.Container.Resolve<CoopBattleController>(
                 new TypedParameter(typeof(IBattleTeamResolver), teams.Object));
