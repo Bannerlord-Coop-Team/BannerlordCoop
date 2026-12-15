@@ -152,9 +152,13 @@ public class TournamentDebugCommand
         {
             if (!resolver.TryResolveTown(args[0], out var town, out var error))
                 return Failed(error);
-            if (!objectManager.TryGetId(town, out var townId) ||
-                !sessionRegistry.TryGetByTown(townId, out var snapshot) ||
-                snapshot.Phase != TournamentSessionPhase.LiveMatch ||
+            if (!objectManager.TryGetId(town, out var townId))
+                return Failed($"Town {town.StringId} is not registered.");
+
+            if (!sessionRegistry.TryGetByTown(townId, out var snapshot))
+                return Failed($"Town {town.StringId} has no tournament session.");
+
+            if (snapshot.Phase != TournamentSessionPhase.LiveMatch ||
                 !sessionRegistry.TryGetSpawnManifest(snapshot.SessionId, out var manifest))
                 return Failed("Wait until the tournament fight has started.");
             if (string.IsNullOrEmpty(snapshot.HostControllerId) ||

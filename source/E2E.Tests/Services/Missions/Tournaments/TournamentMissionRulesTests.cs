@@ -482,20 +482,22 @@ public class TournamentMissionRulesTests
             Agent(Guid.NewGuid(), "human", "human-character", 22, "blue", 2, "host")
         });
         var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
+        CoopTournamentController controller = null!;
         host.Call(() =>
         {
             host.Resolve<IControllerIdProvider>().SetControllerId("host");
-            var controller = host.Resolve<CoopTournamentController>();
+            controller = host.Resolve<CoopTournamentController>();
             Assert.True(controller.Session.TryApplyState("session", "mission", 8, 4, "match", "host", Array.Empty<string>()));
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
             typeof(CoopTournamentController).GetField("snapshot", flags)!.SetValue(controller, snapshot);
             typeof(CoopTournamentController).GetField("latestManifest", flags)!.SetValue(controller, manifest);
             typeof(CoopTournamentController).GetField("fightController", flags)!.SetValue(controller, fight);
+            typeof(CoopTournamentController).GetField("startedMatchId", flags)!.SetValue(controller, snapshot.CurrentMatchId);
+            fight._match = ObjectHelper.SkipConstructor<TournamentMatch>();
             var npc = Fighter(new MockTeam(BattleSideEnum.Attacker).Shell, AgentControllerType.AI);
             var player = Fighter(new MockTeam(BattleSideEnum.Defender).Shell, AgentControllerType.Player);
             fight._currentTournamentAgents = new List<Agent> { npc, player };
             npc.SetTargetAgent(player);
-            fight.ReengageIdleContestants(10f);
         });
 
         server.Call(() =>
@@ -518,7 +520,7 @@ public class TournamentMissionRulesTests
         {
             Assert.True(AgentMirror.TryGet(fight._currentTournamentAgents[0], out var npc));
             Assert.True(AgentMirror.TryGet(fight._currentTournamentAgents[1], out var player));
-            fight.ReengageIdleContestants(14f);
+            controller.TryReengageIdleContestants(14f);
             Assert.True(npc.IsAiPaused);
             Assert.Null(npc.TargetAgent);
             Assert.False(player.IsAiPaused);
@@ -528,14 +530,60 @@ public class TournamentMissionRulesTests
             fight.OnScoreHit(
                 fight._currentTournamentAgents[1], fight._currentTournamentAgents[0], null,
                 false, false, default, default, 5f, 0f, 0f);
-            fight.ReengageIdleContestants(1f);
+            controller.TryReengageIdleContestants(1f);
             Assert.False(npc.IsAiPaused);
             Assert.Same(fight._currentTournamentAgents[1], npc.TargetAgent);
         });
     }
 
     [Fact]
-    public void IdleContestants_ReengageOpponentsAfterCombatStops()
+    public void IdleTimer_ResetsOnlyOnOpposingContestantContact()
+    {
+        using var engine = new MissionEngineFixture();
+        var red = new MockTeam(BattleSideEnum.Attacker).Shell;
+        var blue = new MockTeam(BattleSideEnum.Defender).Shell;
+        var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
+        Agent fighter = Fighter(red, AgentControllerType.AI);
+        Agent teammate = Fighter(red, AgentControllerType.None);
+        Agent rider = Fighter(blue, AgentControllerType.AI);
+        Agent spectator = Fighter(null, AgentControllerType.None);
+        fight._currentTournamentAgents = new List<Agent> { fighter, teammate, rider };
+
+        Assert.True(AgentMirror.TryGet(fighter, out var fighterState));
+        Assert.True(AgentMirror.TryGet(rider, out var riderState));
+        var mount = ObjectHelper.SkipConstructor<Agent>();
+        riderState.MountAgent = mount;
+        AgentMirror.Bind(mount, new MirrorAgent
+        {
+            IsMount = true, RiderAgent = rider, RealGlobalVelocity = Vec3.Forward
+        });
+
+        void Hit(Agent target, Agent attacker, bool blocked = false) =>
+            fight.OnScoreHit(target, attacker, null, blocked, false, default, default, blocked ? 0f : 5f, 0f, 0f);
+
+        void AdvanceWithoutRetarget()
+        {
+            fight.ReengageIdleContestants(10f);
+            Assert.Null(fighterState.TargetAgent);
+        }
+
+        AdvanceWithoutRetarget();
+        Hit(fighter, mount);
+        AdvanceWithoutRetarget();
+        Hit(mount, fighter);
+        AdvanceWithoutRetarget();
+        Hit(fighter, rider, blocked: true);
+        AdvanceWithoutRetarget();
+
+        Hit(fighter, teammate, blocked: true);
+        Hit(fighter, spectator, blocked: true);
+        fight.ReengageIdleContestants(6f);
+
+        Assert.Same(rider, fighterState.TargetAgent);
+    }
+
+    [Fact]
+    public void IdleContestants_TargetNearestOpponentOnAnotherTeam()
     {
         using var engine = new MissionEngineFixture();
         var red = new MockTeam(BattleSideEnum.Attacker).Shell;
@@ -545,46 +593,31 @@ public class TournamentMissionRulesTests
         Agent first = Fighter(red, AgentControllerType.AI);
         Agent remotePlayer = Fighter(red, AgentControllerType.None);
         Agent second = Fighter(blue, AgentControllerType.AI);
-        Agent rider = Fighter(blue, AgentControllerType.AI);
-        fight._currentTournamentAgents = new List<Agent> { first, remotePlayer, rider, second };
+        Agent distantOpponent = Fighter(blue, AgentControllerType.AI);
+        fight._currentTournamentAgents = new List<Agent> { first, remotePlayer, distantOpponent, second };
+
         var host = ObjectHelper.SkipConstructor<CoopTournamentController>();
+        var snapshot = Snapshot(Array.Empty<TournamentContestantData>());
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(CoopTournamentController).GetField("snapshot", flags)!.SetValue(host, snapshot);
+        typeof(CoopTournamentController).GetField("startedMatchId", flags)!.SetValue(host, snapshot.CurrentMatchId);
         typeof(CoopTournamentController).GetField("fightController", flags)!.SetValue(host, fight);
         typeof(CoopTournamentController).GetField("latestManifest", flags)!
             .SetValue(host, ObjectHelper.SkipConstructor<TournamentSpawnManifestData>());
-        MethodInfo tick = typeof(CoopTournamentController).GetMethod("IsMatchReadyForResult", flags)!;
-        void Advance(float seconds) => Assert.False((bool)tick.Invoke(host, new object[] { seconds })!);
 
         Assert.True(AgentMirror.TryGet(first, out var firstState));
         Assert.True(AgentMirror.TryGet(second, out var secondState));
         Assert.True(AgentMirror.TryGet(remotePlayer, out var playerState));
-        Assert.True(AgentMirror.TryGet(rider, out var riderState));
+        Assert.True(AgentMirror.TryGet(distantOpponent, out var distantOpponentState));
         playerState.Position = new Vec3(10f, 0f, 0f);
-        riderState.Position = new Vec3(20f, 0f, 0f);
-        riderState.MountAgent = ObjectHelper.SkipConstructor<Agent>();
-        AgentMirror.Bind(riderState.MountAgent, new MirrorAgent
-        {
-            IsMount = true, RiderAgent = rider, RealGlobalVelocity = Vec3.Forward
-        });
-        Agent spectator = Fighter(null, AgentControllerType.None);
+        distantOpponentState.Position = new Vec3(20f, 0f, 0f);
 
-        Advance(10f);
-        fight.OnScoreHit(first, riderState.MountAgent, null, false, false, default, default, 5f, 0f, 0f);
-        Advance(10f);
-        fight.OnScoreHit(riderState.MountAgent, first, null, false, false, default, default, 5f, 0f, 0f);
-        Advance(10f);
-        fight.OnScoreHit(first, second, null, true, false, default, default, 0f, 0f, 0f);
-        Advance(10f);
-        Assert.Null(firstState.TargetAgent);
-
-        fight.OnScoreHit(first, remotePlayer, null, true, false, default, default, 0f, 0f, 0f);
-        fight.OnScoreHit(first, spectator, null, true, false, default, default, 0f, 0f, 0f);
-        Advance(6f);
+        host.TryReengageIdleContestants(15f);
 
         Assert.Same(second, firstState.TargetAgent);
         Assert.Same(first, secondState.TargetAgent);
         Assert.Null(playerState.TargetAgent);
-        Assert.Same(remotePlayer, riderState.TargetAgent);
+        Assert.Same(remotePlayer, distantOpponentState.TargetAgent);
     }
 
     [Fact]

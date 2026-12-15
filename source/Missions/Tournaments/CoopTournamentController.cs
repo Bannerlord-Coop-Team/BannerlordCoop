@@ -466,18 +466,22 @@ public class CoopTournamentController : CoopMissionController
         GameThread.RunSafe(() =>
         {
             if (!session.IsLocalHost || session.SessionId != payload.What.SessionId ||
-                session.CurrentMatchId != payload.What.MatchId || snapshot.Phase != TournamentSessionPhase.LiveMatch ||
-                latestManifest == null || pendingManifest != null || fightController._endTimer != null) return;
-
-            int paused = 0;
-            foreach (Agent agent in fightController._currentTournamentAgents)
+                session.CurrentMatchId != payload.What.MatchId)
             {
-                if (!agent.IsActive() || !agent.IsAIControlled) continue;
-                agent.SetTargetAgent(null);
-                agent.SetIsAIPaused(true);
-                paused++;
+                Logger.Debug(
+                    "[Tournament] Ignored AI stall for {RequestedSessionId}/{RequestedMatchId}: localSession={SessionId}, localMatch={MatchId}, isHost={IsHost}",
+                    payload.What.SessionId, payload.What.MatchId, session.SessionId, session.CurrentMatchId, session.IsLocalHost);
+                return;
             }
-            fightController.StartAiStall(session.CurrentMatchId);
+            if (!IsBoutSettled())
+            {
+                Logger.Debug(
+                    "[Tournament] Ignored AI stall in {MatchId}: phase={Phase}, hasManifest={HasManifest}, pendingManifest={PendingManifest}, ending={Ending}",
+                    session.CurrentMatchId, snapshot?.Phase, latestManifest != null, pendingManifest != null, fightController._endTimer != null);
+                return;
+            }
+
+            int paused = fightController.StartAiStall();
             Logger.Debug("[Tournament] Paused {Count} AI contestants in {MatchId}", paused, session.CurrentMatchId);
         });
     }
@@ -1209,6 +1213,7 @@ public class CoopTournamentController : CoopMissionController
 
         TryStartHostMatch();
         TrySubmitSpawnManifest();
+        TryReengageIdleContestants(dt);
         TrySubmitMatchResult(dt);
     }
 
@@ -1357,6 +1362,22 @@ public class CoopTournamentController : CoopMissionController
         relayNetwork.SendAll(new NetworkSubmitTournamentSpawnManifest(manifest));
     }
 
+    private bool IsBoutSettled() =>
+        snapshot?.Phase == TournamentSessionPhase.LiveMatch &&
+        latestManifest != null && pendingManifest == null && fightController._endTimer == null;
+
+    internal void TryReengageIdleContestants(float dt)
+    {
+        if (startedMatchId != snapshot.CurrentMatchId || !IsBoutSettled()) return;
+        if (fightController._match == null || fightController._isSimulated || fightController._forceEndMatch ||
+            fightController._cheerStarted || !fightController.CheckIfIsThereAnyEnemies()) return;
+
+        if (fightController.IsAiStalled)
+            fightController.ResumeStalledAi(dt);
+        else
+            fightController.ReengageIdleContestants(dt);
+    }
+
     private void TrySubmitMatchResult(float dt)
     {
         if (startedMatchId != snapshot.CurrentMatchId) return;
@@ -1373,8 +1394,6 @@ public class CoopTournamentController : CoopMissionController
     {
         bool resultsWereReady = fightController._cheerStarted;
         bool matchEnded = fightController.IsMatchEnded();
-        if (!matchEnded && fightController._endTimer == null && latestManifest != null && pendingManifest == null)
-            fightController.ReengageIdleContestants(dt);
         if (!resultsWereReady && fightController._cheerStarted)
             PublishRoundResult();
         if (fightController._cheerStarted && !matchEnded)
