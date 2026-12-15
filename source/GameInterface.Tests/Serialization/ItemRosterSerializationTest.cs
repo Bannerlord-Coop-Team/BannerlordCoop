@@ -92,7 +92,6 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             salt.Value = 1;
             try
             {
-                // A game-list item packs as its id alone, so removing it here leaves the receiver without it
                 Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + missing.StringId, missing));
                 ItemRoster itemRoster = new ItemRoster
                 {
@@ -103,6 +102,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
                 };
                 var factory = container.Resolve<IBinaryPackageFactory>();
                 byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemRoster));
+                // A game-list item packs as its id alone, so removing it here leaves the receiver without it
                 Assert.True(objectManager.Remove(missing));
 
                 var returnedPackage = BinaryPackageSerializer.Deserialize<ItemRosterBinaryPackage>(bytes);

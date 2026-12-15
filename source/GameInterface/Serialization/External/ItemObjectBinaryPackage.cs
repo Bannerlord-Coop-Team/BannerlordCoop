@@ -19,7 +19,7 @@ namespace GameInterface.Serialization.External
             stringId = ResolveId(Object);
 
             // Every peer has the game's item list, so send those items as their id only
-            ItemObject listedItem = BinaryPackageFactory.GetListedItem(Object.StringId);
+            ItemObject listedItem = BinaryPackageFactory.GetGameListItem(Object.StringId);
             if (ItemObjectRegistry.IsGameListItem(Object, stringId, listedItem)) return;
 
             base.PackFields();

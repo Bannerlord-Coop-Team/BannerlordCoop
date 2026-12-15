@@ -18,7 +18,7 @@ namespace GameInterface.Serialization
 
         IBinaryPackage GetBinaryPackage(object obj);
 
-        ItemObject GetListedItem(string stringId);
+        ItemObject GetGameListItem(string itemStringId);
     }
 
     public class BinaryPackageFactory : IBinaryPackageFactory
@@ -36,8 +36,8 @@ namespace GameInterface.Serialization
             ObjectManager = objectManager;
         }
 
-        public ItemObject GetListedItem(string stringId) =>
-            stringId == null ? null : MBObjectManager.Instance?.GetObject<ItemObject>(stringId);
+        public ItemObject GetGameListItem(string itemStringId) =>
+            itemStringId == null ? null : MBObjectManager.Instance?.GetObject<ItemObject>(itemStringId);
 
         private readonly Dictionary<ObjectAndType, IBinaryPackage> InstantiatedPackages = new Dictionary<ObjectAndType, IBinaryPackage>();
         private int packageGraphDepth;
