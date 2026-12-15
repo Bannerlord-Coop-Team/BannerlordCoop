@@ -63,7 +63,7 @@ internal sealed partial class LordBarterHandler
 
     // Mirrors SafePassageBarterable.GetUnitValueForFaction. The native method
     // cannot run on the dedicated server because it requires PlayerEncounter.
-    private static int CalculateSafePassageValue(
+    internal static int CalculateSafePassageValue(
         Hero playerHero,
         MobileParty playerParty,
         Hero targetHero,
@@ -106,7 +106,8 @@ internal sealed partial class LordBarterHandler
 
     private static int CalculatePlayerWealth(Hero playerHero, MobileParty playerParty)
     {
-        // Vanilla adds gold and goods as whole numbers and rounds once, a running float sum drifts a denar past 16.7M
+        // Sum gold and goods exactly, then convert to float in the clamp as vanilla does.
+        // A running float sum can lose precision past 16.7M.
         long goldAndGoods = playerHero.Gold + playerParty.ItemRoster.Sum(item =>
             (long)item.EquipmentElement.Item.Value * item.Amount);
         var wealth = (int)MathF.Clamp((float)goldAndGoods, 0f, int.MaxValue);
