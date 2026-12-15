@@ -154,8 +154,6 @@ Enrolled competitors:
     <string id="str_coop_boardgame_other_player_left" text="相手のプレイヤーがボードゲームから退出しました。" /> <!-- The other player left the board game. -->
     <string id="str_coop_boardgame_player_not_ready" text="そのプレイヤーはボードゲームの準備ができていません。" /> <!-- That player is not ready for a board game. -->
     <string id="str_coop_boardgame_tablut_only" text="プレイヤー同士のボードゲームは現在、タフルのみに対応しています。" /> <!-- Player board games currently support Tablut only. -->
-    <string id="str_coop_boardgame_won_opponent_disconnected" text="勝利しました！対戦相手の接続が切断されました" /> <!-- You won! Your opponent has disconnected -->
-    <string id="str_coop_boardgame_won_opponent_surrendered" text="勝利しました！対戦相手が降参しました" /> <!-- You won! Your opponent has surrendered -->
     <string id="str_coop_bugreport_description" text="説明" /> <!-- Description -->
     <string id="str_coop_bugreport_disclosure" text="あなたのネットワークID、概要、説明は公開のGitHub Issueに掲載されます。添付されたログは公開リンクから閲覧でき、リモート側での有効期限切れは保証されません。" /> <!-- Your network ID, summary, and description will be published in a public GitHub issue. Included logs are available through public links, with no guaranteed remote expiry. -->
     <string id="str_coop_bugreport_enter_description" text="説明を入力してください。" /> <!-- Enter a description. -->

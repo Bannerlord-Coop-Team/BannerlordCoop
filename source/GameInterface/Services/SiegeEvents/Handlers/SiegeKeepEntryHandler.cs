@@ -4,7 +4,6 @@ using Common.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Localization;
-using GameInterface.Services.Hideouts;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
@@ -64,7 +63,7 @@ internal sealed class SiegeKeepEntryHandler : IHandler
     {
         if (!objectManager.TryGetIdWithLogging(battle, out var mapEventId)) return;
         Logger.Information("Attack on the keep of {MapEventId}: asking the server for this player's place", mapEventId);
-        if (!RequestBlocking(mapEventId, queryOnly: true, Array.Empty<HideoutTroopSelectionEntry>(), out var reply)) return;
+        if (!RequestBlocking(mapEventId, queryOnly: true, Array.Empty<TroopSelectionEntry>(), out var reply)) return;
 
         if (reply.IsLocked)
         {
@@ -104,7 +103,7 @@ internal sealed class SiegeKeepEntryHandler : IHandler
         }
     }
 
-    private bool RequestBlocking(string mapEventId, bool queryOnly, HideoutTroopSelectionEntry[] troops,
+    private bool RequestBlocking(string mapEventId, bool queryOnly, TroopSelectionEntry[] troops,
         out NetworkSiegeKeepEntryReply reply)
     {
         reply = default;

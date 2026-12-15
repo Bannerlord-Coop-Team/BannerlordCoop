@@ -507,6 +507,8 @@ public class ServerJoinAdmissionTests
 
         public bool IsOpen => admission.IsOpen;
 
+        public bool IsEmptyStopPending => admission.IsEmptyStopPending;
+
         public void Open() => admission.Open();
 
         public void Close()
@@ -516,6 +518,10 @@ public class ServerJoinAdmissionTests
         }
 
         public bool TryAdmit(Action register) => admission.TryAdmit(register);
+
+        public bool TryCloseForEmptyStop() => admission.TryCloseForEmptyStop();
+
+        public void ReleaseEmptyStop() => admission.ReleaseEmptyStop();
 
         public void Dispose() => Closing.Dispose();
     }

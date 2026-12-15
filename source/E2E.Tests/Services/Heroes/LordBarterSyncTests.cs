@@ -9,6 +9,7 @@ using GameInterface.Services.Barters.Handlers;
 using GameInterface.Services.Barters.Messages;
 using GameInterface.Services.Barters.Patches;
 using GameInterface.Services.Entity;
+using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Locations.Conversations;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MobilePartyAIs.Patches;
@@ -549,14 +550,25 @@ public class LordBarterSyncTests : MapEventTestBase
     }
 
     [Fact]
-    public void SafePassage_WithoutPlayerEncounter_IsAccepted()
+    public void SafePassage_WithoutPlayerEncounter_AcceptsOfferPricedOffPlayerPartyAndHero()
     {
-        const int initialPlayerGold = 1_000_000;
-        const int offeredGold = 900_000;
+        // At 2^25 each two-denar stack rounds away in a running float sum.
+        const int initialPlayerGold = 33_554_432;
+        const int tradeGoodValue = 1;
+        const int tradeGoodCount = 2;
+        const int tradeGoodStacks = 3;
+        const int richTargetGold = 100_000_000;
+        const int targetTroopCount = 1_000;
+        const int targetTroopLevel = 35;
         var client = Clients.First();
         var player = CreatePartyWithRegisteredLeader();
         var target = CreatePartyWithRegisteredLeader();
+        var targetTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var requestId = Guid.NewGuid().ToString("N");
+        var offeredGold = 0;
+
+        // The lord's army makes its military value higher than the player's.
+        SeedPartyTroopOnAll(target.MobilePartyId, targetTroopId, targetTroopCount);
 
         RegisterPlayer(client, player.HeroId, player.MobilePartyId);
         SetMainHero(player.HeroId);
@@ -567,12 +579,38 @@ public class LordBarterSyncTests : MapEventTestBase
                 Assert.True(Server.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
                 Assert.True(Server.ObjectManager.TryGetObject<Hero>(target.HeroId, out var targetHero));
                 Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(target.MobilePartyId, out var targetParty));
+                var playerParty = Server.GetRegisteredObject<MobileParty>(player.MobilePartyId);
+                var targetTroop = Server.GetRegisteredObject<CharacterObject>(targetTroopId);
+                targetTroop.Level = targetTroopLevel;
+
+                // Lord parties spawn with random troops and grain, which change the price.
+                using (new AllowedThread())
+                {
+                    playerParty.MemberRoster.RemoveIf(troop => !troop.Character.IsHero);
+                    targetParty.MemberRoster.RemoveIf(troop => !troop.Character.IsHero && troop.Character != targetTroop);
+                    playerParty.ItemRoster.Clear();
+                    for (var i = 0; i < tradeGoodStacks; i++)
+                    {
+                        var tradeGood = new ItemObject { Value = tradeGoodValue };
+                        playerParty.ItemRoster.AddToCounts(tradeGood, tradeGoodCount);
+                    }
+                }
 
                 new GoldBarterBehavior().RegisterEvents();
                 playerHero.Gold = initialPlayerGold;
+                // GetValueOfHero weighs clan leaders 4x and counts clan gold, so 100M raises the lord's value.
+                Assert.Same(targetHero, targetHero.Clan.Leader);
+                targetHero.Gold = richTargetGold;
+
                 VillageHostileFactionStanceHelper.ApplyWarStance(
                     playerHero.MapFaction,
                     targetHero.MapFaction);
+                var vanillaValue = VanillaSafePassageValue(playerHero, playerParty, targetHero, targetParty);
+                var sides = Server.Resolve<ISafePassagePartyResolver>().Resolve(playerParty, targetParty);
+                Assert.Equal(vanillaValue, LordBarterHandler.CalculateSafePassageValue(
+                    playerHero, playerParty, targetHero, sides.PlayerSide, sides.OpponentSide));
+                offeredGold = -vanillaValue;
+
                 Assert.Null(PlayerEncounter.Current);
                 Assert.True(FactionManager.IsAtWarAgainstFaction(
                     playerHero.MapFaction,
@@ -640,6 +678,27 @@ public class LordBarterSyncTests : MapEventTestBase
         }
 
         Server.PumpGameThread();
+    }
+
+    // Vanilla prices safe passage only inside a PlayerEncounter with the lord's party.
+    private static int VanillaSafePassageValue(
+        Hero playerHero, MobileParty playerParty, Hero targetHero, MobileParty targetParty)
+    {
+        Assert.Null(PlayerEncounter.Current);
+        using (new MainHeroSubstitutionScope(playerHero, playerParty))
+        {
+            PlayerEncounter.Start();
+            try
+            {
+                PlayerEncounter.Current._encounteredParty = targetParty.Party;
+                return new SafePassageBarterable(targetHero, playerHero, targetParty.Party, playerParty.Party)
+                    .GetUnitValueForFaction(targetHero.Clan);
+            }
+            finally
+            {
+                Campaign.Current.PlayerEncounter = null;
+            }
+        }
     }
 
     [Fact]

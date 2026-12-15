@@ -154,8 +154,6 @@ Enrolled competitors:
     <string id="str_coop_boardgame_other_player_left" text="对方玩家已离开棋类游戏。" /> <!-- The other player left the board game. -->
     <string id="str_coop_boardgame_player_not_ready" text="该玩家尚未准备好进行棋类游戏。" /> <!-- That player is not ready for a board game. -->
     <string id="str_coop_boardgame_tablut_only" text="玩家间的棋类游戏目前仅支持板棋。" /> <!-- Player board games currently support Tablut only. -->
-    <string id="str_coop_boardgame_won_opponent_disconnected" text="你赢了！你的对手已断开连接" /> <!-- You won! Your opponent has disconnected -->
-    <string id="str_coop_boardgame_won_opponent_surrendered" text="你赢了！你的对手已认输" /> <!-- You won! Your opponent has surrendered -->
     <string id="str_coop_bugreport_description" text="描述" /> <!-- Description -->
     <string id="str_coop_bugreport_disclosure" text="你的网络 ID、摘要和描述将被发布在公开的 GitHub issue 中。附带的日志可通过公开链接访问，且不保证会在远端过期。" /> <!-- Your network ID, summary, and description will be published in a public GitHub issue. Included logs are available through public links, with no guaranteed remote expiry. -->
     <string id="str_coop_bugreport_enter_description" text="请输入描述。" /> <!-- Enter a description. -->

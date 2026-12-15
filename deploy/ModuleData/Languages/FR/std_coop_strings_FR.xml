@@ -154,8 +154,6 @@ Enrolled competitors:
     <string id="str_coop_boardgame_other_player_left" text="L'autre joueur a quitté la partie de jeu de plateau." /> <!-- The other player left the board game. -->
     <string id="str_coop_boardgame_player_not_ready" text="Ce joueur n'est pas prêt pour un jeu de plateau." /> <!-- That player is not ready for a board game. -->
     <string id="str_coop_boardgame_tablut_only" text="Les jeux de plateau entre joueurs ne prennent en charge que le Tablut pour le moment." /> <!-- Player board games currently support Tablut only. -->
-    <string id="str_coop_boardgame_won_opponent_disconnected" text="Vous avez gagné ! Votre adversaire s'est déconnecté" /> <!-- You won! Your opponent has disconnected -->
-    <string id="str_coop_boardgame_won_opponent_surrendered" text="Vous avez gagné ! Votre adversaire a abandonné" /> <!-- You won! Your opponent has surrendered -->
     <string id="str_coop_bugreport_description" text="Description" /> <!-- Description -->
     <string id="str_coop_bugreport_disclosure" text="Votre identifiant réseau, votre résumé et votre description seront publiés dans un ticket GitHub public. Les journaux inclus sont accessibles via des liens publics, sans garantie d'expiration à distance." /> <!-- Your network ID, summary, and description will be published in a public GitHub issue. Included logs are available through public links, with no guaranteed remote expiry. -->
     <string id="str_coop_bugreport_enter_description" text="Saisissez une description." /> <!-- Enter a description. -->
