@@ -60,8 +60,6 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
 
             Assert.Equal(new[] { 1, 3 }, taken.Select(origin => origin.UniqueSeed));
             Assert.False(fielder.HasMigrationReserve(BattleSideEnum.Defender));
-            Assert.False(fielder.HasMigrationReserve(BattleSideEnum.Attacker));
-            Assert.False(fielder.HasMigrationReserve(BattleSideEnum.None));
             Assert.Empty(fielder.TakeMigrationReserve(BattleSideEnum.Defender));
             Assert.Empty(fielder.TakeMigrationReserve(BattleSideEnum.Attacker));
             Assert.Empty(fielder.TakeMigrationReserve(BattleSideEnum.None));

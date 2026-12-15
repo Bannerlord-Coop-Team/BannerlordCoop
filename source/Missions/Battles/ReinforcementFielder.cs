@@ -37,8 +37,9 @@ public interface IReinforcementFielder : IDisposable
     IReadOnlyList<CoopAgentOrigin> TakeMigrationReserve(BattleSideEnum side);
 
     /// <summary>
-    /// [Game thread] Whether a side has queued migration reserve: true exactly when <see cref="TakeMigrationReserve"/> has parties
-    /// to hand over for it, though it may still leave out every troop of them.
+    /// [Game thread] Whether a side has queued migration reserve: true exactly when <see cref="TakeMigrationReserve"/> has queued
+    /// parties for the side. Take can still return no troops when those parties left this host's scope or their troops are
+    /// already live.
     /// </summary>
     bool HasMigrationReserve(BattleSideEnum side);
 
@@ -468,7 +469,7 @@ public class ReinforcementFielder : IReinforcementFielder
 
     public IReadOnlyList<CoopAgentOrigin> TakeMigrationReserve(BattleSideEnum side)
     {
-        if (side != BattleSideEnum.Attacker && side != BattleSideEnum.Defender) return Array.Empty<CoopAgentOrigin>();
+        if (!HasMigrationReserve(side)) return Array.Empty<CoopAgentOrigin>();
 
         var parties = recoveryParties[(int)side];
         var origins = new List<CoopAgentOrigin>();
