@@ -3,11 +3,9 @@ using TaleWorlds.Core;
 
 namespace Coop.Core.Server.Services.Instances;
 
-/// <summary>
-/// Reconciles per-client battle results against the server's current mission membership. A kept host's report still counts
-/// after it left, and once the wait for members expired the host's report alone concludes the battle. It also keeps a side
-/// leader's refused finalize until the battle clears, a simulation takes it over, or it empties with no host result.
-/// </summary>
+/// <summary>Reconciles per-client battle results against the server's current mission membership. A kept host's report
+/// still counts after it left, and once the wait for members expired the host's report alone concludes the battle. It
+/// also keeps a side leader's refused finalize (BR-017).</summary>
 public interface IBattleCompletionTracker
 {
     /// <summary>Records a member's report and tries to conclude; <paramref name="hostKept"/> is the assignment's kept flag.</summary>

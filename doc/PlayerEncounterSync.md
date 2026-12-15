@@ -336,9 +336,8 @@ patch and no `PlayerLeaveBattle` message — both were removed):
 
 [Server] Handle_NetworkMapEventFinalizeAttempted
      if (a non-host sends it while the battle has a host) refuse, no reply
-                                                       // a side leader's refusal is kept; the server finalizes
-                                                       // the map event once the mission is empty, there is no
-                                                       // host result and no accepted join is pending (BR-017)
+                                                       // a side leader's refusal is kept and can finalize
+                                                       // the map event later (BR-017 exception)
      mapEvent.FinalizeEventAux()                       // authoritative finalize
      Send(payload.Who, NetworkMapEventFinalized)       // back to the requesting client
 

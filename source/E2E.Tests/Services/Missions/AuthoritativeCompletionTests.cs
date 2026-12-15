@@ -167,11 +167,9 @@ public class AuthoritativeCompletionTests : MapEventTestBase
             AssertMapEventRemoved(client, mapEventId);
     }
 
-    /// <summary>
-    /// The side leader leaves the encounter while its ally still hosts the mission, so the server refuses that
-    /// finalize and the leader's client never asks again. Once the ally leaves too and the mission empties without
-    /// a result, the refused Leave is applied: the battle ends and nobody stays stuck in it (#5098, #1840).
-    /// </summary>
+    /// <summary>The side leader leaves the encounter while its ally still hosts the mission, so the server refuses that
+    /// finalize and the leader's client never asks again. Once the ally leaves too and the mission empties without a
+    /// result, the refused Leave is applied: the battle ends and nobody stays stuck in it (#5098, #1840).</summary>
     [Fact]
     [Trait("Requirement", "BR-017")]
     public void RefusedLeaderLeave_FinalizesOnceTheMissionEmptiesWithoutAResult()
@@ -209,11 +207,9 @@ public class AuthoritativeCompletionTests : MapEventTestBase
             AssertMapEventRemoved(client, mapEventId);
     }
 
-    /// <summary>
-    /// A guest that does not lead its side has its finalize refused too, as when its local mission ended early and ran
-    /// vanilla's FinalizeEvent. Coop's Leave sends a finalize only for the side leader, and joiners leave through
-    /// PlayerLeaveBattleAttempted, so the battle stays open for a new mission once the mission empties without a result.
-    /// </summary>
+    /// <summary>A guest that does not lead its side has its finalize refused too, as when its local mission ended early
+    /// and ran vanilla's FinalizeEvent. Joiners leave through PlayerLeaveBattleAttempted, not a finalize, so the battle
+    /// stays open for a new mission once the mission empties without a result.</summary>
     [Fact]
     [Trait("Requirement", "BR-017")]
     public void RefusedNonLeaderFinalize_KeepsTheBattleOpenOnceTheMissionEmpties()

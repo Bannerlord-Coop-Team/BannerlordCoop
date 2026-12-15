@@ -25,10 +25,8 @@ using TaleWorlds.Core;
 
 namespace Coop.Core.Server.Services.Instances.Handlers;
 
-/// <summary>
-/// Concludes a shared battle once every current mission member reports the host's result, and ends one that emptied
-/// without a result after its side leader's finalize was refused.
-/// </summary>
+/// <summary>Concludes a shared battle once every current mission member reports the host's result, and ends one that
+/// emptied without a result after its side leader's finalize was refused.</summary>
 public class ServerBattleCompletionHandler : IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<ServerBattleCompletionHandler>();
@@ -292,7 +290,8 @@ public class ServerBattleCompletionHandler : IHandler
         });
     }
 
-    // The simulation now resolves the battle, so a join released later must not finalize it under the simulation.
+    // A simulation now runs on the battle, so a join released later must not finalize it under the simulation. It is
+    // published on the game thread with the claim, so this runs inline before any later completion check.
     private void Handle_BattleSimulationStarted(MessagePayload<BattleSimulationStarted> payload)
     {
         var mapEventId = payload.What.MapEventId;

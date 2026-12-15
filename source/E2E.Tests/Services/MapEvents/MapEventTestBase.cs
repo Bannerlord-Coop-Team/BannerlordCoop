@@ -427,7 +427,7 @@ public abstract class MapEventTestBase : IDisposable
             requestId, (int)BattleStartMode.Simulation, context.MapEventId, partyId ?? context.AttackerPartyId));
         Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>(),
             reply => reply.RequestId == requestId).Accepted);
-        Assert.Contains(Server.InternalMessages.GetMessages<BattleSimulationStarted>(),
+        Assert.Single(Server.InternalMessages.GetMessages<BattleSimulationStarted>(),
             started => started.MapEventId == context.MapEventId);
     }
 

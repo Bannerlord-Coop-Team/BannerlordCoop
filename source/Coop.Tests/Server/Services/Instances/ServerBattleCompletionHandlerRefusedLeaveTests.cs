@@ -28,10 +28,9 @@ using Xunit;
 
 namespace Coop.Tests.Server.Services.Instances;
 
-/// <summary>
-/// A side leader's refused finalize, against the real completion tracker: it applies whether it arrives before or after
-/// the mission empties, it waits for an unresolved result, and no new mission or simulation of the battle inherits it.
-/// </summary>
+/// <summary>A side leader's refused finalize, against the real completion tracker: it applies whether it arrives before
+/// or after the mission empties, it waits for an unresolved result, and no new mission or simulation of the battle
+/// inherits it.</summary>
 public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
 {
     private const string MapEventId = "map-event-refused-leave";
@@ -144,12 +143,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     [Fact]
     public void NewMissionAfterAHeldAbandonment_DoesNotApplyTheOldRefusal()
     {
-        SetAssignment(keptAfterResult: false);
-        Publish(this, new SideLeaderFinalizeRefused(MapEventId));
-        var joinerPeer = RegisterPlayer(JoinerControllerId, port: 52312);
-        Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, Guid.NewGuid()));
-        Retreats(leaderPeer, LeaderControllerId);
-        Retreats(hostPeer, HostControllerId);
+        var (joinerPeer, _) = EmptyWhileAJoinIsPending();
 
         Assert.True(missionManager.TryEnterMission(joinerPeer, JoinerControllerId, MapEventId, out _));
         Publish(this, new MissionMemberEntered(JoinerControllerId, MapEventId, isFirstMember: true));
@@ -163,6 +157,44 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     [Trait("Requirement", "BR-017")]
     public void SimulationStartedWhileAJoinHeldTheEmptiedBattle_DoesNotApplyTheRefusal()
     {
+        var (joinerPeer, reservationId) = EmptyWhileAJoinIsPending();
+
+        Publish(this, new BattleSimulationStarted(MapEventId));
+        Publish(joinerPeer, new BattleJoinCancelled(MapEventId, JoinerControllerId, reservationId));
+
+        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+    }
+
+    // The control for the simulation case below: the join's expiry alone releases the battle to the refusal.
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void JoinExpiringWithoutASimulation_AppliesTheRefusal()
+    {
+        handler.JoinReservationTimeout = TimeSpan.Zero;
+        EmptyWhileAJoinIsPending();
+        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+
+        Publish(this, new CampaignTick());
+
+        Assert.Single(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+    }
+
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void JoinExpiringUnderASimulation_DoesNotApplyTheRefusal()
+    {
+        handler.JoinReservationTimeout = TimeSpan.Zero;
+        EmptyWhileAJoinIsPending();
+
+        Publish(this, new BattleSimulationStarted(MapEventId));
+        Publish(this, new CampaignTick());
+
+        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+    }
+
+    // Records the leader's refusal and empties the mission while a join is pending, so only that join holds the battle.
+    private (NetPeer JoinerPeer, Guid ReservationId) EmptyWhileAJoinIsPending()
+    {
         SetAssignment(keptAfterResult: false);
         Publish(this, new SideLeaderFinalizeRefused(MapEventId));
         var joinerPeer = RegisterPlayer(JoinerControllerId, port: 52312);
@@ -170,11 +202,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, reservationId));
         Retreats(leaderPeer, LeaderControllerId);
         Retreats(hostPeer, HostControllerId);
-
-        Publish(this, new BattleSimulationStarted(MapEventId));
-        Publish(joinerPeer, new BattleJoinCancelled(MapEventId, JoinerControllerId, reservationId));
-
-        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+        return (joinerPeer, reservationId);
     }
 
     // The server's assignment for the battle, with the host's result kept after it left or not.
