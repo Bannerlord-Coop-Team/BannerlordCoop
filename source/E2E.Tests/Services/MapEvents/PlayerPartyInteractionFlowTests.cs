@@ -3602,6 +3602,8 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         {
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(besiegerMobilePartyId, out var besieger));
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(remainingPartyId, out var remainingParty));
+            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(siege.SettlementId, out var settlement));
+            // A second party keeps the siege alive and takes over as camp leader when the besieger breaks off.
             var camp = besieger.BesiegerCamp;
             remainingParty.ActualClan = besieger.ActualClan;
             remainingParty.LeaderHero._partyBelongedTo = remainingParty;
@@ -3612,11 +3614,13 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             Server.SimulateMessage(besiegerClient.NetPeer, new NetworkRequestBreakSiege(besiegerMobilePartyId));
 
             Assert.Null(besieger.SiegeEvent);
-            Assert.Same(camp.SiegeEvent, camp.SiegeEvent.BesiegedSettlement.SiegeEvent);
+            Assert.NotNull(settlement.SiegeEvent);
+            Assert.Same(camp.SiegeEvent, settlement.SiegeEvent);
             Assert.Same(remainingParty, camp.LeaderParty);
         },
             // Break the siege on the server only so the defender's client still requests battle against the old camp leader.
             WithoutNetworkDelivery().Concat(SiegeCreationDisabledMethods)
+                // Synthetic party visibility has no live campaign feat model.
                 .Append(AccessTools.Method(typeof(CultureObject), nameof(CultureObject.HasFeat))));
 
         // Deliver outside the mock router's flush so the blocking battle start can pump the reply.

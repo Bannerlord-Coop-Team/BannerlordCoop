@@ -305,14 +305,12 @@ internal class MapEventCreationCoordinator : IHandler
             attackerFaction != null && !attackerFaction.IsAtWarWith(settlement.MapFaction);
     }
 
-    private static bool IsSallyOutAgainstFormerCampLeader(PartyBase attacker, PartyBase defender, BattleCreationFlags flags)
+    // The sally-out was approved against the camp leader, who can break off the siege before this request arrives.
+    private bool IsSallyOutAgainstFormerCampLeader(PartyBase attacker, PartyBase defender, BattleCreationFlags flags)
     {
-        var attackerParty = attacker.MobileParty;
-        var defenderParty = defender.MobileParty;
-        return !flags.IsForced &&
-            attackerParty?.CurrentSettlement?.SiegeEvent != null &&
-            attackerParty.IsPlayerParty() && defenderParty?.IsPlayerParty() == true &&
-            !attackerParty.IsBesiegedByCampLeader(defenderParty);
+        return MapEventBattleFactory.WillCreateSallyOut(attacker, defender, flags) &&
+            playerManager.Contains(attacker.MobileParty) && playerManager.Contains(defender.MobileParty) &&
+            !attacker.MobileParty.IsBesiegedByCampLeader(defender.MobileParty);
     }
 
     private void SendCreatedReply(

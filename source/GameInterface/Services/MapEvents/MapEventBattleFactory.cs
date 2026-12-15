@@ -79,6 +79,13 @@ internal sealed class MapEventBattleFactory
             poachers.IsVillageBattle(attackerMobileParty, defenderMobileParty);
     }
 
+    // Forced requests select their own battle type before the camp leader check applies.
+    internal static bool WillCreateSallyOut(PartyBase attacker, PartyBase defender, BattleCreationFlags flags)
+    {
+        return !flags.IsForced && !defender.IsSettlement && attacker.IsMobile &&
+            attacker.MobileParty.CurrentSettlement?.SiegeEvent != null && !attacker.MobileParty.IsTargetingPort;
+    }
+
     private static bool WillCreateFieldBattle(PartyBase attacker, PartyBase defender, BattleCreationFlags flags)
     {
         if (flags.ForceRaid || flags.ForceSallyOut || flags.ForceVolunteers || flags.ForceSupplies)
