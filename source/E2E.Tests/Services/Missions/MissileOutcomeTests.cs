@@ -1843,9 +1843,13 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             WeaponPickedup? published = null;
             Action<MessagePayload<WeaponPickedup>> record = payload => published = payload.What;
             IMBAgent engine = MBAPI.IMBAgent;
+            IMBAgent pickupEngine = NativeFixture.PickupEngine(picker);
             Broker.Subscribe(record);
-            MBAPI.IMBAgent = NativeFixture.PickupEngine(picker);
-            try { picker.OnItemPickup(item, EquipmentIndex.None, out _); }
+            try
+            {
+                MBAPI.IMBAgent = pickupEngine;
+                picker.OnItemPickup(item, EquipmentIndex.None, out _);
+            }
             finally
             {
                 MBAPI.IMBAgent = engine;
