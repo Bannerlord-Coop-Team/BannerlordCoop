@@ -276,27 +276,28 @@ public class LocationHandler : IHandler
 
             entriesByLocation.TryGetValue(locationId, out var desiredEntries);
 
-            var currentSynced = new List<(LocationCharacter Entry, string CharacterId, string EntryId, bool Pending)>();
+            var currentSynced =
+                new List<(LocationCharacter Entry, string CharacterId, string EntryId, bool Unconfirmed)>();
             foreach (var entry in location.GetCharacterList()?.Where(SyncedLocationCharacters.IsSynced)
                 ?? Enumerable.Empty<LocationCharacter>())
             {
                 var entryId = SyncedLocationCharacters.GetEntryId(entry);
-                var pending = SyncedLocationCharacters.IsUnconfirmed(entry);
+                var unconfirmed = SyncedLocationCharacters.IsUnconfirmed(entry);
                 // A character with no registered id keeps a null key, which no snapshot row has,
-                // so the entry is removed unless it is pending.
+                // so the entry is removed unless it is unconfirmed.
                 string characterId = null;
                 if (entry.Character != null && objectManager.TryGetId(entry.Character, out var id))
                 {
                     characterId = id;
                 }
-                else if (!pending)
+                else if (!unconfirmed)
                 {
                     Logger.Warning(
                         "Removing synced entry {EntryId} from {Location}: character {Character} is unregistered",
                         entryId, locationId, entry.Character?.StringId);
                 }
 
-                currentSynced.Add((entry, characterId, entryId, pending));
+                currentSynced.Add((entry, characterId, entryId, unconfirmed));
             }
 
             var (toRemove, toAdd, toConfirm) = PairWithSnapshot(
@@ -322,12 +323,12 @@ public class LocationHandler : IHandler
         }
     }
 
-    /// <summary>Pairs by character and entry id so NPCs sharing a template keep their own entries. A pending
-    /// (rebuilt puppet) entry is confirmed by a matching row and is never removed without one.</summary>
+    /// <summary>Pairs by character and entry id so NPCs sharing a template keep their own entries. An
+    /// unconfirmed (rebuilt puppet) entry is confirmed by a matching row and is never removed without one.</summary>
     internal static (
         List<LocationCharacter> ToRemove, List<LocationCharacterData> ToAdd, List<LocationCharacter> ToConfirm)
         PairWithSnapshot(
-            IEnumerable<(LocationCharacter Entry, string CharacterId, string EntryId, bool Pending)> current,
+            IEnumerable<(LocationCharacter Entry, string CharacterId, string EntryId, bool Unconfirmed)> current,
             IEnumerable<LocationCharacterData> desired)
     {
         var desiredByEntry = new Dictionary<(string CharacterId, string EntryId), Queue<LocationCharacterData>>();
@@ -344,18 +345,18 @@ public class LocationHandler : IHandler
 
         var toRemove = new List<LocationCharacter>();
         var toConfirm = new List<LocationCharacter>();
-        foreach (var (entry, characterId, entryId, pending) in current)
+        foreach (var (entry, characterId, entryId, unconfirmed) in current)
         {
             if (desiredByEntry.TryGetValue((characterId, entryId), out var queue) && queue.Count > 0)
             {
                 // Entry already present; consume its snapshot row.
                 queue.Dequeue();
-                if (pending) toConfirm.Add(entry);
+                if (unconfirmed) toConfirm.Add(entry);
                 continue;
             }
 
             // A puppet rebuilt before its server add can meet an older snapshot that lacks it.
-            if (!pending) toRemove.Add(entry);
+            if (!unconfirmed) toRemove.Add(entry);
         }
 
         return (toRemove, desiredByEntry.Values.SelectMany(queue => queue).ToList(), toConfirm);

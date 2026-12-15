@@ -130,6 +130,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             second = Assert.Single(peer.Location.GetCharacterList());
             var binder = peer.Instance.Resolve<ILocationPuppetRosterBinder>();
             Assert.True(binder.TryBindOrReconstruct(ambientRecord, out ambient));
+            Assert.False(SyncedLocationCharacters.IsSynced(ambient));
         });
 
         BroadcastRosterSnapshot(peer, partyId);
