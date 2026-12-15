@@ -104,6 +104,29 @@ public class QuestWorldEventRelayTests : IDisposable
         Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
+    [Fact]
+    public void RetryEndsTheIssueWhenTheListenerThrowsAfterStoppingTheQuest()
+    {
+        WithTwoQuests((quest, _, deathsAtCancellation) =>
+        {
+            quest.ThrowOnFinalize = true;
+            var owner = scenario.Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+            using (new AllowedThread()) owner.PartyBelongedTo = null;
+            CampaignEventDispatcher.Instance.OnHeroKilled(quest.QuestGiver, null,
+                KillCharacterAction.KillCharacterActionDetail.DiedInBattle, false);
+
+            using (new AllowedThread()) owner.PartyBelongedTo = scenario.Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId);
+            CampaignEventDispatcher.Instance.HourlyTick();
+
+            Assert.Equal(1, quest.Deaths);
+            Assert.False(quest.IsOngoing);
+            Assert.Empty(deathsAtCancellation);
+            Assert.Null(quest.QuestGiver.Issue);
+        });
+
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+    }
+
     private void WithTwoQuests(Action<ListenerQuest, ListenerQuest, List<int>> test)
     {
         var otherGiverId = scenario.AddIssue();
@@ -171,6 +194,7 @@ public class QuestWorldEventRelayTests : IDisposable
     private sealed class ListenerQuest : UnstartedQuest
     {
         private readonly Hero expectedOwner;
+        public bool ThrowOnFinalize { get; set; }
         public bool ThrowOnDeath { get; set; }
         public int Deaths { get; private set; }
         public int MapEvents { get; private set; }
@@ -181,7 +205,13 @@ public class QuestWorldEventRelayTests : IDisposable
         {
             Assert.Same(expectedOwner, Hero.MainHero);
             Deaths++;
+            if (ThrowOnFinalize) CompleteQuestWithCancel();
             if (ThrowOnDeath) throw new InvalidOperationException("Giver death listener failed");
+        }
+
+        public override void OnFinalize()
+        {
+            if (ThrowOnFinalize) throw new InvalidOperationException("Quest stopped before OnQuestCompleted");
         }
 
         private void OnMapEventStarted(MapEvent mapEvent, PartyBase attackerParty, PartyBase defenderParty)

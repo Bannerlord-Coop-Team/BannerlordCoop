@@ -3,6 +3,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Issues;
 
 namespace GameInterface.Services.Issues.Framework.Dispatch;
 
@@ -27,7 +28,7 @@ internal class QuestEventRelay : IQuestEventRelay
         Relay(null, listenerName, parameterTypes, arguments);
     }
 
-    public void Relay(Func<QuestBase, Action, bool> intercept, string listenerName, Type[] parameterTypes, params object[] arguments)
+    public void Relay(Func<IssueBase, Action, bool> intercept, string listenerName, Type[] parameterTypes, params object[] arguments)
     {
         dispatcher.RunAsOwners<QuestBase>(quest => InvokeListener(quest, listenerName, parameterTypes, arguments, intercept));
     }
@@ -38,7 +39,7 @@ internal class QuestEventRelay : IQuestEventRelay
     }
 
     private void InvokeListener(QuestBase quest, string listenerName, Type[] parameterTypes, object[] arguments,
-        Func<QuestBase, Action, bool> intercept = null)
+        Func<IssueBase, Action, bool> intercept = null)
     {
         var issue = quest.QuestGiver?.Issue;
         if (issue?.IssueQuest != quest || !registry.IsRegistered(issue.GetType()))
@@ -62,7 +63,7 @@ internal class QuestEventRelay : IQuestEventRelay
             Listeners.TryAdd(key, listener);
         }
 
-        if (intercept != null && intercept(quest, () => listener.Invoke(quest, arguments))) return;
+        if (intercept != null && intercept(issue, () => listener.Invoke(quest, arguments))) return;
 
         listener.Invoke(quest, arguments);
     }

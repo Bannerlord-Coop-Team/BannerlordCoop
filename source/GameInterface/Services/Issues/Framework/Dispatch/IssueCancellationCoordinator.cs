@@ -36,11 +36,6 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
     {
         public TextObject Log;
         public Action OnGiverDeath;
-
-        public bool IsStillAttached(IssueBase issue) =>
-            issue.IssueOwner?.Issue == issue &&
-            // Deferred listeners need a running quest. Troop returns have no quest.
-            (OnGiverDeath == null || issue.IssueQuest?.IsOngoing == true);
     }
 
     public IssueCancellationCoordinator(IQuestTypeRegistry registry, IIssueResolver issues, IIssueOwnerResolver ownerResolver,
@@ -56,12 +51,12 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
 
     public bool IsPending(IssueBase issue) => issue != null && pending.ContainsKey(issue);
 
-    private bool TryDeferGiverDeath(Hero victim, QuestBase quest, Action listener)
+    private bool TryDeferGiverDeath(Hero victim, IssueBase issue, Action listener)
     {
-        if (!pending.TryGetValue(quest.QuestGiver.Issue, out var retry)) return false;
+        if (!pending.TryGetValue(issue, out var retry)) return false;
 
         // Other pending quests skip this death. Only the giver's listener waits for a retry.
-        if (quest.QuestGiver == victim) retry.OnGiverDeath = listener;
+        if (issue.IssueOwner == victim) retry.OnGiverDeath = listener;
         return true;
     }
 
@@ -89,7 +84,7 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
             if (CanRetry(issue)) GetOrAddPending(issue).Log = BuildGiverDeathLog(issue);
         }
 
-        relay.Relay((quest, listener) => TryDeferGiverDeath(victim, quest, listener), "OnHeroKilled",
+        relay.Relay((currentIssue, listener) => TryDeferGiverDeath(victim, currentIssue, listener), "OnHeroKilled",
             new[] { typeof(Hero), typeof(Hero), typeof(KillCharacterAction.KillCharacterActionDetail), typeof(bool) },
             victim, killer, detail, showNotification);
 
@@ -105,16 +100,7 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
             return true;
         }
 
-        if (!PrepareCancellation(issue, out var owner, out _))
-        {
-            if (ModInformation.IsServer && issue.IssueOwner?.Issue == issue && issue.IssueQuest?.IsOngoing == true)
-                GetOrAddPending(issue).Log = BuildGiverDeathLog(issue);
-
-            // Keep the dead giver attached while the owner-party retry is pending.
-            return false;
-        }
-
-        endings.EndAsOwner(issue, IssueOutcome.QuestCancel, () => CancelQuestAndIssue(issue, BuildGiverDeathLog(issue)), owner);
+        // Keep the quest attached until IssueManager.OnHeroKilled relays the death before cancellation.
         return false;
     }
 
@@ -156,8 +142,8 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
                 Logger.Error(e, "Running the deferred giver-death listener of {issue} failed", issue.StringId);
             }
 
-            // The listener may have ended the quest itself.
-            if (!retry.IsStillAttached(issue)) return false;
+            // The listener may have ended the quest and its issue itself.
+            if (issue.IssueOwner?.Issue != issue) return false;
         }
 
         // OnQuestCompleted ends the issue. Running the enclosing issue method would end it twice.
@@ -241,7 +227,7 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
             var issue = entry.Key;
             try
             {
-                if (!entry.Value.IsStillAttached(issue))
+                if (issue.IssueOwner?.Issue != issue)
                 {
                     pending.Remove(issue);
                     continue;
