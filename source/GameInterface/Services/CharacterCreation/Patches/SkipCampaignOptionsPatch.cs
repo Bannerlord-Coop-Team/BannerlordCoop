@@ -37,7 +37,7 @@ internal class SkipCampaignOptionsPatch
     typeof(ControlCharacterCreationStageWithInt) })]
 internal static class ReplaceCharacterReviewStageTextPatch
 {
-    private static readonly string ReplacementText = "Join Coop";
+    private static readonly string ReplacementText = "{=str_coop_character_creation_join_coop}Join Coop";
 
     private static readonly MethodInfo GetAffirmativeButtonTextMethod = AccessTools.Method(typeof(ReplaceCharacterReviewStageTextPatch), nameof(GetAffirmativeButtonText));
 

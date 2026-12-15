@@ -27,9 +27,9 @@ namespace Coop.Tests.Steam
             };
 
             var encoded = LobbyDataCodec.Encode(info);
-            Assert.True(LobbyDataCodec.TryDecode(key => Read(encoded, key), out var decoded, out var error));
+            Assert.True(LobbyDataCodec.TryDecode(key => Read(encoded, key), out var decoded, out var failure));
 
-            Assert.Null(error);
+            Assert.Null(failure);
             Assert.Equal(SessionJoinInfo.CurrentVersion, decoded.Version);
             Assert.Equal("203.0.113.7", decoded.Address);
             Assert.Equal(4200, decoded.Port);
@@ -120,10 +120,10 @@ namespace Coop.Tests.Steam
         [Fact]
         public void Decode_FailsWithoutVersion()
         {
-            Assert.False(LobbyDataCodec.TryDecode(_ => string.Empty, out var info, out var error));
+            Assert.False(LobbyDataCodec.TryDecode(_ => string.Empty, out var info, out var failure));
 
             Assert.Null(info);
-            Assert.NotNull(error);
+            Assert.Equal(SessionJoinFailureReason.NotCoopLobby, failure.Reason);
         }
 
         [Fact]
@@ -226,10 +226,10 @@ namespace Coop.Tests.Steam
                 ModVersion = Common.ModInformation.BuildVersion + ".different",
             });
 
-            Assert.False(LobbyDataCodec.TryDecode(key => Read(data, key), out _, out var error));
+            Assert.False(LobbyDataCodec.TryDecode(key => Read(data, key), out _, out var failure));
 
-            Assert.Contains("mod", error);
-            Assert.Contains(Common.ModInformation.BuildVersion, error);
+            Assert.Equal(SessionJoinFailureReason.ModVersionMismatch, failure.Reason);
+            Assert.Equal(Common.ModInformation.BuildVersion + ".different", failure.HostModVersion);
         }
 
         [Fact]
@@ -242,9 +242,9 @@ namespace Coop.Tests.Steam
             }));
             data.Remove(LobbyDataCodec.ModVersionKey);
 
-            Assert.False(LobbyDataCodec.TryDecode(key => Read(data, key), out _, out var error));
+            Assert.False(LobbyDataCodec.TryDecode(key => Read(data, key), out _, out var failure));
 
-            Assert.Contains("did not advertise", error);
+            Assert.Equal(SessionJoinFailureReason.HostModVersionMissing, failure.Reason);
         }
 
         [Fact]
@@ -257,9 +257,9 @@ namespace Coop.Tests.Steam
                 [LobbyDataCodec.PortKey] = "4200",
             };
 
-            Assert.False(LobbyDataCodec.TryDecode(key => Read(data, key), out _, out var error));
+            Assert.False(LobbyDataCodec.TryDecode(key => Read(data, key), out _, out var failure));
 
-            Assert.Contains("newer", error);
+            Assert.Equal(SessionJoinFailureReason.HostNewerProtocol, failure.Reason);
         }
 
         [Theory]
@@ -276,9 +276,9 @@ namespace Coop.Tests.Steam
                 [LobbyDataCodec.ModVersionKey] = Common.ModInformation.BuildVersion,
             };
 
-            Assert.False(LobbyDataCodec.TryDecode(key => Read(data, key), out _, out var error));
+            Assert.False(LobbyDataCodec.TryDecode(key => Read(data, key), out _, out var failure));
 
-            Assert.NotNull(error);
+            Assert.Equal(SessionJoinFailureReason.InvalidPort, failure.Reason);
         }
     }
 }

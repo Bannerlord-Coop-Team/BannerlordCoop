@@ -13,10 +13,10 @@ public class CrashReportingConsentTests
     {
         Assert.Contains(
             "shareable ZIP includes a memory dump",
-            CrashReportingConsentCoordinator.PromptText);
+            CrashReportingConsentCoordinator.PromptText.ToString());
         Assert.Contains(
             "excludes saves and configuration files",
-            CrashReportingConsentCoordinator.PromptText);
+            CrashReportingConsentCoordinator.PromptText.ToString());
     }
 
     [Theory]
