@@ -390,26 +390,14 @@ public class BattleShipReplicator : IBattleShipReplicator
     // Ships is a snapshot, so pruning while iterating it is safe.
     private void PruneRemovedHulls()
     {
-        var live = engine.Hulls;
         foreach (var ship in Registry.Ships)
         {
-            if (IsLive(live, ship.Hull)) continue;
+            if (engine.ContainsHull(ship.Hull)) continue;
 
             Prune(ship.ShipId);
             Logger.Information("[NavalSync] Hull {ShipId} of {Owner} left the mission (deployment mode {DeploymentMode}); dropped it",
                 ship.ShipId, ship.CurrentAuthority, engine.IsDeploymentMode);
         }
-    }
-
-    // Indexed, since a LINQ Contains over the engine's covariant list would box an enumerator per ship each tick.
-    private static bool IsLive(IReadOnlyList<MissionObject> hulls, MissionObject hull)
-    {
-        for (int i = 0; i < hulls.Count; i++)
-        {
-            if (ReferenceEquals(hulls[i], hull)) return true;
-        }
-
-        return false;
     }
 
     // Removed is the one signal every buffer keyed by the ship id drops on.

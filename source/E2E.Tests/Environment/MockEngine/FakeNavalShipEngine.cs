@@ -59,6 +59,8 @@ public sealed class FakeNavalShipEngine : INavalShipEngine, INavalShipCaptureEng
 
     public IReadOnlyList<MissionObject> Hulls => hulls.Where(hull => !hull.IsRemoved).Select(hull => hull.Hull).ToList();
 
+    public bool ContainsHull(MissionObject hull) => hulls.Any(fake => !fake.IsRemoved && ReferenceEquals(fake.Hull, hull));
+
     public bool IsDeploymentMode { get; set; }
 
     /// <summary>How many of the next foreign hull spawns return null, as when no free formation exists yet.</summary>

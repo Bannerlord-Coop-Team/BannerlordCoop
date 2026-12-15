@@ -173,9 +173,9 @@ public class NetworkShipRegistry : INetworkShipRegistry
     // Registered ship ids are read from ships; this holds every other state a ship id reached.
     private readonly Dictionary<Guid, ShipLifecycle> unregistered = new Dictionary<Guid, ShipLifecycle>();
     // Read every tick, so it is built once per change; null after a register or remove.
-    private List<NetworkShipInfo> snapshot;
+    private IReadOnlyList<NetworkShipInfo> snapshot;
 
-    public IReadOnlyList<NetworkShipInfo> Ships => snapshot ??= ships.Values.ToList();
+    public IReadOnlyList<NetworkShipInfo> Ships => snapshot ??= ships.Values.ToList().AsReadOnly();
 
     public bool TryRegister(NetworkShipInfo ship)
     {

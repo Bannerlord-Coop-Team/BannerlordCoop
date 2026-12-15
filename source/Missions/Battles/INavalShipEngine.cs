@@ -13,8 +13,11 @@ namespace Missions.Battles;
 /// </summary>
 public interface INavalShipEngine
 {
-    /// <summary>The live hulls of the current mission, as vanilla's own list: don't spawn or remove a hull while iterating it.</summary>
+    /// <summary>The live hulls of the current mission.</summary>
     IReadOnlyList<MissionObject> Hulls { get; }
+
+    /// <summary>[Game thread] Whether <paramref name="hull"/> is one of the live hulls, without copying them.</summary>
+    bool ContainsHull(MissionObject hull);
 
     /// <summary>
     /// Whether NavalShipsLogic is still in deployment, where a removed hull is pooled and spawning its ship again returns
