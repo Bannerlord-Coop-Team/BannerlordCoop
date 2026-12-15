@@ -68,18 +68,14 @@ namespace Coop.Core.Client.Services.Time.Handlers
 
             var payload = new NetworkRequestTimeSpeedChange(newMode);
 
-            // When the game is first resumed, any world changing advanced option starts are locked for good.
-            // Send a message to the client to confirm the start before resuming.
-            if (newMode != TimeControlEnum.Pause && advancedStartInterface.ResumeLocksWorldStarts())
+            if (newMode == TimeControlEnum.Pause)
             {
-                advancedStartInterface.ConfirmFirstResume(() =>
-                {
-                    network.SendAll(payload);
-                });
+                network.SendAll(payload);
                 return;
             }
 
-            network.SendAll(payload);
+            // The first resume locks world-changing starts for later joiners, so the player confirms it first.
+            advancedStartInterface.RunAfterFirstResumeConfirmed(() => network.SendAll(payload));
         }
 
         internal void Handle_NetworkMapEventLockChanged(MessagePayload<NetworkMapEventLockChanged> obj)

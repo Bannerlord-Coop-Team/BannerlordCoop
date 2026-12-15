@@ -70,7 +70,10 @@ internal class AdvancedStartPatches
 /// the hero it's applied to instead. A start's workshop also skips one another player owns. Public so other
 /// start types' patches, such as War Sails', can run the same <see cref="Transpiler"/> over their start methods.
 /// </summary>
+// Applied at game start, once AutoSync has patched the setters. Applied earlier, the JIT inlines the unpatched setters
+// into these methods, and a king start's new ruler never reaches clients.
 [HarmonyPatch]
+[HarmonyPatchCategory(GameInterface.HARMONY_GAME_STARTED_CATEGORY)]
 public class AdvancedStartMethodPatches
 {
     private static readonly ILogger Logger = LogManager.GetLogger<AdvancedStartMethodPatches>();

@@ -129,7 +129,7 @@ public class CharacterCreationState : ClientStateBase
     {
         try
         {
-            if (advancedStartInterface.TryShowStartOptions(SendHero, Logic.EnterMainMenu)) return;
+            if (advancedStartInterface.TryShowStartOptions(SendHero, Logic.EnterMainMenu, loadingInterface.HideLoadingScreen)) return;
         }
         catch (Exception exception)
         {

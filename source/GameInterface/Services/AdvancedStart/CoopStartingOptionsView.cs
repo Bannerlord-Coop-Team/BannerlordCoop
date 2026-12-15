@@ -1,5 +1,7 @@
-﻿using SandBox.AdvancedStartOptions;
+﻿using Common.Logging;
+using SandBox.AdvancedStartOptions;
 using SandBox.View.Map;
+using Serilog;
 using System;
 using System.Linq;
 using TaleWorlds.Core;
@@ -21,6 +23,8 @@ namespace GameInterface.Services.AdvancedStart;
 /// </summary>
 internal sealed class CoopStartingOptionsView : GlobalLayer
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<CoopStartingOptionsView>();
+
     private readonly StartOptions startOptions;
     private readonly CoopCampaignStartingOptionsVM dataSource;
     private readonly Action<StartOptions> onJoin;
@@ -112,41 +116,73 @@ internal sealed class CoopStartingOptionsView : GlobalLayer
     {
         if (finished) return;
 
-        var picks = startOptions.GetAllOptions().OfType<ListAdvancedStartOption>()
-            .Select(option => (Option: option, Pick: option.GetValue<string>()))
-            .ToList();
+        bool pickLocked = TryFindLockedPick(startOptions, out var option, out string pick, out var reason);
 
         // Locks items and moves a locked pick on to the next item, as vanilla does when another option changes.
         dataSource.OnOptionChanged();
 
-        foreach (var (option, pick) in picks)
-        {
-            if (option.GetValue<string>() == pick || option.GetIsHidden(startOptions)) continue;
+        // A pick with nothing to move on to stays put, so it isn't reported again on every refresh.
+        if (pickLocked && option.GetValue<string>() != pick) ShowLockedPick(option, pick, reason);
+    }
 
-            option.GetItemCondition(pick, startOptions, out var reason);
-            ShowLockedPick(option, pick, reason);
-            return;
+    /// <summary>Finds the first list option the player can see whose picked item is locked, and why it is.</summary>
+    internal static bool TryFindLockedPick(StartOptions options, out ListAdvancedStartOption lockedOption, out string pick,
+        out TextObject reason)
+    {
+        foreach (var option in options.GetAllOptions().OfType<ListAdvancedStartOption>())
+        {
+            if (option.GetIsHidden(options)) continue;
+
+            pick = option.GetValue<string>();
+            if (!option.GetItemCondition(pick, options, out reason)) continue;
+
+            lockedOption = option;
+            return true;
         }
+
+        lockedOption = null;
+        pick = null;
+        reason = null;
+        return false;
     }
 
     // Callbacks run before the window goes so their loading screen covers the local map first.
     private void Join(StartOptions options)
     {
         // A pick stays on a locked item when nothing else in its list can be picked.
-        foreach (var option in options.GetAllOptions().OfType<ListAdvancedStartOption>())
+        if (TryFindLockedPick(options, out var option, out string pick, out var reason))
         {
-            if (option.GetIsHidden(options)) continue;
-
-            string pick = option.GetValue<string>();
-            bool locked = option.GetItemCondition(pick, options, out var reason);
-            if (!locked) continue;
-
             ShowLockedPick(option, pick, reason);
             return;
         }
 
-        try { onJoin(options); }
-        finally { Remove(); }
+        try
+        {
+            onJoin(options);
+            Remove();
+        }
+        catch (Exception exception)
+        {
+            // No hero was sent, so the player would wait under the joining screen forever.
+            Logger.Error(exception, "Failed to join with the picked starting options; going back to the main menu");
+            Leave();
+        }
+    }
+
+    private void Leave()
+    {
+        try
+        {
+            onLeave();
+        }
+        catch (Exception exception)
+        {
+            Logger.Error(exception, "Failed to go back to the main menu from the starting options window");
+        }
+        finally
+        {
+            Remove();
+        }
     }
 
     private void ShowLockedPick(ListAdvancedStartOption option, string pick, TextObject reason)
@@ -173,8 +209,7 @@ internal sealed class CoopStartingOptionsView : GlobalLayer
             () =>
             {
                 ClosePopup();
-                try { onLeave(); }
-                finally { Remove(); }
+                Leave();
             },
             ClosePopup));
     }

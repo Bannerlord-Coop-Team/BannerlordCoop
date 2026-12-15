@@ -1,4 +1,5 @@
-﻿using SandBox.ViewModelCollection.CampaignStartingOptions;
+﻿using GameInterface.Services.CharacterCreation.Patches;
+using SandBox.ViewModelCollection.CampaignStartingOptions;
 using System;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
@@ -14,9 +15,7 @@ namespace GameInterface.Services.AdvancedStart;
 /// </summary>
 internal sealed class CoopCampaignStartingOptionsVM : CampaignStartingOptionsVM
 {
-    // Also the review stage's button text, so both buttons that send the hero read the same.
-    internal static string JoinLabel => GameTexts.FindText("str_coop_advanced_start_join").ToString();
-    internal const string NextLabel = "{=Rvr1bcu8}Next";
+    private static string JoinLabel => GameTexts.FindText("str_coop_advanced_start_join").ToString();
 
     private readonly bool openOnOptions;
 
@@ -68,6 +67,6 @@ internal sealed class CoopCampaignStartingOptionsVM : CampaignStartingOptionsVM
         if (IsDefaultStartSelected)
             ConfirmLabel = JoinLabel;
         else if (IsAdvancedStartSelected)
-            ConfirmLabel = new TextObject(NextLabel).ToString();
+            ConfirmLabel = new TextObject(ReplaceCharacterReviewStageTextPatch.VanillaNextText).ToString();
     }
 }

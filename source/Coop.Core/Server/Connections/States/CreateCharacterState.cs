@@ -90,7 +90,6 @@ public class CreateCharacterState : ConnectionStateBase
             try
             {
                 policy = advancedStartInterface.CreatePolicy();
-                advancedStartInterface.WatchForWorldStart();
             }
             finally
             {

@@ -326,15 +326,15 @@ namespace Coop.Tests.Server.Connections.States
         }
 
         [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
-        public void NetworkTransferNewHero_TellsJoinerOnlyWhenStartNotApplied(bool applied)
+        [InlineData(true, 0)]
+        [InlineData(false, 1)]
+        public void NetworkTransferNewHero_TellsJoinerOnlyWhenStartNotApplied(bool applied, int expectedNotices)
         {
             // Arrange
             var hero = SetupUnpackedHero();
             var selections = new[] { new AdvancedStartSelection("StartType", "outlaw") };
-            var advancedStartMock = serverComponent.Container.Resolve<Mock<IAdvancedStartInterface>>();
-            advancedStartMock.Setup(a => a.ApplySelections(hero, selections)).Returns(applied);
+            serverComponent.Container.Resolve<Mock<IAdvancedStartInterface>>()
+                .Setup(a => a.ApplySelections(hero, selections)).Returns(applied);
             var currentState = connectionLogic.SetState<CreateCharacterState>();
 
             // Act
@@ -342,12 +342,8 @@ namespace Coop.Tests.Server.Connections.States
                 playerPeer, new NetworkTransferNewHero("MyId", Array.Empty<byte>(), selections)));
 
             // Assert
-            advancedStartMock.Verify(a => a.ApplySelections(hero, selections), Times.Once);
             var notices = serverComponent.TestNetwork.GetPeerMessagesFromType<SendInformationMessage>(playerPeer);
-            if (applied)
-                Assert.Empty(notices);
-            else
-                Assert.Single(notices);
+            Assert.Equal(expectedNotices, notices.Count());
         }
 
         [Fact]

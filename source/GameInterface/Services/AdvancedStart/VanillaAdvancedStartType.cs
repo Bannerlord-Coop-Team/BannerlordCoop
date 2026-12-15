@@ -2,7 +2,6 @@
 using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using StartOptionIds = TaleWorlds.CampaignSystem.AdvancedStartOptions.DefaultAdvancedStartOptions;
 
@@ -86,18 +85,6 @@ internal sealed class VanillaAdvancedStartType : IAdvancedStartType
         if (behavior == null)
             throw new InvalidOperationException($"No {nameof(CampaignAdvancedStartingPlayerOptionsCampaignBehavior)} to run start type {Id}");
 
-        var clan = hero.Clan;
-        var oldKingdom = clan.Kingdom;
         run(behavior, kingdomId);
-
-        // Vanilla's kingdom starts set the clan's kingdom directly, which fires no kingdom change event, so other
-        // clients' nameplates never pick up the clan's new banner colours. The event replicates to them.
-        if (clan.Kingdom != oldKingdom)
-        {
-            var detail = clan.IsUnderMercenaryService
-                ? ChangeKingdomAction.ChangeKingdomActionDetail.JoinAsMercenary
-                : ChangeKingdomAction.ChangeKingdomActionDetail.JoinKingdom;
-            CampaignEventDispatcher.Instance.OnClanChangedKingdom(clan, oldKingdom, clan.Kingdom, detail, showNotification: false);
-        }
     }
 }
