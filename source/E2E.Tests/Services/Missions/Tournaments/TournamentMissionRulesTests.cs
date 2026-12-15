@@ -488,11 +488,7 @@ public class TournamentMissionRulesTests
             host.Resolve<IControllerIdProvider>().SetControllerId("host");
             controller = host.Resolve<CoopTournamentController>();
             Assert.True(controller.Session.TryApplyState("session", "mission", 8, 4, "match", "host", Array.Empty<string>()));
-            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-            typeof(CoopTournamentController).GetField("snapshot", flags)!.SetValue(controller, snapshot);
-            typeof(CoopTournamentController).GetField("latestManifest", flags)!.SetValue(controller, manifest);
-            typeof(CoopTournamentController).GetField("fightController", flags)!.SetValue(controller, fight);
-            typeof(CoopTournamentController).GetField("startedMatchId", flags)!.SetValue(controller, snapshot.CurrentMatchId);
+            StageStartedBout(controller, snapshot, manifest, fight);
             fight._match = ObjectHelper.SkipConstructor<TournamentMatch>();
             var npc = Fighter(new MockTeam(BattleSideEnum.Attacker).Shell, AgentControllerType.AI);
             var player = Fighter(new MockTeam(BattleSideEnum.Defender).Shell, AgentControllerType.Player);
@@ -525,8 +521,7 @@ public class TournamentMissionRulesTests
             Assert.Null(npc.TargetAgent);
             Assert.False(player.IsAiPaused);
 
-            // Native movement and contact can continue while the AI pause flag is set.
-            npc.RealGlobalVelocity = Vec3.Forward;
+            // A hit during the stall must not delay the resume.
             fight.OnScoreHit(
                 fight._currentTournamentAgents[1], fight._currentTournamentAgents[0], null,
                 false, false, default, default, 5f, 0f, 0f);
@@ -536,6 +531,19 @@ public class TournamentMissionRulesTests
         });
     }
 
+    private static void StageStartedBout(
+        CoopTournamentController controller,
+        TournamentSessionSnapshot snapshot,
+        TournamentSpawnManifestData manifest,
+        CoopTournamentFightMissionController fight)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(CoopTournamentController).GetField("snapshot", flags)!.SetValue(controller, snapshot);
+        typeof(CoopTournamentController).GetField("latestManifest", flags)!.SetValue(controller, manifest);
+        typeof(CoopTournamentController).GetField("fightController", flags)!.SetValue(controller, fight);
+        typeof(CoopTournamentController).GetField("startedMatchId", flags)!.SetValue(controller, snapshot.CurrentMatchId);
+    }
+
     [Fact]
     public void IdleTimer_ResetsOnlyOnOpposingContestantContact()
     {
@@ -543,6 +551,7 @@ public class TournamentMissionRulesTests
         var red = new MockTeam(BattleSideEnum.Attacker).Shell;
         var blue = new MockTeam(BattleSideEnum.Defender).Shell;
         var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
+        fight._match = ObjectHelper.SkipConstructor<TournamentMatch>();
         Agent fighter = Fighter(red, AgentControllerType.AI);
         Agent teammate = Fighter(red, AgentControllerType.None);
         Agent rider = Fighter(blue, AgentControllerType.AI);
@@ -550,20 +559,15 @@ public class TournamentMissionRulesTests
         fight._currentTournamentAgents = new List<Agent> { fighter, teammate, rider };
 
         Assert.True(AgentMirror.TryGet(fighter, out var fighterState));
-        Assert.True(AgentMirror.TryGet(rider, out var riderState));
         var mount = ObjectHelper.SkipConstructor<Agent>();
-        riderState.MountAgent = mount;
-        AgentMirror.Bind(mount, new MirrorAgent
-        {
-            IsMount = true, RiderAgent = rider, RealGlobalVelocity = Vec3.Forward
-        });
+        AgentMirror.Bind(mount, new MirrorAgent { IsMount = true, RiderAgent = rider });
 
         void Hit(Agent target, Agent attacker, bool blocked = false) =>
             fight.OnScoreHit(target, attacker, null, blocked, false, default, default, blocked ? 0f : 5f, 0f, 0f);
 
         void AdvanceWithoutRetarget()
         {
-            fight.ReengageIdleContestants(10f);
+            fight.TickRecovery(10f);
             Assert.Null(fighterState.TargetAgent);
         }
 
@@ -577,7 +581,7 @@ public class TournamentMissionRulesTests
 
         Hit(fighter, teammate, blocked: true);
         Hit(fighter, spectator, blocked: true);
-        fight.ReengageIdleContestants(6f);
+        fight.TickRecovery(6f);
 
         Assert.Same(rider, fighterState.TargetAgent);
     }
@@ -596,15 +600,6 @@ public class TournamentMissionRulesTests
         Agent distantOpponent = Fighter(blue, AgentControllerType.AI);
         fight._currentTournamentAgents = new List<Agent> { first, remotePlayer, distantOpponent, second };
 
-        var host = ObjectHelper.SkipConstructor<CoopTournamentController>();
-        var snapshot = Snapshot(Array.Empty<TournamentContestantData>());
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        typeof(CoopTournamentController).GetField("snapshot", flags)!.SetValue(host, snapshot);
-        typeof(CoopTournamentController).GetField("startedMatchId", flags)!.SetValue(host, snapshot.CurrentMatchId);
-        typeof(CoopTournamentController).GetField("fightController", flags)!.SetValue(host, fight);
-        typeof(CoopTournamentController).GetField("latestManifest", flags)!
-            .SetValue(host, ObjectHelper.SkipConstructor<TournamentSpawnManifestData>());
-
         Assert.True(AgentMirror.TryGet(first, out var firstState));
         Assert.True(AgentMirror.TryGet(second, out var secondState));
         Assert.True(AgentMirror.TryGet(remotePlayer, out var playerState));
@@ -612,7 +607,7 @@ public class TournamentMissionRulesTests
         playerState.Position = new Vec3(10f, 0f, 0f);
         distantOpponentState.Position = new Vec3(20f, 0f, 0f);
 
-        host.TryReengageIdleContestants(15f);
+        fight.TickRecovery(15f);
 
         Assert.Same(second, firstState.TargetAgent);
         Assert.Same(first, secondState.TargetAgent);

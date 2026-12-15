@@ -53,7 +53,7 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
         }
     }
 
-    internal bool IsAiStalled => secondsUntilStallResume > 0f;
+    private bool IsAiStalled => secondsUntilStallResume > 0f;
 
     internal int StartAiStall()
     {
@@ -77,27 +77,40 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
         secondsUntilStallResume = 0f;
     }
 
-    internal void ReengageIdleContestants(float dt)
+    internal void TickRecovery(float dt)
+    {
+        if (_match == null || _isSimulated || _forceEndMatch ||
+            _cheerStarted || !CheckIfIsThereAnyEnemies()) return;
+
+        if (IsAiStalled)
+            ResumeStalledAi(dt);
+        else
+            ReengageIdleContestants(dt);
+    }
+
+    private void ReengageIdleContestants(float dt)
     {
         secondsWithoutContact += dt;
         if (secondsWithoutContact < ReengageAfterSeconds) return;
 
         secondsWithoutContact = 0f;
-        RetargetContestants(wakeWithoutOpponent: false);
+        RetargetContestants();
     }
 
-    internal void ResumeStalledAi(float dt)
+    private void ResumeStalledAi(float dt)
     {
         // Contestants can still land hits while paused, so resume on a separate timer.
         secondsUntilStallResume -= dt;
         if (IsAiStalled) return;
 
         secondsWithoutContact = 0f;
-        RetargetContestants(wakeWithoutOpponent: true);
+        int retargeted = RetargetContestants();
+        Logger.Debug("[Tournament] AI retargeted: count={Count}, reason=resume", retargeted);
     }
 
-    private void RetargetContestants(bool wakeWithoutOpponent)
+    private int RetargetContestants()
     {
+        int retargeted = 0;
         foreach (Agent agent in _currentTournamentAgents)
         {
             if (!agent.IsActive() || !agent.IsAIControlled) continue;
@@ -108,15 +121,14 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
                 .Where(other => other.Team != agent.Team && other.IsActive())
                 .OrderBy(other => other.Position.DistanceSquared(position))
                 .FirstOrDefault();
-            if (opponent == null && !wakeWithoutOpponent) continue;
+            if (opponent == null) continue;
 
             AgentAiWaker.Wake(agent);
             agent.SetTargetAgent(opponent);
-            if (wakeWithoutOpponent)
-                Logger.Debug(
-                    "[Tournament] AI retargeted: agent={AgentIndex}, target={TargetIndex}, reason=resume",
-                    agent.Index, opponent?.Index);
+            retargeted++;
         }
+
+        return retargeted;
     }
 
     public void SetAgentRemovalProvider(Func<bool> provider)
@@ -164,14 +176,10 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
         float hitDistance,
         float shotDifficulty)
     {
-        if (affectorAgent?.IsMount == true && affectorAgent.RiderAgent != null)
-            affectorAgent = affectorAgent.RiderAgent;
+        affectorAgent = RiderOf(affectorAgent);
 
         // A blocked spectator throw also reaches OnScoreHit without going through RegisterBlow.
-        Agent target = affectedAgent;
-        if (target?.IsMount == true)
-            target = target.RiderAgent;
-        if (IsContestantExchange(target, affectorAgent))
+        if (IsContestantExchange(RiderOf(affectedAgent), affectorAgent))
             secondsWithoutContact = 0f;
 
         guardReactionRecorder?.Invoke(
@@ -188,6 +196,8 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
             in collisionData,
             shotDifficulty);
     }
+
+    private static Agent RiderOf(Agent agent) => agent?.IsMount == true ? agent.RiderAgent ?? agent : agent;
 
     private bool IsContestantExchange(Agent target, Agent attacker)
     {

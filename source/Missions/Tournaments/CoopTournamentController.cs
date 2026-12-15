@@ -468,21 +468,21 @@ public class CoopTournamentController : CoopMissionController
             if (!session.IsLocalHost || session.SessionId != payload.What.SessionId ||
                 session.CurrentMatchId != payload.What.MatchId)
             {
-                Logger.Debug(
+                Logger.Information(
                     "[Tournament] Ignored AI stall for {RequestedSessionId}/{RequestedMatchId}: localSession={SessionId}, localMatch={MatchId}, isHost={IsHost}",
                     payload.What.SessionId, payload.What.MatchId, session.SessionId, session.CurrentMatchId, session.IsLocalHost);
                 return;
             }
             if (!IsBoutSettled())
             {
-                Logger.Debug(
+                Logger.Information(
                     "[Tournament] Ignored AI stall in {MatchId}: phase={Phase}, hasManifest={HasManifest}, pendingManifest={PendingManifest}, ending={Ending}",
                     session.CurrentMatchId, snapshot?.Phase, latestManifest != null, pendingManifest != null, fightController._endTimer != null);
                 return;
             }
 
             int paused = fightController.StartAiStall();
-            Logger.Debug("[Tournament] Paused {Count} AI contestants in {MatchId}", paused, session.CurrentMatchId);
+            Logger.Information("[Tournament] Paused {Count} AI contestants in {MatchId}", paused, session.CurrentMatchId);
         });
     }
 
@@ -1369,13 +1369,7 @@ public class CoopTournamentController : CoopMissionController
     internal void TryReengageIdleContestants(float dt)
     {
         if (startedMatchId != snapshot.CurrentMatchId || !IsBoutSettled()) return;
-        if (fightController._match == null || fightController._isSimulated || fightController._forceEndMatch ||
-            fightController._cheerStarted || !fightController.CheckIfIsThereAnyEnemies()) return;
-
-        if (fightController.IsAiStalled)
-            fightController.ResumeStalledAi(dt);
-        else
-            fightController.ReengageIdleContestants(dt);
+        fightController.TickRecovery(dt);
     }
 
     private void TrySubmitMatchResult(float dt)
