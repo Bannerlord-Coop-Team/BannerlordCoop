@@ -159,8 +159,10 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         });
     }
 
-    [Fact]
-    public void HostRuntimeStateAfterLethalBlowOnMountedRider_KeepsHorseOnObserver()
+    [Theory]
+    [InlineData("victim")]
+    [InlineData("host")]
+    public void HostRuntimeStateAfterLethalBlowOnMountedRider_KeepsHorseOnObserver(string riderOwnerId)
     {
         using var fixture = new MissionEngineFixture();
         var clients = Clients.ToArray();
@@ -173,14 +175,15 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         Guid attackerId = Guid.NewGuid();
         Guid riderId = Guid.NewGuid();
         Guid mountId = Guid.NewGuid();
-        var manifest = CreateManifest(attackerId, riderId, mountId, attackerControllerId: peer);
+        var manifest = CreateManifest(
+            attackerId, riderId, mountId, attackerControllerId: peer, victimControllerId: riderOwnerId);
         var team = new TournamentTeamData("team", new[] { "attacker", "victim" }, 0, false, 1, null);
         var match = new TournamentMatchData("match", "round", 1, 2, 1, new[] { team }, Array.Empty<string>());
         TournamentSessionSnapshot liveSnapshot = CreateSnapshot(
             new[]
             {
                 new TournamentContestantData("attacker", "character", 1, peer, "Attacker", true, false, false, null),
-                new TournamentContestantData("victim", "character", 2, "victim", "Victim", true, false, false, null)
+                new TournamentContestantData("victim", "character", 2, riderOwnerId, "Victim", true, false, false, null)
             },
             new[] { new TournamentRoundData("round", 0, 0, new[] { match }) });
         foreach (var client in new[] { host, observer })
@@ -209,8 +212,8 @@ public class TournamentKnockoutTests : MissionTestEnvironment
                     new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
                 Agent mount = mock.SpawnMount(rider);
                 Assert.True(registry.TryRegisterAgent(peer, attackerId, attacker));
-                Assert.True(registry.TryRegisterAgent("victim", riderId, rider));
-                Assert.True(registry.TryRegisterAgent("victim", mountId, mount));
+                Assert.True(registry.TryRegisterAgent(riderOwnerId, riderId, rider));
+                Assert.True(registry.TryRegisterAgent(riderOwnerId, mountId, mount));
             });
         }
 
@@ -323,7 +326,8 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         Guid attackerId,
         Guid victimId,
         Guid mountId = default,
-        string attackerControllerId = "host") =>
+        string attackerControllerId = "host",
+        string victimControllerId = "victim") =>
         new(
             "session",
             "match",
@@ -333,7 +337,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             new[]
             {
                 CreateAgent(attackerId, "attacker", attackerControllerId),
-                CreateAgent(victimId, "victim", "victim", mountId)
+                CreateAgent(victimId, "victim", victimControllerId, mountId)
             });
 
     private static TournamentAgentSpawnData CreateAgent(
