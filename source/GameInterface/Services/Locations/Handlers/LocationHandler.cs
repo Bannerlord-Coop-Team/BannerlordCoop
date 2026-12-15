@@ -276,7 +276,8 @@ public class LocationHandler : IHandler
             foreach (var entry in location.GetCharacterList()?.Where(SyncedLocationCharacters.IsSynced)
                 ?? Enumerable.Empty<LocationCharacter>())
             {
-                // A template without an id keeps a null key, which no snapshot row has, so the entry is removed.
+                // A character with no registered id keeps a null key, which no snapshot row has,
+                // so the entry is removed.
                 string characterId = null;
                 if (entry.Character != null && objectManager.TryGetId(entry.Character, out var id))
                     characterId = id;
@@ -327,7 +328,7 @@ public class LocationHandler : IHandler
         {
             if (desiredByEntry.TryGetValue((characterId, entryId), out var queue) && queue.Count > 0)
             {
-                // Entry already present; consume the matching snapshot entry.
+                // Entry already present; consume its snapshot row.
                 queue.Dequeue();
                 continue;
             }
