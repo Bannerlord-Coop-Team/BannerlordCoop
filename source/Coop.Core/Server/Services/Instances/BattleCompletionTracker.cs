@@ -5,7 +5,8 @@ namespace Coop.Core.Server.Services.Instances;
 
 /// <summary>
 /// Reconciles per-client battle results against the server's current mission membership. A kept host's report still counts
-/// after it left, and once the wait for members expired the host's report alone concludes the battle.
+/// after it left, and once the wait for members expired the host's report alone concludes the battle. It also keeps a
+/// side leader's refused finalize until the battle clears or an emptied mission has no host result to wait for.
 /// </summary>
 public interface IBattleCompletionTracker
 {

@@ -29,8 +29,8 @@ using Xunit;
 namespace Coop.Tests.Server.Services.Instances;
 
 /// <summary>
-/// A side leader's refused finalize, against the real completion tracker: it waits for an unresolved result, and a new
-/// mission of the battle does not inherit it.
+/// A side leader's refused finalize, against the real completion tracker: it applies whether it arrives before or after
+/// the mission empties, it waits for an unresolved result, and a new mission of the battle does not inherit it.
 /// </summary>
 public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
 {
@@ -53,7 +53,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     private readonly NetPeer hostPeer;
     private readonly NetPeer leaderPeer;
 
-    /// <summary>Puts the host and the side leader in the battle, then refuses the leader's Leave.</summary>
+    /// <summary>Puts the host and the side leader in the battle.</summary>
     public ServerBattleCompletionHandlerRefusedLeaveTests()
     {
         playerManager = new PlayerManager(
@@ -81,7 +81,6 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         leaderPeer = RegisterPlayer(LeaderControllerId, port: 52311);
         Assert.True(missionManager.TryEnterMission(hostPeer, HostControllerId, MapEventId, out _));
         Assert.True(missionManager.TryEnterMission(leaderPeer, LeaderControllerId, MapEventId, out _));
-        Publish(this, new SideLeaderFinalizeRefused(MapEventId));
     }
 
     /// <summary>Unsubscribes the handler under test.</summary>
@@ -91,10 +90,26 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     public void EmptiedWithoutAResult_AppliesTheRefusedLeave()
     {
         SetAssignment(keptAfterResult: false);
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId));
         Retreats(leaderPeer, LeaderControllerId);
         Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
 
         Retreats(hostPeer, HostControllerId);
+
+        Assert.Single(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+    }
+
+    // The leader's own departure can empty the mission before its refused finalize is recorded.
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void RefusalRecordedAfterTheMissionEmptied_AppliesTheRefusedLeave()
+    {
+        SetAssignment(keptAfterResult: false);
+        Retreats(hostPeer, HostControllerId);
+        Retreats(leaderPeer, LeaderControllerId);
+        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId));
 
         Assert.Single(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
     }
@@ -104,9 +119,11 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     public void ConflictingResultWithAKeptHost_ConcludesAtTheDeadlineInsteadOfFinalizing()
     {
         SetAssignment(keptAfterResult: false);
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId));
         Publish(hostPeer, new NetworkBattleResultReady(MapEventId, BattleState.DefenderVictory, hostEpoch: 1));
         Publish(leaderPeer, new NetworkBattleResultReady(MapEventId, BattleState.AttackerVictory, hostEpoch: 1));
         Retreats(hostPeer, HostControllerId);
+        // The server marks the host kept only once it has left with a result.
         SetAssignment(keptAfterResult: true);
         handler.KeptHostReportTimeout = TimeSpan.Zero;
         Publish(this, new BattleHostAssignmentChanged(MapEventId));
@@ -127,6 +144,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     public void NewMissionAfterAHeldAbandonment_DoesNotApplyTheOldRefusal()
     {
         SetAssignment(keptAfterResult: false);
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId));
         var joinerPeer = RegisterPlayer(JoinerControllerId, port: 52312);
         Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, Guid.NewGuid()));
         Retreats(leaderPeer, LeaderControllerId);

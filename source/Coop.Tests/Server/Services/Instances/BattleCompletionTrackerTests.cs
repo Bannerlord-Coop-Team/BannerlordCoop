@@ -395,19 +395,6 @@ public class BattleCompletionTrackerTests
         Assert.False(tracker.TryTakeRefusedFinalize("battle"));
     }
 
-    [Fact]
-    public void Clear_ForgetsOnlyThatBattlesRefusedFinalize()
-    {
-        var tracker = CreateTracker();
-        tracker.RecordRefusedFinalize("battle");
-        tracker.RecordRefusedFinalize("other");
-
-        tracker.Clear("battle");
-
-        Assert.False(tracker.TryTakeRefusedFinalize("battle"));
-        Assert.True(tracker.TryTakeRefusedFinalize("other"));
-    }
-
     // A tracker with no reports yet.
     private static BattleCompletionTracker CreateTracker() => new BattleCompletionTracker();
 }

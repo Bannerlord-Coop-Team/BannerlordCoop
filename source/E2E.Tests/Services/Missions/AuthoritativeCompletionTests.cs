@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using Common.Messaging;
 using Common.Network;
+using Coop.Core.Server.Services.Instances;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
 using GameInterface.Services.MapEvents;
@@ -174,8 +175,13 @@ public class AuthoritativeCompletionTests : MapEventTestBase
     public void RefusedLeaderLeave_FinalizesOnceTheMissionEmptiesWithoutAResult()
     {
         var mapEventId = SetupAlliedPlayersWithHost();
-        Server.Call(() => Server.Resolve<IBattleHostRegistry>().Set(mapEventId,
-            new BattleHostAssignment(GuestControllerId, Array.Empty<string>())));
+        var ally = Clients.Last();
+        Server.Call(() =>
+        {
+            Server.Resolve<IBattleHostRegistry>().Set(mapEventId,
+                new BattleHostAssignment(GuestControllerId, Array.Empty<string>()));
+            Assert.True(Server.Resolve<IMissionManager>().TryEnterMission(ally.NetPeer, GuestControllerId, mapEventId, out _));
+        });
         SetMockPlayerEncounter(Clients.First());
         SetMockPlayerEncounter(Clients.Last());
         var disabled = LeaveDisabledMethods();
@@ -189,9 +195,12 @@ public class AuthoritativeCompletionTests : MapEventTestBase
         Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _),
             "the leader's finalize is refused while its ally hosts the mission"));
 
-        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this,
-            new MissionMemberDeparted(GuestControllerId, mapEventId, wasRetreat: true, isInstanceEmpty: true, withdraws: true)),
-            disabled);
+        Server.Call(() =>
+        {
+            Assert.True(Server.Resolve<IMissionManager>().TryLeaveMission(ally.NetPeer, GuestControllerId, mapEventId, out _));
+            Server.Resolve<IMessageBroker>().Publish(this,
+                new MissionMemberDeparted(GuestControllerId, mapEventId, wasRetreat: true, isInstanceEmpty: true, withdraws: true));
+        }, disabled);
 
         AssertMapEventRemoved(Server, mapEventId);
         foreach (var client in Clients)

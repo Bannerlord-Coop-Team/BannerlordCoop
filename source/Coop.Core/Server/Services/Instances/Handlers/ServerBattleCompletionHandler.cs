@@ -207,7 +207,8 @@ public class ServerBattleCompletionHandler : IHandler
         });
     }
 
-    // Concludes the battle once its reports agree, holding it while an accepted join has not entered yet.
+    // Concludes the battle once its reports agree, or ends an emptied one whose side leader's Leave was refused,
+    // holding both while an accepted join has not entered yet.
     private void TryConcludeReportedBattle(string instanceId)
     {
         lock (pendingJoinersGate)
@@ -243,7 +244,7 @@ public class ServerBattleCompletionHandler : IHandler
         }
     }
 
-    // Concludes an emptied battle from its retained reports.
+    // Concludes an emptied battle from its retained reports; false only when they hold no result to conclude from.
     private bool TryConcludeAbandonedBattle(string instanceId)
     {
         if (!completionTracker.TryConcludeAbandoned(
@@ -255,11 +256,12 @@ public class ServerBattleCompletionHandler : IHandler
             return false;
         }
 
-        if (!missionManager.TryBeginEmptyInstanceConclusion(instanceId))
-            return false;
+        if (missionManager.TryBeginEmptyInstanceConclusion(instanceId))
+        {
+            hostRegistry.Remove(instanceId);
+            PublishConclusion(instanceId, abandonedMemberCount, abandonedState, abandonedEpoch);
+        }
 
-        hostRegistry.Remove(instanceId);
-        PublishConclusion(instanceId, abandonedMemberCount, abandonedState, abandonedEpoch);
         return true;
     }
 
@@ -279,7 +281,12 @@ public class ServerBattleCompletionHandler : IHandler
     private void Handle_SideLeaderFinalizeRefused(MessagePayload<SideLeaderFinalizeRefused> payload)
     {
         var mapEventId = payload.What.MapEventId;
-        RunSerialized(() => completionTracker.RecordRefusedFinalize(mapEventId));
+        RunSerialized(() =>
+        {
+            completionTracker.RecordRefusedFinalize(mapEventId);
+            // The leader's own departure can empty the mission before this refusal is recorded.
+            TryConcludeReportedBattle(mapEventId);
+        });
     }
 
     private bool HasPendingJoiners(string instanceId)
