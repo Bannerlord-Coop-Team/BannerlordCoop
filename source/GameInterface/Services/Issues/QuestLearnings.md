@@ -29,6 +29,10 @@ it once the user agrees:
   before adding a framework relay. Hero death and coercion map events are shared relays; only forcing supplies
   or volunteers are relayed for `OnMapEventStarted`. A differently named listener, such as `OnPrisonerTaken`,
   still needs a per-quest dispatch. (#3810)
+- **Keep the giver's death listener with a blocked cancellation.** A dispatcher postfix runs after
+  `IssueManager.OnHeroKilled` can detach the quest and skip its branch reward. The shared prefix runs the listener
+  first. If the owner has no party, `IssueCancellationCoordinator` retries that listener as the owner before the
+  generic cancellation, without relaying the death again to the other quests. (#5194)
 - **A patched caller can skip AutoSync.** A method Harmony compiles before the AutoSync writer is installed inlines
   the unpatched setter (`Hearth`, `AddPower`), so the write never syncs. Queue the caller's patch through
   `IAutoSyncPatchCollector` like `RaidEventComponentRegistry`, or put the writer in `HARMONY_STATIC_FIXES_CATEGORY`
