@@ -256,6 +256,28 @@ public partial class MissileOutcomeTests
         });
     }
 
+    // A living puppet still registered here drops its quiver natively before the resynced partial pickups and the owner
+    // drop. The owner drop must discard that copy too, or both quivers stay on the ground.
+    [Fact]
+    public void ReplicatedDrop_PuppetNativeCopyBeforePartialPickupsResynced_LeavesOnlyRemainder()
+    {
+        RunDeathDrop(WeaponClass.Arrow, (client, owner, native, drop) =>
+        {
+            Assert.False(drop.IsCasualtyDrop);
+            SpawnedItemEntity? copy = null;
+            client.Instance.Call(() => copy = native.DropWeapon(client, drop.EquipmentIndex));
+            ResyncPartialPickups(client, owner, drop);
+
+            client.Receive(drop);
+            client.Instance.PumpGameThread();
+            client.Instance.Call(() =>
+            {
+                Assert.True(copy!.IsRemoved);
+                AssertOnlyRemainderOnGround(client, native);
+            });
+        }, victimDies: false);
+    }
+
     // Partial pickups reach this side before the owner drop, so the host's resync answer spawns the remainder first.
     // The owner drop then empties the slot of a victim still alive here, so no native copy of it will come.
     [Fact]
@@ -631,7 +653,7 @@ public partial class MissileOutcomeTests
     }
 
     private void RunDeathDrop(WeaponClass kind, Action<Client, Client, NativeFixture, NetworkWeaponDropped> test,
-        bool bufferVictim = false, ItemModifier? modifier = null)
+        bool bufferVictim = false, ItemModifier? modifier = null, bool victimDies = true)
     {
         BattleSpawnGate.BeginBattle("missile-outcome-test");
         try
@@ -653,7 +675,7 @@ public partial class MissileOutcomeTests
                 owner.Instance.Call(() =>
                 {
                     Arm(owner, item, slot, weapon);
-                    KillAndDeregister(owner);
+                    if (victimDies) KillAndDeregister(owner);
                     // Death drops a banner through Agent.DropItem; other gear goes through the native drop callback.
                     if (kind == WeaponClass.Banner) DropItem(owner, slot, native);
                     else native.DropWeapon(owner, slot);

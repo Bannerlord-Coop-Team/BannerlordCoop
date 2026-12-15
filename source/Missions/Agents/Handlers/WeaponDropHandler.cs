@@ -723,12 +723,10 @@ public class WeaponDropHandler : IWeaponDropHandler
         }, context: nameof(HandlePeerDrop));
     }
 
-    // The item is already picked up or retired. If the native copy already arrived, discard it and roll back any
-    // local pickup of it; otherwise, if a copy can still come, remember the owner drop so it is removed on arrival.
+    // The item is already picked up or retired, so nothing spawns: the drop settles the native copy and is recorded.
     private void ApplyGoneItemDrop(NetworkWeaponDropped message, MissionWeapon dropped, bool expectNativeCopy)
     {
-        if (!TryDiscardObservedCopy(message, dropped, "retired-before-drop") && expectNativeCopy)
-            deathDrops.Expect(message);
+        SettleNativeCopy(message, dropped, expectNativeCopy, "retired-before-drop");
 
         TrackAppliedDropId(message.DropId);
         TrackConsumedDropId(message.DropId);
@@ -736,15 +734,21 @@ public class WeaponDropHandler : IWeaponDropHandler
         RetryPendingResyncRequests(message.WorldItemId);
     }
 
-    // Discards the native copy that arrived before this drop, and rolls back any local pickup of it.
-    private bool TryDiscardObservedCopy(NetworkWeaponDropped message, MissionWeapon dropped, string reason)
+    // Discards the native copy that arrived before this drop and rolls back any local pickup of it. If none arrived and
+    // one can still come, the owner drop is remembered so that copy is removed on arrival.
+    private void SettleNativeCopy(
+        NetworkWeaponDropped message, MissionWeapon dropped, bool expectNativeCopy, string reason)
     {
-        if (!TryTakeObservedDrop(message.AgentId, message.EquipmentIndex, dropped,
+        if (TryTakeObservedDrop(message.AgentId, message.EquipmentIndex, dropped,
                 expectsWorldItem: true, out ObservedDrop observed))
-            return false;
-        DiscardObservedDrop(observed, message.AgentId, message.EquipmentIndex, reason);
-        AbandonObservedWorldItemIdentity(observed);
-        return true;
+        {
+            DiscardObservedDrop(observed, message.AgentId, message.EquipmentIndex, reason);
+            AbandonObservedWorldItemIdentity(observed);
+        }
+        else if (expectNativeCopy)
+        {
+            deathDrops.Expect(message);
+        }
     }
 
     // No native copy was seen and the victim is not registered here, so a casualty's later copy must be removed.
@@ -1466,7 +1470,7 @@ public class WeaponDropHandler : IWeaponDropHandler
         CoopAgentInfo agentInfo,
         bool preserveSourceSlot)
     {
-        // A victim registered here drops no native copy: the slot was emptied or holds a newer pickup.
+        // A copy already seen is discarded either way; only a victim not registered here can still drop one later.
         bool expectNativeCopy = agentInfo == null;
         if (retiredWorldItemIds.Contains(message.WorldItemId) ||
             consumedWorldItemIds.Contains(message.WorldItemId))
@@ -1505,10 +1509,8 @@ public class WeaponDropHandler : IWeaponDropHandler
             return false;
         }
 
-        if (expectNativeCopy && !TryDiscardObservedCopy(message, dropped, "replaced-after-pickup"))
-            RecordUnobservedDrop(message, registeredItem);
-        else
-            RecordApplied(message, registeredItem);
+        SettleNativeCopy(message, dropped, expectNativeCopy, "replaced-after-pickup");
+        RecordApplied(message, registeredItem);
 
         Logger.Debug(
             "[WeaponDrop] Materialized drop after newer pickup transition={DropId} worldItem={WorldItemId}",
