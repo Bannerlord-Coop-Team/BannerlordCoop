@@ -51,9 +51,9 @@ public class WorldSettlementDirectCommandTests
         Type[] commandTypes = GetCommandTypes();
 
 #if DEBUG
-        Assert.Equal(152, commandTypes.Length);
+        Assert.Equal(153, commandTypes.Length);
 #else
-        Assert.Equal(127, commandTypes.Length);
+        Assert.Equal(128, commandTypes.Length);
 #endif
         Assert.All(commandTypes, type =>
         {

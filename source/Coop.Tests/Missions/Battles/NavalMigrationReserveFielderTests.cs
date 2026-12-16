@@ -23,6 +23,7 @@ public class NavalMigrationReserveFielderTests
     {
         var harness = new Harness(isHost: false);
         harness.AddAiHull(Pirates);
+        harness.Recover(Origin(Pirates));
 
         harness.Fielder.Tick();
 
@@ -118,6 +119,9 @@ public class NavalMigrationReserveFielderTests
         var hull = harness.AddAiHull(Pirates);
         harness.Registry.TryRegister(new NetworkShipInfo(Guid.NewGuid(), Host, "MapEventParty_host", false,
             ShipTestHulls.Create(), null));
+        harness.Recover(Origin(Pirates));
+        // The attacker has reserve, so only having no afloat attacker AI hull keeps it from being taken.
+        harness.Reinforcements.Setup(r => r.HasMigrationReserve(BattleSideEnum.Attacker)).Returns(true);
 
         harness.Fielder.Tick();
 
@@ -167,6 +171,7 @@ public class NavalMigrationReserveFielderTests
                 return taken;
             });
             Reinforcements.Setup(r => r.TakeMigrationReserve(BattleSideEnum.Attacker)).Returns(Array.Empty<CoopAgentOrigin>());
+            Reinforcements.Setup(r => r.HasMigrationReserve(BattleSideEnum.Defender)).Returns(() => recovered.Count > 0);
             Reinforcements.Setup(r => r.RemoveLateReplayed(It.IsAny<List<CoopAgentOrigin>>()))
                 .Returns((List<CoopAgentOrigin> origins) => origins.RemoveAll(LateReplayed.Contains));
 

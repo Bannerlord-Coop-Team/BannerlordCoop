@@ -1,14 +1,18 @@
-﻿using GameInterface.Configuration;
+﻿using Common.Tests.Utils;
+using Common.Util;
+using GameInterface.Configuration;
 using GameInterface.Services.AdvancedStart;
 using GameInterface.Services.AdvancedStart.Data;
 using GameInterface.Services.AdvancedStart.Interfaces;
+using GameInterface.Services.AdvancedStart.Messages;
+using GameInterface.Services.Time.Interfaces;
+using GameInterface.Tests.Services.SiegeEvents;
+using Moq;
 using SandBox.AdvancedStartOptions;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Xml;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
@@ -16,33 +20,17 @@ using Xunit;
 
 namespace GameInterface.Tests.Services.AdvancedStart;
 
+[Collection(nameof(CampaignCurrentCollection))]
 public class AdvancedStartInterfaceTests : IDisposable
 {
-    private readonly GameTextManager previousTexts = GameTexts._gameTextManager;
-
-    // Popups, labels and lock reasons read the shipped strings.
-    public AdvancedStartInterfaceTests()
-    {
-        GameTexts._gameTextManager = new GameTextManager();
-        var strings = new XmlDocument();
-        strings.Load(Path.Combine(AppContext.BaseDirectory, "global_strings.xml"));
-        GameTexts._gameTextManager.LoadFromXML(strings);
-    }
+    private readonly ShippedGameTexts texts = new ShippedGameTexts();
+    private readonly Mock<IMapTimeTrackerInterface> mapTimeTracker = new Mock<IMapTimeTrackerInterface>();
+    private readonly Campaign previousCampaign = Campaign.Current;
 
     public void Dispose()
     {
-        GameTexts._gameTextManager = previousTexts;
-    }
-
-    [Fact]
-    public void CreatePolicy_OffersDefaultFirst_AndListsEachStartTypeTrait()
-    {
-        var policy = AdvancedStartInterface.CreatePolicy(VanillaAdvancedStartType.All, Array.Empty<IAdvancedStartModifier>(), null,
-            false, Array.Empty<string>(), new[] { "vlandia" });
-
-        Assert.Equal(new[] { "default", "outlaw", "beggar", "trader", "mercenary", "vassal", "king" }, policy.StartTypes);
-        Assert.Equal(new[] { "trader", "mercenary", "vassal", "king" }, policy.WorldStartTypes);
-        Assert.Equal(new[] { "mercenary", "vassal", "king" }, policy.KingdomStartTypes);
+        Campaign.Current = previousCampaign;
+        texts.Dispose();
     }
 
     [Theory]
@@ -54,82 +42,166 @@ public class AdvancedStartInterfaceTests : IDisposable
     [InlineData(null, true, false)]
     public void OffersWorldStarts_FollowsTheConfig(bool? enabled, bool onlyLocalStarts, bool expected)
     {
+        bool? worldStart = onlyLocalStarts ? false : null;
         var config = new AdvancedStartConfigData
         {
             Enabled = enabled,
-            StartTypes = onlyLocalStarts
-                ? new AdvancedStartTypesConfigData { Trader = false, Mercenary = false, Vassal = false, King = false }
-                : null,
+            Trader = worldStart,
+            Mercenary = worldStart,
+            Vassal = worldStart,
+            King = worldStart,
         };
 
         Assert.Equal(expected, AdvancedStartInterface.OffersWorldStarts(VanillaAdvancedStartType.All, config));
     }
 
     [Fact]
-    public void ConfirmFirstResume_WaitAsksAgain_StartRunsOnceAndStopsAsking()
+    public void CreatePolicy_ClockMovesWhilePlayersPick_AnnouncesTheChangeOnce()
     {
-        var advancedStart = new AdvancedStartInterface(null, null, null, null, null,
+        var campaign = ObjectHelper.SkipConstructor<Campaign>();
+        campaign.CampaignEvents = new CampaignEvents();
+        Campaign.Current = campaign;
+        var modConfig = new Mock<IModConfig>();
+        modConfig.Setup(config => config.Data).Returns(new ModConfigData());
+        var broker = new TestMessageBroker();
+        var advancedStart = new AdvancedStartInterface(modConfig.Object, broker, null, null, mapTimeTracker.Object,
             Array.Empty<IAdvancedStartType>(), Array.Empty<IAdvancedStartModifier>());
+
+        // Two players joining before anyone resumes.
+        Assert.False(advancedStart.CreatePolicy().WorldStarted);
+        advancedStart.CreatePolicy();
+        campaign.CampaignEvents.Tick(0.1f);
+        Assert.Empty(broker.Messages);
+
+        mapTimeTracker.Setup(tracker => tracker.HasCampaignStarted()).Returns(true);
+        campaign.CampaignEvents.Tick(0.1f);
+        campaign.CampaignEvents.Tick(0.1f);
+
+        Assert.IsType<AdvancedStartPolicyChanged>(Assert.Single(broker.Messages));
+        Assert.True(advancedStart.CreatePolicy().WorldStarted);
+    }
+
+    [Fact]
+    public void RunAfterFirstResumeConfirmed_WaitAsksAgain_StartRunsOnceAndStopsAsking()
+    {
+        var advancedStart = CreateInterface();
         advancedStart.UpdateWorldStartsOffered(true);
-        var shown = new List<InquiryData>();
-        // The event is static, so only this test's popup is captured.
-        Action<InquiryData, bool, bool> capture = (inquiry, _, _) =>
-        {
-            if (inquiry.TitleText == "Start the campaign?") shown.Add(inquiry);
-        };
         int starts = 0;
-        // Through reflection, since the publicized event's backing field makes the plain name ambiguous.
-        EventInfo showInquiry = typeof(InformationManager).GetEvent("OnShowInquiry", BindingFlags.Public | BindingFlags.Static);
 
-        showInquiry.AddEventHandler(null, capture);
-        try
+        var shown = CaptureResumePopups(popups =>
         {
-            advancedStart.ConfirmFirstResume(() => starts++);
-            shown[0].NegativeAction?.Invoke();
-            advancedStart.ConfirmFirstResume(() => starts++);
-            shown[1].AffirmativeAction();
-        }
-        finally
-        {
-            showInquiry.RemoveEventHandler(null, capture);
-        }
+            advancedStart.RunAfterFirstResumeConfirmed(() => starts++);
+            popups[0].NegativeAction?.Invoke();
+            Assert.Equal(0, starts);
 
+            advancedStart.RunAfterFirstResumeConfirmed(() => starts++);
+            popups[1].AffirmativeAction();
+            Assert.Equal(1, starts);
+
+            // Confirmed, so the next resume goes straight through even though the clock hasn't moved yet.
+            advancedStart.RunAfterFirstResumeConfirmed(() => starts++);
+        });
+
+        Assert.Equal(2, starts);
         Assert.Equal(2, shown.Count);
         Assert.Equal(("Start", "Wait"), (shown[0].AffirmativeText, shown[0].NegativeText));
+    }
+
+    [Theory]
+    // The host offers no start that the resume would lock.
+    [InlineData(false, false)]
+    // Someone already resumed the campaign, so the world starts are locked anyway.
+    [InlineData(true, true)]
+    public void RunAfterFirstResumeConfirmed_NothingLeftToLock_RunsWithoutAsking(bool worldStartsOffered, bool clockMoved)
+    {
+        mapTimeTracker.Setup(tracker => tracker.HasCampaignStarted()).Returns(clockMoved);
+        var advancedStart = CreateInterface();
+        advancedStart.UpdateWorldStartsOffered(worldStartsOffered);
+        int starts = 0;
+
+        var shown = CaptureResumePopups(_ => advancedStart.RunAfterFirstResumeConfirmed(() => starts++));
+
         Assert.Equal(1, starts);
-        // Confirmed, so the next resume goes straight through without reading the clock.
-        Assert.False(advancedStart.ResumeLocksWorldStarts());
+        Assert.Empty(shown);
     }
 
     [Fact]
-    public void StartingOptionsVM_OpenedOnOptions_BackAsksToLeaveInsteadOfShowingTheCards()
+    public void BuildOptions_ShowsOfferedModifiersOnly_AndTheirPicksReachTheServer()
     {
-        int closes = 0;
+        var modifiers = new[]
+        {
+            // Shown as vanilla's own option.
+            new FakeModifier("PersonalShip", limit: 1),
+            // Brings its own option.
+            new FakeModifier("CoopSiblings", limit: 3, max => new IntAdvancedStartOption("CoopSiblings", "start", 0, max, null)),
+            new FakeModifier("SwitchedOff", limit: 0),
+        };
+        var advancedStart = CreateInterface(modifiers);
+        var startTypes = VanillaAdvancedStartType.All;
+        var policy = AdvancedStartInterface.CreatePolicy(startTypes, modifiers, null,
+            false, Array.Empty<string>(), new[] { "vlandia" });
 
-        var startingOptions = new CoopCampaignStartingOptionsVM(new SandBox.AdvancedStartOptions.AdvancedStartOptions(),
-            _ => { }, () => closes++, openOnOptions: true);
-        Assert.True(startingOptions.IsASOShown);
-        // The Back button the way Gauntlet runs it, which would otherwise show the cards and their Default Start.
-        startingOptions.ExecuteCommand(nameof(CoopCampaignStartingOptionsVM.ExecuteCancel), Array.Empty<object>());
+        var options = advancedStart.BuildOptions(CreateOptions(
+            CreateList("StartType", "default", "default", "vassal"),
+            CreateList("KingdomId", "", "vlandia"),
+            new BooleanAdvancedStartOption("PersonalShip", "start", null),
+            new BooleanAdvancedStartOption("SwitchedOff", "start", null),
+            new BooleanAdvancedStartOption("WorldScenario", "world", null)), policy);
 
-        Assert.Equal(1, closes);
-        Assert.True(startingOptions.IsASOShown);
+        Assert.Equal(new[] { "StartType", "KingdomId", "PersonalShip", "CoopSiblings" },
+            options.GetAllOptions().Select(option => option.StringId));
+
+        options.GetOption("StartType").SetValue("vassal");
+        options.GetOption("PersonalShip").SetValue(true);
+        options.GetOption("CoopSiblings").SetValue(2);
+        var pick = AdvancedStartInterface.PickStart(policy, startTypes, modifiers, AdvancedStartInterface.ToSelections(options));
+
+        Assert.Equal("vassal", pick.StartType.Id);
+        Assert.Equal("vlandia", pick.KingdomId);
+        Assert.Equal(new[] { ("PersonalShip", 1), ("CoopSiblings", 2) },
+            pick.Modifiers.Select(modifier => (modifier.Modifier.OptionId, modifier.Value)));
     }
 
     [Fact]
-    public void CopyKingdomOption_LocksReadTheLatestPolicy_AndOpenOnTheFirstKingdom()
+    public void ClassifyKingdoms_ListsEachIdByTheKingdomItResolvesTo()
     {
-        var advancedStart = new AdvancedStartInterface(null, null, null, null, null,
-            Array.Empty<IAdvancedStartType>(), Array.Empty<IAdvancedStartModifier>());
+        var playerClan = ObjectHelper.SkipConstructor<Clan>();
+        Kingdom CreateKingdom(Clan ruler, bool eliminated = false)
+        {
+            var kingdom = ObjectHelper.SkipConstructor<Kingdom>();
+            kingdom._rulingClan = ruler;
+            kingdom._isEliminated = eliminated;
+            return kingdom;
+        }
+        // Two imperial ids resolve to the one empire a player rules.
+        var unitedEmpire = CreateKingdom(playerClan);
+
+        var (joinable, playerRuled) = AdvancedStartInterface.ClassifyKingdoms(new[]
+        {
+            ("vlandia", CreateKingdom(ObjectHelper.SkipConstructor<Clan>())),
+            ("sturgia", CreateKingdom(null)),
+            ("aserai", CreateKingdom(playerClan, eliminated: true)),
+            ("khuzait", null),
+            ("empire", unitedEmpire),
+            ("empire_s", unitedEmpire),
+        }, clan => clan == playerClan);
+
+        Assert.Equal(new[] { "vlandia", "sturgia", "empire", "empire_s" }, joinable);
+        Assert.Equal(new[] { "empire", "empire_s" }, playerRuled);
+    }
+
+    [Fact]
+    public void BuildOptions_KingdomLocksReadTheLatestPolicy_AndOpenOnTheFirstKingdom()
+    {
+        var advancedStart = CreateInterface();
         var joinable = new[] { "vlandia", "sturgia" };
         var opened = CreateVanillaPolicy(new[] { "default", "king" }, false, Array.Empty<string>(), joinable);
         advancedStart.UpdateServerPolicy(opened);
-        var options = new SandBox.AdvancedStartOptions.AdvancedStartOptions();
-        options.Add(new ListAdvancedStartOption("StartType", "start",
-            new (string, ListAdvancedStartOption.ListItemCondition)[] { ("king", null) }, null, "king"));
-        var kingdoms = advancedStart.CopyKingdomOption(new ListAdvancedStartOption("KingdomId", "start",
-            new (string, ListAdvancedStartOption.ListItemCondition)[] { ("vlandia", null), ("sturgia", null) }, null), opened);
-        options.Add(kingdoms);
+        var options = advancedStart.BuildOptions(CreateOptions(
+            CreateList("StartType", "default", "default", "king"),
+            CreateList("KingdomId", "", "vlandia", "sturgia")), opened);
+        options.GetOption("StartType").SetValue("king");
+        var kingdoms = options.GetOption<ListAdvancedStartOption>("KingdomId");
 
         bool lockedWhenOpened = kingdoms.GetItemCondition("vlandia", options, out _);
         // Another player becomes Vlandia's ruler while the window is open.
@@ -145,38 +217,16 @@ public class AdvancedStartInterfaceTests : IDisposable
     [Fact]
     public void CopyStartTypeOption_DefaultSwitchedOff_StaysListedButLocked_AndOtherSwitchedOffStartsAreDropped()
     {
-        var advancedStart = new AdvancedStartInterface(null, null, null, null, null,
-            Array.Empty<IAdvancedStartType>(), Array.Empty<IAdvancedStartModifier>());
         var policy = CreateVanillaPolicy(new[] { "outlaw" }, false, Array.Empty<string>(), new[] { "vlandia" });
-        advancedStart.UpdateServerPolicy(policy);
-        var options = new SandBox.AdvancedStartOptions.AdvancedStartOptions();
-        var startTypes = advancedStart.CopyStartTypeOption(new ListAdvancedStartOption("StartType", "start",
-            new (string, ListAdvancedStartOption.ListItemCondition)[] { ("default", null), ("outlaw", null), ("beggar", null) },
-            null, "default"), policy);
-        options.Add(startTypes);
+        var startTypes = AdvancedStartInterface.CopyStartTypeOption(
+            CreateList("StartType", "default", "default", "outlaw", "beggar"), policy, () => policy);
+        var options = CreateOptions(startTypes);
 
         Assert.True(startTypes.GetItemCondition("default", options, out var reason));
         Assert.Equal("The host only offers this start when no other start can be picked.", reason.ToString());
         Assert.False(startTypes.GetItemCondition("outlaw", options, out _));
         Assert.Equal(new[] { "default", "outlaw" }, startTypes.GetItems().Select(item => item.Identifier));
         Assert.Equal("outlaw", startTypes.GetDefaultValue<string>());
-    }
-
-    [Fact]
-    public void CreatePolicy_ListsOnlyOfferedModifiers()
-    {
-        var modifiers = new[] { new FakeModifier("PersonalShip", limit: 1), new FakeModifier("SwitchedOff", limit: 0) };
-
-        var policy = AdvancedStartInterface.CreatePolicy(Array.Empty<IAdvancedStartType>(), modifiers, null,
-            false, Array.Empty<string>(), new[] { "vlandia" });
-
-        Assert.Equal(new Dictionary<string, int> { ["PersonalShip"] = 1 }, policy.ModifierLimits);
-    }
-
-    [Fact]
-    public void OffersPickableStart_NullPolicy_IsFalse()
-    {
-        Assert.False(AdvancedStartInterface.OffersPickableStart(null));
     }
 
     [Fact]
@@ -213,53 +263,59 @@ public class AdvancedStartInterfaceTests : IDisposable
     [InlineData(new[] { "default", "king" }, new[] { "king" }, false, false)]
     // A host offering only outlaw sends every start type trait array empty.
     [InlineData(new[] { "default", "outlaw" }, null, true, true)]
-    public void OffersPickableStart_NullArraysFromTheWire_CountAsEmpty(
+    public void WillShowStartOptions_NullArraysFromTheWire_CountAsEmpty(
         string[] startTypes, string[] traitStartTypes, bool worldStarted, bool expected)
     {
-        var policy = new AdvancedStartPolicy(startTypes,
+        var advancedStart = CreateInterface();
+
+        advancedStart.UpdateServerPolicy(new AdvancedStartPolicy(startTypes,
             worldStartTypes: traitStartTypes,
             kingdomStartTypes: traitStartTypes,
             modifierLimits: null,
             worldStarted: worldStarted,
             playerRuledKingdomIds: null,
-            joinableKingdomIds: null);
+            joinableKingdomIds: null));
 
-        Assert.Equal(expected, AdvancedStartInterface.OffersPickableStart(policy));
+        Assert.Equal(expected, advancedStart.WillShowStartOptions());
     }
 
     [Theory]
-    // The default start with a ticked modifier gets only the modifier.
-    [InlineData("default", "True", true, true, false, true, true)]
-    // A start the policy no longer lists falls back to the default start and still gets the ticked modifier.
-    [InlineData("outlaw", "True", true, false, false, true, false)]
-    // A ticked modifier the host doesn't offer is skipped.
-    [InlineData("outlaw", "True", false, true, true, false, true)]
-    // The client sends an unticked modifier as "False".
-    [InlineData("outlaw", "False", true, true, true, false, true)]
-    public void PickStart_RunsTickedOfferedModifiersWhateverTheStart(string startTypeId, string shipValue, bool shipOffered,
-        bool startListed, bool expectStart, bool expectShip, bool expectApplies)
+    [InlineData("default")]
+    [InlineData("outlaw")]
+    // The policy doesn't list it, so the hero keeps the default start.
+    [InlineData("king")]
+    public void PickStart_AppliesATickedModifierWhateverTheStart(string startTypeId)
     {
-        var outlaw = new FakeStartType("outlaw");
-        var ship = new FakeModifier("PersonalShip", limit: shipOffered ? 1 : 0);
-        var listed = startListed ? new[] { outlaw } : Array.Empty<IAdvancedStartType>();
-        var policy = AdvancedStartInterface.CreatePolicy(listed, new[] { ship }, null,
+        var ship = new FakeModifier("PersonalShip", limit: 1);
+        var offered = VanillaAdvancedStartType.All.Where(startType => startType.Id == "outlaw");
+        var policy = AdvancedStartInterface.CreatePolicy(offered, new[] { ship }, null,
             false, Array.Empty<string>(), new[] { "vlandia" });
-        var selections = new[]
+
+        var pick = AdvancedStartInterface.PickStart(policy, VanillaAdvancedStartType.All, new[] { ship }, new[]
         {
             new AdvancedStartSelection("StartType", startTypeId),
             new AdvancedStartSelection("KingdomId", "vlandia"),
-            new AdvancedStartSelection("PersonalShip", shipValue),
-        };
+            new AdvancedStartSelection("PersonalShip", "True"),
+        });
 
-        var expectedModifiers = expectShip
-            ? new[] { ((IAdvancedStartModifier)ship, 1) }
-            : Array.Empty<(IAdvancedStartModifier, int)>();
+        Assert.Equal(new[] { ((IAdvancedStartModifier)ship, 1) }, pick.Modifiers);
+    }
 
-        var pick = AdvancedStartInterface.PickStart(policy, new[] { outlaw }, new[] { ship }, selections);
+    [Theory]
+    // The client sends an unticked modifier as "False".
+    [InlineData("False", 1)]
+    // The host doesn't offer it.
+    [InlineData("True", 0)]
+    public void PickStart_SkipsAModifierThatIsUntickedOrNotOffered(string pickedValue, int limit)
+    {
+        var ship = new FakeModifier("PersonalShip", limit);
+        var policy = AdvancedStartInterface.CreatePolicy(VanillaAdvancedStartType.All, new[] { ship }, null,
+            false, Array.Empty<string>(), new[] { "vlandia" });
 
-        Assert.Equal(expectStart ? outlaw : null, pick.StartType);
-        Assert.Equal(expectedModifiers, pick.Modifiers);
-        Assert.Equal(expectApplies, pick.StartApplies);
+        var pick = AdvancedStartInterface.PickStart(policy, VanillaAdvancedStartType.All, new[] { ship },
+            new[] { new AdvancedStartSelection("PersonalShip", pickedValue) });
+
+        Assert.Empty(pick.Modifiers);
     }
 
     [Theory]
@@ -273,7 +329,7 @@ public class AdvancedStartInterfaceTests : IDisposable
     [InlineData("trader", null, true, true, false)]
     // The host no longer offers the picked start.
     [InlineData("king", "sturgia", false, false, false)]
-    public void PickStart_StartThePolicyNoLongerAllows_FallsBackToDefault(string startTypeId, string kingdomId,
+    public void PickStart_AppliesOnlyStartsThePolicyStillAllows(string startTypeId, string kingdomId,
         bool worldStarted, bool kingOffered, bool expectApplies)
     {
         string[] offered = kingOffered ? new[] { "default", "trader", "vassal", "king" } : new[] { "default", "outlaw" };
@@ -357,7 +413,7 @@ public class AdvancedStartInterfaceTests : IDisposable
     {
         var policy = AdvancedStartInterface.CreatePolicy(VanillaAdvancedStartType.All.Where(startType => startType.Id == "king"),
             new[] { new FakeModifier("PersonalShip", limit: 1) },
-            new AdvancedStartConfigData { StartTypes = new AdvancedStartTypesConfigData { Default = false } },
+            new AdvancedStartConfigData { Default = false },
             true, Array.Empty<string>(), new[] { "vlandia" });
 
         Assert.Equal(new[] { "default", "king" }, policy.StartTypes);
@@ -368,40 +424,62 @@ public class AdvancedStartInterfaceTests : IDisposable
         string[] playerRuled, string[] joinable) =>
         AdvancedStartInterface.CreatePolicy(VanillaAdvancedStartType.All.Where(startType => startTypes.Contains(startType.Id)),
             Array.Empty<IAdvancedStartModifier>(),
-            new AdvancedStartConfigData
-            {
-                StartTypes = new AdvancedStartTypesConfigData { Default = startTypes.Contains("default") ? null : false },
-            },
+            new AdvancedStartConfigData { Default = startTypes.Contains("default") ? null : false },
             worldStarted, playerRuled, joinable);
 
-    private sealed class FakeStartType : IAdvancedStartType
-    {
-        public FakeStartType(string id)
-        {
-            Id = id;
-        }
+    private AdvancedStartInterface CreateInterface(params IAdvancedStartModifier[] modifiers) =>
+        new AdvancedStartInterface(null, null, null, null, mapTimeTracker.Object, Array.Empty<IAdvancedStartType>(), modifiers);
 
-        public string Id { get; }
-        public bool ChangesWorld => false;
-        public bool NeedsKingdom => false;
-        public bool IsOffered(AdvancedStartConfigData config) => true;
-        public bool CanRunInWorld() => true;
-        public void Run(Hero hero, string kingdomId) => throw new NotSupportedException();
+    private static SandBox.AdvancedStartOptions.AdvancedStartOptions CreateOptions(params AdvancedStartOption[] options)
+    {
+        var result = new SandBox.AdvancedStartOptions.AdvancedStartOptions();
+        foreach (var option in options)
+            result.Add(option);
+        return result;
+    }
+
+    private static ListAdvancedStartOption CreateList(string id, string defaultValue, params string[] items) =>
+        new ListAdvancedStartOption(id, "start",
+            items.Select(item => (item, (ListAdvancedStartOption.ListItemCondition)null)).ToArray(), null, defaultValue);
+
+    // The event is static, so popups other tests show are left out.
+    private static List<InquiryData> CaptureResumePopups(Action<List<InquiryData>> act)
+    {
+        var shown = new List<InquiryData>();
+        Action<InquiryData, bool, bool> capture = (inquiry, _, _) =>
+        {
+            if (inquiry.TitleText == "Start the campaign?") shown.Add(inquiry);
+        };
+        // Through reflection, since the publicized event's backing field makes the plain name ambiguous.
+        EventInfo showInquiry = typeof(InformationManager).GetEvent("OnShowInquiry", BindingFlags.Public | BindingFlags.Static);
+
+        showInquiry.AddEventHandler(null, capture);
+        try
+        {
+            act(shown);
+        }
+        finally
+        {
+            showInquiry.RemoveEventHandler(null, capture);
+        }
+        return shown;
     }
 
     private sealed class FakeModifier : IAdvancedStartModifier
     {
         private readonly int limit;
+        private readonly Func<int, AdvancedStartOption> createOption;
 
-        public FakeModifier(string optionId, int limit)
+        public FakeModifier(string optionId, int limit, Func<int, AdvancedStartOption> createOption = null)
         {
             OptionId = optionId;
             this.limit = limit;
+            this.createOption = createOption;
         }
 
         public string OptionId { get; }
         public int GetLimit(AdvancedStartConfigData config) => limit;
-        public AdvancedStartOption CreateOption(int limit) => null;
+        public AdvancedStartOption CreateOption(int limit) => createOption?.Invoke(limit);
         public void Run(Hero hero, int value) => throw new NotSupportedException();
     }
 }

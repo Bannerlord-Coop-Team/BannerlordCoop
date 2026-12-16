@@ -94,17 +94,15 @@
     // trader, mercenary, vassal, king, fleetAdmiral and merchantVenturer change the world (workshops, fiefs, kingdom rulers, wars)
     // so they can only be picked before the campaign is first resumed.
     // fleetAdmiral and merchantVenturer are only offered when War Sails is enabled.
-    "startTypes": {
-      "default": true,
-      "outlaw": true,
-      "beggar": true,
-      "trader": true,
-      "mercenary": true,
-      "vassal": true,
-      "king": true,
-      "fleetAdmiral": true,
-      "merchantVenturer": true
-    },
+    "default": true,
+    "outlaw": true,
+    "beggar": true,
+    "trader": true,
+    "mercenary": true,
+    "vassal": true,
+    "king": true,
+    "fleetAdmiral": true,
+    "merchantVenturer": true,
 
     // War Sails only. Set whether a joining player can tick a personal trade ship on top of whichever start they pick.
     // (Default) true: Provides a starting ship.
@@ -255,13 +253,14 @@
     "lordDefectionRetries": "Vanilla",
 
     // Toggle players being able to execute heroes.
-    // Default is false, meaning all executions are blocked.
-    "enableHeroExecutions": false,
+    // When false all executions are blocked.
+    // Default is true.
+    "enableHeroExecutions": true,
 
     // Toggle players being able to execute each others' clan members.
     // This includes player companions and family members.
-    // Default is false and won't have any effect if enableHeroExecutions is false.
-    "enablePlayerClanMemberExecutions": false,
+    // Default is true and won't have any effect if enableHeroExecutions is false.
+    "enablePlayerClanMemberExecutions": true,
 
     // Toggle players being able to execute each other.
     // WARNING: The only requirement for doing this is having another player as prisoner.

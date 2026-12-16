@@ -19,6 +19,7 @@ using GameInterface.Services.Players;
 using GameInterface.Services.UI.Interfaces;
 using Serilog;
 using System;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client.States;
 
@@ -28,8 +29,8 @@ namespace Coop.Core.Client.States;
 public class CharacterCreationState : ClientStateBase
 {
     private static readonly ILogger Logger = LogManager.GetLogger<CharacterCreationState>();
-    private const string JoiningTitle = "Joining Coop Campaign";
-    private const string JoiningText = "Sending your character to the host...";
+    private static TextObject JoiningText =>
+        new TextObject("{=str_coop_connection_sending_character}Sending your character to the host...");
 
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
@@ -100,7 +101,7 @@ public class CharacterCreationState : ClientStateBase
     {
         // Cover the client's own (character-creation) world with a loading screen until the
         // server campaign is ready, so the local world isn't briefly visible while we join.
-        loadingInterface.ShowLoadingScreen(JoiningTitle, JoiningText);
+        loadingInterface.ShowLoadingScreen(ConnectionTexts.JoiningCampaignTitle, JoiningText);
 
         if (policyReceived)
             OpenStartOptions();
@@ -129,7 +130,7 @@ public class CharacterCreationState : ClientStateBase
     {
         try
         {
-            if (advancedStartInterface.TryShowStartOptions(SendHero, Logic.EnterMainMenu)) return;
+            if (advancedStartInterface.TryShowStartOptions(SendHero, Logic.EnterMainMenu, loadingInterface.HideLoadingScreen)) return;
         }
         catch (Exception exception)
         {
@@ -142,7 +143,7 @@ public class CharacterCreationState : ClientStateBase
 
     private void SendHero(AdvancedStartSelection[] advancedStart)
     {
-        loadingInterface.ShowLoadingScreen(JoiningTitle, JoiningText);
+        loadingInterface.ShowLoadingScreen(ConnectionTexts.JoiningCampaignTitle, JoiningText);
 
         registryManager.RegisterAllGameObjects();
 
@@ -164,7 +165,7 @@ public class CharacterCreationState : ClientStateBase
 
     internal void Handle_MainMenuEntered(MessagePayload<MainMenuEntered> obj)
     {
-        coopFinalizer.Finalize("Client has been stopped");
+        coopFinalizer.Finalize(ConnectionTexts.ClientStoppedReason);
 
         Logic.SetState<MainMenuState>();
     }

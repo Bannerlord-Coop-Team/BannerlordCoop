@@ -8,13 +8,14 @@ using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.MobileParties.Data;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.Players;
-using GameInterface.Services.UI.Interfaces;
+using GameInterface.Services.Time.Interfaces;
 using SandBox.AdvancedStartOptions;
 using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
@@ -29,15 +30,14 @@ namespace GameInterface.Services.AdvancedStart.Interfaces;
 /// <summary>
 /// Offers vanilla's advanced starting options to a joining player after character creation and applies the
 /// picked start to their hero on the server, since the client creates its character in a throwaway campaign.
+/// Members follow the order of a join.
 /// </summary>
 public interface IAdvancedStartInterface : IGameAbstraction
 {
-    /// <summary>Server, game thread: what a joining player may pick, or null when the host turned the window off.</summary>
+    /// <summary>Server, game thread: what a joining player may pick, or null when the host turned the window off.
+    /// Also publishes <see cref="AdvancedStartPolicyChanged"/> the first time the campaign clock moves after this,
+    /// so players still picking a start lock the world starts.</summary>
     AdvancedStartPolicy CreatePolicy();
-
-    /// <summary>Server, game thread: publishes <see cref="AdvancedStartPolicyChanged"/> the first time the campaign
-    /// clock moves, so players still picking a start lock the world starts. Does nothing once it has moved.</summary>
-    void WatchForWorldStart();
 
     /// <summary>Client: stores the server's latest policy and re-checks the window if it's open, locking what is
     /// no longer offered and telling the player if their pick was one of them.</summary>
@@ -52,8 +52,14 @@ public interface IAdvancedStartInterface : IGameAbstraction
 
     /// <summary>Client: opens the starting options window filtered by the server's latest policy.
     /// Returns false when there is nothing to pick. Otherwise <paramref name="onJoin"/> gets the picks
-    /// on confirm, and <paramref name="onLeave"/> runs if the player confirms going back to the main menu.</summary>
-    bool TryShowStartOptions(Action<AdvancedStartSelection[]> onJoin, Action onLeave);
+    /// on confirm, <paramref name="onLeave"/> runs if the player confirms going back to the main menu, and
+    /// <paramref name="onShown"/> runs once the window can be seen.</summary>
+    bool TryShowStartOptions(Action<AdvancedStartSelection[]> onJoin, Action onLeave, Action onShown);
+
+    /// <summary>Server: applies the picked start and ticked modifiers to a newly joined hero. Returns false when the
+    /// start can no longer be applied, such as a king start for a kingdom another player took first, and the hero
+    /// keeps the default start.</summary>
+    bool ApplySelections(Hero hero, AdvancedStartSelection[] selections);
 
     /// <summary>Client: closes the window without running its callbacks and forgets this join's policy.</summary>
     void EndJoin();
@@ -65,18 +71,10 @@ public interface IAdvancedStartInterface : IGameAbstraction
     /// <summary>Client: stores whether the server offers world-changing starts, from its join-time server options.</summary>
     void UpdateWorldStartsOffered(bool offered);
 
-    /// <summary>Client: whether resuming the campaign now would lock the world-changing starts for players who
-    /// haven't joined yet, so the player should confirm it first.</summary>
-    bool ResumeLocksWorldStarts();
-
-    /// <summary>Client: asks the player to confirm the campaign's first resume and runs <paramref name="onStart"/>
-    /// if they do. Waiting leaves the campaign paused, and the next resume asks again.</summary>
-    void ConfirmFirstResume(Action onStart);
-
-    /// <summary>Server: applies the picked start and ticked modifiers to a newly joined hero. Returns false when the
-    /// start can no longer be applied, such as a king start for a kingdom another player took first, and the hero
-    /// keeps the default start.</summary>
-    bool ApplySelections(Hero hero, AdvancedStartSelection[] selections);
+    /// <summary>Client: runs <paramref name="onStart"/> at once, unless resuming the campaign now would lock the
+    /// world-changing starts for players who haven't joined yet. Then the player is asked first, and waiting leaves
+    /// the campaign paused until the next resume asks again.</summary>
+    void RunAfterFirstResumeConfirmed(Action onStart);
 }
 
 /// <inheritdoc cref="IAdvancedStartInterface"/>
@@ -91,35 +89,35 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
     internal const string DefaultStartOffLockId = "str_coop_advanced_start_default_off";
 
     private readonly IModConfig modConfig;
-    private readonly ILoadingInterface loadingInterface;
     private readonly IMessageBroker messageBroker;
     private readonly IMobilePartyBehaviorSnapshot behaviorSnapshot;
     private readonly IPlayerManager playerManager;
+    private readonly IMapTimeTrackerInterface mapTimeTrackerInterface;
     private readonly IAdvancedStartType[] startTypes;
     private readonly IAdvancedStartModifier[] modifiers;
 
+    private Campaign worldStartWatchCampaign;
     private AdvancedStartPolicy serverPolicy;
     private CoopStartingOptionsView startOptionsView;
     private bool startOptionsSkipped;
-    private Campaign worldStartWatchCampaign;
     private bool worldStartsOffered;
     // Client: the player agreed to the first resume, so they aren't asked again while the clock catches up.
     private bool firstResumeConfirmed;
 
     public AdvancedStartInterface(
         IModConfig modConfig,
-        ILoadingInterface loadingInterface,
         IMessageBroker messageBroker,
         IMobilePartyBehaviorSnapshot behaviorSnapshot,
         IPlayerManager playerManager,
+        IMapTimeTrackerInterface mapTimeTrackerInterface,
         IEnumerable<IAdvancedStartType> startTypes,
         IEnumerable<IAdvancedStartModifier> modifiers)
     {
         this.modConfig = modConfig;
-        this.loadingInterface = loadingInterface;
         this.messageBroker = messageBroker;
         this.behaviorSnapshot = behaviorSnapshot;
         this.playerManager = playerManager;
+        this.mapTimeTrackerInterface = mapTimeTrackerInterface;
         this.startTypes = startTypes.ToArray();
         this.modifiers = modifiers.ToArray();
     }
@@ -129,26 +127,49 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
         var config = modConfig.Data.AdvancedStart;
         if (config?.Enabled == false) return null;
 
-        // Through vanilla's ResolveKingdom, as the start itself does, so a world scenario's merged kingdoms
-        // (an imperial pick joins the united empire) count and eliminated ones don't. A campaign started without
-        // vanilla's start options has no scenario data, which ResolveKingdom and the kingdom starts can't read.
-        var joinableKingdomIds = new List<string>();
-        var playerRuledKingdomIds = new List<string>();
+        WatchForWorldStart();
+
+        var kingdoms = Enumerable.Empty<(string KingdomId, Kingdom Resolved)>();
+        // A campaign started without vanilla's start options has no scenario data, which ResolveKingdom and the
+        // kingdom starts can't read.
         if (Campaign.Current.AdvancedStartData != null)
         {
-            foreach (var kingdom in Campaign.Current.Kingdoms)
-            {
-                var resolved = CampaignAdvancedStartingPlayerOptionsCampaignBehavior.ResolveKingdom(kingdom.StringId);
-                if (resolved == null || resolved.IsEliminated) continue;
-
-                joinableKingdomIds.Add(kingdom.StringId);
-                if (resolved.RulingClan != null && playerManager.Contains(resolved.RulingClan))
-                    playerRuledKingdomIds.Add(kingdom.StringId);
-            }
+            // Through vanilla's ResolveKingdom, as the start itself does, so a world scenario's merged kingdoms
+            // (an imperial pick joins the united empire) count and eliminated ones don't.
+            kingdoms = Campaign.Current.Kingdoms.Select(kingdom => (kingdom.StringId,
+                CampaignAdvancedStartingPlayerOptionsCampaignBehavior.ResolveKingdom(kingdom.StringId)));
         }
+        var (joinableKingdomIds, playerRuledKingdomIds) = ClassifyKingdoms(kingdoms, clan => playerManager.Contains(clan));
 
-        return CreatePolicy(startTypes.Where(startType => startType.CanRunInWorld()), modifiers, config, HasWorldStarted(),
-            playerRuledKingdomIds.ToArray(), joinableKingdomIds.ToArray());
+        return CreatePolicy(startTypes.Where(startType => startType.CanRunInWorld()), modifiers, config,
+            mapTimeTrackerInterface.HasCampaignStarted(), playerRuledKingdomIds, joinableKingdomIds);
+    }
+
+    private void WatchForWorldStart()
+    {
+        if (worldStartWatchCampaign == Campaign.Current || mapTimeTrackerInterface.HasCampaignStarted()) return;
+        worldStartWatchCampaign = Campaign.Current;
+
+        CampaignEvents.TickEvent.AddNonSerializedListener(this, _ =>
+        {
+            if (!mapTimeTrackerInterface.HasCampaignStarted()) return;
+
+            CampaignEvents.TickEvent.ClearListeners(this);
+            messageBroker.Publish(this, new AdvancedStartPolicyChanged());
+        });
+    }
+
+    /// <summary>Which kingdoms a kingdom start can join, and which of those a player already rules, each by the id the
+    /// window lists it under. Takes each id with the kingdom this world resolves it to, or null when there is none.</summary>
+    internal static (string[] JoinableKingdomIds, string[] PlayerRuledKingdomIds) ClassifyKingdoms(
+        IEnumerable<(string KingdomId, Kingdom Resolved)> kingdoms, Func<Clan, bool> isPlayerClan)
+    {
+        var joinable = kingdoms.Where(kingdom => kingdom.Resolved != null && !kingdom.Resolved.IsEliminated).ToArray();
+        var playerRuled = joinable.Where(kingdom =>
+            kingdom.Resolved.RulingClan != null && isPlayerClan(kingdom.Resolved.RulingClan));
+
+        return (joinable.Select(kingdom => kingdom.KingdomId).ToArray(),
+            playerRuled.Select(kingdom => kingdom.KingdomId).ToArray());
     }
 
     /// <summary>The policy offering the default start first, then each start type and modifier the host's config
@@ -176,31 +197,69 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
             joinableKingdomIds: joinableKingdomIds);
 
         var withoutDefault = WithStartTypes(offeredIds);
-        if (config?.StartTypes?.Default == false && HasPickableStartType(withoutDefault)) return withoutDefault;
+        if (config?.Default == false && HasPickableStartType(withoutDefault)) return withoutDefault;
 
         return WithStartTypes(new[] { StartOptionIds.StartTypeDefaultId }.Concat(offeredIds));
     }
 
-    // The campaign clock only moves once someone resumes it, so an unmoved clock means no one has played yet.
-    private static bool HasWorldStarted() =>
-        CampaignTime.Now > Campaign.Current.Models.CampaignTimeModel.CampaignStartTime;
+    /// <summary>Whether the policy offers a modifier, or any start other than the default that can be picked right now.</summary>
+    internal static bool OffersPickableStart(AdvancedStartPolicy policy) =>
+        policy != null && (policy.ModifierLimits.Count > 0 || HasPickableStartType(policy));
 
-    public void WatchForWorldStart()
+    private static bool HasPickableStartType(AdvancedStartPolicy policy) =>
+        policy.StartTypes.Any(startType => startType != StartOptionIds.StartTypeDefaultId && IsPickable(policy, startType));
+
+    private static bool OffersDefaultStart(AdvancedStartPolicy policy) =>
+        policy.StartTypes.Contains(StartOptionIds.StartTypeDefaultId);
+
+    private static bool IsPickable(AdvancedStartPolicy policy, string startType) =>
+        GetStartTypeLockId(policy, startType, policy.JoinableKingdomIds) == null;
+
+    /// <summary>The string id of why a start type can't be picked, or null when it can. A kingdom start needs one of
+    /// <paramref name="kingdomIds"/> to be able to take it.</summary>
+    internal static string GetStartTypeLockId(AdvancedStartPolicy policy, string startType, IEnumerable<string> kingdomIds)
     {
-        if (worldStartWatchCampaign == Campaign.Current || HasWorldStarted()) return;
-        worldStartWatchCampaign = Campaign.Current;
+        if (startType == StartOptionIds.StartTypeDefaultId && !OffersDefaultStart(policy)) return DefaultStartOffLockId;
+        if (policy.WorldStarted && policy.WorldStartTypes.Contains(startType)) return WorldStartedLockId;
+        if (!policy.KingdomStartTypes.Contains(startType)) return null;
 
-        CampaignEvents.TickEvent.AddNonSerializedListener(this, _ =>
-        {
-            if (!HasWorldStarted()) return;
+        bool anyKingdomCanTakeIt = kingdomIds.Any(kingdomId => GetKingdomLockId(policy, startType, kingdomId) == null);
+        return anyKingdomCanTakeIt ? null : NoKingdomLockId;
+    }
 
-            CampaignEvents.TickEvent.ClearListeners(this);
-            messageBroker.Publish(this, new AdvancedStartPolicyChanged());
-        });
+    /// <summary>The string id of why a kingdom start can't join this kingdom, or null when it can.</summary>
+    internal static string GetKingdomLockId(AdvancedStartPolicy policy, string startType, string kingdomId)
+    {
+        if (!policy.JoinableKingdomIds.Contains(kingdomId)) return KingdomMissingLockId;
+        if (startType == StartOptionIds.StartTypeKingId && policy.PlayerRuledKingdomIds.Contains(kingdomId))
+            return KingdomRuledLockId;
+        return null;
+    }
+
+    /// <summary>The start type the window opens on: vanilla's default, or the first start type that can be picked when
+    /// the host switched the default off.</summary>
+    internal static string GetOpeningStartType(AdvancedStartPolicy policy)
+    {
+        if (OffersDefaultStart(policy)) return StartOptionIds.StartTypeDefaultId;
+
+        return policy.StartTypes.FirstOrDefault(startType => IsPickable(policy, startType)) ?? StartOptionIds.StartTypeDefaultId;
     }
 
     public void UpdateServerPolicy(AdvancedStartPolicy policy)
     {
+        // Empty arrays and dictionaries arrive as null, so they're filled in once here and the rules read them plainly.
+        if (policy != null)
+        {
+            policy = new AdvancedStartPolicy(
+                startTypes: policy.StartTypes ?? Array.Empty<string>(),
+                worldStartTypes: policy.WorldStartTypes ?? Array.Empty<string>(),
+                kingdomStartTypes: policy.KingdomStartTypes ?? Array.Empty<string>(),
+                modifierLimits: policy.ModifierLimits ?? new Dictionary<string, int>(),
+                worldStarted: policy.WorldStarted,
+                playerRuledKingdomIds: policy.PlayerRuledKingdomIds ?? Array.Empty<string>(),
+                joinableKingdomIds: policy.JoinableKingdomIds ?? Array.Empty<string>());
+        }
+
         serverPolicy = policy;
         startOptionsView?.Refresh();
     }
@@ -212,128 +271,59 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
 
     public bool WillShowStartOptions() => !startOptionsSkipped && OffersPickableStart(serverPolicy);
 
-    public bool OffersWorldStarts() => OffersWorldStarts(startTypes, modConfig.Data.AdvancedStart);
-
-    internal static bool OffersWorldStarts(IEnumerable<IAdvancedStartType> startTypes, AdvancedStartConfigData config) =>
-        config?.Enabled != false && startTypes.Any(startType => startType.ChangesWorld && startType.IsOffered(config));
-
-    public void UpdateWorldStartsOffered(bool offered)
-    {
-        worldStartsOffered = offered;
-    }
-
-    public bool ResumeLocksWorldStarts() => worldStartsOffered && !firstResumeConfirmed && !HasWorldStarted();
-
-    public void ConfirmFirstResume(Action onStart)
-    {
-        // A press while this or another popup is up is dropped rather than stacking a second popup.
-        if (InformationManager.IsAnyInquiryActive()) return;
-
-        InformationManager.ShowInquiry(new InquiryData(
-            GameTexts.FindText("str_coop_advanced_start_resume_title").ToString(),
-            GameTexts.FindText("str_coop_advanced_start_resume_text").ToString(),
-            true, true,
-            GameTexts.FindText("str_coop_advanced_start_resume_confirm").ToString(),
-            GameTexts.FindText("str_coop_advanced_start_resume_wait").ToString(),
-            () =>
-            {
-                firstResumeConfirmed = true;
-                onStart();
-            },
-            null));
-    }
-
-    /// <summary>Whether the policy offers a modifier, or any start other than the default that can be picked right now.</summary>
-    internal static bool OffersPickableStart(AdvancedStartPolicy policy)
-    {
-        if (policy?.StartTypes == null) return false;
-        if (policy.ModifierLimits?.Count > 0) return true;
-
-        return HasPickableStartType(policy);
-    }
-
-    private static bool HasPickableStartType(AdvancedStartPolicy policy) =>
-        policy.StartTypes.Any(startType => startType != StartOptionIds.StartTypeDefaultId &&
-                                           GetStartTypeLockId(policy, startType, policy.JoinableKingdomIds) == null);
-
-    /// <summary>The string id of why a start type can't be picked, or null when it can. A kingdom start needs one of
-    /// <paramref name="kingdomIds"/> to be able to take it.</summary>
-    internal static string GetStartTypeLockId(AdvancedStartPolicy policy, string startType, IEnumerable<string> kingdomIds)
-    {
-        if (startType == StartOptionIds.StartTypeDefaultId && !policy.StartTypes.Contains(startType))
-            return DefaultStartOffLockId;
-        if (policy.WorldStarted && policy.WorldStartTypes?.Contains(startType) == true) return WorldStartedLockId;
-
-        bool anyKingdomCanTakeIt = kingdomIds?.Any(kingdomId => GetKingdomLockId(policy, startType, kingdomId) == null) == true;
-        if (policy.KingdomStartTypes?.Contains(startType) == true && !anyKingdomCanTakeIt)
-            return NoKingdomLockId;
-
-        return null;
-    }
-
-    /// <summary>The string id of why a kingdom start can't join this kingdom, or null when it can.</summary>
-    internal static string GetKingdomLockId(AdvancedStartPolicy policy, string startType, string kingdomId)
-    {
-        if (policy.JoinableKingdomIds?.Contains(kingdomId) != true) return KingdomMissingLockId;
-        if (startType == StartOptionIds.StartTypeKingId && policy.PlayerRuledKingdomIds?.Contains(kingdomId) == true)
-            return KingdomRuledLockId;
-        return null;
-    }
-
-    /// <summary>The start type the window opens on: vanilla's default, or the first start type that can be picked when
-    /// the host switched the default off.</summary>
-    internal static string GetOpeningStartType(AdvancedStartPolicy policy)
-    {
-        if (policy.StartTypes.Contains(StartOptionIds.StartTypeDefaultId)) return StartOptionIds.StartTypeDefaultId;
-
-        return policy.StartTypes.FirstOrDefault(startType =>
-            GetStartTypeLockId(policy, startType, policy.JoinableKingdomIds) == null) ?? StartOptionIds.StartTypeDefaultId;
-    }
-
-    public bool TryShowStartOptions(Action<AdvancedStartSelection[]> onJoin, Action onLeave)
+    public bool TryShowStartOptions(Action<AdvancedStartSelection[]> onJoin, Action onLeave, Action onShown)
     {
         if (!WillShowStartOptions()) return false;
 
         var policy = serverPolicy;
-        var vanillaOptions = AdvancedStartOptionsManager.CreateCampaignStartOptions();
-        if (vanillaOptions.GetOption(StartOptionIds.StartTypeId) is not ListAdvancedStartOption startTypeOption)
-        {
-            Logger.Error("Vanilla starting options have no {OptionId} option", StartOptionIds.StartTypeId);
-            return false;
-        }
-
-        var options = new StartOptions();
-        // Each option shows in its own vanilla section, and a section with nothing shown is left out.
-        options.Add(CopyStartTypeOption(startTypeOption, policy));
-        if (vanillaOptions.GetOption(StartOptionIds.KingdomIdKey) is ListAdvancedStartOption kingdomOption)
-            options.Add(CopyKingdomOption(kingdomOption, policy));
-        foreach (var modifier in modifiers)
-        {
-            if (policy.ModifierLimits == null || !policy.ModifierLimits.TryGetValue(modifier.OptionId, out int limit)) continue;
-
-            var modifierOption = modifier.CreateOption(limit) ?? vanillaOptions.GetOption(modifier.OptionId);
-            if (modifierOption != null) options.Add(modifierOption);
-        }
+        var options = BuildOptions(AdvancedStartOptionsManager.CreateCampaignStartOptions(), policy);
+        if (options == null) return false;
 
         var view = new CoopStartingOptionsView(
             options,
-            // Every value, not just changed ones, so the server doesn't need vanilla's defaults to read the pick.
-            picked => onJoin(picked.GetAllOptions()
-                .Select(option => new AdvancedStartSelection(option.StringId, option.Value.GetData()?.ToString()))
-                .ToArray()),
+            picked => onJoin(ToSelections(picked)),
             onLeave,
-            loadingInterface.HideLoadingScreen,
-            openOnOptions: !policy.StartTypes.Contains(StartOptionIds.StartTypeDefaultId));
+            onShown,
+            openOnOptions: !OffersDefaultStart(policy));
         ScreenManager.AddGlobalLayer(view, isFocusable: true);
         startOptionsView = view;
         return true;
     }
 
-    // The item locks below read the latest policy, so a refresh picks up a kingdom taken or the clock started after the
-    // window opened. Vanilla's own item locks are left out: the host decides what's offered, not the joining player's
-    // single-player playthroughs, and its kingdom locks read world scenario options this window doesn't have.
+    /// <summary>The window's options: vanilla's start type and kingdom lists locked by the policy, then each offered
+    /// modifier. Returns null when vanilla has no start type list.</summary>
+    internal StartOptions BuildOptions(StartOptions vanillaOptions, AdvancedStartPolicy policy)
+    {
+        if (vanillaOptions.GetOption(StartOptionIds.StartTypeId) is not ListAdvancedStartOption startTypeOption)
+        {
+            Logger.Error("Vanilla starting options have no {OptionId} option", StartOptionIds.StartTypeId);
+            return null;
+        }
 
-    internal ListAdvancedStartOption CopyStartTypeOption(ListAdvancedStartOption option, AdvancedStartPolicy policy)
+        // Locks read the latest policy, so a refresh picks up a change made after the window opened.
+        Func<AdvancedStartPolicy> currentPolicy = () => serverPolicy ?? policy;
+
+        var options = new StartOptions();
+        // Each option shows in its own vanilla section, and a section with nothing shown is left out.
+        options.Add(CopyStartTypeOption(startTypeOption, policy, currentPolicy));
+        if (vanillaOptions.GetOption(StartOptionIds.KingdomIdKey) is ListAdvancedStartOption kingdomOption)
+            options.Add(CopyKingdomOption(kingdomOption, currentPolicy));
+        foreach (var modifier in modifiers)
+        {
+            if (!policy.ModifierLimits.TryGetValue(modifier.OptionId, out int limit)) continue;
+
+            var modifierOption = modifier.CreateOption(limit) ?? vanillaOptions.GetOption(modifier.OptionId);
+            if (modifierOption != null) options.Add(modifierOption);
+        }
+
+        return options;
+    }
+
+    /// <summary>Vanilla's start type list with only the starts <paramref name="policy"/> offers, locked by
+    /// <paramref name="currentPolicy"/>. Vanilla's own item locks are left out: the host decides what's offered, not the
+    /// joining player's single-player playthroughs.</summary>
+    internal static ListAdvancedStartOption CopyStartTypeOption(ListAdvancedStartOption option, AdvancedStartPolicy policy,
+        Func<AdvancedStartPolicy> currentPolicy)
     {
         var items = new List<(string Identifier, ListAdvancedStartOption.ListItemCondition Condition)>();
         foreach (var item in option.GetItems())
@@ -343,7 +333,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
 
             ListAdvancedStartOption.ListItemCondition locked = (StartOptions options, out TextObject disabledText) =>
             {
-                string lockId = GetStartTypeLockId(serverPolicy ?? policy, item.Identifier, ListedKingdomIds(options));
+                string lockId = GetStartTypeLockId(currentPolicy(), item.Identifier, ListedKingdomIds(options));
                 return IsLocked(lockId, out disabledText);
             };
             items.Add((item.Identifier, locked));
@@ -352,7 +342,9 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
         return new ListAdvancedStartOption(option.StringId, option.CategoryId, items, option.GetIsHidden, GetOpeningStartType(policy));
     }
 
-    internal ListAdvancedStartOption CopyKingdomOption(ListAdvancedStartOption option, AdvancedStartPolicy policy)
+    /// <summary>Vanilla's kingdom list locked by <paramref name="currentPolicy"/>. Vanilla's own item locks are left out
+    /// because they read world scenario options this window doesn't have.</summary>
+    internal static ListAdvancedStartOption CopyKingdomOption(ListAdvancedStartOption option, Func<AdvancedStartPolicy> currentPolicy)
     {
         var items = new List<(string Identifier, ListAdvancedStartOption.ListItemCondition Condition)>();
         foreach (var item in option.GetItems())
@@ -360,7 +352,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
             ListAdvancedStartOption.ListItemCondition locked = (StartOptions options, out TextObject disabledText) =>
             {
                 string startType = options.GetOption(StartOptionIds.StartTypeId)?.GetValue<string>();
-                return IsLocked(GetKingdomLockId(serverPolicy ?? policy, startType, item.Identifier), out disabledText);
+                return IsLocked(GetKingdomLockId(currentPolicy(), startType, item.Identifier), out disabledText);
             };
             items.Add((item.Identifier, locked));
         }
@@ -382,12 +374,18 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
         return lockId != null;
     }
 
-    public void EndJoin()
+    /// <summary>What the client sends: every option's value, not just changed ones, so the server doesn't need vanilla's
+    /// defaults to read the pick. <see cref="ReadModifierValue"/> reads the modifiers back.</summary>
+    internal static AdvancedStartSelection[] ToSelections(StartOptions picked) =>
+        picked.GetAllOptions()
+            .Select(option => new AdvancedStartSelection(option.StringId, option.Value.GetData()?.ToString()))
+            .ToArray();
+
+    // An on/off option is sent as "True" or "False" and a number option as its number.
+    private static int ReadModifierValue(string value)
     {
-        startOptionsView?.Remove();
-        startOptionsView = null;
-        serverPolicy = null;
-        startOptionsSkipped = false;
+        if (bool.TryParse(value, out bool ticked)) return ticked ? 1 : 0;
+        return int.TryParse(value, out int number) ? number : 0;
     }
 
     public bool ApplySelections(Hero hero, AdvancedStartSelection[] selections)
@@ -397,10 +395,6 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
         {
             // Picked against a fresh policy because the world can move on, or another player take the kingdom, after the window opened.
             var pick = PickStart(CreatePolicy(), startTypes, modifiers, selections);
-            if (!pick.StartApplies)
-                Logger.Warning("Start type {StartType} with kingdom {KingdomId} can't be applied to {Hero}; keeping the default start",
-                    pick.StartTypeId, pick.KingdomId, hero.StringId);
-
             if (pick.StartType == null && pick.Modifiers.Length == 0)
             {
                 applied = pick.StartApplies;
@@ -408,6 +402,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
             }
 
             var party = hero.PartyBelongedTo;
+            var oldKingdom = hero.Clan.Kingdom;
             try
             {
                 using (new MainHeroSubstitutionScope(hero, party))
@@ -420,11 +415,13 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
                     party.MemberRoster.UpdateVersion();
                 }
             }
-            finally
+            catch (Exception exception)
             {
-                // What the start already changed stays even if it threw partway, so every client still gets it.
-                ReplicateAppliedStart(hero, party);
+                Logger.Error(exception, "Failed partway through applying start type {StartType} to {Hero}", pick.StartType?.Id, hero.StringId);
             }
+
+            // What the start already changed stays even if it threw partway, so every client still gets it.
+            ReplicateAppliedStart(hero, party, oldKingdom);
         }, blocking: true, context: nameof(ApplySelections));
 
         return applied;
@@ -433,10 +430,8 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
     /// <summary>The start and modifiers to give a joining player, each modifier with its picked value capped at the
     /// host's limit. A start the policy no longer allows falls back to the default start, reported as not applied,
     /// and the modifiers still apply.</summary>
-    internal static (IAdvancedStartType StartType, string StartTypeId, string KingdomId,
-        (IAdvancedStartModifier Modifier, int Value)[] Modifiers, bool StartApplies)
-        PickStart(AdvancedStartPolicy policy, IEnumerable<IAdvancedStartType> startTypes,
-            IEnumerable<IAdvancedStartModifier> modifiers, AdvancedStartSelection[] selections)
+    internal static AdvancedStartPick PickStart(AdvancedStartPolicy policy, IEnumerable<IAdvancedStartType> startTypes,
+        IEnumerable<IAdvancedStartModifier> modifiers, AdvancedStartSelection[] selections)
     {
         selections = selections ?? Array.Empty<AdvancedStartSelection>();
         string startTypeId = selections.FirstOrDefault(selection => selection.Id == StartOptionIds.StartTypeId)?.Value;
@@ -453,38 +448,35 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
             if (value > 0) pickedModifiers.Add((modifier, value));
         }
 
-        if (startTypeId == null || startTypeId == StartOptionIds.StartTypeDefaultId)
-        {
-            // Still the start the player gets, but reported as not applied when the host switched it off.
-            bool defaultOffered = policy?.StartTypes.Contains(StartOptionIds.StartTypeDefaultId) ?? true;
-            return (null, startTypeId, kingdomId, pickedModifiers.ToArray(), defaultOffered);
-        }
-
         var startType = startTypes.FirstOrDefault(candidate => candidate.Id == startTypeId);
-        bool startApplies = startType != null && CanApply(policy, startType, kingdomId);
-        return (startApplies ? startType : null, startTypeId, kingdomId, pickedModifiers.ToArray(), startApplies);
+        bool startApplies = StartApplies(policy, startTypeId, startType, kingdomId);
+        if (!startApplies)
+            Logger.Warning("Start type {StartType} with kingdom {KingdomId} can't be applied; keeping the default start",
+                startTypeId, kingdomId);
+
+        return new AdvancedStartPick(startApplies ? startType : null, kingdomId, pickedModifiers.ToArray(), startApplies);
     }
 
-    // The client sends an on/off option as "True" or "False" and a number option as its number.
-    private static int ReadModifierValue(string value)
+    private static bool StartApplies(AdvancedStartPolicy policy, string startTypeId, IAdvancedStartType startType, string kingdomId)
     {
-        if (bool.TryParse(value, out bool ticked)) return ticked ? 1 : 0;
-        return int.TryParse(value, out int number) ? number : 0;
-    }
+        // With the window off, the default start is the only one there is. One the host switched off is still what the
+        // player gets, but reported as not applied.
+        if (startTypeId == null || startTypeId == StartOptionIds.StartTypeDefaultId)
+            return policy == null || OffersDefaultStart(policy);
 
-    private static bool CanApply(AdvancedStartPolicy policy, IAdvancedStartType startType, string kingdomId)
-    {
-        if (policy == null || !policy.StartTypes.Contains(startType.Id)) return false;
-        if (GetStartTypeLockId(policy, startType.Id, policy.JoinableKingdomIds) != null) return false;
+        if (startType == null || policy == null || !policy.StartTypes.Contains(startType.Id)) return false;
+        if (!IsPickable(policy, startType.Id)) return false;
 
         return !startType.NeedsKingdom || GetKingdomLockId(policy, startType.Id, kingdomId) == null;
     }
 
     // Sends what the start changed that doesn't replicate by itself.
-    private void ReplicateAppliedStart(Hero hero, MobileParty party)
+    private void ReplicateAppliedStart(Hero hero, MobileParty party, Kingdom oldKingdom)
     {
+        var clan = hero.Clan;
+
         // The start made the player a ruler, so players still picking a start can no longer take this kingdom.
-        if (hero.Clan.Kingdom?.RulingClan == hero.Clan)
+        if (clan.Kingdom?.RulingClan == clan)
             messageBroker.Publish(this, new AdvancedStartPolicyChanged());
 
         // The start sets the party's position directly, which doesn't replicate, so force it like a teleport.
@@ -498,5 +490,58 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
         // The party visual was built in hero setup, before the start changed the hero's equipment. Clients redraw
         // theirs as each equipment slot write reaches them.
         party.Party.SetVisualAsDirty();
+
+        // Vanilla's kingdom starts set the clan's kingdom directly, which fires no kingdom change event, so other
+        // clients' nameplates never pick up the clan's new banner colours. The event replicates to them.
+        if (clan.Kingdom != oldKingdom)
+        {
+            var detail = clan.IsUnderMercenaryService
+                ? ChangeKingdomAction.ChangeKingdomActionDetail.JoinAsMercenary
+                : ChangeKingdomAction.ChangeKingdomActionDetail.JoinKingdom;
+            CampaignEventDispatcher.Instance.OnClanChangedKingdom(clan, oldKingdom, clan.Kingdom, detail, showNotification: false);
+        }
+    }
+
+    public void EndJoin()
+    {
+        startOptionsView?.Remove();
+        startOptionsView = null;
+        serverPolicy = null;
+        startOptionsSkipped = false;
+    }
+
+    public bool OffersWorldStarts() => OffersWorldStarts(startTypes, modConfig.Data.AdvancedStart);
+
+    internal static bool OffersWorldStarts(IEnumerable<IAdvancedStartType> startTypes, AdvancedStartConfigData config) =>
+        config?.Enabled != false && startTypes.Any(startType => startType.ChangesWorld && startType.IsOffered(config));
+
+    public void UpdateWorldStartsOffered(bool offered)
+    {
+        worldStartsOffered = offered;
+    }
+
+    public void RunAfterFirstResumeConfirmed(Action onStart)
+    {
+        if (!worldStartsOffered || firstResumeConfirmed || mapTimeTrackerInterface.HasCampaignStarted())
+        {
+            onStart();
+            return;
+        }
+
+        // A press while this or another popup is up is dropped rather than stacking a second popup.
+        if (InformationManager.IsAnyInquiryActive()) return;
+
+        InformationManager.ShowInquiry(new InquiryData(
+            GameTexts.FindText("str_coop_advanced_start_resume_title").ToString(),
+            GameTexts.FindText("str_coop_advanced_start_resume_text").ToString(),
+            true, true,
+            GameTexts.FindText("str_coop_advanced_start_resume_confirm").ToString(),
+            GameTexts.FindText("str_coop_advanced_start_resume_wait").ToString(),
+            () =>
+            {
+                firstResumeConfirmed = true;
+                onStart();
+            },
+            null));
     }
 }

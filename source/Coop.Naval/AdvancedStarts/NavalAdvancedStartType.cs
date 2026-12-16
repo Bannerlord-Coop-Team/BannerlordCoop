@@ -14,19 +14,19 @@ internal sealed class NavalAdvancedStartType : IAdvancedStartType
     {
         // Joins the kingdom through ChangeKingdomAction, which fires the kingdom change event itself.
         new NavalAdvancedStartType(StartOptionIds.StartTypeFleetAdmiralId, needsKingdom: true,
-            startTypes => startTypes?.FleetAdmiral, (behavior, kingdomId) => behavior.StartGameAsFleetAdmiral(kingdomId)),
+            config => config?.FleetAdmiral, (behavior, kingdomId) => behavior.StartGameAsFleetAdmiral(kingdomId)),
         new NavalAdvancedStartType(StartOptionIds.StartTypeMerchantVenturerId, needsKingdom: false,
-            startTypes => startTypes?.MerchantVenturer, (behavior, _) => behavior.StartGameAsMerchantVenturer(),
+            config => config?.MerchantVenturer, (behavior, _) => behavior.StartGameAsMerchantVenturer(),
             // Like vanilla's trader, it picks its caravan leader from the companions it just handed out.
             canRunInWorld: VanillaAdvancedStartType.HasFreeWanderer),
     };
 
-    private readonly Func<AdvancedStartTypesConfigData, bool?> isEnabled;
+    private readonly Func<AdvancedStartConfigData, bool?> isEnabled;
     private readonly Action<NavalAdvancedStartingPlayerOptionsCampaignBehavior, string> run;
     private readonly Func<bool> canRunInWorld;
 
     private NavalAdvancedStartType(string id, bool needsKingdom,
-        Func<AdvancedStartTypesConfigData, bool?> isEnabled,
+        Func<AdvancedStartConfigData, bool?> isEnabled,
         Action<NavalAdvancedStartingPlayerOptionsCampaignBehavior, string> run,
         Func<bool> canRunInWorld = null)
     {
@@ -45,7 +45,7 @@ internal sealed class NavalAdvancedStartType : IAdvancedStartType
     public bool NeedsKingdom { get; }
 
     // A missing key offers it.
-    public bool IsOffered(AdvancedStartConfigData config) => isEnabled(config?.StartTypes) != false;
+    public bool IsOffered(AdvancedStartConfigData config) => isEnabled(config) != false;
 
     public bool CanRunInWorld() => canRunInWorld?.Invoke() ?? true;
 

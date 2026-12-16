@@ -1,4 +1,4 @@
-using GameInterface.Services.UI.Credits;
+﻿using GameInterface.Services.UI.Credits;
 using TaleWorlds.ScreenSystem;
 
 namespace GameInterface.Services.UI.Donate;
@@ -38,5 +38,8 @@ internal static class CommunityLinks
         }
     }
 
-    private static void Open(string url) => System.Diagnostics.Process.Start(url);
+    internal static void Open(string url)
+    {
+        if (ContainerProvider.TryResolveLinkOpener(out var opener)) opener.Open(url);
+    }
 }

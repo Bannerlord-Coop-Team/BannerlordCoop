@@ -43,7 +43,7 @@ namespace Coop.Tests.Client.Services.Time
             var broker = new TestMessageBroker();
             var network = new TestNetwork();
             var mockTimeControlInterface = new Mock<ITimeControlInterface>();
-            var handler = new TimeHandler(broker, network, mockTimeControlInterface.Object, Mock.Of<IAdvancedStartInterface>());
+            var handler = new TimeHandler(broker, network, mockTimeControlInterface.Object, CreateAdvancedStartThatRunsAtOnce());
             var payload = new TimeSpeedChangedAttempted(TimeControlEnum.Play_1x);
             var message = new MessagePayload<TimeSpeedChangedAttempted>(null, payload);
 
@@ -92,8 +92,8 @@ namespace Coop.Tests.Client.Services.Time
                 new MessagePayload<NetworkMapEventLockChanged>(null, new NetworkMapEventLockChanged(1)));
 
             // Assert
-            var message = Assert.Single(broker.GetMessagesFromType<SendInformationMessage>());
-            Assert.Equal(MapEventTimeControlMessages.FastForwardDisabled, message.Text);
+            var message = Assert.Single(broker.GetMessagesFromType<ShowLocalizedInformation>());
+            Assert.Equal(MapEventTimeControlMessages.FastForwardDisabled.ToString(), message.Text.ToString());
         }
 
         [Fact]
@@ -113,9 +113,9 @@ namespace Coop.Tests.Client.Services.Time
                 new MessagePayload<NetworkMapEventLockChanged>(null, new NetworkMapEventLockChanged(0)));
 
             // Assert
-            Assert.Contains(
-                broker.GetMessagesFromType<SendInformationMessage>(),
-                m => m.Text == MapEventTimeControlMessages.FastForwardEnabled);
+            Assert.Single(
+                broker.GetMessagesFromType<ShowLocalizedInformation>(),
+                m => m.Text.ToString() == MapEventTimeControlMessages.FastForwardEnabled.ToString());
         }
 
         [Fact]
@@ -135,8 +135,8 @@ namespace Coop.Tests.Client.Services.Time
 
             // Assert
             Assert.Single(
-                broker.GetMessagesFromType<SendInformationMessage>(),
-                m => m.Text == MapEventTimeControlMessages.FastForwardDisabled);
+                broker.GetMessagesFromType<ShowLocalizedInformation>(),
+                m => m.Text.ToString() == MapEventTimeControlMessages.FastForwardDisabled.ToString());
         }
 
         [Fact]
@@ -157,9 +157,9 @@ namespace Coop.Tests.Client.Services.Time
                 new MessagePayload<TimeSpeedChangedAttempted>(null, new TimeSpeedChangedAttempted(TimeControlEnum.Play_2x)));
 
             // Assert
-            Assert.Contains(
-                broker.GetMessagesFromType<SendInformationMessage>(),
-                m => m.Text == MapEventTimeControlMessages.FastForwardBlocked(3));
+            Assert.Single(
+                broker.GetMessagesFromType<ShowLocalizedInformation>(),
+                m => m.Text.ToString() == MapEventTimeControlMessages.FastForwardBlocked(3).ToString());
             Assert.False(network.SentNetworkMessages.ContainsKey(peer.Id));
         }
 
@@ -171,7 +171,7 @@ namespace Coop.Tests.Client.Services.Time
             var network = new TestNetwork();
             var peer = network.CreatePeer();
             var mockTimeControlInterface = new Mock<ITimeControlInterface>();
-            var handler = new TimeHandler(broker, network, mockTimeControlInterface.Object, Mock.Of<IAdvancedStartInterface>());
+            var handler = new TimeHandler(broker, network, mockTimeControlInterface.Object, CreateAdvancedStartThatRunsAtOnce());
 
             handler.Handle_NetworkMapEventLockChanged(
                 new MessagePayload<NetworkMapEventLockChanged>(null, new NetworkMapEventLockChanged(1)));
@@ -195,9 +195,8 @@ namespace Coop.Tests.Client.Services.Time
             var network = new TestNetwork();
             var peer = network.CreatePeer();
             var advancedStart = new Mock<IAdvancedStartInterface>();
-            advancedStart.Setup(m => m.ResumeLocksWorldStarts()).Returns(true);
             Action onStart = null;
-            advancedStart.Setup(m => m.ConfirmFirstResume(It.IsAny<Action>())).Callback<Action>(action => onStart = action);
+            advancedStart.Setup(m => m.RunAfterFirstResumeConfirmed(It.IsAny<Action>())).Callback<Action>(action => onStart = action);
             var handler = new TimeHandler(broker, network, new Mock<ITimeControlInterface>().Object, advancedStart.Object);
 
             // Act
@@ -213,25 +212,11 @@ namespace Coop.Tests.Client.Services.Time
             Assert.Equal(TimeControlEnum.Play_1x, Assert.IsType<NetworkRequestTimeSpeedChange>(sent).NewControlMode);
         }
 
-        [Fact]
-        public void TimeSpeedChanged_PauseWhileWorldStartsOpen_SendsWithoutAsking()
+        private static IAdvancedStartInterface CreateAdvancedStartThatRunsAtOnce()
         {
-            // Arrange
-            var broker = new TestMessageBroker();
-            var network = new TestNetwork();
-            var peer = network.CreatePeer();
             var advancedStart = new Mock<IAdvancedStartInterface>();
-            advancedStart.Setup(m => m.ResumeLocksWorldStarts()).Returns(true);
-            var handler = new TimeHandler(broker, network, new Mock<ITimeControlInterface>().Object, advancedStart.Object);
-
-            // Act
-            handler.Handle_TimeSpeedChanged(
-                new MessagePayload<TimeSpeedChangedAttempted>(null, new TimeSpeedChangedAttempted(TimeControlEnum.Pause)));
-
-            // Assert
-            var sent = Assert.Single(network.GetPeerMessages(peer));
-            Assert.Equal(TimeControlEnum.Pause, Assert.IsType<NetworkRequestTimeSpeedChange>(sent).NewControlMode);
-            advancedStart.Verify(m => m.ConfirmFirstResume(It.IsAny<Action>()), Times.Never);
+            advancedStart.Setup(m => m.RunAfterFirstResumeConfirmed(It.IsAny<Action>())).Callback<Action>(onStart => onStart());
+            return advancedStart.Object;
         }
     }
 }

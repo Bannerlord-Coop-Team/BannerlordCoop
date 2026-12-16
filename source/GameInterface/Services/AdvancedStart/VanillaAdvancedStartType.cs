@@ -2,7 +2,6 @@
 using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using StartOptionIds = TaleWorlds.CampaignSystem.AdvancedStartOptions.DefaultAdvancedStartOptions;
 
@@ -39,26 +38,26 @@ public sealed class VanillaAdvancedStartType : IAdvancedStartType
     internal static readonly VanillaAdvancedStartType[] All =
     {
         new VanillaAdvancedStartType(StartOptionIds.StartTypeOutlawId, changesWorld: false, needsKingdom: false,
-            startTypes => startTypes?.Outlaw, (behavior, _) => behavior.StartGameAsOutlaw()),
+            config => config?.Outlaw, (behavior, _) => behavior.StartGameAsOutlaw()),
         new VanillaAdvancedStartType(StartOptionIds.StartTypeBeggarId, changesWorld: false, needsKingdom: false,
-            startTypes => startTypes?.Beggar, (behavior, _) => behavior.StartGameAsBeggar()),
+            config => config?.Beggar, (behavior, _) => behavior.StartGameAsBeggar()),
         new VanillaAdvancedStartType(StartOptionIds.StartTypeTraderId, changesWorld: true, needsKingdom: false,
-            startTypes => startTypes?.Trader, (behavior, _) => behavior.StartGameAsTrader(),
+            config => config?.Trader, (behavior, _) => behavior.StartGameAsTrader(),
             canRunInWorld: HasFreeWanderer),
         new VanillaAdvancedStartType(StartOptionIds.StartTypeMercenaryId, changesWorld: true, needsKingdom: true,
-            startTypes => startTypes?.Mercenary, (behavior, kingdomId) => behavior.StartGameAsMercenary(kingdomId)),
+            config => config?.Mercenary, (behavior, kingdomId) => behavior.StartGameAsMercenary(kingdomId)),
         new VanillaAdvancedStartType(StartOptionIds.StartTypeVassalId, changesWorld: true, needsKingdom: true,
-            startTypes => startTypes?.Vassal, (behavior, kingdomId) => behavior.StartGameAsVassal(kingdomId)),
+            config => config?.Vassal, (behavior, kingdomId) => behavior.StartGameAsVassal(kingdomId)),
         new VanillaAdvancedStartType(StartOptionIds.StartTypeKingId, changesWorld: true, needsKingdom: true,
-            startTypes => startTypes?.King, (behavior, kingdomId) => behavior.StartGameAsRuler(kingdomId)),
+            config => config?.King, (behavior, kingdomId) => behavior.StartGameAsRuler(kingdomId)),
     };
 
-    private readonly Func<AdvancedStartTypesConfigData, bool?> isEnabled;
+    private readonly Func<AdvancedStartConfigData, bool?> isEnabled;
     private readonly Action<CampaignAdvancedStartingPlayerOptionsCampaignBehavior, string> run;
     private readonly Func<bool> canRunInWorld;
 
     private VanillaAdvancedStartType(string id, bool changesWorld, bool needsKingdom,
-        Func<AdvancedStartTypesConfigData, bool?> isEnabled,
+        Func<AdvancedStartConfigData, bool?> isEnabled,
         Action<CampaignAdvancedStartingPlayerOptionsCampaignBehavior, string> run,
         Func<bool> canRunInWorld = null)
     {
@@ -74,7 +73,7 @@ public sealed class VanillaAdvancedStartType : IAdvancedStartType
     public bool ChangesWorld { get; }
     public bool NeedsKingdom { get; }
 
-    public bool IsOffered(AdvancedStartConfigData config) => isEnabled(config?.StartTypes) != false;
+    public bool IsOffered(AdvancedStartConfigData config) => isEnabled(config) != false;
 
     public bool CanRunInWorld() => canRunInWorld?.Invoke() ?? true;
 
@@ -89,18 +88,6 @@ public sealed class VanillaAdvancedStartType : IAdvancedStartType
         if (behavior == null)
             throw new InvalidOperationException($"No {nameof(CampaignAdvancedStartingPlayerOptionsCampaignBehavior)} to run start type {Id}");
 
-        var clan = hero.Clan;
-        var oldKingdom = clan.Kingdom;
         run(behavior, kingdomId);
-
-        // Vanilla's kingdom starts set the clan's kingdom directly, which fires no kingdom change event, so other
-        // clients' nameplates never pick up the clan's new banner colours. The event replicates to them.
-        if (clan.Kingdom != oldKingdom)
-        {
-            var detail = clan.IsUnderMercenaryService
-                ? ChangeKingdomAction.ChangeKingdomActionDetail.JoinAsMercenary
-                : ChangeKingdomAction.ChangeKingdomActionDetail.JoinKingdom;
-            CampaignEventDispatcher.Instance.OnClanChangedKingdom(clan, oldKingdom, clan.Kingdom, detail, showNotification: false);
-        }
     }
 }

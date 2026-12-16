@@ -12,23 +12,23 @@ public class AdvancedStartPolicy
     [ProtoMember(1)]
     public readonly string[] StartTypes;
     /// <summary>The campaign has been resumed, so start types that change the world are locked.</summary>
-    [ProtoMember(3)]
+    [ProtoMember(2)]
     public readonly bool WorldStarted;
     /// <summary>Kingdoms whose resolved kingdom a player already rules, which a king start can't take.</summary>
-    [ProtoMember(4)]
+    [ProtoMember(3)]
     public readonly string[] PlayerRuledKingdomIds;
     /// <summary>Kingdoms a kingdom start can join in this world, by the id the window lists them under. World
     /// scenarios eliminate some and merge others, such as the imperial kingdoms in a United Empire world.</summary>
-    [ProtoMember(5)]
+    [ProtoMember(4)]
     public readonly string[] JoinableKingdomIds;
     /// <summary>Offered start types that change the world, locked once <see cref="WorldStarted"/>.</summary>
-    [ProtoMember(6)]
+    [ProtoMember(5)]
     public readonly string[] WorldStartTypes;
     /// <summary>Offered start types that join the kingdom picked in the KingdomId option.</summary>
-    [ProtoMember(7)]
+    [ProtoMember(6)]
     public readonly string[] KingdomStartTypes;
     /// <summary>The modifiers a joining player can set on top of their start, by option id, with the most they can pick.</summary>
-    [ProtoMember(8)]
+    [ProtoMember(7)]
     public readonly Dictionary<string, int> ModifierLimits;
 
     public AdvancedStartPolicy(string[] startTypes, string[] worldStartTypes, string[] kingdomStartTypes,

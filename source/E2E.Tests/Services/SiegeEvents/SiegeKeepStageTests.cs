@@ -3,7 +3,6 @@ using Common.Util;
 using E2E.Tests.Services.MapEvents;
 using E2E.Tests.Util;
 using GameInterface.Services.Entity;
-using GameInterface.Services.Hideouts;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Tests.Utils;
 using GameInterface.Services.MapEvents.Handlers;
@@ -67,13 +66,13 @@ public class SiegeKeepStageTests : MapEventTestBase
         Assert.Equal(new[] { JoinerEscorts, LeaderEscorts }, choosing.Select(message => message.EscortAllowance).OrderBy(x => x));
 
         Server.SimulateMessage(clients[0].NetPeer, new NetworkSiegeKeepEntryRequest("leader-pick", keep.Battle.MapEventId,
-            queryOnly: false, new[] { new HideoutTroopSelectionEntry(keep.LeaderCharacterId, 1), new HideoutTroopSelectionEntry(keep.EscortId, 5) }));
+            queryOnly: false, new[] { new TroopSelectionEntry(keep.LeaderCharacterId, 1), new TroopSelectionEntry(keep.EscortId, 5) }));
         var leaderReply = Reply("leader-pick");
         Assert.True(leaderReply.Accepted, leaderReply.Reason);
         Assert.False(leaderReply.IsLocked);
 
         Server.SimulateMessage(clients[1].NetPeer, new NetworkSiegeKeepEntryRequest("joiner-pick", keep.Battle.MapEventId,
-            queryOnly: false, new[] { new HideoutTroopSelectionEntry(keep.EscortId, 2) }));
+            queryOnly: false, new[] { new TroopSelectionEntry(keep.EscortId, 2) }));
         var joinerReply = Reply("joiner-pick");
         Assert.True(joinerReply.Accepted, joinerReply.Reason);
         Assert.True(joinerReply.IsLocked);
@@ -152,7 +151,7 @@ public class SiegeKeepStageTests : MapEventTestBase
         Server.Call(() => Server.SimulateMessage(clients[1].NetPeer,
             new NetworkChangeBattleState(keep.Battle.MapEventId, BattleState.DefenderPullBack, 1)), keep.DisabledMethods);
         Server.SimulateMessage(clients[0].NetPeer, new NetworkSiegeKeepEntryRequest("query-after-late-apply",
-            keep.Battle.MapEventId, queryOnly: true, Array.Empty<HideoutTroopSelectionEntry>()));
+            keep.Battle.MapEventId, queryOnly: true, Array.Empty<TroopSelectionEntry>()));
 
         var reply = Reply("query-after-late-apply");
         Assert.True(reply.Accepted, reply.Reason);
@@ -224,7 +223,7 @@ public class SiegeKeepStageTests : MapEventTestBase
         Assert.Single(choosing, message => !message.IsSeated);
 
         Server.SimulateMessage(clients[0].NetPeer, new NetworkSiegeKeepEntryRequest("leader-alone", keep.Battle.MapEventId,
-            queryOnly: false, Array.Empty<HideoutTroopSelectionEntry>()));
+            queryOnly: false, Array.Empty<TroopSelectionEntry>()));
         Assert.True(Reply("leader-alone").IsLocked);
         StartKeepMission(keep, expectedStarts: 1);
     }
@@ -243,7 +242,7 @@ public class SiegeKeepStageTests : MapEventTestBase
         }, keep.DisabledMethods);
 
         Server.SimulateMessage(clients[0].NetPeer, new NetworkSiegeKeepEntryRequest("leader-after-leave",
-            keep.Battle.MapEventId, queryOnly: false, new[] { new HideoutTroopSelectionEntry(keep.LeaderCharacterId, 1) }));
+            keep.Battle.MapEventId, queryOnly: false, new[] { new TroopSelectionEntry(keep.LeaderCharacterId, 1) }));
         Assert.True(Reply("leader-after-leave").IsLocked);
         Assert.Equal(1, LockedSeats());
         StartKeepMission(keep, expectedStarts: 1);
@@ -282,7 +281,7 @@ public class SiegeKeepStageTests : MapEventTestBase
         }, keep.DisabledMethods);
 
         Server.SimulateMessage(clients[0].NetPeer, new NetworkSiegeKeepEntryRequest("hall-query", keep.Battle.MapEventId,
-            queryOnly: true, Array.Empty<HideoutTroopSelectionEntry>()));
+            queryOnly: true, Array.Empty<TroopSelectionEntry>()));
 
         var reply = Reply("hall-query");
         Assert.True(reply.Accepted, reply.Reason);

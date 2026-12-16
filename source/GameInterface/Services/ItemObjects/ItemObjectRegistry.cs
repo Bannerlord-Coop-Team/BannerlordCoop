@@ -13,7 +13,7 @@ namespace GameInterface.Services.ItemObjects;
 
 public class ItemObjectRegistry : AutoRegistryBase<ItemObject>
 {
-    private const string IdPrefix = nameof(ItemObject) + "_";
+    internal const string IdPrefix = nameof(ItemObject) + "_";
     private readonly HashSet<uint> handlesKnownToClients = new();
     private bool seededKnownHandles;
 
@@ -43,6 +43,14 @@ public class ItemObjectRegistry : AutoRegistryBase<ItemObject>
         if (seedKnownHandles)
             seededKnownHandles = true;
     }
+
+    // True only for an item held under IdPrefix + StringId that is neither a Created_ nor a player crafted item
+    // and is the game list's own entry for its StringId, because every peer loads that same object from its modules
+    internal static bool IsOnEveryPeer(ItemObject item, string coopId, ItemObject listedItem) =>
+        coopId == IdPrefix + item.StringId &&
+        !item.StringId.StartsWith(AutoRegistryFactory.CreatedIdPrefix, StringComparison.Ordinal) &&
+        !item.IsCraftedByPlayer &&
+        listedItem == item;
 
     public bool TryRegisterExistingItem(
         ItemObject item,

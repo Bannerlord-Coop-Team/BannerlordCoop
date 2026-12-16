@@ -4,6 +4,7 @@ using Coop.Core.Client.Messages;
 using Coop.Core.Client.Services.Connection.Handlers;
 using Coop.Core.Common;
 using Coop.Core.Common.Services.Connection.Messages;
+using Coop.Tests.Extensions;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.UI.Interfaces;
@@ -11,6 +12,7 @@ using LiteNetLib;
 using Moq;
 using System;
 using System.Threading;
+using TaleWorlds.Localization;
 using Xunit;
 
 namespace Coop.Tests.Client.Services.Connection.Handlers;
@@ -58,7 +60,7 @@ public class DisconnectHandlerTests
             throw new OperationCanceledException("The game-thread session ended before the blocking Run action completed.");
         });
 
-        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
         // That teardown already ended coop.
         Assert.Empty(messageBroker.GetMessagesFromType<EndCoopMode>());
     }
@@ -71,7 +73,7 @@ public class DisconnectHandlerTests
         using var session = new CancellationTokenSource();
         RunServerDisconnect(messageBroker, finalizer, session, () => session.Cancel());
 
-        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
         Assert.Empty(messageBroker.GetMessagesFromType<EndCoopMode>());
     }
 
@@ -85,11 +87,11 @@ public class DisconnectHandlerTests
         // next tick and its teardown ends the session before this handler's finalize reaches the game thread.
         RunServerDisconnect(messageBroker, finalizer, session, () =>
         {
-            finalizer.Finalize("Client has been stopped");
+            finalizer.Finalize(new TextObject("Client has been stopped"));
             session.Cancel();
         });
 
-        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
         Assert.Single(messageBroker.GetMessagesFromType<EndCoopMode>());
     }
 
@@ -102,9 +104,9 @@ public class DisconnectHandlerTests
         RunServerDisconnect(messageBroker, finalizer, session, () => { });
 
         // The state's MainMenuEntered handler on a later tick, before the queued teardown runs.
-        finalizer.Finalize("Client has been stopped");
+        finalizer.Finalize(new TextObject("Client has been stopped"));
 
-        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
     }
 
     [Fact]
@@ -115,12 +117,12 @@ public class DisconnectHandlerTests
         using var session = new CancellationTokenSource();
         RunServerDisconnect(messageBroker, finalizer, session, () =>
         {
-            finalizer.Finalize("Client has been stopped");
+            finalizer.Finalize(new TextObject("Client has been stopped"));
             session.Cancel();
             throw new OperationCanceledException("The game-thread session ended before the blocking Run action completed.");
         });
 
-        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(RestartingMessage, Assert.Single(messageBroker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
         Assert.Single(messageBroker.GetMessagesFromType<EndCoopMode>());
     }
 
@@ -153,9 +155,9 @@ public class DisconnectHandlerTests
         // cancels the network session, which would drop GoToMainMenu's still-queued blocking
         // EndGame marshal and strand the player in a campaign with no coop container.
         var sequence = new MockSequence();
-        finalizer.InSequence(sequence).Setup(value => value.SetCloseText(expectedMessage));
+        finalizer.InSequence(sequence).Setup(value => value.SetCloseText(TextArg.Rendered(expectedMessage)));
         gameState.InSequence(sequence).Setup(value => value.GoToMainMenu());
-        finalizer.InSequence(sequence).Setup(value => value.Finalize(expectedMessage));
+        finalizer.InSequence(sequence).Setup(value => value.Finalize(TextArg.Rendered(expectedMessage)));
         using var handler = new DisconnectHandler(
             messageBroker,
             finalizer.Object,
@@ -165,8 +167,8 @@ public class DisconnectHandlerTests
             handler,
             new NetworkDisconnected(new DisconnectInfo { Reason = reason }, serverReason));
 
-        finalizer.Verify(value => value.SetCloseText(expectedMessage), Times.Once);
+        finalizer.Verify(value => value.SetCloseText(TextArg.Rendered(expectedMessage)), Times.Once);
         gameState.Verify(value => value.GoToMainMenu(), Times.Once);
-        finalizer.Verify(value => value.Finalize(expectedMessage), Times.Once);
+        finalizer.Verify(value => value.Finalize(TextArg.Rendered(expectedMessage)), Times.Once);
     }
 }
