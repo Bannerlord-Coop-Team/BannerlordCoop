@@ -34,10 +34,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             Guid mountId = Guid.NewGuid();
             Configure(controller, CreateManifest(Guid.NewGuid(), riderId, mountId));
             var registry = observer.Resolve<INetworkAgentRegistry>();
-            Agent rider = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop));
-            Agent mount = mock.SpawnMount(rider);
-            Assert.True(registry.TryRegisterAgent("victim", riderId, rider));
-            Assert.True(registry.TryRegisterAgent("victim", mountId, mount));
+            var (rider, _) = SpawnMountedFighter(mock, registry, "victim", riderId, mountId);
 
             var horse = new TournamentAgentRuntimeData(
                 mountId, 75, Array.Empty<TournamentMissionWeaponData>(), currentEquipment: null);
