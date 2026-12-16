@@ -4,6 +4,7 @@ using System.Linq;
 using Common.Logging;
 using Common.Messaging;
 using Common.Network;
+using Common.Network.Messages;
 using Common.Util;
 using Coop.Core.Server.Services.Instances.Handlers;
 using E2E.Tests.Environment.Instance;
@@ -167,6 +168,45 @@ public class BattleSimulationCompletionTests : MapEventTestBase
         {
             OutputSinkManager.RemoveLogCallback(RecordExpiry);
         }
+    }
+
+    // The owner's disconnect cancels a simulation no round can decide without anyone leaving the battle, so the
+    // conclusion retry applies the refused finalize the simulation held back (BR-017).
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void SimulationOwnerDisconnecting_AppliesTheRefusalTheSimulationHeldBack()
+    {
+        var context = CreateServerMapEvent();
+        var client = Clients.First();
+        var joinerPartyId = JoinNewServerPartyToSide(context.MapEventId, BattleSideEnum.Attacker);
+        RegisterAsPlayerParty("1", TestEnvironment.CreateRegisteredObject<Hero>(), joinerPartyId);
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("1", client.NetPeer);
+        // The disconnect resolves the remaining rounds first; with none able to decide it, the simulation is cancelled.
+        var undecidedRounds = MapEventDisabledMethods
+            .Append(AccessTools.Method(typeof(MapEvent), nameof(MapEvent.SimulatePlayerEncounterBattle)))
+            .ToList();
+
+        Server.Call(() =>
+        {
+            var broker = Server.Resolve<IMessageBroker>();
+            Server.Resolve<ServerBattleCompletionHandler>().ConclusionRetryDelay = TimeSpan.Zero;
+            StartAcceptedSimulation(client, context, joinerPartyId);
+            broker.Publish(this, new SideLeaderFinalizeRefused(context.MapEventId, Stopwatch.GetTimestamp()));
+            broker.Publish(this, new PlayerDisconnected(client.NetPeer, default));
+            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleSimulationCancelled>());
+        }, undecidedRounds);
+        // Other handlers queue their own disconnect cleanup; none of it applies the refusal.
+        Server.PumpGameThread();
+        Assert.Empty(Server.InternalMessages.GetMessages<MapEventFinalizeAttempted>());
+
+        Server.Call(() =>
+        {
+            Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick());
+
+            Assert.Single(Server.InternalMessages.GetMessages<MapEventFinalizeAttempted>());
+            Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _),
+                "the disconnect's cancelled simulation left the refused battle open");
+        }, undecidedRounds);
     }
 
     [Fact]

@@ -276,10 +276,13 @@ public class ServerBattleCompletionHandler : IHandler
         if (!objectManager.TryGetObjectWithLogging<MapEvent>(instanceId, out var mapEvent))
             return;
 
-        // A simulation owning the battle holds the refusal back. A joiner that cancels it leaves the battle, and that
-        // leave's BattleJoinCancelled checks again.
+        // A simulation owning the battle holds the refusal back. A disconnect or hostile-action cancel leaves no one to
+        // check again, so the conclusion retry does.
         if (stalledMapEventResolver.IsBattleModeBusy(mapEvent))
+        {
+            conclusionRetries[instanceId] = DateTime.UtcNow + ConclusionRetryDelay;
             return;
+        }
 
         if (!completionTracker.TryTakeRefusedFinalize(instanceId))
             return;
