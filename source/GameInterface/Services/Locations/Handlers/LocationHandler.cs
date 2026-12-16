@@ -208,7 +208,7 @@ public class LocationHandler : IHandler
 
             using (new AllowedThread())
             {
-                // The dead agent is already gone. Notifying the mission again can fade a survivor of the same template.
+                // The dead agent is already gone, so there is nothing to fade.
                 LocationCharacterListPatches.RemoveEntry(roster, location, entry, notifyMission: !removal.AgentAlreadyRemoved);
             }
         }, context: nameof(Handle_NetworkRemoveLocationCharacter));

@@ -243,8 +243,9 @@ public class LocationCharacterListSyncTests : IDisposable
         TestEnvironment.AddCharacterToLocation(locationId, TestEnvironment.CreateSyncedCharacter());
         Assert.True(client.ObjectManager.TryGetObject<Location>(locationId, out var location));
         client.Call(() => Assert.True(client.ObjectManager.Remove(location)));
+        bool? registered = null;
         void Register(MessagePayload<DeferredLocationRegistration> _)
-            => GameThread.RunSafe(() => Assert.True(client.ObjectManager.AddExisting(locationId, location)));
+            => GameThread.RunSafe(() => registered = client.ObjectManager.AddExisting(locationId, location));
         var messages = client.Resolve<IMessageBroker>();
         messages.Subscribe<DeferredLocationRegistration>(Register);
         try
@@ -255,6 +256,7 @@ public class LocationCharacterListSyncTests : IDisposable
             Assert.Single(location.GetCharacterList());
 
             client.PumpGameThread();
+            Assert.True(registered);
         }
         finally
         {
