@@ -216,15 +216,14 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         TournamentSessionSnapshot snapshot = CreateLiveMatchSnapshot(peer);
         Assert.True(
             TournamentSpawnManifestValidator.IsValid(manifest, snapshot, out string rejectionReason), rejectionReason);
-        var controllers = new Dictionary<EnvironmentInstance, CoopTournamentController>();
+        var behaviors = new Dictionary<EnvironmentInstance, CoopTournamentBehavior>();
         foreach (var client in new[] { host, observer })
         {
             client.Call(() =>
             {
                 var mock = CreateConnectedMission(fixture, client, "mission");
                 var controller = client.Resolve<CoopTournamentController>();
-                Configure(controller, manifest, snapshot);
-                controllers[client] = controller;
+                behaviors[client] = Configure(controller, manifest, snapshot);
                 if (client == host) StageRuntimeStatePublisher(mock, controller);
                 var registry = client.Resolve<INetworkAgentRegistry>();
                 Agent attacker = mock.SpawnAgent(
@@ -252,8 +251,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             var registry = host.Resolve<INetworkAgentRegistry>();
             Assert.True(registry.TryGetAgentInfo(attackerId, out var attackerInfo));
             // A score the observer lacks makes the same packet apply team scores after the horse's health.
-            var attackerTeam = GetField<CoopTournamentBehavior>(
-                controllers[host], "tournamentBehavior").CurrentMatch.Teams.First();
+            var attackerTeam = behaviors[host].CurrentMatch.Teams.First();
             attackerTeam.Participants.First().AddScore(3);
             host.Resolve<IMessageBroker>().Publish(
                 this,
@@ -274,8 +272,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
                 observer.Resolve<INetworkAgentRegistry>().TryGetAgentInfo(mountId, out var mountInfo),
                 "Runtime state dropped the horse");
             Assert.Equal(hostMountHealth, mountInfo.Agent.Health);
-            Assert.Equal(hostAttackerTeamScore, GetField<CoopTournamentBehavior>(
-                controllers[observer], "tournamentBehavior").CurrentMatch.Teams.First().Score);
+            Assert.Equal(hostAttackerTeamScore, behaviors[observer].CurrentMatch.Teams.First().Score);
         });
     }
 
@@ -355,7 +352,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         });
     }
 
-    private static void Configure(
+    private static CoopTournamentBehavior Configure(
         CoopTournamentController controller,
         TournamentSpawnManifestData manifest,
         TournamentSessionSnapshot snapshot = null)
@@ -364,7 +361,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             "session", "mission", 1, 1, "match", "host", Array.Empty<string>()));
         SetField(controller, "snapshot", snapshot ?? CreateSnapshot());
         SetField(controller, "latestManifest", manifest);
-        if (snapshot == null) return;
+        if (snapshot == null) return null;
 
         // Like the controller's Initialize, a live bracket comes with its native tournament behavior.
         BannerManager.Initialize();
@@ -374,6 +371,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         var behavior = ObjectHelper.SkipConstructor<CoopTournamentBehavior>();
         new TournamentNativeBracketHydrator(objects.Object).Apply(behavior, snapshot);
         SetField(controller, "tournamentBehavior", behavior);
+        return behavior;
     }
 
     private static (Agent Rider, Agent Mount) SpawnMountedFighter(
