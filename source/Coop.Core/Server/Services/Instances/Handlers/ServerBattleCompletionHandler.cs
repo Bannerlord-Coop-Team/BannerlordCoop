@@ -393,7 +393,7 @@ public class ServerBattleCompletionHandler : IHandler
             // A new instance of the map event must not inherit the kept-host deadline of the one that emptied.
             if (entry.IsFirstMember)
                 keptHostDeadlines.Remove(entry.InstanceId);
-            // Only a battle gets a refused finalize, and nothing would clear another instance's start.
+            // Only a battle gets a refused finalize, and nothing would clear a non-battle instance's start.
             if (entry.IsFirstMember && objectManager.TryGetObject<MapEvent>(entry.InstanceId, out _))
                 completionTracker.MissionStarted(entry.InstanceId);
             RemovePendingJoiner(entry.InstanceId, entry.ControllerId, Guid.Empty);

@@ -1,8 +1,10 @@
 ﻿using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using Common.Messaging;
 using Common.Network;
 using Common.Util;
+using Coop.Core.Server.Services.Instances.Handlers;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.MapEvents;
@@ -10,6 +12,7 @@ using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Participation;
+using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Settlements.Messages;
 using GameInterface.Services.SiegeEvents.Handlers;
@@ -108,6 +111,33 @@ public class BattleSimulationCompletionTests : MapEventTestBase
             var results = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkCommitMapEventResults>());
             // Only parties kept in the winners get a loot entry, even when it's empty.
             Assert.Contains(results.PlayerMapEventPartyId, results.PlayerLootData.LootedItems.Keys);
+        }, MapEventDisabledMethods);
+    }
+
+    // The server's own simulation start drops a side leader's refused finalize, so the join that held the battle
+    // expiring later does not end the battle under the simulation (BR-017).
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void SimulationAcceptedWhileAJoinHeldTheBattle_KeepsItWhenTheJoinExpires()
+    {
+        var context = CreateServerMapEvent();
+        var client = Clients.First();
+        RegisterAsPlayerParty("1", TestEnvironment.CreateRegisteredObject<Hero>(), context.AttackerPartyId);
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("1", client.NetPeer);
+
+        Server.Call(() =>
+        {
+            var broker = Server.Resolve<IMessageBroker>();
+            Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero;
+            broker.Publish(Clients.Last().NetPeer,
+                new BattleJoinAccepted(context.MapEventId, "joiner", Guid.NewGuid()));
+            broker.Publish(this, new SideLeaderFinalizeRefused(context.MapEventId, Stopwatch.GetTimestamp()));
+            StartAcceptedSimulation(client, context);
+
+            broker.Publish(this, new CampaignTick());
+
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _),
+                "the expired join applied a refusal the simulation had dropped");
         }, MapEventDisabledMethods);
     }
 

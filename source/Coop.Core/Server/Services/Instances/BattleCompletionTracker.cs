@@ -49,6 +49,8 @@ public interface IBattleCompletionTracker
 
     void ForgetRefusedFinalize(string instanceId);
 
+    /// <summary>Stamps the battle's current mission start on the <see cref="Stopwatch"/> clock that a refusal's arrival
+    /// uses. A first member's <see cref="ResetMember"/> clears it, so call this after that.</summary>
     void MissionStarted(string instanceId);
 
     void HostAssigned(string instanceId, string hostControllerId, int hostEpoch);

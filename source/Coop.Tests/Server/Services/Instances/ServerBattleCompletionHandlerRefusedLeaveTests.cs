@@ -19,7 +19,6 @@ using Missions.Messages;
 using Moq;
 using Serilog;
 using System;
-using System.Diagnostics;
 using System.Net;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -38,6 +37,8 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     private const string HostControllerId = "host";
     private const string LeaderControllerId = "leader";
     private const string JoinerControllerId = "joiner";
+    // What the tracker's fixed clock reads whenever a mission starts.
+    private const long MissionStartedAt = 100;
 
     private static readonly ConstructorInfo PeerConstructor = typeof(NetPeer).GetConstructor(
         BindingFlags.NonPublic | BindingFlags.Instance,
@@ -75,7 +76,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
             objectManager.Object,
             playerManager,
             hostRegistry.Object,
-            new BattleCompletionTracker(),
+            new BattleCompletionTracker(() => MissionStartedAt),
             Mock.Of<IBattleTroopReserveBuilder>());
 
         hostPeer = RegisterPlayer(HostControllerId, port: 52310);
@@ -92,7 +93,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     public void EmptiedWithoutAResult_AppliesTheRefusedLeave()
     {
         SetAssignment(keptAfterResult: false);
-        Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, MissionStartedAt + 1));
         Retreats(leaderPeer, LeaderControllerId);
         Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
 
@@ -115,7 +116,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Retreats(leaderPeer, LeaderControllerId);
         Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
 
-        Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, MissionStartedAt + 1));
 
         Assert.Single(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
     }
@@ -125,7 +126,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     public void ConflictingResultWithAKeptHost_ConcludesAtTheDeadlineInsteadOfFinalizing()
     {
         SetAssignment(keptAfterResult: false);
-        Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, MissionStartedAt + 1));
         Publish(hostPeer, new NetworkBattleResultReady(MapEventId, BattleState.DefenderVictory, hostEpoch: 1));
         Publish(leaderPeer, new NetworkBattleResultReady(MapEventId, BattleState.AttackerVictory, hostEpoch: 1));
         Retreats(hostPeer, HostControllerId);
@@ -164,14 +165,13 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     public void RefusalThatArrivedBeforeANewMissionStarted_IsNotAppliedToIt()
     {
         SetAssignment(keptAfterResult: false);
-        var arrivedAt = Stopwatch.GetTimestamp();
         Retreats(hostPeer, HostControllerId);
         Retreats(leaderPeer, LeaderControllerId);
         var joinerPeer = RegisterPlayer(JoinerControllerId, port: 52312);
         Assert.True(missionManager.TryEnterMission(joinerPeer, JoinerControllerId, MapEventId, out _));
         Publish(this, new MissionMemberEntered(JoinerControllerId, MapEventId, isFirstMember: true));
 
-        Publish(this, new SideLeaderFinalizeRefused(MapEventId, arrivedAt));
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, MissionStartedAt - 1));
         Retreats(joinerPeer, JoinerControllerId);
 
         Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
@@ -208,7 +208,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     private NetPeer EmptyWhileAJoinIsPending()
     {
         SetAssignment(keptAfterResult: false);
-        Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, MissionStartedAt + 1));
         var joinerPeer = RegisterPlayer(JoinerControllerId, port: 52312);
         Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, Guid.NewGuid()));
         Retreats(leaderPeer, LeaderControllerId);
