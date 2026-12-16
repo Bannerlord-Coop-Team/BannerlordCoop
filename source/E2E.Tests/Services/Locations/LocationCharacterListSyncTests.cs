@@ -1,13 +1,10 @@
-﻿using Common.Util;
-using Common.Logging;
+﻿using Common.Logging;
 using E2E.Tests.Environment;
-using E2E.Tests.Util;
 using GameInterface.Services.Locations;
 using System.IO;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
-using TaleWorlds.Core;
 using TaleWorlds.Localization;
 using Xunit.Abstractions;
 
@@ -259,25 +256,7 @@ public class LocationCharacterListSyncTests : IDisposable
         {
             Assert.True(client1.ObjectManager.TryGetObject<Location>(locationId, out var location));
 
-            // Synced heroes are not linked to their character on clients, so the hero backed
-            // character is built locally the same way the environment sets up each main hero.
-            CharacterObject heroCharacter;
-            using (new AllowedThread())
-            {
-                heroCharacter = GameObjectCreator.CreateInitializedObject<CharacterObject>();
-
-                // Building the roster entry derives a face seed from the character's StringId;
-                // a locally built (unregistered) character has none, so assign one.
-                heroCharacter.StringId = "client_hero";
-
-                heroCharacter.Culture.DefaultBattleEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
-                heroCharacter.Culture.DefaultStealthEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
-                heroCharacter.Culture.DefaultStealthEquipmentRoster.AllEquipments[0]._itemSlots[0].Item = GameObjectCreator.CreateInitializedObject<ItemObject>();
-
-                var hero = HeroCreator.CreateSpecialHero(heroCharacter);
-                heroCharacter.HeroObject = hero;
-            }
-
+            var heroCharacter = LocationRosterSetup.CreateClientHeroCharacter();
             location.AddCharacter(LocationRosterSetup.CreateEntry(heroCharacter));
 
             // Client mutations of hero entries are blocked; the entry never enters the local list.
