@@ -127,6 +127,7 @@ Enrolled competitors:
     <string id="str_coop_barter_troop" text="兵士" /> <!-- Troop -->
     <string id="str_coop_battle_ended_returning_to_map" text="このバトルは終了しました。マップに戻ります。" /> <!-- This battle has ended. Returning to the map. -->
     <string id="str_coop_battle_fast_forward_disabled" text="協力プレイのバトル中は早送りが無効になります。" /> <!-- Fast forwarding is disabled during cooperative battles. -->
+    <string id="str_coop_battle_join_pending" text="サーバーがバトルへの参加処理を完了するのを待っています。" /> <!-- Waiting for the server to finish your battle join. -->
     <string id="str_coop_battle_reserve_not_received" text="部隊の予備兵士ユニットを受信できなかったため、バトルを開始できません。キャンペーンマップに戻ります。" /> <!-- Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map. -->
     <string id="str_coop_battle_ship_capture_already_captured" text="他の誰かが先に拿捕しました" /> <!-- someone captured it first -->
     <string id="str_coop_battle_ship_capture_busy" text="所有者が変更中です。もう一度お試しください" /> <!-- it is changing hands, try again -->
