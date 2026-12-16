@@ -4,6 +4,7 @@ using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Tournaments;
 using GameInterface.Services.Tournaments.Data;
 using Missions;
 using Missions.Agents.Patches;
@@ -11,6 +12,7 @@ using Missions.Messages;
 using Missions.Tournaments;
 using Missions.Tournaments.Messages;
 using Moq;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
@@ -208,20 +210,24 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         Guid attackerId = Guid.NewGuid();
         Guid riderId = Guid.NewGuid();
         Guid mountId = Guid.NewGuid();
-        var manifest = CreateManifest(attackerId, riderId, mountId, attackerControllerId: peer);
+        // The peer's fighter knocks out an NPC rider the host drives.
+        var manifest = CreateManifest(
+            attackerId, riderId, mountId, attackerControllerId: peer, victimControllerId: "host");
+        TournamentSessionSnapshot snapshot = CreateLiveMatchSnapshot(peer);
+        Assert.True(TournamentSpawnManifestValidator.IsValid(manifest, snapshot));
         foreach (var client in new[] { host, observer })
         {
             client.Call(() =>
             {
                 var mock = CreateConnectedMission(fixture, client, "mission");
                 var controller = client.Resolve<CoopTournamentController>();
-                Configure(controller, manifest);
-                if (client == host) StageRuntimeStatePublisher(mock, controller);
+                Configure(controller, manifest, snapshot);
+                if (client == host) StageRuntimeStatePublisher(mock, controller, snapshot);
                 var registry = client.Resolve<INetworkAgentRegistry>();
                 Agent attacker = mock.SpawnAgent(
                     new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
                 Assert.True(registry.TryRegisterAgent(peer, attackerId, attacker));
-                SpawnMountedFighter(mock, registry, "victim", riderId, mountId);
+                SpawnMountedFighter(mock, registry, "host", riderId, mountId);
             });
         }
 
@@ -244,6 +250,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             host.Resolve<IMessageBroker>().Publish(
                 this,
                 CreateDamage(peer, 1, riderId, attackerId, attackerInfo.Agent.Index, 100));
+            Assert.False(registry.TryGetAgentInfo(riderId, out _), "The host kept its knocked out rider registered");
             Assert.True(registry.TryGetAgentInfo(mountId, out var mountInfo));
             hostMountHealth = mountInfo.Agent.Health;
             Assert.NotEqual(observerMountHealth, hostMountHealth);
@@ -339,11 +346,12 @@ public class TournamentKnockoutTests : MissionTestEnvironment
 
     private static void Configure(
         CoopTournamentController controller,
-        TournamentSpawnManifestData manifest)
+        TournamentSpawnManifestData manifest,
+        TournamentSessionSnapshot snapshot = null)
     {
         Assert.True(controller.Session.TryApplyState(
             "session", "mission", 1, 1, "match", "host", Array.Empty<string>()));
-        SetField(controller, "snapshot", CreateSnapshot());
+        SetField(controller, "snapshot", snapshot ?? CreateSnapshot());
         SetField(controller, "latestManifest", manifest);
     }
 
@@ -363,16 +371,17 @@ public class TournamentKnockoutTests : MissionTestEnvironment
     }
 
     // PublishRuntimeState reads the live bracket for team scores and the mission's objects for dropped weapons.
-    private static void StageRuntimeStatePublisher(MockMission mock, CoopTournamentController controller)
+    private static void StageRuntimeStatePublisher(
+        MockMission mock,
+        CoopTournamentController controller,
+        TournamentSessionSnapshot snapshot)
     {
-        var team = new TournamentTeamData("team", Array.Empty<string>(), 0, false, 1, null);
-        var match = new TournamentMatchData("match", "round", 1, 2, 1, new[] { team }, Array.Empty<string>());
-        TournamentSessionSnapshot liveSnapshot = CreateSnapshot(
-            new[] { new TournamentRoundData("round", 0, 0, new[] { match }) });
-        SetField(controller, "snapshot", liveSnapshot);
         BannerManager.Initialize();
+        CharacterObject character = (CharacterObject)Game.Current.PlayerTroop;
+        var objects = new Mock<IObjectManager>();
+        objects.Setup(manager => manager.TryGetObject("character", out character)).Returns(true);
         var behavior = ObjectHelper.SkipConstructor<CoopTournamentBehavior>();
-        new TournamentNativeBracketHydrator(Mock.Of<IObjectManager>()).Apply(behavior, liveSnapshot);
+        new TournamentNativeBracketHydrator(objects.Object).Apply(behavior, snapshot);
         SetField(controller, "tournamentBehavior", behavior);
         // The mock engine sends OnAgentRemoved only to behaviors in this list.
         mock.Shell.MissionBehaviors.Add(controller);
@@ -403,7 +412,8 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         Guid attackerId,
         Guid victimId,
         Guid mountId = default,
-        string attackerControllerId = "host") =>
+        string attackerControllerId = "host",
+        string victimControllerId = "victim") =>
         new(
             "session",
             "match",
@@ -413,7 +423,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             new[]
             {
                 CreateAgent(attackerId, "attacker", attackerControllerId),
-                CreateAgent(victimId, "victim", "victim", mountId)
+                CreateAgent(victimId, "victim", victimControllerId, mountId)
             });
 
     private static TournamentAgentSpawnData CreateAgent(
@@ -458,7 +468,24 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             new Blow(attackerIndex) { InflictedDamage = damage, DamageType = DamageTypes.Cut },
             default);
 
-    private static TournamentSessionSnapshot CreateSnapshot(TournamentRoundData[] rounds = null) =>
+    // CreateManifest's two slots as a human attacker and an NPC victim on the match's one team.
+    private static TournamentSessionSnapshot CreateLiveMatchSnapshot(string attackerControllerId)
+    {
+        var team = new TournamentTeamData("team", new[] { "attacker", "victim" }, 0, false, 1, null);
+        var match = new TournamentMatchData("match", "round", 1, 2, 1, new[] { team }, Array.Empty<string>());
+        return CreateSnapshot(
+            new[]
+            {
+                new TournamentContestantData(
+                    "attacker", "character", 1, attackerControllerId, "Attacker", true, false, false, null),
+                new TournamentContestantData("victim", "character", 1, null, "Victim", false, false, false, null)
+            },
+            new[] { new TournamentRoundData("round", 0, 0, new[] { match }) });
+    }
+
+    private static TournamentSessionSnapshot CreateSnapshot(
+        TournamentContestantData[] contestants = null,
+        TournamentRoundData[] rounds = null) =>
         new(
             "session",
             "mission",
@@ -471,7 +498,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             "match",
             "host",
             Array.Empty<string>(),
-            Array.Empty<TournamentContestantData>(),
+            contestants ?? Array.Empty<TournamentContestantData>(),
             Array.Empty<string>(),
             Array.Empty<TournamentPlayerChoiceData>(),
             rounds ?? Array.Empty<TournamentRoundData>(),
