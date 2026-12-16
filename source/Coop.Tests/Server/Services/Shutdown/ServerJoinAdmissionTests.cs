@@ -500,7 +500,7 @@ public class ServerJoinAdmissionTests
             Thread.Sleep(1);
         }
 
-        Assert.True(complete(), "The client did not reach the expected state in time.");
+        Assert.True(complete(), "The loopback connection did not reach the expected state in time.");
     }
 
     private static Mock<INetworkConfig> CreateConfig(string? token)
@@ -516,8 +516,7 @@ public class ServerJoinAdmissionTests
     private static void PumpUntil(NetManager server, NetManager client, CancellationToken session, Func<bool> complete)
     {
         // The client publishes the reject popup through the test game-loop pump.
-        var timer = Stopwatch.StartNew();
-        while (!complete() && timer.Elapsed < TimeSpan.FromSeconds(5))
+        WaitUntil(() =>
         {
             server.ManualUpdate(15);
             client.ManualUpdate(15);
@@ -527,10 +526,7 @@ public class ServerJoinAdmissionTests
             {
                 client.PollEvents();
             }
-            Thread.Sleep(1);
-        }
-
-        Assert.True(complete(), "The bounded loopback connection did not finish.");
+        }, complete);
     }
 
     /// <summary>

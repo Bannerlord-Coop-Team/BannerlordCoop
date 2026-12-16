@@ -165,10 +165,10 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         {
             // During auto-connect, the client may attempt to connect before the server has finished
             // registering game objects and opened joining. Schedule a retry until it's accepted.
-            Logger.Warning("Connection attempt failed ({Reason}), retrying in {DelaySeconds} seconds...", disconnectInfo.Reason, ConnectionFailedRetryDelay.TotalSeconds);
+            Logger.Warning("Connection attempt to {Endpoint} failed ({Reason}), retrying in {DelaySeconds} seconds...",
+                ServerEndpoint, disconnectInfo.Reason, ConnectionFailedRetryDelay.TotalSeconds);
             var retryingText = new TextObject("{=str_coop_connection_retrying}Retrying connection to server...");
             messageBroker.Publish(this, new ShowLocalizedInformation(retryingText));
-            Logger.Information("Retrying connection to {Endpoint}...", ServerEndpoint);
             ScheduleReconnect(ConnectionFailedRetryDelay);
         }
     }

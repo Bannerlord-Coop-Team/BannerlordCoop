@@ -3,6 +3,16 @@ using System;
 
 namespace Common.Network;
 
+/// <summary>Machine-readable reasons a server can attach to a rejected connection.</summary>
+public enum ConnectionRejectCode : byte
+{
+    None = 0,
+    IncorrectPassword = 1,
+    ServerRestarting = 2,
+    // Followed by one progress byte.
+    ServerLoading = 3,
+}
+
 /// <summary>Reads and writes the reject payload: a <see cref="ConnectionRejectCode"/>, plus a progress byte for <see cref="ConnectionRejectCode.ServerLoading"/>.</summary>
 /// <remarks>
 /// An external waker answers a LiteNetLib 1.3.1 ConnectRequest <c>req</c> (<c>req[0] &amp; 0x1F == 0x05</c>, protocol id 13 at <c>req[1..4]</c>) with 11 bytes: byte 0 = <c>(req[0] &amp; 0x60) | 0x07</c> (Disconnect, keeping the connection number);

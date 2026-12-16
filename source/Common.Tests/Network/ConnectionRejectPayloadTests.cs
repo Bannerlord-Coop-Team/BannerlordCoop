@@ -19,6 +19,13 @@ public class ConnectionRejectPayloadTests
         Assert.Equal(progress, read);
     }
 
+    // IServerLoadProgress.Report takes any byte, so the writer keeps the server inside the documented range.
+    [Fact]
+    public void WriteServerLoading_CapsProgressAt100()
+    {
+        Assert.Equal(new byte[] { 3, 100 }, ConnectionRejectPayload.WriteServerLoading(101).CopyData());
+    }
+
     [Theory]
     [InlineData(new byte[] { 3, 101 }, 100)]
     [InlineData(new byte[] { 3, 255 }, 100)]
