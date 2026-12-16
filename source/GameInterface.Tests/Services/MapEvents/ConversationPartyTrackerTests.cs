@@ -7,6 +7,48 @@ namespace GameInterface.Tests.Services.MapEvents;
 
 public class ConversationPartyTrackerTests
 {
+    [Theory]
+    [InlineData("player-party", "member-party", "player-party", null, true)] // holds the party directly
+    [InlineData("player-party", "leader-party", "player-party", "leader-party", true)] // holds its army leader
+    [InlineData("player-party", "other-leader-party", "player-party", "leader-party", false)] // another army
+    [InlineData("old-player-party", "member-party", "current-player-party", null, false)] // engager party moved on
+    public void HoldsPartyOrItsArmy_RequiresTheSameEngagerPartyAndAHoldOnTheTargetOrItsArmyLeader(
+        string heldEngagerPartyId,
+        string heldPartyId,
+        string queriedEngagerPartyId,
+        string? leaderPartyId,
+        bool expected)
+    {
+        var tracker = new ConversationPartyTracker(new Mock<IObjectManager>().Object);
+        var peer = new object();
+        Assert.True(tracker.TryBeginEngagement(peer, heldEngagerPartyId, heldPartyId, wasAiDisabled: false));
+
+        var holdsParty = tracker.HoldsPartyOrItsArmy(peer, queriedEngagerPartyId, "member-party", leaderPartyId);
+
+        Assert.Equal(expected, holdsParty);
+
+        Assert.True(tracker.TryEndEngagement(peer, out _, out _, out _));
+        tracker.Dispose();
+    }
+
+    [Fact]
+    public void HoldsPartyOrItsArmy_WhenAnotherPeerHoldsTheMemberDirectly_ReturnsFalse()
+    {
+        var tracker = new ConversationPartyTracker(new Mock<IObjectManager>().Object);
+        var leaderHolder = new object();
+        var memberHolder = new object();
+        Assert.True(tracker.TryBeginEngagement(leaderHolder, "player-party", "leader-party", wasAiDisabled: false));
+        Assert.True(tracker.TryBeginEngagement(memberHolder, "other-player-party", "member-party", wasAiDisabled: false));
+
+        var holdsParty = tracker.HoldsPartyOrItsArmy(leaderHolder, "player-party", "member-party", "leader-party");
+
+        Assert.False(holdsParty);
+
+        Assert.True(tracker.TryEndEngagement(leaderHolder, out _, out _, out _));
+        Assert.True(tracker.TryEndEngagement(memberHolder, out _, out _, out _));
+        tracker.Dispose();
+    }
+
     [Fact]
     public void RefreshingSameEngagement_RecordsServerDetectedDefender()
     {

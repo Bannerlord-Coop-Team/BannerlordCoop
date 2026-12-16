@@ -5,6 +5,7 @@ using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.GameState.Messages;
 using GameInterface.Services.UI.Interfaces;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Server.States;
 
@@ -55,7 +56,8 @@ public class ServerRunningState : ServerStateBase
 
     internal void Handle_MainMenuEntered(MessagePayload<MainMenuEntered> payload)
     {
-        messageBroker.Publish(this, new SendPopupMessage("Server has been stopped"));
+        var serverStopped = new TextObject("{=str_coop_server_stopped}Server has been stopped");
+        messageBroker.Publish(this, new SendPopupMessage(serverStopped));
         messageBroker.Publish(this, new EndCoopMode());
 
         Logic.SetState<InitialServerState>();

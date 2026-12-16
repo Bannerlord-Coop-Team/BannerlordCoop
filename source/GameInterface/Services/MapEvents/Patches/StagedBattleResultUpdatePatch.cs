@@ -1,6 +1,6 @@
 ﻿using Common;
 using GameInterface.Services.MapEvents.Extensions;
-using GameInterface.Services.MapEvents.Initialization;
+using GameInterface.Services.SiegeEvents.Patches;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
@@ -39,9 +39,19 @@ internal static class StagedBattleResultUpdatePatch
     internal static bool HoldsBattleResultEncounter(PlayerEncounter encounter) =>
         encounter?._mapEvent is MapEvent mapEvent &&
         (mapEvent.WaitsForServerResults() ||
-         MapEventInitializationBarrier.KeepsStagedResultBattle(encounter) ||
+         KeepsStagedResultBattle(encounter) ||
          (mapEvent.IsSiegeAssault && encounter.PlayerSide == BattleSideEnum.Defender)) &&
-        MapEventInitializationBarrier.IsBattleResultEncounter(encounter);
+        encounter.IsBattleResultEncounter();
+
+    /// <summary>Whether a won raid simulation or a held siege capture still needs its battle at End.</summary>
+    internal static bool KeepsStagedResultBattle(PlayerEncounter encounter) =>
+        IsStagedRaidSimulationResult(encounter) || SiegeCaptureMenuHoldPatch.HoldsCaptureResult(encounter);
+
+    private static bool IsStagedRaidSimulationResult(PlayerEncounter encounter) =>
+        encounter?._mapEvent is MapEvent mapEvent &&
+        mapEvent.IsRaidHostileAction() &&
+        encounter.BattleSimulation != null &&
+        mapEvent.WinningSide == encounter.PlayerSide;
 
     // A held send troops encounter waits on its result menu, because the server commits no loot for it.
     private static bool HasLootToResume(PlayerEncounter encounter) =>

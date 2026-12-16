@@ -37,6 +37,12 @@ public interface IReinforcementFielder : IDisposable
     IReadOnlyList<CoopAgentOrigin> TakeMigrationReserve(BattleSideEnum side);
 
     /// <summary>
+    /// [Game thread] Whether the side has queued parties for <see cref="TakeMigrationReserve"/> to hand over. Take can still
+    /// return no troops when those parties left this host's scope or their troops are already live.
+    /// </summary>
+    bool HasMigrationReserve(BattleSideEnum side);
+
+    /// <summary>
     /// [Game thread] Removes recovered troops a late replay brought in after they were taken, reading the live agents
     /// once for the whole batch, so a mission still holding them does not field them twice. Returns how many it removed.
     /// </summary>
@@ -322,9 +328,7 @@ public class ReinforcementFielder : IReinforcementFielder
 
     private void FieldMigrationReserves()
     {
-        if (recoveryParties[(int)BattleSideEnum.Defender].Count == 0
-            && recoveryParties[(int)BattleSideEnum.Attacker].Count == 0)
-            return;
+        if (!HasMigrationReserve(BattleSideEnum.Defender) && !HasMigrationReserve(BattleSideEnum.Attacker)) return;
 
         var mission = Mission.Current;
         var spawnLogic = mission.GetMissionBehavior<DefaultBattleMissionAgentSpawnLogic>();
@@ -459,9 +463,12 @@ public class ReinforcementFielder : IReinforcementFielder
         return spawned;
     }
 
+    public bool HasMigrationReserve(BattleSideEnum side) =>
+        (side == BattleSideEnum.Attacker || side == BattleSideEnum.Defender) && recoveryParties[(int)side].Count > 0;
+
     public IReadOnlyList<CoopAgentOrigin> TakeMigrationReserve(BattleSideEnum side)
     {
-        if (side != BattleSideEnum.Attacker && side != BattleSideEnum.Defender) return Array.Empty<CoopAgentOrigin>();
+        if (!HasMigrationReserve(side)) return Array.Empty<CoopAgentOrigin>();
 
         var parties = recoveryParties[(int)side];
         var origins = new List<CoopAgentOrigin>();
