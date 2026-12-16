@@ -315,31 +315,8 @@ public class LocationHandler : IHandler
 
             entriesByLocation.TryGetValue(locationId, out var desiredEntries);
 
-            var currentSynced =
-                new List<(LocationCharacter Entry, string CharacterId, string EntryId, bool Unconfirmed)>();
-            foreach (var entry in location.GetCharacterList().Where(roster.IsSynced))
-            {
-                var entryId = roster.GetEntryId(entry);
-                var unconfirmed = roster.IsUnconfirmed(entry);
-                // A character with no registered id keeps a null key, which no snapshot row has,
-                // so the entry is removed unless it is unconfirmed.
-                string characterId = null;
-                if (entry.Character != null && objectManager.TryGetId(entry.Character, out var id))
-                {
-                    characterId = id;
-                }
-                else if (!unconfirmed)
-                {
-                    Logger.Warning(
-                        "Removing synced entry {EntryId} from {Location}: character {Character} is unregistered",
-                        entryId, locationId, entry.Character?.StringId);
-                }
-
-                currentSynced.Add((entry, characterId, entryId, unconfirmed));
-            }
-
             var (toRemove, toAdd, toConfirm) = PairWithSnapshot(
-                currentSynced, desiredEntries ?? Enumerable.Empty<LocationCharacterData>());
+                CollectSyncedEntries(location), desiredEntries ?? Enumerable.Empty<LocationCharacterData>());
 
             // Confirms first, since a removal's mission notify can throw.
             foreach (var entry in toConfirm)
@@ -347,9 +324,15 @@ public class LocationHandler : IHandler
                 roster.Confirm(entry);
             }
 
-            foreach (var entry in toRemove)
+            foreach (var removed in toRemove)
             {
-                LocationCharacterListPatches.RemoveEntry(roster, location, entry);
+                if (removed.CharacterId == null)
+                {
+                    Logger.Warning(
+                        "Removing synced entry {EntryId} from {Location}: character {Character} is unregistered",
+                        removed.EntryId, locationId, removed.Entry.Character?.StringId);
+                }
+                LocationCharacterListPatches.RemoveEntry(roster, location, removed.Entry);
             }
 
             foreach (var missing in toAdd)
@@ -361,12 +344,47 @@ public class LocationHandler : IHandler
         }
     }
 
+    private List<SyncedRosterEntry> CollectSyncedEntries(Location location)
+    {
+        var syncedEntries = new List<SyncedRosterEntry>();
+        foreach (var entry in location.GetCharacterList().Where(roster.IsSynced))
+        {
+            // A character with no registered id keeps a null key, which no snapshot row has.
+            string characterId = null;
+            if (entry.Character != null && objectManager.TryGetId(entry.Character, out var id))
+            {
+                characterId = id;
+            }
+
+            syncedEntries.Add(new SyncedRosterEntry(entry, characterId,
+                roster.GetEntryId(entry), roster.IsUnconfirmed(entry)));
+        }
+        return syncedEntries;
+    }
+
+    /// <summary>A synced entry a client holds, with the key <see cref="PairWithSnapshot"/> matches on.</summary>
+    internal readonly struct SyncedRosterEntry
+    {
+        public SyncedRosterEntry(LocationCharacter entry, string characterId, string entryId, bool unconfirmed)
+        {
+            Entry = entry;
+            CharacterId = characterId;
+            EntryId = entryId;
+            Unconfirmed = unconfirmed;
+        }
+
+        public LocationCharacter Entry { get; }
+        public string CharacterId { get; }
+        public string EntryId { get; }
+        public bool Unconfirmed { get; }
+    }
+
     /// <summary>Pairs by character and entry id so NPCs sharing a template keep their own entries. An
     /// unconfirmed (rebuilt puppet) entry is confirmed by a matching row and is never removed without one.</summary>
     internal static (
-        List<LocationCharacter> ToRemove, List<LocationCharacterData> ToAdd, List<LocationCharacter> ToConfirm)
+        List<SyncedRosterEntry> ToRemove, List<LocationCharacterData> ToAdd, List<LocationCharacter> ToConfirm)
         PairWithSnapshot(
-            IEnumerable<(LocationCharacter Entry, string CharacterId, string EntryId, bool Unconfirmed)> current,
+            IEnumerable<SyncedRosterEntry> current,
             IEnumerable<LocationCharacterData> desired)
     {
         var desiredByEntry = new Dictionary<(string CharacterId, string EntryId), Queue<LocationCharacterData>>();
@@ -381,20 +399,20 @@ public class LocationHandler : IHandler
             queue.Enqueue(row);
         }
 
-        var toRemove = new List<LocationCharacter>();
+        var toRemove = new List<SyncedRosterEntry>();
         var toConfirm = new List<LocationCharacter>();
-        foreach (var (entry, characterId, entryId, unconfirmed) in current)
+        foreach (var synced in current)
         {
-            if (desiredByEntry.TryGetValue((characterId, entryId), out var queue) && queue.Count > 0)
+            if (desiredByEntry.TryGetValue((synced.CharacterId, synced.EntryId), out var queue) && queue.Count > 0)
             {
                 // Entry already present; consume its snapshot row.
                 queue.Dequeue();
-                if (unconfirmed) toConfirm.Add(entry);
+                if (synced.Unconfirmed) toConfirm.Add(synced.Entry);
                 continue;
             }
 
             // A puppet rebuilt before its server add can meet an older snapshot that lacks it.
-            if (!unconfirmed) toRemove.Add(entry);
+            if (!synced.Unconfirmed) toRemove.Add(synced);
         }
 
         return (toRemove, desiredByEntry.Values.SelectMany(queue => queue).ToList(), toConfirm);

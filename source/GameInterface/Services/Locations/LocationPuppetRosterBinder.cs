@@ -1,5 +1,6 @@
 using Common.Logging;
 using GameInterface.Services.Locations.Messages;
+using GameInterface.Services.Locations.Patches;
 using GameInterface.Services.ObjectManager;
 using Serilog;
 using System.Collections.Generic;
@@ -78,7 +79,7 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
         {
             if (candidate?.Character != character) continue;
             if (roster.GetEntryId(candidate) != rosterData.EntryId) continue;
-            if (IsBoundToLiveAgent(candidate)) continue;
+            if (LocationCharacterGuardPatches.IsBoundToLiveAgent(candidate)) continue;
 
             entry = candidate;
             return true;
@@ -88,20 +89,12 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
         // NPC whose add has not arrived yet): reconstruct one from the record and add it DIRECTLY to the
         // character list. No ChangeLocation notify (the puppet spawner owns the spawning).
         MobileParty originParty = null;
-        if (!string.IsNullOrEmpty(rosterData.OriginPartyId) &&
-            !objectManager.TryGetObject(rosterData.OriginPartyId, out originParty))
-        {
-            Logger.Warning("[LocationNpc] Rebuilding puppet roster entry without origin party {PartyId}: unresolved",
-                rosterData.OriginPartyId);
-        }
+        if (!string.IsNullOrEmpty(rosterData.OriginPartyId))
+            objectManager.TryGetObjectWithLogging(rosterData.OriginPartyId, out originParty);
 
         ItemObject specialItem = null;
-        if (!string.IsNullOrEmpty(rosterData.SpecialItemId) &&
-            !objectManager.TryGetObject(rosterData.SpecialItemId, out specialItem))
-        {
-            Logger.Warning("[LocationNpc] Rebuilding puppet roster entry without special item {ItemId}: unresolved",
-                rosterData.SpecialItemId);
-        }
+        if (!string.IsNullOrEmpty(rosterData.SpecialItemId))
+            objectManager.TryGetObjectWithLogging(rosterData.SpecialItemId, out specialItem);
 
         entry = LocationCharacterFactory.Create(
             character,
@@ -167,20 +160,5 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
         destination._characterList ??= new List<LocationCharacter>();
         destination._characterList.Add(entry);
         return true;
-    }
-
-    // An entry is bound when a live mission agent carries its origin — the same reference-identity
-    // rule native bookkeeping uses (MissionAgentHandler.IsAlreadySpawned).
-    internal static bool IsBoundToLiveAgent(LocationCharacter candidate)
-    {
-        var mission = Mission.Current;
-        if (mission == null) return false;
-
-        foreach (var agent in mission.Agents)
-        {
-            if (agent.Origin == candidate.AgentOrigin)
-                return true;
-        }
-        return false;
     }
 }

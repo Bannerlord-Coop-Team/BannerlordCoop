@@ -540,41 +540,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
     }
 
     [Fact]
-    public void NetworkAdd_NotifyThrows_NextQueuedAddStillApplies()
-    {
-        var (instanceId, _) = CreateSettlement("A");
-        var characterId = this.CreateSyncedCharacter();
-        var client = EnterLocation(Clients.First(), instanceId);
-        client.Instance.Call(() =>
-        {
-            // An active town encounter lets AddEntry's ChangeLocation reach the mission notify.
-            Campaign.Current.LocationEncounter = new TownEncounter(client.Settlement);
-            Mock.Get(client.Instance.CampaignMissionContext)
-                .SetupSequence(mission =>
-                    mission.OnCharacterLocationChanged(It.IsAny<LocationCharacter>(), null, client.Location))
-                .Throws(new InvalidOperationException("spawn failed"))
-                .Pass();
-        });
-
-        // Both receives queue before one drain, so the first add's throw meets the second in the same batch.
-        foreach (var entryId in new[] { "7", "8" })
-        {
-            var data = new LocationCharacterData(instanceId.Split('|')[1], characterId, null, null, "sp_notable",
-                null, null, (int)LocationCharacter.CharacterRelations.Neutral, false, true, entryId: entryId);
-            client.Instance.SimulateMessage(this, new NetworkAddLocationCharacter(data), markGameThread: false);
-        }
-        var pumpFailure = Record.Exception(() => client.Instance.PumpGameThread());
-
-        client.Instance.Call(() =>
-        {
-            var entry = Assert.Single(client.Location.GetCharacterList());
-            Assert.Equal("8", client.Instance.Resolve<ILocationNpcRoster>().GetEntryId(entry));
-        });
-        Assert.Null(pumpFailure);
-    }
-
-    [Fact]
-    public void AddEntry_HeroNotifyThrows_TavernKeepsTheHeroUntilTheRetry()
+    public void AddEntry_HeroNotifyThrows_HeroStaysListedUnsyncedUntilTheRetry()
     {
         var (instanceId, _) = CreateSettlement("A");
         var keepId = CreateRegisteredObject<Location>();

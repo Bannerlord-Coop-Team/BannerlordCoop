@@ -43,9 +43,7 @@ public interface ILocationNpcRoster : IGameAbstraction
 internal sealed class LocationNpcRoster : ILocationNpcRoster
 {
     private readonly IMessageBroker messageBroker;
-    private readonly ConditionalWeakTable<LocationCharacter, string> syncedCharacters = new();
-    // Rebuilt puppet entries that no server add or snapshot row has matched yet.
-    private readonly ConditionalWeakTable<LocationCharacter, object> unconfirmed = new();
+    private readonly ConditionalWeakTable<LocationCharacter, SyncedEntry> syncedCharacters = new();
     // Server-removed ids. They come from a counter, so a removed id is never issued again.
     private readonly HashSet<string> removedEntryIds = new();
     private long nextEntryId;
@@ -55,40 +53,59 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
         this.messageBroker = messageBroker;
     }
 
+    /// <summary>The sync state of one entry: its entry id and whether it is a rebuilt puppet entry still awaiting server confirmation.</summary>
+    private sealed class SyncedEntry
+    {
+        public SyncedEntry(string entryId, bool unconfirmed)
+        {
+            EntryId = entryId;
+            Unconfirmed = unconfirmed;
+        }
+
+        public string EntryId { get; }
+
+        // A rebuilt puppet entry that no server add or snapshot row has matched yet.
+        public bool Unconfirmed { get; set; }
+    }
+
     public string AssignEntryId(LocationCharacter entry)
     {
         if (entry.Character.IsHero) return null;
 
         // Adds an id only when the entry has none, so later snapshots reuse it.
-        return syncedCharacters.GetValue(entry, _ => (++nextEntryId).ToString());
+        return syncedCharacters.GetValue(entry, _ => new SyncedEntry((++nextEntryId).ToString(), unconfirmed: false))
+            .EntryId;
     }
 
     public string GetEntryId(LocationCharacter entry) =>
-        syncedCharacters.TryGetValue(entry, out var id) ? id : null;
+        syncedCharacters.TryGetValue(entry, out var synced) ? synced.EntryId : null;
 
     public bool IsSynced(LocationCharacter entry) => syncedCharacters.TryGetValue(entry, out _);
 
     public void Register(LocationCharacter entry, string entryId)
     {
         syncedCharacters.Remove(entry);
-        syncedCharacters.Add(entry, entryId);
+        syncedCharacters.Add(entry, new SyncedEntry(entryId, unconfirmed: false));
     }
 
     public void RegisterUnconfirmed(LocationCharacter entry, string entryId)
     {
-        Register(entry, entryId);
-        unconfirmed.Remove(entry);
-        unconfirmed.Add(entry, null);
+        syncedCharacters.Remove(entry);
+        syncedCharacters.Add(entry, new SyncedEntry(entryId, unconfirmed: true));
     }
 
-    public bool IsUnconfirmed(LocationCharacter entry) => unconfirmed.TryGetValue(entry, out _);
+    public bool IsUnconfirmed(LocationCharacter entry) =>
+        syncedCharacters.TryGetValue(entry, out var synced) && synced.Unconfirmed;
 
-    public void Confirm(LocationCharacter entry) => unconfirmed.Remove(entry);
+    public void Confirm(LocationCharacter entry)
+    {
+        if (syncedCharacters.TryGetValue(entry, out var synced))
+            synced.Unconfirmed = false;
+    }
 
     public void Unregister(LocationCharacter entry)
     {
         syncedCharacters.Remove(entry);
-        unconfirmed.Remove(entry);
     }
 
     public LocationCharacter FindById(Location location, string entryId)
