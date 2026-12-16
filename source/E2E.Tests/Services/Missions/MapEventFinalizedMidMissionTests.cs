@@ -184,9 +184,17 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         });
         AcceptJoin(joiner, "successor", mapEventId);
         Server.SimulateMessage(host.NetPeer, new NetworkMissionLeft("host", mapEventId));
+        Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _),
+            "the pending join holds the emptied battle until it expires"));
 
         Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()), MapEventDisabledMethods);
-        Server.Call(() => Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
+        Server.Call(() =>
+        {
+            Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _));
+            var diagnostics = Server.Resolve<IMissionManager>().GetDiagnostics();
+            Assert.Equal(0, diagnostics.ConcludingInstances);
+            Assert.Equal(1, diagnostics.ConclusionTombstones);
+        });
         var joinerMission = OpenBattleMission(fixture, joiner, mapEventId);
         Server.SimulateMessage(joiner.NetPeer, new NetworkMissionEntered("successor", mapEventId, 0));
 

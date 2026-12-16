@@ -97,6 +97,10 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Retreats(hostPeer, HostControllerId);
 
         Assert.Single(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+        // This fixture's finalize does not run, so the battle stays open and its fence rolls back.
+        var diagnostics = missionManager.GetDiagnostics();
+        Assert.Equal(0, diagnostics.ConcludingInstances);
+        Assert.Equal(0, diagnostics.ConclusionTombstones);
     }
 
     // A refusal recorded for an already empty mission gets no later departure to apply it, so recording applies it.
