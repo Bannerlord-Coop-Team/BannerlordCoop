@@ -37,10 +37,11 @@ public partial class MissileOutcomeTests
     [InlineData(WeaponClass.Arrow, QuiverRounds)]
     public void ReplicatedDeathDrop_SwapAfterIdentityResolution_UsesOwnerId(WeaponClass kind, short amount)
     {
-        RunDeferredDeathDrop(kind, amount, (client, _, _, swap) =>
+        RunDeferredDeathDrop(kind, amount, (client, drop, native, swap) =>
         {
             client.Drops.Tick(0f);
             swap();
+            Assert.False(client.DeathDrops.TryTake(client.VictimId, drop.EquipmentIndex, out _));
         });
     }
 
@@ -296,9 +297,11 @@ public partial class MissileOutcomeTests
             {
                 ReplayDeath(client);
                 copy = native.DropWeapon(client, drop.EquipmentIndex);
+                HoldObservedCopies(client, drop.EquipmentIndex);
             });
             ResyncPartialPickups(client, owner, drop);
 
+            client.Instance.Call(() => Assert.False(copy!.IsRemoved));
             client.Receive(drop);
             client.Instance.PumpGameThread();
             client.Instance.Call(() =>
@@ -322,10 +325,15 @@ public partial class MissileOutcomeTests
             {
                 ReplayDeath(client);
                 copy = native.DropWeapon(client, drop.EquipmentIndex);
+                HoldObservedCopies(client, drop.EquipmentIndex);
             });
             ResyncPartialPickups(client, owner, drop);
 
-            client.Instance.Call(() => client.Mission.Shell.CurrentState = Mission.State.Initializing);
+            client.Instance.Call(() =>
+            {
+                Assert.False(copy!.IsRemoved);
+                client.Mission.Shell.CurrentState = Mission.State.Initializing;
+            });
             client.Receive(WithLifeTime(drop, 0f));
             client.Instance.Call(() =>
             {
@@ -348,9 +356,14 @@ public partial class MissileOutcomeTests
         {
             Assert.False(drop.IsCasualtyDrop);
             SpawnedItemEntity? copy = null;
-            client.Instance.Call(() => copy = native.DropWeapon(client, drop.EquipmentIndex));
+            client.Instance.Call(() =>
+            {
+                copy = native.DropWeapon(client, drop.EquipmentIndex);
+                HoldObservedCopies(client, drop.EquipmentIndex);
+            });
             ResyncPartialPickups(client, owner, drop);
 
+            client.Instance.Call(() => Assert.False(copy!.IsRemoved));
             client.Receive(drop);
             client.Instance.PumpGameThread();
             client.Instance.Call(() =>
@@ -555,8 +568,8 @@ public partial class MissileOutcomeTests
                 Assert.Equal(copy.WeaponCopy.Amount, swap.ResultingSlotAmount);
                 Assert.Same(largeBag, swap.ResultingSlotWeapon.ItemModifier);
                 Assert.True(swap.WorldItemConsumed);
-                // The copy has no identity, so the pickup is rejected at once. The rollback records the shooter's
-                // equipment with the slot empty, not refilled by the old quiver.
+                // A casualty's copy is never marked as waiting for an identity, so the pickup is rejected at once. The
+                // rollback records the shooter's equipment with the slot empty, not refilled by the old quiver.
                 Assert.True(client.Shooter.Equipment[EquipmentIndex.Weapon0].IsEmpty);
                 var agents = client.Instance.Resolve<INetworkAgentRegistry>();
                 Assert.True(agents.TryGetAgentInfo(client.Shooter, out var shooterInfo));
@@ -610,7 +623,8 @@ public partial class MissileOutcomeTests
                 Assert.Equal(EquipmentIndex.Weapon0, swap.EquipmentIndex);
                 Assert.Equal(DamagedShieldHitPoints, swap.PreviousSlotAmount);
                 Assert.Equal(ShieldHitPoints, swap.ResultingSlotWeapon.HitPoints);
-                // The copy has no identity, so the pickup is rejected at once and the slot is left empty.
+                // A casualty's copy is never marked as waiting for an identity, so the pickup is rejected at once and
+                // the slot is left empty.
                 Assert.True(client.Shooter.Equipment[EquipmentIndex.Weapon0].IsEmpty);
                 var dropped = Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
                 Assert.True(client.Items.TryGet(dropped.WorldItemId, out var damagedOnGround));
@@ -761,22 +775,26 @@ public partial class MissileOutcomeTests
         return pickup!;
     }
 
+    // The puppet drops its banner during its replayed death while still registered here. That copy is a casualty's,
+    // so a pickup of it is rejected at once and the banner comes back with the owner's drop.
     [Fact]
-    public void ReplicatedDeathBannerDrop_ObserverPairsTheBannerDuringDeathReplay()
+    public void ReplicatedDeathBannerDrop_PickupBeforeOwnerDrop_IsRejectedAndTheBannerReturnsWithTheOwnerDrop()
     {
         RunVictimDrop(WeaponClass.Banner, (client, _, native, drop) =>
         {
-            SpawnedItemEntity? observed = null;
             client.Instance.Call(() =>
             {
+                SpawnedItemEntity? observed = null;
                 ReplayDeath(client, () => observed = DropItem(client, drop.EquipmentIndex, native));
-                Assert.True(client.Drops.IsWorldItemIdentityPending(observed));
+                TakeDrop(client, client.Shooter, observed!, native);
+                Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
+                Assert.True(client.Shooter.Equipment[EquipmentIndex.Weapon0].IsEmpty);
             });
             client.Receive(drop);
             client.Instance.Call(() =>
             {
-                Assert.True(client.Items.TryGet(drop.WorldItemId, out var paired));
-                Assert.Same(observed, paired);
+                Assert.True(client.Items.TryGet(drop.WorldItemId, out var returned));
+                Assert.True(IsOnGround(returned));
             });
         });
     }
@@ -860,6 +878,22 @@ public partial class MissileOutcomeTests
     }
 
     private static bool IsOnGround(SpawnedItemEntity item) => new WeaponDropWorldItemSpawner().IsPresent(item);
+
+    // Pushes the observed copies of the victim's slot past the handler's real five second expiry, so a slow runner
+    // can't retire a copy before the owner drop reaches it.
+    private static void HoldObservedCopies(Client client, EquipmentIndex slot)
+    {
+        var pendingDrops = Assert.IsAssignableFrom<System.Collections.IDictionary>(typeof(WeaponDropHandler)
+            .GetField("pendingDrops", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(client.Drops));
+        foreach (object observed in Assert.IsAssignableFrom<System.Collections.IEnumerable>(
+                     pendingDrops[(client.VictimId, slot)]))
+        {
+            FieldInfo? expires = observed.GetType().GetField(
+                "<ExpiresAtUtc>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(expires);
+            expires.SetValue(observed, DateTime.MaxValue);
+        }
+    }
 
     private static Agent SpawnPicker(Client client, Guid pickerId, string controllerId = "peer")
     {

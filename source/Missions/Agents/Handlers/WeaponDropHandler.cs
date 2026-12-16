@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Services.Entity;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.ObjectManager;
 using Missions.Agents.Messages;
 using Missions.Agents.Packets;
@@ -298,8 +299,10 @@ public class WeaponDropHandler : IWeaponDropHandler
             return;
         }
 
-        // A deregistered agent that still has a cosmetic identity is a casualty dropping its gear.
-        bool casualty = !registered;
+        // A deregistered agent that still has a cosmetic identity is a casualty dropping its gear. A puppet drops its
+        // wielded banner inside its replayed death, while still registered here, so that copy is a casualty's too.
+        bool puppetDeath = BattleSpawnGate.IsReplicatedDeath(dropped.Agent) && !locallyControlled;
+        bool casualty = !registered || puppetDeath;
         if (!locallyControlled)
         {
             HandlePeerDrop(agentInfo.AgentId, dropped, casualty);
@@ -880,36 +883,25 @@ public class WeaponDropHandler : IWeaponDropHandler
         if (!hasAgent && !message.IsCasualtyDrop)
             Logger.Warning("[WeaponDrop] Reconciling drop={DropId} without agent={AgentId}", message.DropId, message.AgentId);
 
-        bool pickedUpEarlier = message.WorldItemId != Guid.Empty &&
-            worldItemTransitionStates.TryGetValue(
-                message.WorldItemId,
-                out transitionState) &&
-            transitionState.IsPreDrop;
-        if (pickedUpEarlier)
+        bool pickedUpBeforeDrop = transitionState != null && transitionState.IsPreDrop;
+        bool pickupLeftAResult = transitionState?.SlotTransitions.Count > 0 || transitionState?.HasRemainingAmount == true;
+        if (pickedUpBeforeDrop &&
+            pickupLeftAResult &&
+            ApplyDropAfterPickup(
+                message,
+                ref canonical,
+                droppedWeapon,
+                hasAgent ? agentInfo : null,
+                transitionState.SlotTransitions.Contains((message.AgentId, message.EquipmentIndex))))
         {
-            bool pickupLeftAResult = transitionState.SlotTransitions.Count > 0 || transitionState.HasRemainingAmount;
-            if (pickupLeftAResult)
-            {
-                bool applied = ApplyDropAfterPickup(
-                    message,
-                    ref canonical,
-                    droppedWeapon,
-                    hasAgent ? agentInfo : null,
-                    transitionState.SlotTransitions.Contains(
-                        (message.AgentId, message.EquipmentIndex)));
-                if (applied)
-                {
-                    ForwardAcceptedDrop(message);
-                    return;
-                }
-            }
+            ForwardAcceptedDrop(message);
+            return;
         }
 
         if (message.WorldItemId != Guid.Empty &&
             (retiredWorldItemIds.Contains(message.WorldItemId) ||
              consumedWorldItemIds.Contains(message.WorldItemId)))
         {
-            bool pickedUpBeforeDrop = transitionState != null && transitionState.IsPreDrop;
             bool expiredWithoutPickup = expiredWhileDeferred && transitionState == null;
             bool slotTransitionedHere = pickedUpBeforeDrop || expiredWithoutPickup;
             bool emptiesVictimSlot = hasAgent && slotTransitionedHere;
@@ -981,7 +973,7 @@ public class WeaponDropHandler : IWeaponDropHandler
                 return;
 
             RecordApplied(message, registeredItem);
-            // No native copy was seen and the victim is not registered here, so a casualty's later copy is removed.
+            // No native copy is waiting here and the victim is not registered here, so a casualty's later copy is removed.
             deathDrops.Expect(message);
             ForwardAcceptedDrop(message);
             return;
