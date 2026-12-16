@@ -59,8 +59,7 @@ internal class DisconnectHandler : IHandler
 
     private static TextObject GetDisconnectText(DisconnectReason reason, string serverReason)
     {
-        if (serverReason != null && serverReason.StartsWith(PeerTerminator.MessagePrefix, StringComparison.Ordinal))
-            return LiteralText.From(serverReason.Substring(PeerTerminator.MessagePrefix.Length));
+        if (PeerTerminator.TryReadMessage(serverReason, out string message)) return LiteralText.From(message);
 
         switch (serverReason)
         {
