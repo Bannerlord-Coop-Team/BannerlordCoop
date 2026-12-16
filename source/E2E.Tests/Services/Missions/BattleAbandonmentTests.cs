@@ -148,6 +148,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
             Server.Resolve<ITimeControlInterface>().ServerSetTimeControl(TimeControlEnum.Play_2x);
             Server.Resolve<IMessageBroker>().Publish(this, new PlayerCampaignSynchronized(connected.NetPeer));
         });
+        Server.PumpGameThread();
 
         Assert.Equal(1, Server.NetworkSentMessages.GetMessages<NetworkMapEventLockChanged>().Last().PlayersInMapEvent);
         Server.Call(() => Assert.Equal(TimeControlEnum.Play_1x,
