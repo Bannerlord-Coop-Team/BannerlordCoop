@@ -423,7 +423,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             new[]
             {
                 CreateAgent(attackerId, "attacker", "attacker-team", attackerControllerId),
-                CreateAgent(victimId, "victim", "victim-team", victimControllerId, mountId)
+                CreateAgent(victimId, "victim", "victim-team", victimControllerId, mountId, seed: 2)
             });
 
     private static TournamentAgentSpawnData CreateAgent(
@@ -431,12 +431,13 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         string slotId,
         string teamId,
         string controllerId,
-        Guid mountId = default) =>
+        Guid mountId = default,
+        int seed = 1) =>
         new(
             agentId,
             slotId,
             "character",
-            1,
+            seed,
             teamId,
             1,
             null,
@@ -483,7 +484,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             {
                 new TournamentContestantData(
                     "attacker", "character", 1, attackerControllerId, "Attacker", true, false, false, null),
-                new TournamentContestantData("victim", "character", 1, null, "Victim", false, false, false, null)
+                new TournamentContestantData("victim", "character", 2, null, "Victim", false, false, false, null)
             },
             new[] { new TournamentRoundData("round", 0, 0, new[] { match }) });
     }
