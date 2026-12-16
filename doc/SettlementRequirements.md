@@ -221,9 +221,10 @@ via ilspycmd. File/line references are to the decompiled sources.
 
 - **R1 — Roster reconstruction replaces parallel seeded rolling.** Non-hosts suppress
   `SpawnLocationCharacters` wholesale (the roster event never fires locally), so they never roll
-  local ambience; their rosters hold server-synced entries (heroes, plus non-hero NPCs the server
-  added, each with a server entry id) and the ambient entries the binder rebuilds. NPC puppet
-  records embed `LocationCharacterData` with its entry id when the server issued one; the non-host
+  local ambience; their rosters hold server-synced entries (heroes, which carry no entry id and
+  match on character, plus non-hero NPCs the server added, each with a server entry id) and the
+  ambient entries the binder rebuilds. NPC puppet records embed `LocationCharacterData` with its
+  entry id when the server issued one; the non-host
   binder first tries an existing **unbound** local entry with the same character and entry id
   (heroes match on their null id), else (ambient, or a server NPC whose add has not arrived yet)
   reconstructs one, registered under the record's entry id when it has one, via
