@@ -1,4 +1,5 @@
-﻿using HarmonyLib;
+﻿using Common;
+using HarmonyLib;
 using SandBox.Missions.MissionLogics;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.MountAndBlade;
@@ -25,8 +26,9 @@ internal class MissionAgentHandlerFadeoutPatch
             return false;
         }
 
-        // No agent was spawned from this entry. A server NPC's template match could be another NPC, so only
-        // other entries, such as an unbound puppet, fall back to vanilla.
-        return locationCharacter != LocationCharacterListPatches.ExitingSyncedEntry;
+        // No agent was spawned from this entry. A server NPC's template match could be another NPC, so vanilla's
+        // template match runs only for entries without an entry id, such as heroes, and for local exits.
+        return !ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority)
+            || !authority.IsServerNpcExit(locationCharacter);
     }
 }

@@ -84,8 +84,6 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
             return true;
         }
 
-        if (roster.WasRemoved(rosterData.EntryId)) return false;
-
         // No matching local entry (ambient crowd, which non-hosts never roll themselves, R1, or a server
         // NPC whose add has not arrived yet): reconstruct one from the record and add it DIRECTLY to the
         // character list. No ChangeLocation notify (the puppet spawner owns the spawning).

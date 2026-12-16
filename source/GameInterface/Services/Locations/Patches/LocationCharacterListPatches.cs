@@ -18,11 +18,9 @@ using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Locations.Patches;
 
-/// <summary>Patches for the methods mutating <see cref="Location"/>'s character list. The server broadcasts
-/// every mutation; clients are blocked from mutating server-owned hero entries but retain vanilla
-/// ownership of their own accompanying companions and non-hero ambience, because both lifecycles
-/// only run on the machine whose player is visiting. The elected mission host requests removal of
-/// synced NPCs by entry id.</summary>
+/// <summary>Patches the <see cref="Location"/> character list. The server broadcasts roster changes except
+/// player heroes; clients block server-owned hero changes but keep their own companions and ambience, and the
+/// elected mission host requests synced NPC removals by entry id.</summary>
 [HarmonyPatch(typeof(Location))]
 internal class LocationCharacterListPatches
 {
@@ -188,7 +186,6 @@ internal class LocationCharacterListPatches
         }
     }
 
-    // The entry id picks this NPC among others of its template; heroes and unsent NPCs have none.
     private static LocationCharacterRemoved CreateRemovedEvent(Location location, LocationCharacter entry)
     {
         string entryId = null;
@@ -197,9 +194,9 @@ internal class LocationCharacterListPatches
         return new LocationCharacterRemoved(location, entry.Character, entryId, agentAlreadyRemoved: false);
     }
 
-    /// <summary>Adds an entry unless the roster already holds its id. An ownerless network-created location
-    /// adds to the list directly, since vanilla AddCharacter dereferences the owner complex for heroes; an owned
-    /// one uses ChangeLocation, which also spawns the arrival into a running mission there.</summary>
+    /// <summary>Adds an entry unless the roster holds its id; call on the game thread in an AllowedThread scope.
+    /// An ownerless location adds to the list directly, since vanilla AddCharacter dereferences the owner complex
+    /// for heroes; an owned one uses ChangeLocation, which also spawns the arrival into a running mission.</summary>
     internal static void AddEntry(ILocationNpcRoster roster, Location location, LocationCharacter locationCharacter, string entryId)
     {
         if (IsLocalPrisonBreakLocation(location)) return;
@@ -244,10 +241,8 @@ internal class LocationCharacterListPatches
         }
     }
 
-    /// <summary>Removes an entry, and with notifyMission also notifies a running location mission. Callers pass
-    /// false when the agent is already gone. ChangeLocation with a null target dereferences the location
-    /// encounter whenever any mission runs, so missions without one (field battles) fall back to the plain
-    /// removal.</summary>
+    /// <summary>Removes an entry; call on the game thread in an AllowedThread scope. With notifyMission it also
+    /// notifies a running location mission; callers pass false when the agent is already gone.</summary>
     internal static void RemoveEntry(ILocationNpcRoster roster, Location location, LocationCharacter entry, bool notifyMission = true)
     {
         bool hasEntryId = roster.GetEntryId(entry) != null;
@@ -255,6 +250,8 @@ internal class LocationCharacterListPatches
 
         if (IsLocalPrisonBreakLocation(location)) return;
 
+        // ChangeLocation with a null target dereferences the location encounter whenever any mission runs, so
+        // missions without one (field battles) use the plain removal.
         bool missionWithoutEncounter = CampaignMission.Current != null && PlayerEncounter.LocationEncounter == null;
         if (!notifyMission || location._ownerComplex == null || missionWithoutEncounter)
         {
@@ -263,19 +260,12 @@ internal class LocationCharacterListPatches
         }
 
         // The mission's fade runs inside ChangeLocation, after the roster stopped listing the entry.
-        ExitingSyncedEntry = hasEntryId ? entry : null;
-        try
+        ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority);
+        using (authority?.BeginServerNpcExit(hasEntryId ? entry : null))
         {
             location._ownerComplex.ChangeLocation(entry, location, null);
         }
-        finally
-        {
-            ExitingSyncedEntry = null;
-        }
     }
-
-    // Game thread only: the server NPC whose removal is notifying the mission.
-    internal static LocationCharacter ExitingSyncedEntry { get; private set; }
 
     public static void RemoveAllLocationCharacters(ILocationNpcRoster roster, Location location)
     {

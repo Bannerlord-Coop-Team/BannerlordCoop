@@ -368,7 +368,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         Agent agent = data.Kind == LocationAgentKind.Animal
             ? SpawnAnimalPuppet(data)
             : SpawnHumanPuppet(data, out rosterBoundEntry);
-        if (agent == null) return true;                                 // unresolvable (logged) or server-removed — drop
+        if (agent == null) return true;                                 // unresolvable or removed — drop (already logged)
 
         agent.FadeIn();
         if (data.Health > 0) agent.Health = data.Health;
@@ -433,16 +433,18 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         // SR-022: bind the puppet to a LOCAL roster entry and build from ITS AgentData — the entry's
         // origin makes the puppet visible to native bookkeeping (IsAlreadySpawned, GetLocationCharacter,
         // passage guards) and is what a promoted host re-binds AI through.
-        if (data.RosterEntry != null)
+        if (data.RosterEntry != null && roster.WasRemoved(data.RosterEntry.EntryId))
         {
             // The server removed this NPC while its record was in flight, so no stand-in either.
-            if (roster.WasRemoved(data.RosterEntry.EntryId)) return null;
-            rosterBinder.TryBindOrReconstruct(data.RosterEntry, out entry);
+            Logger.Debug("[LocationSync] Puppet skipped: the server removed entry {EntryId} of agent {AgentId}",
+                data.RosterEntry.EntryId, data.AgentId);
+            return null;
         }
 
+        bool bound = data.RosterEntry != null && rosterBinder.TryBindOrReconstruct(data.RosterEntry, out entry);
         AgentBuildData buildData;
         string actionSetCode;
-        if (entry != null)
+        if (bound)
         {
             // NoHorses mirrors every native settlement spawn (the equipment override below already
             // carries no horse, since the host's agent spawned horseless — this is the belt).
