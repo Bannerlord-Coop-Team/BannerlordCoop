@@ -696,6 +696,29 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
         });
     }
 
+    [Fact]
+    public void RemovedOrClearedAgent_DropsItsLocalActionState()
+    {
+        RunScenario(context =>
+        {
+            var handler = Assert.IsType<AgentActionHandler>(context.Component.AgentActionHandler);
+            context.Spawn("peer", out _, out Guid removedId);
+            context.Spawn("peer", out _, out Guid clearedId);
+            handler.PollActionsAfterNativeTick();
+            Assert.True(handler.HasLocalActionState(removedId));
+
+            Assert.True(context.Registry.RemoveAgent(removedId));
+            Drain();
+            Assert.False(handler.HasLocalActionState(removedId));
+            Assert.True(handler.HasLocalActionState(clearedId));
+
+            // Clear raises only AgentsCleared, never a per-agent AgentRemoved.
+            context.Registry.Clear();
+            Drain();
+            Assert.False(handler.HasLocalActionState(clearedId));
+        });
+    }
+
     private static MissionWeapon Weapon(string itemId, int usages = 1)
     {
         using var allowed = new AllowedThread();

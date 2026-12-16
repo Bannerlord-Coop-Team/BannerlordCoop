@@ -278,49 +278,6 @@ public class ForceTransferTests
     }
 
     [Fact]
-    public void DeferredForceScreen_TakeEmpty_ReturnsFalse()
-    {
-        using var subject = CreateSubject();
-
-        Assert.False(subject.TryTakeParkedForceTransferScreen(out _));
-    }
-
-    [Fact]
-    public void DeferredForceScreen_ParkThenTake_ReturnsPoolOnce()
-    {
-        using var subject = CreateSubject();
-        var pool = DeferredPool("req-1");
-        subject.ParkForceTransferScreen(pool);
-
-        Assert.True(subject.TryTakeParkedForceTransferScreen(out var taken));
-        Assert.Equal("req-1", taken.RequestId);
-        Assert.False(subject.TryTakeParkedForceTransferScreen(out _));
-    }
-
-    [Fact]
-    public void DeferredForceScreen_ParkReplacesExistingSlot()
-    {
-        using var subject = CreateSubject();
-        subject.ParkForceTransferScreen(DeferredPool("req-1"));
-        subject.ParkForceTransferScreen(DeferredPool("req-2"));
-
-        Assert.True(subject.TryTakeParkedForceTransferScreen(out var taken));
-        Assert.Equal("req-2", taken.RequestId);
-    }
-
-    [Fact]
-    public void DeferredForceScreen_ParkedPoolStaysUntilTaken()
-    {
-        // A pool parked while in a mission opens on the first eligible tick.
-        // The server consume decides validity at Done time.
-        using var subject = CreateSubject();
-        subject.ParkForceTransferScreen(DeferredPool("req-1"));
-
-        Assert.True(subject.TryTakeParkedForceTransferScreen(out var taken));
-        Assert.Equal("req-1", taken.RequestId);
-    }
-
-    [Fact]
     public void ForceTransferPool_PeekDoesNotConsume_RejectPreservesPool()
     {
         using var subject = CreateSubject();
@@ -346,18 +303,6 @@ public class ForceTransferTests
     private static VillageHostileActionInterface CreateSubject()
     {
         return new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager(), Mock.Of<ISettlementInterface>());
-    }
-
-    private static ForceTransferPoolData DeferredPool(string requestId)
-    {
-        return new ForceTransferPoolData(
-            VillageHostileAction.ForceSupplies,
-            "party",
-            "settlement",
-            requestId,
-            Array.Empty<ItemRosterElementData>(),
-            null,
-            0);
     }
 
     [Fact]

@@ -560,17 +560,18 @@ namespace Missions.Agents.Packets
             if (!agent.IsHuman) return true;
 
             Agent.EventControlFlag currentEvents = agent.EventControlFlags;
-            bool stanceChanged = agent.CrouchMode != crouching;
+            bool stanceDiffers = agent.CrouchMode != crouching;
             bool scriptedCrouch = HasScriptedCrouch(agent);
-            if (!crouching && !stanceChanged && !scriptedCrouch
-                && (currentEvents & StanceEvents) == Agent.EventControlFlag.None)
-                return true;
+            bool alreadyStanding = !crouching && !stanceDiffers && !scriptedCrouch
+                && (currentEvents & StanceEvents) == Agent.EventControlFlag.None;
+            if (alreadyStanding) return true;
 
             bool canChangeStance = CanChangeStance(agent);
             // Match the native controller's persistent stance as well as its one-frame event.
             bool desiredCrouch = canChangeStance && crouching;
             if (scriptedCrouch != desiredCrouch)
             {
+                // Native crouch needs an unlocked movement frame.
                 if (desiredCrouch && agent.CurrentlyUsedGameObject == null)
                     agent.ClearTargetFrame();
                 agent.SetCrouchMode(desiredCrouch);
@@ -578,12 +579,13 @@ namespace Missions.Agents.Packets
 
             // Use the latest stance if several snapshots apply before the native tick.
             Agent.EventControlFlag events = currentEvents & ~StanceEvents;
-            if (canChangeStance && stanceChanged)
+            if (canChangeStance && stanceDiffers)
                 events |= crouching ? Agent.EventControlFlag.Crouch : Agent.EventControlFlag.Stand;
             if (events != currentEvents)
                 agent.EventControlFlags = events;
 
-            return canChangeStance || (!crouching && !stanceChanged);
+            bool stanceSettled = canChangeStance || (!crouching && !stanceDiffers);
+            return stanceSettled;
         }
 
         internal (ActionIndexCache? Channel0, ActionIndexCache? Channel1) ApplyActionChannels(

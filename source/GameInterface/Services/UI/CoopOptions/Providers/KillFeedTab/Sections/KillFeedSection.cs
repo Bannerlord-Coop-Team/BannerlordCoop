@@ -1,3 +1,4 @@
+using TaleWorlds.Localization;
 using Common.Messaging;
 using GameInterface.Services.UI;
 using GameInterface.Services.UI.CoopOptions;
@@ -10,6 +11,8 @@ namespace GameInterface.Services.UI.CoopOptions.Providers.KillFeedTab.Sections;
 
 public class KillFeedSection : CoopOptionsSectionVM
 {
+    internal static TextObject Title => new TextObject("{=str_coop_options_tab_kill_feed}Kill-feed Color");
+
     public const string SectionId = "KillFeedSection";
 
     private readonly IMessageBroker messageBroker;
@@ -24,11 +27,11 @@ public class KillFeedSection : CoopOptionsSectionVM
 
     public override string Id => SectionId;
 
-    public string TitleText => KillFeedOptionsTabProvider.SectionTitleText;
-    public string DescriptionText => KillFeedOptionsTabProvider.SectionDescriptionText;
-    public string KillFeedColorRedText => KillFeedOptionsTabProvider.KillFeedColorRedText;
-    public string KillFeedColorGreenText => KillFeedOptionsTabProvider.KillFeedColorGreenText;
-    public string KillFeedColorBlueText => KillFeedOptionsTabProvider.KillFeedColorBlueText;
+    public string TitleText => Title.ToString();
+    public string DescriptionText => new TextObject("{=str_coop_options_kill_feed_description}Kills from you and your own troops will show this color in the kill-feed to all players").ToString();
+    public string KillFeedColorRedText => new TextObject("{=str_coop_options_color_red}Red").ToString();
+    public string KillFeedColorGreenText => new TextObject("{=str_coop_options_color_green}Green").ToString();
+    public string KillFeedColorBlueText => new TextObject("{=str_coop_options_color_blue}Blue").ToString();
 
     [DataSourceProperty]
     public int KillFeedColorRed
