@@ -3,17 +3,19 @@ using Missions.Battles;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Missions;
 
 /// <summary>
 /// #3462: a late allied party fields into a formation the host already commands. The batch must leave that
 /// formation under the player's command instead of turning Delegate Command on and overriding the order.
-/// Delegating paths set a Charge, which needs the live engine (see <see cref="MissionEngineFixture"/>), so
-/// they are covered by the classifier tests in Coop.Tests.
+/// A test that sets a Charge runs inside a mock mission, because MovementOrder's type initializer reads Mission.Current.
 /// </summary>
-public class ReinforcementFormationOrderTests
+public class ReinforcementFormationOrderTests : MissionTestEnvironment
 {
+    public ReinforcementFormationOrderTests(ITestOutputHelper output) : base(output, numClients: 1) { }
+
     [Fact]
     public void LateAllyBatch_KeepsLocalPlayerFormationUnderPlayerCommand()
     {
@@ -28,6 +30,27 @@ public class ReinforcementFormationOrderTests
         Assert.Equal(ReinforcementFielder.JoinedFormationAction.KeepPlayerOrder, action);
         Assert.False(formation.IsAIControlled);
         Assert.False(formation.MovementOrderSet);
+    }
+
+    [Fact]
+    public void FirstTroopsInAnEmptyPlayerFormation_ChargeWithoutDelegating()
+    {
+        using var fixture = new MissionEngineFixture();
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            fixture.CreateMission(client);
+            var formation = new MockTeam(BattleSideEnum.Attacker).GetFormation(FormationClass.Infantry);
+
+            var action = ReinforcementFielder.ApplyJoinedFormation(
+                formation.Shell, onLocalPlayerTeam: true, onPlayerAllyTeam: false, localCommanderActive: true,
+                wasEmptyBeforeBatch: true);
+
+            Assert.Equal(ReinforcementFielder.JoinedFormationAction.ChargeWithoutDelegating, action);
+            Assert.True(formation.MovementOrderSet);
+            Assert.Equal(MovementOrder.MovementOrderEnum.Charge, formation.Order);
+            Assert.False(formation.IsAIControlled);
+        });
     }
 
     // Count right after the first add: 1 is only the new troop, 2 means the formation already had a unit.

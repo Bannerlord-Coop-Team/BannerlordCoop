@@ -70,8 +70,7 @@ public sealed class MockFormation
     public FormationClass FormationClass { get; }
     public bool IsAIControlled { get; set; }
     /// <summary>Whether <c>SetMovementOrder</c> was issued at all (the migration fix issues one; the live bug was
-    /// that none was). Note <see cref="Order"/> stays Invalid headless — the real MovementOrder constants are
-    /// engine-populated natives that can't be reproduced without the game.</summary>
+    /// that none was). <see cref="Order"/> records which order it was.</summary>
     public bool MovementOrderSet { get; set; }
     public MovementOrder.MovementOrderEnum Order { get; set; } = MovementOrder.MovementOrderEnum.Invalid;
 

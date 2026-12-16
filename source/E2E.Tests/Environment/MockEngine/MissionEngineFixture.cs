@@ -269,11 +269,7 @@ public sealed class MissionEngineFixture : IDisposable
             harmony.Patch(formationEquals,
                 prefix: new HarmonyMethod(AccessTools.Method(typeof(MissionEngineFixture), nameof(Formation_Equals))));
         }
-        // NOTE: the coop adoption path's final step — Formation.SetMovementOrder(MovementOrder.MovementOrderCharge)
-        // — can't run headless: the MovementOrder type initializer builds Timers from Mission.CurrentTime and
-        // reads WorldPosition statics (engine-populated natives), so it NREs, and the static constants are
-        // initonly so they can't be faked after init. That call is therefore swallowed by the coop RunSafe; the
-        // migration test verifies everything UP TO it (AI conversion, formation, AI-control, authority).
+        // Build a MovementOrder only inside a mock mission: its type initializer reads Mission.Current and fails for good outside one.
     }
 
     /// <summary>Create + register a mock mission for a client. Call inside that client's scope.</summary>

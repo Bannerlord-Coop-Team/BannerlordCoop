@@ -20,7 +20,7 @@ namespace Missions.Battles;
 /// <summary>
 /// Fields newly-owned reserve parties after a server refresh when no agents arrived to adopt. The local spawn
 /// pipeline registers and broadcasts them, attributes casualties, assigns formations, and orders the formations
-/// the local player does not command to charge.
+/// the local player does not command to charge, except an occupied ally formation, which keeps its order.
 /// </summary>
 public interface IReinforcementFielder : IDisposable
 {
@@ -607,7 +607,8 @@ public class ReinforcementFielder : IReinforcementFielder
     internal static JoinedFormationAction ClassifyJoinedFormation(
         bool onLocalPlayerTeam, bool onPlayerAllyTeam, bool localCommanderActive, bool isAIControlled, bool wasEmptyBeforeBatch)
     {
-        // An occupied AI ally formation keeps its own order; an empty one has no behavior until it gets the Charge.
+        // The ally team's AI already orders an occupied formation, so a Charge every batch would override it; an empty
+        // one's first troops still need an order.
         if (onPlayerAllyTeam && !wasEmptyBeforeBatch)
             return JoinedFormationAction.KeepAllyOrder;
         if (!onLocalPlayerTeam || !localCommanderActive || isAIControlled)

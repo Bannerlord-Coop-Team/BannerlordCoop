@@ -18,9 +18,9 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.Missions;
 
 /// <summary>
-/// K5: a naval battle fields a promoted host's recovered reserve on its hulls, so it takes the reinforcement fielder's queued
-/// migration recovery instead of the land spawn path, minus troops a late replay already brought in and parties that left
-/// this host's reserve scope. It also covers which team each recovered troop joins (#2506).
+/// K5: a naval battle fields a promoted host's recovered reserve on its hulls from the fielder's queued migration recovery,
+/// not the land spawn path, minus troops a late replay brought in and parties that left this host's reserve scope. #2506 adds
+/// which team each recovered troop joins and what a recovery batch does to the order of an ally formation they join.
 /// </summary>
 public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
 {
@@ -40,19 +40,8 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             mission.PlayerTeam = mission.AttackerTeam;
             var mainTeam = mission.AddTeam(side);
             var resolvedTeam = mission.AddTeam(side);
-            var teams = new Mock<IBattleTeamResolver>();
-            teams.Setup(resolver => resolver.ResolveReinforcementTeam(mainTeam, It.IsAny<IAgentOriginBase>()))
-                .Returns(resolvedTeam);
-            var controller = client.Container.Resolve<CoopBattleController>(
-                new TypedParameter(typeof(IBattleTeamResolver), teams.Object));
-            var fielder = (ReinforcementFielder)controller.Context.ReinforcementFielder;
-            var party = client.GetRegisteredObject<MobileParty>(partyId);
-            var origin = new CoopAgentOrigin((CharacterObject)Game.Current.PlayerTroop, party.Party, 0, null,
-                new UniqueTroopDescriptor(1), "ally");
-            var supplier = new CoopTroopSupplier("M1", side, client.ObjectManager, new BattleAgentBudget());
-            supplier.SetReserve(new[] { new PartyReserve("ally", 1, new[] { new TroopReserveEntry(1, "troop", 0) }) },
-                sideTotal: 1, playerOwnedParties: 0, authoritativeBattleSize: 1000);
-            QueueRecovery(fielder, supplier, side, "ally", new[] { origin });
+            var (fielder, origin) = CreateControllerFielderWithQueuedAlly(client, mainTeam, resolvedTeam, side, partyId,
+                (CharacterObject)Game.Current.PlayerTroop);
 
             fielder.FieldRecoverySide(side, 1, new Dictionary<Formation, bool>(), sideSpawnsHorses: false);
 
@@ -61,10 +50,10 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     }
 
     [Theory]
-    [InlineData(1, false, 1)]
-    [InlineData(0, true, 0)]
+    [InlineData(1, false, MovementOrder.MovementOrderEnum.Invalid, 1)]
+    [InlineData(0, true, MovementOrder.MovementOrderEnum.Charge, 0)]
     public void RecoveryBatch_ChargesAnAllyFormationOnlyWhenItWasEmpty(int troopsAlreadyInFormation, bool expectCharge,
-        int expectedKeptAllyOrders)
+        MovementOrder.MovementOrderEnum expectedOrder, int expectedKeptAllyOrders)
     {
         using var fixture = new MissionEngineFixture();
         NpcReleaseMockPatches.Apply();
@@ -83,18 +72,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             AccessTools.Field(typeof(Formation), nameof(Formation.Team)).SetValue(allyFormation.Shell, allyTeam);
             for (int i = 0; i < troopsAlreadyInFormation; i++)
                 mission.SpawnAgent(new AgentBuildData(soldier).Team(allyTeam)).Formation = allyFormation.Shell;
-            var teams = new Mock<IBattleTeamResolver>();
-            teams.Setup(resolver => resolver.ResolveReinforcementTeam(mainTeam, It.IsAny<IAgentOriginBase>()))
-                .Returns(allyTeam);
-            var controller = client.Container.Resolve<CoopBattleController>(
-                new TypedParameter(typeof(IBattleTeamResolver), teams.Object));
-            var fielder = (ReinforcementFielder)controller.Context.ReinforcementFielder;
-            var party = client.GetRegisteredObject<MobileParty>(partyId);
-            var origin = new CoopAgentOrigin(soldier, party.Party, 0, null, new UniqueTroopDescriptor(1), "ally");
-            var supplier = new CoopTroopSupplier("M1", side, client.ObjectManager, new BattleAgentBudget());
-            supplier.SetReserve(new[] { new PartyReserve("ally", 1, new[] { new TroopReserveEntry(1, "troop", 0) }) },
-                sideTotal: 1, playerOwnedParties: 0, authoritativeBattleSize: 1000);
-            QueueRecovery(fielder, supplier, side, "ally", new[] { origin });
+            var (fielder, origin) = CreateControllerFielderWithQueuedAlly(client, mainTeam, allyTeam, side, partyId, soldier);
             var joinedFormations = new Dictionary<Formation, bool>();
 
             fielder.FieldRecoverySide(side, 1, joinedFormations, sideSpawnsHorses: false);
@@ -102,6 +80,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
 
             Assert.Same(allyFormation.Shell, Assert.Single(mission.Agents, agent => agent.Origin == origin).Formation);
             Assert.Equal(expectCharge, allyFormation.MovementOrderSet);
+            Assert.Equal(expectedOrder, allyFormation.Order);
             Assert.Equal(expectCharge, allyFormation.IsAIControlled);
             Assert.Equal(expectedKeptAllyOrders, keptAllyOrders);
         });
@@ -240,6 +219,25 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         return new ReinforcementFielder(client.Resolve<Common.Messaging.IMessageBroker>(), client.ObjectManager,
             component, Mock.Of<IBattleSession>(), Mock.Of<IBattleDeploymentCoordinator>(),
             formationAssigner, casualties, budget, client.Resolve<IBattleTeamResolver>());
+    }
+
+    // The controller's own fielder, with a resolver that sends mainTeam's troops to resolvedTeam and one ally troop queued.
+    private static (ReinforcementFielder Fielder, CoopAgentOrigin Origin) CreateControllerFielderWithQueuedAlly(
+        EnvironmentInstance client, Team mainTeam, Team resolvedTeam, BattleSideEnum side, string partyId, CharacterObject troop)
+    {
+        var teams = new Mock<IBattleTeamResolver>();
+        teams.Setup(resolver => resolver.ResolveReinforcementTeam(mainTeam, It.IsAny<IAgentOriginBase>()))
+            .Returns(resolvedTeam);
+        var controller = client.Container.Resolve<CoopBattleController>(
+            new TypedParameter(typeof(IBattleTeamResolver), teams.Object));
+        var fielder = (ReinforcementFielder)controller.Context.ReinforcementFielder;
+        var party = client.GetRegisteredObject<MobileParty>(partyId);
+        var origin = new CoopAgentOrigin(troop, party.Party, 0, null, new UniqueTroopDescriptor(1), "ally");
+        var supplier = new CoopTroopSupplier("M1", side, client.ObjectManager, new BattleAgentBudget());
+        supplier.SetReserve(new[] { new PartyReserve("ally", 1, new[] { new TroopReserveEntry(1, "troop", 0) }) },
+            sideTotal: 1, playerOwnedParties: 0, authoritativeBattleSize: 1000);
+        QueueRecovery(fielder, supplier, side, "ally", new[] { origin });
+        return (fielder, origin);
     }
 
     // The queue TryQueueMigrationReserves builds from the roster once both reserve replies arrived.
