@@ -8,7 +8,6 @@ using Coop.Core.Server.Connections.Messages;
 using GameInterface.Services.AdvancedStart.Data;
 using GameInterface.Services.AdvancedStart.Interfaces;
 using GameInterface.Services.AdvancedStart.Messages;
-using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Heroes.Interfaces;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -90,7 +89,6 @@ public class CreateCharacterState : ConnectionStateBase
             try
             {
                 policy = advancedStartInterface.CreatePolicy();
-                advancedStartInterface.WatchForWorldStart();
             }
             finally
             {
@@ -186,8 +184,7 @@ public class CreateCharacterState : ConnectionStateBase
         // After the snapshot, so it queues and shows once the joiner is in the world instead of being dropped.
         if (!startApplied)
         {
-            network.Send(netPeer, new SendInformationMessage(
-                "Your starting option couldn't be applied."));
+            network.Send(netPeer, new NetworkAdvancedStartNotApplied());
         }
     }
 

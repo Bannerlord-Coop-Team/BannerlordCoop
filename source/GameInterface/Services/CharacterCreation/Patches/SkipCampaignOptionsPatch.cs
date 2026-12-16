@@ -1,5 +1,4 @@
 ﻿using Common;
-using GameInterface.Services.AdvancedStart;
 using GameInterface.Services.AdvancedStart.Interfaces;
 using HarmonyLib;
 using SandBox.GauntletUI.CharacterCreation;
@@ -40,7 +39,8 @@ internal class SkipCampaignOptionsPatch
     typeof(ControlCharacterCreationStageWithInt) })]
 internal static class ReplaceCharacterReviewStageTextPatch
 {
-    private const string NextText = CoopCampaignStartingOptionsVM.NextLabel;
+    internal const string VanillaNextText = "{=Rvr1bcu8}Next";
+    internal const string JoinCoopText = "{=str_coop_character_creation_join_coop}Join Coop";
 
     private static readonly MethodInfo GetAffirmativeButtonTextMethod = AccessTools.Method(typeof(ReplaceCharacterReviewStageTextPatch), nameof(GetAffirmativeButtonText));
 
@@ -49,7 +49,7 @@ internal static class ReplaceCharacterReviewStageTextPatch
     {
         foreach (var instruction in instructions)
         {
-            if (instruction.opcode == OpCodes.Ldstr && instruction.operand as string == NextText)
+            if (instruction.opcode == OpCodes.Ldstr && instruction.operand as string == VanillaNextText)
             {
                 yield return new CodeInstruction(OpCodes.Call, GetAffirmativeButtonTextMethod);
 
@@ -62,12 +62,12 @@ internal static class ReplaceCharacterReviewStageTextPatch
 
     private static string GetAffirmativeButtonText()
     {
-        if (ModInformation.IsServer) return NextText;
+        if (ModInformation.IsServer) return VanillaNextText;
 
         if (ContainerProvider.TryResolve<IAdvancedStartInterface>(out var advancedStartInterface) &&
             advancedStartInterface.WillShowStartOptions())
-            return NextText;
+            return VanillaNextText;
 
-        return CoopCampaignStartingOptionsVM.JoinLabel;
+        return JoinCoopText;
     }
 }

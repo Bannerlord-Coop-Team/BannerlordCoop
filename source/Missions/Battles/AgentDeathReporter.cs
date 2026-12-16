@@ -89,7 +89,7 @@ public class AgentDeathReporter : IAgentDeathReporter
         {
             if (!registry.TryGetAgentInfo(payload.What.Agent, out var info))
             {
-                Logger.Information("[DeathDiag] An agent died but is not in our registry — not ours to broadcast (a puppet or an uncaptured agent)");
+                Logger.Debug("[DeathDiag] An agent died but is not in our registry — not ours to broadcast (a puppet or an uncaptured agent)");
                 return;
             }
             if (info.CurrentAuthority != session.OwnControllerId)
@@ -109,7 +109,7 @@ public class AgentDeathReporter : IAgentDeathReporter
             var attribution = casualties.GetOrDefault(info.AgentId);
 
             var wounded = payload.What.Wounded;
-            Logger.Information("[DeathDiag] Broadcasting death of agent {AgentId} (wounded={Wounded}) to the battle mesh", info.AgentId, wounded);
+            Logger.Debug("[DeathDiag] Broadcasting death of agent {AgentId} (wounded={Wounded}) to the battle mesh", info.AgentId, wounded);
             network.SendAll(new NetworkBattleAgentDied(
                 info.AgentId,
                 wounded,

@@ -536,15 +536,14 @@ namespace Coop.Tests.Server.Connections.States
         }
 
         [Fact]
-        public async Task NetworkClientValidate_RepairFinishingAfterPeerDisconnect_DoesNotBindAndRequestsOfflineParking()
+        public void NetworkClientValidate_RepairFinishingAfterPeerDisconnect_DoesNotBindAndRequestsOfflineParking()
         {
             var currentState = connectionLogic.SetState<ResolveCharacterState>();
             var player = new Player("MyPlayer", "MyHero", "MyParty", "MyClan", "MyCharacter");
             var repaired = new Player("MyPlayer", "MyHero", "RecoveryParty", "MyClan", "MyCharacter");
             var playerManager = SetupStalePartyRepair(player, repaired);
-            using var repairStarted = new ManualResetEventSlim(false);
-            using var releaseRepair = new ManualResetEventSlim(false);
-            using var pumpFinished = new ManualResetEventSlim(false);
+            using var cancelValidation = new CancellationTokenSource();
+            using var validationFinished = new ManualResetEventSlim(false);
             var parkingRequests = new List<(Player Player, bool OnGameThread)>();
             var broker = serverComponent.Container.Resolve<IMessageBroker>();
             void OnParking(MessagePayload<OfflinePlayerPartyParkingRequested> payload) =>
@@ -555,61 +554,37 @@ namespace Coop.Tests.Server.Connections.States
                 .Setup(restorer => restorer.TryRestore(player, out It.Ref<Player>.IsAny))
                 .Callback((Player p, out Player restored) =>
                 {
-                    repairStarted.Set();
-                    releaseRepair.Wait(TimeSpan.FromSeconds(5));
+                    // Abort the network wait after the game thread has claimed the repair.
+                    cancelValidation.Cancel();
+                    validationFinished.Wait();
                     restored = repaired;
                 })
                 .Returns(true);
 
-            var queue = new GameThread.QueueContext();
-            IDisposable? shortWait = null;
-
             try
             {
-                Task validateTask;
-                using (GameThread.ActivateQueue(queue))
-                {
-                    shortWait = GameThread.Instance.LimitFrameDrain(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100));
-                    validateTask = Task.Run(() => currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
-                        playerPeer, new NetworkClientValidate(player.ControllerId))));
-                    Assert.True(SpinWait.SpinUntil(() => queue.Count == 1, TimeSpan.FromSeconds(5)),
-                        "repair action did not queue onto the isolated game-thread queue");
-                }
-
-                GameThread.EnqueueSafe(() =>
-                {
-                    using (GameThread.ActivateQueue(queue))
-                        GameThread.Instance.Update(TimeSpan.Zero);
-                    pumpFinished.Set();
-                });
-                try
-                {
-                    Assert.True(repairStarted.Wait(TimeSpan.FromSeconds(5)), "repair did not start on game thread");
-                    await validateTask.WaitAsync(TimeSpan.FromSeconds(5));
-                    Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
-                }
-                finally
-                {
-                    releaseRepair.Set();
-                }
-
-                Assert.True(pumpFinished.Wait(TimeSpan.FromSeconds(5)), "late repair did not finish on game thread");
-
-                playerManager.Verify(manager => manager.ReplacePlayer(player, repaired), Times.Once);
-                playerManager.Verify(manager => manager.TrySetPeer(repaired, IsPeer(playerPeer)), Times.Once);
-                var parked = Assert.Single(parkingRequests);
-                Assert.Same(repaired, parked.Player);
-                Assert.True(parked.OnGameThread);
-                var messages = serverComponent.TestNetwork.SentNetworkMessages
-                    .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();
-                Assert.Empty(messages.OfType<NetworkClientValidated>());
-                Assert.IsType<ResolveCharacterState>(connectionLogic.State);
+                Assert.False(GameThread.Instance.IsGameThread, "the caller must model the network thread");
+                using (GameThread.ActivateCancellation(cancelValidation.Token))
+                    currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
+                        playerPeer, new NetworkClientValidate(player.ControllerId)));
+                Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
             }
             finally
             {
-                shortWait?.Dispose();
+                validationFinished.Set();
+                GameThread.Run(() => { }, blocking: true);
                 broker.Unsubscribe<OfflinePlayerPartyParkingRequested>(OnParking);
             }
+
+            playerManager.Verify(manager => manager.ReplacePlayer(player, repaired), Times.Once);
+            playerManager.Verify(manager => manager.TrySetPeer(repaired, IsPeer(playerPeer)), Times.Once);
+            var parked = Assert.Single(parkingRequests);
+            Assert.Same(repaired, parked.Player);
+            Assert.True(parked.OnGameThread);
+            var messages = serverComponent.TestNetwork.SentNetworkMessages
+                .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();
+            Assert.Empty(messages.OfType<NetworkClientValidated>());
+            Assert.IsType<ResolveCharacterState>(connectionLogic.State);
         }
 
         [Fact]

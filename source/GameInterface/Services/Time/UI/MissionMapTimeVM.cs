@@ -1,6 +1,7 @@
 ﻿using GameInterface.Services.Heroes.Enum;
 using System;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Time.UI;
 
@@ -30,16 +31,18 @@ public sealed class MissionMapTimeVM : ViewModel
 
     public void SetTimeControlMode(TimeControlEnum mode)
     {
-        MapTimeText = $"Map Time: {GetModeText(mode)}";
+        MapTimeText = new TextObject("{=str_coop_time_map_time_label}Map Time: {MODE}")
+            .SetTextVariable("MODE", GetModeText(mode))
+            .ToString();
     }
     
-    internal static string GetModeText(TimeControlEnum mode)
+    internal static TextObject GetModeText(TimeControlEnum mode)
     {
         return mode switch
         {
-            TimeControlEnum.Pause => "Paused",
-            TimeControlEnum.Play_1x => "Normal",
-            TimeControlEnum.Play_2x => "Fast Forward",
+            TimeControlEnum.Pause => new TextObject("{=str_coop_time_map_mode_paused}Paused"),
+            TimeControlEnum.Play_1x => new TextObject("{=str_coop_time_map_mode_normal}Normal"),
+            TimeControlEnum.Play_2x => new TextObject("{=str_coop_time_map_mode_fast_forward}Fast Forward"),
             _ => throw new ArgumentOutOfRangeException(nameof(mode)),
         };
     }

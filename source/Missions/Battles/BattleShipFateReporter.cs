@@ -61,7 +61,7 @@ public class BattleShipFateReporter : IBattleShipFateReporter
     {
         sinceLastSend += Math.Max(0f, dt);
         bool due = sinceLastSend >= ReportIntervalSeconds;
-        if (!due && !registry.Ships.Any(IsNewlySinking)) return;
+        if (!due && !HasNewlySinkingHull()) return;
 
         // The interval restarts whether or not anything changed, so an idle battle reads its hulls every 2 s, not every frame.
         if (due) sinceLastSend = 0f;
@@ -80,6 +80,17 @@ public class BattleShipFateReporter : IBattleShipFateReporter
 #if DEBUG
     public int FatesSentOf(Guid shipId) => reports.TryGetValue(shipId, out var report) ? report.Sent : 0;
 #endif
+
+    // Runs every frame, so a loop instead of Any(IsNewlySinking) skips a delegate allocation per tick.
+    private bool HasNewlySinkingHull()
+    {
+        foreach (var ship in registry.Ships)
+        {
+            if (IsNewlySinking(ship)) return true;
+        }
+
+        return false;
+    }
 
     // An own live hull that started sinking since its last fate went out, which the server must hear about at once.
     private bool IsNewlySinking(NetworkShipInfo ship) =>

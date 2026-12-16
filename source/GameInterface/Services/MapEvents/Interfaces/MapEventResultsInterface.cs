@@ -283,8 +283,6 @@ public class MapEventResultsInterface : IMapEventResultsInterface
 
                 SplitHideoutLoot(mapEvent, playerLootData);
 
-                mapEvent.CommitCalculatedMapEventResults();
-
                 // Commit XP, renown, influence, morale, and gold only for parties that remained in the battle.
                 MapEventPatches.CommitCalculatedMapEventResults(mapEvent, party => !retreatedPartyTracker.IsRetreated(mapEvent, party.Party));
             }

@@ -95,8 +95,8 @@ namespace Coop.Tests.Client.States
             var characterCreationState = clientLogic.SetState<CharacterCreationState>();
             Action<AdvancedStartSelection[]> onJoin = null;
             clientComponent.Container.Resolve<Mock<IAdvancedStartInterface>>()
-                .Setup(x => x.TryShowStartOptions(It.IsAny<Action<AdvancedStartSelection[]>>(), It.IsAny<Action>()))
-                .Callback<Action<AdvancedStartSelection[]>, Action>((join, _) => onJoin = join)
+                .Setup(x => x.TryShowStartOptions(It.IsAny<Action<AdvancedStartSelection[]>>(), It.IsAny<Action>(), It.IsAny<Action>()))
+                .Callback<Action<AdvancedStartSelection[]>, Action, Action>((join, _, _) => onJoin = join)
                 .Returns(true);
 
             // Act
@@ -122,7 +122,7 @@ namespace Coop.Tests.Client.States
             // Arrange
             var characterCreationState = clientLogic.SetState<CharacterCreationState>();
             clientComponent.Container.Resolve<Mock<IAdvancedStartInterface>>()
-                .Setup(x => x.TryShowStartOptions(It.IsAny<Action<AdvancedStartSelection[]>>(), It.IsAny<Action>()))
+                .Setup(x => x.TryShowStartOptions(It.IsAny<Action<AdvancedStartSelection[]>>(), It.IsAny<Action>(), It.IsAny<Action>()))
                 .Throws(new InvalidOperationException("window failed"));
 
             // Act

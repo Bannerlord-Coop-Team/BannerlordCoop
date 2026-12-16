@@ -1,4 +1,5 @@
-﻿using SandBox.ViewModelCollection.CampaignStartingOptions;
+﻿using GameInterface.Services.CharacterCreation.Patches;
+using SandBox.ViewModelCollection.CampaignStartingOptions;
 using System;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
@@ -9,14 +10,12 @@ namespace GameInterface.Services.AdvancedStart;
 
 /// <summary>
 /// Vanilla's starting options view model with its cards and buttons worded for joining a co-op server:
-/// whichever button sends the hero to the server reads "Join Coop" (str_coop_advanced_start_join).
+/// whichever button sends the hero to the server reads "Join Coop".
 /// When the host switched the default start off, it opens on the options and Back leaves.
 /// </summary>
 internal sealed class CoopCampaignStartingOptionsVM : CampaignStartingOptionsVM
 {
-    // Also the review stage's button text, so both buttons that send the hero read the same.
-    internal static string JoinLabel => GameTexts.FindText("str_coop_advanced_start_join").ToString();
-    internal const string NextLabel = "{=Rvr1bcu8}Next";
+    private static string JoinLabel => new TextObject(ReplaceCharacterReviewStageTextPatch.JoinCoopText).ToString();
 
     private readonly bool openOnOptions;
 
@@ -68,6 +67,6 @@ internal sealed class CoopCampaignStartingOptionsVM : CampaignStartingOptionsVM
         if (IsDefaultStartSelected)
             ConfirmLabel = JoinLabel;
         else if (IsAdvancedStartSelected)
-            ConfirmLabel = new TextObject(NextLabel).ToString();
+            ConfirmLabel = new TextObject(ReplaceCharacterReviewStageTextPatch.VanillaNextText).ToString();
     }
 }

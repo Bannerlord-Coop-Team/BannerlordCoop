@@ -58,7 +58,7 @@ public class IssueCancellationCoordinatorTests
                 Mock.Of<IIssueEndingClaimRegistry>(),
                 registry.Object,
                 outcomes);
-            var service = new IssueCancellationCoordinator(registry.Object, issues.Object, owners.Object, endings, outcomes);
+            var service = new IssueCancellationCoordinator(registry.Object, issues.Object, owners.Object, endings, outcomes, Mock.Of<IQuestEventRelay>());
 
             service.CancelForPlayerDeath(controller, hero, party);
             service.CancelForPlayerDeath(controller, hero, party);
