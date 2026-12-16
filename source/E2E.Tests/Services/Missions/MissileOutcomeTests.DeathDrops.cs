@@ -37,27 +37,37 @@ public partial class MissileOutcomeTests
     [InlineData(WeaponClass.Arrow, QuiverRounds)]
     public void ReplicatedDeathDrop_SwapAfterIdentityResolution_UsesOwnerId(WeaponClass kind, short amount)
     {
-        RunDeferredDeathDrop(kind, amount, (client, swap) =>
+        RunDeferredDeathDrop(kind, amount, (client, _, _, swap) =>
         {
             client.Drops.Tick(0f);
             swap();
         });
     }
 
+    // Before the owner's drop gives the casualty's copy its identity, the swap is rejected at once and rolled back. The
+    // owner's drop then brings the weapon back to the ground, where the shooter picks it up under the owner's id.
     [Theory]
     [InlineData(WeaponClass.OneHandedSword, 0)]
     [InlineData(WeaponClass.Arrow, QuiverRounds)]
-    public void ReplicatedDeathDrop_SwapBeforeIdentityResolution_WaitsForOwnerId(WeaponClass kind, short amount)
+    public void ReplicatedDeathDrop_SwapBeforeIdentityResolution_IsRejectedAndTheWeaponReturnsWithTheOwnerDrop(
+        WeaponClass kind, short amount)
     {
-        RunDeferredDeathDrop(kind, amount, (client, swap) =>
+        RunDeferredDeathDrop(kind, amount, (client, drop, native, swap) =>
         {
             swap();
             Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
+            Assert.True(client.Shooter.Equipment[drop.EquipmentIndex].IsEmpty);
+            Assert.False(client.Items.TryGet(drop.WorldItemId, out _));
+
             client.Drops.Tick(0f);
+            Assert.True(client.Items.TryGet(drop.WorldItemId, out var returned));
+            Assert.True(IsOnGround(returned));
+            TakeDrop(client, client.Shooter, returned, native);
         });
     }
 
-    private void RunDeferredDeathDrop(WeaponClass kind, short amount, Action<Client, Action> act)
+    private void RunDeferredDeathDrop(WeaponClass kind, short amount,
+        Action<Client, NetworkWeaponDropped, NativeFixture, Action> act)
     {
         RunVictimDrop(kind, (client, _, native, drop) =>
         {
@@ -69,7 +79,7 @@ public partial class MissileOutcomeTests
                 var copy = native.DropWeapon(client, drop.EquipmentIndex);
                 client.Mission.Shell.CurrentState = Mission.State.Continuing;
                 client.Shooter.Equipment[drop.EquipmentIndex] = client.Weapon;
-                act(client, () => TakeDrop(client, client.Shooter, copy, native));
+                act(client, drop, native, () => TakeDrop(client, client.Shooter, copy, native));
                 var pickup = Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
                 Assert.Equal(drop.WorldItemId, pickup.WorldItemId);
                 Assert.Equal(amount, pickup.ResultingSlotAmount);
@@ -509,147 +519,6 @@ public partial class MissileOutcomeTests
         });
     }
 
-    // The shooter drops a weapon it took off the casualty's native copy before the copy's identity came. The pickup is
-    // taken back with the drop, so when a peer wins the copy the weapon is not on the ground twice.
-    [Fact]
-    public void ReplicatedDeathDrop_LostPickupOfNativeCopyDroppedBeforeIdentity_LeavesNoSecondWeapon()
-    {
-        RunWinningPickup((client, native, drop, pickup) =>
-        {
-            SpawnedItemEntity? dropped = null;
-            client.Instance.Call(() =>
-            {
-                TakeDrop(client, client.Shooter, native.DropWeapon(client, drop.EquipmentIndex), native);
-                dropped = native.DropWeapon(client, EquipmentIndex.Weapon0, client.Shooter);
-            });
-            client.Instance.PumpGameThread();
-            client.Receive(pickup);
-            client.Receive(drop);
-            client.Instance.Call(() =>
-            {
-                Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
-                Assert.False(IsOnGround(dropped!));
-                Assert.False(client.Items.TryGetId(dropped!, out _));
-            });
-        });
-    }
-
-    // A broken shield leaves its slot without a drop, so one slot can take two pending pickups. Its drop takes back the
-    // latest, whatever order the candidates come in.
-    [Fact]
-    public void DroppedPendingPickup_IsTheLatestByItsAgentIntoItsSlot()
-    {
-        Agent picker = ObjectHelper.SkipConstructor<Agent>();
-        Agent other = ObjectHelper.SkipConstructor<Agent>();
-        var arrows = MissileShotReplayTests.CreateItem("pending_pickup_arrows", WeaponClass.Arrow, WeaponFlags.Consumable,
-            usingTableau: false);
-        arrows.PrimaryWeapon.MaxDataValue = QuiverRounds;
-        var full = new MissionWeapon(arrows, null, null);
-        WeaponDropHandler.ObservedDrop Pending(Agent agent, EquipmentIndex slot, long order, short previousAmount = 0)
-        {
-            MissionWeapon previous = previousAmount == 0
-                ? default
-                : new MissionWeapon(arrows, null, null) { Amount = previousAmount };
-            var observed = new WeaponDropHandler.ObservedDrop(agent, slot, full, null);
-            observed.RecordPendingPickup(new WeaponPickedup(agent, null, slot, arrows, null, null, default,
-                previousSlotAmount: previousAmount,
-                previousWorldItemAmount: full.Amount,
-                resultingSlotAmount: full.Amount,
-                resultingWorldItemAmount: 0,
-                worldItemConsumed: true,
-                resultingSlotWeapon: full,
-                previousSlotWeapon: previous), order);
-            return observed;
-        }
-
-        var earlier = Pending(picker, EquipmentIndex.Weapon0, 1);
-        var latest = Pending(picker, EquipmentIndex.Weapon0, 2);
-        var takenBack = Pending(picker, EquipmentIndex.Weapon0, 3);
-        takenBack.HasPendingPickup = false;
-        var refill = Pending(picker, EquipmentIndex.Weapon0, 4, previousAmount: 1);
-        Assert.True(refill.PendingPickup.StackedOntoSlot);
-        var candidates = new[]
-        {
-            earlier, latest, takenBack, refill,
-            Pending(other, EquipmentIndex.Weapon0, 5), Pending(picker, EquipmentIndex.Weapon1, 6)
-        };
-
-        foreach (var order in new[] { candidates, candidates.AsEnumerable().Reverse() })
-            Assert.Same(latest, WeaponDropHandler.SelectDroppedPendingPickup(order, picker, EquipmentIndex.Weapon0));
-    }
-
-    // A refill's drop also holds the shooter's own rounds, so it goes out at once instead of being taken back.
-    // Accepted limit, as at base: if a peer wins the copy, the refilled rounds stay on the ground.
-    [Fact]
-    public void ReplicatedDeathDrop_RefillFromNativeCopyDroppedBeforeIdentity_SendsTheDropAtOnce()
-    {
-        RunWinningPickup((client, native, drop, pickup) =>
-        {
-            client.Instance.Call(() =>
-            {
-                SpawnedItemEntity copy = native.DropWeapon(client, drop.EquipmentIndex);
-                var own = new MissionWeapon(copy.WeaponCopy.Item, null, null) { Amount = 1 };
-                var refilled = new MissionWeapon(copy.WeaponCopy.Item, null, null);
-                client.Shooter.Equipment[EquipmentIndex.Weapon0] = refilled;
-                client.Broker.Publish(client.Shooter, new WeaponPickedup(client.Shooter, copy, EquipmentIndex.Weapon0,
-                    copy.WeaponCopy.Item, null, null,
-                    new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
-                    previousSlotAmount: own.Amount,
-                    previousWorldItemAmount: QuiverRounds,
-                    resultingSlotAmount: refilled.Amount,
-                    resultingWorldItemAmount: (short)(QuiverRounds - (refilled.Amount - own.Amount)),
-                    worldItemConsumed: false,
-                    resultingSlotWeapon: refilled,
-                    previousSlotWeapon: own,
-                    pickupId: Guid.NewGuid()));
-                native.DropWeapon(client, EquipmentIndex.Weapon0, client.Shooter);
-                Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
-            });
-            client.Receive(pickup);
-            client.Receive(drop);
-        }, WeaponClass.Arrow);
-    }
-
-    // The shooter takes the casualty's native copy before its identity comes, then swaps it for an identical sword
-    // that has one. The copy's pickup is taken back with its drop, so only the swap goes out, the sword stays in the
-    // slot and the copy returns with its owner's drop.
-    [Fact]
-    public void ReplicatedDeathDrop_PickupOfNativeCopySwappedBeforeIdentity_SendsOnlyTheSwap()
-    {
-        RunVictimDrop(WeaponClass.OneHandedSword, (client, owner, native, drop) =>
-        {
-            SpawnedItemEntity? dropped = null;
-            Guid swappedInId = Guid.NewGuid();
-            client.Instance.Call(() =>
-            {
-                ReplayDeath(client);
-                TakeDrop(client, client.Shooter, native.DropWeapon(client, drop.EquipmentIndex), native);
-                var swappedIn = (SpawnedItemEntity)native.AddParent(client, 93, MatrixFrame.Identity, runtime: true,
-                    worldItem: true);
-                swappedIn._weapon = client.Shooter.Equipment[EquipmentIndex.Weapon0];
-                client.Items.Register(swappedInId, swappedIn);
-                // Vanilla drops the slot's weapon before it equips the new one.
-                dropped = native.DropWeapon(client, EquipmentIndex.Weapon0, client.Shooter);
-                TakeDrop(client, client.Shooter, swappedIn, native);
-            });
-            client.Instance.PumpGameThread();
-            client.Receive(drop);
-            client.Instance.Call(() =>
-            {
-                Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
-                var swap = Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
-                Assert.Equal(swappedInId, swap.WorldItemId);
-                Assert.False(client.Shooter.Equipment[EquipmentIndex.Weapon0].IsEmpty);
-                Assert.False(IsOnGround(dropped!));
-                Assert.False(client.Items.TryGetId(dropped!, out _));
-                Assert.True(client.Items.TryGet(drop.WorldItemId, out var returned));
-                Assert.True(IsOnGround(returned));
-                client.Shooter.Equipment[EquipmentIndex.Weapon0] = default;
-                TakeDrop(client, client.Shooter, returned, native);
-            });
-        });
-    }
-
     // Vanilla OnItemPickup picks the slot and makes the swap; Coop must not count it as a refill when it rolls it back.
     [Fact]
     public void ReplicatedDeathDrop_LargeBagSwapForFullQuiver_KeepsOnlyTheOldQuiverOnGround()
@@ -686,8 +555,13 @@ public partial class MissileOutcomeTests
                 Assert.Equal(copy.WeaponCopy.Amount, swap.ResultingSlotAmount);
                 Assert.Same(largeBag, swap.ResultingSlotWeapon.ItemModifier);
                 Assert.True(swap.WorldItemConsumed);
-                Assert.Same(largeBag, client.Shooter.Equipment[EquipmentIndex.Weapon0].ItemModifier);
-                Assert.Equal(copy.WeaponCopy.Amount, client.Shooter.Equipment[EquipmentIndex.Weapon0].Amount);
+                // The copy has no identity, so the pickup is rejected at once. The rollback records the shooter's
+                // equipment with the slot empty, not refilled by the old quiver.
+                Assert.True(client.Shooter.Equipment[EquipmentIndex.Weapon0].IsEmpty);
+                var agents = client.Instance.Resolve<INetworkAgentRegistry>();
+                Assert.True(agents.TryGetAgentInfo(client.Shooter, out var shooterInfo));
+                Assert.True(shooterInfo.TryGetAuthoritativeEquipment(out AgentEquipmentData recorded));
+                Assert.Equal(new AgentEquipmentData(client.Shooter), recorded);
                 // Vanilla dropped the full quiver as a drop of its own, which Coop synced.
                 var dropped = Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
                 Assert.Equal(EquipmentIndex.Weapon0, dropped.EquipmentIndex);
@@ -705,12 +579,6 @@ public partial class MissileOutcomeTests
                 Assert.True(IsOnGround(replaced));
                 Assert.False(IsOnGround(copy!));
                 Assert.False(client.Drops.IsWorldItemIdentityPending(copy));
-                // The rollback records the shooter's equipment with the slot empty, not refilled by the old quiver.
-                Assert.True(client.Shooter.Equipment[EquipmentIndex.Weapon0].IsEmpty);
-                var agents = client.Instance.Resolve<INetworkAgentRegistry>();
-                Assert.True(agents.TryGetAgentInfo(client.Shooter, out var shooterInfo));
-                Assert.True(shooterInfo.TryGetAuthoritativeEquipment(out AgentEquipmentData recorded));
-                Assert.Equal(new AgentEquipmentData(client.Shooter), recorded);
             });
         }, WeaponClass.Arrow, largeBag);
     }
@@ -741,7 +609,9 @@ public partial class MissileOutcomeTests
 
                 Assert.Equal(EquipmentIndex.Weapon0, swap.EquipmentIndex);
                 Assert.Equal(DamagedShieldHitPoints, swap.PreviousSlotAmount);
-                Assert.Equal(ShieldHitPoints, client.Shooter.Equipment[EquipmentIndex.Weapon0].HitPoints);
+                Assert.Equal(ShieldHitPoints, swap.ResultingSlotWeapon.HitPoints);
+                // The copy has no identity, so the pickup is rejected at once and the slot is left empty.
+                Assert.True(client.Shooter.Equipment[EquipmentIndex.Weapon0].IsEmpty);
                 var dropped = Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
                 Assert.True(client.Items.TryGet(dropped.WorldItemId, out var damagedOnGround));
                 Assert.Equal(DamagedShieldHitPoints, damagedOnGround.WeaponCopy.HitPoints);
@@ -753,7 +623,6 @@ public partial class MissileOutcomeTests
                 var agents = client.Instance.Resolve<INetworkAgentRegistry>();
                 Assert.True(agents.TryGetAgentInfo(pickup.AgentId, out var winner));
                 Assert.Equal(ShieldHitPoints, winner.Agent.Equipment[drop.EquipmentIndex].HitPoints);
-                Assert.True(client.Shooter.Equipment[EquipmentIndex.Weapon0].IsEmpty);
                 var onGround = Assert.Single(client.Mission.Shell._missionObjects.OfType<SpawnedItemEntity>(),
                     item => IsOnGround(item) && item.WeaponCopy.Item == copy!.WeaponCopy.Item);
                 Assert.Equal(DamagedShieldHitPoints, onGround.WeaponCopy.HitPoints);
