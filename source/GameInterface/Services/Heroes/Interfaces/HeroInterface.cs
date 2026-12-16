@@ -232,11 +232,10 @@ internal class HeroInterface : IHeroInterface
 
         if (playerParty.CurrentSettlement != null || playerParty.BesiegerCamp != null)
         {
-            // Queued so it runs after the campaign state is entered; the headless server's save
-            // carries no player encounter, menu, or player-siege state for this hero. Covers both
-            // a party reloaded inside a settlement and one besieging a settlement, which would
-            // otherwise sit at the siege camp with no menu (soft lock).
-            GameThread.RunSafe(() =>
+            // The headless server's save carries no player encounter, menu, or player-siege state for
+            // this hero. Enqueued because the map screen is still loading here, and opening a battle
+            // waits on the server, which would apply its messages to the half-loaded map.
+            GameThread.EnqueueSafe(() =>
             {
                 if (ContainerProvider.TryResolve<ISiegeEventInterface>(out var siegeEventInterface))
                 {
