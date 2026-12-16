@@ -33,11 +33,8 @@ internal class CoopPlayers : ICoopPlayers
 
     public bool IsPlayerControlled(object obj) => playerManager.Contains(obj);
 
-    public bool IsConnected(string heroId)
-    {
-        var player = playerManager.Players.FirstOrDefault(registered => registered.HeroId == heroId);
-        return player != null && playerManager.IsConnected(player);
-    }
+    public bool IsConnected(string heroId) =>
+        playerManager.TryGetPlayerByHeroId(heroId, out var player) && playerManager.IsConnected(player);
 
     public bool IsSenderControllingHero(object sender, string heroId) => playerManager.IsSenderControllingHero(sender, heroId);
 
@@ -46,10 +43,8 @@ internal class CoopPlayers : ICoopPlayers
     public bool TryGetSenderHeroId(object sender, out string heroId)
     {
         heroId = null;
-        // The current controller, so a stale peer of a player that reconnected stands for nobody.
-        if (!(sender is NetPeer peer) ||
-            !playerManager.TryGetCurrentController(peer, out var controllerId) ||
-            !playerManager.TryGetPlayer(controllerId, out var player)) return false;
+        // Only the current peer, so a stale peer of a player that reconnected stands for nobody.
+        if (!(sender is NetPeer peer) || !playerManager.TryGetCurrentPlayer(peer, out var player)) return false;
 
         heroId = player.HeroId;
         return true;
@@ -71,8 +66,8 @@ internal class CoopPlayers : ICoopPlayers
 
     public bool Disconnect(string heroId, string reason)
     {
-        var player = playerManager.Players.FirstOrDefault(registered => registered.HeroId == heroId);
-        if (player == null || !playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out var peer)) return false;
+        if (!playerManager.TryGetPlayerByHeroId(heroId, out var player) ||
+            !playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out var peer)) return false;
 
         peerTerminator.DisconnectWithMessage(peer, reason);
         return true;

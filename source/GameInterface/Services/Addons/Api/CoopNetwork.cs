@@ -5,7 +5,6 @@ using Coop.Api;
 using GameInterface.Services.Players;
 using LiteNetLib;
 using System;
-using System.Linq;
 
 namespace GameInterface.Services.Addons.Api;
 
@@ -49,8 +48,8 @@ internal class CoopNetwork : ICoopNetwork
 
     public bool SendToPlayer(string heroId, IMessage message)
     {
-        var player = playerManager.Players.FirstOrDefault(registered => registered.HeroId == heroId);
-        if (player == null || !playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out var peer)) return false;
+        if (!playerManager.TryGetPlayerByHeroId(heroId, out var player) ||
+            !playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out var peer)) return false;
 
         network.Send(peer, message);
         return true;

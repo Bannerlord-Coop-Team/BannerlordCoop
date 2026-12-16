@@ -34,6 +34,9 @@ public interface IPlayerManager
     bool ReplacePlayer(Player registeredPlayer, Player replacementPlayer);
     bool TryGetPlayer(string controllerId, out Player player);
 
+    /// <summary>Resolves the Player registered with the given hero id.</summary>
+    bool TryGetPlayerByHeroId(string heroId, out Player player);
+
     /// <summary>True while <paramref name="player"/> is still its controller's registration, not removed or replaced.</summary>
     bool IsCurrentRegistration(Player player);
 
@@ -494,6 +497,13 @@ public class PlayerManager : IPlayerManager
             // The registry entry is the source of truth, and it also fails once the controller is no longer registered
             return _players.TryGetValue(boundPlayer.ControllerId, out player);
         }
+    }
+
+    /// <inheritdoc cref="IPlayerManager.TryGetPlayerByHeroId(string, out Player)"/>
+    public bool TryGetPlayerByHeroId(string heroId, out Player player)
+    {
+        player = Players.FirstOrDefault(registered => registered.HeroId == heroId);
+        return player != null;
     }
 
     public bool TryGetPlayer(Hero hero, out Player player)
