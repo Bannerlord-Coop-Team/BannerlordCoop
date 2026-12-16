@@ -1028,8 +1028,17 @@ public class CoopTournamentController : CoopMissionController
         foreach (Guid agentId in TournamentRuntimeStateRules.GetAgents(state).Keys)
         {
             // Nothing respawns a horse whose rider is gone, so a departure that took it must not stall the state.
-            if (latestManifest.Agents.Any(data => data.MountAgentId == agentId &&
-                    !coopMissionComponent.AgentRegistry.TryGetAgentInfo(data.AgentId, out _))) continue;
+            if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agentId, out _) &&
+                latestManifest.Agents.Any(data => data.MountAgentId == agentId &&
+                    !coopMissionComponent.AgentRegistry.TryGetAgentInfo(data.AgentId, out _)))
+            {
+                Logger.Debug(
+                    "[Tournament] Runtime state {Sequence} in {MatchId} skips horse {AgentId}, gone with its rider",
+                    state.Sequence,
+                    state.MatchId,
+                    agentId);
+                continue;
+            }
             bool belongsToManifest = latestManifest.Agents.Any(data =>
                 data.AgentId == agentId || data.MountAgentId == agentId);
             if (!belongsToManifest ||
