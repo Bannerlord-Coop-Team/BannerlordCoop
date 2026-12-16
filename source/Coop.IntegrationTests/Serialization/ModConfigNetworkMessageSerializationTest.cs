@@ -85,7 +85,7 @@ namespace Coop.IntegrationTests.Serialization
                 ShowPlayerNameplates = true,
                 PlayerWoundedBattleEntry = false,
                 BlockAiWarDeclarationsOnOfflinePlayers = true,
-                BlockAiAttacksOnOfflinePlayerFiefs = true,
+                BlockAiSiegesAndRaidsForOfflinePlayers = true,
                 ClansAfterKingdomDestruction = ClansAfterKingdomDestructionMode.KeepClans,
                 PreferredBattleHosts = new List<string> { "76561198000000002", "76561198000000001" },
                 PvpBlockLeave = true,
@@ -116,7 +116,7 @@ namespace Coop.IntegrationTests.Serialization
             Assert.True(copy.EnablePlayerExecutions);
             Assert.False(copy.PlayerWoundedBattleEntry);
             Assert.True(copy.BlockAiWarDeclarationsOnOfflinePlayers);
-            Assert.True(copy.BlockAiAttacksOnOfflinePlayerFiefs);
+            Assert.True(copy.BlockAiSiegesAndRaidsForOfflinePlayers);
             Assert.Equal(ClansAfterKingdomDestructionMode.KeepClans, copy.ClansAfterKingdomDestruction);
             Assert.Equal(new[] { "76561198000000002", "76561198000000001" }, copy.PreferredBattleHosts);
             Assert.True(copy.PvpBlockLeave);

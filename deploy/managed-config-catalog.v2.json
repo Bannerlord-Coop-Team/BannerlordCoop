@@ -23,7 +23,7 @@
     {"group":"modOptions","key":"goldFoodInfluenceChangeInBattles","type":"enum","label":"Gold, food and influence changes in battles","availableSince":"0.1.2","values":["Disabled","OneDayMax","Enabled"],"default":"Disabled"},
     {"group":"modOptions","key":"goldFoodInfluenceChangeForDisconnectedPlayers","type":"boolean","label":"Gold, food and influence changes for disconnected players","availableSince":"0.1.2","default":false},
     {"group":"modOptions","key":"blockAiWarDeclarationsOnOfflinePlayers","type":"boolean","label":"Block AI declarations of war against offline players","availableSince":"0.1.6","default":false},
-    {"group":"modOptions","key":"blockAiAttacksOnOfflinePlayerFiefs","type":"boolean","label":"Block AI sieges and raids on offline players' fiefs","availableSince":"0.1.10","default":false},
+    {"group":"modOptions","key":"blockAiSiegesAndRaidsForOfflinePlayers","type":"boolean","label":"Block AI sieges and raids by and against offline players","availableSince":"0.1.10","default":false},
     {"group":"modOptions","key":"playerBattleAiJoinWindowHours","type":"integer","label":"Time for AI parties to join player battles (hours)","availableSince":"0.1.2","min":0,"max":2147483647,"default":6},
     {"group":"modOptions","key":"postBattleAiAmnestySeconds","type":"integer","label":"Protection from AI attacks after battle (seconds)","availableSince":"0.1.8","min":0,"max":2147483647,"default":0},
     {"group":"modOptions","key":"speedLimitWhilePlayersInBattle","type":"boolean","label":"Limit speed while players are in battle","availableSince":"0.1.2","default":true},

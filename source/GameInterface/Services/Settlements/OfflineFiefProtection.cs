@@ -8,17 +8,21 @@ using TaleWorlds.CampaignSystem.Settlements;
 namespace GameInterface.Services.Settlements;
 
 /// <summary>
-/// Decides whether the server keeps an AI party from picking a player's fief, or any fief of a player-ruled kingdom, as a
-/// new siege or raid target while that side has no player online.
+/// Decides whether the server keeps an AI party from starting a siege or raid that involves a player side with no
+/// player online, on either end, so offline players come back to the map as they left it.
 /// </summary>
 public interface IOfflineFiefProtection
 {
     /// <summary>
-    /// True when <see cref="ModOptions.BlockAiAttacksOnOfflinePlayerFiefs"/> is on, <paramref name="missionType"/> is a
-    /// siege or a raid that <paramref name="party"/> isn't already carrying out at <paramref name="settlement"/>, and
-    /// the owner's side is offline: in a kingdom, a player clan owns the settlement or rules the kingdom and no player of
-    /// that kingdom is online; with no kingdom, a player clan owns it and none of its players is online.
+    /// True when <see cref="ModOptions.BlockAiSiegesAndRaidsForOfflinePlayers"/> is on, <paramref name="missionType"/>
+    /// is a siege or a raid that <paramref name="party"/> isn't already carrying out at <paramref name="settlement"/>,
+    /// and the settlement's owner or the party's clan is on an offline player side.
     /// </summary>
+    /// <remarks>
+    /// A clan is on an offline player side when, in a kingdom, the clan is a player clan or a player rules the kingdom
+    /// and no player of that kingdom is online, or, with no kingdom, the clan is a player clan with none of its players
+    /// online.
+    /// </remarks>
     bool ShouldBlock(Settlement settlement, MobileParty party, Army.ArmyTypes missionType);
 }
 
@@ -34,7 +38,7 @@ public class OfflineFiefProtection : IOfflineFiefProtection
 
     public bool ShouldBlock(Settlement settlement, MobileParty party, Army.ArmyTypes missionType)
     {
-        if (ModInformation.IsClient || !ModConfigProvider.ModOptions.BlockAiAttacksOnOfflinePlayerFiefs) return false;
+        if (ModInformation.IsClient || !ModConfigProvider.ModOptions.BlockAiSiegesAndRaidsForOfflinePlayers) return false;
         if (missionType != Army.ArmyTypes.Besieger && missionType != Army.ArmyTypes.Raider) return false;
 
         // An attack under way when the last player logs off isn't torn down.
@@ -42,17 +46,21 @@ public class OfflineFiefProtection : IOfflineFiefProtection
         if (alreadyAttackingIt) return false;
 
         // A village's owner is its bound town's owner.
-        Clan owner = settlement.OwnerClan;
-        if (owner == null || owner.IsEliminated) return false;
+        return IsOfflinePlayerSide(settlement.OwnerClan) || IsOfflinePlayerSide(party.ActualClan);
+    }
 
-        Kingdom kingdom = owner.Kingdom;
+    private bool IsOfflinePlayerSide(Clan clan)
+    {
+        if (clan == null || clan.IsEliminated) return false;
+
+        Kingdom kingdom = clan.Kingdom;
         if (kingdom == null)
-            return playerManager.Contains(owner) && !playerManager.HasConnectedPlayer(clan => clan == owner);
+            return playerManager.Contains(clan) && !playerManager.HasConnectedPlayer(member => member == clan);
 
-        // An AI lord's fief counts too when a player rules the kingdom.
-        if (!playerManager.Contains(owner) && !playerManager.Contains(kingdom.RulingClan)) return false;
+        // An AI lord counts too when a player rules the kingdom.
+        if (!playerManager.Contains(clan) && !playerManager.Contains(kingdom.RulingClan)) return false;
 
-        // Any member of the kingdom counts, a mercenary included, since it can defend the fief.
-        return !playerManager.HasConnectedPlayer(clan => clan.Kingdom == kingdom);
+        // Any member of the kingdom counts, a mercenary included, since it can act for the kingdom.
+        return !playerManager.HasConnectedPlayer(member => member.Kingdom == kingdom);
     }
 }

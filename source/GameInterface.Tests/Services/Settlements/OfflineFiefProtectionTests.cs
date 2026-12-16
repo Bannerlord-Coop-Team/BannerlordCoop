@@ -110,6 +110,22 @@ public class OfflineFiefProtectionTests : IDisposable
         Assert.Equal(expectedBlocked, protection.ShouldBlock(CreateFief(aiClan), aiParty, Army.ArmyTypes.Besieger));
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AiVassalOfOfflinePlayerKingdom_DoesNotStartAttacks(bool kingdomPlayerOnline, bool expectedBlocked)
+    {
+        var vassalClan = ObjectHelper.SkipConstructor<Clan>();
+        vassalClan._kingdom = kingdom;
+        kingdom._rulingClan = ownerClan;
+        aiParty._actualClan = vassalClan;
+        if (kingdomPlayerOnline) connectedPlayerClans.Add(ownerClan);
+        var enemyClan = ObjectHelper.SkipConstructor<Clan>();
+        enemyClan._kingdom = ObjectHelper.SkipConstructor<Kingdom>();
+
+        Assert.Equal(expectedBlocked, protection.ShouldBlock(CreateFief(enemyClan), aiParty, Army.ArmyTypes.Besieger));
+    }
+
     [Fact]
     public void PartyAlreadyBesiegingTheFief_KeepsIt()
     {
@@ -138,7 +154,7 @@ public class OfflineFiefProtectionTests : IDisposable
 
     private static void SetOption(bool enabled)
     {
-        ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { BlockAiAttacksOnOfflinePlayerFiefs = enabled });
+        ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { BlockAiSiegesAndRaidsForOfflinePlayers = enabled });
     }
 
     private Clan CreatePlayerClan(Kingdom? clanKingdom = null)

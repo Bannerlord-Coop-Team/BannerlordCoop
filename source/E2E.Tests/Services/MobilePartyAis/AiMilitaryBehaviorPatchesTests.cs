@@ -76,7 +76,7 @@ public class AiMilitaryBehaviorPatchesTests : MapEventTestBase
 
         try
         {
-            ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { BlockAiAttacksOnOfflinePlayerFiefs = true });
+            ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { BlockAiSiegesAndRaidsForOfflinePlayers = true });
 
             Server.Call(() =>
             {
