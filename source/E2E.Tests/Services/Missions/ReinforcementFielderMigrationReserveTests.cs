@@ -32,7 +32,8 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     private const string AllyPartyId = "ally";
     private static readonly Vec3 MainTeamFramePosition = new(30, 40, 5);
     private static readonly Vec2 MainTeamFrameDirection = new(1, 0);
-    private static Team? spawnFrameTeam;
+    // Thread-static, so a spawn on another test's thread can't record into this test's run.
+    [ThreadStatic] private static Team? spawnFrameTeam;
 
     public ReinforcementFielderMigrationReserveTests(ITestOutputHelper output) : base(output) { }
 
@@ -64,11 +65,9 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     }
 
     [Theory]
-    [InlineData(false, false, true)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    public void RecoveredTroop_TakesTheMainTeamsFrameOnlyWhenItsAllyTeamHasNoReinforcementPlan(bool allyTeamPlanned,
-        bool playerTroop, bool expectMainTeamFrame)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecoveredTroop_TakesTheMainTeamsFrameOnlyWhenItsAllyTeamHasNoReinforcementPlan(bool allyTeamPlanned)
     {
         using var fixture = new MissionEngineFixture();
         NpcReleaseMockPatches.Apply();
@@ -92,18 +91,18 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
                 var supplier = new CoopTroopSupplier("M1", side, client.ObjectManager, new BattleAgentBudget());
                 supplier.SetReserve(new[] { new PartyReserve(AllyPartyId, 1, new[] { new TroopReserveEntry(1, "troop", 0) }) },
                     sideTotal: 1, playerOwnedParties: 0, authoritativeBattleSize: 1000);
-                var troop = playerTroop ? (CharacterObject)Game.Current.PlayerTroop : client.GetRegisteredObject<CharacterObject>(troopId);
-                var (controller, origin) = CreateControllerWithQueuedTroop(client, mainTeam, allyTeam, supplier, partyId, troop);
+                var (controller, origin) = CreateControllerWithQueuedTroop(client, mainTeam, allyTeam, supplier, partyId,
+                    client.GetRegisteredObject<CharacterObject>(troopId));
                 var fielder = (ReinforcementFielder)controller.Context.ReinforcementFielder;
 
                 fielder.FieldRecoverySide(side, 1, new Dictionary<Formation, bool>(), sideSpawnsHorses: false);
 
                 var agent = Assert.Single(mission.Agents, agent => agent.Origin == origin);
                 Assert.Same(allyTeam, agent.Team);
-                Assert.Same(expectMainTeamFrame ? mainTeam : null, spawnFrameTeam);
+                Assert.Same(allyTeamPlanned ? null : mainTeam, spawnFrameTeam);
                 Assert.True(AgentMirror.TryGet(agent, out var mirror));
-                Assert.Equal(expectMainTeamFrame ? MainTeamFramePosition : default, mirror.Position);
-                Assert.Equal(expectMainTeamFrame ? MainTeamFrameDirection : default, mirror.MovementDirection);
+                Assert.Equal(allyTeamPlanned ? default : MainTeamFramePosition, mirror.Position);
+                Assert.Equal(allyTeamPlanned ? default : MainTeamFrameDirection, mirror.MovementDirection);
             });
         }
         finally
@@ -114,10 +113,10 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     }
 
     [Theory]
-    [InlineData(1, true, MovementOrder.MovementOrderEnum.Advance, true)]
-    [InlineData(0, false, MovementOrder.MovementOrderEnum.Charge, true)]
+    [InlineData(1, true, MovementOrder.MovementOrderEnum.Advance)]
+    [InlineData(0, false, MovementOrder.MovementOrderEnum.Charge)]
     public void RecoveryTick_ChargesAnAllyFormationOnlyWhenItWasEmpty(int troopsAlreadyInFormation, bool aiControlledBefore,
-        MovementOrder.MovementOrderEnum expectedOrder, bool expectAiControlled)
+        MovementOrder.MovementOrderEnum expectedOrder)
     {
         using var fixture = new MissionEngineFixture();
         NpcReleaseMockPatches.Apply();
@@ -163,7 +162,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
                 Assert.Empty(errors);
                 Assert.Same(allyFormation.Shell, Assert.Single(mission.Agents, agent => agent.Origin == origin).Formation);
                 Assert.Equal(expectedOrder, allyFormation.Order);
-                Assert.Equal(expectAiControlled, allyFormation.IsAIControlled);
+                Assert.True(allyFormation.IsAIControlled);
             });
         }
         finally
