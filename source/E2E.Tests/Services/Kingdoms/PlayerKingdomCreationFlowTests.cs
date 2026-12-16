@@ -3437,7 +3437,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
     [Fact]
     public void NpcPeaceOffer_TargetingPlayerKingdom_ExpiresAsDeclined()
     {
-        var (playerKingdomId, enemyKingdomId) = RedirectNpcPeaceOfferToPlayerKingdom();
+        var (playerKingdomId, enemyKingdomId, _) = RedirectNpcPeaceOfferToPlayerKingdom();
 
         Server.Call(() =>
         {
@@ -3460,7 +3460,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
     [Fact]
     public void NpcPeaceOffer_UnvotedAtRoundDeadline_PlayerRuledKingdomStaysAtWar()
     {
-        var (playerKingdomId, enemyKingdomId) = RedirectNpcPeaceOfferToPlayerKingdom();
+        var (playerKingdomId, enemyKingdomId, _) = RedirectNpcPeaceOfferToPlayerKingdom();
 
         Server.Call(() => GetConcreteVoteManager(Server).ProcessVotingRounds(
             DateTime.UtcNow + KingdomDecisionVoteManager.VotingRoundDuration + TimeSpan.FromSeconds(1)));
@@ -3481,14 +3481,49 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         }
     }
 
-    // Puts a player-ruled kingdom at war with an NPC kingdom whose white peace offer is redirected into a player vote.
-    private (string PlayerKingdomId, string EnemyKingdomId) RedirectNpcPeaceOfferToPlayerKingdom()
+    [Fact]
+    public void NpcPeaceOffer_PlayerTakesThroneDuringRound_UnvotedOfferKeepsWar()
+    {
+        var (playerKingdomId, enemyKingdomId, playerClanId) = RedirectNpcPeaceOfferToPlayerKingdom(aiRulesKingdom: true);
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<Kingdom>(playerKingdomId, out var playerKingdom));
+            Assert.True(Server.ObjectManager.TryGetObject<Clan>(playerClanId, out var playerClan));
+            using (new AllowedThread())
+            {
+                playerKingdom._rulingClan = playerClan;
+            }
+
+            GetConcreteVoteManager(Server).ProcessVotingRounds(
+                DateTime.UtcNow + KingdomDecisionVoteManager.VotingRoundDuration + TimeSpan.FromSeconds(1));
+
+            Assert.Empty(playerKingdom.UnresolvedDecisions);
+        });
+
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkMakePeace>());
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(playerKingdomId, out var playerKingdom));
+                Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(enemyKingdomId, out var enemyKingdom));
+                Assert.True(FactionManager.IsAtWarAgainstFaction(playerKingdom, enemyKingdom));
+            });
+        }
+    }
+
+    // Puts a player kingdom at war with an NPC kingdom whose white peace offer is redirected into a player vote.
+    private (string PlayerKingdomId, string EnemyKingdomId, string PlayerClanId) RedirectNpcPeaceOfferToPlayerKingdom(
+        bool aiRulesKingdom = false)
     {
         var player = CreateSyncedPlayerContext(ControllerId, Clients.First());
         var playerKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
         var enemyKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
         var enemyClanId = CreateSyncedNpcClan();
 
+        // The first clan placed in a kingdom becomes its ruler.
+        if (aiRulesKingdom) ConfigureClanInKingdom(CreateSyncedNpcClan("NpcPlayerKingdomRuler"), playerKingdomId);
         ConfigureClanInKingdom(player.ClanId, playerKingdomId);
         ConfigureClanInKingdom(enemyClanId, enemyKingdomId);
         EnsureKingdomRegisteredEverywhere(playerKingdomId);
@@ -3507,7 +3542,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
             Assert.True(CoopKingdomElection.TryRedirectPlayerPeaceOffer(npcDecision, peaceOutcome));
         });
 
-        return (playerKingdomId, enemyKingdomId);
+        return (playerKingdomId, enemyKingdomId, player.ClanId);
     }
 
     [Fact]
@@ -6062,9 +6097,8 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         return CreateSyncedPlayerContext(ControllerId, Clients.First());
     }
 
-    private string CreateSyncedNpcClan()
+    private string CreateSyncedNpcClan(string npcControllerId = "NpcPeaceOfferEnemy")
     {
-        const string npcControllerId = "NpcPeaceOfferEnemy";
         var npc = CreateSyncedPlayerContext(npcControllerId, _ => false);
 
         RemovePlayerRegistration(Server, npcControllerId);

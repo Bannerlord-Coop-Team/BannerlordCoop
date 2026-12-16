@@ -1146,7 +1146,7 @@ namespace GameInterface.Services.Kingdoms
         // so an unvoted decision in a player-ruled kingdom keeps the status quo instead of the AI's pick.
         private DecisionOutcome ChooseRoundOutcome(KingdomDecisionVoteState state)
         {
-            bool isUnvotedPlayerRuledDecision = playerManager.Contains(state.Election._chooser)
+            bool isUnvotedPlayerRuledDecision = playerManager.Contains(state.Decision.DetermineChooser())
                 && state.FinalVotes.Values.All(vote => vote.VoteData.IsAbstain);
             if (!isUnvotedPlayerRuledDecision
                 || !outcomeResolver.TryGetStatusQuoOutcome(state.Election, out DecisionOutcome statusQuoOutcome))
