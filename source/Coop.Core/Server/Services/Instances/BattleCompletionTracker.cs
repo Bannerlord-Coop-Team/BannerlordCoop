@@ -1,4 +1,7 @@
-﻿using System.Collections.Generic;
+﻿using Common.Logging;
+using Serilog;
+using System.Collections.Generic;
+using System.Diagnostics;
 using TaleWorlds.Core;
 
 namespace Coop.Core.Server.Services.Instances;
@@ -37,7 +40,8 @@ public interface IBattleCompletionTracker
         out int hostEpoch,
         out int memberCount);
 
-    void RecordRefusedFinalize(string instanceId);
+    /// <summary>Ignores a refusal whose finalize arrived before the current mission started.</summary>
+    void RecordRefusedFinalize(string instanceId, long arrivedTicks = 0);
 
     /// <summary>Consumes the refusal only when there is no host result waiting for consensus.</summary>
     bool TryTakeRefusedFinalize(string instanceId);
@@ -57,6 +61,8 @@ public interface IBattleCompletionTracker
 /// <inheritdoc cref="IBattleCompletionTracker"/>
 public class BattleCompletionTracker : IBattleCompletionTracker
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<BattleCompletionTracker>();
+
     private readonly object gate = new object();
     private readonly Dictionary<string, Dictionary<string, BattleResultReport>> reports = new();
     private readonly Dictionary<string, HashSet<string>> participants = new();
@@ -64,6 +70,8 @@ public class BattleCompletionTracker : IBattleCompletionTracker
     // Battles whose wait for their members expired, so the host's report concludes them alone.
     private readonly HashSet<string> membersNotAwaited = new();
     private readonly HashSet<string> refusedFinalizes = new();
+    // When each battle's current mission started, so a refusal that arrived before it is not that mission's Leave.
+    private readonly Dictionary<string, long> missionStartedTicks = new();
 
     public bool TryRecordResult(
         string instanceId,
@@ -173,13 +181,22 @@ public class BattleCompletionTracker : IBattleCompletionTracker
         }
     }
 
-    public void RecordRefusedFinalize(string instanceId)
+    public void RecordRefusedFinalize(string instanceId, long arrivedTicks = 0)
     {
         if (string.IsNullOrEmpty(instanceId))
             return;
 
         lock (gate)
+        {
+            if (arrivedTicks != 0 && missionStartedTicks.TryGetValue(instanceId, out var startedTicks) &&
+                arrivedTicks < startedTicks)
+            {
+                Logger.Debug("Ignoring {Instance}'s refused finalize from before its mission started", instanceId);
+                return;
+            }
+
             refusedFinalizes.Add(instanceId);
+        }
     }
 
     public bool TryTakeRefusedFinalize(string instanceId)
@@ -239,7 +256,10 @@ public class BattleCompletionTracker : IBattleCompletionTracker
         lock (gate)
         {
             if (isFirstMember)
+            {
                 ClearInternal(instanceId);
+                missionStartedTicks[instanceId] = Stopwatch.GetTimestamp();
+            }
 
             if (participants.TryGetValue(instanceId, out var instanceParticipants))
                 instanceParticipants.Remove(controllerId);
@@ -277,7 +297,10 @@ public class BattleCompletionTracker : IBattleCompletionTracker
             return;
 
         lock (gate)
+        {
             ClearInternal(instanceId);
+            missionStartedTicks.Remove(instanceId);
+        }
     }
 
     // The current host's report at its epoch, matched by every current member unless the wait for them expired; a kept

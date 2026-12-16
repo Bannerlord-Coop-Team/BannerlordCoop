@@ -287,10 +287,11 @@ public class ServerBattleCompletionHandler : IHandler
 
     private void Handle_SideLeaderFinalizeRefused(MessagePayload<SideLeaderFinalizeRefused> payload)
     {
-        var mapEventId = payload.What.MapEventId;
+        var refusal = payload.What;
+        var mapEventId = refusal.MapEventId;
         RunSerialized(() =>
         {
-            completionTracker.RecordRefusedFinalize(mapEventId);
+            completionTracker.RecordRefusedFinalize(mapEventId, refusal.ArrivedTicks);
             // A refusal recorded for an already empty mission gets no later departure to apply it.
             TryConcludeReportedBattle(mapEventId);
         });

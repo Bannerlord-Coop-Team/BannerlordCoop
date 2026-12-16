@@ -19,6 +19,7 @@ using Missions.Messages;
 using Moq;
 using Serilog;
 using System;
+using System.Diagnostics;
 using System.Net;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -151,6 +152,25 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
 
         Assert.True(missionManager.TryEnterMission(joinerPeer, JoinerControllerId, MapEventId, out _));
         Publish(this, new MissionMemberEntered(JoinerControllerId, MapEventId, isFirstMember: true));
+        Retreats(joinerPeer, JoinerControllerId);
+
+        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+    }
+
+    // A Leave received in the old mission but refused after a new one started is not the new mission's Leave.
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void RefusalThatArrivedBeforeANewMissionStarted_IsNotAppliedToIt()
+    {
+        SetAssignment(keptAfterResult: false);
+        var arrivedTicks = Stopwatch.GetTimestamp();
+        Retreats(hostPeer, HostControllerId);
+        Retreats(leaderPeer, LeaderControllerId);
+        var joinerPeer = RegisterPlayer(JoinerControllerId, port: 52312);
+        Assert.True(missionManager.TryEnterMission(joinerPeer, JoinerControllerId, MapEventId, out _));
+        Publish(this, new MissionMemberEntered(JoinerControllerId, MapEventId, isFirstMember: true));
+
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, arrivedTicks));
         Retreats(joinerPeer, JoinerControllerId);
 
         Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
