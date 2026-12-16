@@ -37,7 +37,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     private const string HostControllerId = "host";
     private const string LeaderControllerId = "leader";
     private const string JoinerControllerId = "joiner";
-    // What the tracker's fixed clock reads whenever a mission starts.
+    // What the tracker's clock reads when the fixture's first mission starts.
     private const long MissionStartedAt = 100;
 
     private static readonly ConstructorInfo PeerConstructor = typeof(NetPeer).GetConstructor(
@@ -53,6 +53,8 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     private readonly ServerBattleCompletionHandler handler;
     private readonly NetPeer hostPeer;
     private readonly NetPeer leaderPeer;
+    // The tracker's clock, which a test moves on before a later mission starts.
+    private long now = MissionStartedAt;
 
     /// <summary>Puts the host and the side leader in the battle.</summary>
     public ServerBattleCompletionHandlerRefusedLeaveTests()
@@ -76,7 +78,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
             objectManager.Object,
             playerManager,
             hostRegistry.Object,
-            new BattleCompletionTracker(() => MissionStartedAt),
+            new BattleCompletionTracker(() => now),
             Mock.Of<IBattleTroopReserveBuilder>());
 
         hostPeer = RegisterPlayer(HostControllerId, port: 52310);
@@ -170,9 +172,11 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Retreats(leaderPeer, LeaderControllerId);
         var joinerPeer = RegisterPlayer(JoinerControllerId, port: 52312);
         Assert.True(missionManager.TryEnterMission(joinerPeer, JoinerControllerId, MapEventId, out _));
+        now = 200;
         Publish(this, new MissionMemberEntered(JoinerControllerId, MapEventId, isFirstMember: true));
 
-        Publish(this, new SideLeaderFinalizeRefused(MapEventId, MissionStartedAt - 1));
+        // The Leave arrived after the first mission started and before the second one did.
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, MissionStartedAt + 1));
         Retreats(joinerPeer, JoinerControllerId);
 
         Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
