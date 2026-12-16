@@ -95,6 +95,8 @@ public readonly struct ModOptions
     public readonly bool MaxClansPerKingdomCountsMercenaries { get; } = false;
     [ProtoMember(36)]
     public readonly bool MapClickChangesTime { get; } = true;
+    [ProtoMember(38)]
+    public readonly bool BlockAiAttacksOnOfflinePlayerFiefs { get; } = false;
 
     public ModOptions(ModOptions previous, bool voiceEnabled)
     {
@@ -114,6 +116,7 @@ public readonly struct ModOptions
         GoldFoodInfluenceChangeInBattles = modOptionsData.GoldFoodInfluenceChangeInBattles ?? GoldFoodInfluenceChangeInBattles;
         GoldFoodInfluenceChangeForDisconnectedPlayers = modOptionsData.GoldFoodInfluenceChangeForDisconnectedPlayers ?? GoldFoodInfluenceChangeForDisconnectedPlayers;
         BlockAiWarDeclarationsOnOfflinePlayers = modOptionsData.BlockAiWarDeclarationsOnOfflinePlayers ?? BlockAiWarDeclarationsOnOfflinePlayers;
+        BlockAiAttacksOnOfflinePlayerFiefs = modOptionsData.BlockAiAttacksOnOfflinePlayerFiefs ?? BlockAiAttacksOnOfflinePlayerFiefs;
         PlayerBattleAiJoinWindowHours = modOptionsData.PlayerBattleAiJoinWindowHours ?? PlayerBattleAiJoinWindowHours;
         PostBattleAiAmnestySeconds = modOptionsData.PostBattleAiAmnestySeconds ?? PostBattleAiAmnestySeconds;
         SpeedLimitWhilePlayersInBattle = modOptionsData.SpeedLimitWhilePlayersInBattle ?? SpeedLimitWhilePlayersInBattle;

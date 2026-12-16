@@ -1,4 +1,6 @@
-﻿using E2E.Tests.Services.MapEvents;
+﻿using Common.Util;
+using E2E.Tests.Services.MapEvents;
+using GameInterface.Configuration;
 using GameInterface.Services.MobilePartyAIs.Patches;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors.AiBehaviors;
@@ -51,6 +53,55 @@ public class AiMilitaryBehaviorPatchesTests : MapEventTestBase
                 DefaultMobilePartyAIModelPatches.ResetPersistedAttackProtections();
             }
         }, MapEventDisabledMethods);
+
+        Assert.Equal(expectedSuitable, suitable);
+    }
+
+    // Wiring only: OfflineFiefProtectionTests covers the rule's other branches.
+    [Theory]
+    [InlineData(false, false)] // owner offline: no new siege
+    [InlineData(true, true)] // owner online: vanilla
+    public void OfflinePlayerFief_IsSkippedAsASiegeTarget(bool ownerOnline, bool expectedSuitable)
+    {
+        const string ownerId = "FiefOwner";
+        var heroId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var clanId = TestEnvironment.CreateRegisteredObject<Clan>();
+        RegisterAsPlayerParty(ownerId, heroId, TestEnvironment.CreateRegisteredObject<MobileParty>(), clanId);
+        var townId = TestEnvironment.CreateRegisteredObject<Town>();
+        var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        var aiPartyId = CreateServerParty();
+        if (ownerOnline) TestEnvironment.ConnectRegisteredPlayer(Clients.First(), ownerId);
+        ModOptions previousOptions = ModConfigProvider.ModOptions;
+        bool? suitable = null;
+
+        try
+        {
+            ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { BlockAiAttacksOnOfflinePlayerFiefs = true });
+
+            Server.Call(() =>
+            {
+                var hero = Server.GetRegisteredObject<Hero>(heroId);
+                var clan = Server.GetRegisteredObject<Clan>(clanId);
+                var town = Server.GetRegisteredObject<Town>(townId);
+                var settlement = Server.GetRegisteredObject<Settlement>(settlementId);
+                var aiParty = Server.GetRegisteredObject<MobileParty>(aiPartyId);
+
+                using (new AllowedThread())
+                {
+                    hero.Clan = clan;
+                    clan.SetLeader(hero);
+                    settlement.SetSettlementComponent(town);
+                    town._ownerClan = clan;
+                }
+
+                suitable = new AiMilitaryBehavior().CheckIfSettlementIsSuitableForMilitaryAction(
+                    settlement, aiParty, Army.ArmyTypes.Besieger, isCalculatingForNewArmyCreation: false);
+            }, MapEventDisabledMethods);
+        }
+        finally
+        {
+            ModConfigProvider.ModOptions = previousOptions;
+        }
 
         Assert.Equal(expectedSuitable, suitable);
     }

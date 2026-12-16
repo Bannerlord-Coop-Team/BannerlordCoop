@@ -160,6 +160,12 @@
     // Existing wars, rebellions, votes already in progress and player-proposed wars are not affected.
     "blockAiWarDeclarationsOnOfflinePlayers": false,
 
+    // Stop AI parties from besieging or raiding the fiefs of players who are offline.
+    // (Default) false: AI parties besiege and raid player fiefs as in vanilla.
+    // true: AI parties don't pick a player clan's town, castle or village as a siege or raid target while no player of the owner's kingdom is online, or of the owner clan when it has no kingdom.
+    // Parties already besieging or raiding a fief when the last player logs off carry on.
+    "blockAiAttacksOnOfflinePlayerFiefs": false,
+
     // Set grace period (hours) for AI parties to be able to join battles involving players.
     // Default is 6, meaning AI parties can only join a player battle within 6 hours of it starting.
     // If set to 0, AI parties will not join in player battles.

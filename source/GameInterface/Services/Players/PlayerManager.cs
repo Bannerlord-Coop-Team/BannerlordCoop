@@ -7,6 +7,7 @@ using GameInterface.Services.Players.Data;
 using GameInterface.Services.Players.Messages;
 using LiteNetLib;
 using Serilog;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -117,6 +118,12 @@ public interface IPlayerManager
 
     /// <summary>Checks whether this registration has a current connected peer.</summary>
     bool IsConnected(Player player);
+
+    /// <summary>
+    /// Checks whether any connected player's current clan matches <paramref name="clanMatches"/>. Reads the object
+    /// registry, so call it on the game thread.
+    /// </summary>
+    bool HasConnectedPlayer(Func<Clan, bool> clanMatches);
 
     /// <summary>Gets the controller's current peer only while that peer is connected.</summary>
     bool TryGetCurrentConnectedPeer(string controllerId, out NetPeer peer);
@@ -554,6 +561,27 @@ public class PlayerManager : IPlayerManager
         {
             return IsCurrentRegistration(player) && TryGetConnectedPeerUnderLock(player.ControllerId, out _);
         }
+    }
+
+    public bool HasConnectedPlayer(Func<Clan, bool> clanMatches)
+    {
+        foreach (Player player in Players)
+        {
+            if (!IsConnected(player)) continue;
+
+            Clan clan = GetCurrentClan(player);
+            if (clan != null && clanMatches(clan)) return true;
+        }
+
+        return false;
+    }
+
+    // Player.ClanId can lag a coop clan join until the next reconnect or save, so the hero's clan comes first.
+    private Clan GetCurrentClan(Player player)
+    {
+        if (objectManager.TryGetObject(player.HeroId, out Hero hero) && hero.Clan != null) return hero.Clan;
+
+        return objectManager.TryGetObject(player.ClanId, out Clan clan) ? clan : null;
     }
 
     public bool TryGetCurrentConnectedPeer(string controllerId, out NetPeer peer)

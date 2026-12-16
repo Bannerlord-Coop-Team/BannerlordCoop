@@ -189,6 +189,9 @@ public sealed class ModOptionsData
     [ManagedConfigOption(Label = "Block AI declarations of war against offline players", AvailableSince = "0.1.6")]
     public bool? BlockAiWarDeclarationsOnOfflinePlayers { get; set; }
 
+    [ManagedConfigOption(Label = "Block AI sieges and raids on offline players' fiefs", AvailableSince = "0.1.10")]
+    public bool? BlockAiAttacksOnOfflinePlayerFiefs { get; set; }
+
     [ManagedConfigOption(Label = "Time for AI parties to join player battles (hours)", AvailableSince = "0.1.2", Min = DisabledAiJoinWindowHours)]
     public int? PlayerBattleAiJoinWindowHours { get; set; }
 
