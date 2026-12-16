@@ -34,6 +34,7 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
     private static readonly Dictionary<Agent, int> Actions = new();
     private static readonly Dictionary<Agent, int> Removals = new();
     private static readonly Dictionary<UsableMissionObject, Agent> Users = new();
+    private static readonly Dictionary<Agent, UsableMissionObject> Movers = new();
     private static readonly Dictionary<Agent, ActionIndexCache> CurrentActions = new();
     private static bool changeActionOnUse;
     private static int nativeBaseTicks;
@@ -831,6 +832,8 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
     {
         if (__instance.CurrentlyUsedGameObject is StandingPoint point)
             Users.Remove(point);
+        if (Movers.TryGetValue(__instance, out var target) && Movers.Remove(__instance))
+            target.RemoveMovingAgent(__instance);
         AccessTools.Property(typeof(Agent), "CurrentlyUsedGameObject").SetValue(__instance, null);
         return false;
     }
@@ -870,6 +873,7 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
         Actions.Clear();
         Removals.Clear();
         Users.Clear();
+        Movers.Clear();
         CurrentActions.Clear();
     }
 }
