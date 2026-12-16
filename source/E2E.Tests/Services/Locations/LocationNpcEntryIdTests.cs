@@ -277,35 +277,30 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         peer.Instance.Call(() => Assert.Equal(new[] { first }, peer.Location.GetCharacterList()));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ServerRemovalBeforeDelayedInitialSpawn_PeerDoesNotRebuildEntry(bool clearAll)
+    // The host spawns the last NPC, and its spawn record is still unsent when the server removes that NPC.
+    private (SettlementClientFixture host, SettlementClientFixture peer, Location serverLocation, LocationCharacter removed,
+        string removedId) EnterWithUnsentSpawnOfLastNpc()
     {
         var (host, serverLocation, _) = EnterMissionWithSyncedNpcs(2, "A", "B");
         var peer = EnterLocation(Clients.Last(), host.InstanceId);
+        LocationCharacter removed = null!;
         string removedId = null!;
-        CharacterObject character = null!;
         peer.Instance.Call(() =>
         {
-            var roster = peer.Instance.Resolve<ILocationNpcRoster>();
-            var removed = peer.Location.GetCharacterList().Last();
-            removedId = roster.GetEntryId(removed);
-            character = removed.Character;
-            if (clearAll) return;
-            // The peer has not received this NPC's add yet. Only an exact removal carries the id that stops it.
-            peer.Location._characterList.Remove(removed);
-            roster.Unregister(removed);
+            removed = peer.Location.GetCharacterList().Last();
+            removedId = peer.Instance.Resolve<ILocationNpcRoster>().GetEntryId(removed);
         });
-        // The host's spawn record for that NPC is still unsent when the server removes it.
         host.Instance.Call(() => Mission.Current.SpawnAgent(host.Location.GetCharacterList().Last().GetAgentBuildData()
             .Controller(AgentControllerType.AI).Team(host.Mission.DefenderTeam.Shell)));
+        return (host, peer, serverLocation, removed, removedId);
+    }
 
-        Server.Call(() =>
-        {
-            if (clearAll) serverLocation.RemoveAllCharacters();
-            else serverLocation.RemoveLocationCharacter(serverLocation.GetCharacterList().Last());
-        });
+    private void AssertPeerSkipsUnsentSpawn(SettlementClientFixture host, SettlementClientFixture peer,
+        LocationCharacter removed, string removedId)
+    {
+        Assert.NotNull(removedId);
+        // The server removal reached the peer before the host's spawn record.
+        peer.Instance.Call(() => Assert.True(peer.Instance.Resolve<ILocationNpcRoster>().WasRemoved(removedId)));
         host.Tick(0f);
         DrainNetwork();
 
@@ -316,8 +311,39 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         peer.Instance.Call(() =>
         {
             Assert.Null(peer.Instance.Resolve<ILocationNpcRoster>().FindById(peer.Location, removedId));
-            Assert.DoesNotContain(Mission.Current.Agents, agent => agent.Character == character);
+            Assert.DoesNotContain(Mission.Current.Agents, agent => agent.Character == removed.Character);
         });
+    }
+
+    [Fact]
+    public void ServerRemovalBeforeDelayedInitialSpawn_PeerDoesNotRebuildEntry()
+    {
+        var (host, peer, serverLocation, removed, removedId) = EnterWithUnsentSpawnOfLastNpc();
+        LocationCharacter survivor = null!;
+        // The peer has not received this NPC's add yet. Only an exact removal carries the id that stops it.
+        peer.Instance.Call(() =>
+        {
+            survivor = peer.Location.GetCharacterList().First();
+            peer.Location._characterList.Remove(removed);
+            peer.Instance.Resolve<ILocationNpcRoster>().Unregister(removed);
+        });
+
+        Server.Call(() => serverLocation.RemoveLocationCharacter(serverLocation.GetCharacterList().Last()));
+
+        AssertPeerSkipsUnsentSpawn(host, peer, removed, removedId);
+        peer.Instance.Call(() => Assert.Same(survivor, Assert.Single(peer.Location.GetCharacterList())));
+    }
+
+    [Fact]
+    public void ServerClearBeforeDelayedInitialSpawn_PeerDoesNotRebuildEntry()
+    {
+        // The peer still lists this NPC, so the clear, which carries no ids, can record its id there.
+        var (host, peer, serverLocation, removed, removedId) = EnterWithUnsentSpawnOfLastNpc();
+
+        Server.Call(() => serverLocation.RemoveAllCharacters());
+
+        AssertPeerSkipsUnsentSpawn(host, peer, removed, removedId);
+        peer.Instance.Call(() => Assert.Empty(peer.Location.GetCharacterList()));
     }
 
     [Theory]
@@ -438,16 +464,13 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             It.IsAny<LocationCharacter>(), host.Location, null), Times.Never);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ServerRemovalOfSameTemplateNpc_FadesOnlyThatNpcsAgent(bool removedNpcSpawned)
+    // The host's mission runs vanilla's fade for a server removal and records each entry whose fade returned.
+    private (SettlementClientFixture host, Location serverLocation, List<LocationCharacter> entries,
+        List<LocationCharacter> faded) EnterMissionWithVanillaFade()
     {
         var (host, serverLocation, _) = EnterMissionWithSyncedNpcs(2, "A");
-        Agent survivor = null!;
-        Agent? removed = null;
         List<LocationCharacter> entries = null!;
-        LocationCharacter? faded = null;
+        var faded = new List<LocationCharacter>();
         host.Instance.Call(() =>
         {
             Campaign.Current.LocationEncounter = new TownEncounter(host.Settlement);
@@ -459,25 +482,57 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
                 .Setup(mission => mission.OnCharacterLocationChanged(It.IsAny<LocationCharacter>(), host.Location, null))
                 .Callback<LocationCharacter, Location, Location>((entry, _, _) =>
                 {
-                    faded = entry;
                     handler.FadeoutExitingLocationCharacter(entry);
+                    // Added after the fade returns, so a fade throw that RunSafe absorbs still fails the test.
+                    faded.Add(entry);
                 });
             entries = host.Location.GetCharacterList().ToList();
-            survivor = host.Mission.SpawnAgent(entries[0].GetAgentBuildData());
-            if (removedNpcSpawned) removed = host.Mission.SpawnAgent(entries[1].GetAgentBuildData());
         });
+        return (host, serverLocation, entries, faded);
+    }
 
-        Server.Call(() => serverLocation.RemoveLocationCharacter(serverLocation.GetCharacterList().Last()));
-
+    private static void AssertOnlyRemovedEntryFaded(SettlementClientFixture host, List<LocationCharacter> entries,
+        List<LocationCharacter> faded, Agent survivor)
+    {
         host.Instance.Call(() =>
         {
-            Assert.Same(entries[1], faded);
+            Assert.Same(entries[1], Assert.Single(faded));
             Assert.Same(entries[0], Assert.Single(host.Location.GetCharacterList()));
             // The exit scope ended with the removal.
             Assert.False(host.Instance.Resolve<ILocationNpcAuthorityState>().IsServerNpcExit(entries[1]));
             Assert.True(survivor.IsActive());
-            if (removed != null) Assert.False(removed.IsActive());
         });
+    }
+
+    [Fact]
+    public void ServerRemovalOfSameTemplateNpc_FadesOnlyThatNpcsAgent()
+    {
+        var (host, serverLocation, entries, faded) = EnterMissionWithVanillaFade();
+        Agent survivor = null!;
+        Agent removed = null!;
+        host.Instance.Call(() =>
+        {
+            survivor = host.Mission.SpawnAgent(entries[0].GetAgentBuildData());
+            removed = host.Mission.SpawnAgent(entries[1].GetAgentBuildData());
+        });
+
+        Server.Call(() => serverLocation.RemoveLocationCharacter(serverLocation.GetCharacterList().Last()));
+
+        AssertOnlyRemovedEntryFaded(host, entries, faded, survivor);
+        host.Instance.Call(() => Assert.False(removed.IsActive()));
+    }
+
+    [Fact]
+    public void ServerRemovalOfUnspawnedSameTemplateNpc_KeepsTheSurvivorsAgent()
+    {
+        var (host, serverLocation, entries, faded) = EnterMissionWithVanillaFade();
+        Agent survivor = null!;
+        // The removed NPC has no agent, so vanilla's template match would fade the survivor's agent instead.
+        host.Instance.Call(() => survivor = host.Mission.SpawnAgent(entries[0].GetAgentBuildData()));
+
+        Server.Call(() => serverLocation.RemoveLocationCharacter(serverLocation.GetCharacterList().Last()));
+
+        AssertOnlyRemovedEntryFaded(host, entries, faded, survivor);
     }
 
     [Fact]
