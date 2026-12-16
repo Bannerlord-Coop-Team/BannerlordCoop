@@ -154,8 +154,8 @@ internal class BattleFinalizeHandler : IHandler
             {
                 Logger.Information("Refused finalize of {MapEventId} from non-host peer {PeerId}",
                     payload.What.MapEventId, requester.Id);
-                // Coop's Leave and a side leader's vanilla FinalizeEvent send the same finalize; joiners
-                // leave through PlayerLeaveBattleAttempted. So only a side leader's refusal is kept.
+                // Coop's Leave sends this finalize only for a side leader (joiners use PlayerLeaveBattleAttempted).
+                // Vanilla's FinalizeEvent can also send it from a non-leader, and that refusal is not kept.
                 if (LeadsItsSide(requestingPlayer, payload.What.MapEventId))
                     messageBroker.Publish(this, new SideLeaderFinalizeRefused(payload.What.MapEventId));
                 return;

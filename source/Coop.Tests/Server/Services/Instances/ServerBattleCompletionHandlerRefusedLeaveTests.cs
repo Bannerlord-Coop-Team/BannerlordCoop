@@ -143,7 +143,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     [Fact]
     public void NewMissionAfterAHeldAbandonment_DoesNotApplyTheOldRefusal()
     {
-        var (joinerPeer, _) = EmptyWhileAJoinIsPending();
+        var joinerPeer = EmptyWhileAJoinIsPending();
 
         Assert.True(missionManager.TryEnterMission(joinerPeer, JoinerControllerId, MapEventId, out _));
         Publish(this, new MissionMemberEntered(JoinerControllerId, MapEventId, isFirstMember: true));
@@ -152,15 +152,16 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
     }
 
-    // A simulation started while a join held the emptied battle now resolves it, so releasing that join must not end it.
+    // A simulation started while a join held the emptied battle now runs on it, so releasing that join must not end it.
     [Fact]
     [Trait("Requirement", "BR-017")]
     public void SimulationStartedWhileAJoinHeldTheEmptiedBattle_DoesNotApplyTheRefusal()
     {
-        var (joinerPeer, reservationId) = EmptyWhileAJoinIsPending();
+        var joinerPeer = EmptyWhileAJoinIsPending();
 
         Publish(this, new BattleSimulationStarted(MapEventId));
-        Publish(joinerPeer, new BattleJoinCancelled(MapEventId, JoinerControllerId, reservationId));
+        // The joiner leaving the battle releases its join without a reservation id.
+        Publish(joinerPeer, new BattleJoinCancelled(MapEventId, JoinerControllerId));
 
         Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
     }
@@ -193,16 +194,15 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     }
 
     // Records the leader's refusal and empties the mission while a join is pending, so only that join holds the battle.
-    private (NetPeer JoinerPeer, Guid ReservationId) EmptyWhileAJoinIsPending()
+    private NetPeer EmptyWhileAJoinIsPending()
     {
         SetAssignment(keptAfterResult: false);
         Publish(this, new SideLeaderFinalizeRefused(MapEventId));
         var joinerPeer = RegisterPlayer(JoinerControllerId, port: 52312);
-        var reservationId = Guid.NewGuid();
-        Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, reservationId));
+        Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, Guid.NewGuid()));
         Retreats(leaderPeer, LeaderControllerId);
         Retreats(hostPeer, HostControllerId);
-        return (joinerPeer, reservationId);
+        return joinerPeer;
     }
 
     // The server's assignment for the battle, with the host's result kept after it left or not.

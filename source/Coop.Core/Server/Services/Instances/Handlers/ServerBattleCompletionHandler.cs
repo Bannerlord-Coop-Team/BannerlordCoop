@@ -274,9 +274,15 @@ public class ServerBattleCompletionHandler : IHandler
         if (!objectManager.TryGetObjectWithLogging<MapEvent>(instanceId, out var mapEvent))
             return;
 
+        // No member or join is left to get an end message, so only this fence refuses a stalled joiner's late entry.
+        if (!missionManager.TryBeginEmptyInstanceConclusion(instanceId))
+            return;
+
         Logger.Warning("Finalizing emptied battle {Instance} without a result: its side leader's finalize was refused",
             instanceId);
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
+        // The finalize runs inline on the game thread, so the map event already shows whether it succeeded.
+        missionManager.CompleteInstanceConclusion(instanceId, succeeded: mapEvent.IsFinalized);
     }
 
     private void Handle_SideLeaderFinalizeRefused(MessagePayload<SideLeaderFinalizeRefused> payload)
@@ -290,8 +296,8 @@ public class ServerBattleCompletionHandler : IHandler
         });
     }
 
-    // A simulation now runs on the battle, so a join released later must not finalize it under the simulation. It is
-    // published on the game thread with the claim, so this runs inline before any later completion check.
+    // A simulation now runs on the battle, so a join released later must not finalize it under the simulation. The
+    // event is published on the game thread with the claim, so this runs inline before any later completion check.
     private void Handle_BattleSimulationStarted(MessagePayload<BattleSimulationStarted> payload)
     {
         var mapEventId = payload.What.MapEventId;

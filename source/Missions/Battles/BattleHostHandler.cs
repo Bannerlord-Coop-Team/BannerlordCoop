@@ -1168,13 +1168,9 @@ internal class BattleHostHandler : IHandler
         {
             MarkDeparted(mapEventId, controllerId);
 
-            // BR-017: no players remain in the mission instance — destroy the battle instance record
-            // outright, regardless of whether the departed controller was the recorded host. Keying on the
-            // server-observed empty instance (not on who left last) also covers a successor emptying it while the
-            // host's own departure was never observed, so an out-of-date successor line leaves no assignment or
-            // promotion to a departed player behind. The map event PERSISTS at its last state unless the BR-017
-            // exception ends it; the mode release above reopens a new mission (BR-002/BR-054) or player simulation
-            // (BR-003's exclusion resets with the instance). Idempotent: a duplicate empty departure finds nothing.
+            // BR-017: the server-observed empty instance, not who left last, destroys the instance record, so a
+            // successor emptying it after the host's unobserved departure leaves no stale assignment behind. BR-017
+            // covers the map event and the reopened modes. Idempotent: a duplicate empty departure finds nothing.
             if (payload.What.IsInstanceEmpty)
             {
                 if (hostRegistry.TryGet(mapEventId, out _))

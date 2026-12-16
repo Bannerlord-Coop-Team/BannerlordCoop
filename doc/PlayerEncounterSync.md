@@ -385,7 +385,9 @@ source/GameInterface/Services/MapEvents/
 │   │   ├── AttackMissionAttempted.cs / NetworkAttackMissionAttempted.cs / NetworkStartAttackMission.cs  // mission launch
 │   │   └── StartBattleAttempted.cs / NetworkRequestStartBattle.cs
 │   ├── Leave/
-│   │   ├── MapEventFinalizeAttempted.cs      // IEvent  (client-side, from FinalizeEventAux prefix)
+│   │   ├── MapEventFinalizeAttempted.cs      // IEvent  (client-side, from FinalizeEventAux prefix;
+│   │   │                                     //   server-local when applying a refused finalize, BR-017)
+│   │   ├── SideLeaderFinalizeRefused.cs      // IEvent  (server-local: a side leader's refused finalize, BR-017)
 │   │   ├── NetworkMapEventFinalizeAttempted.cs   // ICommand (client → server: finalize authoritatively)
 │   │   ├── NetworkMapEventFinalized.cs       // IEvent  (server → requesting client: ExitToLast)
 │   │   └── PlayerSurrendered.cs / NetworkPlayerSurrendered.cs

@@ -26,19 +26,9 @@ using GameInterface.Tests.Utils;
 
 namespace E2E.Tests.Services.Missions;
 
-/// <summary>
-/// BR-017 (Abandoned Battle Resolution): "If no players remain in an active battle mission — through
-/// disconnection, retreat, or leaving — the server shall destroy the battle instance."
-/// <para>
-/// Destroying the battle INSTANCE means the server-side instance record is fully torn down: the host assignment
-/// is removed, the battle's troop reserves are forgotten, the mission-mode claim is released (broadcast as
-/// Unclaimed), and the mission-membership record is pruned. With no refused finalize kept (BR-017's exception),
-/// the MAP EVENT persists, reflecting the last synchronized battle state (the casualty-synced rosters),
-/// unresolved and unfinalized — it remains available for resolution at the players' discretion: a re-engaging
-/// player starts a NEW battle mission (BR-054/BR-002, with a fresh host election per BR-102), or players choose
-/// player simulation — BR-003's mission/simulation mutual exclusion resets when the instance is destroyed.
-/// </para>
-/// </summary>
+/// <summary>BR-017 (Abandoned Battle Resolution): the server destroys the battle instance once no players remain in its
+/// mission. These tests cover that teardown and what it leaves open; doc/BattleRequirements.md BR-017 has the full
+/// rules.</summary>
 public class BattleAbandonmentTests : MissionTestEnvironment
 {
     public BattleAbandonmentTests(ITestOutputHelper output) : base(output) { }
