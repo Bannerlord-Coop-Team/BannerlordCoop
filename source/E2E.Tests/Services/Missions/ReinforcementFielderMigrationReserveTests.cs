@@ -40,7 +40,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             mission.PlayerTeam = mission.AttackerTeam;
             var mainTeam = mission.AddTeam(side);
             var resolvedTeam = mission.AddTeam(side);
-            var (fielder, origin) = CreateControllerFielderWithQueuedAlly(client, mainTeam, resolvedTeam, side, partyId,
+            var (fielder, origin) = CreateControllerFielderWithQueuedTroop(client, mainTeam, resolvedTeam, side, partyId,
                 (CharacterObject)Game.Current.PlayerTroop);
 
             fielder.FieldRecoverySide(side, 1, new Dictionary<Formation, bool>(), sideSpawnsHorses: false);
@@ -50,10 +50,9 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     }
 
     [Theory]
-    [InlineData(1, false, MovementOrder.MovementOrderEnum.Invalid, 1)]
-    [InlineData(0, true, MovementOrder.MovementOrderEnum.Charge, 0)]
-    public void RecoveryBatch_ChargesAnAllyFormationOnlyWhenItWasEmpty(int troopsAlreadyInFormation, bool expectCharge,
-        MovementOrder.MovementOrderEnum expectedOrder, int expectedKeptAllyOrders)
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    public void RecoveryBatch_ChargesAnAllyFormationOnlyWhenItWasEmpty(int troopsAlreadyInFormation, bool expectCharge)
     {
         using var fixture = new MissionEngineFixture();
         NpcReleaseMockPatches.Apply();
@@ -72,17 +71,20 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             AccessTools.Field(typeof(Formation), nameof(Formation.Team)).SetValue(allyFormation.Shell, allyTeam);
             for (int i = 0; i < troopsAlreadyInFormation; i++)
                 mission.SpawnAgent(new AgentBuildData(soldier).Team(allyTeam)).Formation = allyFormation.Shell;
-            var (fielder, origin) = CreateControllerFielderWithQueuedAlly(client, mainTeam, allyTeam, side, partyId, soldier);
+            // The ally team's AI already runs an occupied formation; an empty one only gets AI control from the batch.
+            allyFormation.Order = MovementOrder.MovementOrderEnum.Advance;
+            allyFormation.IsAIControlled = !expectCharge;
+            var (fielder, origin) = CreateControllerFielderWithQueuedTroop(client, mainTeam, allyTeam, side, partyId, soldier);
             var joinedFormations = new Dictionary<Formation, bool>();
 
             fielder.FieldRecoverySide(side, 1, joinedFormations, sideSpawnsHorses: false);
             ReinforcementFielder.ChargeFormations(joinedFormations, out _, out _, out var keptAllyOrders, out _);
 
             Assert.Same(allyFormation.Shell, Assert.Single(mission.Agents, agent => agent.Origin == origin).Formation);
-            Assert.Equal(expectCharge, allyFormation.MovementOrderSet);
-            Assert.Equal(expectedOrder, allyFormation.Order);
-            Assert.Equal(expectCharge, allyFormation.IsAIControlled);
-            Assert.Equal(expectedKeptAllyOrders, keptAllyOrders);
+            Assert.Equal(expectCharge ? MovementOrder.MovementOrderEnum.Charge : MovementOrder.MovementOrderEnum.Advance,
+                allyFormation.Order);
+            Assert.True(allyFormation.IsAIControlled);
+            Assert.Equal(expectCharge ? 0 : 1, keptAllyOrders);
         });
     }
 
@@ -221,8 +223,8 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             formationAssigner, casualties, budget, client.Resolve<IBattleTeamResolver>());
     }
 
-    // The controller's own fielder, with a resolver that sends mainTeam's troops to resolvedTeam and one ally troop queued.
-    private static (ReinforcementFielder Fielder, CoopAgentOrigin Origin) CreateControllerFielderWithQueuedAlly(
+    // The controller's own fielder, so a test proves the resolver handed to the controller reaches it.
+    private static (ReinforcementFielder Fielder, CoopAgentOrigin Origin) CreateControllerFielderWithQueuedTroop(
         EnvironmentInstance client, Team mainTeam, Team resolvedTeam, BattleSideEnum side, string partyId, CharacterObject troop)
     {
         var teams = new Mock<IBattleTeamResolver>();

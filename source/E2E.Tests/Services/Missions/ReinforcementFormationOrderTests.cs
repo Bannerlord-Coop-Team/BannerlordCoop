@@ -8,8 +8,8 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.Missions;
 
 /// <summary>
-/// #3462: a late allied party fields into a formation the host already commands. The batch must leave that
-/// formation under the player's command instead of turning Delegate Command on and overriding the order.
+/// #3462: the host's own and army troops join formations the host commands. A batch leaves an occupied one under the
+/// player's order and charges an empty one without turning Delegate Command on.
 /// A test that sets a Charge runs inside a mock mission, because MovementOrder's type initializer reads Mission.Current.
 /// </summary>
 public class ReinforcementFormationOrderTests : MissionTestEnvironment
@@ -20,16 +20,20 @@ public class ReinforcementFormationOrderTests : MissionTestEnvironment
     public void LateAllyBatch_KeepsLocalPlayerFormationUnderPlayerCommand()
     {
         using var fixture = new MissionEngineFixture();
-        var team = new MockTeam(BattleSideEnum.Attacker);
-        var formation = team.GetFormation(FormationClass.Infantry);
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            fixture.CreateMission(client);
+            var formation = new MockTeam(BattleSideEnum.Attacker).GetFormation(FormationClass.Infantry);
 
-        var action = ReinforcementFielder.ApplyJoinedFormation(
-            formation.Shell, onLocalPlayerTeam: true, onPlayerAllyTeam: false, localCommanderActive: true,
-            wasEmptyBeforeBatch: false);
+            var action = ReinforcementFielder.ApplyJoinedFormation(
+                formation.Shell, onLocalPlayerTeam: true, onPlayerAllyTeam: false, localCommanderActive: true,
+                wasEmptyBeforeBatch: false);
 
-        Assert.Equal(ReinforcementFielder.JoinedFormationAction.KeepPlayerOrder, action);
-        Assert.False(formation.IsAIControlled);
-        Assert.False(formation.MovementOrderSet);
+            Assert.Equal(ReinforcementFielder.JoinedFormationAction.KeepPlayerOrder, action);
+            Assert.False(formation.IsAIControlled);
+            Assert.False(formation.MovementOrderSet);
+        });
     }
 
     [Fact]

@@ -269,7 +269,6 @@ public sealed class MissionEngineFixture : IDisposable
             harmony.Patch(formationEquals,
                 prefix: new HarmonyMethod(AccessTools.Method(typeof(MissionEngineFixture), nameof(Formation_Equals))));
         }
-        // Build a MovementOrder only inside a mock mission: its type initializer reads Mission.Current and fails for good outside one.
     }
 
     /// <summary>Create + register a mock mission for a client. Call inside that client's scope.</summary>

@@ -70,8 +70,10 @@ public sealed class MockFormation
     public FormationClass FormationClass { get; }
     public bool IsAIControlled { get; set; }
     /// <summary>Whether <c>SetMovementOrder</c> was issued at all (the migration fix issues one; the live bug was
-    /// that none was). <see cref="Order"/> records which order it was.</summary>
+    /// that none was).</summary>
     public bool MovementOrderSet { get; set; }
+    /// <summary>The order <c>SetMovementOrder</c> was given. Build a MovementOrder only inside a mock mission: its type
+    /// initializer reads Mission.Current and fails for good outside one.</summary>
     public MovementOrder.MovementOrderEnum Order { get; set; } = MovementOrder.MovementOrderEnum.Invalid;
 
     private readonly List<Agent> units = new();

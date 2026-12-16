@@ -18,9 +18,9 @@ using TaleWorlds.MountAndBlade;
 namespace Missions.Battles;
 
 /// <summary>
-/// Fields newly-owned reserve parties after a server refresh when no agents arrived to adopt. The local spawn
-/// pipeline registers and broadcasts them, attributes casualties, assigns formations, and orders the formations
-/// the local player does not command to charge, except an occupied ally formation, which keeps its order.
+/// Fields newly-owned reserve parties after a server refresh when no agents arrived to adopt, then registers,
+/// broadcasts and attributes them. Formations the local player doesn't command charge, except an occupied ally one,
+/// which keeps its order; an empty one the player commands charges but stays the player's.
 /// </summary>
 public interface IReinforcementFielder : IDisposable
 {
