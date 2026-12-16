@@ -47,9 +47,10 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly Dictionary<string, DateTime> conclusionRetries = new();
     // When each kept host's battle stops waiting for members that never match its report (Q7).
     private readonly Dictionary<string, DateTime> keptHostDeadlines = new();
-    // Refused finalizes that left each battle open; the retry stops at the cap and only a later battle event tries again.
+    // Attempts to apply each battle's refused finalize that left it open; the retry stops at the cap and only a later
+    // battle event tries again.
     private readonly Dictionary<string, int> refusedFinalizeFailures = new();
-    private const int MaxRefusedFinalizeRetries = 5;
+    private const int MaxRefusedFinalizeAttempts = 5;
 
     internal TimeSpan JoinReservationTimeout { get; set; } = TimeSpan.FromMinutes(2);
     internal TimeSpan ConclusionRetryDelay { get; set; } = TimeSpan.FromSeconds(1);
@@ -312,15 +313,18 @@ public class ServerBattleCompletionHandler : IHandler
         else
         {
             refusedFinalizeFailures[instanceId] = ++failures;
-            if (failures < MaxRefusedFinalizeRetries)
+            if (failures < MaxRefusedFinalizeAttempts)
             {
                 Logger.Write(level, "Emptied battle {Instance} is still open after its refused finalize; retrying it", instanceId);
                 conclusionRetries[instanceId] = DateTime.UtcNow + ConclusionRetryDelay;
             }
-            else if (failures == MaxRefusedFinalizeRetries)
+            else
             {
-                Logger.Warning("Emptied battle {Instance} is still open after {Attempts} refused finalizes; no longer retrying it",
-                    instanceId, failures);
+                // Another battle event can reach the cap while a retry is still queued.
+                conclusionRetries.Remove(instanceId);
+                if (failures == MaxRefusedFinalizeAttempts)
+                    Logger.Warning("Emptied battle {Instance} is still open after {Attempts} attempts to apply its refused " +
+                        "finalize; no longer retrying it", instanceId, failures);
             }
         }
         missionManager.CompleteInstanceConclusion(instanceId, succeeded: finalized);
@@ -426,7 +430,10 @@ public class ServerBattleCompletionHandler : IHandler
             completionTracker.ResetMember(entry.InstanceId, entry.ControllerId, entry.IsFirstMember, missionStartedAt);
             // A new instance of the map event must not inherit the kept-host deadline of the one that emptied.
             if (entry.IsFirstMember)
+            {
                 keptHostDeadlines.Remove(entry.InstanceId);
+                refusedFinalizeFailures.Remove(entry.InstanceId);
+            }
             RemovePendingJoiner(entry.InstanceId, entry.ControllerId, Guid.Empty);
             // Keep campaign objects alive until the entrant's loaded mission reports its own result.
         });

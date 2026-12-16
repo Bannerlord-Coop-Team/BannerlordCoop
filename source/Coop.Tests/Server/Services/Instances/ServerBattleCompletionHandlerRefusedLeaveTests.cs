@@ -19,6 +19,7 @@ using LiteNetLib;
 using Missions.Messages;
 using Moq;
 using Serilog;
+using Serilog.Events;
 using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -50,6 +51,8 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     private readonly TestMessageBroker broker = new();
     private readonly Mock<IBattleHostRegistry> hostRegistry = new();
     private readonly BattleCompletionTracker tracker = new();
+    private readonly ConcurrentQueue<string> warnings = new();
+    private readonly Action<string> captureWarning;
     private readonly PlayerManager playerManager;
     private readonly MissionManager missionManager;
     private readonly MapEvent mapEvent = (MapEvent)RuntimeHelpers.GetUninitializedObject(typeof(MapEvent));
@@ -88,10 +91,16 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Assert.True(missionManager.TryEnterMission(hostPeer, HostControllerId, MapEventId, out _));
         Publish(this, new MissionMemberEntered(HostControllerId, MapEventId, isFirstMember: true));
         Assert.True(missionManager.TryEnterMission(leaderPeer, LeaderControllerId, MapEventId, out _));
+        captureWarning = warnings.Enqueue;
+        OutputSinkManager.AddLogCallback(captureWarning, LogEventLevel.Warning);
     }
 
-    /// <summary>Unsubscribes the handler under test.</summary>
-    public void Dispose() => handler.Dispose();
+    /// <summary>Unsubscribes the handler and the warning capture.</summary>
+    public void Dispose()
+    {
+        OutputSinkManager.RemoveLogCallback(captureWarning);
+        handler.Dispose();
+    }
 
     [Fact]
     [Trait("Requirement", "BR-017")]
@@ -137,28 +146,47 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     [Trait("Requirement", "BR-017")]
     public void FinalizeThatKeepsLeavingTheBattleOpen_StopsRetryingAfterFiveAttempts()
     {
-        var logs = new ConcurrentQueue<string>();
-        Action<string> captureLog = logs.Enqueue;
-        OutputSinkManager.AddLogCallback(captureLog);
-        try
-        {
-            handler.ConclusionRetryDelay = TimeSpan.Zero;
-            SetAssignment(keptAfterResult: false);
-            Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
-            Retreats(leaderPeer, LeaderControllerId);
-            Retreats(hostPeer, HostControllerId);
+        handler.ConclusionRetryDelay = TimeSpan.Zero;
+        SetAssignment(keptAfterResult: false);
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
+        Retreats(leaderPeer, LeaderControllerId);
+        Retreats(hostPeer, HostControllerId);
+        for (int tick = 0; tick < 3; tick++)
+            Publish(this, new CampaignTick());
+        // The fifth attempt comes from another battle event while the fourth one's retry is still queued.
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
 
-            for (int tick = 0; tick < 10; tick++)
-                Publish(this, new CampaignTick());
+        for (int tick = 0; tick < 10; tick++)
+            Publish(this, new CampaignTick());
 
-            Assert.Equal(5, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
-            Assert.Single(logs, line => line.Contains(MapEventId) && line.Contains("no longer retrying"));
-            Assert.True(tracker.CanApplyRefusedFinalize(MapEventId));
-        }
-        finally
-        {
-            OutputSinkManager.RemoveLogCallback(captureLog);
-        }
+        Assert.Equal(5, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
+        Assert.Single(warnings, line => line.Contains(MapEventId) && line.Contains("no longer retrying"));
+        Assert.True(tracker.CanApplyRefusedFinalize(MapEventId));
+    }
+
+    // A new mission of the same battle starts its refused finalize attempts afresh.
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void NewMissionAfterTheRetriesRanOut_RetriesItsOwnRefusedFinalize()
+    {
+        handler.ConclusionRetryDelay = TimeSpan.Zero;
+        SetAssignment(keptAfterResult: false);
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
+        Retreats(leaderPeer, LeaderControllerId);
+        Retreats(hostPeer, HostControllerId);
+        for (int tick = 0; tick < 10; tick++)
+            Publish(this, new CampaignTick());
+        Assert.Equal(5, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
+
+        Assert.True(missionManager.TryEnterMission(hostPeer, HostControllerId, MapEventId, out _));
+        Publish(this, new MissionMemberEntered(HostControllerId, MapEventId, isFirstMember: true));
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
+        Retreats(hostPeer, HostControllerId);
+        for (int tick = 0; tick < 10; tick++)
+            Publish(this, new CampaignTick());
+
+        Assert.Equal(10, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
+        Assert.Equal(2, warnings.Count(line => line.Contains(MapEventId) && line.Contains("; retrying it")));
     }
 
     // A refusal that finds another conclusion holding the fence is kept, so the retry after that conclusion rolls back
@@ -284,7 +312,6 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
             controllerId, MapEventId, wasRetreat: true, departure.IsInstanceEmpty, withdraws: true));
     }
 
-    // Publishes a message and waits for the handler's game-thread work to run.
     // The State setter reaches for the main party, which this fixture has none of.
     private void FinalizeOnTheSecondAttempt(MessagePayload<MapEventFinalizeAttempted> payload)
     {
@@ -292,6 +319,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
             mapEvent._state = MapEventState.WaitingRemoval;
     }
 
+    // Publishes a message and waits for the handler's game-thread work to run.
     private void Publish<T>(object source, T message) where T : IMessage
     {
         broker.Publish(source, message);
