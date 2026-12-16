@@ -1,0 +1,45 @@
+﻿using LiteNetLib.Utils;
+using System;
+
+namespace Common.Network;
+
+/// <summary>Writes and reads the bytes a server attaches to a rejected LiteNetLib connection: a <see cref="ConnectionRejectCode"/>, then a progress byte for <see cref="ConnectionRejectCode.ServerLoading"/>.</summary>
+/// <remarks>
+/// An external waker answers the client's ConnectRequest datagram <c>req</c> (<c>req[0] &amp; 0x1F == 0x05</c>) with 11 bytes:
+/// <c>(req[0] &amp; 0x60) | 0x07</c>, <c>req[5..12]</c> (the connect time), <c>0x03</c>, then progress 0-100; progress above 100 reads as 100.
+/// </remarks>
+public static class ConnectionRejectPayload
+{
+    public const byte MaxLoadProgress = 100;
+
+    /// <summary>Writes a reject payload that carries only <paramref name="code"/>.</summary>
+    public static NetDataWriter Write(ConnectionRejectCode code)
+    {
+        var writer = new NetDataWriter();
+        writer.Put((byte)code);
+        return writer;
+    }
+
+    /// <summary>Writes a <see cref="ConnectionRejectCode.ServerLoading"/> payload with <paramref name="progress"/> capped at 100.</summary>
+    public static NetDataWriter WriteServerLoading(byte progress)
+    {
+        var writer = Write(ConnectionRejectCode.ServerLoading);
+        writer.Put(Math.Min(progress, MaxLoadProgress));
+        return writer;
+    }
+
+    /// <summary>Reads a reject payload, returning <see cref="ConnectionRejectCode.None"/> for a missing, unknown or truncated one.</summary>
+    public static ConnectionRejectCode Read(NetDataReader data, out byte loadProgress)
+    {
+        loadProgress = 0;
+        if (data == null || data.IsNull) return ConnectionRejectCode.None;
+        if (!data.TryGetByte(out byte raw) || !Enum.IsDefined(typeof(ConnectionRejectCode), raw)) return ConnectionRejectCode.None;
+
+        var code = (ConnectionRejectCode)raw;
+        if (code != ConnectionRejectCode.ServerLoading) return code;
+        if (!data.TryGetByte(out byte progress)) return ConnectionRejectCode.None;
+
+        loadProgress = Math.Min(progress, MaxLoadProgress);
+        return code;
+    }
+}

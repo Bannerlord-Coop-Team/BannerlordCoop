@@ -8,6 +8,8 @@ public enum ConnectionRejectCode : byte
     None = 0,
     IncorrectPassword = 1,
     ServerRestarting = 2,
+    // Followed by one progress byte; see ConnectionRejectPayload for the full datagram.
+    ServerLoading = 3,
 }
 
 /// <summary>

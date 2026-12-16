@@ -40,12 +40,17 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
     public IPEndPoint ServerEndpoint { get; private set; }
 
     private static readonly ILogger Logger = LogManager.GetLogger<CoopClient>();
+    // A booting server answers each attempt at once, so retry sooner than after a timeout.
+    private static readonly TimeSpan ServerLoadingRetryDelay = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan ConnectionFailedRetryDelay = TimeSpan.FromSeconds(3);
     private readonly IMessageBroker messageBroker;
     private readonly IPacketManager packetManager;
     private readonly IMessagePacketHandler messagePacketHandler;
     private bool isConnected = false;
     private bool reconnectPending = false;
     private DateTime reconnectAfter = DateTime.MinValue;
+    // The loading screen shows the server's progress, so its retries skip the retrying notice.
+    private bool retryingWhileServerLoads = false;
 
     public CoopClient(
         INetworkConfig config,
@@ -129,7 +134,15 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
     {
         if (!isConnected && disconnectInfo.Reason == DisconnectReason.ConnectionRejected)
         {
-            var rejectCode = ReadRejectCode(disconnectInfo);
+            var rejectCode = ConnectionRejectPayload.Read(disconnectInfo.AdditionalData, out byte loadProgress);
+            if (rejectCode == ConnectionRejectCode.ServerLoading)
+            {
+                Logger.Debug("Server is loading ({Progress}%), retrying", loadProgress);
+                messageBroker.Publish(this, new ServerLoadProgressReceived(loadProgress));
+                ScheduleReconnect(ServerLoadingRetryDelay, whileServerLoads: true);
+                return;
+            }
+
             reconnectPending = false;
 
             Logger.Warning("Connection rejected by server: {Reason}", rejectCode);
@@ -155,9 +168,15 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
             // During auto-connect, the client may attempt to connect before the server has finished
             // registering game objects and opened joining. Schedule a retry until it's accepted.
             Logger.Warning("Connection attempt failed ({Reason}), retrying in 3 seconds...", disconnectInfo.Reason);
-            reconnectPending = true;
-            reconnectAfter = DateTime.UtcNow.AddSeconds(3);
+            ScheduleReconnect(ConnectionFailedRetryDelay, whileServerLoads: false);
         }
+    }
+
+    private void ScheduleReconnect(TimeSpan delay, bool whileServerLoads)
+    {
+        retryingWhileServerLoads = whileServerLoads;
+        reconnectAfter = DateTime.UtcNow + delay;
+        reconnectPending = true;
     }
 
     private static string ReadDisconnectReason(DisconnectInfo disconnectInfo)
@@ -190,19 +209,6 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
             default:
                 return new TextObject("{=str_coop_connection_rejected}The server rejected the connection.");
         }
-    }
-
-    private static ConnectionRejectCode ReadRejectCode(DisconnectInfo disconnectInfo)
-    {
-        var data = disconnectInfo.AdditionalData;
-        if (data == null || data.IsNull) return ConnectionRejectCode.None;
-
-        if (data.TryGetByte(out var raw) && Enum.IsDefined(typeof(ConnectionRejectCode), raw))
-        {
-            return (ConnectionRejectCode)raw;
-        }
-
-        return ConnectionRejectCode.None;
     }
 
     /// <summary>Opens the client socket on the configured bind address and connects to the configured server.</summary>
@@ -323,9 +329,12 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         {
             reconnectPending = false;
 
-            var retryingText = new TextObject("{=str_coop_connection_retrying}Retrying connection to server...");
-            messageBroker.Publish(this, new ShowLocalizedInformation(retryingText));
-            Logger.Information("Retrying connection to {Endpoint}...", ServerEndpoint);
+            if (!retryingWhileServerLoads)
+            {
+                var retryingText = new TextObject("{=str_coop_connection_retrying}Retrying connection to server...");
+                messageBroker.Publish(this, new ShowLocalizedInformation(retryingText));
+                Logger.Information("Retrying connection to {Endpoint}...", ServerEndpoint);
+            }
             netManager.Connect(ServerEndpoint, Config.Token);
         }
     }
