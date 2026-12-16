@@ -655,7 +655,9 @@ public class ReinforcementFielder : IReinforcementFielder
     // ally team's order and an empty one follows the player team's rules.
     internal static JoinedTeam ResolveJoinedTeam(bool onPlayerTeam, bool onPlayerAllyTeam, bool wasEmptyBeforeBatch)
     {
-        if (onPlayerAllyTeam && (!onPlayerTeam || !wasEmptyBeforeBatch))
+        if (onPlayerTeam && onPlayerAllyTeam)
+            return wasEmptyBeforeBatch ? JoinedTeam.Player : JoinedTeam.PlayerAlly;
+        if (onPlayerAllyTeam)
             return JoinedTeam.PlayerAlly;
         if (onPlayerTeam)
             return JoinedTeam.Player;
@@ -672,7 +674,8 @@ public class ReinforcementFielder : IReinforcementFielder
         foreach (var pair in joinedFormations)
         {
             var formation = pair.Key;
-            var team = ResolveJoinedTeam(formation.Team == playerTeam, formation.Team == allyTeam, pair.Value);
+            var team = ResolveJoinedTeam(formation.Team == playerTeam, formation.Team == allyTeam,
+                wasEmptyBeforeBatch: pair.Value);
             counts[(int)ApplyJoinedFormation(formation, team, localCommanderActive, wasEmptyBeforeBatch: pair.Value)]++;
         }
 
