@@ -1821,8 +1821,7 @@ public class KingdomDebugCommand
                 return Failed(pairError);
             }
             if (!offeringKingdom.IsAtWarWith(playerKingdom)) return Failed("The kingdoms must be at war.");
-            if (playerKingdom.UnresolvedDecisions.OfType<MakePeaceKingdomDecision>()
-                .Any(pending => pending._isProposedByOpponent && pending.FactionToMakePeaceWith == offeringKingdom))
+            if (CoopKingdomElection.HasPendingPlayerPeaceOffer(playerKingdom, offeringKingdom))
             {
                 return Failed($"An offer from '{offeringKingdom.Name}' is already pending.");
             }

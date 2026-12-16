@@ -3457,13 +3457,29 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkMakePeace>());
     }
 
-    [Fact]
-    public void NpcPeaceOffer_UnvotedAtRoundDeadline_PlayerRuledKingdomStaysAtWar()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NpcPeaceOffer_UnvotedAtRoundDeadline_PlayerRuledKingdomStaysAtWar(bool playerTookThroneDuringRound)
     {
-        var (playerKingdomId, enemyKingdomId, _) = RedirectNpcPeaceOfferToPlayerKingdom();
+        var (playerKingdomId, enemyKingdomId, playerClanId) = RedirectNpcPeaceOfferToPlayerKingdom(
+            aiRulesKingdom: playerTookThroneDuringRound);
 
-        Server.Call(() => GetConcreteVoteManager(Server).ProcessVotingRounds(
-            DateTime.UtcNow + KingdomDecisionVoteManager.VotingRoundDuration + TimeSpan.FromSeconds(1)));
+        Server.Call(() =>
+        {
+            if (playerTookThroneDuringRound)
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<Kingdom>(playerKingdomId, out var playerKingdom));
+                Assert.True(Server.ObjectManager.TryGetObject<Clan>(playerClanId, out var playerClan));
+                using (new AllowedThread())
+                {
+                    playerKingdom._rulingClan = playerClan;
+                }
+            }
+
+            GetConcreteVoteManager(Server).ProcessVotingRounds(
+                DateTime.UtcNow + KingdomDecisionVoteManager.VotingRoundDuration + TimeSpan.FromSeconds(1));
+        });
 
         Assert.Single(
             Server.NetworkSentMessages.GetMessages<NetworkKingdomDecisionResolved>(),
@@ -3476,38 +3492,6 @@ public class PlayerKingdomCreationFlowTests : IDisposable
                 Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(playerKingdomId, out var playerKingdom));
                 Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(enemyKingdomId, out var enemyKingdom));
                 Assert.Empty(playerKingdom.UnresolvedDecisions);
-                Assert.True(FactionManager.IsAtWarAgainstFaction(playerKingdom, enemyKingdom));
-            });
-        }
-    }
-
-    [Fact]
-    public void NpcPeaceOffer_PlayerTakesThroneDuringRound_UnvotedOfferKeepsWar()
-    {
-        var (playerKingdomId, enemyKingdomId, playerClanId) = RedirectNpcPeaceOfferToPlayerKingdom(aiRulesKingdom: true);
-
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<Kingdom>(playerKingdomId, out var playerKingdom));
-            Assert.True(Server.ObjectManager.TryGetObject<Clan>(playerClanId, out var playerClan));
-            using (new AllowedThread())
-            {
-                playerKingdom._rulingClan = playerClan;
-            }
-
-            GetConcreteVoteManager(Server).ProcessVotingRounds(
-                DateTime.UtcNow + KingdomDecisionVoteManager.VotingRoundDuration + TimeSpan.FromSeconds(1));
-
-            Assert.Empty(playerKingdom.UnresolvedDecisions);
-        });
-
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkMakePeace>());
-        foreach (var instance in Clients.Prepend(Server))
-        {
-            instance.Call(() =>
-            {
-                Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(playerKingdomId, out var playerKingdom));
-                Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(enemyKingdomId, out var enemyKingdom));
                 Assert.True(FactionManager.IsAtWarAgainstFaction(playerKingdom, enemyKingdom));
             });
         }
