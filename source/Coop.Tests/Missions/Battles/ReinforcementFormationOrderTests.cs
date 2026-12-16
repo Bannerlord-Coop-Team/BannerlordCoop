@@ -5,8 +5,8 @@ using JoinedFormationAction = Missions.Battles.ReinforcementFielder.JoinedFormat
 namespace Coop.Tests.Missions.Battles;
 
 /// <summary>
-/// #3462: late and recovered troops land in the host's own formations, so a fielding batch must only hand a
-/// formation to the AI when the local player is not commanding it.
+/// #3462: a fielding batch hands one of the host's formations to the AI only when the local player isn't commanding it.
+/// Independent allies join PlayerAllyTeam formations instead, where an occupied one keeps its order (#2506).
 /// </summary>
 public class ReinforcementFormationOrderTests
 {
@@ -35,6 +35,26 @@ public class ReinforcementFormationOrderTests
             onLocalPlayerTeam, onPlayerAllyTeam: false, localCommanderActive, isAIControlled, wasEmptyBeforeBatch);
 
         Assert.Equal(JoinedFormationAction.DelegateAndCharge, action);
+    }
+
+    [Fact]
+    public void EmptyAllyFormation_DelegatesAndCharges()
+    {
+        var action = ReinforcementFielder.ClassifyJoinedFormation(
+            onLocalPlayerTeam: false, onPlayerAllyTeam: true, localCommanderActive: true, isAIControlled: true,
+            wasEmptyBeforeBatch: true);
+
+        Assert.Equal(JoinedFormationAction.DelegateAndCharge, action);
+    }
+
+    [Fact]
+    public void OccupiedAllyFormation_KeepsAllyOrder()
+    {
+        var action = ReinforcementFielder.ClassifyJoinedFormation(
+            onLocalPlayerTeam: false, onPlayerAllyTeam: true, localCommanderActive: true, isAIControlled: true,
+            wasEmptyBeforeBatch: false);
+
+        Assert.Equal(JoinedFormationAction.KeepAllyOrder, action);
     }
 
     [Fact]
