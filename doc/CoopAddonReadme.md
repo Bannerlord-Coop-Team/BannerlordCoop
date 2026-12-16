@@ -97,8 +97,8 @@ The logs name the addon each time, and crash reports list the loaded addons.
 ## Checking an addon loads
 
 1. Copy the built `*.CoopAddon.dll` into its module's `bin\Win64_Shipping_Client` folder, or a subfolder of it.
-   A Windows dedicated server reads `bin\Win64_Shipping_Server` instead, so its copy of the module needs the mod's own
-   DLLs and the addon in that folder.
+   A dedicated server needs the mod's own DLLs and the addon in `bin\Win64_Shipping_Server` instead, on Windows and in a
+   Linux mod pack image. The standard Linux server image doesn't load extra mods.
 2. Load the module on the server and on each client. From Visual Studio, `setx CoopDebugModules "*YourModule"` adds it
    to the coop launch profiles.
 3. In a session, run `coop.addons.list` in the console on the server and on a client. It lists the addons that side
