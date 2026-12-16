@@ -455,14 +455,16 @@ public class CoopBattleMissionSpawnHandlerSizingTests
     }
 
     [Fact]
-    public void LatePartyRecovery_DoesNotExceedOwnerOrWholeSideTarget()
+    public void LatePartyRecovery_DoesNotExceedOwnerSideOrBattleSizeTarget()
     {
         Assert.Equal(5, ReinforcementFielder.AvailableRecoverySlots(
-            ownedTarget: 100, activeOwned: 95, sideTarget: 600, activeSide: 550));
+            ownedTarget: 100, activeOwned: 95, sideTarget: 600, activeSide: 550, battleSizeRoom: 100));
         Assert.Equal(2, ReinforcementFielder.AvailableRecoverySlots(
-            ownedTarget: 100, activeOwned: 90, sideTarget: 600, activeSide: 598));
+            ownedTarget: 100, activeOwned: 90, sideTarget: 600, activeSide: 598, battleSizeRoom: 100));
         Assert.Equal(0, ReinforcementFielder.AvailableRecoverySlots(
-            ownedTarget: 100, activeOwned: 100, sideTarget: 600, activeSide: 550));
+            ownedTarget: 100, activeOwned: 100, sideTarget: 600, activeSide: 550, battleSizeRoom: 100));
+        Assert.Equal(1, ReinforcementFielder.AvailableRecoverySlots(
+            ownedTarget: 100, activeOwned: 0, sideTarget: 600, activeSide: 300, battleSizeRoom: 1));
     }
 
     [Theory]
