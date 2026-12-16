@@ -119,12 +119,7 @@ public class AutoSyncBuilder
 
         // The generated code can name types from assemblies GameInterface doesnt reference, such as NavalDLC or a coop addon's own class
         assemblies.AddRange(autoSyncRegistry.Registrations
-            .SelectMany(registration => registration.Value.Fields.Select(field => field.Value.FieldType)
-                .Concat(registration.Value.Properties.Select(property => property.Value.PropertyType))
-                .Concat(registration.Value.TargetMethods
-                    .Concat(registration.Value.CategorizedTargetMethods.Values.SelectMany(methods => methods))
-                    .Select(method => method.DeclaringType))
-                .Append(registration.Key))
+            .SelectMany(registration => TypesNamedBy(registration.Key, registration.Value))
             .SelectMany(AssembliesOf)
             .Distinct()
             .ToList());
@@ -208,6 +203,39 @@ public class AutoSyncBuilder
     /// hand to <see cref="MetadataReference.CreateFromFile(string, MetadataReferenceProperties, DocumentationProvider)"/>.
     /// Reads only the assembly identity; never loads the file into the AppDomain.
     /// </summary>
+    private static bool IsManagedAssembly(string path)
+    {
+        try
+        {
+            AssemblyName.GetAssemblyName(path);
+            return true;
+        }
+        catch
+        {
+            // BadImageFormatException for native PEs, plus any unreadable/locked file —
+            // excluding those is always safe (worst case a facade is skipped and the
+            // compile reports the missing identity explicitly).
+            return false;
+        }
+    }
+
+    private static IEnumerable<Type> TypesNamedBy(Type type, AutoSyncRegistryItem item)
+    {
+        yield return type;
+
+        foreach (var field in item.Fields)
+            yield return field.Value.FieldType;
+
+        foreach (var property in item.Properties)
+            yield return property.Value.PropertyType;
+
+        foreach (var method in item.TargetMethods)
+            yield return method.DeclaringType;
+
+        foreach (var method in item.CategorizedTargetMethods.Values.SelectMany(methods => methods))
+            yield return method.DeclaringType;
+    }
+
     // The assemblies the generated code needs to name a type: its own, its base types' and its element or generic arguments'.
     private static IEnumerable<Assembly> AssembliesOf(Type type)
     {
@@ -223,21 +251,5 @@ public class AutoSyncBuilder
             assemblies.AddRange(type.GetGenericArguments().SelectMany(AssembliesOf));
 
         return assemblies;
-    }
-
-    private static bool IsManagedAssembly(string path)
-    {
-        try
-        {
-            AssemblyName.GetAssemblyName(path);
-            return true;
-        }
-        catch
-        {
-            // BadImageFormatException for native PEs, plus any unreadable/locked file —
-            // excluding those is always safe (worst case a facade is skipped and the
-            // compile reports the missing identity explicitly).
-            return false;
-        }
     }
 }

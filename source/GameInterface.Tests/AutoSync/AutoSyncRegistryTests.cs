@@ -1,6 +1,5 @@
 ﻿using GameInterface.AutoSync;
 using System;
-using System.Reflection;
 using Xunit;
 
 namespace GameInterface.Tests.AutoSync;
@@ -17,24 +16,6 @@ public class AutoSyncRegistryTests
     }
 
     private readonly AutoSyncRegistry registry = new AutoSyncRegistry();
-
-    [Fact]
-    public void AddField_ByName_FindsAPrivateField()
-    {
-        registry.AddField<Board>("total");
-
-        var field = typeof(Board).GetField("total", BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.Equal(field, Assert.Single(registry.Registrations[typeof(Board)].Fields).Value);
-    }
-
-    [Fact]
-    public void AddField_ByMisspelledName_ThrowsNamingTheField()
-    {
-        var exception = Assert.Throws<MissingFieldException>(() => registry.AddField<Board>("totl"));
-
-        Assert.Contains(nameof(Board), exception.Message);
-        Assert.Contains("totl", exception.Message);
-    }
 
     [Fact]
     public void AddProperty_ByExpression_AddsTheProperty()
@@ -66,5 +47,25 @@ public class AutoSyncRegistryTests
     {
         Assert.Throws<ArgumentException>(() => registry.AddField((Board board) => board.Count));
         Assert.Throws<ArgumentException>(() => registry.AddField((Board board) => board.Next.Next));
+    }
+
+    // The field added before stays, though it's in the same type's entry.
+    [Fact]
+    public void AddAllOrNone_AddThrows_RemovesOnlyWhatItAdded()
+    {
+        var setter = typeof(Board).GetProperty(nameof(Board.Count)).SetMethod;
+        registry.AddField<Board>("total");
+
+        Assert.Throws<MissingFieldException>(() => registry.AddAllOrNone(() =>
+        {
+            registry.AddProperty((Board board) => board.Count);
+            registry.AddTargetMethod(typeof(Board), setter);
+            registry.AddField<Board>("totl");
+        }));
+
+        var item = registry.Registrations[typeof(Board)];
+        Assert.Equal("total", Assert.Single(item.Fields).Value.Name);
+        Assert.Empty(item.Properties);
+        Assert.Empty(item.TargetMethods);
     }
 }

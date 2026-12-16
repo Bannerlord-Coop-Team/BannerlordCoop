@@ -21,6 +21,27 @@ public class AutoSyncRegistry : IAutoSyncRegistry
     
     public readonly List<Action<object, object>> ReadonlySetters = new List<Action<object, object>>();
 
+    // Removes each member and target method added so far, newest first
+    private readonly Stack<Action> undoAdds = new Stack<Action>();
+
+    /// <summary>
+    /// Runs <paramref name="add"/>, and removes every member and target method it added when it throws, so a coop addon's
+    /// auto sync that fails halfway doesn't sync the half it added.
+    /// </summary>
+    public void AddAllOrNone(Action add)
+    {
+        undoAdds.Clear();
+        try
+        {
+            add();
+        }
+        catch
+        {
+            while (undoAdds.Count > 0) undoAdds.Pop()();
+            throw;
+        }
+    }
+
     public void AddField(
         FieldInfo field,
         bool debug = false,
@@ -88,15 +109,12 @@ public class AutoSyncRegistry : IAutoSyncRegistry
     public bool AddTargetMethod(Type type, MethodInfo methodInfo, string patchCategory = null)
     {
 
-        if (!Registrations.ContainsKey(type))
-        {
-            Registrations.Add(type, new AutoSyncRegistryItem());
-        }
-
-        if (Registrations[type].ContainsTargetMethod(methodInfo))
+        var item = GetOrAddItem(type);
+        if (item.ContainsTargetMethod(methodInfo))
             return false;
 
-        Registrations[type].AddTargetMethod(methodInfo, patchCategory);
+        item.AddTargetMethod(methodInfo, patchCategory);
+        undoAdds.Push(() => item.RemoveTargetMethod(methodInfo));
 
         return true;
     }
@@ -134,27 +152,38 @@ public class AutoSyncRegistry : IAutoSyncRegistry
         if (memberInfo is not FieldInfo && memberInfo is not PropertyInfo)
             return false;
 
-        if (!Registrations.ContainsKey(type))
-        {
-            Registrations.Add(type, new AutoSyncRegistryItem());
-        }
+        var item = GetOrAddItem(type);
         if(memberInfo is FieldInfo fieldInfo)
         {
-            if (Registrations[type].Contains(fieldInfo))
+            if (item.Contains(fieldInfo))
                 return false;
 
-            Registrations[type].AddField(fieldInfo, debug, coalesce, suppressClientDiagnosticWhenUnregistered);
+            item.AddField(fieldInfo, debug, coalesce, suppressClientDiagnosticWhenUnregistered);
+            undoAdds.Push(() => item.Fields.RemoveWhere(added => added.Value == fieldInfo));
         }
         else if (memberInfo is PropertyInfo propertyInfo)
         {
-            if (Registrations[type].Contains(propertyInfo))
+            if (item.Contains(propertyInfo))
                 return false;
 
-            Registrations[type].AddProperty(propertyInfo, debug, coalesce);
+            item.AddProperty(propertyInfo, debug, coalesce);
+            undoAdds.Push(() => item.Properties.RemoveWhere(added => added.Value == propertyInfo));
         }
         else
             throw new NotSupportedException($"Unsupported MemberInfo Type: {memberInfo.MemberType}");
 
         return true;
+    }
+
+    private AutoSyncRegistryItem GetOrAddItem(Type type)
+    {
+        if (!Registrations.TryGetValue(type, out var item))
+        {
+            item = new AutoSyncRegistryItem();
+            Registrations.Add(type, item);
+            undoAdds.Push(() => Registrations.Remove(type));
+        }
+
+        return item;
     }
 }

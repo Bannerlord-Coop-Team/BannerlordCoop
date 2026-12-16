@@ -49,6 +49,12 @@ public class AutoSyncRegistryItem
         targetMethods.Add(targetMethod);
     }
 
+    public void RemoveTargetMethod(MethodInfo targetMethod)
+    {
+        TargetMethods.Remove(targetMethod);
+        foreach (var targetMethods in CategorizedTargetMethods.Values) targetMethods.Remove(targetMethod);
+    }
+
     public bool ContainsTargetMethod(MethodInfo targetMethod)
     {
         return TargetMethods.Contains(targetMethod) ||
