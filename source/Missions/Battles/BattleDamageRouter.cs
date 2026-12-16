@@ -43,6 +43,7 @@ public class BattleDamageRouter : IBattleDamageRouter
     private readonly IAgentNativeMountState agentNativeMountState;
     private readonly IPuppetMountStateRepairer puppetMountStateRepairer;
     private readonly IBattleDamageDataMapper battleDamageDataMapper;
+    private readonly IPuppetVisibilityDiagnostics visibilityDiagnostics;
     private readonly Func<Agent, bool?> mountAuthorityProbe;
     private readonly object inboundDamageGate = new();
     private readonly ConcurrentQueue<NetworkApplyBattleDamage> inboundDamage = new();
@@ -141,7 +142,8 @@ public class BattleDamageRouter : IBattleDamageRouter
         IGuardedHitWindow guardedHitWindow,
         IAgentNativeMountState agentNativeMountState,
         IPuppetMountStateRepairer puppetMountStateRepairer,
-        IBattleDamageDataMapper battleDamageDataMapper)
+        IBattleDamageDataMapper battleDamageDataMapper,
+        IPuppetVisibilityDiagnostics visibilityDiagnostics)
     {
         this.network = network;
         this.messageBroker = messageBroker;
@@ -151,6 +153,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         this.agentNativeMountState = agentNativeMountState;
         this.puppetMountStateRepairer = puppetMountStateRepairer;
         this.battleDamageDataMapper = battleDamageDataMapper;
+        this.visibilityDiagnostics = visibilityDiagnostics;
 
         messageBroker.Subscribe<BattlePuppetHit>(Handle_BattlePuppetHit);
         messageBroker.Subscribe<NetworkApplyBattleDamage>(Handle_NetworkApplyBattleDamage);
@@ -817,6 +820,16 @@ public class BattleDamageRouter : IBattleDamageRouter
             && character.HeroObject is Hero hero)
         {
             RequestSurvivingHeroHealth(hero, healthAfter);
+        }
+
+        // Last and caught here, so a diagnostic throw neither costs the blow nor reads as a failed apply in a #5218 log.
+        try
+        {
+            visibilityDiagnostics.CheckRoutedAttacker(damage.AttackerAgentId, attacker, victim, wasMissile);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "[PuppetVisibility] Routed attacker check failed after the blow landed");
         }
     }
 

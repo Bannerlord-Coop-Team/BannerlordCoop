@@ -1,5 +1,6 @@
 ﻿#if DEBUG
 using Common;
+using Missions.Agents.Extensions;
 using System;
 using System.Linq;
 using TaleWorlds.Library;
@@ -117,10 +118,7 @@ public sealed class MissionInspection : IMissionInspection
             var state = agent.State;
             if (state != AgentState.Active) return new { index = agent.Index, status = "unavailable:inactive_agent", state = state.ToString() };
             var support = agent.GetSteppedEntity();
-            bool? visible = null;
-            // Do not use AgentVisuals: its getter hydrates the weak-reference cache.
-            if (agent._visualsWeakRef.TryGetTarget(out var visuals) && visuals != null
-                && visuals.Pointer != UIntPtr.Zero && visuals.IsValid()) visible = visuals.GetVisible();
+            bool? visible = agent.CachedVisualsVisible();
             return new
             {
                 status = "observed", index = agent.Index, state = state.ToString(), controller = agent.Controller.ToString(),
