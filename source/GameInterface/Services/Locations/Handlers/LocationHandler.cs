@@ -286,15 +286,15 @@ public class LocationHandler : IHandler
                 SyncedLocationCharacters.Confirm(entry);
             }
 
-            foreach (var entry in toRemove)
+            foreach (var removed in toRemove)
             {
-                if (entry.Character == null || !objectManager.TryGetId(entry.Character, out _))
+                if (removed.CharacterId == null)
                 {
                     Logger.Warning(
                         "Removing synced entry {EntryId} from {Location}: character {Character} is unregistered",
-                        SyncedLocationCharacters.GetEntryId(entry), locationId, entry.Character?.StringId);
+                        removed.EntryId, locationId, removed.Entry.Character?.StringId);
                 }
-                LocationCharacterListPatches.RemoveEntry(location, entry);
+                LocationCharacterListPatches.RemoveEntry(location, removed.Entry);
             }
 
             foreach (var missing in toAdd)
@@ -344,7 +344,7 @@ public class LocationHandler : IHandler
     /// <summary>Pairs by character and entry id so NPCs sharing a template keep their own entries. An
     /// unconfirmed (rebuilt puppet) entry is confirmed by a matching row and is never removed without one.</summary>
     internal static (
-        List<LocationCharacter> ToRemove, List<LocationCharacterData> ToAdd, List<LocationCharacter> ToConfirm)
+        List<SyncedRosterEntry> ToRemove, List<LocationCharacterData> ToAdd, List<LocationCharacter> ToConfirm)
         PairWithSnapshot(
             IEnumerable<SyncedRosterEntry> current,
             IEnumerable<LocationCharacterData> desired)
@@ -361,7 +361,7 @@ public class LocationHandler : IHandler
             queue.Enqueue(row);
         }
 
-        var toRemove = new List<LocationCharacter>();
+        var toRemove = new List<SyncedRosterEntry>();
         var toConfirm = new List<LocationCharacter>();
         foreach (var synced in current)
         {
@@ -374,7 +374,7 @@ public class LocationHandler : IHandler
             }
 
             // A puppet rebuilt before its server add can meet an older snapshot that lacks it.
-            if (!synced.Unconfirmed) toRemove.Add(synced.Entry);
+            if (!synced.Unconfirmed) toRemove.Add(synced);
         }
 
         return (toRemove, desiredByEntry.Values.SelectMany(queue => queue).ToList(), toConfirm);

@@ -24,7 +24,7 @@ public class LocationHandlerSnapshotPairingTests
             },
             new[] { newRow, Row("npc", "2") });
 
-        Assert.Same(stale, Assert.Single(toRemove));
+        Assert.Same(stale, Assert.Single(toRemove).Entry);
         Assert.Same(newRow, Assert.Single(toAdd));
     }
 
@@ -43,7 +43,7 @@ public class LocationHandlerSnapshotPairingTests
             },
             new[] { Row("staying-hero", null), arriving });
 
-        Assert.Same(departing, Assert.Single(toRemove));
+        Assert.Same(departing, Assert.Single(toRemove).Entry);
         Assert.Same(arriving, Assert.Single(toAdd));
     }
 
@@ -63,7 +63,7 @@ public class LocationHandlerSnapshotPairingTests
             },
             new[] { Row("npc", "1") });
 
-        Assert.Same(unmatchedConfirmed, Assert.Single(toRemove));
+        Assert.Same(unmatchedConfirmed, Assert.Single(toRemove).Entry);
         Assert.Same(matchedUnconfirmed, Assert.Single(toConfirm));
         Assert.Empty(toAdd);
     }
