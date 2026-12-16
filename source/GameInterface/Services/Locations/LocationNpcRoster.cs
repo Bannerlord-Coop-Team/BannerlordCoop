@@ -59,8 +59,7 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
     public string GetEntryId(LocationCharacter entry) =>
         syncedCharacters.TryGetValue(entry, out var id) ? id : null;
 
-    public bool IsSynced(LocationCharacter entry) =>
-        syncedCharacters.TryGetValue(entry, out _);
+    public bool IsSynced(LocationCharacter entry) => syncedCharacters.TryGetValue(entry, out _);
 
     public void Register(LocationCharacter entry, string entryId)
     {
