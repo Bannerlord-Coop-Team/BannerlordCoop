@@ -214,7 +214,9 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         var manifest = CreateManifest(
             attackerId, riderId, mountId, attackerControllerId: peer, victimControllerId: "host");
         TournamentSessionSnapshot snapshot = CreateLiveMatchSnapshot(peer);
-        Assert.True(TournamentSpawnManifestValidator.IsValid(manifest, snapshot));
+        Assert.True(
+            TournamentSpawnManifestValidator.IsValid(manifest, snapshot, out string rejectionReason), rejectionReason);
+        var controllers = new Dictionary<EnvironmentInstance, CoopTournamentController>();
         foreach (var client in new[] { host, observer })
         {
             client.Call(() =>
@@ -222,6 +224,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
                 var mock = CreateConnectedMission(fixture, client, "mission");
                 var controller = client.Resolve<CoopTournamentController>();
                 Configure(controller, manifest, snapshot);
+                controllers[client] = controller;
                 if (client == host) StageRuntimeStatePublisher(mock, controller);
                 var registry = client.Resolve<INetworkAgentRegistry>();
                 Agent attacker = mock.SpawnAgent(
@@ -242,11 +245,16 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             mountInfo.Agent.Health = observerMountHealth;
         });
         float hostMountHealth = 0f;
+        int hostAttackerTeamScore = 0;
 
         host.Call(() =>
         {
             var registry = host.Resolve<INetworkAgentRegistry>();
             Assert.True(registry.TryGetAgentInfo(attackerId, out var attackerInfo));
+            // A score the observer lacks makes the same packet apply team scores after the horse's health.
+            var attackerTeam = GetField<CoopTournamentBehavior>(
+                controllers[host], "tournamentBehavior").CurrentMatch.Teams.First();
+            attackerTeam.Participants.First().AddScore(3);
             host.Resolve<IMessageBroker>().Publish(
                 this,
                 CreateDamage(peer, 1, riderId, attackerId, attackerInfo.Agent.Index, 100));
@@ -254,6 +262,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             Assert.True(registry.TryGetAgentInfo(mountId, out var mountInfo));
             hostMountHealth = mountInfo.Agent.Health;
             Assert.NotEqual(observerMountHealth, hostMountHealth);
+            hostAttackerTeamScore = attackerTeam.Score;
         });
 
         observer.Call(() =>
@@ -265,6 +274,8 @@ public class TournamentKnockoutTests : MissionTestEnvironment
                 observer.Resolve<INetworkAgentRegistry>().TryGetAgentInfo(mountId, out var mountInfo),
                 "Runtime state dropped the horse");
             Assert.Equal(hostMountHealth, mountInfo.Agent.Health);
+            Assert.Equal(hostAttackerTeamScore, GetField<CoopTournamentBehavior>(
+                controllers[observer], "tournamentBehavior").CurrentMatch.Teams.First().Score);
         });
     }
 
