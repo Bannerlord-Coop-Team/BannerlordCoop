@@ -19,7 +19,7 @@ using TaleWorlds.MountAndBlade;
 namespace GameInterface.Services.Locations.Patches;
 
 /// <summary>Patches the <see cref="Location"/> character list. The server broadcasts roster changes except
-/// player heroes; clients block server-owned hero changes but keep their own companions and ambience, and the
+/// player hero adds; clients block server-owned hero changes but keep their own companions and ambience, and the
 /// elected mission host requests synced NPC removals by entry id.</summary>
 [HarmonyPatch(typeof(Location))]
 internal class LocationCharacterListPatches
@@ -260,8 +260,12 @@ internal class LocationCharacterListPatches
         }
 
         // The mission's fade runs inside ChangeLocation, after the roster stopped listing the entry.
-        ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority);
-        using (authority?.BeginServerNpcExit(hasEntryId ? entry : null))
+        IDisposable serverNpcExit = null;
+        if (hasEntryId && ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority))
+        {
+            serverNpcExit = authority.BeginServerNpcExit(entry);
+        }
+        using (serverNpcExit)
         {
             location._ownerComplex.ChangeLocation(entry, location, null);
         }

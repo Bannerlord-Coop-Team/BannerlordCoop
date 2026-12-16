@@ -430,9 +430,6 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
             return null;
         }
 
-        // SR-022: bind the puppet to a LOCAL roster entry and build from ITS AgentData — the entry's
-        // origin makes the puppet visible to native bookkeeping (IsAlreadySpawned, GetLocationCharacter,
-        // passage guards) and is what a promoted host re-binds AI through.
         if (data.RosterEntry != null && roster.WasRemoved(data.RosterEntry.EntryId))
         {
             // The server removed this NPC while its record was in flight, so no stand-in either.
@@ -441,6 +438,9 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
             return null;
         }
 
+        // SR-022: bind the puppet to a LOCAL roster entry and build from ITS AgentData — the entry's
+        // origin makes the puppet visible to native bookkeeping (IsAlreadySpawned, GetLocationCharacter,
+        // passage guards) and is what a promoted host re-binds AI through.
         bool bound = data.RosterEntry != null && rosterBinder.TryBindOrReconstruct(data.RosterEntry, out entry);
         AgentBuildData buildData;
         string actionSetCode;

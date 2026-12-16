@@ -191,6 +191,8 @@ public class LocationCharacterListSyncTests : IDisposable
             removedId = server.Resolve<ILocationNpcRoster>().GetEntryId(removed);
             serverLocation.RemoveLocationCharacter(removed);
         });
+        Assert.NotNull(removedId);
+        Assert.Same(saved, Assert.Single(location.GetCharacterList()));
 
         // A repeat of that exact removal finds no entry and must not take the same-template survivor.
         client.SimulateMessage(this,
