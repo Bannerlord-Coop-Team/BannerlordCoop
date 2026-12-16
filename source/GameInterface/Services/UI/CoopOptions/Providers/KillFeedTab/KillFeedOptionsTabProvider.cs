@@ -5,18 +5,14 @@ using GameInterface.Services.UI.CoopOptions;
 using GameInterface.Services.UI.CoopOptions.Providers;
 using GameInterface.Services.UI.CoopOptions.Providers.KillFeedTab.Sections;
 using System;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.CoopOptions.Providers.KillFeedTab;
 
 public class KillFeedOptionsTabProvider : ICoopOptionsTabProvider
 {
     public const string TabId = "KillFeedTab";
-    public const string TabName = "Kill-feed Color";
-    public const string SectionTitleText = TabName;
-    public const string SectionDescriptionText = "Kills from you and your own troops will show this color in the kill-feed to all players";
-    public const string KillFeedColorRedText = "Red";
-    public const string KillFeedColorGreenText = "Green";
-    public const string KillFeedColorBlueText = "Blue";
+    public static TextObject TabName => KillFeedSection.Title;
 
     public string Id => TabId;
     public bool IsAvailable(ModOptions modOptions) => true;
@@ -25,7 +21,7 @@ public class KillFeedOptionsTabProvider : ICoopOptionsTabProvider
     {
         return new CoopOptionsTabVM(
             Id,
-            TabName,
+            TabName.ToString(),
             new CoopOptionsSectionVM[]
             {
                 new KillFeedSection(GetKillFeedColorOrDefault(options), messageBroker)

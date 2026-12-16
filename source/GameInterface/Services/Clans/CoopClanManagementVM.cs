@@ -33,7 +33,7 @@ public class CoopClanManagementVM : ClanManagementVM
     public bool CanSetPlayerPayment => IsPlayerPaymentVisible && Hero.MainHero == _clan.Leader;
 
     [DataSourceProperty]
-    public bool CanSendTribute => finance?.IsNonLeaderMember(Hero.MainHero) == true;
+    public bool CanSendTribute => finance?.IsNonLeaderMember(Hero.MainHero) == true && SelectedPlayer == _clan.Leader;
 
     [DataSourceProperty]
     public string PlayerPaymentText => GameTexts.FindText("str_coop_clan_daily_payment_amount")

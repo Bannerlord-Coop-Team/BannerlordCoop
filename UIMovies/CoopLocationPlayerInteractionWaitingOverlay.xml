@@ -18,7 +18,7 @@
                             MarginTop="24" MarginLeft="32" MarginRight="32"
                             Brush="Clan.TabControl.Text" Brush.FontSize="27"
                             Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center"
-                            Text="INTERACTION"/>
+                            Text="@TitleText"/>
                 <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren"
                             MarginTop="8" MarginLeft="48" MarginRight="48" MarginBottom="30"
                             Brush="Clan.TabControl.Text" Brush.FontSize="24"
