@@ -60,8 +60,8 @@ public class BattleMigrationMirrorTests : MissionTestEnvironment
             // Old host A departed; the server promoted us (B). Adopt A's agents.
             newHost.Resolve<IMessageBroker>().Publish(this, new BattleHostMigrated("mapEvent1", "A"));
 
-            // Adopted: authority moved to us, and the inert puppet is now AI-controlled in an AI-controlled formation
-            // ordered to Charge, which narrows any remaining live "NPCs stand still" issue to the engine AI itself.
+            // Adopted: authority moved to us, and the inert puppet is now AI-controlled in an AI-controlled formation.
+            // The Charge assert pins the order adoption always gives; deployment never activated, so no AI wake ran.
             Assert.True(AgentMirror.TryGet(npc, out var mirror));
             Assert.Equal(AgentControllerType.AI, mirror.Controller);
             Assert.NotNull(mirror.Formation);

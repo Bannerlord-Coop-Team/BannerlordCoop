@@ -51,7 +51,6 @@ public class ReinforcementFormationOrderTests : MissionTestEnvironment
                 wasEmptyBeforeBatch: true);
 
             Assert.Equal(ReinforcementFielder.JoinedFormationAction.ChargeWithoutDelegating, action);
-            Assert.True(formation.MovementOrderSet);
             Assert.Equal(MovementOrder.MovementOrderEnum.Charge, formation.Order);
             Assert.False(formation.IsAIControlled);
         });

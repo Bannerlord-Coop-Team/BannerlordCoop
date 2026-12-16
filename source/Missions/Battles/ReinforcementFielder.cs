@@ -633,7 +633,7 @@ public class ReinforcementFielder : IReinforcementFielder
         return action;
     }
 
-    internal static void ChargeFormations(
+    private static void ChargeFormations(
         Dictionary<Formation, bool> joinedFormations,
         out int delegated,
         out int keptPlayerOrders,
