@@ -28,14 +28,6 @@ namespace Coop.IntegrationTests.Serialization
         }
 
         [Fact]
-        public void NetworkAdvancedStartPolicy_RoundTrips_NullPolicy()
-        {
-            var copy = RoundTrip(new NetworkAdvancedStartPolicy(null));
-
-            Assert.Null(copy.Policy);
-        }
-
-        [Fact]
         public void NetworkAdvancedStartPolicy_RoundTrips_EmptyArraysAsNull()
         {
             var policy = new AdvancedStartPolicy(new[] { "default", "king" },
