@@ -153,8 +153,12 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Retreats(hostPeer, HostControllerId);
         for (int tick = 0; tick < 3; tick++)
             Publish(this, new CampaignTick());
-        // The fifth attempt comes from another battle event while the fourth one's retry is still queued.
-        Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
+        // The fifth attempt comes from a cancelled join while the fourth one's retry is still queued.
+        var joinerPeer = RegisterPlayer(JoinerControllerId, port: 52312);
+        var reservationId = Guid.NewGuid();
+        Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, reservationId));
+        Publish(this, new BattleJoinCancelled(MapEventId, JoinerControllerId, reservationId));
+        Assert.Equal(5, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
 
         for (int tick = 0; tick < 10; tick++)
             Publish(this, new CampaignTick());

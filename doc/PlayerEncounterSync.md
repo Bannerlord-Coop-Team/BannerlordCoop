@@ -498,7 +498,7 @@ end‑state; §5 is where the code is now):
    - *Leaderless partner* — ensure `MobileParty.LeaderHero` syncs to clients, or gate the
      meeting/`DoMeeting` path so a party with no hero partner never opens a map conversation.
 2. **Harden finalize propagation.** Make sure server‑initiated finalizes reach clients (the
-   encounter close already reaches every participating player party).
+   encounter close already reaches the battle's player parties, see §5.5).
 3. **Reduce `MapEvent` double‑drive.** Decide whether clients replicate encounters locally
    *or* purely consume synced `MapEvent`s, and remove the contention (see §3, §7).
 4. **Time policy** — unchanged: meetings/menus never pause; battles pause via

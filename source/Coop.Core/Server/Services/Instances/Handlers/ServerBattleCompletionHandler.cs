@@ -313,18 +313,17 @@ public class ServerBattleCompletionHandler : IHandler
         else
         {
             refusedFinalizeFailures[instanceId] = ++failures;
+            // Another battle event can reach the cap while a retry is still queued.
+            conclusionRetries.Remove(instanceId);
             if (failures < MaxRefusedFinalizeAttempts)
             {
                 Logger.Write(level, "Emptied battle {Instance} is still open after its refused finalize; retrying it", instanceId);
                 conclusionRetries[instanceId] = DateTime.UtcNow + ConclusionRetryDelay;
             }
-            else
+            else if (failures == MaxRefusedFinalizeAttempts)
             {
-                // Another battle event can reach the cap while a retry is still queued.
-                conclusionRetries.Remove(instanceId);
-                if (failures == MaxRefusedFinalizeAttempts)
-                    Logger.Warning("Emptied battle {Instance} is still open after {Attempts} attempts to apply its refused " +
-                        "finalize; no longer retrying it", instanceId, failures);
+                Logger.Warning("Emptied battle {Instance} is still open after {Attempts} attempts to apply its refused " +
+                    "finalize; no longer retrying it", instanceId, failures);
             }
         }
         missionManager.CompleteInstanceConclusion(instanceId, succeeded: finalized);
@@ -428,7 +427,8 @@ public class ServerBattleCompletionHandler : IHandler
                 ? Stopwatch.GetTimestamp()
                 : (long?)null;
             completionTracker.ResetMember(entry.InstanceId, entry.ControllerId, entry.IsFirstMember, missionStartedAt);
-            // A new instance of the map event must not inherit the kept-host deadline of the one that emptied.
+            // A new instance of the map event must not inherit the kept-host deadline or the refused finalize attempts
+            // of the one that emptied.
             if (entry.IsFirstMember)
             {
                 keptHostDeadlines.Remove(entry.InstanceId);
@@ -740,7 +740,8 @@ public class ServerBattleCompletionHandler : IHandler
         });
     }
 
-    // Everything this handler holds for one battle's conclusion: its retry, kept-host deadline, joins and reports.
+    // Everything this handler holds for one battle's conclusion: its retry, kept-host deadline, refused finalize
+    // attempts, joins and reports.
     private void ForgetConclusionState(string mapEventId)
     {
         conclusionRetries.Remove(mapEventId);
