@@ -8,7 +8,7 @@ using System.Linq;
 
 namespace Coop.Core.Server.Services.MobileParties;
 
-/// <summary>Limits repeated explanations without suppressing settlement rejection replies.</summary>
+/// <summary>Decides whether a refusal's information message is shown again; the NetworkSettlementEncounterRejected reply is always sent.</summary>
 public interface ISettlementRejectionMessageTracker : IDisposable
 {
     bool ShouldSend(uint partyId, uint settlementId, string reason);

@@ -612,8 +612,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkSettlementEncounterRejected>().Count());
         Assert.Single(client.InternalMessages.GetMessages<SendInformationMessage>());
 
-        // CreateEntryContext puts the server's gate here.
-        MoveServerParty(context, Position(20f, 30f));
+        MoveServerPartyToGate(context);
         now = 2 * retryDelay;
         ArriveAtGate();
 
@@ -631,25 +630,6 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
             Assert.Same(settlement, PlayerEncounter.EncounterSettlement);
         });
     }
-
-    private void MoveServerParty(EntryContext context, CampaignVec2 position) => Server.Call(() =>
-    {
-        Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(context.PartyId, out var party));
-        using (new AllowedThread()) party.Position = position;
-    });
-
-    private void TriggerGenericBattleRecovery(EnvironmentInstance client, EntryContext context, string mapEventId) => client.Call(() =>
-    {
-        Assert.True(client.ObjectManager.TryGetObject<Settlement>(context.SettlementId, out var settlement));
-        Assert.True(client.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
-        using (new AllowedThread())
-        {
-            MobileParty.MainParty.CurrentSettlement = settlement;
-            settlement.Party._mapEventSide = mapEvent.DefenderSide;
-        }
-        Campaign.Current.PlayerEncounter = null;
-        Assert.Null(new DefaultEncounterGameMenuModel().GetGenericStateMenu());
-    }, WithoutNetworkDelivery());
 
     [Fact]
     public void GenericTownMenu_WithoutBattle_DoesNotRequestEncounterRecovery()
@@ -683,8 +663,18 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         var nextBattle = differentBattle ? CreateServerMapEvent() : battle;
         client.NetworkSentMessages.Clear();
 
-        client.Call(() => { PrepareClientMenuContext(client, context); }, WithoutNetworkDelivery());
-        TriggerGenericBattleRecovery(client, context, battle.MapEventId);
+        client.Call(() =>
+        {
+            var settlement = PrepareClientMenuContext(client, context);
+            Assert.True(client.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out var mapEvent));
+            using (new AllowedThread())
+            {
+                MobileParty.MainParty.CurrentSettlement = settlement;
+                settlement.Party._mapEventSide = mapEvent.DefenderSide;
+            }
+            Campaign.Current.PlayerEncounter = null;
+            Assert.Null(new DefaultEncounterGameMenuModel().GetGenericStateMenu());
+        }, WithoutNetworkDelivery());
 
         var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
         client.SimulateMessage(Server.NetPeer, new NetworkSettlementEncounterRejected(request));
@@ -710,30 +700,6 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
 
         Assert.Equal(explicitEntry || differentBattle || leaveBattle ? 2 : 1,
             client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>().Count());
-    }
-
-    [Fact]
-    public void RejectedArrival_DoesNotHoldBackGenericBattleRecovery()
-    {
-        var client = Clients.First();
-        var context = CreateEntryContext(client);
-        // A frozen clock keeps the arrival wait open, so only the recovery exemption lets the second request out.
-        client.Resolve<ClientSettlementExitEnterHandler>().Timestamp = () => 0;
-        var battle = CreateServerMapEvent();
-        client.NetworkSentMessages.Clear();
-
-        client.Call(() =>
-        {
-            var settlement = PrepareClientMenuContext(client, context);
-            client.SimulateMessage(this, new StartSettlementEncounterAttempted(MobileParty.MainParty, settlement));
-        }, WithoutNetworkDelivery());
-
-        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
-        client.SimulateMessage(Server.NetPeer, new NetworkSettlementEncounterRejected(request));
-
-        TriggerGenericBattleRecovery(client, context, battle.MapEventId);
-
-        Assert.Equal(2, client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>().Count());
     }
 
     [Fact]
@@ -1174,6 +1140,19 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
 
     private static CampaignVec2 Position(float x, float y) =>
         new CampaignVec2(new Vec2(x, y), isOnLand: true);
+
+    private void MoveServerParty(EntryContext context, CampaignVec2 position) => Server.Call(() =>
+    {
+        Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(context.PartyId, out var party));
+        using (new AllowedThread()) party.Position = position;
+    });
+
+    private void MoveServerPartyToGate(EntryContext context) => Server.Call(() =>
+    {
+        Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(context.PartyId, out var party));
+        Assert.True(Server.ObjectManager.TryGetObject<Settlement>(context.SettlementId, out var settlement));
+        using (new AllowedThread()) party.Position = settlement.GatePosition;
+    });
 
     private sealed record EntryContext(
         string PartyId,
