@@ -88,8 +88,6 @@ internal class WorkshopWarehouseHandler : IHandler
 
             if (owner.IsPlayerHero())
             {
-                // A joining player can be given a workshop before their client has announced its warehouse keys.
-                sessionWorkshopPlayerDataInterface.AddPlayerKeys(ownerId);
                 sessionWorkshopPlayerDataInterface.AddNewWarehouseDataIfNeeded(ownerId, settlementId);
                 if (workshopsBehavior.GetDataOfWorkshop(workshop) == null)
                 {

@@ -49,6 +49,8 @@ public class SessionWorkshopPlayerDataInterface : ISessionWorkshopPlayerDataInte
     {
         if (!IsPlayerHeroIdValid(ownerId)) return;
 
+        AddPlayerKeys(ownerId);
+
         bool existingData = false;
         foreach (var settlementWarehouseRoster in WorkshopPlayerData.PlayerWarehouseRosterPerSettlement[ownerId])
         {
