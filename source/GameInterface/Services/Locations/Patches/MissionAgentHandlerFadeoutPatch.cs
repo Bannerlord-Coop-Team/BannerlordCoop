@@ -5,10 +5,8 @@ using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Locations.Patches;
 
-/// <summary>
-/// Fades the agent spawned from an exiting roster entry. Vanilla fades the first agent with the entry's
-/// template, which can be another NPC sharing it.
-/// </summary>
+/// <summary>Fades the agent spawned from an exiting roster entry. Vanilla fades the first agent with the
+/// entry's template, which can be another NPC sharing it.</summary>
 [HarmonyPatch(typeof(MissionAgentHandler), nameof(MissionAgentHandler.FadeoutExitingLocationCharacter))]
 internal class MissionAgentHandlerFadeoutPatch
 {

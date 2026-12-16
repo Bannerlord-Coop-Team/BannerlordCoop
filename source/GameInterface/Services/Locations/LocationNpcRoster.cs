@@ -7,12 +7,9 @@ using TaleWorlds.CampaignSystem.Settlements.Locations;
 
 namespace GameInterface.Services.Locations;
 
-/// <summary>
-/// Gives each synced NPC a stable entry id, since entries can share a template and shift on removal.
-/// Server: the ids issued at an entry's first send; heroes get none. Client: entries received from
-/// the server (null id for heroes) and puppet entries rebuilt with a server id. Local ambience is never
-/// registered.
-/// </summary>
+/// <summary>Gives each synced NPC a stable entry id, since entries can share a template and shift on removal.
+/// The server issues ids at an entry's first send; clients hold the received ones and those of rebuilt
+/// puppet entries. Heroes have no id, and local ambience is never registered.</summary>
 public interface ILocationNpcRoster : IGameAbstraction
 {
     /// <summary>The server assigns an entry id on the first add or snapshot. Heroes already have their own id.</summary>
@@ -29,11 +26,8 @@ public interface ILocationNpcRoster : IGameAbstraction
     void Unregister(LocationCharacter entry);
     LocationCharacter FindById(Location location, string entryId);
 
-    /// <summary>
-    /// Finds a roster entry for the given character template, preferring synced entries so that a
-    /// broadcast removal never consumes a locally generated ambient entry of the same template.
-    /// Falls back to any matching unregistered entry, such as a hero or an NPC not yet sent on the server.
-    /// </summary>
+    /// <summary>Finds an entry for the template, preferring synced ones so a broadcast removal never takes a
+    /// local ambient entry. Falls back to any unregistered match, such as a hero or an NPC not yet sent.</summary>
     LocationCharacter Find(Location location, CharacterObject character);
 
     /// <summary>Removes one server NPC by entry id and publishes the confirmed removal.</summary>

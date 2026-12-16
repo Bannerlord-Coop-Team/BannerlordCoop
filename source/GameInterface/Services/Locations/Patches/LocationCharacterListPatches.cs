@@ -23,7 +23,6 @@ namespace GameInterface.Services.Locations.Patches;
 /// every mutation; clients are blocked from mutating server-owned hero entries but retain vanilla
 /// ownership of their own accompanying companions and non-hero ambience, because both lifecycles
 /// only run on the machine whose player is visiting.
-/// The elected mission host requests removal of synced NPCs by entry id.
 /// </summary>
 [HarmonyPatch(typeof(Location))]
 internal class LocationCharacterListPatches
