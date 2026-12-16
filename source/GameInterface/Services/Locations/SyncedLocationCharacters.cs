@@ -12,10 +12,22 @@ namespace GameInterface.Services.Locations;
 /// </summary>
 internal static class SyncedLocationCharacters
 {
-    private static readonly ConditionalWeakTable<LocationCharacter, string> syncedCharacters = new();
-    // Rebuilt puppet entries that no server add or snapshot row has matched yet.
-    private static readonly ConditionalWeakTable<LocationCharacter, object> unconfirmed = new();
+    private static readonly ConditionalWeakTable<LocationCharacter, SyncedEntry> syncedCharacters = new();
     private static long nextEntryId;
+
+    private sealed class SyncedEntry
+    {
+        public SyncedEntry(string entryId, bool unconfirmed)
+        {
+            EntryId = entryId;
+            Unconfirmed = unconfirmed;
+        }
+
+        public string EntryId { get; }
+
+        // A rebuilt puppet entry that no server add or snapshot row has matched yet.
+        public bool Unconfirmed { get; set; }
+    }
 
     /// <summary>The server assigns an entry id on the first add or snapshot. Heroes already have their own id.</summary>
     internal static void AssignEntryId(LocationCharacter entry)
@@ -23,11 +35,11 @@ internal static class SyncedLocationCharacters
         if (entry.Character.IsHero) return;
 
         // Adds an id only when the entry has none, so later snapshots reuse it.
-        syncedCharacters.GetValue(entry, _ => (++nextEntryId).ToString());
+        syncedCharacters.GetValue(entry, _ => new SyncedEntry((++nextEntryId).ToString(), unconfirmed: false));
     }
 
     internal static string GetEntryId(LocationCharacter entry) =>
-        syncedCharacters.TryGetValue(entry, out var id) ? id : null;
+        syncedCharacters.TryGetValue(entry, out var synced) ? synced.EntryId : null;
 
     internal static LocationCharacter FindById(Location location, string entryId)
     {
@@ -41,27 +53,30 @@ internal static class SyncedLocationCharacters
         if (locationCharacter == null) return;
 
         syncedCharacters.Remove(locationCharacter);
-        syncedCharacters.Add(locationCharacter, entryId);
+        syncedCharacters.Add(locationCharacter, new SyncedEntry(entryId, unconfirmed: false));
     }
 
     /// <summary>Registers a rebuilt puppet entry that an older snapshot must not remove.</summary>
     internal static void RegisterUnconfirmed(LocationCharacter entry, string entryId)
     {
-        Register(entry, entryId);
-        unconfirmed.Remove(entry);
-        unconfirmed.Add(entry, null);
+        syncedCharacters.Remove(entry);
+        syncedCharacters.Add(entry, new SyncedEntry(entryId, unconfirmed: true));
     }
 
-    internal static bool IsUnconfirmed(LocationCharacter entry) => unconfirmed.TryGetValue(entry, out _);
+    internal static bool IsUnconfirmed(LocationCharacter entry) =>
+        syncedCharacters.TryGetValue(entry, out var synced) && synced.Unconfirmed;
 
-    internal static void Confirm(LocationCharacter entry) => unconfirmed.Remove(entry);
+    internal static void Confirm(LocationCharacter entry)
+    {
+        if (syncedCharacters.TryGetValue(entry, out var synced))
+            synced.Unconfirmed = false;
+    }
 
     public static void Unregister(LocationCharacter locationCharacter)
     {
         if (locationCharacter == null) return;
 
         syncedCharacters.Remove(locationCharacter);
-        unconfirmed.Remove(locationCharacter);
     }
 
     public static bool IsSynced(LocationCharacter locationCharacter)

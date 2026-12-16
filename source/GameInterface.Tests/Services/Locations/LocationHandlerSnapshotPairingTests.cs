@@ -1,4 +1,5 @@
 ﻿using Common.Util;
+using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Handlers;
 using GameInterface.Services.Locations.Messages;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
@@ -17,7 +18,11 @@ public class LocationHandlerSnapshotPairingTests
         var newRow = Row("npc", "3");
 
         var (toRemove, toAdd, _) = LocationHandler.PairWithSnapshot(
-            new[] { (stale, "npc", "1", false), (kept, "npc", "2", false) },
+            new[]
+            {
+                new LocationHandler.SyncedRosterEntry(stale, "npc", "1", unconfirmed: false),
+                new LocationHandler.SyncedRosterEntry(kept, "npc", "2", unconfirmed: false),
+            },
             new[] { newRow, Row("npc", "2") });
 
         Assert.Same(stale, Assert.Single(toRemove));
@@ -32,7 +37,11 @@ public class LocationHandlerSnapshotPairingTests
         var arriving = Row("arriving-hero", null);
 
         var (toRemove, toAdd, _) = LocationHandler.PairWithSnapshot(
-            new[] { (staying, "staying-hero", (string?)null, false), (departing, "departing-hero", null, false) },
+            new[]
+            {
+                new LocationHandler.SyncedRosterEntry(staying, "staying-hero", entryId: null, unconfirmed: false),
+                new LocationHandler.SyncedRosterEntry(departing, "departing-hero", entryId: null, unconfirmed: false),
+            },
             new[] { Row("staying-hero", null), arriving });
 
         Assert.Same(departing, Assert.Single(toRemove));
@@ -49,15 +58,26 @@ public class LocationHandlerSnapshotPairingTests
         var (toRemove, toAdd, toConfirm) = LocationHandler.PairWithSnapshot(
             new[]
             {
-                (matchedUnconfirmed, "npc", "1", true),
-                (unmatchedUnconfirmed, "npc", "2", true),
-                (unmatchedConfirmed, "npc", "3", false),
+                new LocationHandler.SyncedRosterEntry(matchedUnconfirmed, "npc", "1", unconfirmed: true),
+                new LocationHandler.SyncedRosterEntry(unmatchedUnconfirmed, "npc", "2", unconfirmed: true),
+                new LocationHandler.SyncedRosterEntry(unmatchedConfirmed, "npc", "3", unconfirmed: false),
             },
             new[] { Row("npc", "1") });
 
         Assert.Same(unmatchedConfirmed, Assert.Single(toRemove));
         Assert.Same(matchedUnconfirmed, Assert.Single(toConfirm));
         Assert.Empty(toAdd);
+    }
+
+    [Fact]
+    public void Register_OnAnUnconfirmedEntry_ClearsTheUnconfirmedFlag()
+    {
+        var entry = ObjectHelper.SkipConstructor<LocationCharacter>();
+        SyncedLocationCharacters.RegisterUnconfirmed(entry, "1");
+
+        SyncedLocationCharacters.Register(entry, "1");
+
+        Assert.False(SyncedLocationCharacters.IsUnconfirmed(entry));
     }
 
     private static LocationCharacterData Row(string characterId, string? entryId) =>

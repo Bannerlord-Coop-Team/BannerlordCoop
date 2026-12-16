@@ -200,18 +200,22 @@ internal class LocationCharacterListPatches
         {
             Logger.Warning(exception, "[LocationNpc] Adding roster entry {EntryId} to {Location} threw",
                 entryId, location.StringId);
-            // Unless the mission already spawned the NPC, unregister the entry so a replay or the next
-            // snapshot retries the add. Vanilla ChangeLocation inserts it before the notify that can throw.
-            if (!LocationPuppetRosterBinder.IsBoundToLiveAgent(locationCharacter))
-            {
-                // A hero's add already removed its old entry, so this one stays listed until the retried
-                // add replaces it; other entries leave the list so the retry does not add a copy.
-                if (!locationCharacter.Character.IsHero)
-                    location._characterList?.Remove(locationCharacter);
-                SyncedLocationCharacters.Unregister(locationCharacter);
-            }
+            UndoFailedAdd(location, locationCharacter);
             throw;
         }
+    }
+
+    // Unless the mission already spawned the NPC, unregister the entry so a replay or the next
+    // snapshot retries the add. Vanilla ChangeLocation inserts it before the notify that can throw.
+    private static void UndoFailedAdd(Location location, LocationCharacter entry)
+    {
+        if (LocationCharacterGuardPatches.IsBoundToLiveAgent(entry)) return;
+
+        // A hero's add already removed its old entry, so this one stays listed until the retried
+        // add replaces it; other entries leave the list so the retry does not add a copy.
+        if (!entry.Character.IsHero)
+            location._characterList?.Remove(entry);
+        SyncedLocationCharacters.Unregister(entry);
     }
 
     public static void RemoveLocationCharacter(Location location, CharacterObject character)
