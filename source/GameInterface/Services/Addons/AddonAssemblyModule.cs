@@ -6,6 +6,7 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace GameInterface.Services.Addons;
 
@@ -42,11 +43,12 @@ public class AddonAssemblyModule : Module
         // Addon patches are static, so they resolve these through CoopServices from whichever session is active.
         CoopServices.SetResolver(type =>
             ContainerProvider.TryGetContainer(out var scope) && scope.TryResolve(type, out var service) ? service : null);
-        CoopLogManager.SetFactory(type => new CoopLogger(type));
+        CoopLogManager.SetFactory(type => new CoopLogger(type, addonLoader.GetModuleId(type.Assembly)));
 
         var registered = new List<string>();
-        var skipped = new List<(string File, string Reason)>();
-        foreach (var addon in addonLoader.LoadAddons(skipped))
+        var (addons, loaderSkipped) = addonLoader.LoadAddons();
+        var skipped = loaderSkipped.ToList();
+        foreach (var addon in addons)
         {
             var assembly = addon.GetType().Assembly;
             var registrar = new AutofacAddonRegistrar();

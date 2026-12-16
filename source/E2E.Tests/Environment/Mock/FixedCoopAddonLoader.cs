@@ -1,5 +1,6 @@
 ﻿using Coop.Api;
 using GameInterface.Services.Addons;
+using System.Reflection;
 
 namespace E2E.Tests.Environment.Mock;
 
@@ -13,5 +14,8 @@ internal class FixedCoopAddonLoader : ICoopAddonLoader
         this.addons = addons;
     }
 
-    public IReadOnlyList<CoopAddon> LoadAddons(ICollection<(string File, string Reason)> skipped) => addons;
+    public (IReadOnlyList<CoopAddon> Addons, IReadOnlyList<(string File, string Reason)> Skipped) LoadAddons() =>
+        (addons, Array.Empty<(string, string)>());
+
+    public string GetModuleId(Assembly assembly) => null;
 }

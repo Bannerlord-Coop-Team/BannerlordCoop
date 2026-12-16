@@ -4,7 +4,7 @@ namespace Coop.Api;
 
 /// <summary>
 /// Writes to co-op's log, <c>Coop_client.log</c> or <c>Coop_server.log</c>, with each message prefixed with the
-/// addon's module name. Messages are Serilog message templates, such as <c>"Pinged by {HeroId}"</c>.
+/// addon's module id. Messages are Serilog message templates, such as <c>"Pinged by {HeroId}"</c>.
 /// </summary>
 public interface ICoopLogger
 {

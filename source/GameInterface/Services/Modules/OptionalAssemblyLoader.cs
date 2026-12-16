@@ -14,12 +14,6 @@ public interface IOptionalAssemblyLoader
 {
     /// <summary>Loads <paramref name="file"/> and resolves all of its types; false when the file is missing or fails to load.</summary>
     bool TryLoad(string file, out Assembly assembly);
-
-    /// <summary>
-    /// Loads <paramref name="file"/> without resolving its types; false, with the reason in <paramref name="failure"/>,
-    /// when the file is missing or isn't a loadable assembly.
-    /// </summary>
-    bool TryOpen(string file, out Assembly assembly, out string failure);
 }
 
 /// <inheritdoc cref="IOptionalAssemblyLoader"/>
@@ -29,7 +23,7 @@ public class OptionalAssemblyLoader : IOptionalAssemblyLoader
 
     private readonly string assemblyDirectory;
 
-    // Takes the folder the assembly ships in, the coop bin folder for naval or a module's bin folder for an addon.
+    // Takes the folder the assembly ships in.
     public OptionalAssemblyLoader(string assemblyDirectory)
     {
         this.assemblyDirectory = assemblyDirectory;
@@ -38,18 +32,20 @@ public class OptionalAssemblyLoader : IOptionalAssemblyLoader
     /// <inheritdoc/>
     public bool TryLoad(string file, out Assembly assembly)
     {
-        if (TryOpen(file, out assembly, out _) && TryResolveTypes(assembly, out _)) return true;
+        if (TryOpen(Path.Combine(assemblyDirectory, file), out assembly, out _) && TryResolveTypes(assembly, out _)) return true;
 
         assembly = null;
         return false;
     }
 
-    /// <inheritdoc/>
-    public bool TryOpen(string file, out Assembly assembly, out string failure)
+    /// <summary>
+    /// Loads the assembly at <paramref name="path"/> without resolving its types; false, with the reason in
+    /// <paramref name="failure"/>, when the file is missing or isn't a loadable assembly.
+    /// </summary>
+    public static bool TryOpen(string path, out Assembly assembly, out string failure)
     {
         assembly = null;
         failure = null;
-        string path = Path.Combine(assemblyDirectory, file);
         if (!File.Exists(path))
         {
             failure = "the file is missing";
@@ -65,7 +61,7 @@ public class OptionalAssemblyLoader : IOptionalAssemblyLoader
         catch (Exception e) when (IsLoadFailure(e))
         {
             failure = Describe(e);
-            Logger.Warning("Could not load {File}: {Reason}", file, failure);
+            Logger.Warning("Could not load {File}: {Reason}", Path.GetFileName(path), failure);
             return false;
         }
     }
