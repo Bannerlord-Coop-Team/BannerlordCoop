@@ -525,7 +525,11 @@ public partial class MissileOutcomeTests
         RunWinningPickup((client, native, drop, pickup) =>
         {
             SpawnedItemEntity? copy = null;
-            client.Instance.Call(() => copy = native.DropWeapon(client, drop.EquipmentIndex));
+            client.Instance.Call(() =>
+            {
+                copy = native.DropWeapon(client, drop.EquipmentIndex);
+                HoldObservedCopies(client, drop.EquipmentIndex);
+            });
             client.Receive(pickup);
             client.Receive(drop);
             client.Instance.Call(() => Assert.True(copy!.IsRemoved));
@@ -784,11 +788,13 @@ public partial class MissileOutcomeTests
         {
             client.Instance.Call(() =>
             {
+                native.EnableVanillaPickup(client);
                 SpawnedItemEntity? observed = null;
                 ReplayDeath(client, () => observed = DropItem(client, drop.EquipmentIndex, native));
-                TakeDrop(client, client.Shooter, observed!, native);
+                WeaponPickedup pickup = client.PickUpAsVanilla(client.Shooter, observed!);
+                Assert.Equal(drop.EquipmentIndex, pickup.EquipmentIndex);
                 Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
-                Assert.True(client.Shooter.Equipment[EquipmentIndex.Weapon0].IsEmpty);
+                Assert.True(client.Shooter.Equipment[drop.EquipmentIndex].IsEmpty);
             });
             client.Receive(drop);
             client.Instance.Call(() =>
@@ -817,6 +823,8 @@ public partial class MissileOutcomeTests
                 };
                 var item = MissileShotReplayTests.CreateItem("enemy_drop", kind, flags, false);
                 if (kind == WeaponClass.Arrow) item.PrimaryWeapon.MaxDataValue = QuiverRounds;
+                // Native banners carry DropOnWeaponChange, so vanilla picks one up into the extra weapon slot.
+                if (kind == WeaponClass.Banner) item.ItemFlags = ItemFlags.DropOnWeaponChange;
                 if (kind == WeaponClass.LargeShield)
                 {
                     item.PrimaryWeapon.MaxDataValue = ShieldHitPoints;
@@ -843,7 +851,8 @@ public partial class MissileOutcomeTests
                 {
                     Assert.DoesNotContain(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>(),
                         message => message.AgentId == client.VictimId);
-                    // The banner test leaves its paired copy registered; the others pick up or remove the item.
+                    // The banner test leaves the banner its owner's drop brought back on the ground; the others pick up
+                    // or remove the item.
                     if (kind != WeaponClass.Banner) Assert.False(client.Items.GetAll().ContainsKey(drop!.WorldItemId));
                 });
             }, realParenting: true, bufferVictim: bufferVictim);
@@ -879,8 +888,8 @@ public partial class MissileOutcomeTests
 
     private static bool IsOnGround(SpawnedItemEntity item) => new WeaponDropWorldItemSpawner().IsPresent(item);
 
-    // Pushes the observed copies of the victim's slot past the handler's real five second expiry, so a slow runner
-    // can't retire a copy before the owner drop reaches it.
+    // Stops the observed copies of the victim's slot from expiring after the handler's real five seconds, so a slow
+    // runner can't retire a copy before the owner drop reaches it.
     private static void HoldObservedCopies(Client client, EquipmentIndex slot)
     {
         var pendingDrops = Assert.IsAssignableFrom<System.Collections.IDictionary>(typeof(WeaponDropHandler)
