@@ -290,20 +290,15 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             removed = peer.Location.GetCharacterList().Last();
             removedId = peer.Instance.Resolve<ILocationNpcRoster>().GetEntryId(removed);
         });
+        Assert.NotNull(removedId);
         host.Instance.Call(() => Mission.Current.SpawnAgent(host.Location.GetCharacterList().Last().GetAgentBuildData()
             .Controller(AgentControllerType.AI).Team(host.Mission.DefenderTeam.Shell)));
         return (host, peer, serverLocation, removed, removedId);
     }
 
-    private void AssertPeerSkipsUnsentSpawn(SettlementClientFixture host, SettlementClientFixture peer,
-        LocationCharacter removed, string removedId)
+    private static void AssertPeerSkippedSpawnRecord(SettlementClientFixture peer, LocationCharacter removed,
+        string removedId)
     {
-        Assert.NotNull(removedId);
-        // The server removal reached the peer before the host's spawn record.
-        peer.Instance.Call(() => Assert.True(peer.Instance.Resolve<ILocationNpcRoster>().WasRemoved(removedId)));
-        host.Tick(0f);
-        DrainNetwork();
-
         var batch = Assert.Single(peer.Instance.InternalMessages.GetMessages<NetworkSpawnLocationAgents>());
         Assert.Equal(SpawnBatchPurpose.Initial, batch.Purpose);
         Assert.True(new LocationAgentSpawnBatchCodec().TryDecode(batch, out var records));
@@ -320,7 +315,8 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
     {
         var (host, peer, serverLocation, removed, removedId) = EnterWithUnsentSpawnOfLastNpc();
         LocationCharacter survivor = null!;
-        // The peer has not received this NPC's add yet. Only an exact removal carries the id that stops it.
+        // The add and the removal share one ordered stream, so a peer lacks this NPC only after its add failed.
+        // Only the exact removal carries the id that stops the host's late spawn record from rebuilding it.
         peer.Instance.Call(() =>
         {
             survivor = peer.Location.GetCharacterList().First();
@@ -329,8 +325,12 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         });
 
         Server.Call(() => serverLocation.RemoveLocationCharacter(serverLocation.GetCharacterList().Last()));
+        // The server removal reached the peer before the host's spawn record.
+        peer.Instance.Call(() => Assert.True(peer.Instance.Resolve<ILocationNpcRoster>().WasRemoved(removedId)));
+        host.Tick(0f);
+        DrainNetwork();
 
-        AssertPeerSkipsUnsentSpawn(host, peer, removed, removedId);
+        AssertPeerSkippedSpawnRecord(peer, removed, removedId);
         peer.Instance.Call(() => Assert.Same(survivor, Assert.Single(peer.Location.GetCharacterList())));
     }
 
@@ -341,8 +341,12 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         var (host, peer, serverLocation, removed, removedId) = EnterWithUnsentSpawnOfLastNpc();
 
         Server.Call(() => serverLocation.RemoveAllCharacters());
+        // The clear reached the peer before the host's spawn record.
+        peer.Instance.Call(() => Assert.True(peer.Instance.Resolve<ILocationNpcRoster>().WasRemoved(removedId)));
+        host.Tick(0f);
+        DrainNetwork();
 
-        AssertPeerSkipsUnsentSpawn(host, peer, removed, removedId);
+        AssertPeerSkippedSpawnRecord(peer, removed, removedId);
         peer.Instance.Call(() => Assert.Empty(peer.Location.GetCharacterList()));
     }
 
