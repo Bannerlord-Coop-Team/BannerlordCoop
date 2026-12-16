@@ -27,12 +27,13 @@ public class SiegeLadderPresentation : ISiegeLadderPresentation
     [Flags]
     internal enum MotionWrites
     {
-        // Keep the current frame, clip and progress while refreshing motion metadata and navigation.
+        // Keep the current frame, clip, progress and target while refreshing motion metadata and navigation.
         None = 0,
         Frame = 1,
         Clip = 2,
         Progress = 4,
-        All = Frame | Clip | Progress,
+        Target = 8,
+        All = Frame | Clip | Progress | Target,
     }
 
     public SiegeLadderMotion CaptureMotion(SiegeLadder ladder)
@@ -88,6 +89,10 @@ public class SiegeLadderPresentation : ISiegeLadderPresentation
         if (local.AnimationState != motion.AnimationState || !FramesMatch(local.Frame, motion.Frame))
             writes |= MotionWrites.Frame;
 
+        if (motion.AnimationState == (int)SiegeLadder.LadderAnimationState.PhysicallyDynamic
+            && local.LocalSmoothStepTarget != motion.LocalSmoothStepTarget)
+            writes |= MotionWrites.Target;
+
         bool setClip = local.AnimationIndex != motion.AnimationIndex;
         if (setClip) writes |= MotionWrites.Clip;
 
@@ -108,9 +113,10 @@ public class SiegeLadderPresentation : ISiegeLadderPresentation
     {
         bool setFrame = (writes & MotionWrites.Frame) != 0;
         var mode = (SiegeLadder.LadderAnimationState)motion.AnimationState;
+        bool falling = mode == SiegeLadder.LadderAnimationState.PhysicallyDynamic;
         ladder._animationState = mode;
         // A falling ladder follows the simulator's angular speed even while its frame is within tolerance.
-        if (setFrame || mode == SiegeLadder.LadderAnimationState.PhysicallyDynamic)
+        if (setFrame || falling)
             ladder._fallAngularSpeed = motion.FallAngularSpeed;
 
         if (setFrame)
@@ -121,11 +127,11 @@ public class SiegeLadderPresentation : ISiegeLadderPresentation
             ladder._ladderObject.GameEntity.SetGlobalFrame(frame);
         }
 
-        if (mode == SiegeLadder.LadderAnimationState.PhysicallyDynamic)
+        // Re-arm the smooth step after a snap in case the object already reached the same target.
+        if (falling && (setFrame || (writes & MotionWrites.Target) != 0))
         {
             var target = motion.LocalSmoothStepTarget;
-            if (setFrame || target != ladder._ladderObject._lastSynchedFrame.origin)
-                ladder._ladderObject.SetLocalPositionSmoothStep(ref target);
+            ladder._ladderObject.SetLocalPositionSmoothStep(ref target);
         }
 
         var skeleton = ladder._ladderSkeleton;

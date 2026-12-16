@@ -297,7 +297,7 @@ public class SiegeMachineStateReplicatorTests
     public void LadderMotion_SendsSpeedChangesImmediatelyAndCorrectsOnlyMovingLaddersPeriodically()
     {
         SiegeLadderMotion Motion(float speed, float progress, SiegeLadder.LadderAnimationState mode)
-            => new(speed, progress, (int)mode, 0f, MatrixFrame.Identity, 17, -1000f);
+            => new(speed, progress, (int)mode, 0f, MatrixFrame.Identity, 17, -1000f, Vec3.Zero);
 
         const SiegeLadder.LadderAnimationState moving = SiegeLadder.LadderAnimationState.Animated;
         var previous = Motion(1f, 0.25f, moving);

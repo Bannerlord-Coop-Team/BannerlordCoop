@@ -13,7 +13,7 @@ public readonly record struct SiegeLadderMotion(
     [property: ProtoMember(5)] MatrixFrame Frame,
     [property: ProtoMember(6)] int AnimationIndex,
     [property: ProtoMember(7)] float LastTargetDotProduct,
-    [property: ProtoMember(8)] Vec3 LocalSmoothStepTarget = default);
+    [property: ProtoMember(8)] Vec3 LocalSmoothStepTarget);
 
 /// <summary>A complete ladder pose for a join or simulator transfer. Its enclosing message identifies the authority.</summary>
 [ProtoContract(SkipConstructor = true)]
