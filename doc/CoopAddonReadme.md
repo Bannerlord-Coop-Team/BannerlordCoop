@@ -13,9 +13,9 @@ This page gives an overview of what an addon can do.
 1. Reference `Coop.Api` with `Private="false"`, so co-op's own copy is the only one loaded, and reference
    `Coop.Api.Analyzers` as an analyzer. Outside this repository, both ship in the installed co-op's
    `bin\Win64_Shipping_Client` folder.
-2. Add one class deriving from `CoopAddon` and implement `ApiVersion => CurrentApiVersion`. The constant is copied
-   in at compile time, so co-op can skip an addon built against an API version it doesn't support instead of
-   crashing on it.
+2. Add one class deriving from `CoopAddon` and implement `ApiVersion => CurrentApiVersion`. Co-op ignores a second one in
+   the same assembly. The constant is copied in at compile time, so co-op can skip an addon built against an API version
+   it doesn't support instead of crashing on it.
 3. Add handlers (`CoopHandler`, or `IHandler` for full control), messages (`[ProtoContract]` + `ICommand`/`IEvent`),
    coop commands (`ICoopCommand`), AutoSync classes (`IAutoSync`) and registries (`CoopObjectRegistry<T>`). Co-op finds
    and registers them. Register the addon's own services in `CoopAddon.Register`. A `CoopHandler` subscribes with
@@ -91,6 +91,7 @@ A broken addon is skipped rather than stopping co-op:
 - **Patches:** when one of an addon's patches fails to apply, all of that addon's patches are removed.
 - **Single classes:** a handler, registry, AutoSync class or coop command whose constructor throws is skipped on its
   own, and so is a coop command whose name is already taken.
+- **Registered objects:** when a registry's `RegisterAllObjects` throws, only the objects it hadn't reached are missing.
 
 The logs name the addon each time, and crash reports list the loaded addons.
 
@@ -102,6 +103,7 @@ The logs name the addon each time, and crash reports list the loaded addons.
 2. Load the module on the server and on each client. From Visual Studio, `setx CoopDebugModules "*YourModule"` adds it
    to the coop launch profiles.
 3. In a session, run `coop.addons.list` in the console on the server and on a client. It lists the addons that side
-   loaded, and each one it skipped with the reason.
+   loaded, and each addon, or part of one, it skipped with the reason.
 4. For more detail, check `Coop_server.log` and `Coop_client.log` for `Loaded coop addon`, followed by the addon's type,
-   version and file. Otherwise a `Skipping coop addon` or `Could not create coop addon` line gives the reason.
+   version and file. Otherwise a `Skipping coop addon` line gives the reason, or a `could not create` line
+   when only one of its classes was skipped.
