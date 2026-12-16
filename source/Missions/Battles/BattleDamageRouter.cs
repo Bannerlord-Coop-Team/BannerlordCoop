@@ -366,15 +366,10 @@ public class BattleDamageRouter : IBattleDamageRouter
                     hit.Blow.IsMissile,
                     pending.ShotSequence);
             }
-            NetworkApplyBattleDamage damage = CreateNetworkDamage(
+            SendToVictimOwner(victimInfo.CurrentAuthority, CreateNetworkDamage(
                 victimInfo.AgentId,
                 pending,
-                isMount: false);
-            // Only the owner applies a blow, but every peer uses a missile hit as an impact hint.
-            if (hit.Blow.IsMissile)
-                network.SendAll(damage);
-            else
-                network.Send(victimInfo.CurrentAuthority, damage);
+                isMount: false));
             return;
         }
 
@@ -400,14 +395,10 @@ public class BattleDamageRouter : IBattleDamageRouter
                     hit.Blow.IsMissile,
                     pending.ShotSequence);
             }
-            NetworkApplyBattleDamage damage = CreateNetworkDamage(
+            SendToVictimOwner(riderInfo.CurrentAuthority, CreateNetworkDamage(
                 riderInfo.AgentId,
                 pending,
-                isMount: true);
-            if (hit.Blow.IsMissile)
-                network.SendAll(damage);
-            else
-                network.Send(riderInfo.CurrentAuthority, damage);
+                isMount: true));
             return;
         }
 
@@ -422,6 +413,19 @@ public class BattleDamageRouter : IBattleDamageRouter
             hit.Blow.InflictedDamage,
             hit.Victim?.IsMount ?? hit.IsMount,
             hit.Blow.IsMissile);
+    }
+
+    // The victim can become ours while the blow waits out its guard epoch, and SendAll skips us, so accept it as if received.
+    private void SendToVictimOwner(string ownerControllerId, NetworkApplyBattleDamage damage)
+    {
+        bool impactHint = IsImpactHint(damage);
+        if (impactHint)
+            network.SendAll(damage);
+
+        if (ownerControllerId == session.OwnControllerId)
+            AcceptNetworkDamage(damage);
+        else if (!impactHint)
+            network.Send(ownerControllerId, damage);
     }
 
     private NetworkApplyBattleDamage CreateNetworkDamage(
@@ -444,9 +448,11 @@ public class BattleDamageRouter : IBattleDamageRouter
             session.OwnControllerId);
     }
 
-    private void Handle_NetworkApplyBattleDamage(MessagePayload<NetworkApplyBattleDamage> payload)
+    private void Handle_NetworkApplyBattleDamage(MessagePayload<NetworkApplyBattleDamage> payload) =>
+        AcceptNetworkDamage(payload.What);
+
+    private void AcceptNetworkDamage(NetworkApplyBattleDamage damage)
     {
-        NetworkApplyBattleDamage damage = payload.What;
         if (!battleDamageDataMapper.TryResolve(
                 damage.DamageData,
                 out Blow blow,
@@ -459,7 +465,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         }
         damage.AttachDecodedData(blow, collisionData);
 
-        if (IsMissileDamage(damage) && damage.MissileShotSequence != 0)
+        if (IsImpactHint(damage))
         {
             Vec3 impactVelocity = damage.Blow.WeaponRecord.Velocity;
             if (!MissileReplayPlanner.IsFinite(impactVelocity) || impactVelocity.LengthSquared <= 0.0001f)
@@ -590,7 +596,23 @@ public class BattleDamageRouter : IBattleDamageRouter
             return false;
         }
 
-        return info.CurrentAuthority == session.OwnControllerId;
+        if (info.CurrentAuthority == session.OwnControllerId)
+            return true;
+
+        // Only a handoff race sends a non-hint blow to a non-owner.
+        if (!IsImpactHint(damage) && Logger.IsEnabled(LogEventLevel.Debug))
+        {
+            Logger.Debug(
+                "[BattleDamage] Dropping routed blow at receive: victimId={VictimId} attackerId={AttackerId} " +
+                "localController={LocalController} currentAuthority={CurrentAuthority} damage={Damage} " +
+                "reason=not-authority-at-receive",
+                damage.VictimAgentId,
+                damage.AttackerAgentId,
+                session.OwnControllerId,
+                info.CurrentAuthority,
+                damage.Blow.InflictedDamage);
+        }
+        return false;
     }
 
     // Picks the log level and reason for an unregistered-victim drop, at Debug when the victim is already a corpse.
@@ -630,6 +652,10 @@ public class BattleDamageRouter : IBattleDamageRouter
 
     private static bool IsMissileDamage(NetworkApplyBattleDamage damage) =>
         damage.IsMissile || damage.Blow.IsMissile;
+
+    // Every peer places its replay of a correlated missile shot from the hit; other blows matter only to the owner.
+    private static bool IsImpactHint(NetworkApplyBattleDamage damage) =>
+        IsMissileDamage(damage) && damage.MissileShotSequence != 0;
 
     private static double ElapsedSeconds(long timestamp) =>
         (Stopwatch.GetTimestamp() - timestamp) / (double)Stopwatch.Frequency;
