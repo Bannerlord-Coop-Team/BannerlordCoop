@@ -92,6 +92,24 @@
     <string id="coop_tournament_unsupported" text="Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7." />
     <string id="coop_tournament_watch_match" text="Watch" />
     <string id="coop_vassalage_rejected" text="The vassalage agreement could not be completed." />
+    <string id="str_coop_advanced_start_default_description" text="Join the server with the standard sandbox start." />
+    <string id="str_coop_advanced_start_default_off" text="The host only offers this start when no other start can be picked." />
+    <string id="str_coop_advanced_start_kingdom_missing" text="This kingdom isn't part of this world." />
+    <string id="str_coop_advanced_start_kingdom_ruled" text="Another player already rules this kingdom." />
+    <string id="str_coop_advanced_start_leave_confirm" text="Leave" />
+    <string id="str_coop_advanced_start_leave_text" text="Your new character will be lost and you will return to the main menu." />
+    <string id="str_coop_advanced_start_leave_title" text="Leave the server?" />
+    <string id="str_coop_advanced_start_locked_text" text="{OPTION} can't be picked. {REASON}" />
+    <string id="str_coop_advanced_start_locked_title" text="Starting option not available" />
+    <string id="str_coop_advanced_start_no_kingdom" text="No kingdom in this world can take this start." />
+    <string id="str_coop_advanced_start_not_applied" text="Your starting option couldn't be applied." />
+    <string id="str_coop_advanced_start_options_description" text="Pick from the starts the host allows on this server." />
+    <string id="str_coop_advanced_start_options_note" text="Starts that change the world, like ruling a kingdom, can only be picked before the campaign is first resumed." />
+    <string id="str_coop_advanced_start_resume_confirm" text="Start" />
+    <string id="str_coop_advanced_start_resume_text" text="Once time starts, players who join later can no longer pick starting options that change the world. Make sure everyone who wants one has joined first." />
+    <string id="str_coop_advanced_start_resume_title" text="Start the campaign?" />
+    <string id="str_coop_advanced_start_resume_wait" text="Wait" />
+    <string id="str_coop_advanced_start_world_started" text="Only available before the campaign is first resumed." />
     <string id="str_coop_arena_coming_soon" text="COMING SOON" />
     <string id="str_coop_army_cannot_invite_player" text="You cannot invite a player to your army." />
     <string id="str_coop_art_of_trade_purchase_refused" text="You no longer had the gold to buy the goods, so the deal was called off." />

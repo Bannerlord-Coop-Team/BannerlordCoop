@@ -335,13 +335,14 @@ public class ReinforcementFielder : IReinforcementFielder
         var mission = Mission.Current;
         var spawnLogic = mission.GetMissionBehavior<DefaultBattleMissionAgentSpawnLogic>();
         if (spawnLogic == null || !TryGetSuppliers(out var defenderSupplier, out var attackerSupplier)) return;
-        if (defenderSupplier.BattleSize <= 0 || defenderSupplier.BattleSize != attackerSupplier.BattleSize) return;
+        int battleSize = defenderSupplier.BattleSize;
+        if (battleSize <= 0 || battleSize != attackerSupplier.BattleSize) return;
 
         var settings = spawnLogic.SpawnSettings;
         var targets = RecoveryTargets.Calculate(
             defenderSupplier.SideTotalTroops,
             attackerSupplier.SideTotalTroops,
-            defenderSupplier.BattleSize,
+            battleSize,
             settings.MaximumBattleSideRatio,
             settings.DefenderAdvantageFactor);
         int defenderOwnedTarget = defenderSupplier.OwnedShareOf(targets.Defenders);
@@ -349,11 +350,13 @@ public class ReinforcementFielder : IReinforcementFielder
 
         CountActiveOwnedHumans(out var activeOwnedDefenders, out var activeOwnedAttackers);
         CountActiveHumans(out var activeDefenders, out var activeAttackers);
+        // One room serves both sides: the side targets sum to at most battleSize, so it only limits a side whose opponent is over target.
+        int battleSizeRoom = agentBudget.RemainingBattleSizeSlots(mission, battleSize);
         var joinedFormations = new Dictionary<Formation, bool>();
         int defenderAvailable = AvailableRecoverySlots(
-            defenderOwnedTarget, activeOwnedDefenders, targets.Defenders, activeDefenders);
+            defenderOwnedTarget, activeOwnedDefenders, targets.Defenders, activeDefenders, battleSizeRoom);
         int attackerAvailable = AvailableRecoverySlots(
-            attackerOwnedTarget, activeOwnedAttackers, targets.Attackers, activeAttackers);
+            attackerOwnedTarget, activeOwnedAttackers, targets.Attackers, activeAttackers, battleSizeRoom);
         int spawned = FieldRecoverySide(BattleSideEnum.Defender, defenderAvailable, joinedFormations,
             spawnLogic.GetSpawnHorses(BattleSideEnum.Defender));
         spawned += FieldRecoverySide(BattleSideEnum.Attacker, attackerAvailable, joinedFormations,
@@ -400,8 +403,10 @@ public class ReinforcementFielder : IReinforcementFielder
         }
     }
 
-    internal static int AvailableRecoverySlots(int ownedTarget, int activeOwned, int sideTarget, int activeSide)
-        => Math.Max(0, Math.Min(ownedTarget - activeOwned, sideTarget - activeSide));
+    // Fills up to the tightest of the owner's target, the side's target and the battle size left by active humans.
+    internal static int AvailableRecoverySlots(int ownedTarget, int activeOwned, int sideTarget, int activeSide,
+        int battleSizeRoom)
+        => Math.Max(0, Math.Min(battleSizeRoom, Math.Min(ownedTarget - activeOwned, sideTarget - activeSide)));
 
     // Round-robin by party so every missing army party gets represented before one large reserve consumes the
     // whole side's active allocation. Exhausted parties leave the queue; the rest refill future casualty slots.

@@ -18,6 +18,7 @@ using Coop.Core.Server.Services.Save;
 using Coop.Core.Server.Services.Save.Messages;
 using Coop.Core.Server.Services.Shutdown;
 using Coop.Core.Server.Services.Time;
+using GameInterface.Services.AdvancedStart.Interfaces;
 using GameInterface.Services.Entity;
 using GameInterface.Services.GameDebug.Handlers;
 using GameInterface.Services.GameDebug.Messages;
@@ -495,7 +496,8 @@ public class ServerJoinAdmissionTests
             Mock.Of<ISteamBanList>(),
             Mock.Of<IJoinCampaignBaselineSender>(),
             Mock.Of<IJoinCampaignKingdomBaseLineSender>(),
-            Mock.Of<IJoinValidationDenialLog>());
+            Mock.Of<IJoinValidationDenialLog>(),
+            Mock.Of<IAdvancedStartInterface>());
     }
 
     /// <summary>The real join admission, which also signals once a shutdown has started closing it.</summary>
