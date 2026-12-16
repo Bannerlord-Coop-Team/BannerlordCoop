@@ -24,7 +24,8 @@ internal class MissionAgentHandlerFadeoutPatch
             return false;
         }
 
-        // No agent was spawned from this entry, such as an unbound puppet, so vanilla's template match decides.
-        return true;
+        // No agent was spawned from this entry. A server NPC's template match could be another NPC, so only
+        // other entries, such as an unbound puppet, fall back to vanilla.
+        return locationCharacter != LocationCharacterListPatches.ExitingSyncedEntry;
     }
 }

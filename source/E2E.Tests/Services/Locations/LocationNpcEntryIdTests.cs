@@ -428,12 +428,14 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             It.IsAny<LocationCharacter>(), host.Location, null), Times.Never);
     }
 
-    [Fact]
-    public void ServerRemovalOfSameTemplateNpc_FadesThatNpcsAgent()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ServerRemovalOfSameTemplateNpc_FadesOnlyThatNpcsAgent(bool removedNpcSpawned)
     {
         var (host, serverLocation, _) = EnterMissionWithSyncedNpcs(2, "A");
         Agent survivor = null!;
-        Agent removed = null!;
+        Agent? removed = null;
         host.Instance.Call(() =>
         {
             Campaign.Current.LocationEncounter = new TownEncounter(host.Settlement);
@@ -447,7 +449,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
                     handler.FadeoutExitingLocationCharacter(entry));
             var entries = host.Location.GetCharacterList().ToList();
             survivor = host.Mission.SpawnAgent(entries[0].GetAgentBuildData());
-            removed = host.Mission.SpawnAgent(entries[1].GetAgentBuildData());
+            if (removedNpcSpawned) removed = host.Mission.SpawnAgent(entries[1].GetAgentBuildData());
         });
 
         Server.Call(() => serverLocation.RemoveLocationCharacter(serverLocation.GetCharacterList().Last()));
@@ -455,7 +457,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         host.Instance.Call(() =>
         {
             Assert.True(survivor.IsActive());
-            Assert.False(removed.IsActive());
+            if (removed != null) Assert.False(removed.IsActive());
         });
     }
 

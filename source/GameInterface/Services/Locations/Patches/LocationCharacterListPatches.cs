@@ -256,6 +256,7 @@ internal class LocationCharacterListPatches
     /// </summary>
     internal static void RemoveEntry(ILocationNpcRoster roster, Location location, LocationCharacter entry, bool notifyMission = true)
     {
+        bool hasEntryId = roster.GetEntryId(entry) != null;
         roster.Unregister(entry);
 
         if (IsLocalPrisonBreakLocation(location)) return;
@@ -267,8 +268,20 @@ internal class LocationCharacterListPatches
             return;
         }
 
-        location._ownerComplex.ChangeLocation(entry, location, null);
+        // The mission's fade runs inside ChangeLocation, after the roster stopped listing the entry.
+        ExitingSyncedEntry = hasEntryId ? entry : null;
+        try
+        {
+            location._ownerComplex.ChangeLocation(entry, location, null);
+        }
+        finally
+        {
+            ExitingSyncedEntry = null;
+        }
     }
+
+    // Game thread only: the server NPC whose removal is notifying the mission.
+    internal static LocationCharacter ExitingSyncedEntry { get; private set; }
 
     public static void RemoveAllLocationCharacters(ILocationNpcRoster roster, Location location)
     {
