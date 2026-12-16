@@ -20,8 +20,8 @@ public readonly struct NetworkRemoveLocationCharacter : ICommand
     [ProtoMember(4)]
     public readonly bool AgentAlreadyRemoved;
 
-    public NetworkRemoveLocationCharacter(string locationId, string characterId, string entryId = null,
-        bool agentAlreadyRemoved = false)
+    public NetworkRemoveLocationCharacter(string locationId, string characterId, string entryId,
+        bool agentAlreadyRemoved)
     {
         LocationId = locationId;
         CharacterId = characterId;

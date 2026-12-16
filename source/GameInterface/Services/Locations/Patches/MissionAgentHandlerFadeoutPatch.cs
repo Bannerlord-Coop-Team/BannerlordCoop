@@ -12,15 +12,16 @@ internal class MissionAgentHandlerFadeoutPatch
 {
     static bool Prefix(MissionAgentHandler __instance, LocationCharacter locationCharacter)
     {
+        var mission = __instance.Mission;
         // Vanilla's own guard skips the fade while the mission ends.
-        var state = __instance.Mission.CurrentState;
+        var state = mission.CurrentState;
         if (state == Mission.State.EndingNextFrame || state == Mission.State.Over) return true;
 
-        foreach (var agent in Mission.Current.Agents)
+        foreach (var agent in mission.Agents)
         {
             if (agent.Origin != locationCharacter.AgentOrigin) continue;
 
-            agent.FadeOut(false, true);
+            agent.FadeOut(hideInstantly: false, hideMount: true);
             return false;
         }
 

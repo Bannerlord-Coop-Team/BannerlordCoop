@@ -1,6 +1,7 @@
 ﻿using Common.Logging;
 using E2E.Tests.Environment;
 using GameInterface.Services.Locations;
+using GameInterface.Services.Locations.Messages;
 using System.IO;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -169,6 +170,43 @@ public class LocationCharacterListSyncTests : IDisposable
         Assert.NotNull(survivorId);
         var survivor = Assert.Single(clientLocation.GetCharacterList());
         Assert.Equal(survivorId, client.Resolve<ILocationNpcRoster>().GetEntryId(survivor));
+    }
+
+    [Fact]
+    public void StaleExactRemoval_ClientKeepsTheSameTemplateEntry()
+    {
+        var client = TestEnvironment.Clients.First();
+        var locationId = TestEnvironment.CreateRegisteredObject<Location>();
+        var characterId = TestEnvironment.CreateSyncedCharacter();
+        TestEnvironment.AddCharacterToLocation(locationId, characterId);
+
+        // An id the client no longer holds must not fall back to the template and take another NPC.
+        client.SimulateMessage(this,
+            new NetworkRemoveLocationCharacter(locationId, characterId, "stale", agentAlreadyRemoved: false));
+
+        Assert.True(client.ObjectManager.TryGetObject<Location>(locationId, out var location));
+        Assert.Single(location.GetCharacterList());
+    }
+
+    [Fact]
+    public void HeroRemovalWithoutEntryId_ClientRemovesTheHeroByTemplate()
+    {
+        var client = TestEnvironment.Clients.First();
+        var locationId = TestEnvironment.CreateRegisteredObject<Location>();
+        Assert.True(client.ObjectManager.TryGetObject<Location>(locationId, out var location));
+        client.Call(() =>
+        {
+            var heroCharacter = LocationRosterSetup.CreateClientHeroCharacter();
+            Assert.True(client.ObjectManager.AddExisting(heroCharacter.StringId, heroCharacter));
+            var entry = LocationRosterSetup.CreateEntry(heroCharacter);
+            location._characterList = new List<LocationCharacter> { entry };
+            client.Resolve<ILocationNpcRoster>().Register(entry, null);
+        });
+
+        client.SimulateMessage(this,
+            new NetworkRemoveLocationCharacter(locationId, "client_hero", null, agentAlreadyRemoved: false));
+
+        Assert.Empty(location.GetCharacterList());
     }
 
     [Fact]

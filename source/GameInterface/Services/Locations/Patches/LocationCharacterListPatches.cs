@@ -18,12 +18,11 @@ using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Locations.Patches;
 
-/// <summary>
-/// Patches for the methods mutating <see cref="Location"/>'s character list. The server broadcasts
+/// <summary>Patches for the methods mutating <see cref="Location"/>'s character list. The server broadcasts
 /// every mutation; clients are blocked from mutating server-owned hero entries but retain vanilla
 /// ownership of their own accompanying companions and non-hero ambience, because both lifecycles
-/// only run on the machine whose player is visiting.
-/// </summary>
+/// only run on the machine whose player is visiting. The elected mission host requests removal of
+/// synced NPCs by entry id.</summary>
 [HarmonyPatch(typeof(Location))]
 internal class LocationCharacterListPatches
 {
@@ -195,15 +194,12 @@ internal class LocationCharacterListPatches
         string entryId = null;
         if (ContainerProvider.TryResolve<ILocationNpcRoster>(out var roster)) entryId = roster.GetEntryId(entry);
 
-        return new LocationCharacterRemoved(location, entry.Character, entryId);
+        return new LocationCharacterRemoved(location, entry.Character, entryId, agentAlreadyRemoved: false);
     }
 
-    /// <summary>
-    /// Adds an entry on the main thread under an allowed scope, unless the roster already holds its id.
-    /// Vanilla AddCharacter dereferences the owner complex for hero entries, so an ownerless network-created
-    /// location adds to the list directly; owned locations go through ChangeLocation, which also notifies
-    /// a running mission at this location so the new arrival is spawned into the scene immediately.
-    /// </summary>
+    /// <summary>Adds an entry unless the roster already holds its id. An ownerless network-created location
+    /// adds to the list directly, since vanilla AddCharacter dereferences the owner complex for heroes; an owned
+    /// one uses ChangeLocation, which also spawns the arrival into a running mission there.</summary>
     internal static void AddEntry(ILocationNpcRoster roster, Location location, LocationCharacter locationCharacter, string entryId)
     {
         if (IsLocalPrisonBreakLocation(location)) return;
@@ -248,12 +244,10 @@ internal class LocationCharacterListPatches
         }
     }
 
-    /// <summary>
-    /// Removes an entry on the main thread under an allowed scope, notifying a running location
-    /// mission when one is active. ChangeLocation with a null target dereferences the location
-    /// encounter whenever any mission runs, so missions without one (field battles) fall back to
-    /// the plain removal.
-    /// </summary>
+    /// <summary>Removes an entry, and with notifyMission also notifies a running location mission. Callers pass
+    /// false when the agent is already gone. ChangeLocation with a null target dereferences the location
+    /// encounter whenever any mission runs, so missions without one (field battles) fall back to the plain
+    /// removal.</summary>
     internal static void RemoveEntry(ILocationNpcRoster roster, Location location, LocationCharacter entry, bool notifyMission = true)
     {
         bool hasEntryId = roster.GetEntryId(entry) != null;
