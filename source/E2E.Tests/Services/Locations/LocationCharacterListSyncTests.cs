@@ -17,6 +17,9 @@ namespace E2E.Tests.Services.Locations;
 public class LocationCharacterListSyncTests : IDisposable
 {
     E2ETestEnvironment TestEnvironment { get; }
+
+    private readonly struct DeferredLocationRegistration : IEvent { }
+
     public LocationCharacterListSyncTests(ITestOutputHelper output)
     {
         TestEnvironment = new E2ETestEnvironment(output);
@@ -232,10 +235,8 @@ public class LocationCharacterListSyncTests : IDisposable
         }
     }
 
-    private readonly struct DeferredLocationRegistration : IEvent { }
-
     [Fact]
-    public void RemoveAllReceive_FindsLocationRegisteredByEarlierGameThreadWork()
+    public void RemoveAllReceive_ClearsLocationRegisteredByEarlierGameThreadWork()
     {
         var client = TestEnvironment.Clients.First();
         var locationId = TestEnvironment.CreateRegisteredObject<Location>();
