@@ -52,4 +52,35 @@ public class ThingHandler
         int localHandlerLine = Source.Split('\n').ToList().FindLastIndex(line => line.Contains("AllowOriginals()"));
         Assert.Equal(localHandlerLine, diagnostic.Location.GetLineSpan().StartLinePosition.Line);
     }
+
+    // The lambda's containing method is the constructor, so only the lambda itself shows which message it handles.
+    [Theory]
+    [InlineData("NetworkThing", 0)]
+    [InlineData("LocalThing", 1)]
+    public async Task AllowOriginals_InInlineCoopHandlerLambda_IsReportedOnlyForALocalEvent(string message, int expected)
+    {
+        string source = $@"
+using Coop.Api.Messaging;
+using Coop.Api;
+using ProtoBuf;
+
+[ProtoContract]
+public readonly struct NetworkThing : ICommand {{ }}
+
+public readonly struct LocalThing : IEvent {{ }}
+
+public class ThingHandler : CoopHandler
+{{
+    public ThingHandler(IMessageBroker messageBroker, ICoopRole role, ICoopGameThread gameThread, ICoopPatchPolicy patchPolicy)
+        : base(messageBroker, role, gameThread)
+    {{
+        OnClient<{message}>(payload =>
+        {{
+            using (patchPolicy.AllowOriginals()) {{ }}
+        }});
+    }}
+}}";
+
+        Assert.Equal(expected, (await AnalyzerRunner.RunAsync(new AllowOriginalsAnalyzer(), source)).Length);
+    }
 }

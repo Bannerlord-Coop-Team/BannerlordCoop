@@ -65,9 +65,9 @@ public class ThingHandler : IHandler
             diagnostics.Select(diagnostic => diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)));
     }
 
-    // Mid-edit, an unrelated error in the RunSafe lambda must not make its lookups read as outside it.
+    // Mid-edit, an unrelated error must not make a lookup inside RunSafe read as outside it, or hide one that is outside.
     [Fact]
-    public async Task LookupInsideRunSafe_LambdaHasError_IsNotReported()
+    public async Task CodeHasAnError_ReportsOnlyTheLookupOutsideRunSafe()
     {
         const string source = @"
 using Coop.Api.Messaging;
@@ -88,17 +88,27 @@ public class ThingHandler
         this.gameThread = gameThread;
     }
 
-    private void Handle(MessagePayload<NetworkThing> obj)
+    private void Handle_OnGameThread(MessagePayload<NetworkThing> obj)
     {
         gameThread.RunSafe(() =>
         {
-            if (!objects.TryGetObjectWithLogging<object>(obj.What.Id, out var thing)) return;
+            if (!objects.TryGetObjectWithLogging<object>(obj.What.Id, out var inside)) return;
             System.Console.WriteLine(misspelled);
         });
     }
+
+    private void Handle_OnNetworkThread(MessagePayload<NetworkThing> obj)
+    {
+        if (!objects.TryGetObjectWithLogging<object>(obj.What.Id, out var outside)) return;
+        gameThread.RunSafe(() => System.Console.WriteLine(misspelled));
+    }
 }";
 
-        Assert.Empty(await AnalyzerRunner.RunAsync(new GameThreadLookupAnalyzer(), source, allowErrors: true));
+        var diagnostic = Assert.Single(await AnalyzerRunner.RunAsync(new GameThreadLookupAnalyzer(), source, allowErrors: true));
+
+        Assert.Equal(
+            "objects.TryGetObjectWithLogging<object>(obj.What.Id, out var outside)",
+            diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
     }
 
     // CoopHandler already runs a subscribed method inside RunSafe, unless the subscription opts out.
@@ -143,6 +153,47 @@ public class ThingHandler : CoopHandler
 
         Assert.Equal(
             new[] { "objects.TryGetObject<object>(obj.What.Id, out var other)" },
+            diagnostics.Select(diagnostic => diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)));
+    }
+
+    // An inline handler's containing method is the constructor, so only the lambda or local function shows it's a handler.
+    [Fact]
+    public async Task LookupInInlineCoopHandler_IsReportedOnlyWhenOptedOutOfTheGameThread()
+    {
+        const string source = @"
+using Coop.Api.Messaging;
+using Coop.Api;
+using ProtoBuf;
+
+[ProtoContract]
+public readonly struct NetworkThing : ICommand { public readonly string Id; }
+
+public class ThingHandler : CoopHandler
+{
+    public ThingHandler(IMessageBroker messageBroker, ICoopRole role, ICoopGameThread gameThread, ICoopObjects objects)
+        : base(messageBroker, role, gameThread)
+    {
+        OnServer<NetworkThing>(obj => objects.TryGetObject<object>(obj.What.Id, out var onGameThread));
+        OnServer<NetworkThing>(obj => objects.TryGetObject<object>(obj.What.Id, out var optedOut), runOnGameThread: false);
+        OnServer<NetworkThing>(
+            obj => gameThread.RunSafe(() => objects.TryGetObject<object>(obj.What.Id, out var moved)), runOnGameThread: false);
+
+        OnClient<NetworkThing>(OnGameThread);
+        OnClient<NetworkThing>(OnNetworkThread, false);
+
+        void OnGameThread(MessagePayload<NetworkThing> obj) => objects.TryGetObject<object>(obj.What.Id, out var local);
+        void OnNetworkThread(MessagePayload<NetworkThing> obj) => objects.TryGetObject<object>(obj.What.Id, out var localOptedOut);
+    }
+}";
+
+        var diagnostics = await AnalyzerRunner.RunAsync(new GameThreadLookupAnalyzer(), source);
+
+        Assert.Equal(
+            new[]
+            {
+                "objects.TryGetObject<object>(obj.What.Id, out var optedOut)",
+                "objects.TryGetObject<object>(obj.What.Id, out var localOptedOut)",
+            },
             diagnostics.Select(diagnostic => diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)));
     }
 }

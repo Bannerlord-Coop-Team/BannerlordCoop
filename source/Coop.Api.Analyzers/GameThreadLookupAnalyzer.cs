@@ -10,7 +10,7 @@ namespace Coop.Api.Analyzers;
 /// <summary>
 /// COOP002: a network message handler must look up ids, including <c>ICoopPlayers.TryActAsPlayer</c>'s hero id, inside
 /// <c>ICoopGameThread.RunSafe</c>. Handlers run on the network thread, and the object an id names is often registered by an
-/// earlier message whose handler is still queued on the game thread. A method a <c>CoopHandler</c> subscribes with
+/// earlier message whose handler is still queued on the game thread. A handler a <c>CoopHandler</c> subscribes with
 /// <c>OnServer</c>, <c>OnClient</c> or <c>OnBoth</c> already runs inside <c>RunSafe</c>, unless it passes
 /// <c>runOnGameThread: false</c>.
 /// </summary>
@@ -65,30 +65,35 @@ public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
             (target.Name == "TryActAsPlayer" && SymbolEqualityComparer.Default.Equals(target.ContainingType, players));
         if (!isLookup) return;
 
-        if (!(context.ContainingSymbol is IMethodSymbol method) ||
-            !NetworkMessages.IsReceiveHandler(method, payload, protoContract)) return;
+        var handler = NetworkMessages.GetReceiveHandler(invocation, context.ContainingSymbol, payload, protoContract);
+        if (handler == null) return;
 
-        if (IsInsideRunSafe(invocation, gameThread) || IsSubscribedOnGameThread(method, invocation.SemanticModel!, coopHandler)) return;
+        if (IsInGameThreadLambda(invocation, gameThread, coopHandler) || IsSubscribedOnGameThread(handler, invocation.SemanticModel!, coopHandler)) return;
 
         context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.Syntax.GetLocation(), invocation.TargetMethod.Name));
     }
 
-    // True when an enclosing lambda is the action passed to ICoopGameThread.RunSafe. Walks the syntax and falls back to
-    // candidate symbols, because an error anywhere in the lambda, common mid-edit, leaves the call unbound in the operation tree.
-    private static bool IsInsideRunSafe(IInvocationOperation invocation, INamedTypeSymbol gameThread)
+    // True when an enclosing lambda is the action passed to ICoopGameThread.RunSafe, or the handler passed to a CoopHandler
+    // subscribe method that runs it there. Walks the syntax and falls back to candidate symbols, because an error anywhere
+    // in the lambda, common mid-edit, leaves the call unbound in the operation tree.
+    private static bool IsInGameThreadLambda(IInvocationOperation invocation, INamedTypeSymbol gameThread, INamedTypeSymbol coopHandler)
     {
+        var model = invocation.SemanticModel!;
         foreach (var lambda in invocation.Syntax.Ancestors().OfType<AnonymousFunctionExpressionSyntax>())
         {
             if (!(lambda.Parent is ArgumentSyntax argument) ||
                 !(argument.Parent?.Parent is InvocationExpressionSyntax outer)) continue;
 
-            var symbolInfo = invocation.SemanticModel!.GetSymbolInfo(outer);
-            var target = symbolInfo.Symbol ?? symbolInfo.CandidateSymbols.FirstOrDefault();
-            if (target is IMethodSymbol runSafe && runSafe.Name == "RunSafe" &&
-                SymbolEqualityComparer.Default.Equals(runSafe.ContainingType, gameThread))
-            {
-                return true;
-            }
+            var symbolInfo = model.GetSymbolInfo(outer);
+            if (!((symbolInfo.Symbol ?? symbolInfo.CandidateSymbols.FirstOrDefault()) is IMethodSymbol target)) continue;
+
+            if (target.Name == "RunSafe" && SymbolEqualityComparer.Default.Equals(target.ContainingType, gameThread)) return true;
+
+            if (!SymbolEqualityComparer.Default.Equals(target.ContainingType, coopHandler)) continue;
+
+            // The only bool a subscribe method takes is runOnGameThread.
+            bool optedOut = outer.ArgumentList.Arguments.Any(other => model.GetConstantValue(other.Expression) is { HasValue: true, Value: false });
+            if (!optedOut) return true;
         }
 
         return false;

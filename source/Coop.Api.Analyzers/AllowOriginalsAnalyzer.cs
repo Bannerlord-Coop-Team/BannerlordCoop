@@ -52,8 +52,7 @@ public sealed class AllowOriginalsAnalyzer : DiagnosticAnalyzer
         if (invocation.TargetMethod.Name != "AllowOriginals" ||
             !SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, patchPolicy)) return;
 
-        if (context.ContainingSymbol is IMethodSymbol method &&
-            NetworkMessages.IsReceiveHandler(method, payload, protoContract)) return;
+        if (NetworkMessages.GetReceiveHandler(invocation, context.ContainingSymbol, payload, protoContract) != null) return;
 
         context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.Syntax.GetLocation()));
     }

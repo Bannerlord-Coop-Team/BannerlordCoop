@@ -1,5 +1,6 @@
 ; Unshipped analyzer release
 ; https://github.com/dotnet/roslyn-analyzers/blob/main/src/Microsoft.CodeAnalysis.Analyzers/ReleaseTrackingAnalyzers.Help.md
+; COOP003 was removed before release. The id is reserved, so don't reuse it.
 
 ### New Rules
 
