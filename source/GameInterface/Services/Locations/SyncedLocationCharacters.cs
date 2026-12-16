@@ -15,7 +15,7 @@ internal static class SyncedLocationCharacters
     private static readonly ConditionalWeakTable<LocationCharacter, SyncedEntry> syncedCharacters = new();
     private static long nextEntryId;
 
-    /// <summary>The sync state of one entry: its entry id and whether a server add or snapshot row has confirmed it.</summary>
+    /// <summary>The sync state of one entry: its entry id and whether it is a rebuilt puppet entry still awaiting server confirmation.</summary>
     private sealed class SyncedEntry
     {
         public SyncedEntry(string entryId, bool unconfirmed)
