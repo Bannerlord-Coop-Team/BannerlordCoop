@@ -1027,8 +1027,9 @@ public class CoopTournamentController : CoopMissionController
     {
         foreach (Guid agentId in TournamentRuntimeStateRules.GetAgents(state).Keys)
         {
+            bool registered = coopMissionComponent.AgentRegistry.TryGetAgentInfo(agentId, out _);
             // Nothing respawns a horse whose rider is gone, so a departure that took it must not stall the state.
-            if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agentId, out _) &&
+            if (!registered &&
                 latestManifest.Agents.Any(data => data.MountAgentId == agentId &&
                     !coopMissionComponent.AgentRegistry.TryGetAgentInfo(data.AgentId, out _)))
             {
@@ -1047,7 +1048,7 @@ public class CoopTournamentController : CoopMissionController
                     latestManifest,
                     snapshot,
                     session.OwnControllerId)) continue;
-            if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agentId, out _)) return false;
+            if (!registered) return false;
         }
         return true;
     }

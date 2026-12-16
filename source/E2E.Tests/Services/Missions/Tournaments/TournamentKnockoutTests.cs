@@ -157,15 +157,10 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         });
     }
 
-    [Fact]
-    public void LethalReplayedBlowOnMountedRider_KeepsRiderlessPuppetHorseAi() =>
-        AssertReplayedBlowKeepsRiderlessPuppetHorseAi(damage: 100, riderSurvives: false);
-
-    [Fact]
-    public void SurvivedReplayedBlowThatUnseatsRider_KeepsRiderlessPuppetHorseAi() =>
-        AssertReplayedBlowKeepsRiderlessPuppetHorseAi(damage: 10, riderSurvives: true);
-
-    private void AssertReplayedBlowKeepsRiderlessPuppetHorseAi(int damage, bool riderSurvives)
+    [Theory]
+    [InlineData(100, false)]
+    [InlineData(10, true)]
+    public void ReplayedBlowThatUnseatsRider_KeepsRiderlessPuppetHorseAi(int damage, bool riderSurvives)
     {
         using var fixture = new MissionEngineFixture();
         var host = Clients.First();
@@ -306,10 +301,12 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         var runtimeStates = new List<NetworkTournamentRuntimeState>();
         observer.Resolve<IMessageBroker>().Subscribe<NetworkTournamentRuntimeState>(
             payload => runtimeStates.Add(payload.What));
+        // The observer's horse starts off the host's health, so the equal below fails unless the host's row is applied.
+        const float observerMountHealth = 60f;
         observer.Call(() =>
         {
             Assert.True(observer.Resolve<INetworkAgentRegistry>().TryGetAgentInfo(mountId, out var mountInfo));
-            mountInfo.Agent.Health = 60f;
+            mountInfo.Agent.Health = observerMountHealth;
         });
         float hostMountHealth = 0f;
 
@@ -327,14 +324,14 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         observer.Call(() =>
         {
             NetworkTournamentRuntimeState runtimeState = Assert.Single(runtimeStates);
-            Assert.Contains(runtimeState.Agents, agent => agent.AgentId == mountId);
+            Assert.Single(runtimeState.Agents, agent => agent.AgentId == mountId);
             Assert.DoesNotContain(runtimeState.Agents, agent => agent.AgentId == riderId);
             var registry = observer.Resolve<INetworkAgentRegistry>();
             Assert.False(registry.TryGetAgentInfo(riderId, out _), "Runtime state kept the knocked out rider");
             Assert.True(registry.TryGetAgentInfo(mountId, out var mountInfo), "Runtime state dropped the horse");
             Assert.True(mountInfo.Agent.IsActive());
             Assert.Null(mountInfo.Agent.RiderAgent);
-            Assert.NotEqual(60f, hostMountHealth);
+            Assert.NotEqual(observerMountHealth, hostMountHealth);
             Assert.Equal(hostMountHealth, mountInfo.Agent.Health);
         });
     }
