@@ -1,10 +1,24 @@
-﻿using System;
+﻿using Coop.Api.Commands;
+using System;
 
-namespace Coop.Api.Commands;
+namespace Common.Commands;
+
+/// <summary>A successful result for work that finishes later. The console that ran the command observes <see cref="Completion"/>.</summary>
+public sealed class DeferredCoopCommandResult : CoopCommandResult
+{
+    public DeferredCoopCommandResult(string acknowledgement, CoopCommandCompletion completion)
+        : base(true, acknowledgement)
+    {
+        Completion = completion;
+    }
+
+    /// <summary>The final outcome for a command whose initial result acknowledges accepted work.</summary>
+    public CoopCommandCompletion Completion { get; }
+}
 
 /// <summary>Delivers a deferred command result before the operation can exit the host.</summary>
 /// <remarks>Use on the game thread. Both methods can invoke observers synchronously.</remarks>
-internal sealed class CoopCommandCompletion
+public sealed class CoopCommandCompletion
 {
     private CoopCommandResult result;
     private Action<CoopCommandResult> observers;

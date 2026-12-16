@@ -3,7 +3,7 @@
 namespace Coop.Api.Commands;
 
 /// <summary>What a <see cref="ICoopCommand"/> reports back to the console that ran it.</summary>
-public sealed class CoopCommandResult
+public class CoopCommandResult
 {
     /// <summary>A failed result needs an <paramref name="errorCode"/>, and a successful one can't have one.</summary>
     public CoopCommandResult(bool succeeded, string output, string errorCode = null)
@@ -17,13 +17,6 @@ public sealed class CoopCommandResult
         Succeeded = succeeded;
         Output = output;
         ErrorCode = errorCode;
-    }
-
-    /// <summary>A successful result for work that finishes later, which <paramref name="completion"/> then reports.</summary>
-    internal CoopCommandResult(string acknowledgement, CoopCommandCompletion completion)
-        : this(true, acknowledgement)
-    {
-        Completion = completion;
     }
 
     /// <summary>A successful result that shows <paramref name="output"/> in the console.</summary>
@@ -41,7 +34,4 @@ public sealed class CoopCommandResult
 
     /// <summary>A short machine-readable reason, such as <c>invalid_arguments</c>, or null when the command succeeded.</summary>
     public string ErrorCode { get; }
-
-    /// <summary>The final outcome for a command whose initial result acknowledges accepted work.</summary>
-    internal CoopCommandCompletion Completion { get; }
 }
