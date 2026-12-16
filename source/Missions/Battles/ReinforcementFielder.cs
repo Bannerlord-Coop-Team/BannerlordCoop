@@ -356,12 +356,12 @@ public class ReinforcementFielder : IReinforcementFielder
         spawned += FieldRecoverySide(BattleSideEnum.Attacker, attackerAvailable, joinedFormations,
             spawnLogic.GetSpawnHorses(BattleSideEnum.Attacker));
 
-        ChargeFormations(joinedFormations, out var delegated, out var keptPlayerOrders, out var chargedNew);
+        ChargeFormations(joinedFormations, out var delegated, out var keptPlayerOrders, out var keptAllyOrders, out var chargedNew);
 
         if (spawned > 0)
             Logger.Information("[BattleSync] Fielded {Count} reserve troop(s) toward owned targets Defender={Def}, Attacker={Atk}; " +
-                "formations delegated={Delegated}, keptPlayerOrders={Kept}, chargedNew={ChargedNew}",
-                spawned, defenderOwnedTarget, attackerOwnedTarget, delegated, keptPlayerOrders, chargedNew);
+                "formations delegated={Delegated}, keptPlayerOrders={Kept}, keptAllyOrders={KeptAlly}, chargedNew={ChargedNew}",
+                spawned, defenderOwnedTarget, attackerOwnedTarget, delegated, keptPlayerOrders, keptAllyOrders, chargedNew);
     }
 
     private void CountActiveOwnedHumans(out int defenders, out int attackers)
@@ -598,14 +598,18 @@ public class ReinforcementFielder : IReinforcementFielder
         DelegateAndCharge,
         ChargeWithoutDelegating,
         KeepPlayerOrder,
+        KeepAllyOrder,
     }
 
     // The host fields its own and its army's troops on its PlayerTeam, where it is usually the general.
     // Delegating those formations turns Delegate Command on for every batch, and native BeforeSetOrder only turns
     // it off again until the next batch, so a formation the player commands keeps its order.
     internal static JoinedFormationAction ClassifyJoinedFormation(
-        bool onLocalPlayerTeam, bool localCommanderActive, bool isAIControlled, bool wasEmptyBeforeBatch)
+        bool onLocalPlayerTeam, bool onPlayerAllyTeam, bool localCommanderActive, bool isAIControlled, bool wasEmptyBeforeBatch)
     {
+        // An occupied AI ally formation keeps its own order; an empty one has no behavior until it gets the Charge.
+        if (onPlayerAllyTeam && !wasEmptyBeforeBatch)
+            return JoinedFormationAction.KeepAllyOrder;
         if (!onLocalPlayerTeam || !localCommanderActive || isAIControlled)
             return JoinedFormationAction.DelegateAndCharge;
 
@@ -617,36 +621,40 @@ public class ReinforcementFielder : IReinforcementFielder
     // SetControlledByAI alone leaves a formation idle without an active behavior, so it always comes with a
     // Charge. A player formation that was empty only gets the Charge so its new troops engage.
     internal static JoinedFormationAction ApplyJoinedFormation(
-        Formation formation, bool onLocalPlayerTeam, bool localCommanderActive, bool wasEmptyBeforeBatch)
+        Formation formation, bool onLocalPlayerTeam, bool onPlayerAllyTeam, bool localCommanderActive, bool wasEmptyBeforeBatch)
     {
         var action = ClassifyJoinedFormation(
-            onLocalPlayerTeam, localCommanderActive, formation.IsAIControlled, wasEmptyBeforeBatch);
+            onLocalPlayerTeam, onPlayerAllyTeam, localCommanderActive, formation.IsAIControlled, wasEmptyBeforeBatch);
         if (action == JoinedFormationAction.DelegateAndCharge)
             formation.SetControlledByAI(true);
-        if (action != JoinedFormationAction.KeepPlayerOrder)
+        if (action is JoinedFormationAction.DelegateAndCharge or JoinedFormationAction.ChargeWithoutDelegating)
             formation.SetMovementOrder(MovementOrder.MovementOrderCharge);
         return action;
     }
 
-    private static void ChargeFormations(
+    internal static void ChargeFormations(
         Dictionary<Formation, bool> joinedFormations,
         out int delegated,
         out int keptPlayerOrders,
+        out int keptAllyOrders,
         out int chargedNew)
     {
         delegated = 0;
         keptPlayerOrders = 0;
+        keptAllyOrders = 0;
         chargedNew = 0;
 
         var playerTeam = Mission.Current.PlayerTeam;
+        var allyTeam = Mission.Current.PlayerAllyTeam;
         bool localCommanderActive = Agent.Main != null && Agent.Main.IsActive();
         foreach (var pair in joinedFormations)
         {
             var formation = pair.Key;
-            var action = ApplyJoinedFormation(
-                formation, formation.Team == playerTeam, localCommanderActive, wasEmptyBeforeBatch: pair.Value);
+            var action = ApplyJoinedFormation(formation, formation.Team == playerTeam, formation.Team == allyTeam,
+                localCommanderActive, wasEmptyBeforeBatch: pair.Value);
             if (action == JoinedFormationAction.DelegateAndCharge) delegated++;
             else if (action == JoinedFormationAction.KeepPlayerOrder) keptPlayerOrders++;
+            else if (action == JoinedFormationAction.KeepAllyOrder) keptAllyOrders++;
             else chargedNew++;
         }
     }

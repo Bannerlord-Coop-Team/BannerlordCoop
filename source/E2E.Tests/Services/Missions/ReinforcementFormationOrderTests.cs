@@ -22,7 +22,8 @@ public class ReinforcementFormationOrderTests
         var formation = team.GetFormation(FormationClass.Infantry);
 
         var action = ReinforcementFielder.ApplyJoinedFormation(
-            formation.Shell, onLocalPlayerTeam: true, localCommanderActive: true, wasEmptyBeforeBatch: false);
+            formation.Shell, onLocalPlayerTeam: true, onPlayerAllyTeam: false, localCommanderActive: true,
+            wasEmptyBeforeBatch: false);
 
         Assert.Equal(ReinforcementFielder.JoinedFormationAction.KeepPlayerOrder, action);
         Assert.False(formation.IsAIControlled);

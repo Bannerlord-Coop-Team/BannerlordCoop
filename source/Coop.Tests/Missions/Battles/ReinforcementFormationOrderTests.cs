@@ -11,7 +11,7 @@ namespace Coop.Tests.Missions.Battles;
 public class ReinforcementFormationOrderTests
 {
     [Theory]
-    // Enemy or ally team: nobody local commands it.
+    // Enemy team: nobody local commands it.
     [InlineData(false, true, false, false)]
     [InlineData(false, true, false, true)]
     [InlineData(false, true, true, false)]
@@ -32,7 +32,7 @@ public class ReinforcementFormationOrderTests
         bool onLocalPlayerTeam, bool localCommanderActive, bool isAIControlled, bool wasEmptyBeforeBatch)
     {
         var action = ReinforcementFielder.ClassifyJoinedFormation(
-            onLocalPlayerTeam, localCommanderActive, isAIControlled, wasEmptyBeforeBatch);
+            onLocalPlayerTeam, onPlayerAllyTeam: false, localCommanderActive, isAIControlled, wasEmptyBeforeBatch);
 
         Assert.Equal(JoinedFormationAction.DelegateAndCharge, action);
     }
@@ -41,7 +41,8 @@ public class ReinforcementFormationOrderTests
     public void PlayerCommandedFormationWithUnits_KeepsPlayerOrder()
     {
         var action = ReinforcementFielder.ClassifyJoinedFormation(
-            onLocalPlayerTeam: true, localCommanderActive: true, isAIControlled: false, wasEmptyBeforeBatch: false);
+            onLocalPlayerTeam: true, onPlayerAllyTeam: false, localCommanderActive: true, isAIControlled: false,
+            wasEmptyBeforeBatch: false);
 
         Assert.Equal(JoinedFormationAction.KeepPlayerOrder, action);
     }
@@ -50,7 +51,8 @@ public class ReinforcementFormationOrderTests
     public void PlayerCommandedEmptyFormation_ChargesWithoutDelegating()
     {
         var action = ReinforcementFielder.ClassifyJoinedFormation(
-            onLocalPlayerTeam: true, localCommanderActive: true, isAIControlled: false, wasEmptyBeforeBatch: true);
+            onLocalPlayerTeam: true, onPlayerAllyTeam: false, localCommanderActive: true, isAIControlled: false,
+            wasEmptyBeforeBatch: true);
 
         Assert.Equal(JoinedFormationAction.ChargeWithoutDelegating, action);
     }

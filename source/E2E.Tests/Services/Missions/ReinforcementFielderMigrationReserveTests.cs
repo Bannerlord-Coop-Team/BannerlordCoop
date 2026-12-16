@@ -61,6 +61,48 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void RecoveryBatch_KeepsTheOrderOfAnOccupiedAllyFormation()
+    {
+        using var fixture = new MissionEngineFixture();
+        NpcReleaseMockPatches.Apply();
+        var partyId = CreateRegisteredObject<MobileParty>();
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            const BattleSideEnum side = BattleSideEnum.Attacker;
+            var mission = fixture.CreateMission(client);
+            mission.PlayerTeam = mission.AttackerTeam;
+            var mainTeam = mission.AddTeam(side);
+            var allyTeam = mission.AddTeam(side);
+            var soldier = (CharacterObject)Game.Current.PlayerTroop;
+            var allyFormation = mission.AttackerAllyTeam.GetFormation(soldier.GetFormationClass());
+            // A mock formation skips the constructor that ties it to its team.
+            AccessTools.Field(typeof(Formation), nameof(Formation.Team)).SetValue(allyFormation.Shell, allyTeam);
+            mission.SpawnAgent(new AgentBuildData(soldier).Team(allyTeam)).Formation = allyFormation.Shell;
+            var teams = new Mock<IBattleTeamResolver>();
+            teams.Setup(resolver => resolver.ResolveReinforcementTeam(mainTeam, It.IsAny<IAgentOriginBase>()))
+                .Returns(allyTeam);
+            var controller = client.Container.Resolve<CoopBattleController>(
+                new TypedParameter(typeof(IBattleTeamResolver), teams.Object));
+            var fielder = (ReinforcementFielder)controller.Context.ReinforcementFielder;
+            var party = client.GetRegisteredObject<MobileParty>(partyId);
+            var origin = new CoopAgentOrigin(soldier, party.Party, 0, null, new UniqueTroopDescriptor(1), "ally");
+            var supplier = new CoopTroopSupplier("M1", side, client.ObjectManager, new BattleAgentBudget());
+            supplier.SetReserve(new[] { new PartyReserve("ally", 1, new[] { new TroopReserveEntry(1, "troop", 0) }) },
+                sideTotal: 1, playerOwnedParties: 0, authoritativeBattleSize: 1000);
+            QueueRecovery(fielder, supplier, side, "ally", new[] { origin });
+            var joinedFormations = new Dictionary<Formation, bool>();
+
+            fielder.FieldRecoverySide(side, 1, joinedFormations, sideSpawnsHorses: false);
+            ReinforcementFielder.ChargeFormations(joinedFormations, out _, out _, out var keptAllyOrders, out _);
+
+            Assert.Same(allyFormation.Shell, Assert.Single(mission.Agents, agent => agent.Origin == origin).Formation);
+            Assert.False(allyFormation.MovementOrderSet);
+            Assert.Equal(1, keptAllyOrders);
+        });
+    }
+
+    [Fact]
     public void FieldRecoverySide_SeparatesIndependentAlliesFromPlayerAndArmyTroops()
     {
         using var fixture = new MissionEngineFixture();
