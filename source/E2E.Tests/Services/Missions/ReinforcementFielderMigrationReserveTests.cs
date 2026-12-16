@@ -18,8 +18,7 @@ namespace E2E.Tests.Services.Missions;
 /// <summary>
 /// K5: a naval battle fields a promoted host's recovered reserve on its hulls, so it takes the reinforcement fielder's queued
 /// migration recovery instead of the land spawn path, minus troops a late replay already brought in and parties that left
-/// this host's reserve scope. Also covers the land tick that fields queued recovery within the side targets and the
-/// battle size.
+/// this host's reserve scope. Also covers the land tick's battle size limit.
 /// </summary>
 public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
 {

@@ -26,8 +26,7 @@ namespace E2E.Tests.Services.Missions;
 /// hooks, but <see cref="CoopAgentOrigin"/>'s three casualty hooks are empty, so
 /// <see cref="CoopTroopSupplier.NumRemovedTroops"/> is frozen at 0 and the engine never asks for another
 /// troop. These tests pin the missing origin→supplier feedback (seed-scoped, one-shot per origin) and the
-/// native contract the fix relies on. Also covers the battle size limit on reinforcement drips (see
-/// <see cref="MissionSpawnCapacityPatch.ClampReinforcements"/>).
+/// native contract the fix relies on. Also covers <see cref="MissionSpawnCapacityPatch.ClampReinforcements"/>.
 /// </summary>
 public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
 {
