@@ -57,28 +57,16 @@ public class AdvancedStartFlowTests : SyncTestBase, IDisposable
     [Fact]
     public void KingStart_ClientsSeeTheNewRuler_AndAPlayerStillPickingCanNoLongerTakeTheKingdom()
     {
-        BannerManager.Initialize();
         var worldClient = Clients.First();
         var pickingClient = Clients.Last();
-        var kingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
         var lordPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
-        var cultureId = TestEnvironment.CreateRegisteredObject<CultureObject>();
-        KingdomTestSetup.EnsureKingdomRegistered(Clients.Prepend(Server), kingdomId);
-        foreach (var instance in Clients.Prepend(Server))
-        {
-            instance.Call(() => KingdomTestSetup.PlaceClanInKingdom(
-                instance.GetRegisteredObject<MobileParty>(lordPartyId).ActualClan,
-                instance.GetRegisteredObject<Kingdom>(kingdomId)));
-        }
-        Server.Call(() => Server.GetRegisteredObject<Kingdom>(kingdomId).Culture = Server.GetRegisteredObject<CultureObject>(cultureId));
+        var (kingdomId, cultureId) = CreateStartKingdom(lordPartyId);
         var townIds = new[] { CreateTown(lordPartyId, cultureId), CreateTown(lordPartyId, cultureId) };
         var king = CreatePlayer(null, "King");
 
         string startKingdomId = null!;
         Server.Call(() =>
         {
-            Campaign.Current.AddCampaignBehaviorManager(new CampaignBehaviorManager(
-                new CampaignBehaviorBase[] { new CampaignAdvancedStartingPlayerOptionsCampaignBehavior() }));
             startKingdomId = Server.GetRegisteredObject<Kingdom>(kingdomId).StringId;
 
             Server.Resolve<IMessageBroker>().Publish(this, new PlayerConnected(pickingClient.NetPeer));
@@ -94,13 +82,7 @@ public class AdvancedStartFlowTests : SyncTestBase, IDisposable
         worldClient.Call(() => CampaignEvents.OnClanChangedKingdomEvent.AddNonSerializedListener(this,
             (clan, oldKingdom, newKingdom, _, _) => kingdomChanges.Add((clan, oldKingdom, newKingdom))));
 
-        Server.Call(() => Assert.True(Server.Resolve<IAdvancedStartInterface>().ApplySelections(
-            Server.GetRegisteredObject<Hero>(king.HeroId),
-            new[]
-            {
-                new AdvancedStartSelection("StartType", "king"),
-                new AdvancedStartSelection("KingdomId", startKingdomId),
-            })), GameDataMethods);
+        ApplyKingStart(king.HeroId, kingdomId);
 
         worldClient.Call(() =>
         {
@@ -112,6 +94,68 @@ public class AdvancedStartFlowTests : SyncTestBase, IDisposable
             Assert.All(townIds, townId => Assert.Same(clan, worldClient.GetRegisteredObject<Town>(townId).OwnerClan));
         });
         Assert.Contains(startKingdomId, LastPolicySent().PlayerRuledKingdomIds);
+    }
+
+    [Fact]
+    public void KingStart_LeavesAnotherPlayersTownAlone()
+    {
+        var lordPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var vassal = CreatePlayer(null, "Vassal");
+        var (kingdomId, cultureId) = CreateStartKingdom(lordPartyId, vassal.MobilePartyId);
+        // A king gets two towns, so vanilla would hand out both of these.
+        var lordTownId = CreateTown(lordPartyId, cultureId);
+        var vassalTownId = CreateTown(vassal.MobilePartyId, cultureId);
+        var king = CreatePlayer(null, "King");
+
+        ApplyKingStart(king.HeroId, kingdomId);
+
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                Assert.Same(instance.GetRegisteredObject<Clan>(king.ClanId), instance.GetRegisteredObject<Town>(lordTownId).OwnerClan);
+                Assert.Same(instance.GetRegisteredObject<Clan>(vassal.ClanId), instance.GetRegisteredObject<Town>(vassalTownId).OwnerClan);
+            });
+        }
+    }
+
+    /// <summary>Creates a kingdom holding the given parties' clans, on a server that can run vanilla's starts.</summary>
+    private (string KingdomId, string CultureId) CreateStartKingdom(params string[] partyIds)
+    {
+        BannerManager.Initialize();
+        var kingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
+        var cultureId = TestEnvironment.CreateRegisteredObject<CultureObject>();
+        KingdomTestSetup.EnsureKingdomRegistered(Clients.Prepend(Server), kingdomId);
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                foreach (var partyId in partyIds)
+                {
+                    KingdomTestSetup.PlaceClanInKingdom(
+                        instance.GetRegisteredObject<MobileParty>(partyId).ActualClan,
+                        instance.GetRegisteredObject<Kingdom>(kingdomId));
+                }
+            });
+        }
+        Server.Call(() =>
+        {
+            Server.GetRegisteredObject<Kingdom>(kingdomId).Culture = Server.GetRegisteredObject<CultureObject>(cultureId);
+            Campaign.Current.AddCampaignBehaviorManager(new CampaignBehaviorManager(
+                new CampaignBehaviorBase[] { new CampaignAdvancedStartingPlayerOptionsCampaignBehavior() }));
+        });
+        return (kingdomId, cultureId);
+    }
+
+    private void ApplyKingStart(string heroId, string kingdomId)
+    {
+        Server.Call(() => Assert.True(Server.Resolve<IAdvancedStartInterface>().ApplySelections(
+            Server.GetRegisteredObject<Hero>(heroId),
+            new[]
+            {
+                new AdvancedStartSelection("StartType", "king"),
+                new AdvancedStartSelection("KingdomId", Server.GetRegisteredObject<Kingdom>(kingdomId).StringId),
+            })), GameDataMethods);
     }
 
     // Towns in the harness have no neighbours, so vanilla picks the second starting fief by the kingdom's culture.

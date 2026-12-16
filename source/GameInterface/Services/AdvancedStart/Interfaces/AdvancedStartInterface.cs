@@ -141,7 +141,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
         }
         var (joinableKingdomIds, playerRuledKingdomIds) = ClassifyKingdoms(kingdoms, clan => playerManager.Contains(clan));
 
-        return CreatePolicy(startTypes.Where(startType => startType.CanRunInWorld()), modifiers, config,
+        return BuildPolicy(startTypes.Where(startType => startType.CanRunInWorld()), modifiers, config,
             mapTimeTrackerInterface.HasCampaignStarted(), playerRuledKingdomIds, joinableKingdomIds);
     }
 
@@ -174,7 +174,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
 
     /// <summary>The policy offering the default start first, then each start type and modifier the host's config
     /// doesn't switch off. A switched off default start is still offered while no other start type can be picked.</summary>
-    internal static AdvancedStartPolicy CreatePolicy(IEnumerable<IAdvancedStartType> startTypes,
+    internal static AdvancedStartPolicy BuildPolicy(IEnumerable<IAdvancedStartType> startTypes,
         IEnumerable<IAdvancedStartModifier> modifiers, AdvancedStartConfigData config,
         bool worldStarted, string[] playerRuledKingdomIds, string[] joinableKingdomIds)
     {
@@ -323,43 +323,47 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
     /// <paramref name="currentPolicy"/>. Vanilla's own item locks are left out: the host decides what's offered, not the
     /// joining player's single-player playthroughs.</summary>
     internal static ListAdvancedStartOption CopyStartTypeOption(ListAdvancedStartOption option, AdvancedStartPolicy policy,
-        Func<AdvancedStartPolicy> currentPolicy)
-    {
-        var items = new List<(string Identifier, ListAdvancedStartOption.ListItemCondition Condition)>();
-        foreach (var item in option.GetItems())
-        {
+        Func<AdvancedStartPolicy> currentPolicy) =>
+        CopyListOption(option,
             // The default start stays listed when switched off, so it can unlock as the fallback once the others lock.
-            if (item.Identifier != StartOptionIds.StartTypeDefaultId && !policy.StartTypes.Contains(item.Identifier)) continue;
-
-            ListAdvancedStartOption.ListItemCondition locked = (StartOptions options, out TextObject disabledText) =>
-            {
-                string lockId = GetStartTypeLockId(currentPolicy(), item.Identifier, ListedKingdomIds(options));
-                return IsLocked(lockId, out disabledText);
-            };
-            items.Add((item.Identifier, locked));
-        }
-
-        return new ListAdvancedStartOption(option.StringId, option.CategoryId, items, option.GetIsHidden, GetOpeningStartType(policy));
-    }
+            startType => startType == StartOptionIds.StartTypeDefaultId || policy.StartTypes.Contains(startType),
+            (options, startType) => GetStartTypeLockId(currentPolicy(), startType, ListedKingdomIds(options)),
+            GetOpeningStartType(policy));
 
     /// <summary>Vanilla's kingdom list locked by <paramref name="currentPolicy"/>. Vanilla's own item locks are left out
     /// because they read world scenario options this window doesn't have.</summary>
     internal static ListAdvancedStartOption CopyKingdomOption(ListAdvancedStartOption option, Func<AdvancedStartPolicy> currentPolicy)
     {
+        string defaultValue = option.GetDefaultValue<string>();
+        // Vanilla's defaults to no kingdom, which a kingdom start can't use.
+        if (string.IsNullOrEmpty(defaultValue))
+            defaultValue = option.GetItems().Select(item => item.Identifier).FirstOrDefault();
+
+        return CopyListOption(option,
+            _ => true,
+            (options, kingdomId) => GetKingdomLockId(currentPolicy(),
+                options.GetOption(StartOptionIds.StartTypeId)?.GetValue<string>(), kingdomId),
+            defaultValue);
+    }
+
+    /// <summary>The option with only the items <paramref name="keepItem"/> keeps, each locked while
+    /// <paramref name="getLockId"/> returns the string id of a reason for it.</summary>
+    private static ListAdvancedStartOption CopyListOption(ListAdvancedStartOption option, Func<string, bool> keepItem,
+        Func<StartOptions, string, string> getLockId, string defaultValue)
+    {
         var items = new List<(string Identifier, ListAdvancedStartOption.ListItemCondition Condition)>();
         foreach (var item in option.GetItems())
         {
+            if (!keepItem(item.Identifier)) continue;
+
             ListAdvancedStartOption.ListItemCondition locked = (StartOptions options, out TextObject disabledText) =>
             {
-                string startType = options.GetOption(StartOptionIds.StartTypeId)?.GetValue<string>();
-                return IsLocked(GetKingdomLockId(currentPolicy(), startType, item.Identifier), out disabledText);
+                string lockId = getLockId(options, item.Identifier);
+                disabledText = lockId == null ? null : GameTexts.FindText(lockId);
+                return lockId != null;
             };
             items.Add((item.Identifier, locked));
         }
-
-        string defaultValue = option.GetDefaultValue<string>();
-        // Vanilla's defaults to no kingdom, which a kingdom start can't use.
-        if (string.IsNullOrEmpty(defaultValue) && items.Count > 0) defaultValue = items[0].Identifier;
 
         return new ListAdvancedStartOption(option.StringId, option.CategoryId, items, option.GetIsHidden, defaultValue);
     }
@@ -367,12 +371,6 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
     private static IEnumerable<string> ListedKingdomIds(StartOptions options) =>
         options.GetOption<ListAdvancedStartOption>(StartOptionIds.KingdomIdKey)?.GetItems().Select(item => item.Identifier)
         ?? Enumerable.Empty<string>();
-
-    private static bool IsLocked(string lockId, out TextObject disabledText)
-    {
-        disabledText = lockId == null ? null : GameTexts.FindText(lockId);
-        return lockId != null;
-    }
 
     /// <summary>What the client sends: every option's value, not just changed ones, so the server doesn't need vanilla's
     /// defaults to read the pick. <see cref="ReadModifierValue"/> reads the modifiers back.</summary>
@@ -394,36 +392,39 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
         GameThread.RunSafe(() =>
         {
             // Picked against a fresh policy because the world can move on, or another player take the kingdom, after the window opened.
-            var pick = PickStart(CreatePolicy(), startTypes, modifiers, selections);
-            if (pick.StartType == null && pick.Modifiers.Length == 0)
-            {
-                applied = pick.StartApplies;
-                return;
-            }
-
-            var party = hero.PartyBelongedTo;
-            var oldKingdom = hero.Clan.Kingdom;
-            try
-            {
-                using (new MainHeroSubstitutionScope(hero, party))
-                {
-                    pick.StartType?.Run(hero, pick.KingdomId);
-                    // Before the modifiers, so one that throws doesn't report a start that did apply as failed.
-                    applied = pick.StartApplies;
-                    foreach (var (modifier, value) in pick.Modifiers)
-                        modifier.Run(hero, value);
-                    party.MemberRoster.UpdateVersion();
-                }
-            }
-            catch (Exception exception)
-            {
-                Logger.Error(exception, "Failed partway through applying start type {StartType} to {Hero}", pick.StartType?.Id, hero.StringId);
-            }
-
-            // What the start already changed stays even if it threw partway, so every client still gets it.
-            ReplicateAppliedStart(hero, party, oldKingdom);
+            applied = ApplyPick(hero, PickStart(CreatePolicy(), startTypes, modifiers, selections));
         }, blocking: true, context: nameof(ApplySelections));
 
+        return applied;
+    }
+
+    // Returns whether the player got the start they picked.
+    private bool ApplyPick(Hero hero, AdvancedStartPick pick)
+    {
+        if (pick.StartType == null && pick.Modifiers.Length == 0) return pick.StartApplies;
+
+        bool applied = false;
+        var party = hero.PartyBelongedTo;
+        var oldKingdom = hero.Clan.Kingdom;
+        try
+        {
+            using (new MainHeroSubstitutionScope(hero, party))
+            {
+                pick.StartType?.Run(hero, pick.KingdomId);
+                // Before the modifiers, so one that throws doesn't report a start that did apply as failed.
+                applied = pick.StartApplies;
+                foreach (var (modifier, value) in pick.Modifiers)
+                    modifier.Run(hero, value);
+            }
+        }
+        catch (Exception exception)
+        {
+            Logger.Error(exception, "Failed partway through applying start type {StartType} to {Hero}", pick.StartType?.Id, hero.StringId);
+        }
+
+        // What the start already changed stays even if it threw partway, so every client still gets it.
+        party.MemberRoster.UpdateVersion();
+        ReplicateAppliedStart(hero, party, oldKingdom);
         return applied;
     }
 
