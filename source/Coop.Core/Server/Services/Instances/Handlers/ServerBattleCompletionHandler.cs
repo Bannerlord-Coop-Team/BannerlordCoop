@@ -16,6 +16,7 @@ using GameInterface.Services.SiegeEvents.Messages;
 using LiteNetLib;
 using Missions.Messages;
 using Serilog;
+using Serilog.Events;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -46,6 +47,9 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly Dictionary<string, DateTime> conclusionRetries = new();
     // When each kept host's battle stops waiting for members that never match its report (Q7).
     private readonly Dictionary<string, DateTime> keptHostDeadlines = new();
+    // Refused finalizes that left each battle open; the retry stops at the cap and only a later battle event tries again.
+    private readonly Dictionary<string, int> refusedFinalizeFailures = new();
+    private const int MaxRefusedFinalizeRetries = 5;
 
     internal TimeSpan JoinReservationTimeout { get; set; } = TimeSpan.FromMinutes(2);
     internal TimeSpan ConclusionRetryDelay { get; set; } = TimeSpan.FromSeconds(1);
@@ -293,19 +297,31 @@ public class ServerBattleCompletionHandler : IHandler
             return;
         }
 
-        Logger.Warning("Finalizing emptied battle {Instance} without a result: its side leader's finalize was refused",
+        refusedFinalizeFailures.TryGetValue(instanceId, out int failures);
+        var level = failures == 0 ? LogEventLevel.Warning : LogEventLevel.Debug;
+        Logger.Write(level, "Finalizing emptied battle {Instance} without a result: its side leader's finalize was refused",
             instanceId);
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
         // The finalize runs inline on the game thread, so the map event already shows whether it succeeded.
         bool finalized = mapEvent.IsFinalized;
         if (finalized)
         {
-            completionTracker.Clear(instanceId);
+            // MapEventFinalized is not always published, so this may be the battle's only cleanup.
+            ForgetConclusionState(instanceId);
         }
         else
         {
-            Logger.Warning("Emptied battle {Instance} is still open after its refused finalize; retrying it", instanceId);
-            conclusionRetries[instanceId] = DateTime.UtcNow + ConclusionRetryDelay;
+            refusedFinalizeFailures[instanceId] = ++failures;
+            if (failures < MaxRefusedFinalizeRetries)
+            {
+                Logger.Write(level, "Emptied battle {Instance} is still open after its refused finalize; retrying it", instanceId);
+                conclusionRetries[instanceId] = DateTime.UtcNow + ConclusionRetryDelay;
+            }
+            else if (failures == MaxRefusedFinalizeRetries)
+            {
+                Logger.Warning("Emptied battle {Instance} is still open after {Attempts} refused finalizes; no longer retrying it",
+                    instanceId, failures);
+            }
         }
         missionManager.CompleteInstanceConclusion(instanceId, succeeded: finalized);
     }
@@ -722,6 +738,7 @@ public class ServerBattleCompletionHandler : IHandler
     {
         conclusionRetries.Remove(mapEventId);
         keptHostDeadlines.Remove(mapEventId);
+        refusedFinalizeFailures.Remove(mapEventId);
         lock (pendingJoinersGate)
             pendingJoiners.Remove(mapEventId);
         completionTracker.Clear(mapEventId);

@@ -1,4 +1,5 @@
 ﻿using Common;
+using Common.Logging;
 using Common.Messaging;
 using Common.Network;
 using Common.Tests.Utils;
@@ -19,6 +20,7 @@ using Missions.Messages;
 using Moq;
 using Serilog;
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Linq;
 using System.Net;
@@ -47,6 +49,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
 
     private readonly TestMessageBroker broker = new();
     private readonly Mock<IBattleHostRegistry> hostRegistry = new();
+    private readonly BattleCompletionTracker tracker = new();
     private readonly PlayerManager playerManager;
     private readonly MissionManager missionManager;
     private readonly MapEvent mapEvent = (MapEvent)RuntimeHelpers.GetUninitializedObject(typeof(MapEvent));
@@ -76,7 +79,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
             objectManager.Object,
             playerManager,
             hostRegistry.Object,
-            new BattleCompletionTracker(),
+            tracker,
             Mock.Of<IBattleTroopReserveBuilder>(),
             Mock.Of<IStalledMapEventResolver>());
 
@@ -119,15 +122,43 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Retreats(leaderPeer, LeaderControllerId);
         Retreats(hostPeer, HostControllerId);
         Assert.Single(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+        broker.Subscribe<MapEventFinalizeAttempted>(FinalizeOnTheSecondAttempt);
 
-        // The State setter reaches for the main party, which this fixture has none of.
-        mapEvent._state = MapEventState.WaitingRemoval;
         Publish(this, new CampaignTick());
 
         Assert.Equal(2, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
         Assert.Equal(1, missionManager.GetDiagnostics().ConclusionTombstones);
-        Publish(this, new CampaignTick());
-        Assert.Equal(2, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
+        Assert.False(tracker.CanApplyRefusedFinalize(MapEventId));
+    }
+
+    // A finalize that never closes the battle is retried a bounded number of times, and the battle is named once when
+    // the retries run out.
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void FinalizeThatKeepsLeavingTheBattleOpen_StopsRetryingAfterFiveAttempts()
+    {
+        var logs = new ConcurrentQueue<string>();
+        Action<string> captureLog = logs.Enqueue;
+        OutputSinkManager.AddLogCallback(captureLog);
+        try
+        {
+            handler.ConclusionRetryDelay = TimeSpan.Zero;
+            SetAssignment(keptAfterResult: false);
+            Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
+            Retreats(leaderPeer, LeaderControllerId);
+            Retreats(hostPeer, HostControllerId);
+
+            for (int tick = 0; tick < 10; tick++)
+                Publish(this, new CampaignTick());
+
+            Assert.Equal(5, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
+            Assert.Single(logs, line => line.Contains(MapEventId) && line.Contains("no longer retrying"));
+            Assert.True(tracker.CanApplyRefusedFinalize(MapEventId));
+        }
+        finally
+        {
+            OutputSinkManager.RemoveLogCallback(captureLog);
+        }
     }
 
     // A refusal that finds another conclusion holding the fence is kept, so the retry after that conclusion rolls back
@@ -254,6 +285,13 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     }
 
     // Publishes a message and waits for the handler's game-thread work to run.
+    // The State setter reaches for the main party, which this fixture has none of.
+    private void FinalizeOnTheSecondAttempt(MessagePayload<MapEventFinalizeAttempted> payload)
+    {
+        if (broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count() == 2)
+            mapEvent._state = MapEventState.WaitingRemoval;
+    }
+
     private void Publish<T>(object source, T message) where T : IMessage
     {
         broker.Publish(source, message);
