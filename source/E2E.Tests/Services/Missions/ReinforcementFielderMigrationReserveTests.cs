@@ -23,11 +23,9 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.Missions;
 
 /// <summary>
-/// K5: a naval battle fields a promoted host's recovered reserve on its hulls, so it takes the reinforcement fielder's queued
-/// migration recovery instead of the land spawn path, minus troops a late replay already brought in and parties that left
-/// this host's reserve scope. Also covers the land tick's battle size limit. #2506 adds the team each recovered troop joins,
-/// where it spawns when that team has no reinforcement plan, and what a recovery batch does to the order of an ally formation
-/// it joins.
+/// K5: a naval battle fields a promoted host's recovered reserve on its hulls, not the land spawn path, minus late replays and
+/// parties outside this host's reserve scope; also the land tick's battle size limit. #2506: the team a recovered troop joins,
+/// where it spawns when that team has no reinforcement plan, and what a recovery batch does to an ally formation's order.
 /// </summary>
 public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
 {
