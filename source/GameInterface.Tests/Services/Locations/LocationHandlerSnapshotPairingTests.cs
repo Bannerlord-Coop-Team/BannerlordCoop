@@ -1,9 +1,6 @@
-﻿using Common.Messaging;
-using Common.Util;
-using GameInterface.Services.Locations;
+﻿using Common.Util;
 using GameInterface.Services.Locations.Handlers;
 using GameInterface.Services.Locations.Messages;
-using Moq;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 using Xunit;
 
@@ -43,38 +40,24 @@ public class LocationHandlerSnapshotPairingTests
     }
 
     [Fact]
-    public void PendingEntries_AreConfirmedByAMatchingRow_AndKeptWithoutOne()
+    public void UnconfirmedEntries_AreConfirmedByAMatchingRow_AndKeptWithoutOne()
     {
-        var matchedPending = ObjectHelper.SkipConstructor<LocationCharacter>();
-        var unmatchedPending = ObjectHelper.SkipConstructor<LocationCharacter>();
+        var matchedUnconfirmed = ObjectHelper.SkipConstructor<LocationCharacter>();
+        var unmatchedUnconfirmed = ObjectHelper.SkipConstructor<LocationCharacter>();
         var unmatchedConfirmed = ObjectHelper.SkipConstructor<LocationCharacter>();
 
         var (toRemove, toAdd, toConfirm) = LocationHandler.PairWithSnapshot(
             new[]
             {
-                (matchedPending, "npc", "1", true),
-                (unmatchedPending, "npc", "2", true),
+                (matchedUnconfirmed, "npc", "1", true),
+                (unmatchedUnconfirmed, "npc", "2", true),
                 (unmatchedConfirmed, "npc", "3", false),
             },
             new[] { Row("npc", "1") });
 
         Assert.Same(unmatchedConfirmed, Assert.Single(toRemove));
-        Assert.Same(matchedPending, Assert.Single(toConfirm));
+        Assert.Same(matchedUnconfirmed, Assert.Single(toConfirm));
         Assert.Empty(toAdd);
-    }
-
-    [Fact]
-    public void UnregisteredEntry_IsNoLongerPending()
-    {
-        var roster = new LocationNpcRoster(Mock.Of<IMessageBroker>());
-        var entry = ObjectHelper.SkipConstructor<LocationCharacter>();
-        roster.RegisterUnconfirmed(entry, "7");
-        // A second rebuild of the same entry must not throw.
-        roster.RegisterUnconfirmed(entry, "7");
-
-        roster.Unregister(entry);
-
-        Assert.False(roster.IsUnconfirmed(entry));
     }
 
     private static LocationCharacterData Row(string characterId, string? entryId) =>

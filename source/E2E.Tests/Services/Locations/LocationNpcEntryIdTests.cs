@@ -141,6 +141,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             second = Assert.Single(peer.Location.GetCharacterList());
             var binder = peer.Instance.Resolve<ILocationPuppetRosterBinder>();
             Assert.True(binder.TryBindOrReconstruct(ambientRecord, out ambient));
+            Assert.False(peer.Instance.Resolve<ILocationNpcRoster>().IsSynced(ambient));
         });
 
         BroadcastRosterSnapshot(peer, partyId);
@@ -420,5 +421,73 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             Assert.True(survivor.IsActive());
             Assert.False(removed.IsActive());
         });
+    }
+
+    [Fact]
+    public void AddEntry_HeroNotifyThrows_TavernKeepsTheHeroUntilTheRetry()
+    {
+        var (instanceId, _) = CreateSettlement("A");
+        var keepId = CreateRegisteredObject<Location>();
+        var client = EnterLocation(Clients.First(), instanceId);
+        var failure = new InvalidOperationException("spawn failed");
+        client.Instance.Call(() =>
+        {
+            // An active town encounter lets AddEntry's ChangeLocation reach the mission notify.
+            Campaign.Current.LocationEncounter = new TownEncounter(client.Settlement);
+            Mock.Get(client.Instance.CampaignMissionContext)
+                .SetupSequence(mission =>
+                    mission.OnCharacterLocationChanged(It.IsAny<LocationCharacter>(), null, client.Location))
+                .Throws(failure)
+                .Pass();
+            var keep = client.Instance.GetRegisteredObject<Location>(keepId);
+            keep._ownerComplex = client.Location._ownerComplex;
+            keep._ownerComplex._locations.Add("lordshall", keep);
+            var heroCharacter = CreateClientHeroCharacter();
+            var inKeep = LocationRosterSetup.CreateEntry(heroCharacter);
+            keep._characterList = new List<LocationCharacter> { inKeep };
+            var roster = client.Instance.Resolve<ILocationNpcRoster>();
+            roster.Register(inKeep, null);
+
+            using (new AllowedThread())
+            {
+                Assert.Same(failure, Assert.Throws<InvalidOperationException>(() =>
+                    LocationCharacterListPatches.AddEntry(
+                        roster, client.Location, LocationRosterSetup.CreateEntry(heroCharacter), null)));
+            }
+
+            // Vanilla's hero add already took the hero out of the keep.
+            Assert.Empty(keep.GetCharacterList());
+            var stale = Assert.Single(client.Location.GetCharacterList());
+            Assert.False(roster.IsSynced(stale));
+            using (new AllowedThread())
+            {
+                LocationCharacterListPatches.AddEntry(
+                    roster, client.Location, LocationRosterSetup.CreateEntry(heroCharacter), null);
+            }
+            var retried = Assert.Single(client.Location.GetCharacterList());
+            Assert.NotSame(stale, retried);
+            Assert.True(roster.IsSynced(retried));
+        });
+    }
+
+    // Built on the client, as in LocationCharacterListSyncTests: synced heroes are not linked to their character there.
+    private static CharacterObject CreateClientHeroCharacter()
+    {
+        using (new AllowedThread())
+        {
+            var heroCharacter = GameObjectCreator.CreateInitializedObject<CharacterObject>();
+            // Building the roster entry derives a face seed from the character's StringId.
+            heroCharacter.StringId = "client_hero";
+            var culture = heroCharacter.Culture;
+            culture.DefaultBattleEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            culture.DefaultStealthEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            culture.DefaultStealthEquipmentRoster.AllEquipments[0]._itemSlots[0].Item =
+                GameObjectCreator.CreateInitializedObject<ItemObject>();
+            var hero = HeroCreator.CreateSpecialHero(heroCharacter);
+            // CreateSpecialHero gives the hero a copy of its template, so link both ways as a campaign hero is.
+            hero._characterObject = heroCharacter;
+            heroCharacter.HeroObject = hero;
+            return heroCharacter;
+        }
     }
 }
