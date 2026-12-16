@@ -1,6 +1,5 @@
 ﻿using Common.Logging;
 using Serilog;
-using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using TaleWorlds.Core;
@@ -41,17 +40,14 @@ public interface IBattleCompletionTracker
         out int hostEpoch,
         out int memberCount);
 
-    /// <summary>Ignores a refusal whose finalize arrived before the current mission started.</summary>
+    /// <summary>Keeps the battle's refused finalize, unless it arrived before the current mission started.</summary>
     void RecordRefusedFinalize(string instanceId, long arrivedAt);
+
+    /// <summary>Whether the battle has a kept refused finalize, without consuming it.</summary>
+    bool HasRefusedFinalize(string instanceId);
 
     /// <summary>Consumes the refusal only when there is no host result waiting for consensus.</summary>
     bool TryTakeRefusedFinalize(string instanceId);
-
-    void ForgetRefusedFinalize(string instanceId);
-
-    /// <summary>Stamps the battle's current mission start on the <see cref="Stopwatch"/> clock that a refusal's arrival
-    /// uses. A first member's <see cref="ResetMember"/> clears it, so call this after that.</summary>
-    void MissionStarted(string instanceId);
 
     void HostAssigned(string instanceId, string hostControllerId, int hostEpoch);
 
@@ -59,7 +55,11 @@ public interface IBattleCompletionTracker
     void StopWaitingForMembers(string instanceId);
 
     void MemberDeparted(string instanceId, string controllerId);
-    void ResetMember(string instanceId, string controllerId, bool isFirstMember);
+
+    /// <summary>Drops the member's report. A first member starts a new mission: it clears the battle's state and keeps
+    /// <paramref name="startedAt"/>, if given, on the <see cref="Stopwatch"/> clock a refusal's arrival uses.</summary>
+    void ResetMember(string instanceId, string controllerId, bool isFirstMember, long? startedAt);
+
     void Clear(string instanceId);
 }
 
@@ -77,14 +77,6 @@ public class BattleCompletionTracker : IBattleCompletionTracker
     private readonly HashSet<string> refusedFinalizes = new();
     // When each battle's current mission started, so a refusal that arrived before it is not that mission's Leave.
     private readonly Dictionary<string, long> missionStartedAt = new();
-    private readonly Func<long> timestamp;
-
-    public BattleCompletionTracker() : this(Stopwatch.GetTimestamp) { }
-
-    internal BattleCompletionTracker(Func<long> timestamp)
-    {
-        this.timestamp = timestamp;
-    }
 
     public bool TryRecordResult(
         string instanceId,
@@ -213,6 +205,15 @@ public class BattleCompletionTracker : IBattleCompletionTracker
         }
     }
 
+    public bool HasRefusedFinalize(string instanceId)
+    {
+        if (string.IsNullOrEmpty(instanceId))
+            return false;
+
+        lock (gate)
+            return refusedFinalizes.Contains(instanceId);
+    }
+
     public bool TryTakeRefusedFinalize(string instanceId)
     {
         if (string.IsNullOrEmpty(instanceId))
@@ -225,24 +226,6 @@ public class BattleCompletionTracker : IBattleCompletionTracker
 
             return refusedFinalizes.Remove(instanceId);
         }
-    }
-
-    public void ForgetRefusedFinalize(string instanceId)
-    {
-        if (string.IsNullOrEmpty(instanceId))
-            return;
-
-        lock (gate)
-            refusedFinalizes.Remove(instanceId);
-    }
-
-    public void MissionStarted(string instanceId)
-    {
-        if (string.IsNullOrEmpty(instanceId))
-            return;
-
-        lock (gate)
-            missionStartedAt[instanceId] = timestamp();
     }
 
     public void HostAssigned(string instanceId, string hostControllerId, int hostEpoch)
@@ -271,7 +254,7 @@ public class BattleCompletionTracker : IBattleCompletionTracker
             membersNotAwaited.Add(instanceId);
     }
 
-    public void ResetMember(string instanceId, string controllerId, bool isFirstMember)
+    public void ResetMember(string instanceId, string controllerId, bool isFirstMember, long? startedAt)
     {
         if (string.IsNullOrEmpty(instanceId) || string.IsNullOrEmpty(controllerId))
             return;
@@ -279,7 +262,11 @@ public class BattleCompletionTracker : IBattleCompletionTracker
         lock (gate)
         {
             if (isFirstMember)
+            {
                 ClearInternal(instanceId);
+                if (startedAt.HasValue)
+                    missionStartedAt[instanceId] = startedAt.Value;
+            }
 
             if (participants.TryGetValue(instanceId, out var instanceParticipants))
                 instanceParticipants.Remove(controllerId);

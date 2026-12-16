@@ -226,7 +226,6 @@ internal class BattleSimulationRunHandler : IHandler
             // Simulating is fighting the battle again, so an earlier mission retreat must not cost the requester the loot.
             retreatedPartyTracker.MarkReentered(mapEvent, attackerParty.Party);
             setupAccepted = true;
-            messageBroker.Publish(this, new BattleSimulationStarted(mapEventId));
         }, blocking: true, context: nameof(Handle_NetworkBattleStartRequest));
 
         if (!setupAccepted)

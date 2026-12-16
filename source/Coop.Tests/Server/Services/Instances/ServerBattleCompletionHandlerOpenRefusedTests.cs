@@ -92,7 +92,8 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
             playerManager,
             hostRegistry.Object,
             completionTracker.Object,
-            Mock.Of<IBattleTroopReserveBuilder>());
+            Mock.Of<IBattleTroopReserveBuilder>(),
+            Mock.Of<IStalledMapEventResolver>());
 
         var hostPeer = RegisterPlayer(HostControllerId, port: 52200);
         Assert.True(missionManager.TryEnterMission(hostPeer, HostControllerId, MapEventId, out _));

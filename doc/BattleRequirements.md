@@ -179,9 +179,10 @@ mutual exclusion resets when the battle instance is destroyed.
 
 Exception: the server ends the map event without a result once all of these hold when it checks:
 the mission is empty, it recorded the side leader's refused finalize (its Leave or vanilla's early
-finalize, refused because another player hosted), there is no host result, and no accepted join is
-still pending. A new mission on the map event or a player simulation started on it drops that
-recorded refusal: the new mission needs its own Leave, and a simulation now runs on the battle.
+finalize, refused because another player hosted), there is no host result, no accepted join is
+still pending and no player simulation runs on the map event. A new mission on the map event drops
+that recorded refusal, since the new mission needs its own Leave. A simulation only holds it back:
+if the simulation is cancelled, the server checks again and ends the map event.
 
 ---
 

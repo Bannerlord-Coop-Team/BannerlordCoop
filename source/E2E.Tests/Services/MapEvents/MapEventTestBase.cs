@@ -418,7 +418,7 @@ public abstract class MapEventTestBase : IDisposable
 
     /// <summary>
     /// Requests a simulation of the context's battle for the client's party (the attacker unless <paramref name="partyId"/>
-    /// is given) and asserts the server accepts it and tells its own handlers the simulation started.
+    /// is given) and asserts the server accepts it.
     /// </summary>
     protected void StartAcceptedSimulation(EnvironmentInstance client, MapEventContext context, string? partyId = null)
     {
@@ -427,8 +427,6 @@ public abstract class MapEventTestBase : IDisposable
             requestId, (int)BattleStartMode.Simulation, context.MapEventId, partyId ?? context.AttackerPartyId));
         Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>(),
             reply => reply.RequestId == requestId).Accepted);
-        Assert.Single(Server.InternalMessages.GetMessages<BattleSimulationStarted>(),
-            started => started.MapEventId == context.MapEventId);
     }
 
     /// <summary>

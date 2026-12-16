@@ -160,10 +160,7 @@ internal class BattleFinalizeHandler : IHandler
             {
                 Logger.Information("Refused finalize of {MapEventId} from non-host peer {PeerId}",
                     payload.What.MapEventId, requester.Id);
-                // Coop's Leave sends this finalize only for a side leader (joiners use PlayerLeaveBattleAttempted).
-                // Vanilla's FinalizeEvent can also send it from a non-leader, and that refusal is not kept.
-                if (LeadsItsSide(requestingPlayer, payload.What.MapEventId))
-                    messageBroker.Publish(this, new SideLeaderFinalizeRefused(payload.What.MapEventId, arrivedAt));
+                KeepSideLeaderRefusal(requestingPlayer, payload.What.MapEventId, arrivedAt);
                 return;
             }
 
@@ -238,21 +235,24 @@ internal class BattleFinalizeHandler : IHandler
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
     }
 
-    private bool LeadsItsSide(Player player, string mapEventId)
+    // Keeps a side leader's refused finalize (BR-017). Coop's Leave sends a finalize only for a side leader (joiners
+    // use PlayerLeaveBattleAttempted); vanilla's FinalizeEvent can also send one from a non-leader, which is not kept.
+    private void KeepSideLeaderRefusal(Player player, string mapEventId, long arrivedAt)
     {
         if (player == null)
-            return false;
+            return;
 
         if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
-            return false;
+            return;
 
         if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
         {
             Logger.Debug("Not keeping the refused finalize of {MapEventId}: the map event is gone", mapEventId);
-            return false;
+            return;
         }
 
-        return party.MapEvent == mapEvent && party.Party.LeadsItsMapEventSide();
+        if (party.MapEvent == mapEvent && party.Party.LeadsItsMapEventSide())
+            messageBroker.Publish(this, new SideLeaderFinalizeRefused(mapEventId, arrivedAt));
     }
 
     private bool HasConnectedPlayerOnSameSide(MobileParty party)

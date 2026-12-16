@@ -79,7 +79,7 @@ public class BattleCompletionTrackerTests
 
         Assert.False(tracker.TryRecordResult(
             "battle", "successor", BattleState.AttackerVictory, 1, members, "host", 1, out _));
-        tracker.ResetMember("battle", "successor", isFirstMember: false);
+        tracker.ResetMember("battle", "successor", isFirstMember: false, startedAt: null);
         Assert.False(tracker.TryRecordResult(
             "battle", "host", BattleState.AttackerVictory, 1, members, "host", 1, out _));
     }
@@ -402,8 +402,8 @@ public class BattleCompletionTrackerTests
     [InlineData(99, false)]
     public void RefusedFinalize_IsKeptOnlyWhenItArrivedOnceTheMissionStarted(long arrivedAt, bool kept)
     {
-        var tracker = new BattleCompletionTracker(() => 100);
-        tracker.MissionStarted("battle");
+        var tracker = CreateTracker();
+        tracker.ResetMember("battle", "host", isFirstMember: true, startedAt: 100);
 
         tracker.RecordRefusedFinalize("battle", arrivedAt);
 

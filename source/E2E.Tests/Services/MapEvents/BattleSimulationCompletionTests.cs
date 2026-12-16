@@ -116,15 +116,16 @@ public class BattleSimulationCompletionTests : MapEventTestBase
         }, MapEventDisabledMethods);
     }
 
-    // The server's own simulation start drops a side leader's refused finalize, so the join that held the battle
-    // expiring later does not end the battle under the simulation (BR-017).
+    // A side leader's refused finalize waits while a simulation owns the battle, so the expiring join does not end it
+    // there. A joiner's cancel takes its own party out of the battle, and that leave applies the kept refusal (BR-017).
     [Fact]
     [Trait("Requirement", "BR-017")]
-    public void SimulationAcceptedWhileAJoinHeldTheBattle_KeepsItWhenTheJoinExpires()
+    public void SimulationAcceptedWhileAJoinHeldTheBattle_KeepsTheRefusalUntilTheJoinerCancelsIt()
     {
         var context = CreateServerMapEvent();
         var client = Clients.First();
-        RegisterAsPlayerParty("1", TestEnvironment.CreateRegisteredObject<Hero>(), context.AttackerPartyId);
+        var joinerPartyId = JoinNewServerPartyToSide(context.MapEventId, BattleSideEnum.Attacker);
+        RegisterAsPlayerParty("1", TestEnvironment.CreateRegisteredObject<Hero>(), joinerPartyId);
         Server.Resolve<IPlayerManager>().BindRegisteredPeer("1", client.NetPeer);
         var expiries = new List<string>();
         void RecordExpiry(string message)
@@ -143,7 +144,7 @@ public class BattleSimulationCompletionTests : MapEventTestBase
                 broker.Publish(Clients.Last().NetPeer,
                     new BattleJoinAccepted(context.MapEventId, "joiner", Guid.NewGuid()));
                 broker.Publish(this, new SideLeaderFinalizeRefused(context.MapEventId, Stopwatch.GetTimestamp()));
-                StartAcceptedSimulation(client, context);
+                StartAcceptedSimulation(client, context, joinerPartyId);
 
                 broker.Publish(this, new CampaignTick());
 
@@ -152,7 +153,14 @@ public class BattleSimulationCompletionTests : MapEventTestBase
                 Assert.Single(expiries);
                 Assert.Empty(Server.InternalMessages.GetMessages<MapEventFinalizeAttempted>());
                 Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _),
-                    "the expired join applied a refusal the simulation had dropped");
+                    "the expired join applied the refusal under the simulation");
+
+                broker.Publish(client.NetPeer, new NetworkCancelBattleSimulation(context.MapEventId));
+
+                Assert.Single(Server.InternalMessages.GetMessages<PlayerLeaveBattleAttempted>());
+                Assert.Single(Server.InternalMessages.GetMessages<MapEventFinalizeAttempted>());
+                Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _),
+                    "the cancelled simulation left the refused battle open");
             }, MapEventDisabledMethods);
         }
         finally
