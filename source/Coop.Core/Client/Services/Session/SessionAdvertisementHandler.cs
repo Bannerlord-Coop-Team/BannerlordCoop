@@ -5,6 +5,7 @@ using Common.Network.Session;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common.Configuration;
 using GameInterface.Services.GameDebug.Messages;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client.Services.Session;
 
@@ -63,8 +64,9 @@ public class SessionAdvertisementHandler : IHandler
 
             if (!info.HasAddress && !sessionTunnelHost.IsListening)
             {
-                messageBroker.Publish(this, new SendInformationMessage(
-                    "Steam invites are on but no public address or Steam relay is available; friends cannot connect"));
+                var unreachable = new TextObject("{=str_coop_session_invites_unreachable}" +
+                    "Steam invites are on but no public address or Steam relay is available; friends cannot connect");
+                messageBroker.Publish(this, new ShowLocalizedInformation(unreachable));
             }
         }, context: "AdvertiseSession");
     }

@@ -168,6 +168,8 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Agent), nameof(Agent.SetAlarmState), nameof(Agent_SetAlarmState));
         Prefix(typeof(Agent), nameof(Agent.ResetEnemyCaches), nameof(Agent_ResetEnemyCaches));
         Prefix(typeof(Agent), nameof(Agent.FadeIn), nameof(Agent_FadeIn));
+        // The routed-blow attacker check (and the battle's visibility sweep) reads an agent's render switch.
+        Prefix(typeof(Agent), nameof(Agent.GetRenderCheckEnabled), nameof(Agent_GetRenderCheckEnabled));
         // Retreat/adoption paths: own-party classification reads the origin, the adoption clears a mount's
         // interpolation target, and the retreat despawn fades the withdrawing troops out.
         Prefix(typeof(Agent), "get_Origin", nameof(Agent_get_Origin));
@@ -211,6 +213,7 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Agent), "get_MovementLockedState", nameof(Agent_get_MovementLockedState));
         Prefix(typeof(Agent), nameof(Agent.GetTargetPosition), nameof(Agent_GetTargetPosition));
         Prefix(typeof(Agent), nameof(Agent.GetTargetDirection), nameof(Agent_GetTargetDirection));
+        Prefix(typeof(Agent), nameof(Agent.SetTargetAgent), nameof(Agent_SetTargetAgent));
         Prefix(typeof(Agent), nameof(Agent.SetTargetPosition), nameof(Agent_SetTargetPosition));
         Prefix(typeof(Agent), nameof(Agent.SetTargetPositionAndDirection), nameof(Agent_SetTargetPositionAndDirection));
         Prefix(typeof(Agent), nameof(Agent.ClearTargetFrame), nameof(Agent_ClearTargetFrame));
@@ -1019,6 +1022,14 @@ public sealed class MissionEngineFixture : IDisposable
         return !AgentMirror.TryGet(__instance, out _);
     }
 
+    // Headless agents are never hidden, so a mirrored agent always renders.
+    private static bool Agent_GetRenderCheckEnabled(Agent __instance, ref bool __result)
+    {
+        if (!AgentMirror.TryGet(__instance, out _)) return true;
+        __result = true;
+        return false;
+    }
+
     private static bool Agent_FadeIn(Agent __instance)
     {
         // No visual loop headless — accept the call so freshly spawned (reinforcement) agents don't deref natives.
@@ -1224,6 +1235,13 @@ public sealed class MissionEngineFixture : IDisposable
     {
         if (!AgentMirror.TryGet(__instance, out var m)) return true;
         __result = m.LastTargetDirection;
+        return false;
+    }
+
+    private static bool Agent_SetTargetAgent(Agent __instance, Agent agent)
+    {
+        if (!AgentMirror.TryGet(__instance, out var mirror)) return true;
+        mirror.TargetAgent = agent;
         return false;
     }
 
