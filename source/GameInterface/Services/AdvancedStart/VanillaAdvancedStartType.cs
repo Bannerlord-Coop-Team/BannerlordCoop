@@ -38,28 +38,28 @@ internal sealed class VanillaAdvancedStartType : IAdvancedStartType
     internal static readonly VanillaAdvancedStartType[] All =
     {
         new VanillaAdvancedStartType(StartOptionIds.StartTypeOutlawId, changesWorld: false, needsKingdom: false,
-            startTypes => startTypes?.Outlaw, (behavior, _) => behavior.StartGameAsOutlaw()),
+            config => config?.Outlaw, (behavior, _) => behavior.StartGameAsOutlaw()),
         new VanillaAdvancedStartType(StartOptionIds.StartTypeBeggarId, changesWorld: false, needsKingdom: false,
-            startTypes => startTypes?.Beggar, (behavior, _) => behavior.StartGameAsBeggar()),
+            config => config?.Beggar, (behavior, _) => behavior.StartGameAsBeggar()),
         new VanillaAdvancedStartType(StartOptionIds.StartTypeTraderId, changesWorld: true, needsKingdom: false,
-            startTypes => startTypes?.Trader, (behavior, _) => behavior.StartGameAsTrader(),
+            config => config?.Trader, (behavior, _) => behavior.StartGameAsTrader(),
             // Vanilla's trader start picks its caravan leader from the companions it just handed out, and throws
             // when earlier joiners' starts left no free wanderer to hand out.
             canRunInWorld: () => Hero.AllAliveHeroes.Any(candidate => candidate.IsWanderer && candidate.IsActive && candidate.CompanionOf == null)),
         new VanillaAdvancedStartType(StartOptionIds.StartTypeMercenaryId, changesWorld: true, needsKingdom: true,
-            startTypes => startTypes?.Mercenary, (behavior, kingdomId) => behavior.StartGameAsMercenary(kingdomId)),
+            config => config?.Mercenary, (behavior, kingdomId) => behavior.StartGameAsMercenary(kingdomId)),
         new VanillaAdvancedStartType(StartOptionIds.StartTypeVassalId, changesWorld: true, needsKingdom: true,
-            startTypes => startTypes?.Vassal, (behavior, kingdomId) => behavior.StartGameAsVassal(kingdomId)),
+            config => config?.Vassal, (behavior, kingdomId) => behavior.StartGameAsVassal(kingdomId)),
         new VanillaAdvancedStartType(StartOptionIds.StartTypeKingId, changesWorld: true, needsKingdom: true,
-            startTypes => startTypes?.King, (behavior, kingdomId) => behavior.StartGameAsRuler(kingdomId)),
+            config => config?.King, (behavior, kingdomId) => behavior.StartGameAsRuler(kingdomId)),
     };
 
-    private readonly Func<AdvancedStartTypesConfigData, bool?> isEnabled;
+    private readonly Func<AdvancedStartConfigData, bool?> isEnabled;
     private readonly Action<CampaignAdvancedStartingPlayerOptionsCampaignBehavior, string> run;
     private readonly Func<bool> canRunInWorld;
 
     private VanillaAdvancedStartType(string id, bool changesWorld, bool needsKingdom,
-        Func<AdvancedStartTypesConfigData, bool?> isEnabled,
+        Func<AdvancedStartConfigData, bool?> isEnabled,
         Action<CampaignAdvancedStartingPlayerOptionsCampaignBehavior, string> run,
         Func<bool> canRunInWorld = null)
     {
@@ -75,7 +75,7 @@ internal sealed class VanillaAdvancedStartType : IAdvancedStartType
     public bool ChangesWorld { get; }
     public bool NeedsKingdom { get; }
 
-    public bool IsOffered(AdvancedStartConfigData config) => isEnabled(config?.StartTypes) != false;
+    public bool IsOffered(AdvancedStartConfigData config) => isEnabled(config) != false;
 
     public bool CanRunInWorld() => canRunInWorld?.Invoke() ?? true;
 

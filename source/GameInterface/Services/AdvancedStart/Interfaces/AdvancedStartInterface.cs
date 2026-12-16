@@ -197,7 +197,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
             joinableKingdomIds: joinableKingdomIds);
 
         var withoutDefault = WithStartTypes(offeredIds);
-        if (config?.StartTypes?.Default == false && HasPickableStartType(withoutDefault)) return withoutDefault;
+        if (config?.Default == false && HasPickableStartType(withoutDefault)) return withoutDefault;
 
         return WithStartTypes(new[] { StartOptionIds.StartTypeDefaultId }.Concat(offeredIds));
     }

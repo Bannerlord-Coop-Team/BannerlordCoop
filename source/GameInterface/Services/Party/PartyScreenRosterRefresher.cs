@@ -53,8 +53,8 @@ internal readonly struct PartyScreenSelectionIdentity
 /// </summary>
 internal class PartyScreenRosterRefresher : IPartyScreenRosterRefresher
 {
-    private const string PendingChangesResetMessage =
-        "Party updated. Pending changes reset.";
+    private static TextObject PendingChangesResetMessage =>
+        new TextObject("{=str_coop_party_pending_changes_reset}Party updated. Pending changes reset.");
 
     private static readonly ILogger Logger = LogManager.GetLogger<PartyScreenRosterRefresher>();
     private readonly IPartyScreenRosterBaselineProvider baselineProvider;
@@ -489,8 +489,9 @@ internal class PartyScreenRosterRefresher : IPartyScreenRosterRefresher
 
     private static void NotifyPendingChangesReset()
     {
-        Logger.Information(PendingChangesResetMessage);
-        MBInformationManager.AddQuickInformation(new TextObject(PendingChangesResetMessage));
+        TextObject message = PendingChangesResetMessage;
+        Logger.Information(message.ToString());
+        MBInformationManager.AddQuickInformation(message);
     }
 
     /// <summary>

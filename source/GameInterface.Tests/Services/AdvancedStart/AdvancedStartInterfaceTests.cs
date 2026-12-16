@@ -42,12 +42,14 @@ public class AdvancedStartInterfaceTests : IDisposable
     [InlineData(null, true, false)]
     public void OffersWorldStarts_FollowsTheConfig(bool? enabled, bool onlyLocalStarts, bool expected)
     {
+        bool? worldStart = onlyLocalStarts ? false : null;
         var config = new AdvancedStartConfigData
         {
             Enabled = enabled,
-            StartTypes = onlyLocalStarts
-                ? new AdvancedStartTypesConfigData { Trader = false, Mercenary = false, Vassal = false, King = false }
-                : null,
+            Trader = worldStart,
+            Mercenary = worldStart,
+            Vassal = worldStart,
+            King = worldStart,
         };
 
         Assert.Equal(expected, AdvancedStartInterface.OffersWorldStarts(VanillaAdvancedStartType.All, config));
@@ -411,7 +413,7 @@ public class AdvancedStartInterfaceTests : IDisposable
     {
         var policy = AdvancedStartInterface.CreatePolicy(VanillaAdvancedStartType.All.Where(startType => startType.Id == "king"),
             new[] { new FakeModifier("PersonalShip", limit: 1) },
-            new AdvancedStartConfigData { StartTypes = new AdvancedStartTypesConfigData { Default = false } },
+            new AdvancedStartConfigData { Default = false },
             true, Array.Empty<string>(), new[] { "vlandia" });
 
         Assert.Equal(new[] { "default", "king" }, policy.StartTypes);
@@ -422,10 +424,7 @@ public class AdvancedStartInterfaceTests : IDisposable
         string[] playerRuled, string[] joinable) =>
         AdvancedStartInterface.CreatePolicy(VanillaAdvancedStartType.All.Where(startType => startTypes.Contains(startType.Id)),
             Array.Empty<IAdvancedStartModifier>(),
-            new AdvancedStartConfigData
-            {
-                StartTypes = new AdvancedStartTypesConfigData { Default = startTypes.Contains("default") ? null : false },
-            },
+            new AdvancedStartConfigData { Default = startTypes.Contains("default") ? null : false },
             worldStarted, playerRuled, joinable);
 
     private AdvancedStartInterface CreateInterface(params IAdvancedStartModifier[] modifiers) =>

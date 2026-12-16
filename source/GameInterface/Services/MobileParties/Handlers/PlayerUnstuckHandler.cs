@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Network;
 using Common.Util;
+using GameInterface.Localization;
 using GameInterface.Services.BugReporting;
 using GameInterface.Services.MobileParties.Messages.Unstuck;
 using GameInterface.Services.ObjectManager;
@@ -19,7 +20,7 @@ using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
-using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MobileParties.Handlers;
 
@@ -187,25 +188,28 @@ internal class PlayerUnstuckHandler : IHandler
         {
             // The captivity release flow owns the menus and the party restore; racing it here would
             // fight the release that the server just started.
-            actions.Add("Awaiting the server captivity release; local state is restored by the release flow.");
+            actions.Add(new TextObject("{=str_coop_unstuck_awaiting_captivity_release}" +
+                "Awaiting the server captivity release; local state is restored by the release flow.").ToString());
         }
         else if (PlayerEncounter.Current != null || mainParty.CurrentSettlement != null || GetLocalEncounterSettlementSafe() != null)
         {
-            TryStep(actions, "local encounter cleanup", () =>
+            var cleanupFailed = new TextObject("{=str_coop_unstuck_encounter_cleanup_failed}Failed to clear the local encounter: {ERROR}");
+            TryStep(actions, "local encounter cleanup", cleanupFailed, () =>
             {
                 using (new AllowedThread())
                 {
                     settlementInterface.EndSettlementEncounter();
                 }
-                return "Cleared the local settlement/encounter state.";
+                return new TextObject("{=str_coop_unstuck_cleared_local_encounter}Cleared the local settlement/encounter state.");
             });
         }
         else if (GetCurrentMenuContextSafe() != null)
         {
-            TryStep(actions, "menu exit", () =>
+            var menuExitFailed = new TextObject("{=str_coop_unstuck_menu_exit_failed}Failed to exit the game menu: {ERROR}");
+            TryStep(actions, "menu exit", menuExitFailed, () =>
             {
                 GameMenu.ExitToLast();
-                return "Exited the stuck game menu.";
+                return new TextObject("{=str_coop_unstuck_exited_menu}Exited the stuck game menu.");
             });
         }
 
@@ -213,16 +217,17 @@ internal class PlayerUnstuckHandler : IHandler
         ShowReport(actions);
     }
 
-    private static void TryStep(List<string> actions, string step, Func<string> apply)
+    private static void TryStep(List<string> actions, string step, TextObject failedText, Func<TextObject> apply)
     {
         try
         {
-            actions.Add(apply());
+            actions.Add(apply().ToString());
         }
         catch (Exception e)
         {
             Logger.Error(e, "Unstuck step {Step} failed", step);
-            actions.Add($"Failed {step}: {e.GetType().Name} ({e.Message}).");
+            TextObject error = LiteralText.From($"{e.GetType().Name} ({e.Message})");
+            actions.Add(failedText.SetTextVariable("ERROR", error).ToString());
         }
     }
 
@@ -256,16 +261,11 @@ internal class PlayerUnstuckHandler : IHandler
 
     private static void ShowReport(List<string> actions)
     {
-        try
+        foreach (var action in actions)
         {
-            foreach (var action in actions)
-            {
-                InformationManager.DisplayMessage(new InformationMessage($"[Unstuck] {action}"));
-            }
-        }
-        catch (Exception e)
-        {
-            Logger.Error(e, "Failed to display the unstuck report");
+            var line = new TextObject("{=str_coop_unstuck_report_line}[Unstuck] {ACTION}")
+                .SetTextVariable("ACTION", LiteralText.From(action));
+            InformationText.Show(line);
         }
     }
 }

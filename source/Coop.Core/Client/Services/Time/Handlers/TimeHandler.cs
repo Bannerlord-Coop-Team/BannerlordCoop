@@ -10,6 +10,7 @@ using GameInterface.Services.Heroes.Interaces;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.MapEvents;
 using Serilog;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client.Services.Time.Handlers
 {
@@ -20,7 +21,8 @@ namespace Coop.Core.Client.Services.Time.Handlers
     {
         private static readonly ILogger Logger = LogManager.GetLogger<TimeHandler>();
 
-        private const string HostOnlyTimeControlsMessage = "Only the host can pause or change the game speed on this server.";
+        private static TextObject HostOnlyTimeControlsMessage =>
+            new TextObject("{=str_coop_time_host_only_controls}Only the host can pause or change the game speed on this server.");
 
         private readonly IMessageBroker messageBroker;
         private readonly INetwork network;
@@ -54,13 +56,13 @@ namespace Coop.Core.Client.Services.Time.Handlers
             // Nothing to revert here, the time buttons show the server's mode again on the next tick
             if (!ModConfigProvider.ModOptions.AllowClientTimeControls)
             {
-                messageBroker.Publish(this, new SendInformationMessage(HostOnlyTimeControlsMessage));
+                messageBroker.Publish(this, new ShowLocalizedInformation(HostOnlyTimeControlsMessage));
                 return;
             }
 
             if (mapEventState.IsBlocked && newMode == TimeControlEnum.Play_2x)
             {
-                messageBroker.Publish(this, new SendInformationMessage(mapEventState.BlockedMessage));
+                messageBroker.Publish(this, new ShowLocalizedInformation(mapEventState.BlockedMessage));
                 return;
             }
 
@@ -83,14 +85,10 @@ namespace Coop.Core.Client.Services.Time.Handlers
             var wasBlocked = mapEventState.IsBlocked;
             mapEventState = MapEventFastForwardState.FromNetworkMessage(obj.What);
 
-            if (mapEventState.IsBlocked && !wasBlocked)
-            {
-                messageBroker.Publish(this, new SendInformationMessage(MapEventTimeControlMessages.FastForwardDisabled));
-            }
-            else if (!mapEventState.IsBlocked && wasBlocked)
-            {
-                messageBroker.Publish(this, new SendInformationMessage(MapEventTimeControlMessages.FastForwardEnabled));
-            }
+            TextObject notice = MapEventTimeControlMessages.ForLockChange(wasBlocked, mapEventState.IsBlocked);
+            if (notice == null) return;
+
+            messageBroker.Publish(this, new ShowLocalizedInformation(notice));
         }
 
         internal void Handle_NetworkTimeSpeedChanged(MessagePayload<NetworkChangeTimeControlMode> obj)
@@ -108,7 +106,7 @@ namespace Coop.Core.Client.Services.Time.Handlers
 
             public int PlayersInMapEvent { get; }
             public bool IsBlocked => PlayersInMapEvent > 0;
-            public string BlockedMessage => MapEventTimeControlMessages.FastForwardBlocked(PlayersInMapEvent);
+            public TextObject BlockedMessage => MapEventTimeControlMessages.FastForwardBlocked(PlayersInMapEvent);
 
             private MapEventFastForwardState(int playersInMapEvent)
             {

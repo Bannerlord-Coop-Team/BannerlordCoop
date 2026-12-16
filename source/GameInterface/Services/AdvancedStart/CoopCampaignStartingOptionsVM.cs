@@ -10,12 +10,12 @@ namespace GameInterface.Services.AdvancedStart;
 
 /// <summary>
 /// Vanilla's starting options view model with its cards and buttons worded for joining a co-op server:
-/// whichever button sends the hero to the server reads "Join Coop" (str_coop_advanced_start_join).
+/// whichever button sends the hero to the server reads "Join Coop".
 /// When the host switched the default start off, it opens on the options and Back leaves.
 /// </summary>
 internal sealed class CoopCampaignStartingOptionsVM : CampaignStartingOptionsVM
 {
-    private static string JoinLabel => GameTexts.FindText("str_coop_advanced_start_join").ToString();
+    private static string JoinLabel => new TextObject(ReplaceCharacterReviewStageTextPatch.JoinCoopText).ToString();
 
     private readonly bool openOnOptions;
 

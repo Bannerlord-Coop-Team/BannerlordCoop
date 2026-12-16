@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using GameInterface.Services.MapEvents.TroopSupply;
 using ProtoBuf;
 
 namespace GameInterface.Services.Hideouts.Messages;
@@ -10,10 +11,10 @@ internal readonly struct NetworkHideoutRaidEntryRequest : ICommand
     [ProtoMember(2)] public readonly string SettlementId;
     [ProtoMember(3)] public readonly bool IsDirectAssault;
     [ProtoMember(4)] public readonly bool QueryOnly;
-    [ProtoMember(5)] public readonly HideoutTroopSelectionEntry[] Troops;
+    [ProtoMember(5)] public readonly TroopSelectionEntry[] Troops;
 
     public NetworkHideoutRaidEntryRequest(string requestId, string settlementId, bool isDirectAssault,
-        bool queryOnly, HideoutTroopSelectionEntry[] troops)
+        bool queryOnly, TroopSelectionEntry[] troops)
     {
         RequestId = requestId;
         SettlementId = settlementId;

@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
 using TaleWorlds.CampaignSystem.CharacterCreationContent;
-using TaleWorlds.Core;
 using TaleWorlds.Core.ViewModelCollection;
 using TaleWorlds.Localization;
 
@@ -41,6 +40,7 @@ internal class SkipCampaignOptionsPatch
 internal static class ReplaceCharacterReviewStageTextPatch
 {
     internal const string VanillaNextText = "{=Rvr1bcu8}Next";
+    internal const string JoinCoopText = "{=str_coop_character_creation_join_coop}Join Coop";
 
     private static readonly MethodInfo GetAffirmativeButtonTextMethod = AccessTools.Method(typeof(ReplaceCharacterReviewStageTextPatch), nameof(GetAffirmativeButtonText));
 
@@ -68,6 +68,6 @@ internal static class ReplaceCharacterReviewStageTextPatch
             advancedStartInterface.WillShowStartOptions())
             return VanillaNextText;
 
-        return GameTexts.FindText("str_coop_advanced_start_join").ToString();
+        return JoinCoopText;
     }
 }

@@ -11,7 +11,6 @@ using Coop.Tests.Mocks;
 using GameInterface.Services.AdvancedStart.Data;
 using GameInterface.Services.AdvancedStart.Interfaces;
 using GameInterface.Services.Entity;
-using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.Heroes.Data;
 using GameInterface.Services.Heroes.Interfaces;
@@ -342,7 +341,7 @@ namespace Coop.Tests.Server.Connections.States
                 playerPeer, new NetworkTransferNewHero("MyId", Array.Empty<byte>(), selections)));
 
             // Assert
-            var notices = serverComponent.TestNetwork.GetPeerMessagesFromType<SendInformationMessage>(playerPeer);
+            var notices = serverComponent.TestNetwork.GetPeerMessagesFromType<NetworkAdvancedStartNotApplied>(playerPeer);
             Assert.Equal(expectedNotices, notices.Count());
         }
 
