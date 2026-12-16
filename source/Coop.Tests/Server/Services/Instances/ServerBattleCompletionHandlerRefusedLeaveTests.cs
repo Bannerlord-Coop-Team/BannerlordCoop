@@ -20,6 +20,7 @@ using Moq;
 using Serilog;
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Net;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -104,6 +105,23 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         var diagnostics = missionManager.GetDiagnostics();
         Assert.Equal(0, diagnostics.ConcludingInstances);
         Assert.Equal(0, diagnostics.ConclusionTombstones);
+    }
+
+    // A finalize that leaves the battle open keeps the leader's only Leave, so the conclusion retry applies it again.
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void FinalizeLeavingTheBattleOpen_RetriesTheRefusedLeave()
+    {
+        handler.ConclusionRetryDelay = TimeSpan.Zero;
+        SetAssignment(keptAfterResult: false);
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
+        Retreats(leaderPeer, LeaderControllerId);
+        Retreats(hostPeer, HostControllerId);
+        Assert.Single(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+
+        Publish(this, new CampaignTick());
+
+        Assert.Equal(2, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
     }
 
     // A refusal recorded for an already empty mission gets no later departure to apply it, so recording applies it.

@@ -339,7 +339,9 @@ patch and no `PlayerLeaveBattle` message — both were removed):
                                                        // a side leader's refusal is kept and can finalize
                                                        // the map event later (BR-017 exception)
      mapEvent.FinalizeEventAux()                       // authoritative finalize
-     Send(payload.Who, NetworkMapEventFinalized)       // back to the requesting client
+     if (player parties were in it) PvpEncounterCloseSender.Send(...)
+                                                       // closes every involved player party's encounter
+     else Send(payload.Who, NetworkMapEventFinalized)  // back to the requesting client, if any
 
 [Requesting client] Handle_NetworkMapEventFinalized → GameMenu.ExitToLast()
 ```

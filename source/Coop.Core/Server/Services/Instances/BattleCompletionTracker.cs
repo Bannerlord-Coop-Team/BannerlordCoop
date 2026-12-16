@@ -43,11 +43,9 @@ public interface IBattleCompletionTracker
     /// <summary>Keeps the battle's refused finalize, unless it arrived before the current mission started.</summary>
     void RecordRefusedFinalize(string instanceId, long arrivedAt);
 
-    /// <summary>Whether <see cref="TryTakeRefusedFinalize"/> would take the refusal now, without consuming it.</summary>
-    bool HasRefusedFinalize(string instanceId);
-
-    /// <summary>Consumes the refusal only when there is no host result waiting for consensus.</summary>
-    bool TryTakeRefusedFinalize(string instanceId);
+    /// <summary>Whether the battle's kept refused finalize can be applied now; false while a host result waits for
+    /// consensus. The refusal stays until the battle's state is cleared.</summary>
+    bool CanApplyRefusedFinalize(string instanceId);
 
     void HostAssigned(string instanceId, string hostControllerId, int hostEpoch);
 
@@ -205,28 +203,13 @@ public class BattleCompletionTracker : IBattleCompletionTracker
         }
     }
 
-    public bool HasRefusedFinalize(string instanceId)
+    public bool CanApplyRefusedFinalize(string instanceId)
     {
         if (string.IsNullOrEmpty(instanceId))
             return false;
 
         lock (gate)
-            return CanTakeRefusedFinalize(instanceId);
-    }
-
-    public bool TryTakeRefusedFinalize(string instanceId)
-    {
-        if (string.IsNullOrEmpty(instanceId))
-            return false;
-
-        lock (gate)
-        {
-            if (!CanTakeRefusedFinalize(instanceId))
-                return false;
-
-            refusedFinalizes.Remove(instanceId);
-            return true;
-        }
+            return refusedFinalizes.Contains(instanceId) && !authoritativeReports.ContainsKey(instanceId);
     }
 
     public void HostAssigned(string instanceId, string hostControllerId, int hostEpoch)
@@ -334,10 +317,6 @@ public class BattleCompletionTracker : IBattleCompletionTracker
         concludedState = hostReport.BattleState;
         return true;
     }
-
-    // A refusal waits while a host result is held for consensus.
-    private bool CanTakeRefusedFinalize(string instanceId) =>
-        refusedFinalizes.Contains(instanceId) && !authoritativeReports.ContainsKey(instanceId);
 
     // Whether every given member reported the given state.
     private static bool AllReportsMatch(Dictionary<string, BattleResultReport> instanceReports, IEnumerable<string> members,

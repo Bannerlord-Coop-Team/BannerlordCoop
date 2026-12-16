@@ -270,7 +270,7 @@ public class ServerBattleCompletionHandler : IHandler
     // The side leader's client does not repeat a refused finalize when the mission empties (BR-017).
     private void ApplyRefusedFinalize(string instanceId)
     {
-        if (!completionTracker.HasRefusedFinalize(instanceId))
+        if (!completionTracker.CanApplyRefusedFinalize(instanceId))
             return;
 
         if (!objectManager.TryGetObjectWithLogging<MapEvent>(instanceId, out var mapEvent))
@@ -284,13 +284,11 @@ public class ServerBattleCompletionHandler : IHandler
             return;
         }
 
-        if (!completionTracker.TryTakeRefusedFinalize(instanceId))
-            return;
-
-        // No member or join is left to get an end message, so only this fence refuses a stalled joiner's late entry.
+        // No member or join is left to get an end message, so only this fence refuses a stalled joiner's late entry. The
+        // refusal is kept until the battle finalizes, so a conclusion holding the fence that rolls back still gets it.
         if (!missionManager.TryBeginEmptyInstanceConclusion(instanceId))
         {
-            Logger.Debug("Not applying the refused finalize of emptied battle {Instance}: its conclusion holds the fence",
+            Logger.Debug("Not applying the refused finalize of emptied battle {Instance} yet: a conclusion holds the fence",
                 instanceId);
             return;
         }
@@ -300,9 +298,15 @@ public class ServerBattleCompletionHandler : IHandler
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
         // The finalize runs inline on the game thread, so the map event already shows whether it succeeded.
         bool finalized = mapEvent.IsFinalized;
-        if (!finalized)
-            Logger.Warning("Emptied battle {Instance} is still open after its refused finalize; its side leader stays in it",
-                instanceId);
+        if (finalized)
+        {
+            completionTracker.Clear(instanceId);
+        }
+        else
+        {
+            Logger.Warning("Emptied battle {Instance} is still open after its refused finalize; retrying it", instanceId);
+            conclusionRetries[instanceId] = DateTime.UtcNow + ConclusionRetryDelay;
+        }
         missionManager.CompleteInstanceConclusion(instanceId, succeeded: finalized);
     }
 
