@@ -279,6 +279,9 @@ internal class LocationCharacterListPatches
             {
                 foreach (var entry in location.GetCharacterList()?.ToList() ?? new List<LocationCharacter>())
                 {
+                    // Like an exact removal, so a catch-up spawn in flight cannot rebuild a cleared NPC.
+                    var entryId = roster.GetEntryId(entry);
+                    if (entryId != null) roster.RecordRemoved(entryId);
                     roster.Unregister(entry);
                 }
 

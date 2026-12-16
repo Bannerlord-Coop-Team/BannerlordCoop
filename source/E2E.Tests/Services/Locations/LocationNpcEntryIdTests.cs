@@ -277,8 +277,10 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         peer.Instance.Call(() => Assert.Equal(new[] { first }, peer.Location.GetCharacterList()));
     }
 
-    [Fact]
-    public void ServerRemovalBeforeDelayedInitialSpawn_PeerDoesNotRebuildEntry()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ServerRemovalBeforeDelayedInitialSpawn_PeerDoesNotRebuildEntry(bool clearAll)
     {
         var (host, serverLocation, _) = EnterMissionWithSyncedNpcs(2, "A", "B");
         var peer = EnterLocation(Clients.Last(), host.InstanceId);
@@ -286,19 +288,24 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         CharacterObject character = null!;
         peer.Instance.Call(() =>
         {
-            // The peer has not received this NPC's add yet.
             var roster = peer.Instance.Resolve<ILocationNpcRoster>();
-            var unseen = peer.Location.GetCharacterList().Last();
-            removedId = roster.GetEntryId(unseen);
-            character = unseen.Character;
-            peer.Location._characterList.Remove(unseen);
-            roster.Unregister(unseen);
+            var removed = peer.Location.GetCharacterList().Last();
+            removedId = roster.GetEntryId(removed);
+            character = removed.Character;
+            if (clearAll) return;
+            // The peer has not received this NPC's add yet. Only an exact removal carries the id that stops it.
+            peer.Location._characterList.Remove(removed);
+            roster.Unregister(removed);
         });
         // The host's spawn record for that NPC is still unsent when the server removes it.
         host.Instance.Call(() => Mission.Current.SpawnAgent(host.Location.GetCharacterList().Last().GetAgentBuildData()
             .Controller(AgentControllerType.AI).Team(host.Mission.DefenderTeam.Shell)));
 
-        Server.Call(() => serverLocation.RemoveLocationCharacter(serverLocation.GetCharacterList().Last()));
+        Server.Call(() =>
+        {
+            if (clearAll) serverLocation.RemoveAllCharacters();
+            else serverLocation.RemoveLocationCharacter(serverLocation.GetCharacterList().Last());
+        });
         host.Tick(0f);
         DrainNetwork();
 
