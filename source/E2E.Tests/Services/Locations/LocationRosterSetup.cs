@@ -8,7 +8,7 @@ using TaleWorlds.Core;
 
 namespace E2E.Tests.Services.Locations;
 
-/// <summary>Sets up server roster additions for both campaign and mission tests.</summary>
+/// <summary>Shared roster setup for campaign and mission tests.</summary>
 internal static class LocationRosterSetup
 {
     /// <summary>Clients need the body property range that network creation omits to build roster entries.</summary>

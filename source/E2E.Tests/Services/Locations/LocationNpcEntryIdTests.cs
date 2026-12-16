@@ -450,13 +450,14 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
                 null, null, (int)LocationCharacter.CharacterRelations.Neutral, false, true, entryId: entryId);
             client.Instance.SimulateMessage(this, new NetworkAddLocationCharacter(data), markGameThread: false);
         }
-        client.Instance.PumpGameThread();
+        var pumpFailure = Record.Exception(() => client.Instance.PumpGameThread());
 
         client.Instance.Call(() =>
         {
             var entry = Assert.Single(client.Location.GetCharacterList());
             Assert.Equal("8", client.Instance.Resolve<ILocationNpcRoster>().GetEntryId(entry));
         });
+        Assert.Null(pumpFailure);
     }
 
     [Fact]
