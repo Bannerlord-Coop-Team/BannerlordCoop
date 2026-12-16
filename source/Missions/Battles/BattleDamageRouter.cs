@@ -366,7 +366,7 @@ public class BattleDamageRouter : IBattleDamageRouter
                     hit.Blow.IsMissile,
                     pending.ShotSequence);
             }
-            SendToVictimOwner(victimInfo.CurrentAuthority, CreateNetworkDamage(
+            DeliverToVictimAuthority(victimInfo.CurrentAuthority, CreateNetworkDamage(
                 victimInfo.AgentId,
                 pending,
                 isMount: false));
@@ -395,7 +395,7 @@ public class BattleDamageRouter : IBattleDamageRouter
                     hit.Blow.IsMissile,
                     pending.ShotSequence);
             }
-            SendToVictimOwner(riderInfo.CurrentAuthority, CreateNetworkDamage(
+            DeliverToVictimAuthority(riderInfo.CurrentAuthority, CreateNetworkDamage(
                 riderInfo.AgentId,
                 pending,
                 isMount: true));
@@ -415,17 +415,16 @@ public class BattleDamageRouter : IBattleDamageRouter
             hit.Blow.IsMissile);
     }
 
-    // The victim can become ours while the blow waits out its guard epoch, and SendAll skips us, so accept it as if received.
-    private void SendToVictimOwner(string ownerControllerId, NetworkApplyBattleDamage damage)
+    // Hints go to every peer but us; a victim that became ours during the guard epoch is accepted locally.
+    private void DeliverToVictimAuthority(string authorityControllerId, NetworkApplyBattleDamage damage)
     {
-        bool impactHint = IsImpactHint(damage);
-        if (impactHint)
+        if (IsImpactHint(damage))
             network.SendAll(damage);
+        else if (authorityControllerId != session.OwnControllerId)
+            network.Send(authorityControllerId, damage);
 
-        if (ownerControllerId == session.OwnControllerId)
+        if (authorityControllerId == session.OwnControllerId)
             AcceptNetworkDamage(damage);
-        else if (!impactHint)
-            network.Send(ownerControllerId, damage);
     }
 
     private NetworkApplyBattleDamage CreateNetworkDamage(

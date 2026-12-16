@@ -21,9 +21,9 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.Missions;
 
 /// <summary>
-/// Phase B headline: two clients over the mesh. A puppet hit on the attacker's client routes the blow to the
-/// victim's owner (<c>CoopBattleController.Handle_BattlePuppetHit</c> → <c>IBattleNetwork.Send</c> to that owner →
-/// <see cref="MeshNetworkRouter"/> → the owner's <c>Handle_NetworkApplyBattleDamage</c>), where it is applied.
+/// Phase B headline: two clients over the mesh. A puppet hit on the attacker's client is sent with
+/// <c>IBattleNetwork.Send</c> through the <see cref="MeshNetworkRouter"/> to the victim's owner, whose
+/// <c>Handle_NetworkApplyBattleDamage</c> applies it.
 /// Exercises the real routing, the mesh transport (incl. <c>NetworkApplyBattleDamage</c> serialization), and
 /// the owner-authoritative application — none of which a single-client test covers.
 /// </summary>
@@ -220,12 +220,15 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
             var mock = fixture.CreateMission(attacker);
             var controller = attacker.Resolve<CoopBattleController>();
             victim = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
-                .Controller(AgentControllerType.AI));
-            // Authority moved to this client while the blow waited out its guard epoch.
-            Assert.True(attacker.Resolve<INetworkAgentRegistry>().TryRegisterAgent("attacker", Guid.NewGuid(), victim));
+                .Controller(AgentControllerType.None));
+            var registry = attacker.Resolve<INetworkAgentRegistry>();
+            var victimId = Guid.NewGuid();
+            Assert.True(registry.TryRegisterAgent("owner", victimId, victim));
 
             var blow = new Blow(0) { InflictedDamage = 30, DamageType = DamageTypes.Pierce };
             attacker.Resolve<IMessageBroker>().Publish(this, new BattlePuppetHit(victim, null, blow, default));
+            // Authority moves to this client while the blow waits out its guard epoch.
+            Assert.True(registry.TryTransferAuthority("attacker", victimId));
             GetDamageRouter(controller).Tick(0.016f);
 
             var network = Assert.IsType<MockBattleNetwork>(attacker.Resolve<IBattleNetwork>());
@@ -477,14 +480,7 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
                 component.MissileHandler);
             const int missileIndex = 42;
             const long shotSequence = 1234;
-            FieldInfo localShotsField = typeof(MissileHandler).GetField(
-                "localShots",
-                BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.NotNull(localShotsField);
-            var localShots = Assert.IsType<
-                Dictionary<int, (Guid AgentId, long ShotSequence)>>(
-                    localShotsField.GetValue(missileHandler));
-            localShots[missileIndex] = (shooterId, shotSequence);
+            GetLocalShots(controller)[missileIndex] = (shooterId, shotSequence);
 
             var blow = new Blow(shooter.Index)
             {
