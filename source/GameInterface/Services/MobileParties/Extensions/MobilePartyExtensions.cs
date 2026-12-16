@@ -58,6 +58,12 @@ public static class MobilePartyExtensions
         return PlayerManager.TryGetControlledObjectInfo(party, out var _);
     }
 
+    /// <summary>Whether <paramref name="party"/> is inside a settlement whose besieger camp is led by <paramref name="besieger"/>.</summary>
+    internal static bool IsBesiegedByCampLeader(this MobileParty party, MobileParty besieger)
+    {
+        return party.CurrentSettlement?.SiegeEvent?.BesiegerCamp?.LeaderParty == besieger;
+    }
+
     public static void SetCurrentSettlementDirectly(this MobileParty party, Settlement settlement)
     {
         party._currentSettlement = settlement;

@@ -6,20 +6,22 @@ using System;
 namespace Missions.Agents.Packets
 {
     /// <summary>
-    /// A batch of DISCRETE action and guard-state changes for the agents the sender owns, sent ON CHANGE rather
-    /// than polled. The receiver applies each action once and retains guard state for per-frame puppet input.
+    /// A batch of discrete action, guard and stance changes for the agents the sender owns, sent on change.
+    /// The receiver applies each action once and retains guard state for per-frame puppet input.
     /// These transitions must not be dropped or reordered, so this is <see cref="DeliveryMethod.ReliableOrdered"/>.
     /// </summary>
     [ProtoContract]
     public readonly struct AgentActionPacket : IPacket
     {
+        internal const int ActionsField = 2;
+
         public DeliveryMethod DeliveryMethod => DeliveryMethod.ReliableOrdered;
 
         public PacketType PacketType => PacketType.AgentAction;
 
         [ProtoMember(1)]
         public Guid[] AgentIds { get; }
-        [ProtoMember(2)]
+        [ProtoMember(ActionsField)]
         public AgentActionData[] Actions { get; }
         [ProtoMember(3)]
         public string ControllerId { get; }

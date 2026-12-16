@@ -69,4 +69,21 @@ public static class PlayerEncounterExtensions
     /// </summary>
     public static MapEvent GetBattleOrPlayerMapEvent(this PlayerEncounter playerEncounter) =>
         playerEncounter?._mapEvent ?? playerEncounter.GetEncounteredBattleOrNull() ?? MapEvent.PlayerMapEvent;
+
+    /// <summary>Whether the encounter is on a capture, release, loot or End step.</summary>
+    internal static bool IsBattleResultEncounter(this PlayerEncounter encounter)
+    {
+        switch (encounter.EncounterState)
+        {
+            case PlayerEncounterState.CaptureHeroes:
+            case PlayerEncounterState.FreeHeroes:
+            case PlayerEncounterState.LootParty:
+            case PlayerEncounterState.LootInventory:
+            case PlayerEncounterState.LootShips:
+            case PlayerEncounterState.End:
+                return true;
+            default:
+                return false;
+        }
+    }
 }

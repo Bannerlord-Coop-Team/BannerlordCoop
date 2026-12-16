@@ -508,19 +508,7 @@ internal class MapEventPatches
         if (ModInformation.IsClient)
             return CallOriginalPolicy.IsOriginalAllowed();
 
-        int removedPartyCount;
-        using (AllowedThread.Suspend())
-        {
-            removedPartyCount = CommitCalculatedMapEventResults(__instance, CommitResultPhases);
-        }
-        if (removedPartyCount > 0)
-        {
-            Logger.Error(
-                "Removed {PartyCount} map event parties without a Party from {MapEventId} before committing battle results",
-                removedPartyCount,
-                __instance.StringId);
-        }
-
+        CommitCalculatedMapEventResults(__instance, canCommitParty: null);
         return false;
     }
 
@@ -553,7 +541,20 @@ internal class MapEventPatches
 
     internal static int CommitCalculatedMapEventResults(MapEvent mapEvent, Func<MapEventParty, bool> canCommitParty)
     {
-        return CommitCalculatedMapEventResults(mapEvent, CommitResultPhases, canCommitParty);
+        int removedPartyCount;
+        using (AllowedThread.Suspend())
+        {
+            removedPartyCount = CommitCalculatedMapEventResults(mapEvent, CommitResultPhases, canCommitParty);
+        }
+        if (removedPartyCount > 0)
+        {
+            Logger.Error(
+                "Removed {PartyCount} map event parties without a Party from {MapEventId} before committing battle results",
+                removedPartyCount,
+                mapEvent.StringId);
+        }
+
+        return removedPartyCount;
     }
 
     [HarmonyPatch(nameof(MapEvent.Update))]
@@ -737,7 +738,7 @@ internal class InteractionPatches
 
         public PlayerBattleWindows(int aiJoinWindowHours, int goldFoodConsumptionWindowHours = 24)
         {
-            aiJoinWindowEnabled = aiJoinWindowHours > 0;
+            aiJoinWindowEnabled = aiJoinWindowHours > ModOptionsData.DisabledAiJoinWindowHours;
             AiJoinWindowExpiresAt = CampaignTime.HoursFromNow(aiJoinWindowHours);
             GoldFoodConsumptionWindowExpiresAt = CampaignTime.HoursFromNow(goldFoodConsumptionWindowHours);
         }
