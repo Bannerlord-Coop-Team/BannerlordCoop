@@ -440,7 +440,7 @@ public class ReinforcementFielder : IReinforcementFielder
             else if (origin != null)
             {
                 var team = teamResolver.ResolveReinforcementTeam(mainTeam, origin);
-                var agent = SpawnReinforcementTroop(Mission.Current, team, origin, sideSpawnsHorses);
+                var agent = SpawnReinforcementTroop(Mission.Current, mainTeam, team, origin, sideSpawnsHorses);
                 var formation = agent?.Formation;
                 if (formation != null)
                     RecordJoinedFormation(joinedFormations, formation, formation.CountOfUnits);
@@ -662,7 +662,8 @@ public class ReinforcementFielder : IReinforcementFielder
 
     // [Host, game thread] Spawn one reinforcement troop AI-controlled. With no InitialPosition set, the engine
     // positions it at the side's reinforcement spawn frame; we then drop it into its troop-class formation.
-    private Agent SpawnReinforcementTroop(Mission mission, Team team, CoopAgentOrigin origin, bool sideSpawnsHorses)
+    private Agent SpawnReinforcementTroop(Mission mission, Team mainTeam, Team team, CoopAgentOrigin origin,
+        bool sideSpawnsHorses)
     {
         var character = (CharacterObject)origin.Troop;
         var equipment = character.IsHero ? character.HeroObject.BattleEquipment : character.Equipment;
@@ -679,6 +680,15 @@ public class ReinforcementFielder : IReinforcementFielder
         buildData.NoHorses(!sideSpawnsHorses);
         buildData.ClothingColor1(origin.FactionColor);
         buildData.ClothingColor2(origin.FactionColor2);
+        // An ally team empty at deployment has no reinforcement plan, so the engine spawns at its formations' center.
+        // CoopEmptyTeamDeploymentPatch forces IsPlanMade true for that team, not IsReinforcementPlanMade.
+        if (mission.GetDeploymentPlan<DefaultMissionDeploymentPlan>(out var plan)
+            && !plan.IsReinforcementPlanMade(team))
+        {
+            mission.GetFormationSpawnFrame(mainTeam, FormationClass.NumberOfAllFormations, isReinforcement: true,
+                out var position, out var direction);
+            buildData.InitialPosition(position.GetGroundVec3()).InitialDirection(direction);
+        }
 
         var agent = mission.SpawnAgent(buildData);
         agent.FadeIn();

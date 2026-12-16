@@ -15,6 +15,8 @@ using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
+using TaleWorlds.Engine;
+using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
 
@@ -28,6 +30,8 @@ namespace E2E.Tests.Services.Missions;
 public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
 {
     private const string AllyPartyId = "ally";
+    private static readonly Vec3 MainTeamFramePosition = new(30, 40, 5);
+    private static Team? spawnFrameTeam;
 
     public ReinforcementFielderMigrationReserveTests(ITestOutputHelper output) : base(output) { }
 
@@ -56,6 +60,48 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
 
             Assert.Same(resolvedTeam, Assert.Single(mission.Agents, agent => agent.Origin == origin).Team);
         });
+    }
+
+    [Fact]
+    public void RecoveredTroop_OnAnAllyTeamWithNoReinforcementPlan_SpawnsAtTheMainTeamsFrame()
+    {
+        using var fixture = new MissionEngineFixture();
+        NpcReleaseMockPatches.Apply();
+        var partyId = CreateRegisteredObject<MobileParty>();
+        var client = Clients.First();
+        var harmony = new Harmony("e2e.reinforcement-spawn-frame");
+        try
+        {
+            harmony.Patch(AccessTools.Method(typeof(Mission), nameof(Mission.GetFormationSpawnFrame)),
+                prefix: new HarmonyMethod(typeof(ReinforcementFielderMigrationReserveTests), nameof(RecordSpawnFrame)));
+            client.Call(() =>
+            {
+                const BattleSideEnum side = BattleSideEnum.Attacker;
+                var mission = fixture.CreateMission(client);
+                mission.PlayerTeam = mission.AttackerTeam;
+                var mainTeam = mission.AddTeam(side);
+                var allyTeam = mission.AddTeam(side);
+                // A plan nothing was planned in, like the one an ally team that was empty at deployment is left with.
+                mission.Shell._deploymentPlan = new DefaultMissionDeploymentPlan(mission.Shell);
+                var supplier = new CoopTroopSupplier("M1", side, client.ObjectManager, new BattleAgentBudget());
+                supplier.SetReserve(new[] { new PartyReserve(AllyPartyId, 1, new[] { new TroopReserveEntry(1, "troop", 0) }) },
+                    sideTotal: 1, playerOwnedParties: 0, authoritativeBattleSize: 1000);
+                var (controller, origin) = CreateControllerWithQueuedTroop(client, mainTeam, allyTeam, supplier, partyId,
+                    (CharacterObject)Game.Current.PlayerTroop);
+                var fielder = (ReinforcementFielder)controller.Context.ReinforcementFielder;
+
+                fielder.FieldRecoverySide(side, 1, new Dictionary<Formation, bool>(), sideSpawnsHorses: false);
+
+                var agent = Assert.Single(mission.Agents, agent => agent.Origin == origin);
+                Assert.Same(mainTeam, spawnFrameTeam);
+                Assert.True(AgentMirror.TryGet(agent, out var mirror));
+                Assert.Equal(MainTeamFramePosition, mirror.Position);
+            });
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
     }
 
     [Theory]
@@ -279,6 +325,15 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         QueueRecovery((ReinforcementFielder)controller.Context.ReinforcementFielder, supplier, supplier.Side, AllyPartyId,
             new[] { origin });
         return (controller, origin);
+    }
+
+    // The native frame reads the team's deployment plan from the scene, so record which team's frame was asked for instead.
+    private static bool RecordSpawnFrame(Team team, ref WorldPosition spawnPosition, ref Vec2 spawnDirection)
+    {
+        spawnFrameTeam = team;
+        spawnPosition = new WorldPosition(new UIntPtr(1), UIntPtr.Zero, MainTeamFramePosition, true);
+        spawnDirection = new Vec2(1, 0);
+        return false;
     }
 
     // FieldMigrationReserves reads only the spawn settings and side contexts; the constructor needs the native agent API.
