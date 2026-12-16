@@ -14,7 +14,7 @@
     <OutputPath>bin\$(Configuration)\</OutputPath>
     <!-- Coop.Api.xml beside the deployed dll gives addon authors the summaries on hover. -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <!-- Changing the public API without updating PublicAPI.Unshipped.txt fails the build. -->
+    <!-- Changing the public API without updating PublicAPI.*.txt fails the build. -->
     <WarningsAsErrors>$(WarningsAsErrors);RS0016;RS0017</WarningsAsErrors>
   </PropertyGroup>
   <!-- dotnet pack makes the package addon authors reference instead of a co-op checkout: Coop.Api to compile against,
