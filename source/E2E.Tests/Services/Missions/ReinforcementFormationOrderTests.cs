@@ -27,7 +27,7 @@ public class ReinforcementFormationOrderTests : MissionTestEnvironment
             var formation = new MockTeam(BattleSideEnum.Attacker).GetFormation(FormationClass.Infantry);
 
             var action = ReinforcementFielder.ApplyJoinedFormation(
-                formation.Shell, onLocalPlayerTeam: true, onPlayerAllyTeam: false, localCommanderActive: true,
+                formation.Shell, ReinforcementFielder.JoinedTeam.Player, localCommanderActive: true,
                 wasEmptyBeforeBatch: false);
 
             Assert.Equal(ReinforcementFielder.JoinedFormationAction.KeepPlayerOrder, action);
@@ -47,7 +47,7 @@ public class ReinforcementFormationOrderTests : MissionTestEnvironment
             var formation = new MockTeam(BattleSideEnum.Attacker).GetFormation(FormationClass.Infantry);
 
             var action = ReinforcementFielder.ApplyJoinedFormation(
-                formation.Shell, onLocalPlayerTeam: true, onPlayerAllyTeam: false, localCommanderActive: true,
+                formation.Shell, ReinforcementFielder.JoinedTeam.Player, localCommanderActive: true,
                 wasEmptyBeforeBatch: true);
 
             Assert.Equal(ReinforcementFielder.JoinedFormationAction.ChargeWithoutDelegating, action);

@@ -1,6 +1,7 @@
 ﻿using Missions.Battles;
 using Xunit;
 using JoinedFormationAction = Missions.Battles.ReinforcementFielder.JoinedFormationAction;
+using JoinedTeam = Missions.Battles.ReinforcementFielder.JoinedTeam;
 
 namespace Coop.Tests.Missions.Battles;
 
@@ -32,37 +33,29 @@ public class ReinforcementFormationOrderTests
         bool onLocalPlayerTeam, bool localCommanderActive, bool isAIControlled, bool wasEmptyBeforeBatch)
     {
         var action = ReinforcementFielder.ClassifyJoinedFormation(
-            onLocalPlayerTeam, onPlayerAllyTeam: false, localCommanderActive, isAIControlled, wasEmptyBeforeBatch);
+            onLocalPlayerTeam ? JoinedTeam.Player : JoinedTeam.Other, localCommanderActive, isAIControlled,
+            wasEmptyBeforeBatch);
 
         Assert.Equal(JoinedFormationAction.DelegateAndCharge, action);
     }
 
-    [Fact]
-    public void EmptyAllyFormation_DelegatesAndCharges()
+    // The action is passed by name: a public test method can't take the internal enum.
+    [Theory]
+    [InlineData(true, nameof(JoinedFormationAction.DelegateAndCharge))]
+    [InlineData(false, nameof(JoinedFormationAction.KeepAllyOrder))]
+    public void AllyFormation_KeepsItsOrderOnlyWhenOccupied(bool wasEmptyBeforeBatch, string expectedAction)
     {
         var action = ReinforcementFielder.ClassifyJoinedFormation(
-            onLocalPlayerTeam: false, onPlayerAllyTeam: true, localCommanderActive: true, isAIControlled: true,
-            wasEmptyBeforeBatch: true);
+            JoinedTeam.PlayerAlly, localCommanderActive: true, isAIControlled: true, wasEmptyBeforeBatch);
 
-        Assert.Equal(JoinedFormationAction.DelegateAndCharge, action);
-    }
-
-    [Fact]
-    public void OccupiedAllyFormation_KeepsAllyOrder()
-    {
-        var action = ReinforcementFielder.ClassifyJoinedFormation(
-            onLocalPlayerTeam: false, onPlayerAllyTeam: true, localCommanderActive: true, isAIControlled: true,
-            wasEmptyBeforeBatch: false);
-
-        Assert.Equal(JoinedFormationAction.KeepAllyOrder, action);
+        Assert.Equal(expectedAction, action.ToString());
     }
 
     [Fact]
     public void PlayerCommandedFormationWithUnits_KeepsPlayerOrder()
     {
         var action = ReinforcementFielder.ClassifyJoinedFormation(
-            onLocalPlayerTeam: true, onPlayerAllyTeam: false, localCommanderActive: true, isAIControlled: false,
-            wasEmptyBeforeBatch: false);
+            JoinedTeam.Player, localCommanderActive: true, isAIControlled: false, wasEmptyBeforeBatch: false);
 
         Assert.Equal(JoinedFormationAction.KeepPlayerOrder, action);
     }
@@ -71,8 +64,7 @@ public class ReinforcementFormationOrderTests
     public void PlayerCommandedEmptyFormation_ChargesWithoutDelegating()
     {
         var action = ReinforcementFielder.ClassifyJoinedFormation(
-            onLocalPlayerTeam: true, onPlayerAllyTeam: false, localCommanderActive: true, isAIControlled: false,
-            wasEmptyBeforeBatch: true);
+            JoinedTeam.Player, localCommanderActive: true, isAIControlled: false, wasEmptyBeforeBatch: true);
 
         Assert.Equal(JoinedFormationAction.ChargeWithoutDelegating, action);
     }
