@@ -17,6 +17,7 @@ internal readonly struct NetworkStartAttackMission : ICommand
     [ProtoMember(3)]
     public readonly AtmosphereInfo AtmosphereOnCampaign;
 
+    /// <summary>The original mission initiator (the raid initiator for hideouts), kept for lifecycle logs. <see cref="WoundedEntryPartyId"/> controls wounded entry.</summary>
     [ProtoMember(4)]
     public readonly string InitiatingPartyId;
 

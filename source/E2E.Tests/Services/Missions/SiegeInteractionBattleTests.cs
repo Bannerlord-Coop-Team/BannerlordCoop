@@ -276,7 +276,6 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 new[] { 1f, 1f, 1f },
                 Array.Empty<SiegeEngineState>(),
                 Array.Empty<SiegeEngineState>(),
-                initiatingPartyId: null,
                 settlementId: "e2e-siege-settlement",
                 woundedEntryPartyId: null,
                 isSallyOut: isSallyOut);
@@ -594,8 +593,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 new[] { 1f, 0.5f, 0.25f },
                 new[] { attackerEngineState },
                 new[] { defenderEngineState },
-                battle.AttackerPlayerPartyId,
-                settlementId: missionSettlementId,
+                missionSettlementId,
                 woundedEntryPartyId: battle.AttackerPlayerPartyId,
                 isSallyOut: isSiegeAmbush);
             Assert.Same(attackerEngineState, Assert.Single(snapshot.AttackerEngines));
@@ -621,8 +619,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                     new[] { 1f, 0.5f, 0.25f },
                     Array.Empty<SiegeEngineState>(),
                     Array.Empty<SiegeEngineState>(),
-                    battle.AttackerPlayerPartyId,
-                    settlementId: missionSettlementId,
+                    missionSettlementId,
                     woundedEntryPartyId: battle.AttackerPlayerPartyId,
                     isSallyOut: isSiegeAmbush));
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));

@@ -56,7 +56,7 @@ public class SiegeKeepSerializationTests
     public void StartSiegeMission_RoundTripPreservesKeepFlagAndWoundedEntryParty()
     {
         var original = new NetworkStartSiegeMission("map-event-1", 2, new[] { 1f },
-            Array.Empty<SiegeEngineState>(), Array.Empty<SiegeEngineState>(), "party-1", "town_ES1",
+            Array.Empty<SiegeEngineState>(), Array.Empty<SiegeEngineState>(), "town_ES1",
             woundedEntryPartyId: "party-2", isLordsHall: true);
 
         var result = RoundTrip(original);

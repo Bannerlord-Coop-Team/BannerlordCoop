@@ -394,7 +394,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 ContainerProvider.SetContainer(launcherScope);
                 messageBroker.Publish(this, new NetworkStartSiegeMission(mapEvent.MapEventId, 0,
                     new[] { 1f, 1f }, Array.Empty<SiegeEngineState>(), Array.Empty<SiegeEngineState>(),
-                    mapEvent.AttackerPartyId, settlementId, woundedEntryPartyId: mapEvent.AttackerPartyId));
+                    settlementId, woundedEntryPartyId: mapEvent.AttackerPartyId));
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
 
                 Assert.True(opened);

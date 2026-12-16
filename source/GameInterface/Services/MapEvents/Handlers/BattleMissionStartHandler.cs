@@ -74,6 +74,7 @@ internal class BattleMissionStartHandler : IHandler
     // mission is open so they load the same scene. Evicted with the terrain seed when the event finalizes.
     private readonly ConcurrentDictionary<string, NetworkStartSiegeMission> siegeMissionSnapshots = new ConcurrentDictionary<string, NetworkStartSiegeMission>();
 
+    // Server-side: the initiator of the first attack start sent to participants, cleared on a new claim or event finalization.
     private readonly ConcurrentDictionary<string, string> missionInitiators = new ConcurrentDictionary<string, string>();
 
     public BattleMissionStartHandler(
@@ -235,9 +236,6 @@ internal class BattleMissionStartHandler : IHandler
                     return;
                 }
 
-                if (isNewMissionClaim)
-                    missionInitiators.TryRemove(payload.What.MapEventId, out _);
-
                 // Naval village raids are single player until #4117, so only the first claim opens the battle and nobody else is sent into it
                 operation = "claim naval raid mission";
                 if (MapEventHelper.IsNavalRaid(mapEvent))
@@ -289,15 +287,22 @@ internal class BattleMissionStartHandler : IHandler
                     reserveBuilder.PrepareMissionReserves(mapEvent, attackerMobileParty);
                 }
 
-                if (!missionInitiators.TryGetValue(payload.What.MapEventId, out var initiatingPartyId))
+                if (isNewMissionClaim)
+                    missionInitiators.TryRemove(payload.What.MapEventId, out _);
+
+                string initiatingPartyId;
+                if (hideoutRaid != null)
+                    initiatingPartyId = hideoutRaid.InitiatingPartyId;
+                else if (!missionInitiators.TryGetValue(payload.What.MapEventId, out initiatingPartyId))
                     initiatingPartyId = payload.What.AttackerPartyId;
+
                 IMessage missionStartMessage;
                 if (hideoutRaid != null)
                 {
                     var initializer = GetOrCreateMissionInitializerSnapshot(payload.What.MapEventId,
                         () => CreateHideoutMissionInitializer(mapEvent, attackerMobileParty, hideoutRaid));
                     missionStartMessage = new NetworkStartAttackMission(payload.What.MapEventId, initializer,
-                        hideoutRaid.InitiatingPartyId, woundedEntryPartyId: hideoutRaid.InitiatingPartyId,
+                        initiatingPartyId, woundedEntryPartyId: initiatingPartyId,
                         isHideout: true, isDirectAssault: hideoutRaid.IsDirectAssault);
                 }
                 // Vanilla flips Siege and SiegeOutside as defenders outside the walls join or leave, so a late
@@ -321,7 +326,6 @@ internal class BattleMissionStartHandler : IHandler
                         snapshot.WallHitPointRatios,
                         snapshot.AttackerEngines,
                         snapshot.DefenderEngines,
-                        initiatingPartyId,
                         snapshot.SettlementId,
                         woundedEntryPartyId: payload.What.AttackerPartyId,
                         isSallyOut: snapshot.IsSallyOut,
@@ -354,8 +358,8 @@ internal class BattleMissionStartHandler : IHandler
                 network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
                 startAccepted = true;
                 // An empty start must leave the initiator unset for the first start that reaches a participant.
-                if (participants.Count > 0)
-                    missionInitiators.TryAdd(payload.What.MapEventId, initiatingPartyId);
+                if (participants.Count > 0 && missionStartMessage is NetworkStartAttackMission attackMission)
+                    missionInitiators.TryAdd(payload.What.MapEventId, attackMission.InitiatingPartyId);
 
                 operation = "send mission start";
                 SendMissionStart(participants, missionStartMessage);
@@ -656,7 +660,7 @@ internal class BattleMissionStartHandler : IHandler
 
         return new NetworkStartSiegeMission(mapEventId, wallLevel,
             settlement.SettlementWallSectionHitPointsRatioList.ToArray(), attackerEngines, defenderEngines,
-            initiatingPartyId: null, settlementId: settlementId, woundedEntryPartyId: null, isSallyOut: mapEvent.IsSiegeAmbush);
+            settlementId, woundedEntryPartyId: null, isSallyOut: mapEvent.IsSiegeAmbush);
     }
 
     private void Handle_NetworkStartSiegeMission(MessagePayload<NetworkStartSiegeMission> payload)
