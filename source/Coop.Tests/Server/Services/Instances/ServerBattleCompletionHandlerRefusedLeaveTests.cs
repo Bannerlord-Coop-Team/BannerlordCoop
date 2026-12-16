@@ -66,6 +66,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         var objectManager = new Mock<IObjectManager>();
         var mapEvent = (MapEvent)RuntimeHelpers.GetUninitializedObject(typeof(MapEvent));
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(MapEventId, out mapEvent)).Returns(true);
+        objectManager.Setup(manager => manager.TryGetObject(MapEventId, out mapEvent)).Returns(true);
 
         handler = new ServerBattleCompletionHandler(
             broker,
@@ -91,7 +92,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     public void EmptiedWithoutAResult_AppliesTheRefusedLeave()
     {
         SetAssignment(keptAfterResult: false);
-        Publish(this, new SideLeaderFinalizeRefused(MapEventId));
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
         Retreats(leaderPeer, LeaderControllerId);
         Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
 
@@ -114,7 +115,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Retreats(leaderPeer, LeaderControllerId);
         Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
 
-        Publish(this, new SideLeaderFinalizeRefused(MapEventId));
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
 
         Assert.Single(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
     }
@@ -124,7 +125,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     public void ConflictingResultWithAKeptHost_ConcludesAtTheDeadlineInsteadOfFinalizing()
     {
         SetAssignment(keptAfterResult: false);
-        Publish(this, new SideLeaderFinalizeRefused(MapEventId));
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
         Publish(hostPeer, new NetworkBattleResultReady(MapEventId, BattleState.DefenderVictory, hostEpoch: 1));
         Publish(leaderPeer, new NetworkBattleResultReady(MapEventId, BattleState.AttackerVictory, hostEpoch: 1));
         Retreats(hostPeer, HostControllerId);
@@ -163,14 +164,14 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     public void RefusalThatArrivedBeforeANewMissionStarted_IsNotAppliedToIt()
     {
         SetAssignment(keptAfterResult: false);
-        var arrivedTicks = Stopwatch.GetTimestamp();
+        var arrivedAt = Stopwatch.GetTimestamp();
         Retreats(hostPeer, HostControllerId);
         Retreats(leaderPeer, LeaderControllerId);
         var joinerPeer = RegisterPlayer(JoinerControllerId, port: 52312);
         Assert.True(missionManager.TryEnterMission(joinerPeer, JoinerControllerId, MapEventId, out _));
         Publish(this, new MissionMemberEntered(JoinerControllerId, MapEventId, isFirstMember: true));
 
-        Publish(this, new SideLeaderFinalizeRefused(MapEventId, arrivedTicks));
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, arrivedAt));
         Retreats(joinerPeer, JoinerControllerId);
 
         Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
@@ -221,7 +222,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     private NetPeer EmptyWhileAJoinIsPending()
     {
         SetAssignment(keptAfterResult: false);
-        Publish(this, new SideLeaderFinalizeRefused(MapEventId));
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
         var joinerPeer = RegisterPlayer(JoinerControllerId, port: 52312);
         Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, Guid.NewGuid()));
         Retreats(leaderPeer, LeaderControllerId);

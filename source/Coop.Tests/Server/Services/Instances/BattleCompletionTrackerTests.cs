@@ -384,7 +384,7 @@ public class BattleCompletionTrackerTests
     public void HostReport_HoldsTheRefusedFinalizeUntilTheHostChanges()
     {
         var tracker = CreateTracker();
-        tracker.RecordRefusedFinalize("battle");
+        tracker.RecordRefusedFinalize("battle", arrivedAt: 0);
         Assert.False(tracker.TryRecordResult(
             "battle", "host", BattleState.AttackerVictory, 1, new[] { "host", "peer" }, "host", 1, out _));
 
@@ -392,6 +392,22 @@ public class BattleCompletionTrackerTests
         tracker.HostAssigned("battle", "peer", 2);
 
         Assert.True(tracker.TryTakeRefusedFinalize("battle"));
+        Assert.False(tracker.TryTakeRefusedFinalize("battle"));
+    }
+
+    // A refusal that arrived before the current mission started is that earlier mission's Leave.
+    [Theory]
+    [InlineData(101, true)]
+    [InlineData(100, true)]
+    [InlineData(99, false)]
+    public void RefusedFinalize_IsKeptOnlyWhenItArrivedOnceTheMissionStarted(long arrivedAt, bool kept)
+    {
+        var tracker = new BattleCompletionTracker(() => 100);
+        tracker.MissionStarted("battle");
+
+        tracker.RecordRefusedFinalize("battle", arrivedAt);
+
+        Assert.Equal(kept, tracker.TryTakeRefusedFinalize("battle"));
         Assert.False(tracker.TryTakeRefusedFinalize("battle"));
     }
 

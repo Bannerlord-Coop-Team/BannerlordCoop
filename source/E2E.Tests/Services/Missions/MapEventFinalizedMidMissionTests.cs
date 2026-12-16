@@ -14,6 +14,7 @@ using Missions.Battles;
 using Missions.Messages;
 using Moq;
 using System;
+using System.Diagnostics;
 using System.Linq;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
@@ -180,7 +181,8 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         Server.Call(() =>
         {
             Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero;
-            Server.Resolve<IMessageBroker>().Publish(this, new SideLeaderFinalizeRefused(mapEventId));
+            Server.Resolve<IMessageBroker>().Publish(this,
+                new SideLeaderFinalizeRefused(mapEventId, Stopwatch.GetTimestamp()));
         });
         AcceptJoin(joiner, "successor", mapEventId);
         Server.SimulateMessage(host.NetPeer, new NetworkMissionLeft("host", mapEventId));

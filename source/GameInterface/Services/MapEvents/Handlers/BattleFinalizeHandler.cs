@@ -130,17 +130,17 @@ internal class BattleFinalizeHandler : IHandler
 
     private void Handle_NetworkMapEventFinalizeAttempted(MessagePayload<NetworkMapEventFinalizeAttempted> payload)
     {
+        // Stamped on arrival, so a refusal queued past a replacement mission's start is not that mission's Leave.
+        var arrivedAt = Stopwatch.GetTimestamp();
         // A leaving side leader closes its menu right after sending this and never asks again, so the whole
         // finalize runs on the game thread and an expired one is queued again.
-        // Stamped on arrival, so a refusal queued past a replacement mission's start is not that mission's Leave.
-        var arrivedTicks = Stopwatch.GetTimestamp();
-        GameThread.RunCleanupSafe(() => FinalizeAttemptedOnGameThread(payload, arrivedTicks),
+        GameThread.RunCleanupSafe(() => FinalizeAttemptedOnGameThread(payload, arrivedAt),
             context: nameof(Handle_NetworkMapEventFinalizeAttempted));
     }
 
     private void FinalizeAttemptedOnGameThread(
         MessagePayload<NetworkMapEventFinalizeAttempted> payload,
-        long arrivedTicks)
+        long arrivedAt)
     {
         var requester = payload.Who as NetPeer;
 
@@ -163,7 +163,7 @@ internal class BattleFinalizeHandler : IHandler
                 // Coop's Leave sends this finalize only for a side leader (joiners use PlayerLeaveBattleAttempted).
                 // Vanilla's FinalizeEvent can also send it from a non-leader, and that refusal is not kept.
                 if (LeadsItsSide(requestingPlayer, payload.What.MapEventId))
-                    messageBroker.Publish(this, new SideLeaderFinalizeRefused(payload.What.MapEventId, arrivedTicks));
+                    messageBroker.Publish(this, new SideLeaderFinalizeRefused(payload.What.MapEventId, arrivedAt));
                 return;
             }
 
