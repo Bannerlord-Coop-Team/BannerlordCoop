@@ -5,6 +5,8 @@ using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.CreationCapture;
 using GameInterface.Services.Issues.Framework.Finalization;
+using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.Issues.Quests.RaidAnEnemyTerritory;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using Helpers;
@@ -13,6 +15,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Issues;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
@@ -163,23 +166,92 @@ public sealed class RaidAnEnemyTerritoryTests : IDisposable
     public void GiverDeathPaysForThreeRaidsBeforeTheGenericCancellation(int raids, IssueOutcome outcome)
     {
         Accept();
-        GiveRaidCredit(Server, raids);
+        var ownerQuest = QuestOn(Owner);
+        Server.Resolve<TestNetworkRouter>().ReceiveContext = TestNetworkReceiveContext.PollerThread;
         var before = ServerRewards();
 
         Server.Call(() =>
         {
             var quest = QuestOn(Server);
-            Assert.DoesNotContain(quest, Campaign.Current.QuestManager.Quests);
-            var completed = new List<QuestBase>();
-            CampaignEvents.OnQuestCompletedEvent.AddNonSerializedListener(this, (ended, _) => completed.Add(ended));
-
-            CampaignEventDispatcher.Instance.OnHeroKilled(Giver(Server), null,
-                KillCharacterAction.KillCharacterActionDetail.DiedInBattle, false);
-
+            RecordRaids(raids);
+            var completed = KillGiver();
             Assert.Same(quest, Assert.Single(completed));
             Assert.True(quest.IsFinalized);
         }, DialogAndTextHelpers);
 
+        AssertGiverDeathOutcome(ownerQuest, raids, outcome, before);
+    }
+
+    [Fact]
+    public void GiverDeathWhileTheOwnerIsCapturedPaysOnlyAfterTheOwnerIsReleased()
+    {
+        Accept();
+        var ownerQuest = QuestOn(Owner);
+        Server.Resolve<TestNetworkRouter>().ReceiveContext = TestNetworkReceiveContext.PollerThread;
+        var before = ServerRewards();
+
+        Server.Call(() =>
+        {
+            var quest = QuestOn(Server);
+            RecordRaids(3);
+            var issue = Giver(Server).Issue;
+            var owner = Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+            using (new AllowedThread())
+            {
+                owner.PartyBelongedTo = null;
+                owner._heroState = Hero.CharacterStates.Prisoner;
+                owner.PartyBelongedToAsPrisoner = Server.GetRegisteredObject<MobileParty>(scenario.OtherPartyId).Party;
+            }
+
+            var completed = KillGiver();
+            CampaignEventDispatcher.Instance.HourlyTick();
+            Assert.True(Server.Resolve<IIssueCancellationCoordinator>().IsPending(issue));
+            Assert.Empty(completed);
+
+            using (new AllowedThread())
+            {
+                owner.PartyBelongedToAsPrisoner = null;
+                owner._heroState = Hero.CharacterStates.Active;
+                owner.PartyBelongedTo = Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId);
+            }
+            CampaignEventDispatcher.Instance.HourlyTick();
+            CampaignEventDispatcher.Instance.HourlyTick();
+            Assert.Same(quest, Assert.Single(completed));
+            Assert.True(quest.IsFinalized);
+        }, DialogAndTextHelpers);
+
+        AssertGiverDeathOutcome(ownerQuest, 3, IssueOutcome.QuestSuccess, before);
+    }
+
+    private void RecordRaids(int raids)
+    {
+        var quest = QuestOn(Server);
+        Assert.DoesNotContain(quest, Campaign.Current.QuestManager.Quests);
+        var progress = Server.Resolve<IRaidAnEnemyTerritoryProgress>();
+        var party = Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId);
+        var attackers = new HashSet<MobileParty> { party };
+        foreach (var village in villages.Take(raids))
+            progress.RecordCompletedRaid(quest, Server.GetRegisteredObject<Settlement>(village), attackers);
+    }
+
+    private List<QuestBase> KillGiver()
+    {
+        var giver = Giver(Server);
+        using (new AllowedThread()) giver._heroState = Hero.CharacterStates.Dead;
+        var completed = new List<QuestBase>();
+        CampaignEvents.OnQuestCompletedEvent.AddNonSerializedListener(this, (ended, _) => completed.Add(ended));
+        CampaignEventDispatcher.Instance.OnHeroKilled(giver, null,
+            KillCharacterAction.KillCharacterActionDetail.DiedInBattle, false);
+        return completed;
+    }
+
+    private void AssertGiverDeathOutcome(Quest ownerQuest, int raids, IssueOutcome outcome, (Rewards Owner, Rewards Bystander) before)
+    {
+        Assert.Empty(ownerQuest._raidedVillages);
+        Assert.True(ownerQuest.IsOngoing);
+        environment.PumpAndFlush();
+        Assert.Equal(raids, ownerQuest._raidedVillages.Count);
+        Assert.True(ownerQuest.IsFinalized);
         AssertOutcome(outcome);
         AssertRewards(before, outcome == IssueOutcome.QuestSuccess);
     }

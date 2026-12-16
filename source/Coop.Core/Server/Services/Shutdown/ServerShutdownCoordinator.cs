@@ -28,6 +28,9 @@ public interface IServerShutdownCoordinator : IDisposable
 {
     ServerShutdownPhase Phase { get; }
 
+    /// <summary>Whether a restart countdown, drain or save is under way.</summary>
+    bool IsRestartActive { get; }
+
     /// <summary>Schedules a restart in <paramref name="seconds"/>; an earlier one replaces a pending one.</summary>
     bool TrySchedule(int seconds, string saveName, out string result);
 
@@ -131,6 +134,8 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
 
     public ServerShutdownPhase Phase { get; private set; } = ServerShutdownPhase.Idle;
 
+    public bool IsRestartActive => Phase is ServerShutdownPhase.Countdown or ServerShutdownPhase.Draining or ServerShutdownPhase.Saving;
+
     public void Dispose()
     {
         disposed = true;
@@ -153,6 +158,11 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
         if (saveName != null && !SafeSaveName.IsMatch(saveName))
         {
             result = "Save name must contain 1 through 64 letters, digits, underscores, or hyphens.";
+            return false;
+        }
+        if (joinAdmission.IsEmptyStopPending)
+        {
+            result = "The server is already saving for an empty stop.";
             return false;
         }
         if (Phase == ServerShutdownPhase.Draining || Phase == ServerShutdownPhase.Saving)

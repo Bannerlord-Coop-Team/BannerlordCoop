@@ -1,6 +1,7 @@
 ﻿using Common.Logging;
 using Common.Serialization;
 using GameInterface.CoopSessionData.Save.Data;
+using GameInterface.Services.Save.Data;
 using Serilog;
 using System;
 using System.IO;
@@ -23,7 +24,7 @@ namespace Coop.Core.Server.Services.Save
         private static readonly ILogger Logger = LogManager.GetLogger<CoopSaveManager>();
 
         public string DefaultPath { get; } = ResolveDefaultPath();
-        public string FileType { get; } = ".json";
+        public string FileType { get; } = SaveFileNames.SidecarExtension;
 
         /// <summary>
         /// The session json (player→hero mappings + per-player session data) must persist next to

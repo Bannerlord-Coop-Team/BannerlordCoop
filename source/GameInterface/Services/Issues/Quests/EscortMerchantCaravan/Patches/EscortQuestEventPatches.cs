@@ -62,7 +62,7 @@ internal class EscortQuestEventPatches
         if (!ContainerProvider.TryResolve<IIssueOwnerResolver>(out var owners) ||
             !owners.TryResolveOwnerParty(IssueManager.GetIssueOfQuest(quest), out var party))
         {
-            quest.CompleteQuestWithCancel(new TextObject("{=r3953PartyGone}Your caravan escort ended because your party is no longer available."));
+            quest.CompleteQuestWithCancel(new TextObject("{=str_coop_issue_escort_party_gone}Your caravan escort ended because your party is no longer available."));
             return false;
         }
 
