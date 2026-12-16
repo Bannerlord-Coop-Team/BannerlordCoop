@@ -99,6 +99,24 @@ Enrolled competitors:
     <string id="coop_tournament_unsupported" text="合作模式竞技大赛目前仅支持 Bannerlord v1.4.7 中的标准格斗竞技大赛。" /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
     <string id="coop_tournament_watch_match" text="观战" /> <!-- Watch -->
     <string id="coop_vassalage_rejected" text="封臣协议未能达成。" /> <!-- The vassalage agreement could not be completed. -->
+    <string id="str_coop_advanced_start_default_description" text="以标准沙盒开局加入服务器。" /> <!-- Join the server with the standard sandbox start. -->
+    <string id="str_coop_advanced_start_default_off" text="只有在没有其他开局可选时，主机才提供此开局。" /> <!-- The host only offers this start when no other start can be picked. -->
+    <string id="str_coop_advanced_start_kingdom_missing" text="该王国不存在于这个世界中。" /> <!-- This kingdom isn't part of this world. -->
+    <string id="str_coop_advanced_start_kingdom_ruled" text="已有其他玩家统治该王国。" /> <!-- Another player already rules this kingdom. -->
+    <string id="str_coop_advanced_start_leave_confirm" text="离开" /> <!-- Leave -->
+    <string id="str_coop_advanced_start_leave_text" text="你的新角色将会丢失，并且你将返回主菜单。" /> <!-- Your new character will be lost and you will return to the main menu. -->
+    <string id="str_coop_advanced_start_leave_title" text="离开服务器？" /> <!-- Leave the server? -->
+    <string id="str_coop_advanced_start_locked_text" text="无法选择{OPTION}。{REASON}" /> <!-- {OPTION} can't be picked. {REASON} -->
+    <string id="str_coop_advanced_start_locked_title" text="开局选项不可用" /> <!-- Starting option not available -->
+    <string id="str_coop_advanced_start_no_kingdom" text="这个世界中没有王国可用于此开局。" /> <!-- No kingdom in this world can take this start. -->
+    <string id="str_coop_advanced_start_not_applied" text="无法应用你的开局选项。" /> <!-- Your starting option couldn't be applied. -->
+    <string id="str_coop_advanced_start_options_description" text="从主机在此服务器上允许的开局中选择。" /> <!-- Pick from the starts the host allows on this server. -->
+    <string id="str_coop_advanced_start_options_note" text="会改变世界的开局（例如统治王国）只能在战役首次继续之前选择。" /> <!-- Starts that change the world, like ruling a kingdom, can only be picked before the campaign is first resumed. -->
+    <string id="str_coop_advanced_start_resume_confirm" text="开始" /> <!-- Start -->
+    <string id="str_coop_advanced_start_resume_text" text="时间一旦开始流逝，之后加入的玩家将无法再选择会改变世界的开局选项。请先确认所有想要选择的玩家都已加入。" /> <!-- Once time starts, players who join later can no longer pick starting options that change the world. Make sure everyone who wants one has joined first. -->
+    <string id="str_coop_advanced_start_resume_title" text="开始战役？" /> <!-- Start the campaign? -->
+    <string id="str_coop_advanced_start_resume_wait" text="等待" /> <!-- Wait -->
+    <string id="str_coop_advanced_start_world_started" text="仅在战役首次继续之前可用。" /> <!-- Only available before the campaign is first resumed. -->
     <string id="str_coop_arena_coming_soon" text="即将推出" /> <!-- COMING SOON -->
     <string id="str_coop_army_cannot_invite_player" text="你不能邀请玩家加入你的军团。" /> <!-- You cannot invite a player to your army. -->
     <string id="str_coop_art_of_trade_purchase_refused" text="你已没有足够的金币购买这些货物，因此交易被取消了。" /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->

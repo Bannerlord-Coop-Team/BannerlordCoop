@@ -10,6 +10,7 @@ using Coop.Core.Server.Connections.States;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Extensions;
 using E2E.Tests.Util;
+using GameInterface.Services.AdvancedStart.Interfaces;
 using GameInterface.Services.Heroes.Data;
 using GameInterface.Services.Heroes.Interfaces;
 using GameInterface.Services.ObjectManager;
@@ -94,7 +95,8 @@ public class CreateCharacterStateRollbackTests
                 heroInterface.Object,
                 server.Resolve<IPlayerManager>(),
                 server.Resolve<IPlayerCreationRollback>(),
-                Mock.Of<IExistingPlayerSender>());
+                Mock.Of<IExistingPlayerSender>(),
+                Mock.Of<IAdvancedStartInterface>());
 
             state.Handle_NetworkTransferNewHero(new MessagePayload<NetworkTransferNewHero>(
                 duplicatePeer, new NetworkTransferNewHero(controllerId, Array.Empty<byte>())));
@@ -274,7 +276,8 @@ public class CreateCharacterStateRollbackTests
                 heroInterface.Object,
                 playerManager.Object,
                 Rollback.Object,
-                Mock.Of<IExistingPlayerSender>());
+                Mock.Of<IExistingPlayerSender>(),
+                Mock.Of<IAdvancedStartInterface>());
         }
 
         /// <summary>Delivers the joiner's hero on a worker inside the session, as the network poller does.</summary>

@@ -40,6 +40,46 @@ public sealed class ModConfigData
 
     public VoiceConfigData Voice { get; set; } = new VoiceConfigData();
 
+    public AdvancedStartConfigData AdvancedStart { get; set; } = new AdvancedStartConfigData();
+
+    [JsonExtensionData]
+    public IDictionary<string, JToken> UnknownKeys { get; set; }
+}
+
+/// <summary>
+/// The "advancedStart" block: which vanilla advanced starting options a joining player
+/// is offered after character creation. Read by AdvancedStartInterface on the server.
+/// Every key after Enabled is a vanilla start type: false hides it from the window, except Default,
+/// which stays listed but locked. A missing key offers it.
+/// </summary>
+public sealed class AdvancedStartConfigData
+{
+    /// <summary>false: joining players never see the starting options window. Defaults to true.</summary>
+    [ManagedConfigOption(Label = "Offer advanced starting options", AvailableSince = "0.1.10")]
+    public bool? Enabled { get; set; }
+
+    /// <summary>false: the default start is only offered while no other start type can be picked.</summary>
+    [ManagedConfigOption(Label = "Offer the default start", AvailableSince = "0.1.10")]
+    public bool? Default { get; set; }
+
+    [ManagedConfigOption(Label = "Offer the outlaw start", AvailableSince = "0.1.10")]
+    public bool? Outlaw { get; set; }
+
+    [ManagedConfigOption(Label = "Offer the beggar start", AvailableSince = "0.1.10")]
+    public bool? Beggar { get; set; }
+
+    [ManagedConfigOption(Label = "Offer the trader start", AvailableSince = "0.1.10")]
+    public bool? Trader { get; set; }
+
+    [ManagedConfigOption(Label = "Offer the mercenary start", AvailableSince = "0.1.10")]
+    public bool? Mercenary { get; set; }
+
+    [ManagedConfigOption(Label = "Offer the vassal start", AvailableSince = "0.1.10")]
+    public bool? Vassal { get; set; }
+
+    [ManagedConfigOption(Label = "Offer the king start", AvailableSince = "0.1.10")]
+    public bool? King { get; set; }
+
     [JsonExtensionData]
     public IDictionary<string, JToken> UnknownKeys { get; set; }
 }
