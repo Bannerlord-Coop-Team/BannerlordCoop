@@ -23,14 +23,15 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.Missions;
 
 /// <summary>
-/// K5: a naval battle fields a promoted host's recovered reserve on its hulls from the fielder's queued migration recovery,
-/// not the land spawn path, minus troops a late replay brought in and parties that left this host's reserve scope. #2506 adds
-/// which team each recovered troop joins and what a recovery batch does to the order of an ally formation they join.
+/// K5: a naval battle fields a promoted host's recovered reserve on its hulls, not the land spawn path, minus late replays and
+/// parties that left this host's reserve scope. #2506 adds the team each recovered troop joins, where it spawns when that team
+/// has no reinforcement plan, and what a recovery batch does to the order of an ally formation it joins.
 /// </summary>
 public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
 {
     private const string AllyPartyId = "ally";
     private static readonly Vec3 MainTeamFramePosition = new(30, 40, 5);
+    private static readonly Vec2 MainTeamFrameDirection = new(1, 0);
     private static Team? spawnFrameTeam;
 
     public ReinforcementFielderMigrationReserveTests(ITestOutputHelper output) : base(output) { }
@@ -62,14 +63,20 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         });
     }
 
-    [Fact]
-    public void RecoveredTroop_OnAnAllyTeamWithNoReinforcementPlan_SpawnsAtTheMainTeamsFrame()
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void RecoveredTroop_TakesTheMainTeamsFrameOnlyWhenItsAllyTeamHasNoReinforcementPlan(bool allyTeamPlanned,
+        bool playerTroop, bool expectMainTeamFrame)
     {
         using var fixture = new MissionEngineFixture();
         NpcReleaseMockPatches.Apply();
         var partyId = CreateRegisteredObject<MobileParty>();
+        var troopId = CreateRegisteredObject<CharacterObject>();
         var client = Clients.First();
         var harmony = new Harmony("e2e.reinforcement-spawn-frame");
+        spawnFrameTeam = null;
         try
         {
             harmony.Patch(AccessTools.Method(typeof(Mission), nameof(Mission.GetFormationSpawnFrame)),
@@ -81,34 +88,36 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
                 mission.PlayerTeam = mission.AttackerTeam;
                 var mainTeam = mission.AddTeam(side);
                 var allyTeam = mission.AddTeam(side);
-                // A plan nothing was planned in, like the one an ally team that was empty at deployment is left with.
-                mission.Shell._deploymentPlan = new DefaultMissionDeploymentPlan(mission.Shell);
+                SetReinforcementPlans(mission, allyTeamPlanned ? new[] { mainTeam, allyTeam } : new[] { mainTeam });
                 var supplier = new CoopTroopSupplier("M1", side, client.ObjectManager, new BattleAgentBudget());
                 supplier.SetReserve(new[] { new PartyReserve(AllyPartyId, 1, new[] { new TroopReserveEntry(1, "troop", 0) }) },
                     sideTotal: 1, playerOwnedParties: 0, authoritativeBattleSize: 1000);
-                var (controller, origin) = CreateControllerWithQueuedTroop(client, mainTeam, allyTeam, supplier, partyId,
-                    (CharacterObject)Game.Current.PlayerTroop);
+                var troop = playerTroop ? (CharacterObject)Game.Current.PlayerTroop : client.GetRegisteredObject<CharacterObject>(troopId);
+                var (controller, origin) = CreateControllerWithQueuedTroop(client, mainTeam, allyTeam, supplier, partyId, troop);
                 var fielder = (ReinforcementFielder)controller.Context.ReinforcementFielder;
 
                 fielder.FieldRecoverySide(side, 1, new Dictionary<Formation, bool>(), sideSpawnsHorses: false);
 
                 var agent = Assert.Single(mission.Agents, agent => agent.Origin == origin);
-                Assert.Same(mainTeam, spawnFrameTeam);
+                Assert.Same(allyTeam, agent.Team);
+                Assert.Same(expectMainTeamFrame ? mainTeam : null, spawnFrameTeam);
                 Assert.True(AgentMirror.TryGet(agent, out var mirror));
-                Assert.Equal(MainTeamFramePosition, mirror.Position);
+                Assert.Equal(expectMainTeamFrame ? MainTeamFramePosition : default, mirror.Position);
+                Assert.Equal(expectMainTeamFrame ? MainTeamFrameDirection : default, mirror.MovementDirection);
             });
         }
         finally
         {
             harmony.UnpatchAll(harmony.Id);
+            spawnFrameTeam = null;
         }
     }
 
     [Theory]
-    [InlineData(1, MovementOrder.MovementOrderEnum.Advance, false)]
-    [InlineData(0, MovementOrder.MovementOrderEnum.Charge, true)]
-    public void RecoveryTick_ChargesAnAllyFormationOnlyWhenItWasEmpty(int troopsAlreadyInFormation,
-        MovementOrder.MovementOrderEnum expectedOrder, bool expectBatchToHandItToTheAi)
+    [InlineData(1, true, MovementOrder.MovementOrderEnum.Advance, true)]
+    [InlineData(0, false, MovementOrder.MovementOrderEnum.Charge, true)]
+    public void RecoveryTick_ChargesAnAllyFormationOnlyWhenItWasEmpty(int troopsAlreadyInFormation, bool aiControlledBefore,
+        MovementOrder.MovementOrderEnum expectedOrder, bool expectAiControlled)
     {
         using var fixture = new MissionEngineFixture();
         NpcReleaseMockPatches.Apply();
@@ -133,6 +142,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
                     mission.SpawnAgent(new AgentBuildData(soldier).Team(allyTeam)).Formation = allyFormation.Shell;
                 // An order the ally team's AI gave before the batch.
                 allyFormation.Order = MovementOrder.MovementOrderEnum.Advance;
+                allyFormation.IsAIControlled = aiControlledBefore;
                 AddStubSpawnLogic(mission);
                 // Attackers total 2 so their target leaves a slot beside the occupant; defenders own none of theirs.
                 var attackers = new CoopTroopSupplier(instanceId, side, client.ObjectManager, new BattleAgentBudget());
@@ -146,27 +156,14 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
                 Assert.True(controller.Session.TryBegin(instanceId));
                 client.Resolve<IBattleHostRegistry>().Set(instanceId, new BattleHostAssignment("host", Array.Empty<string>()));
                 controller.Deployment.OnLocalDeploymentFinished();
-                // Tick logs what it catches, so a throw after the troop joined would otherwise pass the occupied row.
-                var errors = new List<string>();
-                int thread = System.Environment.CurrentManagedThreadId;
-                Action<string> recordError = message =>
-                {
-                    if (System.Environment.CurrentManagedThreadId == thread) errors.Add(message);
-                };
-                OutputSinkManager.AddLogCallback(recordError, LogEventLevel.Error);
-                try
-                {
-                    controller.Context.ReinforcementFielder.Tick();
-                }
-                finally
-                {
-                    OutputSinkManager.RemoveLogCallback(recordError);
-                }
 
+                var errors = ErrorsLoggedBy(controller.Context.ReinforcementFielder.Tick);
+
+                // Tick logs what it catches, so a throw after the troop joined would otherwise pass the occupied row.
                 Assert.Empty(errors);
                 Assert.Same(allyFormation.Shell, Assert.Single(mission.Agents, agent => agent.Origin == origin).Formation);
                 Assert.Equal(expectedOrder, allyFormation.Order);
-                Assert.Equal(expectBatchToHandItToTheAi, allyFormation.IsAIControlled);
+                Assert.Equal(expectAiControlled, allyFormation.IsAIControlled);
             });
         }
         finally
@@ -332,8 +329,43 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     {
         spawnFrameTeam = team;
         spawnPosition = new WorldPosition(new UIntPtr(1), UIntPtr.Zero, MainTeamFramePosition, true);
-        spawnDirection = new Vec2(1, 0);
+        spawnDirection = MainTeamFrameDirection;
         return false;
+    }
+
+    // Only the given teams get a made reinforcement plan, as the spawn path makes one only for a team it fields troops for.
+    private static void SetReinforcementPlans(MockMission mission, params Team[] plannedTeams)
+    {
+        var plan = new DefaultMissionDeploymentPlan(mission.Shell);
+        foreach (var team in plannedTeams)
+        {
+            var teamPlan = ObjectHelper.SkipConstructor<DefaultTeamDeploymentPlan>();
+            teamPlan._currentReinforcementPlan = ObjectHelper.SkipConstructor<DefaultDeploymentPlan>();
+            teamPlan._currentReinforcementPlan.IsPlanMade = true;
+            plan._teamDeploymentPlans.Add((team, teamPlan));
+        }
+        mission.Shell._deploymentPlan = plan;
+    }
+
+    // The errors logged on this thread while action runs; other environments' timers log on their own threads.
+    private static List<string> ErrorsLoggedBy(Action action)
+    {
+        var errors = new List<string>();
+        int thread = System.Environment.CurrentManagedThreadId;
+        Action<string> record = message =>
+        {
+            if (System.Environment.CurrentManagedThreadId == thread) errors.Add(message);
+        };
+        OutputSinkManager.AddLogCallback(record, LogEventLevel.Error);
+        try
+        {
+            action();
+        }
+        finally
+        {
+            OutputSinkManager.RemoveLogCallback(record);
+        }
+        return errors;
     }
 
     // FieldMigrationReserves reads only the spawn settings and side contexts; the constructor needs the native agent API.

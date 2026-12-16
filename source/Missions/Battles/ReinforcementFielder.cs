@@ -660,8 +660,8 @@ public class ReinforcementFielder : IReinforcementFielder
         }
     }
 
-    // [Host, game thread] Spawn one reinforcement troop AI-controlled. With no InitialPosition set, the engine
-    // positions it at the side's reinforcement spawn frame; we then drop it into its troop-class formation.
+    // [Host, game thread] Spawn one reinforcement troop AI-controlled. The engine positions it at its team's
+    // reinforcement spawn frame unless the main team's is set below; we then drop it into its troop-class formation.
     private Agent SpawnReinforcementTroop(Mission mission, Team mainTeam, Team team, CoopAgentOrigin origin,
         bool sideSpawnsHorses)
     {
@@ -680,9 +680,11 @@ public class ReinforcementFielder : IReinforcementFielder
         buildData.NoHorses(!sideSpawnsHorses);
         buildData.ClothingColor1(origin.FactionColor);
         buildData.ClothingColor2(origin.FactionColor2);
-        // An ally team empty at deployment has no reinforcement plan, so the engine spawns at its formations' center.
-        // CoopEmptyTeamDeploymentPatch forces IsPlanMade true for that team, not IsReinforcementPlanMade.
-        if (mission.GetDeploymentPlan<DefaultMissionDeploymentPlan>(out var plan)
+        // A planned ally team spawns at its own entry. One the spawn path fielded no troops for has no reinforcement
+        // plan, and its frame falls back to the scene origin, so it takes the main team's as base did. The player troop
+        // keeps its own spawn frame. CoopEmptyTeamDeploymentPatch forces IsPlanMade, not IsReinforcementPlanMade.
+        if (team != mainTeam && character != Game.Current.PlayerTroop
+            && mission.GetDeploymentPlan<DefaultMissionDeploymentPlan>(out var plan)
             && !plan.IsReinforcementPlanMade(team))
         {
             mission.GetFormationSpawnFrame(mainTeam, FormationClass.NumberOfAllFormations, isReinforcement: true,
