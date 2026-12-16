@@ -64,52 +64,31 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         });
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void RecoveredTroop_TakesTheMainTeamsFrameOnlyWhenItsAllyTeamHasNoReinforcementPlan(bool allyTeamPlanned)
+    [Fact]
+    public void RecoveredTroop_OnAnAllyTeamWithNoReinforcementPlan_SpawnsAtTheMainTeamsFrame()
     {
-        using var fixture = new MissionEngineFixture();
-        NpcReleaseMockPatches.Apply();
-        var partyId = CreateRegisteredObject<MobileParty>();
-        var troopId = CreateRegisteredObject<CharacterObject>();
-        var client = Clients.First();
-        var harmony = new Harmony("e2e.reinforcement-spawn-frame");
-        spawnFrameTeam = null;
-        try
+        FieldTroopOnTheAllyTeam(allyTeamPlanned: false, (mainTeam, allyTeam, agent) =>
         {
-            harmony.Patch(AccessTools.Method(typeof(Mission), nameof(Mission.GetFormationSpawnFrame)),
-                prefix: new HarmonyMethod(typeof(ReinforcementFielderMigrationReserveTests), nameof(RecordSpawnFrame)));
-            client.Call(() =>
-            {
-                const BattleSideEnum side = BattleSideEnum.Attacker;
-                var mission = fixture.CreateMission(client);
-                mission.PlayerTeam = mission.AttackerTeam;
-                var mainTeam = mission.AddTeam(side);
-                var allyTeam = mission.AddTeam(side);
-                SetReinforcementPlans(mission, allyTeamPlanned ? new[] { mainTeam, allyTeam } : new[] { mainTeam });
-                var supplier = new CoopTroopSupplier("M1", side, client.ObjectManager, new BattleAgentBudget());
-                supplier.SetReserve(new[] { new PartyReserve(AllyPartyId, 1, new[] { new TroopReserveEntry(1, "troop", 0) }) },
-                    sideTotal: 1, playerOwnedParties: 0, authoritativeBattleSize: 1000);
-                var (controller, origin) = CreateControllerWithQueuedTroop(client, mainTeam, allyTeam, supplier, partyId,
-                    client.GetRegisteredObject<CharacterObject>(troopId));
-                var fielder = (ReinforcementFielder)controller.Context.ReinforcementFielder;
+            Assert.Same(allyTeam, agent.Team);
+            Assert.Same(mainTeam, spawnFrameTeam);
+            Assert.True(AgentMirror.TryGet(agent, out var mirror));
+            Assert.Equal(MainTeamFramePosition, mirror.Position);
+            Assert.Equal(MainTeamFrameDirection, mirror.MovementDirection);
+        });
+    }
 
-                fielder.FieldRecoverySide(side, 1, new Dictionary<Formation, bool>(), sideSpawnsHorses: false);
-
-                var agent = Assert.Single(mission.Agents, agent => agent.Origin == origin);
-                Assert.Same(allyTeam, agent.Team);
-                Assert.Same(allyTeamPlanned ? null : mainTeam, spawnFrameTeam);
-                Assert.True(AgentMirror.TryGet(agent, out var mirror));
-                Assert.Equal(allyTeamPlanned ? default : MainTeamFramePosition, mirror.Position);
-                Assert.Equal(allyTeamPlanned ? default : MainTeamFrameDirection, mirror.MovementDirection);
-            });
-        }
-        finally
+    [Fact]
+    public void RecoveredTroop_OnAPlannedAllyTeam_KeepsItsOwnReinforcementFrame()
+    {
+        FieldTroopOnTheAllyTeam(allyTeamPlanned: true, (_, allyTeam, agent) =>
         {
-            harmony.UnpatchAll(harmony.Id);
-            spawnFrameTeam = null;
-        }
+            Assert.Same(allyTeam, agent.Team);
+            Assert.Null(spawnFrameTeam);
+            Assert.True(AgentMirror.TryGet(agent, out var mirror));
+            // The mock spawn leaves an unset InitialPosition and InitialDirection at their defaults.
+            Assert.Equal(default(Vec3), mirror.Position);
+            Assert.Equal(default(Vec2), mirror.MovementDirection);
+        });
     }
 
     [Theory]
@@ -321,6 +300,50 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         QueueRecovery((ReinforcementFielder)controller.Context.ReinforcementFielder, supplier, supplier.Side, AllyPartyId,
             new[] { origin });
         return (controller, origin);
+    }
+
+    // Fields one regular troop the resolver puts on the ally team, with the main team's reinforcement plan made, then
+    // hands assertSpawn the main team, the ally team and the spawned agent.
+    private void FieldTroopOnTheAllyTeam(bool allyTeamPlanned, Action<Team, Team, Agent> assertSpawn)
+    {
+        using var fixture = new MissionEngineFixture();
+        NpcReleaseMockPatches.Apply();
+        var partyId = CreateRegisteredObject<MobileParty>();
+        var troopId = CreateRegisteredObject<CharacterObject>();
+        var client = Clients.First();
+        var harmony = new Harmony("e2e.reinforcement-spawn-frame");
+        spawnFrameTeam = null;
+        try
+        {
+            harmony.Patch(AccessTools.Method(typeof(Mission), nameof(Mission.GetFormationSpawnFrame)),
+                prefix: new HarmonyMethod(typeof(ReinforcementFielderMigrationReserveTests), nameof(RecordSpawnFrame)));
+            client.Call(() =>
+            {
+                const BattleSideEnum side = BattleSideEnum.Attacker;
+                var mission = fixture.CreateMission(client);
+                mission.PlayerTeam = mission.AttackerTeam;
+                var mainTeam = mission.AddTeam(side);
+                var allyTeam = mission.AddTeam(side);
+                var plannedTeams = new List<Team> { mainTeam };
+                if (allyTeamPlanned) plannedTeams.Add(allyTeam);
+                SetReinforcementPlans(mission, plannedTeams.ToArray());
+                var supplier = new CoopTroopSupplier("M1", side, client.ObjectManager, new BattleAgentBudget());
+                supplier.SetReserve(new[] { new PartyReserve(AllyPartyId, 1, new[] { new TroopReserveEntry(1, "troop", 0) }) },
+                    sideTotal: 1, playerOwnedParties: 0, authoritativeBattleSize: 1000);
+                var (controller, origin) = CreateControllerWithQueuedTroop(client, mainTeam, allyTeam, supplier, partyId,
+                    client.GetRegisteredObject<CharacterObject>(troopId));
+                var fielder = (ReinforcementFielder)controller.Context.ReinforcementFielder;
+
+                fielder.FieldRecoverySide(side, 1, new Dictionary<Formation, bool>(), sideSpawnsHorses: false);
+
+                assertSpawn(mainTeam, allyTeam, Assert.Single(mission.Agents, agent => agent.Origin == origin));
+            });
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            spawnFrameTeam = null;
+        }
     }
 
     // The native frame reads the team's deployment plan from the scene, so record which team's frame was asked for instead.

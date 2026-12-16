@@ -68,7 +68,7 @@ public sealed class MockFormation
     public Formation Shell { get; }
     public MockTeam Team { get; }
     public FormationClass FormationClass { get; }
-    public bool IsAIControlled { get; set; }
+    public bool IsAIControlled { get => Shell.IsAIControlled; set => Shell.IsAIControlled = value; }
     /// <summary>Whether <c>SetMovementOrder</c> was issued at all (the migration fix issues one; the live bug was
     /// that none was).</summary>
     public bool MovementOrderSet { get; set; }

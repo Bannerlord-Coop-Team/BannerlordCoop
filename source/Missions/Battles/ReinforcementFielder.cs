@@ -680,8 +680,8 @@ public class ReinforcementFielder : IReinforcementFielder
         buildData.NoHorses(!sideSpawnsHorses);
         buildData.ClothingColor1(origin.FactionColor);
         buildData.ClothingColor2(origin.FactionColor2);
-        // A planned ally team spawns at its own entry. One the spawn path fielded no troops for has no reinforcement
-        // plan, and its frame falls back to the scene origin, so it takes the main team's as base did.
+        // A planned ally team spawns at its own reinforcement frame. One the spawn path fielded no troops for has no
+        // reinforcement plan, and its frame falls back to the scene origin, so it takes the main team's as base did.
         // CoopEmptyTeamDeploymentPatch forces IsPlanMade true for that team, not IsReinforcementPlanMade.
         if (team != mainTeam && mission.GetDeploymentPlan<DefaultMissionDeploymentPlan>(out var plan)
             && !plan.IsReinforcementPlanMade(team))
