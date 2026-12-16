@@ -30,7 +30,7 @@ internal readonly struct NetworkStartAttackMission : ICommand
     [ProtoMember(7)]
     public readonly bool IsDirectAssault;
 
-    /// <summary>The party whose explicit start request allows it to enter while wounded.</summary>
+    /// <summary>The party allowed to enter while wounded: the requester, or the raid initiator for hideouts.</summary>
     [ProtoMember(8)]
     public readonly string WoundedEntryPartyId;
 

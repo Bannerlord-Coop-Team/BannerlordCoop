@@ -358,8 +358,9 @@ internal class BattleMissionStartHandler : IHandler
                 network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
                 startAccepted = true;
                 // An empty start must leave the initiator unset for the first start that reaches a participant.
-                if (participants.Count > 0 && missionStartMessage is NetworkStartAttackMission attackMission)
-                    missionInitiators.TryAdd(payload.What.MapEventId, attackMission.InitiatingPartyId);
+                bool startsAttackMission = missionStartMessage is NetworkStartAttackMission;
+                if (participants.Count > 0 && startsAttackMission)
+                    missionInitiators.TryAdd(payload.What.MapEventId, initiatingPartyId);
 
                 operation = "send mission start";
                 SendMissionStart(participants, missionStartMessage);
@@ -683,7 +684,7 @@ internal class BattleMissionStartHandler : IHandler
             if (!ShouldOpenBattleMission(Hero.MainHero?.IsWounded == true, localPartyId,
                     payload.WoundedEntryPartyId))
             {
-                Logger.Information("Not opening {Message}: the wounded local player did not request this start", nameof(NetworkStartSiegeMission));
+                Logger.Information("Not opening {Message}: the local party is not the wounded-entry party", nameof(NetworkStartSiegeMission));
                 return;
             }
 
@@ -890,7 +891,7 @@ internal class BattleMissionStartHandler : IHandler
             objectManager.TryGetId(MobileParty.MainParty, out var localPartyId);
             if (!ShouldOpenBattleMission(Hero.MainHero?.IsWounded == true, localPartyId, woundedEntryPartyId))
             {
-                Logger.Information("Not opening {Message}: the wounded local player did not request this start", nameof(NetworkStartAttackMission));
+                Logger.Information("Not opening {Message}: the local party is not the wounded-entry party", nameof(NetworkStartAttackMission));
                 LogAttackMissionLifecycle("rejected wounded non-requester", sequence, mapEventId);
                 return;
             }

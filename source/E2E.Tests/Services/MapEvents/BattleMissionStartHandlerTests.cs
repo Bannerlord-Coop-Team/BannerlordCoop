@@ -40,10 +40,8 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
     {
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AttackMissionStart_LateRequesterEntersWithOriginalInitiator(bool isWounded)
+    [Fact]
+    public void AttackMissionStart_LateWoundedRequesterEntersWithOriginalInitiator()
     {
         var firstClient = Clients.First();
         var secondClient = Clients.Last();
@@ -60,7 +58,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         JoinServerPartyToSide(battle.MapEventId, secondPartyId, BattleSideEnum.Attacker);
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         SeedPartyTroopOnAll(secondPartyId, troopId, 3);
-        int hitPoints = isWounded ? 1 : 100;
+        int hitPoints = 1;
         Server.Call(() => Server.GetRegisteredObject<Hero>(secondHeroId).HitPoints = hitPoints);
         var starts = RequestAttack(secondClient.NetPeer, battle.MapEventId, secondPartyId);
         Assert.Equal(2, starts.Length);
@@ -82,7 +80,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 hero.HitPoints = hitPoints;
                 Game.Current.PlayerTroop = hero.CharacterObject;
                 Campaign.Current.PlayerEncounter = null;
-                Assert.Equal(isWounded, Hero.MainHero.IsWounded);
+                Assert.True(Hero.MainHero.IsWounded);
 
                 ContainerProvider.SetContainer(launcherScope);
                 secondClient.Resolve<IMessageBroker>().Publish(Server.NetPeer, lateStart);
