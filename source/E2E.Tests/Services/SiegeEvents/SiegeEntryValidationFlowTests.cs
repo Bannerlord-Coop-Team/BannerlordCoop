@@ -600,10 +600,14 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         }, SiegeEntryDisabledMethods);
 
         ArriveAtGate();
+
+        Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkSettlementEncounterRejected>());
+        AssertInformationMessage(client, "Unable to enter the settlement: your party is too far from the settlement.");
+
         ArriveAtGate();
 
         Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
-        AssertInformationMessage(client, "Unable to enter the settlement: your party is too far from the settlement.");
 
         now = retryDelay;
         ArriveAtGate();
