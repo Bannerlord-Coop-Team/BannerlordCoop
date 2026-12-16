@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using Common.Logging;
 using Common.Messaging;
 using Common.Network;
 using Common.Util;
@@ -22,6 +23,7 @@ using HarmonyLib;
 using Helpers;
 using Missions.Messages;
 using Moq;
+using Serilog.Events;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
@@ -124,21 +126,39 @@ public class BattleSimulationCompletionTests : MapEventTestBase
         var client = Clients.First();
         RegisterAsPlayerParty("1", TestEnvironment.CreateRegisteredObject<Hero>(), context.AttackerPartyId);
         Server.Resolve<IPlayerManager>().BindRegisteredPeer("1", client.NetPeer);
-
-        Server.Call(() =>
+        var expiries = new List<string>();
+        void RecordExpiry(string message)
         {
-            var broker = Server.Resolve<IMessageBroker>();
-            Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero;
-            broker.Publish(Clients.Last().NetPeer,
-                new BattleJoinAccepted(context.MapEventId, "joiner", Guid.NewGuid()));
-            broker.Publish(this, new SideLeaderFinalizeRefused(context.MapEventId, Stopwatch.GetTimestamp()));
-            StartAcceptedSimulation(client, context);
+            if (message.Contains("join reservation") && message.Contains(context.MapEventId))
+                expiries.Add(message);
+        }
 
-            broker.Publish(this, new CampaignTick());
+        OutputSinkManager.AddLogCallback(RecordExpiry, LogEventLevel.Warning);
+        try
+        {
+            Server.Call(() =>
+            {
+                var broker = Server.Resolve<IMessageBroker>();
+                Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero;
+                broker.Publish(Clients.Last().NetPeer,
+                    new BattleJoinAccepted(context.MapEventId, "joiner", Guid.NewGuid()));
+                broker.Publish(this, new SideLeaderFinalizeRefused(context.MapEventId, Stopwatch.GetTimestamp()));
+                StartAcceptedSimulation(client, context);
 
-            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _),
-                "the expired join applied a refusal the simulation had dropped");
-        }, MapEventDisabledMethods);
+                broker.Publish(this, new CampaignTick());
+
+                // This thread is the game thread here, so the tick's expiry ran inline and left nothing queued.
+                Assert.Equal(0, Server.PendingGameThreadActionCount);
+                Assert.Single(expiries);
+                Assert.Empty(Server.InternalMessages.GetMessages<MapEventFinalizeAttempted>());
+                Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _),
+                    "the expired join applied a refusal the simulation had dropped");
+            }, MapEventDisabledMethods);
+        }
+        finally
+        {
+            OutputSinkManager.RemoveLogCallback(RecordExpiry);
+        }
     }
 
     [Fact]

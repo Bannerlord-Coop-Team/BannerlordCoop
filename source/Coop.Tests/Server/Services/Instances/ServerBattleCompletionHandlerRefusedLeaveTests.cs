@@ -82,6 +82,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         hostPeer = RegisterPlayer(HostControllerId, port: 52310);
         leaderPeer = RegisterPlayer(LeaderControllerId, port: 52311);
         Assert.True(missionManager.TryEnterMission(hostPeer, HostControllerId, MapEventId, out _));
+        Publish(this, new MissionMemberEntered(HostControllerId, MapEventId, isFirstMember: true));
         Assert.True(missionManager.TryEnterMission(leaderPeer, LeaderControllerId, MapEventId, out _));
     }
 
