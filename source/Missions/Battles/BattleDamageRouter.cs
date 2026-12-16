@@ -366,10 +366,15 @@ public class BattleDamageRouter : IBattleDamageRouter
                     hit.Blow.IsMissile,
                     pending.ShotSequence);
             }
-            network.SendAll(CreateNetworkDamage(
+            NetworkApplyBattleDamage damage = CreateNetworkDamage(
                 victimInfo.AgentId,
                 pending,
-                isMount: false));
+                isMount: false);
+            // Only the owner applies a blow, but every peer uses a missile hit as an impact hint.
+            if (hit.Blow.IsMissile)
+                network.SendAll(damage);
+            else
+                network.Send(victimInfo.CurrentAuthority, damage);
             return;
         }
 
@@ -395,10 +400,14 @@ public class BattleDamageRouter : IBattleDamageRouter
                     hit.Blow.IsMissile,
                     pending.ShotSequence);
             }
-            network.SendAll(CreateNetworkDamage(
+            NetworkApplyBattleDamage damage = CreateNetworkDamage(
                 riderInfo.AgentId,
                 pending,
-                isMount: true));
+                isMount: true);
+            if (hit.Blow.IsMissile)
+                network.SendAll(damage);
+            else
+                network.Send(riderInfo.CurrentAuthority, damage);
             return;
         }
 

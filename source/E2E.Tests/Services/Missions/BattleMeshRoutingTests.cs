@@ -156,6 +156,50 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void PuppetHit_SendsMeleeOnlyToTheVictimOwner_AndBroadcastsMissiles(bool missile, bool riderKeyedMount)
+    {
+        using var fixture = new MissionEngineFixture();
+        var attacker = Clients.First();
+        SetControllerId(attacker, "attacker");
+
+        attacker.Call(() =>
+        {
+            var mock = fixture.CreateMission(attacker);
+            mock.Shell._missilesDictionary = new Dictionary<int, Mission.Missile>();
+            var controller = attacker.Resolve<CoopBattleController>();
+            Agent puppet = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
+                .Controller(AgentControllerType.None));
+            Agent victim = riderKeyedMount ? mock.SpawnMount(puppet) : puppet;
+            Assert.True(attacker.Resolve<INetworkAgentRegistry>().TryRegisterAgent("owner", Guid.NewGuid(), puppet));
+
+            var blow = new Blow(0) { InflictedDamage = 30, DamageType = DamageTypes.Pierce };
+            blow.WeaponRecord._isMissile = missile;
+            attacker.Resolve<IMessageBroker>().Publish(this,
+                new BattlePuppetHit(victim, null, blow, default, isMount: riderKeyedMount));
+            GetDamageRouter(controller).Tick(0.016f);
+
+            var network = Assert.IsType<MockBattleNetwork>(attacker.Resolve<IBattleNetwork>());
+            var routed = Assert.Single(network.NetworkSentMessages.OfType<NetworkApplyBattleDamage>());
+            Assert.Equal(riderKeyedMount, routed.IsMount);
+            if (missile)
+            {
+                Assert.Empty(network.DirectMessageSends);
+            }
+            else
+            {
+                var direct = Assert.Single(network.DirectMessageSends);
+                Assert.Equal("owner", direct.ControllerId);
+                Assert.Same(routed, direct.Message);
+            }
+
+            GC.KeepAlive(controller);
+        });
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void GuardedStrikeAgentHit_DoesNotRouteRawBlowDamage(

@@ -50,6 +50,7 @@ public class MockBattleNetwork : IBattleNetwork
     public MessageCollection NetworkSentMessages { get; } = new MessageCollection();
     public PacketCollection NetworkSentPackets { get; } = new PacketCollection();
     public List<DirectPacketSend> DirectPacketSends { get; } = new();
+    public List<(string ControllerId, IMessage Message)> DirectMessageSends { get; } = new();
     public List<SerializedPacketSend> SerializedPacketSends { get; } = new();
     public int MaxUnreliablePayloadBytes { get; set; } = 1000;
     public Dictionary<string, int> ControllerPayloadBytes { get; } = new();
@@ -95,6 +96,7 @@ public class MockBattleNetwork : IBattleNetwork
     public void Send(string controllerId, IMessage message)
     {
         NetworkSentMessages.Add(message);
+        DirectMessageSends.Add((controllerId, message));
         if (RouteMessages)
             router.Send(this, controllerId, message);
     }
