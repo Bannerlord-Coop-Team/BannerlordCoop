@@ -18,6 +18,7 @@ using GameInterface.Registry;
 using GameInterface.Serialization;
 using GameInterface.Services;
 using GameInterface.Services.Addons;
+using GameInterface.Services.Addons.Commands;
 using GameInterface.Services.Villages;
 using GameInterface.Services.Armies;
 using GameInterface.Services.Alleys;
@@ -172,10 +173,6 @@ public class GameInterfaceModule : Module
             .As<ICoopCommandRegistry>()
             .WithParameter(ResolvedParameter.ForKeyed<IEnumerable<Lazy<ICoopCommand>>>(AddonTypesModule.AddonCommandKey))
             .SingleInstance();
-        // The command registry resolves coop.addons.list eagerly, so containers without AddonAssemblyModule need this empty list.
-        builder.RegisterInstance(new LoadedCoopAddons(Array.Empty<string>(), Array.Empty<(string, string)>()))
-            .As<ILoadedCoopAddons>()
-            .PreserveExistingDefaults();
         builder.RegisterType<PeerTerminator>().As<IPeerTerminator>().InstancePerDependency();
         builder.RegisterAssemblyTypes(typeof(GameInterfaceModule).Assembly)
             .Where(type => type.IsClass &&
@@ -374,9 +371,10 @@ public class GameInterfaceModule : Module
         base.Load(builder);
     }
 
-    // Whether a scanned type is registered: everything, except NavalOnlyTypes while NavalDLC co-op is off.
+    // Whether a scanned type is registered: everything, except NavalOnlyTypes while NavalDLC co-op is off, and the
+    // command AddonAssemblyModule registers with the addon list it needs.
     internal static bool ShouldRegister(Type type) =>
-        ModInformation.IsNavalEnabled || !NavalOnlyTypes.Contains(type);
+        type != typeof(AddonListCommand) && (ModInformation.IsNavalEnabled || !NavalOnlyTypes.Contains(type));
 
     // Log injector
     protected override void AttachToComponentRegistration(IComponentRegistryBuilder componentRegistry, IComponentRegistration registration)

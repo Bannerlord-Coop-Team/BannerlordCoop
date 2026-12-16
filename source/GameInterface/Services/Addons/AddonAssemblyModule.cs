@@ -1,7 +1,9 @@
 ﻿using Autofac;
 using Common.Logging;
 using Coop.Api;
+using Coop.Api.Commands;
 using GameInterface.Services.Addons.Api;
+using GameInterface.Services.Addons.Commands;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -63,11 +65,13 @@ public class AddonAssemblyModule : Module
                 continue;
             }
 
-            builder.RegisterModule(AddonTypesModule.ForAddon(assembly));
+            builder.RegisterModule(new AddonTypesModule(assembly));
+            builder.RegisterType<AddonPatchRegistration>().WithParameter(TypedParameter.From(assembly)).SingleInstance();
             registrar.ApplyTo(builder);
             registered.Add($"{assembly.GetName().Name} {assembly.GetName().Version}");
         }
 
         builder.RegisterInstance(new LoadedCoopAddons(registered, skipped)).As<ILoadedCoopAddons>();
+        builder.RegisterType<AddonListCommand>().As<ICoopCommand>().InstancePerDependency();
     }
 }

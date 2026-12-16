@@ -1,25 +1,20 @@
 ﻿using Autofac;
-using Coop.Api.Commands;
 using Common.Logging;
-using Coop.Api.Messaging;
-using Common.Util;
 using Coop.Api;
+using Coop.Api.Commands;
 using GameInterface.AutoSync;
-using Coop.Api.AutoSync;
-using GameInterface.Registry.Auto;
+using GameInterface.Services.Modules;
 using Serilog;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 
 namespace GameInterface.Services.Addons;
 
 /// <summary>
-/// Registers one optional assembly's handlers, auto registries, auto syncs and coop commands, and applies its patches.
-/// Used for each coop addon and for Coop.Naval, which also gets its game abstractions registered.
+/// Registers one coop addon's types. One that fails to be created or disposed is logged instead of stopping co-op.
 /// </summary>
-public class AddonTypesModule : Autofac.Module
+internal class AddonTypesModule : OptionalAssemblyModule
 {
     // An addon's commands are keyed with this, so the command registry skips a bad one instead of stopping co-op.
     internal const string AddonCommandKey = "CoopAddonCommand";
@@ -27,69 +22,19 @@ public class AddonTypesModule : Autofac.Module
     private static readonly ILogger Logger = LogManager.GetLogger<AddonTypesModule>();
 
     private readonly Assembly assembly;
-    private readonly string patchCategory;
-    private readonly bool skipFailures;
 
-    /// <param name="patchCategory">Co-op's category for the assembly's patches.</param>
-    public AddonTypesModule(Assembly assembly, string patchCategory)
-        : this(assembly, patchCategory, skipFailures: false)
-    {
-    }
+    // Each type to create once the container is built, and the addon's class to name if that fails.
+    private readonly List<(Type Service, Type AddonType)> activatedTypes = new List<(Type, Type)>();
 
-    private AddonTypesModule(Assembly assembly, string patchCategory, bool skipFailures)
+    public AddonTypesModule(Assembly assembly)
+        : base(assembly)
     {
         this.assembly = assembly;
-        this.patchCategory = patchCategory;
-        this.skipFailures = skipFailures;
     }
-
-    /// <summary>
-    /// A mod's coop addon: a type or patch that fails is logged and skipped instead of stopping co-op, and its
-    /// uncategorized patches apply under its own Harmony id.
-    /// </summary>
-    public static AddonTypesModule ForAddon(Assembly assembly) => new AddonTypesModule(assembly, null, skipFailures: true);
 
     protected override void Load(ContainerBuilder builder)
     {
-        builder.RegisterInstance(skipFailures
-            ? HarmonyPatchCategoryRegistration.ForAddon(assembly)
-            : new HarmonyPatchCategoryRegistration(assembly, patchCategory));
-
-        // Handlers subscribe, registries join the factory and auto syncs add their members when they're created, so
-        // these are created as the container is built, before AutoSyncPatcher builds
-        var addonActivatedTypes = new List<Type>();
-        void RegisterActivated(Type type, Type service)
-        {
-            var registration = builder.RegisterType(type).As(service).SingleInstance();
-            if (skipFailures) addonActivatedTypes.Add(service);
-            else registration.AutoActivate();
-        }
-
-        foreach (var type in GetConcreteTypes<IHandler>())
-        {
-            RegisterActivated(type, type);
-        }
-
-        if (!skipFailures)
-        {
-            foreach (var type in GetConcreteTypes<IGameAbstraction>())
-            {
-                var interfaceToRegister = type.GetInterfaces().SingleOrDefault(
-                    i => typeof(IGameAbstraction).IsAssignableFrom(i) &&
-                    i != typeof(IGameAbstraction));
-
-                if (interfaceToRegister == null)
-                    throw new InvalidOperationException($"{type} must inherit from an interface that inherits from {nameof(IGameAbstraction)}");
-
-                builder.RegisterType(type).As(interfaceToRegister).SingleInstance();
-            }
-        }
-
-        // RegistryModule only scans GameInterface, so the assembly's registries are registered here
-        foreach (var type in GetConcreteTypes<object>().Where(IsAutoRegistry))
-        {
-            RegisterActivated(type, type);
-        }
+        base.Load(builder);
 
         // An addon's CoopObjectRegistry<T> runs through an AddonRegistry<T>, the auto registry co-op knows how to use
         foreach (var type in GetConcreteTypes<object>())
@@ -98,40 +43,55 @@ public class AddonTypesModule : Autofac.Module
             if (managedType == null) continue;
 
             var addonRegistryType = typeof(AddonRegistry<>).MakeGenericType(managedType);
-            builder.RegisterType(type).As(typeof(CoopObjectRegistry<>).MakeGenericType(managedType)).SingleInstance();
-            RegisterActivated(addonRegistryType, addonRegistryType);
+            builder.RegisterType(type).As(typeof(CoopObjectRegistry<>).MakeGenericType(managedType)).SingleInstance().OnRelease(Release);
+            builder.RegisterType(addonRegistryType).AsSelf().SingleInstance();
+            activatedTypes.Add((addonRegistryType, type));
         }
 
-        // AutoSyncModule only scans GameInterface
-        foreach (var type in GetConcreteTypes<IAutoSync>())
-        {
-            RegisterActivated(type, type);
-        }
+        builder.RegisterBuildCallback(ActivateAddonTypes);
+    }
 
-        foreach (var type in GetConcreteTypes<ICoopCommand>())
-        {
-            var registration = builder.RegisterType(type).InstancePerDependency();
-            if (skipFailures) registration.Keyed<ICoopCommand>(AddonCommandKey);
-            else registration.As<ICoopCommand>();
-        }
+    protected override void RegisterActivated(ContainerBuilder builder, Type type)
+    {
+        builder.RegisterType(type).AsSelf().SingleInstance().OnRelease(Release);
+        activatedTypes.Add((type, type));
+    }
 
-        if (skipFailures)
-            builder.RegisterBuildCallback(scope => ActivateAddonTypes(scope, addonActivatedTypes));
+    protected override void RegisterCommand(ContainerBuilder builder, Type type)
+    {
+        builder.RegisterType(type).InstancePerDependency().Keyed<ICoopCommand>(AddonCommandKey).OnRelease(Release);
     }
 
     // A constructor that throws, such as an auto sync adding a property without a setter, skips only that type.
-    private void ActivateAddonTypes(ILifetimeScope scope, IEnumerable<Type> types)
+    private void ActivateAddonTypes(ILifetimeScope scope)
     {
-        foreach (var type in types)
+        var autoSyncRegistry = scope.Resolve<AutoSyncRegistry>();
+        var loadedAddons = scope.Resolve<ILoadedCoopAddons>();
+        foreach (var (service, addonType) in activatedTypes)
         {
             try
             {
-                scope.Resolve(type);
+                autoSyncRegistry.AddAllOrNone(() => scope.Resolve(service));
             }
             catch (Exception e)
             {
-                Logger.Error(e, "Coop addon {Assembly} could not create {Type}, so it was skipped", assembly.GetName().Name, type.FullName);
+                Logger.Error(e, "Coop addon {Assembly} could not create {Type}, so it was skipped", assembly.GetName().Name, addonType.FullName);
+                loadedAddons.AddSkipped(assembly, $"creating {addonType.FullName} threw {e.GetBaseException().Message}");
             }
+        }
+    }
+
+    // The container disposes addon types before co-op's own and stops at the first exception, which would leave co-op's
+    // handlers subscribed into the next session.
+    internal static void Release(object instance)
+    {
+        try
+        {
+            (instance as IDisposable)?.Dispose();
+        }
+        catch (Exception e)
+        {
+            Logger.Error(e, "Coop addon {Assembly} could not dispose {Type}", instance.GetType().Assembly.GetName().Name, instance.GetType().FullName);
         }
     }
 
@@ -146,10 +106,4 @@ public class AddonTypesModule : Autofac.Module
 
         return null;
     }
-
-    private static bool IsAutoRegistry(Type type) =>
-        type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IAutoRegistry<>));
-
-    private IEnumerable<Type> GetConcreteTypes<T>() =>
-        assembly.GetTypes().Where(t => typeof(T).IsAssignableFrom(t) && t.IsConcrete());
 }

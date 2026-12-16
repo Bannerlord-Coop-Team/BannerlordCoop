@@ -1,4 +1,5 @@
 ﻿using GameInterface.AutoSync;
+using GameInterface.Services.Addons;
 using HarmonyLib;
 using Moq;
 using System;
@@ -141,7 +142,8 @@ public class GameInterfacePatchAllTests
             Mock.Of<IAutoSyncPatchCollector>(),
             autoSyncPatcher.Object,
             installer.Object,
-            patchCategories);
+            patchCategories,
+            Array.Empty<AddonPatchRegistration>());
 
     // The failure latch is process-wide and keyed by harmony id, so every test needs its own.
     private static Harmony CreateHarmony(string testName) => new($"{testName}.{Guid.NewGuid()}");

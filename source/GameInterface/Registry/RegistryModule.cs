@@ -22,7 +22,7 @@ internal class RegistryModule : Module
         base.Load(builder);
     }
 
-    // Whether a type is an auto registry, which GameInterfaceModule also asks of its naval-only types.
+    // Whether a type is an auto registry, also used for GameInterface's naval-only types and for Coop.Naval and coop addons.
     internal static bool IsAutoRegistry(Type type) =>
         type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IAutoRegistry<>));
 

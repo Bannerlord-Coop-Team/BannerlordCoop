@@ -1,0 +1,266 @@
+﻿using Autofac;
+using Common.Messaging;
+using Common.Network;
+using Common.Serialization;
+using Coop.Api.AutoSync;
+using Coop.Api.Messaging;
+using GameInterface.AutoSync;
+using GameInterface.Registry.Auto;
+using GameInterface.Services.Addons;
+using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players;
+using GameInterface.Registry;
+using Moq;
+using Serilog;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using Xunit;
+
+namespace GameInterface.Tests.Services.Addons;
+
+/// <summary>Covers that a broken coop addon, loaded from a real assembly, leaves co-op's own types running.</summary>
+public class AddonFailureTests : IDisposable
+{
+    private const string AddonFile = "Broken.CoopAddon.dll";
+
+    private const string Usings = @"
+using Coop.Api;
+using Coop.Api.AutoSync;
+using Coop.Api.Messaging;
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+";
+
+    private const string WorkingAddonClass = @"
+public class Addon : CoopAddon { public override int ApiVersion => CurrentApiVersion; }
+";
+
+    private readonly string module = Path.Combine(Path.GetTempPath(), $"addon-failure-{Guid.NewGuid():N}");
+    private readonly MessageBroker messageBroker = new MessageBroker();
+
+    // A loaded assembly keeps its file locked, which doesn't matter for the next test.
+    public void Dispose()
+    {
+        try { Directory.Delete(module, recursive: true); }
+        catch (UnauthorizedAccessException) { }
+        catch (IOException) { }
+    }
+
+    [Fact]
+    public void RegisterThrows_SkipsTheAddon()
+    {
+        using var container = BuildContainer(@"
+public class Addon : CoopAddon
+{
+    public override int ApiVersion => CurrentApiVersion;
+    public override void Register(ICoopAddonRegistrar registrar) => throw new InvalidOperationException(""register failed"");
+}");
+
+        Assert.Empty(container.Resolve<ILoadedCoopAddons>().Names);
+        AssertSkipped(container, "register failed");
+        AssertCoopHandlerRuns(container);
+    }
+
+    [Fact]
+    public void TwoAddonClasses_RegistersTheAssemblyOnceAndListsTheSecond()
+    {
+        using var container = BuildContainer(@"
+public class FirstAddon : CoopAddon { public override int ApiVersion => CurrentApiVersion; }
+public class SecondAddon : CoopAddon { public override int ApiVersion => CurrentApiVersion; }
+");
+
+        Assert.Single(container.Resolve<ILoadedCoopAddons>().Names);
+        Assert.Single(container.Resolve<IEnumerable<AddonPatchRegistration>>());
+        AssertSkipped(container, "SecondAddon is ignored");
+        AssertCoopHandlerRuns(container);
+    }
+
+    // The field is valid, so without undoing it half of the skipped class would still sync.
+    [Fact]
+    public void AutoSyncThrowsHalfway_SyncsNoneOfItsMembers()
+    {
+        using var container = BuildContainer(WorkingAddonClass + @"
+public class Thing { public int Total; public int ReadOnly => Total; }
+public class ThingSync : IAutoSync
+{
+    public ThingSync(IAutoSyncRegistry registry)
+    {
+        registry.AddField((Thing thing) => thing.Total);
+        registry.AddProperty((Thing thing) => thing.ReadOnly);
+    }
+}");
+
+        Assert.Empty(container.Resolve<AutoSyncRegistry>().Registrations);
+        AssertSkipped(container, "creating ThingSync threw");
+        AssertCoopHandlerRuns(container);
+    }
+
+    [Fact]
+    public void RegistryHasANullDestroyMethod_IsSkippedBeforeItJoinsTheFactory()
+    {
+        using var container = BuildContainer(WorkingAddonClass + @"
+public class Thing { }
+public class ThingRegistry : CoopObjectRegistry<Thing>
+{
+    public override IEnumerable<MethodBase> DestroyMethods => new MethodBase[] { typeof(Thing).GetMethod(""Misspelled"") };
+    public override void RegisterAllObjects(Action<string, Thing> registerExisting) => registerExisting(""first"", new Thing());
+}");
+
+        container.Resolve<IAutoRegistryFactory>().RegisterAll();
+
+        AssertSkipped(container, "creating ThingRegistry threw");
+        Mock.Get(container.Resolve<IObjectManager>()).Verify(manager => manager.AddExisting(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+    }
+
+    // Server start, client loading and every join run all registries in one loop.
+    [Fact]
+    public void RegisterAllObjectsThrows_CoopRegistriesStillRegister()
+    {
+        using var container = BuildContainer(WorkingAddonClass + @"
+public class Thing { }
+public class ThingRegistry : CoopObjectRegistry<Thing>
+{
+    public override void RegisterAllObjects(Action<string, Thing> registerExisting)
+    {
+        registerExisting(""first"", new Thing());
+        throw new InvalidOperationException(""registering failed"");
+    }
+}");
+        // Created after the addon's registry, so it runs after it
+        var coopRegistry = container.Resolve<CoopOwnRegistry>();
+        var factory = container.Resolve<IAutoRegistryFactory>();
+
+        factory.RegisterAll();
+        factory.BuildIdRemap(new Dictionary<string, string>());
+
+        Assert.Equal(2, coopRegistry.RegisterCount);
+        Mock.Get(container.Resolve<IObjectManager>()).Verify(manager => manager.AddExisting("Thing_first", It.IsAny<object>()), Times.Once);
+    }
+
+    // Autofac disposes the addon's types first and stops at the first exception.
+    [Fact]
+    public void AddonTypesThrowOnDispose_CoopHandlersAreStillDisposed()
+    {
+        var container = BuildContainer(@"
+public class Addon : CoopAddon
+{
+    public override int ApiVersion => CurrentApiVersion;
+    public override void Register(ICoopAddonRegistrar registrar)
+    {
+        registrar.RegisterSingleton<BrokenSingleton, BrokenSingleton>();
+        registrar.RegisterTransient<BrokenTransient, BrokenTransient>();
+    }
+}
+public class BrokenSingleton : IDisposable
+{
+    public void Dispose() => throw new InvalidOperationException(""dispose failed"");
+}
+public class BrokenTransient : IDisposable
+{
+    public void Dispose() => throw new InvalidOperationException(""dispose failed"");
+}
+public class BrokenCoopHandler : CoopHandler
+{
+    public BrokenCoopHandler(IMessageBroker messageBroker, ICoopRole role, ICoopGameThread gameThread)
+        : base(messageBroker, role, gameThread) { }
+    protected override void OnDispose() => throw new InvalidOperationException(""dispose failed"");
+}
+public class BrokenHandler : IHandler
+{
+    public BrokenHandler(BrokenSingleton singleton, BrokenTransient transient) { }
+    public void Dispose() => throw new InvalidOperationException(""dispose failed"");
+}");
+        var coopHandler = container.Resolve<CoopOwnHandler>();
+        Assert.Empty(container.Resolve<ILoadedCoopAddons>().Skipped);
+
+        container.Dispose();
+
+        messageBroker.Publish(this, new ProbeEvent());
+        Assert.Equal(0, coopHandler.ReceivedCount);
+    }
+
+    // Co-op's own types register first, as in CoopartiveMultiplayerExperience.
+    private IContainer BuildContainer(string addonSource)
+    {
+        AddonCompiler.Compile(Path.Combine(module, "bin", "Win64_Shipping_Client", AddonFile), Usings + addonSource);
+
+        var builder = new ContainerBuilder();
+        // Outlives the container, like the static broker co-op registers
+        builder.RegisterInstance(messageBroker).As<IMessageBroker>().ExternallyOwned();
+        builder.RegisterInstance(Mock.Of<INetwork>());
+        builder.RegisterInstance(Mock.Of<IObjectManager>());
+        builder.RegisterInstance(Mock.Of<IPlayerManager>());
+        builder.RegisterInstance(Mock.Of<ILogger>());
+        builder.RegisterInstance(Mock.Of<IAutoSyncPatchCollector>());
+        builder.RegisterInstance(Mock.Of<ISerializableTypeMapper>());
+        builder.RegisterInstance(Mock.Of<IRegistryCollection>());
+        builder.RegisterType<AutoRegistryFactory>().As<IAutoRegistryFactory>().SingleInstance();
+        builder.RegisterType<AutoSyncRegistry>().AsSelf().As<IAutoSyncRegistry>().SingleInstance();
+        builder.RegisterType<CoopOwnHandler>().AsSelf().SingleInstance().AutoActivate();
+        builder.RegisterType<CoopOwnRegistry>().SingleInstance();
+        builder.RegisterModule(new AddonAssemblyModule(new CoopAddonLoader(() => new[] { ("Broken", module) }, "Win64_Shipping_Client")));
+        return builder.Build();
+    }
+
+    private static void AssertSkipped(IContainer container, string reason)
+    {
+        var skip = Assert.Single(container.Resolve<ILoadedCoopAddons>().Skipped);
+        Assert.Equal(AddonFile, skip.File);
+        Assert.Contains(reason, skip.Reason);
+    }
+
+    private void AssertCoopHandlerRuns(IContainer container)
+    {
+        messageBroker.Publish(this, new ProbeEvent());
+
+        Assert.Equal(1, container.Resolve<CoopOwnHandler>().ReceivedCount);
+    }
+
+    private sealed class ProbeEvent : IEvent
+    {
+    }
+
+    /// <summary>Stands in for one of co-op's own handlers.</summary>
+    private sealed class CoopOwnHandler : IHandler
+    {
+        private readonly IMessageBroker messageBroker;
+
+        public CoopOwnHandler(IMessageBroker messageBroker)
+        {
+            this.messageBroker = messageBroker;
+            messageBroker.Subscribe<ProbeEvent>(Handle);
+        }
+
+        public int ReceivedCount { get; private set; }
+
+        public void Dispose() => messageBroker.Unsubscribe<ProbeEvent>(Handle);
+
+        private void Handle(MessagePayload<ProbeEvent> payload) => ReceivedCount++;
+    }
+
+    private sealed class CoopOwnObject
+    {
+    }
+
+    /// <summary>Stands in for one of co-op's own registries.</summary>
+    private sealed class CoopOwnRegistry : AutoRegistryBase<CoopOwnObject>
+    {
+        public CoopOwnRegistry(ILogger logger, IAutoRegistryFactory autoRegistryFactory, IObjectManager objectManager)
+            : base(logger, autoRegistryFactory, objectManager)
+        {
+        }
+
+        public int RegisterCount { get; private set; }
+
+        public override IEnumerable<MethodBase> Constructors => Array.Empty<MethodBase>();
+        public override IEnumerable<MethodBase> DestroyMethods => Array.Empty<MethodBase>();
+        public override void RegisterAllObjects() => RegisterCount++;
+        public override void OnClientCreated(CoopOwnObject obj, string id) { }
+        public override void OnClientDestroyed(CoopOwnObject obj, string id) { }
+        public override void OnServerCreated(CoopOwnObject obj, string id) { }
+        public override void OnServerDestroyed(CoopOwnObject obj, string id) { }
+    }
+}

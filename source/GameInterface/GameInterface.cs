@@ -1,4 +1,5 @@
 ﻿using GameInterface.AutoSync;
+using GameInterface.Services.Addons;
 using HarmonyLib;
 using System;
 using System.Collections.Concurrent;
@@ -43,19 +44,22 @@ public class GameInterface : IGameInterface
     private readonly IAutoSyncPatcher autoSyncPatcher;
     private readonly IGameInterfacePatchInstaller patchInstaller;
     private readonly IEnumerable<HarmonyPatchCategoryRegistration> patchCategories;
+    private readonly IEnumerable<AddonPatchRegistration> addonPatches;
 
     public GameInterface(
         Harmony harmony,
         IAutoSyncPatchCollector patchCollector,
         IAutoSyncPatcher autoSyncPatcher,
         IGameInterfacePatchInstaller patchInstaller,
-        IEnumerable<HarmonyPatchCategoryRegistration> patchCategories)
+        IEnumerable<HarmonyPatchCategoryRegistration> patchCategories,
+        IEnumerable<AddonPatchRegistration> addonPatches)
     {
         this.harmony = harmony;
         this.patchCollector = patchCollector;
         this.autoSyncPatcher = autoSyncPatcher;
         this.patchInstaller = patchInstaller;
         this.patchCategories = patchCategories;
+        this.addonPatches = addonPatches;
     }
 
     public void Dispose()
@@ -73,6 +77,7 @@ public class GameInterface : IGameInterface
         {
             // Reconnect skips the install below, so handlers torn down on disconnect must be rebound here.
             autoSyncPatcher.RebindHandlers();
+            ApplyAddonPatches();
             return;
         }
 
@@ -101,7 +106,18 @@ public class GameInterface : IGameInterface
             patchCategory.Apply(harmony);
         }
 
+        ApplyAddonPatches();
+
         autoSyncPatcher.PatchAll();
+    }
+
+    // Runs every session, so an addon whose failed patches were removed is listed as skipped in each of them.
+    private void ApplyAddonPatches()
+    {
+        foreach (AddonPatchRegistration addonPatch in addonPatches)
+        {
+            addonPatch.Apply();
+        }
     }
 
     public void PatchGameStarted()
