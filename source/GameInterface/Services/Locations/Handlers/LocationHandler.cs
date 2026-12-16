@@ -288,9 +288,12 @@ public class LocationHandler : IHandler
 
             foreach (var entry in toRemove)
             {
-                Logger.Warning(
-                    "Removing synced entry {EntryId} ({Character}) from {Location}: not in the roster snapshot",
-                    SyncedLocationCharacters.GetEntryId(entry), entry.Character?.StringId, locationId);
+                if (entry.Character == null || !objectManager.TryGetId(entry.Character, out _))
+                {
+                    Logger.Warning(
+                        "Removing synced entry {EntryId} from {Location}: character {Character} is unregistered",
+                        SyncedLocationCharacters.GetEntryId(entry), locationId, entry.Character?.StringId);
+                }
                 LocationCharacterListPatches.RemoveEntry(location, entry);
             }
 

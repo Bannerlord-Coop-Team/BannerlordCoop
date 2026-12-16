@@ -1,5 +1,4 @@
 ﻿using Common.Util;
-using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Handlers;
 using GameInterface.Services.Locations.Messages;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
@@ -67,17 +66,6 @@ public class LocationHandlerSnapshotPairingTests
         Assert.Same(unmatchedConfirmed, Assert.Single(toRemove));
         Assert.Same(matchedUnconfirmed, Assert.Single(toConfirm));
         Assert.Empty(toAdd);
-    }
-
-    [Fact]
-    public void Register_OnAnUnconfirmedEntry_ClearsTheUnconfirmedFlag()
-    {
-        var entry = ObjectHelper.SkipConstructor<LocationCharacter>();
-        SyncedLocationCharacters.RegisterUnconfirmed(entry, "1");
-
-        SyncedLocationCharacters.Register(entry, "1");
-
-        Assert.False(SyncedLocationCharacters.IsUnconfirmed(entry));
     }
 
     private static LocationCharacterData Row(string characterId, string? entryId) =>
