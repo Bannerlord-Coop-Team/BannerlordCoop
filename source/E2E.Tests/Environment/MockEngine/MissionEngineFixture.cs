@@ -168,6 +168,8 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Agent), nameof(Agent.SetAlarmState), nameof(Agent_SetAlarmState));
         Prefix(typeof(Agent), nameof(Agent.ResetEnemyCaches), nameof(Agent_ResetEnemyCaches));
         Prefix(typeof(Agent), nameof(Agent.FadeIn), nameof(Agent_FadeIn));
+        // The routed-blow attacker check (and the battle's visibility sweep) reads an agent's render switch.
+        Prefix(typeof(Agent), nameof(Agent.GetRenderCheckEnabled), nameof(Agent_GetRenderCheckEnabled));
         // Retreat/adoption paths: own-party classification reads the origin, the adoption clears a mount's
         // interpolation target, and the retreat despawn fades the withdrawing troops out.
         Prefix(typeof(Agent), "get_Origin", nameof(Agent_get_Origin));
@@ -1018,6 +1020,14 @@ public sealed class MissionEngineFixture : IDisposable
     private static bool Agent_ResetEnemyCaches(Agent __instance)
     {
         return !AgentMirror.TryGet(__instance, out _);
+    }
+
+    // Headless agents are never hidden, so a mirrored agent always renders.
+    private static bool Agent_GetRenderCheckEnabled(Agent __instance, ref bool __result)
+    {
+        if (!AgentMirror.TryGet(__instance, out _)) return true;
+        __result = true;
+        return false;
     }
 
     private static bool Agent_FadeIn(Agent __instance)

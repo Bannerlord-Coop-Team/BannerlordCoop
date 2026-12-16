@@ -122,11 +122,10 @@ public class AdvancedStartMethodPatches
     // Vanilla hands a start a random workshop whoever owns it, so a second player with that start could take the first one's.
     private static void GiveStartWorkshop(Workshop workshop, Hero newOwner)
     {
-        if (ContainerProvider.TryResolve<IPlayerManager>(out var playerManager) && playerManager.Contains(workshop.Owner))
+        if (ContainerProvider.TryResolve<IPlayerManager>(out var playerManager))
         {
             var town = workshop.Settlement;
-            workshop = town.Town.Workshops.FirstOrDefault(candidate =>
-                !candidate.WorkshopType.IsHidden && !playerManager.Contains(candidate.Owner));
+            workshop = PickStartWorkshop(workshop, owner => playerManager.Contains(owner));
             if (workshop == null)
             {
                 Logger.Warning("Every workshop in {Town} belongs to a player, so {Hero}'s start gets none", town.StringId, newOwner.StringId);
@@ -135,5 +134,14 @@ public class AdvancedStartMethodPatches
         }
 
         ChangeOwnerOfWorkshopAction.ApplyByFree(workshop, newOwner);
+    }
+
+    /// <summary>Vanilla's pick, or another workshop in its town when a player owns it. Null when players own them all.</summary>
+    internal static Workshop PickStartWorkshop(Workshop vanillaPick, Func<Hero, bool> isPlayer)
+    {
+        if (!isPlayer(vanillaPick.Owner)) return vanillaPick;
+
+        return vanillaPick.Settlement.Town.Workshops.FirstOrDefault(candidate =>
+            !candidate.WorkshopType.IsHidden && !isPlayer(candidate.Owner));
     }
 }
