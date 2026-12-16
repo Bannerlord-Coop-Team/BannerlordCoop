@@ -4,7 +4,7 @@ namespace Coop.Api.Commands;
 
 /// <summary>Delivers a deferred command result before the operation can exit the host.</summary>
 /// <remarks>Use on the game thread. Both methods can invoke observers synchronously.</remarks>
-public sealed class CoopCommandCompletion
+internal sealed class CoopCommandCompletion
 {
     private CoopCommandResult result;
     private Action<CoopCommandResult> observers;

@@ -20,7 +20,7 @@ public sealed class CoopCommandResult
     }
 
     /// <summary>A successful result for work that finishes later, which <paramref name="completion"/> then reports.</summary>
-    public CoopCommandResult(string acknowledgement, CoopCommandCompletion completion)
+    internal CoopCommandResult(string acknowledgement, CoopCommandCompletion completion)
         : this(true, acknowledgement)
     {
         Completion = completion;
@@ -43,5 +43,5 @@ public sealed class CoopCommandResult
     public string ErrorCode { get; }
 
     /// <summary>The final outcome for a command whose initial result acknowledges accepted work.</summary>
-    public CoopCommandCompletion Completion { get; }
+    internal CoopCommandCompletion Completion { get; }
 }

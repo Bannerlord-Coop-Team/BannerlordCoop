@@ -1,11 +1,5 @@
-Coop.Api.Commands.CoopCommandCompletion
-Coop.Api.Commands.CoopCommandCompletion.Complete(Coop.Api.Commands.CoopCommandResult outcome) -> void
-Coop.Api.Commands.CoopCommandCompletion.CoopCommandCompletion() -> void
-Coop.Api.Commands.CoopCommandCompletion.Observe(System.Action<Coop.Api.Commands.CoopCommandResult> observer) -> void
 Coop.Api.Commands.CoopCommandResult
-Coop.Api.Commands.CoopCommandResult.Completion.get -> Coop.Api.Commands.CoopCommandCompletion
 Coop.Api.Commands.CoopCommandResult.CoopCommandResult(bool succeeded, string output, string errorCode = null) -> void
-Coop.Api.Commands.CoopCommandResult.CoopCommandResult(string acknowledgement, Coop.Api.Commands.CoopCommandCompletion completion) -> void
 Coop.Api.Commands.CoopCommandResult.ErrorCode.get -> string
 Coop.Api.Commands.CoopCommandResult.Output.get -> string
 Coop.Api.Commands.CoopCommandResult.Succeeded.get -> bool
