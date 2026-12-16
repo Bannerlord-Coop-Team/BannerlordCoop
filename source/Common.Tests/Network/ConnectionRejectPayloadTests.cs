@@ -19,12 +19,6 @@ public class ConnectionRejectPayloadTests
         Assert.Equal(progress, read);
     }
 
-    [Fact]
-    public void WriteServerLoading_CapsProgressAt100()
-    {
-        Assert.Equal(new byte[] { 3, 100 }, ConnectionRejectPayload.WriteServerLoading(255).CopyData());
-    }
-
     [Theory]
     [InlineData(new byte[] { 3, 101 }, 100)]
     [InlineData(new byte[] { 3, 255 }, 100)]

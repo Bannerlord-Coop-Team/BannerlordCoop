@@ -486,9 +486,11 @@ public class ServerJoinAdmissionTests
         return reply;
     }
 
+    // Collects the load progress values the client has published, in arrival order.
     private static byte[] ReceivedProgress(TestMessageBroker broker) =>
         broker.GetMessagesFromType<ServerLoadProgressReceived>().Select(message => message.Progress).ToArray();
 
+    // Pumps the network until the condition holds or 10 seconds pass.
     private static void WaitUntil(Action pump, Func<bool> complete)
     {
         var timer = Stopwatch.StartNew();

@@ -9,7 +9,7 @@ namespace Coop.Core.Server.Services.ServerLoad.Commands;
 /// <summary>Lets the hosting controller report boot progress to joining clients, or reopen joins with done.</summary>
 internal sealed class SetLoadProgressCommand : ICoopCommand
 {
-    private const string Usage = "Usage: coop.hosting.set_load_progress <0-100|done>";
+    private const string Usage = "Usage: coop.server.set_load_progress <0-100|done>";
 
     private readonly IServerLoadProgress loadProgress;
 
@@ -18,7 +18,7 @@ internal sealed class SetLoadProgressCommand : ICoopCommand
         this.loadProgress = loadProgress;
     }
 
-    public string Prefix => "coop.hosting";
+    public string Prefix => "coop.server";
     public string Name => "set_load_progress";
     public string Description => "Refuses joins with a Waking Server progress until done is sent.";
     public CoopCommandSide Side => CoopCommandSide.Server;

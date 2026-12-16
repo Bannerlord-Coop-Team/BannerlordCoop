@@ -3,12 +3,11 @@ using System;
 
 namespace Common.Network;
 
-/// <summary>Writes and reads the bytes a server attaches to a rejected LiteNetLib connection: a <see cref="ConnectionRejectCode"/>, then a progress byte for <see cref="ConnectionRejectCode.ServerLoading"/>.</summary>
+/// <summary>Reads and writes the reject payload: a <see cref="ConnectionRejectCode"/>, plus a progress byte for <see cref="ConnectionRejectCode.ServerLoading"/>.</summary>
 /// <remarks>
-/// An external waker answers the client's ConnectRequest datagram <c>req</c> (<c>req[0] &amp; 0x1F == 0x05</c>) with 11 bytes:
-/// byte 0 = <c>(req[0] &amp; 0x60) | 0x07</c> (LiteNetLib Disconnect, keeping the request's connection number);
-/// bytes 1-8 = the 8-byte connect time starting at <c>req[5]</c>; byte 9 = <c>0x03</c> (<see cref="ConnectionRejectCode.ServerLoading"/>);
-/// byte 10 = progress, where above 100 reads as 100.
+/// An external waker answers a LiteNetLib 1.3.1 ConnectRequest <c>req</c> (<c>req[0] &amp; 0x1F == 0x05</c>, protocol id 13 at <c>req[1..4]</c>) with 11 bytes: byte 0 = <c>(req[0] &amp; 0x60) | 0x07</c> (Disconnect, keeping the connection number);
+/// bytes 1-8 = the 8-byte connect time starting at <c>req[5]</c>; byte 9 = <c>0x03</c> (<see cref="ConnectionRejectCode.ServerLoading"/>); byte 10 = progress, where above 100 reads as 100.
+/// The waker answers without checking the password, so "a wrong password learns nothing about loading" only covers the server's own hold.
 /// </remarks>
 public static class ConnectionRejectPayload
 {
