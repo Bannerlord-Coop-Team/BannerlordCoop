@@ -222,7 +222,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
                 var mock = CreateConnectedMission(fixture, client, "mission");
                 var controller = client.Resolve<CoopTournamentController>();
                 Configure(controller, manifest, snapshot);
-                if (client == host) StageRuntimeStatePublisher(mock, controller, snapshot);
+                if (client == host) StageRuntimeStatePublisher(mock, controller);
                 var registry = client.Resolve<INetworkAgentRegistry>();
                 Agent attacker = mock.SpawnAgent(
                     new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
@@ -353,6 +353,16 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             "session", "mission", 1, 1, "match", "host", Array.Empty<string>()));
         SetField(controller, "snapshot", snapshot ?? CreateSnapshot());
         SetField(controller, "latestManifest", manifest);
+        if (snapshot == null) return;
+
+        // Like the controller's Initialize, a live bracket comes with its native tournament behavior.
+        BannerManager.Initialize();
+        CharacterObject character = (CharacterObject)Game.Current.PlayerTroop;
+        var objects = new Mock<IObjectManager>();
+        objects.Setup(manager => manager.TryGetObject("character", out character)).Returns(true);
+        var behavior = ObjectHelper.SkipConstructor<CoopTournamentBehavior>();
+        new TournamentNativeBracketHydrator(objects.Object).Apply(behavior, snapshot);
+        SetField(controller, "tournamentBehavior", behavior);
     }
 
     private static (Agent Rider, Agent Mount) SpawnMountedFighter(
@@ -370,19 +380,9 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         return (rider, mount);
     }
 
-    // PublishRuntimeState reads the live bracket for team scores and the mission's objects for dropped weapons.
-    private static void StageRuntimeStatePublisher(
-        MockMission mock,
-        CoopTournamentController controller,
-        TournamentSessionSnapshot snapshot)
+    // PublishRuntimeState reads the mission's objects for dropped weapons.
+    private static void StageRuntimeStatePublisher(MockMission mock, CoopTournamentController controller)
     {
-        BannerManager.Initialize();
-        CharacterObject character = (CharacterObject)Game.Current.PlayerTroop;
-        var objects = new Mock<IObjectManager>();
-        objects.Setup(manager => manager.TryGetObject("character", out character)).Returns(true);
-        var behavior = ObjectHelper.SkipConstructor<CoopTournamentBehavior>();
-        new TournamentNativeBracketHydrator(objects.Object).Apply(behavior, snapshot);
-        SetField(controller, "tournamentBehavior", behavior);
         // The mock engine sends OnAgentRemoved only to behaviors in this list.
         mock.Shell.MissionBehaviors.Add(controller);
         SetField(mock.Shell, "_missionObjects", new MBList<MissionObject>());
@@ -422,13 +422,14 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             1,
             new[]
             {
-                CreateAgent(attackerId, "attacker", attackerControllerId),
-                CreateAgent(victimId, "victim", victimControllerId, mountId)
+                CreateAgent(attackerId, "attacker", "attacker-team", attackerControllerId),
+                CreateAgent(victimId, "victim", "victim-team", victimControllerId, mountId)
             });
 
     private static TournamentAgentSpawnData CreateAgent(
         Guid agentId,
         string slotId,
+        string teamId,
         string controllerId,
         Guid mountId = default) =>
         new(
@@ -436,7 +437,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             slotId,
             "character",
             1,
-            "team",
+            teamId,
             1,
             null,
             controllerId,
@@ -468,11 +469,15 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             new Blow(attackerIndex) { InflictedDamage = damage, DamageType = DamageTypes.Cut },
             default);
 
-    // CreateManifest's two slots as a human attacker and an NPC victim on the match's one team.
+    // CreateManifest's two slots as a human attacker and an NPC victim, each on a team of one.
     private static TournamentSessionSnapshot CreateLiveMatchSnapshot(string attackerControllerId)
     {
-        var team = new TournamentTeamData("team", new[] { "attacker", "victim" }, 0, false, 1, null);
-        var match = new TournamentMatchData("match", "round", 1, 2, 1, new[] { team }, Array.Empty<string>());
+        var teams = new[]
+        {
+            new TournamentTeamData("attacker-team", new[] { "attacker" }, 0, false, 1, null),
+            new TournamentTeamData("victim-team", new[] { "victim" }, 0, false, 1, null)
+        };
+        var match = new TournamentMatchData("match", "round", 1, 1, 1, teams, Array.Empty<string>());
         return CreateSnapshot(
             new[]
             {
