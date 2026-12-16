@@ -32,8 +32,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     private const string AllyPartyId = "ally";
     private static readonly Vec3 MainTeamFramePosition = new(30, 40, 5);
     private static readonly Vec2 MainTeamFrameDirection = new(1, 0);
-    // Thread-static, so a spawn on another test's thread can't record into this test's run.
-    [ThreadStatic] private static Team? spawnFrameTeam;
+    private static SpawnFrameRequest? spawnFrameRequest;
 
     public ReinforcementFielderMigrationReserveTests(ITestOutputHelper output) : base(output) { }
 
@@ -67,10 +66,10 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     [Fact]
     public void RecoveredTroop_OnAnAllyTeamWithNoReinforcementPlan_SpawnsAtTheMainTeamsFrame()
     {
-        FieldTroopOnTheAllyTeam(allyTeamPlanned: false, (mainTeam, allyTeam, agent) =>
+        FieldTroopOnTheAllyTeam(allyTeamPlanned: false, (mainTeam, allyTeam, agent, frameRequest) =>
         {
             Assert.Same(allyTeam, agent.Team);
-            Assert.Same(mainTeam, spawnFrameTeam);
+            Assert.Equal(new SpawnFrameRequest(mainTeam, FormationClass.NumberOfAllFormations, true), frameRequest);
             Assert.True(AgentMirror.TryGet(agent, out var mirror));
             Assert.Equal(MainTeamFramePosition, mirror.Position);
             Assert.Equal(MainTeamFrameDirection, mirror.MovementDirection);
@@ -78,12 +77,12 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void RecoveredTroop_OnAPlannedAllyTeam_KeepsItsOwnReinforcementFrame()
+    public void RecoveredTroop_OnAPlannedAllyTeam_LeavesSpawnFrameToTheMission()
     {
-        FieldTroopOnTheAllyTeam(allyTeamPlanned: true, (_, allyTeam, agent) =>
+        FieldTroopOnTheAllyTeam(allyTeamPlanned: true, (_, allyTeam, agent, frameRequest) =>
         {
             Assert.Same(allyTeam, agent.Team);
-            Assert.Null(spawnFrameTeam);
+            Assert.Null(frameRequest);
             Assert.True(AgentMirror.TryGet(agent, out var mirror));
             // The mock spawn leaves an unset InitialPosition and InitialDirection at their defaults.
             Assert.Equal(default(Vec3), mirror.Position);
@@ -141,7 +140,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
                 Assert.Empty(errors);
                 Assert.Same(allyFormation.Shell, Assert.Single(mission.Agents, agent => agent.Origin == origin).Formation);
                 Assert.Equal(expectedOrder, allyFormation.Order);
-                Assert.True(allyFormation.IsAIControlled);
+                Assert.True(allyFormation.Shell.IsAIControlled);
             });
         }
         finally
@@ -303,8 +302,9 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     }
 
     // Fields one regular troop the resolver puts on the ally team, with the main team's reinforcement plan made, then
-    // hands assertSpawn the main team, the ally team and the spawned agent.
-    private void FieldTroopOnTheAllyTeam(bool allyTeamPlanned, Action<Team, Team, Agent> assertSpawn)
+    // hands assertSpawn the main team, the ally team, the spawned agent and the spawn frame request (null if none).
+    private void FieldTroopOnTheAllyTeam(bool allyTeamPlanned,
+        Action<Team, Team, Agent, SpawnFrameRequest?> assertSpawn)
     {
         using var fixture = new MissionEngineFixture();
         NpcReleaseMockPatches.Apply();
@@ -312,7 +312,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         var troopId = CreateRegisteredObject<CharacterObject>();
         var client = Clients.First();
         var harmony = new Harmony("e2e.reinforcement-spawn-frame");
-        spawnFrameTeam = null;
+        spawnFrameRequest = null;
         try
         {
             harmony.Patch(AccessTools.Method(typeof(Mission), nameof(Mission.GetFormationSpawnFrame)),
@@ -336,20 +336,24 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
 
                 fielder.FieldRecoverySide(side, 1, new Dictionary<Formation, bool>(), sideSpawnsHorses: false);
 
-                assertSpawn(mainTeam, allyTeam, Assert.Single(mission.Agents, agent => agent.Origin == origin));
+                var spawned = Assert.Single(mission.Agents, agent => agent.Origin == origin);
+                assertSpawn(mainTeam, allyTeam, spawned, spawnFrameRequest);
             });
         }
         finally
         {
             harmony.UnpatchAll(harmony.Id);
-            spawnFrameTeam = null;
+            spawnFrameRequest = null;
         }
     }
 
-    // The native frame reads the team's deployment plan from the scene, so record which team's frame was asked for instead.
-    private static bool RecordSpawnFrame(Team team, ref WorldPosition spawnPosition, ref Vec2 spawnDirection)
+    private sealed record SpawnFrameRequest(Team Team, FormationClass FormationClass, bool IsReinforcement);
+
+    // The native frame reads the team's deployment plan from the scene, so record the frame request instead.
+    private static bool RecordSpawnFrame(Team team, FormationClass formationClass, bool isReinforcement,
+        ref WorldPosition spawnPosition, ref Vec2 spawnDirection)
     {
-        spawnFrameTeam = team;
+        spawnFrameRequest = new SpawnFrameRequest(team, formationClass, isReinforcement);
         spawnPosition = new WorldPosition(new UIntPtr(1), UIntPtr.Zero, MainTeamFramePosition, true);
         spawnDirection = MainTeamFrameDirection;
         return false;
