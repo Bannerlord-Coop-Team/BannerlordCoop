@@ -17,7 +17,10 @@ namespace Missions.Agents.Patches
     [HarmonyPatchCategory(MissionModule.WeaponDropPatchCategory)]
     public class AgentDropPatch
     {
-        /// <summary>The weapon captured before the slot empties, including a deregistered battle casualty's drop.</summary>
+        /// <summary>
+        /// The weapon captured before the slot empties, including a deregistered battle casualty's drop, and whether the
+        /// drop is a casualty's.
+        /// </summary>
         internal readonly struct DropState
         {
             public bool IsCaptured { get; }

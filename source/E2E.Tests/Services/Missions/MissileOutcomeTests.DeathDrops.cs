@@ -138,14 +138,18 @@ public partial class MissileOutcomeTests
         {
             Guid pickerId = Guid.NewGuid();
             NetworkWeaponPickedup pickup = ConsumeOnOwner(owner, native, drop, pickerId);
+            ItemObject? expected = null;
+            Agent? picker = null;
+            client.Instance.Call(() => expected = client.Victim.Equipment[drop.EquipmentIndex].Item);
             // A picker known here records a slot transition, which sends the drop through the after-pickup path.
-            if (pickerHere) client.Instance.Call(() => SpawnPicker(client, pickerId));
+            if (pickerHere) client.Instance.Call(() => picker = SpawnPicker(client, pickerId));
             client.Receive(pickup);
             client.Receive(drop);
             client.Instance.PumpGameThread();
             client.Instance.Call(() =>
             {
                 Assert.True(client.Victim.Equipment[drop.EquipmentIndex].IsEmpty);
+                if (pickerHere) Assert.Same(expected, picker!.Equipment[drop.EquipmentIndex].Item);
                 ReplayDeath(client);
                 Assert.False(client.DeathDrops.TryTake(client.VictimId, drop.EquipmentIndex, out _));
             });
