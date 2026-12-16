@@ -37,6 +37,9 @@ public interface ISettlementInterface : IGameAbstraction
     /// </summary>
     void StartSettlementEncounter(MobileParty party, Settlement settlement);
 
+    /// <summary>Corrects both sides after replicated settlement entry made the visitor a defender.</summary>
+    void SetEncounterSides(PlayerEncounter encounter, BattleSideEnum playerSide);
+
     /// <summary>
     /// Ends the local player's settlement encounter, leaving the way <paramref name="leaveType"/> describes.
     /// </summary>
@@ -130,12 +133,16 @@ internal class SettlementInterface : ISettlementInterface
         var encounter = PlayerEncounter.Current;
         encounter.Init(party.Party, settlementParty, settlement);
 
-        // Replicated entry makes SetupFields treat the visitor as a defender. The retreat has no owner for GetDefaultFaceIdle to check.
+        // Replicated entry makes SetupFields treat visitors as defenders. Only the retreat needs a correction on entry.
+        // GetDefaultFaceIdle reads the encountered party's Owner only for defenders, and the retreat has no owning clan.
         if (settlement.SettlementComponent is RetirementSettlementComponent)
-        {
-            encounter.PlayerSide = BattleSideEnum.Attacker;
-            encounter.OpponentSide = BattleSideEnum.Defender;
-        }
+            SetEncounterSides(encounter, BattleSideEnum.Attacker);
+    }
+
+    public void SetEncounterSides(PlayerEncounter encounter, BattleSideEnum playerSide)
+    {
+        encounter.PlayerSide = playerSide;
+        encounter.OpponentSide = playerSide.GetOppositeSide();
     }
 
     public void PartySetSail(MobileParty party, Settlement settlement)
