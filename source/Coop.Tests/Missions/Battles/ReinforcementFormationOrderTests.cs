@@ -78,7 +78,7 @@ public class ReinforcementFormationOrderTests
     [InlineData(true, false, true, (int)JoinedTeam.Player)]
     [InlineData(false, false, false, (int)JoinedTeam.Other)]
     [InlineData(false, false, true, (int)JoinedTeam.Other)]
-    public void ResolveJoinedTeam_OccupiedFormationOnBothTeamsKeepsTheAllyRule(
+    public void ResolveJoinedTeam_PicksTeamFromMembershipAndPriorOccupancy(
         bool onPlayerTeam, bool onPlayerAllyTeam, bool wasEmptyBeforeBatch, int expectedTeam)
     {
         Assert.Equal((JoinedTeam)expectedTeam,
