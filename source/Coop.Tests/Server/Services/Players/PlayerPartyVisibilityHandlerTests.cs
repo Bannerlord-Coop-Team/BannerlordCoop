@@ -168,27 +168,6 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     }
 
     [Fact]
-    public void CampaignSynchronization_PublishesPlayerJoinedFromThePeerWithItsHero()
-    {
-        var peer = new TestNetwork().CreatePeer();
-        var player = CreatePlayer();
-        var playerManager = new Mock<IPlayerManager>();
-        playerManager.Setup(manager => manager.TryGetCurrentPlayer(peer, out player)).Returns(true);
-
-        var broker = new TestMessageBroker();
-        object? joinedFrom = null;
-        broker.Subscribe<PlayerJoined>(payload => joinedFrom = payload.Who);
-        using var handler = CreateHandler(broker, playerManager.Object, Mock.Of<IObjectManager>());
-
-        broker.Publish(this, new PlayerCampaignSynchronized(peer));
-        GameThread.Run(() => { }, blocking: true);
-
-        var joined = Assert.Single(broker.GetMessagesFromType<PlayerJoined>());
-        Assert.Same(peer, joinedFrom);
-        Assert.Equal(player.HeroId, joined.HeroId);
-    }
-
-    [Fact]
     public void SynchronizationFromSupersededPeer_LeavesPartyParked()
     {
         var network = new TestNetwork();

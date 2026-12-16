@@ -37,8 +37,8 @@ namespace Coop.Core.Server.Services.Players.Handlers;
 /// saves preserve their battle membership. Parking also runs vanilla's diplomatic settlement check, so a town at war
 /// with the party ejects it, because its offline owner can't open the slink away menu.
 /// <see cref="MobileParty.IsActive"/> syncs through AutoSync. <see cref="IPartyVisualInterface"/>
-/// replicates the separate lifetime of the rendered map figure. It also publishes the addon events
-/// <see cref="PlayerJoined"/> and <see cref="PlayerLeft"/>, since it resolves the player on both paths.
+/// replicates the separate lifetime of the rendered map figure. It also publishes the addon event
+/// <see cref="PlayerLeft"/>, since it clears the peer that names the player.
 /// </summary>
 internal class PlayerPartyVisibilityHandler : IHandler
 {
@@ -220,7 +220,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
         Logger.Information($"Activated party {party.StringId} after player {heroId} selected an heir");
     }
 
-    /// <summary> A peer finished campaign synchronization: announce <see cref="PlayerJoined"/>, then un-park its party and rebuild its map figure.
+    /// <summary> A peer finished campaign synchronization: un-park its party and rebuild its map figure.</summary>
     private void Handle_PlayerCampaignSynchronized(MessagePayload<PlayerCampaignSynchronized> payload)
     {
         if (ModInformation.IsClient) return;
@@ -236,9 +236,6 @@ internal class PlayerPartyVisibilityHandler : IHandler
                 Logger.Error("Could not resolve party for peer {Peer} on campaign entry", peer.Id);
                 return;
             }
-
-            // The peer is the source, so an addon can reply to it with ICoopNetwork.SendTo.
-            messageBroker.Publish(peer, new PlayerJoined(player.HeroId));
 
             if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party)) return;
             if (!objectManager.TryGetObjectWithLogging<Hero>(player.HeroId, out var hero)) return;
