@@ -197,7 +197,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void HostRuntimeStateAfterLethalBlowOnMountedRider_KeepsHorseOnObserver()
+    public void HostRuntimeStateAfterMountedRiderKnockout_UpdatesObserverHorseHealthAndTeamScore()
     {
         using var fixture = new MissionEngineFixture();
         var clients = Clients.ToArray();
