@@ -34,6 +34,8 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         const int opponents = 3;
         using var fixture = new MissionEngineFixture();
         var (mapEventId, partyIds) = SetupCoopBattle("host", "peer");
+        // Fresh test environments reuse map-event ids, so drop a reserve an earlier test buffered in the static registry.
+        CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         var client = Clients.First();
         client.Call(() =>
         {
