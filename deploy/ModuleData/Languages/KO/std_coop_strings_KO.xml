@@ -99,6 +99,24 @@ Enrolled competitors:
     <string id="coop_tournament_unsupported" text="협동 마상 시합은 Bannerlord v1.4.7의 기본 결투 마상 시합만 지원합니다." /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
     <string id="coop_tournament_watch_match" text="관전" /> <!-- Watch -->
     <string id="coop_vassalage_rejected" text="신하 계약을 완료할 수 없습니다." /> <!-- The vassalage agreement could not be completed. -->
+    <string id="str_coop_advanced_start_default_description" text="기본 샌드박스 시작으로 서버에 참여합니다." /> <!-- Join the server with the standard sandbox start. -->
+    <string id="str_coop_advanced_start_default_off" text="호스트는 다른 시작을 선택할 수 없을 때만 이 시작을 제공합니다." /> <!-- The host only offers this start when no other start can be picked. -->
+    <string id="str_coop_advanced_start_kingdom_missing" text="이 왕국은 이 세계에 존재하지 않습니다." /> <!-- This kingdom isn't part of this world. -->
+    <string id="str_coop_advanced_start_kingdom_ruled" text="이미 다른 플레이어가 이 왕국을 통치하고 있습니다." /> <!-- Another player already rules this kingdom. -->
+    <string id="str_coop_advanced_start_leave_confirm" text="나가기" /> <!-- Leave -->
+    <string id="str_coop_advanced_start_leave_text" text="새 캐릭터가 사라지고 메인 메뉴로 돌아갑니다." /> <!-- Your new character will be lost and you will return to the main menu. -->
+    <string id="str_coop_advanced_start_leave_title" text="서버에서 나가시겠습니까?" /> <!-- Leave the server? -->
+    <string id="str_coop_advanced_start_locked_text" text="{OPTION}: 선택할 수 없습니다. {REASON}" /> <!-- {OPTION} can't be picked. {REASON} -->
+    <string id="str_coop_advanced_start_locked_title" text="시작 옵션을 사용할 수 없음" /> <!-- Starting option not available -->
+    <string id="str_coop_advanced_start_no_kingdom" text="이 세계에는 이 시작을 선택할 수 있는 왕국이 없습니다." /> <!-- No kingdom in this world can take this start. -->
+    <string id="str_coop_advanced_start_not_applied" text="시작 옵션을 적용할 수 없습니다." /> <!-- Your starting option couldn't be applied. -->
+    <string id="str_coop_advanced_start_options_description" text="호스트가 이 서버에서 허용하는 시작 중에서 선택합니다." /> <!-- Pick from the starts the host allows on this server. -->
+    <string id="str_coop_advanced_start_options_note" text="왕국 통치처럼 세계를 바꾸는 시작은 캠페인이 처음 재개되기 전에만 선택할 수 있습니다." /> <!-- Starts that change the world, like ruling a kingdom, can only be picked before the campaign is first resumed. -->
+    <string id="str_coop_advanced_start_resume_confirm" text="시작" /> <!-- Start -->
+    <string id="str_coop_advanced_start_resume_text" text="시간이 흐르기 시작하면 나중에 참여하는 플레이어는 세계를 바꾸는 시작 옵션을 더 이상 선택할 수 없습니다. 원하는 플레이어가 모두 먼저 참여했는지 확인하십시오." /> <!-- Once time starts, players who join later can no longer pick starting options that change the world. Make sure everyone who wants one has joined first. -->
+    <string id="str_coop_advanced_start_resume_title" text="캠페인을 시작하시겠습니까?" /> <!-- Start the campaign? -->
+    <string id="str_coop_advanced_start_resume_wait" text="대기" /> <!-- Wait -->
+    <string id="str_coop_advanced_start_world_started" text="캠페인이 처음 재개되기 전에만 선택할 수 있습니다." /> <!-- Only available before the campaign is first resumed. -->
     <string id="str_coop_arena_coming_soon" text="출시 예정" /> <!-- COMING SOON -->
     <string id="str_coop_army_cannot_invite_player" text="플레이어를 군대에 초대할 수 없습니다." /> <!-- You cannot invite a player to your army. -->
     <string id="str_coop_art_of_trade_purchase_refused" text="물품을 살 골드가 부족해 거래가 취소되었습니다." /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
