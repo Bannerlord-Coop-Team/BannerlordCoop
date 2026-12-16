@@ -34,7 +34,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     private static readonly Vec2 MainTeamFrameDirection = new(1, 0);
     private static SpawnFrameRequest? spawnFrameRequest;
 
-    public ReinforcementFielderMigrationReserveTests(ITestOutputHelper output) : base(output) { }
+    public ReinforcementFielderMigrationReserveTests(ITestOutputHelper output) : base(output, numClients: 1) { }
 
     [Fact]
     public void RecoveredTroop_OnAnAllyTeamWithNoReinforcementPlan_SpawnsAtTheMainTeamsFrame()

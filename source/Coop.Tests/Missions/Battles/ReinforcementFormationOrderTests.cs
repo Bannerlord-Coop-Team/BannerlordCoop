@@ -13,28 +13,27 @@ public class ReinforcementFormationOrderTests
 {
     [Theory]
     // Enemy team: nobody local commands it.
-    [InlineData(false, true, false, false)]
-    [InlineData(false, true, false, true)]
-    [InlineData(false, true, true, false)]
-    [InlineData(false, true, true, true)]
-    [InlineData(false, false, false, false)]
-    [InlineData(false, false, false, true)]
-    [InlineData(false, false, true, false)]
-    [InlineData(false, false, true, true)]
+    [InlineData((int)JoinedTeam.Other, true, false, false)]
+    [InlineData((int)JoinedTeam.Other, true, false, true)]
+    [InlineData((int)JoinedTeam.Other, true, true, false)]
+    [InlineData((int)JoinedTeam.Other, true, true, true)]
+    [InlineData((int)JoinedTeam.Other, false, false, false)]
+    [InlineData((int)JoinedTeam.Other, false, false, true)]
+    [InlineData((int)JoinedTeam.Other, false, true, false)]
+    [InlineData((int)JoinedTeam.Other, false, true, true)]
     // Host hero dead, knocked out or not spawned.
-    [InlineData(true, false, false, false)]
-    [InlineData(true, false, false, true)]
-    [InlineData(true, false, true, false)]
-    [InlineData(true, false, true, true)]
+    [InlineData((int)JoinedTeam.Player, false, false, false)]
+    [InlineData((int)JoinedTeam.Player, false, false, true)]
+    [InlineData((int)JoinedTeam.Player, false, true, false)]
+    [InlineData((int)JoinedTeam.Player, false, true, true)]
     // Already AI-controlled: delegated by the player, emptied mid-battle, or a sergeant's other formations.
-    [InlineData(true, true, true, false)]
-    [InlineData(true, true, true, true)]
+    [InlineData((int)JoinedTeam.Player, true, true, false)]
+    [InlineData((int)JoinedTeam.Player, true, true, true)]
     public void FormationNotCommandedByLocalPlayer_DelegatesAndCharges(
-        bool onLocalPlayerTeam, bool localCommanderActive, bool isAIControlled, bool wasEmptyBeforeBatch)
+        int team, bool localCommanderActive, bool isAIControlled, bool wasEmptyBeforeBatch)
     {
         var action = ReinforcementFielder.ClassifyJoinedFormation(
-            onLocalPlayerTeam ? JoinedTeam.Player : JoinedTeam.Other, localCommanderActive, isAIControlled,
-            wasEmptyBeforeBatch);
+            (JoinedTeam)team, localCommanderActive, isAIControlled, wasEmptyBeforeBatch);
 
         Assert.Equal(JoinedFormationAction.DelegateAndCharge, action);
     }
@@ -67,5 +66,22 @@ public class ReinforcementFormationOrderTests
             JoinedTeam.Player, localCommanderActive: true, isAIControlled: false, wasEmptyBeforeBatch: true);
 
         Assert.Equal(JoinedFormationAction.ChargeWithoutDelegating, action);
+    }
+
+    // Both team flags are true only when PlayerAllyTeam is stale and equals PlayerTeam.
+    [Theory]
+    [InlineData(true, true, false, (int)JoinedTeam.PlayerAlly)]
+    [InlineData(true, true, true, (int)JoinedTeam.Player)]
+    [InlineData(false, true, false, (int)JoinedTeam.PlayerAlly)]
+    [InlineData(false, true, true, (int)JoinedTeam.PlayerAlly)]
+    [InlineData(true, false, false, (int)JoinedTeam.Player)]
+    [InlineData(true, false, true, (int)JoinedTeam.Player)]
+    [InlineData(false, false, false, (int)JoinedTeam.Other)]
+    [InlineData(false, false, true, (int)JoinedTeam.Other)]
+    public void ResolveJoinedTeam_OccupiedFormationOnBothTeamsKeepsTheAllyRule(
+        bool onPlayerTeam, bool onPlayerAllyTeam, bool wasEmptyBeforeBatch, int expectedTeam)
+    {
+        Assert.Equal((JoinedTeam)expectedTeam,
+            ReinforcementFielder.ResolveJoinedTeam(onPlayerTeam, onPlayerAllyTeam, wasEmptyBeforeBatch));
     }
 }

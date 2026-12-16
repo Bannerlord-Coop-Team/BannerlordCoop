@@ -359,16 +359,17 @@ public class ReinforcementFielder : IReinforcementFielder
         spawned += FieldRecoverySide(BattleSideEnum.Attacker, attackerAvailable, joinedFormations,
             spawnLogic.GetSpawnHorses(BattleSideEnum.Attacker));
 
-        var actions = ChargeFormations(joinedFormations);
+        if (spawned == 0)
+            return;
 
-        if (spawned > 0)
-            Logger.Information("[BattleSync] Fielded {Count} reserve troop(s) toward owned targets Defender={Def}, Attacker={Atk}; " +
-                "formations delegated={Delegated}, keptPlayerOrders={Kept}, keptAllyOrders={KeptAlly}, chargedNew={ChargedNew}",
-                spawned, defenderOwnedTarget, attackerOwnedTarget,
-                actions[(int)JoinedFormationAction.DelegateAndCharge],
-                actions[(int)JoinedFormationAction.KeepPlayerOrder],
-                actions[(int)JoinedFormationAction.KeepAllyOrder],
-                actions[(int)JoinedFormationAction.ChargeWithoutDelegating]);
+        var actionCounts = ChargeFormations(joinedFormations);
+        Logger.Information("[BattleSync] Fielded {Count} reserve troop(s) toward owned targets Defender={Def}, Attacker={Atk}; " +
+            "formations delegated={Delegated}, keptPlayerOrders={Kept}, keptAllyOrders={KeptAlly}, chargedNew={ChargedNew}",
+            spawned, defenderOwnedTarget, attackerOwnedTarget,
+            actionCounts[(int)JoinedFormationAction.DelegateAndCharge],
+            actionCounts[(int)JoinedFormationAction.KeepPlayerOrder],
+            actionCounts[(int)JoinedFormationAction.KeepAllyOrder],
+            actionCounts[(int)JoinedFormationAction.ChargeWithoutDelegating]);
     }
 
     private void CountActiveOwnedHumans(out int defenders, out int attackers)
@@ -650,6 +651,17 @@ public class ReinforcementFielder : IReinforcementFielder
         return action;
     }
 
+    // Both flags are true only when PlayerAllyTeam is stale and equals PlayerTeam: an occupied formation then keeps the
+    // ally team's order and an empty one follows the player team's rules.
+    internal static JoinedTeam ResolveJoinedTeam(bool onPlayerTeam, bool onPlayerAllyTeam, bool wasEmptyBeforeBatch)
+    {
+        if (onPlayerAllyTeam && (!onPlayerTeam || !wasEmptyBeforeBatch))
+            return JoinedTeam.PlayerAlly;
+        if (onPlayerTeam)
+            return JoinedTeam.Player;
+        return JoinedTeam.Other;
+    }
+
     // One count per JoinedFormationAction, indexed by the action.
     private static int[] ChargeFormations(Dictionary<Formation, bool> joinedFormations)
     {
@@ -660,9 +672,7 @@ public class ReinforcementFielder : IReinforcementFielder
         foreach (var pair in joinedFormations)
         {
             var formation = pair.Key;
-            var team = formation.Team == playerTeam ? JoinedTeam.Player
-                : formation.Team == allyTeam ? JoinedTeam.PlayerAlly
-                : JoinedTeam.Other;
+            var team = ResolveJoinedTeam(formation.Team == playerTeam, formation.Team == allyTeam, pair.Value);
             counts[(int)ApplyJoinedFormation(formation, team, localCommanderActive, wasEmptyBeforeBatch: pair.Value)]++;
         }
 
@@ -689,9 +699,8 @@ public class ReinforcementFielder : IReinforcementFielder
         buildData.NoHorses(!sideSpawnsHorses);
         buildData.ClothingColor1(origin.FactionColor);
         buildData.ClothingColor2(origin.FactionColor2);
-        // A planned ally team spawns at its own reinforcement frame. One the spawn path fielded no troops for has no
-        // reinforcement plan, and its frame falls back to the scene origin, so it spawns at the main team's
-        // reinforcement frame instead.
+        // A planned ally team spawns at its own reinforcement frame. One with no reinforcement plan (the spawn path
+        // fielded no troops for it) would fall back to the scene origin, so it spawns at the main team's frame instead.
         // CoopEmptyTeamDeploymentPatch forces IsPlanMade true for that team, not IsReinforcementPlanMade.
         if (team != mainTeam && mission.GetDeploymentPlan<DefaultMissionDeploymentPlan>(out var plan)
             && !plan.IsReinforcementPlanMade(team))

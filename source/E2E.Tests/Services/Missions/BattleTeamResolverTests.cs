@@ -13,7 +13,7 @@ namespace E2E.Tests.Services.Missions;
 /// </summary>
 public class BattleTeamResolverTests : MissionTestEnvironment
 {
-    public BattleTeamResolverTests(ITestOutputHelper output) : base(output) { }
+    public BattleTeamResolverTests(ITestOutputHelper output) : base(output, numClients: 1) { }
 
     [Fact]
     public void ResolveReinforcementTeam_LeavesTheEnemySidesTeamUnchanged()
