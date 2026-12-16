@@ -1,13 +1,16 @@
 ﻿using System.Reflection;
 using Common.Messaging;
+using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
+using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Tournaments.Data;
 using Missions;
 using Missions.Agents.Patches;
 using Missions.Messages;
 using Missions.Tournaments;
 using Missions.Tournaments.Messages;
+using Moq;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
@@ -192,6 +195,73 @@ public class TournamentKnockoutTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void HostRuntimeStateAfterLethalBlowOnMountedRider_KeepsHorseOnObserver()
+    {
+        using var fixture = new MissionEngineFixture();
+        var clients = Clients.ToArray();
+        var host = clients[0];
+        var observer = clients[1];
+        SetControllerId(host, "host");
+        SetControllerId(observer, "observer");
+
+        const string peer = "peer";
+        Guid attackerId = Guid.NewGuid();
+        Guid riderId = Guid.NewGuid();
+        Guid mountId = Guid.NewGuid();
+        var manifest = CreateManifest(attackerId, riderId, mountId, attackerControllerId: peer);
+        foreach (var client in new[] { host, observer })
+        {
+            client.Call(() =>
+            {
+                var mock = CreateConnectedMission(fixture, client, "mission");
+                var controller = client.Resolve<CoopTournamentController>();
+                Configure(controller, manifest);
+                if (client == host) StageRuntimeStatePublisher(mock, controller);
+                var registry = client.Resolve<INetworkAgentRegistry>();
+                Agent attacker = mock.SpawnAgent(
+                    new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
+                Assert.True(registry.TryRegisterAgent(peer, attackerId, attacker));
+                SpawnMountedFighter(mock, registry, "victim", riderId, mountId);
+            });
+        }
+
+        var runtimeStates = new List<NetworkTournamentRuntimeState>();
+        observer.Resolve<IMessageBroker>().Subscribe<NetworkTournamentRuntimeState>(
+            payload => runtimeStates.Add(payload.What));
+        // The observer's horse starts off the host's health, so the equal below fails unless the host's row is applied.
+        const float observerMountHealth = 60f;
+        observer.Call(() =>
+        {
+            Assert.True(observer.Resolve<INetworkAgentRegistry>().TryGetAgentInfo(mountId, out var mountInfo));
+            mountInfo.Agent.Health = observerMountHealth;
+        });
+        float hostMountHealth = 0f;
+
+        host.Call(() =>
+        {
+            var registry = host.Resolve<INetworkAgentRegistry>();
+            Assert.True(registry.TryGetAgentInfo(attackerId, out var attackerInfo));
+            host.Resolve<IMessageBroker>().Publish(
+                this,
+                CreateDamage(peer, 1, riderId, attackerId, attackerInfo.Agent.Index, 100));
+            Assert.True(registry.TryGetAgentInfo(mountId, out var mountInfo));
+            hostMountHealth = mountInfo.Agent.Health;
+            Assert.NotEqual(observerMountHealth, hostMountHealth);
+        });
+
+        observer.Call(() =>
+        {
+            NetworkTournamentRuntimeState runtimeState = Assert.Single(runtimeStates);
+            Assert.Single(runtimeState.Agents, agent => agent.AgentId == mountId);
+            Assert.DoesNotContain(runtimeState.Agents, agent => agent.AgentId == riderId);
+            Assert.True(
+                observer.Resolve<INetworkAgentRegistry>().TryGetAgentInfo(mountId, out var mountInfo),
+                "Runtime state dropped the horse");
+            Assert.Equal(hostMountHealth, mountInfo.Agent.Health);
+        });
+    }
+
+    [Fact]
     public void VictimKnockoutArrivingFirst_IsDeferredUntilHostAppliesCausingDamage()
     {
         using var fixture = new MissionEngineFixture();
@@ -292,6 +362,23 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         return (rider, mount);
     }
 
+    // PublishRuntimeState reads the live bracket for team scores and the mission's objects for dropped weapons.
+    private static void StageRuntimeStatePublisher(MockMission mock, CoopTournamentController controller)
+    {
+        var team = new TournamentTeamData("team", Array.Empty<string>(), 0, false, 1, null);
+        var match = new TournamentMatchData("match", "round", 1, 2, 1, new[] { team }, Array.Empty<string>());
+        TournamentSessionSnapshot liveSnapshot = CreateSnapshot(
+            new[] { new TournamentRoundData("round", 0, 0, new[] { match }) });
+        SetField(controller, "snapshot", liveSnapshot);
+        BannerManager.Initialize();
+        var behavior = ObjectHelper.SkipConstructor<CoopTournamentBehavior>();
+        new TournamentNativeBracketHydrator(Mock.Of<IObjectManager>()).Apply(behavior, liveSnapshot);
+        SetField(controller, "tournamentBehavior", behavior);
+        // The mock engine sends OnAgentRemoved only to behaviors in this list.
+        mock.Shell.MissionBehaviors.Add(controller);
+        SetField(mock.Shell, "_missionObjects", new MBList<MissionObject>());
+    }
+
     private static (Agent Victim, Agent Mount, Guid MountId, NetworkApplyTournamentDamage Blow) StageBlowOnMountedRider(
         EnvironmentInstance host,
         MockMission mock,
@@ -371,7 +458,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             new Blow(attackerIndex) { InflictedDamage = damage, DamageType = DamageTypes.Cut },
             default);
 
-    private static TournamentSessionSnapshot CreateSnapshot() =>
+    private static TournamentSessionSnapshot CreateSnapshot(TournamentRoundData[] rounds = null) =>
         new(
             "session",
             "mission",
@@ -387,7 +474,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             Array.Empty<TournamentContestantData>(),
             Array.Empty<string>(),
             Array.Empty<TournamentPlayerChoiceData>(),
-            Array.Empty<TournamentRoundData>(),
+            rounds ?? Array.Empty<TournamentRoundData>(),
             0,
             0,
             0,
