@@ -685,7 +685,7 @@
     coop_location="lordshall"
     coop_spawn_tag="npc_common"
     coop_dialogue="God has given to man no sharper spur to victory than contempt of death, so you should think to yourself that every day is your last. That way, you&apos;re always motivated."
-    coop_enabled="true">
+    coop_enabled="false">
     <face>
       <face_key_template value="BodyProperty.townsman_aserai" />
     </face>
@@ -1715,6 +1715,31 @@
         <equipment slot="Body" id="Item.aserai_scale_armor_on_chain" />
         <equipment slot="Gloves" id="Item.buttoned_leather_bracers" />
         <equipment slot="Leg" id="Item.reinforced_suede_boots" />
+      </EquipmentRoster>
+    </Equipments>
+  </NPCCharacter>
+  <NPCCharacter
+    id="coop_fixed_npc_0f5ad727"
+    name="{=!}ewanart"
+    default_group="Infantry"
+    level="1"
+    is_female="false"
+    is_hero="false"
+    is_template="false"
+    occupation="Townsfolk"
+    culture="Culture.battania"
+    is_hidden_encyclopedia="true"
+    coop_settlement="town_B4"
+    coop_location="tavern"
+    coop_spawn_tag="npc_common"
+    coop_dialogue="Eat and drink poor fool !"
+    coop_enabled="true">
+    <face>
+      <face_key_template value="BodyProperty.townsman_sturgia" />
+    </face>
+    <skills />
+    <Equipments>
+      <EquipmentRoster civilian="true">
       </EquipmentRoster>
     </Equipments>
   </NPCCharacter>

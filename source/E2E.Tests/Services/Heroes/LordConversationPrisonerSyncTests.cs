@@ -2,15 +2,13 @@
 using E2E.Tests.Services.MapEvents;
 using GameInterface.Services.Heroes.Messages.LordConversations;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Party;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Heroes;
 
 /// <summary>
-/// A capture answer reaches the server after the player decides, so the server takes the lord prisoner
-/// only while no party holds him: a free lord, or a prisoner the player just looted from a defeated party.
+/// A defeated lord can still lead his own party or have joined another by the time the capture answer arrives.
 /// </summary>
 public class LordConversationPrisonerSyncTests : MapEventTestBase
 {
@@ -19,21 +17,10 @@ public class LordConversationPrisonerSyncTests : MapEventTestBase
     }
 
     [Fact]
-    public void TakeLordPrisoner_PrisonerLootedFromADefeatedParty_BecomesThePlayersPrisoner()
+    public void TakeLordPrisoner_LordStillLeadingHisParty_BecomesThePlayersPrisoner()
     {
         var (_, playerPartyId) = CreatePlayerHeroParty("PlayerOne");
         var lordHeroId = CreateLord();
-        var defeatedPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(defeatedPartyId, out var defeated));
-            Assert.True(Server.ObjectManager.TryGetObject<Hero>(lordHeroId, out var lord));
-            TakePrisonerAction.Apply(defeated.Party, lord);
-            // Battle looting takes him out of the defeated party's prison roster without ending his captivity.
-            defeated.PrisonRoster.RemoveTroop(lord.CharacterObject);
-            Assert.True(lord.IsPrisoner);
-            Assert.Null(lord.PartyBelongedToAsPrisoner);
-        });
 
         PublishFromClient(playerPartyId, lordHeroId);
 
@@ -74,7 +61,7 @@ public class LordConversationPrisonerSyncTests : MapEventTestBase
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(lordPartyId, out var lordParty));
-            Assert.NotNull(lordParty.LeaderHero);
+            Assert.Same(lordParty, lordParty.LeaderHero.PartyBelongedTo);
             Assert.True(Server.ObjectManager.TryGetId(lordParty.LeaderHero, out lordHeroId));
         });
         return lordHeroId;

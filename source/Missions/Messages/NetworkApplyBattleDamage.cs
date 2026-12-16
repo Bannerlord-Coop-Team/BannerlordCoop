@@ -1,7 +1,6 @@
 ﻿using Coop.Api.Messaging;
 using ProtoBuf;
 using System;
-using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Messages;
@@ -28,11 +27,15 @@ public class NetworkApplyBattleDamage : IEvent
     public long MissileShotSequence { get; }
     [ProtoMember(7)]
     public bool IsMissile { get; }
-    /// <summary>The original missile weapon used by vanilla to select the combat skill reward.</summary>
-    [ProtoMember(8)]
-    public WeaponComponentData AttackerWeapon { get; }
+    // ProtoMember 8 carried the full missile WeaponComponentData; don't reuse it.
     [ProtoMember(9)]
     public string SourceControllerId { get; }
+    /// <summary>Object-manager id of the missile's item; the owner resolves it with <see cref="MissileUsageIndex"/> to the weapon vanilla's hit reward uses.</summary>
+    [ProtoMember(10)]
+    public string MissileItemId { get; }
+    /// <summary>Index of the missile's weapon usage in its item's <c>Weapons</c>; ignored when <see cref="MissileItemId"/> is null.</summary>
+    [ProtoMember(11)]
+    public int MissileUsageIndex { get; }
 
     [ProtoIgnore]
     public Blow Blow { get; private set; }
@@ -46,7 +49,8 @@ public class NetworkApplyBattleDamage : IEvent
         bool isMissile,
         bool isMount = false,
         long missileShotSequence = 0,
-        WeaponComponentData attackerWeapon = null,
+        string missileItemId = null,
+        int missileUsageIndex = 0,
         string sourceControllerId = null)
     {
         VictimAgentId = victimAgentId;
@@ -55,7 +59,8 @@ public class NetworkApplyBattleDamage : IEvent
         IsMount = isMount;
         MissileShotSequence = missileShotSequence;
         IsMissile = isMissile;
-        AttackerWeapon = attackerWeapon;
+        MissileItemId = missileItemId;
+        MissileUsageIndex = missileUsageIndex;
         SourceControllerId = sourceControllerId;
     }
 

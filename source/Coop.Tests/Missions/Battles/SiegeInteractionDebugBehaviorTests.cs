@@ -230,7 +230,7 @@ public class SiegeInteractionDebugBehaviorTests
         var behavior = new SiegeInteractionDebugBehavior(Mock.Of<IMessageBroker>());
         var request = new NetworkSiegeInteractionDebugRequest("session", "testclient", "once", 337, action, 0);
         AccessTools.Method(typeof(SiegeInteractionDebugBehavior), "ApplyFunctionalAction")
-            .Invoke(behavior, new object[] { request, null, null });
+            .Invoke(behavior, new object[] { request, null, null, Mock.Of<ISiegeMachineStateReplicator>() });
         Assert.Equal("fixture_handler_rejected", AccessTools.Field(typeof(SiegeInteractionDebugBehavior), "status").GetValue(behavior));
         Assert.Null(AccessTools.Field(typeof(SiegeInteractionDebugBehavior), "functionalAction").GetValue(behavior));
         foreach (string flag in new[] { "pressInvoked", "externalInputArmed", "edgeObserved", "edgeCleared" })

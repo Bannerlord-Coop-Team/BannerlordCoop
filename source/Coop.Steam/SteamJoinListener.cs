@@ -134,7 +134,7 @@ public class SteamJoinListener : IDisposable, ISteamLobbyMembership
             Logger.Error(ex, "Failed to join Steam lobby {LobbyId}", lobbyId.ToString());
             if (resolveJoinInfo)
             {
-                messageBroker.Publish(this, new SessionJoinFailed("Could not join the Steam lobby"));
+                messageBroker.Publish(this, new SessionJoinFailed(SessionJoinFailureReason.LobbyJoinFailed));
             }
         }
     }
@@ -152,7 +152,7 @@ public class SteamJoinListener : IDisposable, ISteamLobbyMembership
             {
                 if (resolveJoinInfo)
                 {
-                    messageBroker.Publish(this, new SessionJoinFailed("Could not join the Steam lobby"));
+                    messageBroker.Publish(this, new SessionJoinFailed(SessionJoinFailureReason.LobbyJoinFailed));
                 }
                 return;
             }
@@ -182,7 +182,7 @@ public class SteamJoinListener : IDisposable, ISteamLobbyMembership
             Logger.Error(ex, "Failed to read Steam lobby {LobbyId}", lobbyId.ToString());
             if (resolveJoinInfo)
             {
-                messageBroker.Publish(this, new SessionJoinFailed("Could not read the Steam lobby"));
+                messageBroker.Publish(this, new SessionJoinFailed(SessionJoinFailureReason.LobbyReadFailed));
             }
         }
     }
@@ -191,7 +191,7 @@ public class SteamJoinListener : IDisposable, ISteamLobbyMembership
     {
         try
         {
-            bool decoded = LobbyDataCodec.TryDecode(key => lobbyApi.GetLobbyData(lobbyId, key), out var info, out var error);
+            bool decoded = LobbyDataCodec.TryDecode(key => lobbyApi.GetLobbyData(lobbyId, key), out var info, out var failure);
 
             // A standalone server advertises its own game-server identity to tunnel to; otherwise the
             // lobby owner runs the tunnel. Either is only readable while still a member of the lobby.
@@ -207,15 +207,14 @@ public class SteamJoinListener : IDisposable, ISteamLobbyMembership
             if (!decoded)
             {
                 LeaveActiveLobby();
-                messageBroker.Publish(this, new SessionJoinFailed(error));
+                messageBroker.Publish(this, failure);
                 return;
             }
 
             if (!info.HasAddress && !info.HasHostSteamId)
             {
                 LeaveActiveLobby();
-                messageBroker.Publish(this, new SessionJoinFailed(
-                    "The host has not set a public address on their co-op screen, so this session cannot be joined yet"));
+                messageBroker.Publish(this, new SessionJoinFailed(SessionJoinFailureReason.NoJoinableAddress));
                 return;
             }
 
@@ -228,7 +227,7 @@ public class SteamJoinListener : IDisposable, ISteamLobbyMembership
             // reporting the failure instead of stranding the join silently in the lobby.
             LeaveActiveLobby();
             Logger.Error(ex, "Failed to read Steam lobby {LobbyId}", lobbyId.ToString());
-            messageBroker.Publish(this, new SessionJoinFailed("Could not read the Steam lobby"));
+            messageBroker.Publish(this, new SessionJoinFailed(SessionJoinFailureReason.LobbyReadFailed));
         }
     }
 

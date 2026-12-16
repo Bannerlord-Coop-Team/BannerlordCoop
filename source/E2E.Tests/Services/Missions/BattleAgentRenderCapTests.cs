@@ -324,6 +324,7 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
 
                 Assert.False(registry.TryGetAgentInfo(agentId, out _)); // deferred: not spawned at the limit
                 Assert.Equal(EngineAgentLimit, CountLiveAgents(mock));
+                Assert.Equal(0, GetPuppetSpawner(controller).StalledPuppetCount); // a render-cap wait is not a #5218 stall
                 Assert.True(host.ObjectManager.TryGetObject<ItemObject>(itemId, out var item));
                 item.AddWeapon(new WeaponComponentData(null, WeaponClass.OneHandedPolearm, default), null);
                 var grant = new NetworkLadderForkGranted(grantId, agentId, "peer", 0, itemId, 0,

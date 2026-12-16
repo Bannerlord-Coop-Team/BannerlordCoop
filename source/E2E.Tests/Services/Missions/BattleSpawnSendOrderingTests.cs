@@ -154,7 +154,7 @@ public sealed class BattleSpawnSendOrderingTests
 
     private static NetworkBattleAgentDied CreateDeath()
     {
-        return new NetworkBattleAgentDied(Guid.NewGuid(), false, Guid.Empty, 10, BoneBodyPartType.Head, 1);
+        return new NetworkBattleAgentDied(Guid.NewGuid(), false, Guid.Empty, 10, BoneBodyPartType.Head, hasKillFeedContext: true);
     }
 
     private static NetworkSpawnBattleAgents CreateSpawn(BattleAgentSpawnBatchCodec codec)

@@ -26,19 +26,22 @@ internal class RequestMobilePartyBehaviorPacketHandler : IPacketHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IPartyBehaviorWireMapper wireMapper;
+    private readonly IPartyBehaviorSendTracker sendTracker;
 
     public RequestMobilePartyBehaviorPacketHandler(
         IPacketManager packetManager,
         ISendCoalescer coalescer,
         IMessageBroker messageBroker,
         INetwork network,
-        IPartyBehaviorWireMapper wireMapper)
+        IPartyBehaviorWireMapper wireMapper,
+        IPartyBehaviorSendTracker sendTracker)
     {
         this.packetManager = packetManager;
         this.coalescer = coalescer;
         this.messageBroker = messageBroker;
         this.network = network;
         this.wireMapper = wireMapper;
+        this.sendTracker = sendTracker;
         packetManager.RegisterPacketHandler(this);
 
         messageBroker.Subscribe<PartyBehaviorUpdated>(Handle_PartyBehaviorUpdated);
@@ -57,6 +60,9 @@ internal class RequestMobilePartyBehaviorPacketHandler : IPacketHandler
 
         GameThread.RunSafe(() =>
         {
+            // The owner already applied this order, so the server's reply must not be skipped as a repeat.
+            sendTracker.Forget(convertedPacket.BehaviorUpdateData.MobilePartyId);
+
             if (!wireMapper.TryFromNetwork(convertedPacket.BehaviorUpdateData, out var data)) return;
 
             messageBroker.Publish(this, new UpdatePartyBehavior(ref data, alreadyOnGameThread: true));
@@ -67,8 +73,12 @@ internal class RequestMobilePartyBehaviorPacketHandler : IPacketHandler
     {
         var data = payload.What.BehaviorUpdateData;
 
-        // Coalesce per party: repeated behavior changes to one party collapse into a single latest-wins send per tick.
         if (!wireMapper.TryToNetwork(data, out var networkData)) return;
+
+        // Skip an order clients already have.
+        if (!sendTracker.ShouldSend(networkData)) return;
+
+        // Coalesce per party: repeated behavior changes to one party collapse into a single latest-wins send per tick.
         var key = new CoalesceKey(PartyBehaviorUpdateChannel, networkData.MobilePartyId);
         coalescer.Enqueue(key, new LatestWinsPayload(new NetworkUpdatePartyBehavior(networkData)));
 

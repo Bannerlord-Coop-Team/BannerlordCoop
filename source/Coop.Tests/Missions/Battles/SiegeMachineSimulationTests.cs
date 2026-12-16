@@ -6,6 +6,10 @@ using Moq;
 using GameInterface.Services.MapEvents;
 using HarmonyLib;
 using TaleWorlds.Engine;
+#if DEBUG
+using TaleWorlds.Library;
+using TaleWorlds.MountAndBlade.View.Screens;
+#endif
 using Missions.Battles;
 using Missions.Messages;
 using System;
@@ -116,7 +120,7 @@ public class SiegeMachineSimulationTests : IDisposable
             SiegeMissionAuthorityGate.IsLocalAuthority = true;
             OnGameThread(host, "RefreshMachineCache");
             RegisterRam(host, ram);
-            broker.Publish(this, new NetworkSiegeMachineClaim(ram.Id.Id, "peer", isRelease: false));
+            broker.Publish(this, new NetworkSiegeMachineClaim(ram.Id.Id, "peer"));
             GameThread.Run(() => { }, blocking: true);
             var grant = Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(hostMessages));
             if (destroyed) MarkRamDestroyed(ram);
@@ -168,7 +172,7 @@ public class SiegeMachineSimulationTests : IDisposable
             SiegeMissionAuthorityGate.ResetClaimedMachines();
             OnGameThread(host, "RefreshMachineCache");
             RegisterRam(host, hostRam);
-            hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer", isRelease: false));
+            hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer"));
             GameThread.Run(() => { }, blocking: true);
             var grant = Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(hostMessages));
             Assert.Equal("peer", grant.ControllerId);
@@ -186,7 +190,7 @@ public class SiegeMachineSimulationTests : IDisposable
 
             // Let the host revoke the claim, then retry the claim on the wreck.
             GameThread.Run(() => host.Tick(0.25f), blocking: true);
-            hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer", isRelease: false));
+            hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer"));
             GameThread.Run(() => { }, blocking: true);
 
             // Give the peer its original claim and a tracker that has drifted from the host's.
@@ -277,7 +281,8 @@ public class SiegeMachineSimulationTests : IDisposable
         session.Setup(value => value.IsHostController(It.IsAny<string>()))
             .Returns((string controller) => controller == "host");
         using var replicator = new SiegeMachineStateReplicator(Mock.Of<IBattleNetwork>(), broker,
-            session.Object, Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(), new RangedSiegeWeaponPresentation());
+            session.Object, Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(), new RangedSiegeWeaponPresentation(),
+            Mock.Of<ISiegeLadderPresentation>());
 #pragma warning disable SYSLIB0050
         var machine = (UsableMachine)FormatterServices.GetUninitializedObject(
             ranged ? typeof(Ballista) : typeof(ManagedStonePile));
@@ -435,7 +440,7 @@ public class SiegeMachineSimulationTests : IDisposable
     {
         var capture = typeof(SiegeMachineStateReplicator).GetMethod("CaptureState", BindingFlags.Static | BindingFlags.NonPublic);
         Assert.NotNull(capture);
-        return (NetworkSiegeMachineState)capture.Invoke(null, new object[] { machine, isHost, localSimulator });
+        return (NetworkSiegeMachineState)capture.Invoke(null, new object[] { machine, isHost, localSimulator, null });
     }
 
     [Theory]
@@ -508,6 +513,148 @@ public class SiegeMachineSimulationTests : IDisposable
         }
     }
 
+#if DEBUG
+    [Fact]
+    public void ManRam_RecordsAuthorityBeforeSeatingAndUsesTheNormalClaimScan()
+    {
+        using var mission = new MissionCurrentScope().AsSiegeBattle();
+        var objects = (MBList<MissionObject>)mission.Instance.MissionObjects;
+        var ram = CreateDestructibleRam();
+        var id = AccessTools.Property(typeof(MissionObject), nameof(MissionObject.Id));
+        id.SetValue(ram, new MissionObjectId(337, false));
+        var point = Uninitialized<StandingPoint>();
+        AccessTools.Field(typeof(StandingPoint), nameof(StandingPoint.TranslateUser)).SetValue(point, true);
+        point.SetUsableByPlayerOrAI();
+        ram.StandingPoints.Add(Uninitialized<StandingPoint>());
+        ram.StandingPoints.Add(point);
+        objects.Add(ram);
+        var player = Uninitialized<Agent>();
+        AccessTools.Property(typeof(Agent), nameof(Agent.Mission)).SetValue(player, mission.Instance);
+        mission.Instance.IsMainAgentItemInteractionEnabled = true;
+        mission.Instance.IsMainAgentObjectInteractionEnabled = true;
+        var screen = Uninitialized<MissionScreen>();
+        Stub(AccessTools.PropertyGetter(typeof(MissionScreen), nameof(MissionScreen.IsRadialMenuActive)), nameof(ReturnFalse));
+        var broker = new TestMessageBroker();
+        var behavior = new SiegeInteractionDebugBehavior(broker);
+        AccessTools.Property(typeof(MissionBehavior), "Mission").SetValue(behavior, mission.Instance);
+        AccessTools.Field(typeof(SiegeInteractionDebugBehavior), "capturedAgent").SetValue(behavior, player);
+        AccessTools.Field(typeof(SiegeInteractionDebugBehavior), "capturedScreen").SetValue(behavior, screen);
+
+        Stub(AccessTools.Method(typeof(Agent), nameof(Agent.IsActive)), nameof(ReturnTrue));
+        Stub(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.IsMine)), nameof(ReturnTrue));
+        Stub(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.IsAIControlled)), nameof(ReturnFalse));
+        Stub(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.MountAgent)), nameof(SkipOriginal));
+        Stub(AccessTools.Method(typeof(Agent), nameof(Agent.IsAbleToUseMachine)), nameof(ReturnTrue));
+        Stub(AccessTools.PropertyGetter(typeof(BatteringRam), nameof(BatteringRam.IsDeactivated)), nameof(ReturnFalse));
+        Stub(AccessTools.Method(typeof(WorldPosition), nameof(WorldPosition.GetGroundVec3)), nameof(RamUserPosition));
+        Stub(AccessTools.Method(typeof(Agent), nameof(Agent.TeleportToPosition)), nameof(MoveRamPlayer));
+        Stub(AccessTools.Method(typeof(StandingPoint), nameof(StandingPoint.GetUserFrameForAgent)), nameof(SkipOriginal));
+        Stub(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.Position)), nameof(RamPlayerPosition));
+        Stub(AccessTools.Method(typeof(Agent), nameof(Agent.CanReachAndUseObject)), nameof(RamPlayerInReach));
+        Stub(AccessTools.Method(typeof(Agent), nameof(Agent.UseGameObject)), nameof(SeatRamPlayer));
+        Stub(AccessTools.Method(typeof(UsableMachine), nameof(UsableMachine.IsDisabledForBattleSideAI)), nameof(ReturnFalse));
+        ramPlayerPosition = default;
+        var sent = new List<IMessage>();
+        using var peer = CreateReplica("peer", false, 5, broker, sent);
+        bool wasHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        try
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = false;
+            OnGameThread(peer, "RefreshMachineCache");
+            var request = new NetworkSiegeInteractionDebugRequest("assault", "peer", "ram-use", ram.Id.Id, "man", 1);
+            var authority = new Mock<ISiegeMachineStateReplicator>();
+            authority.Setup(value => value.ObserveMachineAuthority(ram))
+                .Returns(() => new { localUser = ReferenceEquals(point.UserAgent, player) });
+            AccessTools.Method(typeof(SiegeInteractionDebugBehavior), "ApplyFunctionalAction")
+                .Invoke(behavior, new object[] { request, screen, player, authority.Object });
+            Assert.Same(player, point.UserAgent);
+            Assert.Equal("fixture_man_invoked", AccessTools.Field(typeof(SiegeInteractionDebugBehavior), "status").GetValue(behavior));
+            var action = AccessTools.Field(typeof(SiegeInteractionDebugBehavior), "functionalAction").GetValue(behavior);
+            var beforeUse = Newtonsoft.Json.Linq.JObject.FromObject(action)["authorityBeforeUse"];
+            Assert.False(beforeUse.Value<bool?>("localUser"));
+            Assert.Empty(sent);
+            AccessTools.Method(typeof(SiegeMachineStateReplicator), "ScanMachineClaims").Invoke(peer, new object[] { 0.25f });
+            var claim = Assert.IsType<NetworkSiegeMachineClaim>(Assert.Single(sent));
+            Assert.Equal("peer", claim.ControllerId);
+            Assert.Equal(ram.Id.Id, claim.MachineId);
+        }
+        finally
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = wasHost;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+        }
+    }
+
+    [Fact]
+    public void ObserveMachineAuthority_ReportsUnknownGrantOriginUntilSuccessorSeesAMountClaim()
+    {
+        using var mission = new MissionCurrentScope().AsSiegeBattle();
+        var ram = CreateDestructibleRam();
+        AccessTools.Property(typeof(MissionObject), nameof(MissionObject.Id)).SetValue(ram, new MissionObjectId(337, false));
+        ((MBList<MissionObject>)mission.Instance.MissionObjects).Add(ram);
+        Stub(AccessTools.Method(typeof(UsableMachine), nameof(UsableMachine.IsDisabledForBattleSideAI)), nameof(ReturnFalse));
+        var broker = new TestMessageBroker();
+        var replies = new List<IMessage>();
+        using var successor = CreateReplica("successor", false, 5, broker, replies);
+        bool wasHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        try
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = false;
+            broker.Publish(this, new NetworkSiegeMachineAuthority(ram.Id.Id, "peer", 5, 1, "host"));
+            GameThread.Run(() => { }, blocking: true);
+            var session = Mock.Get(ReadField<IBattleSession>(successor, "session"));
+            session.SetupGet(s => s.IsLocalHost).Returns(true);
+            session.SetupGet(s => s.HostEpoch).Returns(6);
+            SiegeMissionAuthorityGate.IsLocalAuthority = true;
+            var inherited = Newtonsoft.Json.Linq.JObject.FromObject(successor.ObserveMachineAuthority(ram));
+            Assert.Equal("peer", inherited.Value<string>("simulator"));
+            Assert.Null(inherited.Value<bool?>("proximityGrant"));
+
+            OnGameThread(successor, "ReannounceAuthorityAfterPromotion");
+            var announcement = Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(replies));
+            var reannounced = Newtonsoft.Json.Linq.JObject.FromObject(successor.ObserveMachineAuthority(ram));
+            Assert.Equal("peer", reannounced.Value<string>("simulator"));
+            Assert.Equal(6, reannounced.Value<int>("authorityEpoch"));
+            Assert.Null(reannounced.Value<bool?>("proximityGrant"));
+
+            broker.Publish(this, new NetworkSiegeMachineClaim(ram.Id.Id, "peer"));
+            GameThread.Run(() => { }, blocking: true);
+            var mounted = Newtonsoft.Json.Linq.JObject.FromObject(successor.ObserveMachineAuthority(ram));
+            Assert.False(mounted.Value<bool?>("proximityGrant"));
+            Assert.Equal(announcement.AuthorityRevision, mounted.Value<int>("authorityRevision"));
+            Assert.Single(replies);
+
+            replies.Clear();
+            broker.Publish(this, NetworkSiegeMachineClaim.Release(ram.Id.Id, "peer", 6, announcement.AuthorityRevision));
+            broker.Publish(this, new NetworkSiegeMachineClaim(ram.Id.Id, "next-peer"));
+            GameThread.Run(() => { }, blocking: true);
+            var regranted = Newtonsoft.Json.Linq.JObject.FromObject(successor.ObserveMachineAuthority(ram));
+            Assert.Equal("next-peer", regranted.Value<string>("simulator"));
+            Assert.False(regranted.Value<bool?>("proximityGrant"));
+        }
+        finally
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = wasHost;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+        }
+    }
+
+    private static Vec3 ramPlayerPosition;
+    private static bool ReturnTrue(ref bool __result) { __result = true; return false; }
+    private static bool ReturnFalse(ref bool __result) { __result = false; return false; }
+    private static bool SkipOriginal() => false;
+    private static bool RamUserPosition(ref Vec3 __result) { __result = new(5f, 8f, 1f); return false; }
+    private static bool RamPlayerPosition(ref Vec3 __result) { __result = ramPlayerPosition; return false; }
+    private static bool MoveRamPlayer(Vec3 __0) { ramPlayerPosition = __0; return false; }
+    private static bool RamPlayerInReach(ref bool __result) { __result = ramPlayerPosition != default; return false; }
+    private static bool SeatRamPlayer(Agent __instance, UsableMissionObject __0)
+    {
+        AccessTools.Property(typeof(Agent), nameof(Agent.CurrentlyUsedGameObject)).SetValue(__instance, __0);
+        AccessTools.Field(typeof(UsableMissionObject), "_userAgent").SetValue(__0, __instance);
+        return false;
+    }
+#endif
+
     [Fact]
     public void ReplicatedRamArrival_EnablesPullPointsBeforeClaimingWithoutReplicaStrikes()
     {
@@ -562,7 +709,8 @@ public class SiegeMachineSimulationTests : IDisposable
             session.SetupGet(value => value.HostEpoch).Returns(5);
             session.Setup(value => value.IsHostController("host")).Returns(true);
             using var replicator = new SiegeMachineStateReplicator(network.Object, broker, session.Object,
-                Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(), Mock.Of<IRangedSiegeWeaponPresentation>());
+                Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(), Mock.Of<IRangedSiegeWeaponPresentation>(),
+                Mock.Of<ISiegeLadderPresentation>());
             GameThread.Run(() => AccessTools.Method(typeof(SiegeMachineStateReplicator), "RefreshMachineCache")
                 .Invoke(replicator, Array.Empty<object>()), blocking: true);
             ReadField<Dictionary<int, UsableMachine>>(replicator, "machinesById")[ram.Id.Id] = ram;
@@ -773,7 +921,7 @@ public class SiegeMachineSimulationTests : IDisposable
 
             GameThread.Run(() => hostPile.PickUpStone(), blocking: true);
             Assert.Equal(9, hostPile.AmmoCount);
-            hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer", isRelease: false));
+            hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer"));
             GameThread.Run(() => { }, blocking: true);
 
             var grant = ProtoBuf.Serializer.DeepClone(
@@ -867,25 +1015,57 @@ public class SiegeMachineSimulationTests : IDisposable
             SiegeMissionAuthorityGate.ResetClaimedMachines();
         }
 
-        ManagedStonePile RegisterPile(SiegeMachineStateReplicator replicator)
-        {
-#pragma warning disable SYSLIB0050
-            var pile = (ManagedStonePile)FormatterServices.GetUninitializedObject(typeof(ManagedStonePile));
-#pragma warning restore SYSLIB0050
-            AccessTools.Property(typeof(UsableMachine), nameof(UsableMachine.StandingPoints))
-                .SetValue(pile, new TaleWorlds.Library.MBList<StandingPoint>());
-            pile.SetAmmo(10);
-            GameThread.Run(() => AccessTools.Method(typeof(SiegeMachineStateReplicator), "RefreshMachineCache")
-                .Invoke(replicator, Array.Empty<object>()), blocking: true);
-            ReadField<Dictionary<int, UsableMachine>>(replicator, "machinesById")[pile.Id.Id] = pile;
-            return pile;
-        }
-
         void Broadcast(SiegeMachineStateReplicator replicator, ManagedStonePile pile, bool isHost, bool local)
         {
             GameThread.Run(() => AccessTools.Method(typeof(SiegeMachineStateReplicator), "BroadcastMachineStateIfChanged")
                 .Invoke(replicator, new object[] { Capture(pile, isHost, local) }), blocking: true);
         }
+    }
+
+    [Fact]
+    public void StonePileHandoff_EnablesTheNewSimulatorWhenTheAmmoMeshWriteFails()
+    {
+        using var mission = new MissionCurrentScope();
+        using var broker = new TestMessageBroker();
+        using var peer = CreateReplica("peer", false, 5, broker, new List<IMessage>());
+        var pile = RegisterPile(peer);
+        int updates = 0;
+        pile.OnAmmoMeshUpdate = () =>
+        {
+            updates++;
+            throw new InvalidOperationException("Native ammo mesh unavailable");
+        };
+
+        bool previousHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        try
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = false;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+            broker.Publish(this, new NetworkSiegeMachineAuthority(pile.Id.Id, "peer", 5, 1, "host", stoneAmmo: 9));
+            GameThread.Run(() => { }, blocking: true);
+
+            Assert.Equal(1, updates);
+            Assert.True(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(pile.Id.Id));
+        }
+        finally
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = previousHost;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+        }
+    }
+
+    private static ManagedStonePile RegisterPile(SiegeMachineStateReplicator replicator)
+    {
+#pragma warning disable SYSLIB0050
+        var pile = (ManagedStonePile)FormatterServices.GetUninitializedObject(typeof(ManagedStonePile));
+#pragma warning restore SYSLIB0050
+        AccessTools.Property(typeof(UsableMachine), nameof(UsableMachine.StandingPoints))
+            .SetValue(pile, new TaleWorlds.Library.MBList<StandingPoint>());
+        pile.SetAmmo(10);
+        GameThread.Run(() => AccessTools.Method(typeof(SiegeMachineStateReplicator), "RefreshMachineCache")
+            .Invoke(replicator, Array.Empty<object>()), blocking: true);
+        ReadField<Dictionary<int, UsableMachine>>(replicator, "machinesById")[pile.Id.Id] = pile;
+        return pile;
     }
 
     private static SiegeMachineStateReplicator CreateReplica(string controller, bool isHost, int hostEpoch,
@@ -903,13 +1083,15 @@ public class SiegeMachineSimulationTests : IDisposable
             network.Setup(value => value.Send("joiner", It.IsAny<IMessage>()))
                 .Callback<string, IMessage>((_, message) => joinerMessages.Add(message));
         return new SiegeMachineStateReplicator(network.Object, broker, session.Object,
-            Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(), Mock.Of<IRangedSiegeWeaponPresentation>());
+            Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(), Mock.Of<IRangedSiegeWeaponPresentation>(),
+            Mock.Of<ISiegeLadderPresentation>());
     }
 
     private sealed class ManagedStonePile : StonePile
     {
+        public Action OnAmmoMeshUpdate { get; set; }
         public void PickUpStone() => ConsumeAmmo();
-        protected override void UpdateAmmoMesh() { }
+        protected override void UpdateAmmoMesh() => OnAmmoMeshUpdate?.Invoke();
         protected override void CheckAmmo() { }
     }
 }

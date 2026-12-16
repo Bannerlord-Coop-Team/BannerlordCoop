@@ -379,11 +379,12 @@ public class WeaponPickupSyncTests
             candidate => candidate.Category == MissionModule.WeaponDropPatchCategory);
         var harmony = new Harmony(
             $"{nameof(MissionModule_PatchesNativeWorldItemDropCallbacks)}.{System.Guid.NewGuid()}");
-        // Native death drops and stuck missiles create their world items through these callbacks.
+        // Native death drops, stuck missiles and missiles left in corpses create their world items through these callbacks.
         MethodInfo[] targets =
         {
             AccessTools.Method(typeof(Mission), nameof(Mission.SpawnWeaponAsDropFromAgentAux)),
             AccessTools.Method(typeof(Mission), nameof(Mission.SpawnWeaponAsDropFromMissile)),
+            AccessTools.Method(typeof(Mission), nameof(Mission.SpawnAttachedWeaponOnCorpse)),
             // Every missile ends here, whether it dropped, stuck in an agent or vanished.
             AccessTools.Method(typeof(Mission), nameof(Mission.OnMissileRemoved)),
         };

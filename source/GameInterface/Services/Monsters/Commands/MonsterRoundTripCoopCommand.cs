@@ -48,11 +48,6 @@ internal sealed class MonsterRoundTripCoopCommand : ICoopCommand
             var direct = RoundTrip<MonsterBinaryPackage>(monster);
             var horse = RoundTrip<HorseComponentBinaryPackage>(item.HorseComponent);
             var existing = RoundTrip<ItemObjectBinaryPackage>(item);
-            var fallback = RoundTrip<ItemObjectBinaryPackage>(item);
-            fallback.stringId = "ItemObject_issue3737_unresolved";
-            if (objectManager.Contains(fallback.stringId))
-                return new CoopCommandResult(false, "The fallback test id already exists.", "command_failed");
-            var clone = fallback.Unpack<ItemObject>(factory);
             var missing = RoundTrip<MonsterBinaryPackage>(monster);
             missing.StringId = missingId;
             var missingHorse = RoundTrip<HorseComponentBinaryPackage>(item.HorseComponent);
@@ -61,15 +56,10 @@ internal sealed class MonsterRoundTripCoopCommand : ICoopCommand
             if (direct.StringId != id || !ReferenceEquals(monster, direct.Unpack<Monster>(factory)) ||
                 !ReferenceEquals(monster, horse.Unpack<HorseComponent>(factory).Monster) ||
                 !ReferenceEquals(item, existing.Unpack<ItemObject>(factory)) ||
-                ReferenceEquals(item, clone) || clone.HorseComponent == null ||
-                ReferenceEquals(item.HorseComponent, clone.HorseComponent) ||
-                !ReferenceEquals(monster, clone.HorseComponent.Monster) ||
-                clone.HorseComponent.BodyLength != item.HorseComponent.BodyLength ||
-                clone.HorseComponent.ChargeDamage != item.HorseComponent.ChargeDamage ||
                 missing.Unpack<Monster>(factory) != null || missingHorse.Unpack<HorseComponent>(factory).Monster != null)
                 return new CoopCommandResult(false, $"Reference round trip failed for {stringId}.", "command_failed");
 
-            output.AppendLine($"PASS monster={stringId} id={id} item={itemId} direct=same horse=same fallback=clone/monster-same existing=same unresolved=null");
+            output.AppendLine($"PASS monster={stringId} id={id} item={itemId} direct=same horse=same existing=same unresolved=null");
         }
 
         return new CoopCommandResult(true, output.ToString());

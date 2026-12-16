@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using Coop.Api.Messaging;
+using GameInterface.Localization;
 using GameInterface.Policies;
 using GameInterface.Services.GameState.Messages;
 using GameInterface.Services.Heroes;
@@ -15,6 +16,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.Engine;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade;
 using TaleWorlds.SaveSystem;
 using TaleWorlds.SaveSystem.Load;
@@ -166,12 +168,13 @@ internal class GameStateInterface : IGameStateInterface
     // The forced load below skips vanilla's NavalDLC added/removed check, so a mismatched save is refused here instead.
     private bool RefuseNavalMismatch(SaveGameFileInfo save)
     {
-        string refusal = navalSaveCompatibility.GetHostRefusal(save.Name, save.MetaData.GetModules());
+        TextObject refusal = navalSaveCompatibility.GetHostRefusal(save.Name, save.MetaData.GetModules());
         if (refusal == null) return false;
 
-        Logger.Error("Refusing to host: {Reason}", refusal);
+        Logger.Error("Refusing to host save {SaveName}: its NavalDLC status differs from War Sails ({WarSailsEnabled})",
+            save.Name, ModInformation.IsNavalEnabled);
         loadingInterface.HideLoadingScreen();
-        InformationManager.DisplayMessage(new InformationMessage(refusal));
+        InformationText.Show(refusal);
         return true;
     }
 

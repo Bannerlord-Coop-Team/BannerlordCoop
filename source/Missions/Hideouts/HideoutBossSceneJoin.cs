@@ -1,4 +1,5 @@
-﻿using System;
+﻿using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 
@@ -12,14 +13,13 @@ internal sealed class HideoutBossSceneJoin
 {
     internal const float DistanceBehindLeader = 2f;
     internal const float SideSpacing = 1f;
-    internal const int SideSlots = 5;
     internal const float DistanceFromBoss = 2f;
     internal const float MinBossDistance = 0.01f;
 
     private bool sawCutscene;
     private bool joined;
 
-    public void Tick(HideoutPhase phase, Agent hero, Agent leader, Agent boss)
+    public void Tick(HideoutPhase phase, Agent hero, Agent leader, Agent boss, IEnumerable<int> heroSeeds)
     {
         // A player who arrives after the cutscene spawns beside an ally and is left there.
         sawCutscene |= phase == HideoutPhase.Cinematic;
@@ -30,24 +30,49 @@ internal sealed class HideoutBossSceneJoin
         joined = true;
         if (leader != hero && leader?.IsActive() == true)
         {
-            hero.TeleportToPosition(BehindLeader(leader.Position, boss.Position, hero.Origin?.UniqueSeed ?? 0));
+            int slot = SlotOf(hero.Origin?.UniqueSeed ?? 0, heroSeeds, leader.Origin?.UniqueSeed);
+            hero.TeleportToPosition(BehindLeader(leader.Position, boss.Position, slot));
             return;
         }
-        hero.TeleportToPosition(BesideBoss(boss));
+        PlaceBesideBoss(hero, boss, heroSeeds);
     }
 
-    internal static Vec3 BehindLeader(Vec3 leader, Vec3 boss, int heroSeed)
+    /// <summary>
+    /// With no leader to follow, nobody heads the row, so every other hero counts toward the slot.
+    /// </summary>
+    internal static void PlaceBesideBoss(Agent hero, Agent boss, IEnumerable<int> heroSeeds)
+    {
+        int slot = SlotOf(hero.Origin?.UniqueSeed ?? 0, heroSeeds, leaderSeed: null);
+        hero.TeleportToPosition(BesideBoss(boss.Position, boss.GetMovementDirection(), slot));
+    }
+
+    /// <summary>
+    /// The hero's rank among the host's replicated hero seeds, leaving out the leader who heads the row,
+    /// so every client gives each player a different slot. The hero drops out through the strict less-than.
+    /// </summary>
+    internal static int SlotOf(int heroSeed, IEnumerable<int> heroSeeds, int? leaderSeed)
+        => heroSeeds.Count(seed => seed != leaderSeed && seed < heroSeed);
+
+    internal static Vec3 BehindLeader(Vec3 leader, Vec3 boss, int slot)
     {
         var toBoss = (boss - leader).AsVec2;
         float distanceToBoss = toBoss.Normalize();
         if (distanceToBoss < MinBossDistance) toBoss = new Vec2(0f, 1f);
-        // Each hero takes one of a row of slots centred on the leader, so several players do not land on one spot.
-        int slot = Math.Abs(heroSeed % SideSlots) - (SideSlots / 2);
         var back = toBoss * -DistanceBehindLeader;
-        var sideways = toBoss.LeftVec() * (slot * SideSpacing);
-        return leader + (back + sideways).ToVec3();
+        return leader + (back + Sideways(toBoss, slot)).ToVec3();
     }
 
-    internal static Vec3 BesideBoss(Agent boss)
-        => boss.Position + (boss.GetMovementDirection() * DistanceFromBoss).ToVec3();
+    internal static Vec3 BesideBoss(Vec3 boss, Vec2 facing, int slot)
+    {
+        var ahead = facing * DistanceFromBoss;
+        return boss + (ahead + Sideways(facing, slot)).ToVec3();
+    }
+
+    // Slots fill outward from the centre of the row: 0, left 1, right 1, left 2, ...
+    private static Vec2 Sideways(Vec2 forward, int slot)
+    {
+        int distance = (slot + 1) / 2;
+        int offset = slot % 2 == 1 ? distance : -distance;
+        return forward.LeftVec() * (offset * SideSpacing);
+    }
 }

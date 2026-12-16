@@ -2,6 +2,7 @@
 using GameInterface.Configuration;
 using GameInterface.Services.UI.CoopOptions.Providers.NetworkTab.Sections;
 using System;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.CoopOptions.Providers.NetworkTab;
 
@@ -9,13 +10,7 @@ namespace GameInterface.Services.UI.CoopOptions.Providers.NetworkTab;
 public class NetworkOptionsTabProvider : ICoopOptionsTabProvider
 {
     public const string TabId = "NetworkTab";
-    public const string TabName = "Network";
-    public const string SectionTitleText = "Movement Bandwidth";
-    public const string SectionDescriptionText =
-        "Limits compressed movement data uploaded and downloaded by this client. Changes apply when the next mission opens.";
-    public const string UploadText = "Upload limit";
-    public const string DownloadText = "Download limit";
-    public const string UnitText = "MiB/s";
+    public static TextObject TabName => new TextObject("{=str_coop_options_tab_network}Network");
 
     public string Id => TabId;
 
@@ -41,7 +36,7 @@ public class NetworkOptionsTabProvider : ICoopOptionsTabProvider
 
         return new CoopOptionsTabVM(
             Id,
-            TabName,
+            TabName.ToString(),
             new CoopOptionsSectionVM[]
             {
                 new NetworkSection(upload, download),

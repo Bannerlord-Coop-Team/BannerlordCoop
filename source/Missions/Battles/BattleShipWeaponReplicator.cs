@@ -50,6 +50,8 @@ public class BattleShipWeaponReplicator : IBattleShipWeaponReplicator
     private readonly IBattleShipArrivals arrivals;
 
     private readonly Dictionary<Guid, WeaponStream> streams = new Dictionary<Guid, WeaponStream>();
+    // Reused each tick to drop the streams of removed hulls without copying the keys.
+    private readonly List<Guid> removedStreams = new List<Guid>();
     // The shots and states of a hull whose weapon isn't resolved here yet, in arrival order, replayed once it resolves.
     private readonly Dictionary<Guid, List<HeldArrival>> held = new Dictionary<Guid, List<HeldArrival>>();
     // Hulls whose hold overflowed, warned about once until their hold empties.
@@ -115,10 +117,13 @@ public class BattleShipWeaponReplicator : IBattleShipWeaponReplicator
     // restart the stream; a removed hull's stream goes.
     private void RestartChangedStreams()
     {
-        foreach (var shipId in streams.Keys.ToArray())
+        foreach (var shipId in streams.Keys)
         {
-            if (!Registry.TryGet(shipId, out _)) streams.Remove(shipId);
+            if (!Registry.TryGet(shipId, out _)) removedStreams.Add(shipId);
         }
+
+        foreach (var shipId in removedStreams) streams.Remove(shipId);
+        removedStreams.Clear();
 
         foreach (var ship in Registry.Ships)
         {

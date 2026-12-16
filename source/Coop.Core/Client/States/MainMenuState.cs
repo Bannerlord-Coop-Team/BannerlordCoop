@@ -6,6 +6,7 @@ using Common.Network.Session.Messages;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common;
 using Coop.Core.Common.Session;
+using GameInterface.Localization;
 using GameInterface;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.UI.Interfaces;
@@ -15,6 +16,7 @@ using Serilog;
 using System;
 using System.Threading;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client.States;
 
@@ -26,8 +28,8 @@ public class MainMenuState : ClientStateBase
 {
     private static readonly ILogger Logger = LogManager.GetLogger<MainMenuState>();
 
-    private const string ValidationStartFailedNotice =
-        "Coop could not start validating modules. See the coop log for details.";
+    private static TextObject ValidationStartFailedNotice =>
+        new TextObject("{=str_coop_connection_validation_start_failed}Coop could not start validating modules. See the coop log for details.");
 
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
@@ -100,7 +102,7 @@ public class MainMenuState : ClientStateBase
         {
             loadingInterface.ShowLoadingScreen(
                 joinAttempt.Title,
-                "Applying patches...");
+                ConnectionTexts.ApplyingPatches);
             gameInterface.PatchAll();
         }
         catch (Exception e)
@@ -114,7 +116,7 @@ public class MainMenuState : ClientStateBase
         {
             loadingInterface.SetLoadingMessage(
                 joinAttempt.Title,
-                "Validating modules...");
+                new TextObject("{=str_coop_connection_validating_modules}Validating modules..."));
             Logic.ValidateModules();
         }
         catch (Exception e)
@@ -147,7 +149,7 @@ public class MainMenuState : ClientStateBase
             AbandonJoin(closeText: null);
 
             HideJoinAttempt();
-            InformationManager.DisplayMessage(new InformationMessage(joinAttempt.CancelledNotice));
+            InformationText.Show(joinAttempt.CancelledNotice);
         }
         catch
         {
@@ -156,7 +158,7 @@ public class MainMenuState : ClientStateBase
         }
     }
 
-    private void AbandonJoin(string closeText)
+    private void AbandonJoin(TextObject closeText)
     {
         // Held lobby membership would keep a host slot and make a retried join no-op.
         if (joinAttempt.Intent == JoinIntent.PlayerSteam)
@@ -185,7 +187,7 @@ public class MainMenuState : ClientStateBase
             loadingInterface.ShowLoadingScreen(joinAttempt.Title, joinAttempt.Description);
             try
             {
-                joinAttemptOverlay.Show(joinAttempt.CancelLabel);
+                joinAttemptOverlay.Show(joinAttempt.CancelLabel.ToString());
             }
             catch
             {

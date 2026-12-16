@@ -11,6 +11,7 @@ using Coop.Core.Client;
 using Coop.Core.Client.Messages;
 using Coop.Core.Client.States;
 using Coop.Core.Server.Connections.Messages;
+using Coop.Tests.Extensions;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.GameState.Messages;
 using GameInterface.Services.Time.Interfaces;
@@ -259,15 +260,15 @@ public class CampaignStateTests : IDisposable
         GameThread.Run(() => { }, blocking: true);
 
         loadingInterface.Verify(m => m.SetLoadingMessage(
-            "Loading Host Campaign",
-            "Catching up to the host... 12,345 packets remaining"), Times.Once);
+            TextArg.Rendered("Loading Host Campaign"),
+            TextArg.Rendered("Catching up to the host... 12,345 packets remaining")), Times.Once);
 
         TestMessageBroker.Publish(this, new CampaignTimeSampleReceived(0));
         GameThread.Run(() => { }, blocking: true);
 
         loadingInterface.Verify(m => m.SetLoadingMessage(
-            "Loading Host Campaign",
-            "Finishing synchronization..."), Times.Once);
+            TextArg.Rendered("Loading Host Campaign"),
+            TextArg.Rendered("Finishing synchronization...")), Times.Once);
     }
 
     [Theory]

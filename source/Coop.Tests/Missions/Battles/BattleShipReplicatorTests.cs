@@ -1935,7 +1935,7 @@ public class BattleShipReplicatorTests
 
             var engine = Engine;
             LiveHulls.Add(hull);
-            engine.SetupGet(e => e.Hulls).Returns(() => LiveHulls);
+            engine.Setup(e => e.ContainsHull(It.IsAny<MissionObject>())).Returns((MissionObject hull) => LiveHulls.Contains(hull));
             engine.Setup(e => e.AgentsOnDeck(It.IsAny<MissionObject>())).Returns(Array.Empty<Agent>());
             engine.Setup(e => e.ParkHullAgents(It.IsAny<MissionObject>())).Returns(Array.Empty<HullSwapAgent>());
             engine.Setup(e => e.GetFrame(It.IsAny<MissionObject>())).Returns(MatrixFrame.Identity);

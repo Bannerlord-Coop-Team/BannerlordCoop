@@ -4,6 +4,7 @@ using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Session;
 using Common.Network.Session.Messages;
+using GameInterface.Localization;
 using GameInterface.Services.UI.CoopOptions;
 using GameInterface.Services.UI.Donate;
 using GameInterface.Services.UI.Messages;
@@ -43,7 +44,10 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
 
     private const string DefaultServerAddress = "localhost";
     private const int DefaultConnectionPort = 4200;
-    private const string SearchingStatusText = "Searching for hosted Steam lobbies...";
+    private static TextObject HostNameText => new TextObject("{=str_coop_connect_host_name}Host Name");
+    private static TextObject SearchingStatusText => new TextObject("{=str_coop_connect_searching_lobbies}Searching for hosted Steam lobbies...");
+    private static TextObject ShowText => new TextObject("{=str_coop_connect_show}Show");
+    private static TextObject HideText => new TextObject("{=str_coop_connect_hide}Hide");
 
     public event Action SteamLobbiesTabActivated;
 
@@ -65,50 +69,58 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
     private int steamLobbyPageIndex;
     private bool isIpHidden = true;
 
-    public string JoinButtonText => "Join";
-    public string RefreshButtonText => "Refresh";
-    public string SearchButtonText => "Search";
-    public string PreviousPageButtonText => "Previous";
-    public string NextPageButtonText => "Next";
-    public string DiscordButtonText => "Discord";
-    public string RentServerButtonText => "Rent a Server";
-    public string DonateButtonText => "Donate";
-    public string CreditsButtonText => "Credits";
-    public string MovieTextHeader => "Join Co-op Sandbox";
-    public string CommunityText => "Join the Community";
+    public string JoinButtonText => SharedTexts.Join.ToString();
+    public string RefreshButtonText => SharedTexts.Refresh.ToString();
+    public string SearchButtonText => SharedTexts.Search.ToString();
+    public string PreviousPageButtonText => SharedTexts.Previous.ToString();
+    public string NextPageButtonText => SharedTexts.Next.ToString();
+    public string DiscordButtonText => CoopMenuTexts.Discord.ToString();
+    public string RentServerButtonText => CoopMenuTexts.RentServer.ToString();
+    public string DonateButtonText => CoopMenuTexts.Donate.ToString();
+    public string CreditsButtonText => SharedTexts.Credits.ToString();
+    public string MovieTextHeader => CoopMenuTexts.JoinSandbox.ToString();
+    public string CommunityText => CoopMenuTexts.JoinCommunity.ToString();
     public string SteamLobbiesHeaderText =>
-        $"Hosted Steam Servers ({filteredSteamLobbyCount} servers; " +
-        $"{filteredSteamLobbyPlayerCount} players)";
-    public string SteamLobbyPageText => $"Page {CurrentSteamLobbyPage} of {SteamLobbyPageCount}";
+        new TextObject("{=str_coop_connect_lobbies_header}Hosted Steam Servers ({SERVER_COUNT} servers; {PLAYER_COUNT} players)")
+            .SetTextVariable("SERVER_COUNT", filteredSteamLobbyCount)
+            .SetTextVariable("PLAYER_COUNT", filteredSteamLobbyPlayerCount.ToString())
+            .ToString();
+    public string SteamLobbyPageText =>
+        new TextObject("{=str_coop_connect_lobby_page}Page {CURRENT_PAGE} of {PAGE_COUNT}")
+            .SetTextVariable("CURRENT_PAGE", CurrentSteamLobbyPage)
+            .SetTextVariable("PAGE_COUNT", SteamLobbyPageCount)
+            .ToString();
+    public string DirectConnectionHeaderText => new TextObject("{=str_coop_connect_direct_header}Direct Connection").ToString();
     public int CurrentSteamLobbyPage => filteredSteamLobbyCount == 0 ? 0 : steamLobbyPageIndex + 1;
     public int SteamLobbyPageCount => filteredSteamLobbyCount == 0
         ? 0
         : ((filteredSteamLobbyCount - 1) / SteamLobbyPageSize) + 1;
-    public string HostSearchLabelText => "Host Name";
-    public string HostSearchPlaceholderText => "Type a host name...";
-    public string PasswordFilterLabelText => "Password";
-    public string MinimumPlayersFilterLabelText => "Minimum Players";
-    public string HostColumnText => "Host Name";
-    public string ConnectedPlayersColumnText => "Connected Players";
-    public string PasswordColumnText => "Access";
-    public string CompatibilityColumnText => "Status";
-    public string IpText => "Server Address:";
-    public string PasswordText => "Password:";
+    public string HostSearchLabelText => HostNameText.ToString();
+    public string HostSearchPlaceholderText => new TextObject("{=str_coop_connect_host_search_placeholder}Type a host name...").ToString();
+    public string PasswordFilterLabelText => new TextObject("{=str_coop_connect_password_filter}Password").ToString();
+    public string MinimumPlayersFilterLabelText => new TextObject("{=str_coop_connect_minimum_players}Minimum Players").ToString();
+    public string HostColumnText => HostNameText.ToString();
+    public string ConnectedPlayersColumnText => new TextObject("{=str_coop_connect_connected_players}Connected Players").ToString();
+    public string PasswordColumnText => new TextObject("{=str_coop_connect_access}Access").ToString();
+    public string CompatibilityColumnText => new TextObject("{=str_coop_connect_status}Status").ToString();
+    public string IpText => new TextObject("{=str_coop_connect_server_address}Server Address:").ToString();
+    public string PasswordText => new TextObject("{=str_coop_connect_password_label}Password:").ToString();
 
     [DataSourceProperty]
     public HintViewModel ServerAddressHint { get; } = new HintViewModel(new TextObject(
-        "The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted."));
+        "{=str_coop_connect_server_address_hint}" +
+            "The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted."));
 
     [DataSourceProperty]
     public HintViewModel PasswordHint { get; } = new HintViewModel(new TextObject(
-        "The session password set by the host. Leave empty if the host has not set one."));
+        "{=str_coop_connect_password_hint}The session password set by the host. Leave empty if the host has not set one."));
 
     [DataSourceProperty]
     public string PasswordFilterButtonText => SteamLobbyPasswordFilter switch
     {
-        SteamLobbyPasswordFilter.NoPassword => "No Password",
-        SteamLobbyPasswordFilter.PasswordRequired => "Password Required",
-        _ => "Any Password",
+        SteamLobbyPasswordFilter.NoPassword => CoopMenuTexts.NoPassword.ToString(),
+        SteamLobbyPasswordFilter.PasswordRequired => CoopMenuTexts.PasswordRequired.ToString(),
+        _ => new TextObject("{=str_coop_connect_filter_any_password}Any Password").ToString(),
     };
 
     public string connectIP = DefaultServerAddress;
@@ -134,10 +146,12 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
         this.optionsStore = optionsStore ?? throw new ArgumentNullException(nameof(optionsStore));
         connectIP = LoadLastServerAddress();
 
+        string directTabName = new TextObject("{=str_coop_connect_tab_direct}Direct").ToString();
+        string steamLobbiesTabName = new TextObject("{=str_coop_connect_tab_steam_lobbies}Steam Lobbies").ToString();
         Tabs = new MBBindingList<CoopConnectionTabVM>
         {
-            new CoopConnectionTabVM(DirectTabId, "Direct", SelectTab),
-            new CoopConnectionTabVM(SteamLobbiesTabId, "Steam Lobbies", SelectTab),
+            new CoopConnectionTabVM(DirectTabId, directTabName, SelectTab),
+            new CoopConnectionTabVM(SteamLobbiesTabId, steamLobbiesTabName, SelectTab),
         };
         SteamLobbies = new MBBindingList<SteamLobbyListItemVM>();
 
@@ -298,7 +312,7 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
     }
 
     [DataSourceProperty]
-    public string IpVisibilityButtonText => IsIpHidden ? "Show" : "Hide";
+    public string IpVisibilityButtonText => (IsIpHidden ? ShowText : HideText).ToString();
 
     [DataSourceProperty]
     public string Password
@@ -338,13 +352,13 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
 
         if (steamLobbyBrowser == null)
         {
-            SteamLobbyStatusText = "Steam lobby discovery is unavailable.";
+            SteamLobbyStatusText = new TextObject("{=str_coop_connect_discovery_unavailable}Steam lobby discovery is unavailable.").ToString();
             return;
         }
 
         int generation = ++lobbyRequestGeneration;
         IsRefreshingSteamLobbies = true;
-        SteamLobbyStatusText = SearchingStatusText;
+        SteamLobbyStatusText = SearchingStatusText.ToString();
 
         try
         {
@@ -354,8 +368,10 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
         }
         catch (Exception ex)
         {
-            CompleteLobbyRefresh(generation, Array.Empty<SteamLobbySummary>(),
-                $"Could not search Steam lobbies: {ex.Message}");
+            TextObject error = new TextObject("{=str_coop_connect_search_failed_error}Could not search Steam lobbies: {ERROR}")
+                .SetTextVariable("ERROR", LiteralText.From(ex.Message));
+            string errorText = error.ToString();
+            CompleteLobbyRefresh(generation, Array.Empty<SteamLobbySummary>(), errorText);
         }
     }
 
@@ -386,15 +402,14 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
     {
         if (!TryParseServerAddress(connectIP, out var host, out var port))
         {
-            InformationManager.DisplayMessage(new InformationMessage(
-                "ERROR: Enter a valid server address with an optional port"));
+            var invalidAddressText = new TextObject("{=str_coop_connect_invalid_address}ERROR: Enter a valid server address with an optional port");
+            InformationText.Show(invalidAddressText);
             return;
         }
 
         if (!ConnectionPassword.IsValid(connectPassword))
         {
-            InformationManager.DisplayMessage(new InformationMessage(
-                $"ERROR: The password cannot exceed {ConnectionPassword.MaxLength} characters"));
+            InformationText.Show(CoopMenuTexts.PasswordTooLong(ConnectionPassword.MaxLength));
             return;
         }
 
@@ -415,7 +430,8 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
 
                 if (ip == null)
                 {
-                    InformationManager.DisplayMessage(new InformationMessage("ERROR: No IPv4 address found for host"));
+                    var noIpv4Text = new TextObject("{=str_coop_connect_no_ipv4}ERROR: No IPv4 address found for host");
+                    InformationText.Show(noIpv4Text);
                     return;
                 }
             }
@@ -425,8 +441,9 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
         }
         catch (Exception ex)
         {
-            InformationManager.DisplayMessage(new InformationMessage(
-                $"ERROR: The connection address could not be resolved: {ex.Message}"));
+            TextObject error = new TextObject("{=str_coop_connect_resolve_failed_error}ERROR: The connection address could not be resolved: {ERROR}")
+                .SetTextVariable("ERROR", LiteralText.From(ex.Message));
+            InformationText.Show(error);
         }
     }
 
@@ -572,7 +589,7 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
 
         if (IsRefreshingSteamLobbies)
         {
-            SteamLobbyStatusText = SearchingStatusText;
+            SteamLobbyStatusText = SearchingStatusText.ToString();
         }
         else if (filteredSteamLobbyCount > 0)
         {
@@ -580,11 +597,11 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
         }
         else if (discoveredSteamLobbies.Count == 0)
         {
-            SteamLobbyStatusText = "No hosted Steam lobbies were found.";
+            SteamLobbyStatusText = new TextObject("{=str_coop_connect_no_lobbies}No hosted Steam lobbies were found.").ToString();
         }
         else
         {
-            SteamLobbyStatusText = "No hosted Steam lobbies match the current filters.";
+            SteamLobbyStatusText = new TextObject("{=str_coop_connect_no_matching_lobbies}No hosted Steam lobbies match the current filters.").ToString();
         }
     }
 

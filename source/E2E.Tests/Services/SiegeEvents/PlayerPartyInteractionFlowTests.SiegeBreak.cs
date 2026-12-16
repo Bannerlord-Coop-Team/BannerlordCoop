@@ -388,8 +388,8 @@ public partial class PlayerPartyInteractionFlowTests
         client.SimulateMessage(Server.NetPeer, result);
 
         AssertRegularTroops(playerMobilePartyId, troops - 40);
-        var message = Assert.Single(client.InternalMessages.GetMessages<SendInformationMessage>());
-        Assert.Equal("The siege changed before your break in went through. 40 troops were already lost getting there.", message.Text);
+        var message = Assert.Single(client.InternalMessages.GetMessages<ShowLocalizedInformation>());
+        Assert.Equal("The siege changed before your break in went through. 40 troops were already lost getting there.", message.Text.ToString());
         client.Call(() =>
         {
             Assert.NotEqual("break_in_debrief_menu", Campaign.Current.CurrentMenuContext?.GameMenu?.StringId);
@@ -425,8 +425,8 @@ public partial class PlayerPartyInteractionFlowTests
         client.SimulateMessage(Server.NetPeer, result);
 
         AssertRegularTroops(playerMobilePartyId, troops - 40);
-        var message = Assert.Single(client.InternalMessages.GetMessages<SendInformationMessage>());
-        Assert.Equal("The siege changed before your break in went through. 40 troops were already lost getting there.", message.Text);
+        var message = Assert.Single(client.InternalMessages.GetMessages<ShowLocalizedInformation>());
+        Assert.Equal("The siege changed before your break in went through. 40 troops were already lost getting there.", message.Text.ToString());
         client.Call(() =>
         {
             Assert.NotEqual("break_in_debrief_menu", Campaign.Current.CurrentMenuContext?.GameMenu?.StringId);
@@ -449,7 +449,7 @@ public partial class PlayerPartyInteractionFlowTests
 
         // The first reply comes while the newer attempt waits on the same paid receipt.
         client.SimulateMessage(Server.NetPeer, results[0]);
-        Assert.Empty(client.InternalMessages.GetMessages<SendInformationMessage>());
+        Assert.Empty(client.InternalMessages.GetMessages<ShowLocalizedInformation>());
         client.Call(() =>
         {
             Assert.Equal("break_in_menu", Campaign.Current.CurrentMenuContext?.GameMenu?.StringId);
@@ -458,7 +458,7 @@ public partial class PlayerPartyInteractionFlowTests
 
         client.SimulateMessage(Server.NetPeer, results[1]);
 
-        Assert.Empty(client.InternalMessages.GetMessages<SendInformationMessage>());
+        Assert.Empty(client.InternalMessages.GetMessages<ShowLocalizedInformation>());
         AssertRegularTroops(playerMobilePartyId, troops - 40);
         client.Call(() =>
         {
@@ -480,12 +480,12 @@ public partial class PlayerPartyInteractionFlowTests
         AssertRegularTroops(playerMobilePartyId, troops - 40);
 
         client.SimulateMessage(Server.NetPeer, results[0]);
-        Assert.Empty(client.InternalMessages.GetMessages<SendInformationMessage>());
+        Assert.Empty(client.InternalMessages.GetMessages<ShowLocalizedInformation>());
 
         client.SimulateMessage(Server.NetPeer, results[1]);
 
-        var message = Assert.Single(client.InternalMessages.GetMessages<SendInformationMessage>());
-        Assert.Equal("The siege changed before your break in went through. 40 troops were already lost getting there.", message.Text);
+        var message = Assert.Single(client.InternalMessages.GetMessages<ShowLocalizedInformation>());
+        Assert.Equal("The siege changed before your break in went through. 40 troops were already lost getting there.", message.Text.ToString());
         client.Call(() =>
         {
             Assert.NotEqual("break_in_debrief_menu", Campaign.Current.CurrentMenuContext?.GameMenu?.StringId);

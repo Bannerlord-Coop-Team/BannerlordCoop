@@ -49,7 +49,7 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         for (int i = 0; i < clients.Length; i++)
         {
             Assert.True(missions[i].EndMissionCalled, $"{ControllerIds[i]} is still in the finalized battle's mission");
-            Assert.Single(clients[i].InternalMessages.GetMessages<SendInformationMessage>());
+            Assert.Single(clients[i].InternalMessages.GetMessages<ShowLocalizedInformation>());
         }
     }
 
@@ -89,7 +89,7 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         client.SimulateMessage(Server.NetPeer, new NetworkEndBattleMission(mapEventId));
 
         Assert.False(mission.EndMissionCalled);
-        Assert.Empty(client.InternalMessages.GetMessages<SendInformationMessage>());
+        Assert.Empty(client.InternalMessages.GetMessages<ShowLocalizedInformation>());
     }
 
     // Native CheckMissionEnded sets MissionEnded when the result is ready but keeps the mission open on the scoreboard.
@@ -131,7 +131,7 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         client.Call(() => logic.OnMissionTick(0f));
 
         Assert.True(mission.EndMissionCalled);
-        Assert.Single(client.InternalMessages.GetMessages<SendInformationMessage>());
+        Assert.Single(client.InternalMessages.GetMessages<ShowLocalizedInformation>());
     }
 
     [Fact]

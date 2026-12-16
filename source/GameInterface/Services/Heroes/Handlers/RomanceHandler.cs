@@ -3,6 +3,7 @@ using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
+using GameInterface.Localization;
 using GameInterface.Registry.Messages;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.Messages.RomanceFlow;
@@ -19,6 +20,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 using Romance = TaleWorlds.CampaignSystem.Romance;
 
 namespace GameInterface.Services.Heroes.Handlers;
@@ -164,13 +166,10 @@ internal class RomanceHandler : IHandler
     {
         if (ModInformation.IsServer) return;
 
-        var reason = string.IsNullOrWhiteSpace(payload.What.Reason)
-            ? "The server rejected the romance request."
-            : payload.What.Reason;
+        string serverReason = payload.What.Reason;
 
-        GameThread.RunSafe(
-            () => InformationManager.DisplayMessage(new InformationMessage(reason)),
-            context: nameof(Handle_NetworkRomanceRequestRejected));
+        var fallback = new TextObject("{=str_coop_romance_server_rejected}The server rejected the romance request.");
+        InformationText.Show(LiteralText.OrFallback(serverReason, fallback));
     }
 
     private bool TryResolveRequester(object sender, out NetPeer peer, out Player player, out Hero playerHero)

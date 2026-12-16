@@ -26,8 +26,8 @@ public class NavalSetupGuardTests
         Assert.False(second);
         Assert.False(endedAgain);
         Assert.True(guard.SetupFailed);
-        broker.Verify(b => b.Publish(guard, It.IsAny<SendInformationMessage>()), Times.Once);
-        broker.Verify(b => b.Publish(guard, It.Is<SendInformationMessage>(m => m.Text == NavalSetupGuard.SetupFailedMessage)),
+        broker.Verify(b => b.Publish(guard, It.IsAny<ShowLocalizedInformation>()), Times.Once);
+        broker.Verify(b => b.Publish(guard, It.Is<ShowLocalizedInformation>(m => m.Text.ToString() == NavalSetupGuard.SetupFailedMessage.ToString())),
             Times.Once);
     }
 
@@ -45,7 +45,7 @@ public class NavalSetupGuardTests
         Assert.True(ended);
         Assert.True(failed);
         Assert.True(guard.SetupFailed);
-        broker.Verify(b => b.Publish(guard, It.IsAny<SendInformationMessage>()), Times.Once);
+        broker.Verify(b => b.Publish(guard, It.IsAny<ShowLocalizedInformation>()), Times.Once);
     }
 
     // A shipless player team asks the guard to end the mission and the player is told once.
@@ -61,8 +61,8 @@ public class NavalSetupGuardTests
         Assert.True(first);
         Assert.False(second);
         Assert.False(guard.SetupFailed);
-        broker.Verify(b => b.Publish(guard, It.IsAny<SendInformationMessage>()), Times.Once);
-        broker.Verify(b => b.Publish(guard, It.Is<SendInformationMessage>(m => m.Text == NavalSetupGuard.SetupFailedMessage)),
+        broker.Verify(b => b.Publish(guard, It.IsAny<ShowLocalizedInformation>()), Times.Once);
+        broker.Verify(b => b.Publish(guard, It.Is<ShowLocalizedInformation>(m => m.Text.ToString() == NavalSetupGuard.SetupFailedMessage.ToString())),
             Times.Once);
     }
 }

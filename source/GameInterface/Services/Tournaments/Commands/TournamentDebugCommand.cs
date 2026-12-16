@@ -3,6 +3,7 @@ using Common;
 using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players;
 using GameInterface.Services.Tournaments.Data;
 using GameInterface.Services.Tournaments.Handlers;
 using GameInterface.Services.Tournaments.Messages;
@@ -114,6 +115,60 @@ public class TournamentDebugCommand
         public TournamentGame CreatedGame;
     }
 #endif
+
+    /// <summary>Asks the client running the live bout to pause its AI contestants until idle recovery runs.</summary>
+    public sealed class StallTournamentAiCoopCommand : ICoopCommand
+    {
+        private readonly ICommandObjectResolver resolver;
+        private readonly IObjectManager objectManager;
+        private readonly ITournamentSessionRegistry sessionRegistry;
+        private readonly IPlayerManager playerManager;
+        private readonly INetwork network;
+
+        public StallTournamentAiCoopCommand(
+            ICommandObjectResolver resolver,
+            IObjectManager objectManager,
+            ITournamentSessionRegistry sessionRegistry,
+            IPlayerManager playerManager,
+            INetwork network)
+        {
+            this.resolver = resolver;
+            this.objectManager = objectManager;
+            this.sessionRegistry = sessionRegistry;
+            this.playerManager = playerManager;
+            this.network = network;
+        }
+
+        public string Prefix => "coop.debug.tournaments";
+        public string Name => "stall_ai";
+        public string Description => "Pause AI contestants in the current bout to test idle recovery.";
+        public CoopCommandSide Side => CoopCommandSide.Server;
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("town", "Town name or id.")
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (!resolver.TryResolveTown(args[0], out var town, out var error))
+                return Failed(error);
+            if (!objectManager.TryGetId(town, out var townId))
+                return Failed($"Town {town.StringId} is not registered.");
+
+            if (!sessionRegistry.TryGetByTown(townId, out var snapshot))
+                return Failed($"Town {town.StringId} has no tournament session.");
+
+            if (snapshot.Phase != TournamentSessionPhase.LiveMatch ||
+                !sessionRegistry.TryGetSpawnManifest(snapshot.SessionId, out var manifest))
+                return Failed("Wait until the tournament fight has started.");
+            if (string.IsNullOrEmpty(snapshot.HostControllerId) ||
+                !playerManager.TryGetPeer(snapshot.HostControllerId, out var peer))
+                return Failed("The client running the tournament is disconnected.");
+
+            network.Send(peer, new NetworkStallTournamentAi(snapshot.SessionId, manifest.MatchId));
+            return Succeeded($"Requested an AI stall in {manifest.MatchId}. Check the tournament host's client log.");
+        }
+    }
 
     public sealed class AddTournamentToTownCoopCommand : ICoopCommand
     {

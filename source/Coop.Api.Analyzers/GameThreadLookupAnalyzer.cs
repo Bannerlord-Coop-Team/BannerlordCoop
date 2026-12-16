@@ -10,7 +10,9 @@ namespace Coop.Api.Analyzers;
 /// <summary>
 /// COOP002: a network message handler must look up ids, including <c>ICoopPlayers.TryActAsPlayer</c>'s hero id, inside
 /// <c>ICoopGameThread.RunSafe</c>. Handlers run on the network thread, and the object an id names is often registered by an
-/// earlier message whose handler is still queued on the game thread.
+/// earlier message whose handler is still queued on the game thread. A method a <c>CoopHandler</c> subscribes with
+/// <c>OnServer</c>, <c>OnClient</c> or <c>OnBoth</c> already runs inside <c>RunSafe</c>, unless it passes
+/// <c>runOnGameThread: false</c>.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
@@ -40,10 +42,11 @@ public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
             var gameThread = start.Compilation.GetTypeByMetadataName("Coop.Api.ICoopGameThread");
             var payload = start.Compilation.GetTypeByMetadataName("Coop.Api.Messaging.MessagePayload`1");
             var protoContract = start.Compilation.GetTypeByMetadataName("ProtoBuf.ProtoContractAttribute");
-            if (objects == null || players == null || gameThread == null || payload == null || protoContract == null) return;
+            var coopHandler = start.Compilation.GetTypeByMetadataName("Coop.Api.Messaging.CoopHandler");
+            if (objects == null || players == null || gameThread == null || payload == null || protoContract == null || coopHandler == null) return;
 
             start.RegisterOperationAction(operationContext =>
-                AnalyzeInvocation(operationContext, objects, players, gameThread, payload, protoContract), OperationKind.Invocation);
+                AnalyzeInvocation(operationContext, objects, players, gameThread, payload, protoContract, coopHandler), OperationKind.Invocation);
         });
     }
 
@@ -53,7 +56,8 @@ public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol players,
         INamedTypeSymbol gameThread,
         INamedTypeSymbol payload,
-        INamedTypeSymbol protoContract)
+        INamedTypeSymbol protoContract,
+        INamedTypeSymbol coopHandler)
     {
         var invocation = (IInvocationOperation)context.Operation;
         var target = invocation.TargetMethod;
@@ -64,7 +68,7 @@ public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
         if (!(context.ContainingSymbol is IMethodSymbol method) ||
             !NetworkMessages.IsReceiveHandler(method, payload, protoContract)) return;
 
-        if (IsInsideRunSafe(invocation, gameThread)) return;
+        if (IsInsideRunSafe(invocation, gameThread) || IsSubscribedOnGameThread(method, invocation.SemanticModel!, coopHandler)) return;
 
         context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.Syntax.GetLocation(), invocation.TargetMethod.Name));
     }
@@ -85,6 +89,33 @@ public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
             {
                 return true;
             }
+        }
+
+        return false;
+    }
+
+    // True when the handler's class passes it to a CoopHandler subscribe method, the ones taking runOnGameThread, without
+    // opting out. Only searches the tree being analyzed, since the semantic model of another tree isn't available here.
+    private static bool IsSubscribedOnGameThread(IMethodSymbol method, SemanticModel model, INamedTypeSymbol coopHandler)
+    {
+        var calls = method.ContainingType.DeclaringSyntaxReferences
+            .Where(declaration => declaration.SyntaxTree == model.SyntaxTree)
+            .SelectMany(declaration => declaration.GetSyntax().DescendantNodes().OfType<InvocationExpressionSyntax>());
+
+        foreach (var call in calls)
+        {
+            if (!(model.GetOperation(call) is IInvocationOperation subscribe) ||
+                !SymbolEqualityComparer.Default.Equals(subscribe.TargetMethod.ContainingType, coopHandler)) continue;
+
+            var runOnGameThread = subscribe.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "runOnGameThread");
+            if (runOnGameThread == null) continue;
+
+            var handler = subscribe.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "handler")?.Value;
+            if (!(handler is IDelegateCreationOperation creation && creation.Target is IMethodReferenceOperation reference) ||
+                !SymbolEqualityComparer.Default.Equals(reference.Method.OriginalDefinition, method.OriginalDefinition)) continue;
+
+            bool optedOut = runOnGameThread.Value.ConstantValue is { HasValue: true, Value: false };
+            if (!optedOut) return true;
         }
 
         return false;

@@ -198,6 +198,22 @@ public sealed class NavalDeckMovementTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void FastDeckPuppet_KeepsItsTargetFrame()
+    {
+        using var fixture = new MissionEngineFixture();
+        WithReceiver(fixture, receiver =>
+        {
+            AgentData data = receiver.Data(false, Vec3.Zero);
+            OnDeck(ref data, receiver.HullId, Local, 5f);
+
+            receiver.Receive(data);
+            receiver.Tick();
+
+            Assert.Equal(AgentMovementLockedState.FrameLocked, receiver.Mirror.MovementLockedState);
+        });
+    }
+
+    [Fact]
     public void OrdinaryWorldPacket_KeepsWorldTargetWithoutNavalConfiguration()
     {
         using var fixture = new MissionEngineFixture();

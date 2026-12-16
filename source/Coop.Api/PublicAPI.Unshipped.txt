@@ -1,5 +1,11 @@
+Coop.Api.Commands.CoopCommandCompletion
+Coop.Api.Commands.CoopCommandCompletion.Complete(Coop.Api.Commands.CoopCommandResult outcome) -> void
+Coop.Api.Commands.CoopCommandCompletion.CoopCommandCompletion() -> void
+Coop.Api.Commands.CoopCommandCompletion.Observe(System.Action<Coop.Api.Commands.CoopCommandResult> observer) -> void
 Coop.Api.Commands.CoopCommandResult
+Coop.Api.Commands.CoopCommandResult.Completion.get -> Coop.Api.Commands.CoopCommandCompletion
 Coop.Api.Commands.CoopCommandResult.CoopCommandResult(bool succeeded, string output, string errorCode = null) -> void
+Coop.Api.Commands.CoopCommandResult.CoopCommandResult(string acknowledgement, Coop.Api.Commands.CoopCommandCompletion completion) -> void
 Coop.Api.Commands.CoopCommandResult.ErrorCode.get -> string
 Coop.Api.Commands.CoopCommandResult.Output.get -> string
 Coop.Api.Commands.CoopCommandResult.Succeeded.get -> bool
@@ -24,6 +30,13 @@ Coop.Api.Commands.IExpectedArgs
 Coop.Api.Commands.IExpectedArgs.Description.get -> string
 Coop.Api.Commands.IExpectedArgs.IsRequired.get -> bool
 Coop.Api.Commands.IExpectedArgs.Name.get -> string
+Coop.Api.Messaging.CoopHandler
+Coop.Api.Messaging.CoopHandler.CoopHandler(Coop.Api.Messaging.IMessageBroker messageBroker, Coop.Api.ICoopRole role, Coop.Api.ICoopGameThread gameThread) -> void
+Coop.Api.Messaging.CoopHandler.Dispose() -> void
+Coop.Api.Messaging.CoopHandler.OnBoth<T>(System.Action<Coop.Api.Messaging.MessagePayload<T>> handler, bool runOnGameThread = true) -> void
+Coop.Api.Messaging.CoopHandler.OnClient<T>(System.Action<Coop.Api.Messaging.MessagePayload<T>> handler, bool runOnGameThread = true) -> void
+Coop.Api.Messaging.CoopHandler.OnServer<T>(System.Action<Coop.Api.Messaging.MessagePayload<T>> handler, bool runOnGameThread = true) -> void
+Coop.Api.Messaging.CoopHandler.Unsubscribe<T>(System.Action<Coop.Api.Messaging.MessagePayload<T>> handler) -> void
 Coop.Api.Messaging.ICommand
 Coop.Api.Messaging.IEvent
 Coop.Api.Messaging.IHandler
@@ -68,6 +81,7 @@ const Coop.Api.CoopAddon.CurrentApiVersion = 1 -> int
 static Coop.Api.Messaging.MessagePayload<T>.explicit operator Coop.Api.Messaging.MessagePayload<T>(Coop.Api.Messaging.MessagePayload<Coop.Api.Messaging.IMessage> payload) -> Coop.Api.Messaging.MessagePayload<T>
 static Coop.Api.Messaging.MessagePayload<T>.implicit operator Coop.Api.Messaging.MessagePayload<Coop.Api.Messaging.IMessage>(Coop.Api.Messaging.MessagePayload<T> payload) -> Coop.Api.Messaging.MessagePayload<Coop.Api.Messaging.IMessage>
 static Coop.Api.CoopServices.TryResolve<T>(out T service) -> bool
+virtual Coop.Api.Messaging.CoopHandler.OnDispose() -> void
 virtual Coop.Api.CoopAddon.Register(Coop.Api.ICoopAddonRegistrar registrar) -> void
 Coop.Api.CoopObjectRegistry<T>
 Coop.Api.CoopObjectRegistry<T>.CoopObjectRegistry() -> void
@@ -86,7 +100,6 @@ virtual Coop.Api.CoopObjectRegistry<T>.OnClientCreated(T obj, string id) -> void
 virtual Coop.Api.CoopObjectRegistry<T>.OnClientDestroyed(T obj, string id) -> void
 virtual Coop.Api.CoopObjectRegistry<T>.OnServerCreated(T obj, string id) -> void
 virtual Coop.Api.CoopObjectRegistry<T>.OnServerDestroyed(T obj, string id) -> void
-GameInterface.Services.IGameAbstraction
 const Coop.Api.CoopAddon.MinimumApiVersion = 1 -> int
 Coop.Api.ICoopPlayers
 Coop.Api.ICoopPlayers.HeroIds.get -> System.Collections.Generic.IReadOnlyCollection<string>

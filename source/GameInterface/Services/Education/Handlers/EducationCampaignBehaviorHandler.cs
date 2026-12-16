@@ -149,10 +149,16 @@ internal class EducationCampaignBehaviorHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.ChildHandle, out var child)) return;
 
             var sender = (NetPeer)obj.Who;
-            if (playerManager.TryGetPlayer(sender, out var senderPlayer)
-                && educationInterface.UpdateEducationStage(child, data.Target, data.ChosenOptions ?? new List<string>(), senderPlayer.ControllerId)) return;
+            if (!playerManager.TryGetPlayer(sender, out var senderPlayer))
+            {
+                network.Send(sender, new NetworkEducationStageRejected(data.ChildHandle, EducationStageUpdateResult.NotEducator));
+                return;
+            }
 
-            network.Send(sender, new NetworkEducationStageRejected(data.ChildHandle));
+            var result = educationInterface.UpdateEducationStage(child, data.Target, data.ChosenOptions ?? new List<string>(), senderPlayer.ControllerId);
+            if (result == EducationStageUpdateResult.Applied) return;
+
+            network.Send(sender, new NetworkEducationStageRejected(data.ChildHandle, result));
         });
     }
 
@@ -164,7 +170,8 @@ internal class EducationCampaignBehaviorHandler : IHandler
         {
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.ChildHandle, out var child)) return;
 
-            var text = GameTexts.FindText("str_coop_education_stage_rejected").SetTextVariable("CHILD", child.Name);
+            var textId = data.Reason == EducationStageUpdateResult.StageChanged ? "str_coop_education_stage_changed" : "str_coop_education_not_educator";
+            var text = GameTexts.FindText(textId).SetTextVariable("CHILD", child.Name);
             InformationManager.DisplayMessage(new InformationMessage(text.ToString()));
         });
     }

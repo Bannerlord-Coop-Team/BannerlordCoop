@@ -81,7 +81,7 @@ public class KingdomInterfaceTests : IDisposable
         var decision = ObjectHelper.SkipConstructor<TestModKingdomDecision>();
         decisionDataConverter.Setup(converter => converter.IsSupported(decision)).Returns(false);
         var shown = new List<string>();
-        Action<MessagePayload<SendInformationMessage>> showCapture = payload => shown.Add(payload.What.Text);
+        Action<MessagePayload<ShowLocalizedInformation>> showCapture = payload => shown.Add(payload.What.Text.ToString());
         MessageBroker.Instance.Subscribe(showCapture);
 
         bool runOriginal;

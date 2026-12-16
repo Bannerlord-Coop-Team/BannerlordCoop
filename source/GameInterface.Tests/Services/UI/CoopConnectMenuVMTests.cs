@@ -399,12 +399,12 @@ public class CoopConnectMenuVMTests
         
         viewModel.ActionCycleSteamLobbyPasswordFilter();
         
-        Assert.Equal("No Password", viewModel.PasswordFilterButtonText);
+        Assert.Equal("No password", viewModel.PasswordFilterButtonText);
         Assert.Equal("Open Host", Assert.Single(viewModel.SteamLobbies).HostText);
         
         viewModel.ActionCycleSteamLobbyPasswordFilter();
         
-        Assert.Equal("Password Required", viewModel.PasswordFilterButtonText);
+        Assert.Equal("Password required", viewModel.PasswordFilterButtonText);
         Assert.Equal("Protected Host", Assert.Single(viewModel.SteamLobbies).HostText);
         
         viewModel.ActionCycleSteamLobbyPasswordFilter();

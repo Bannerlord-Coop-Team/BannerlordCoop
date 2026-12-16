@@ -1,13 +1,19 @@
+using Coop.Api.Messaging;
 using Common.Network;
+using Common.Network.Messages;
+using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Locations.BoardGames;
 using GameInterface.Services.Locations.BoardGames.Messages;
 using GameInterface.Services.Players;
 using HarmonyLib;
+using LiteNetLib;
 using SandBox.BoardGames;
 using SandBox.BoardGames.MissionLogics;
+using System;
 using System.Linq;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.MountAndBlade.Source.Missions.Handlers;
 using Xunit;
 using Xunit.Abstractions;
@@ -16,6 +22,17 @@ namespace E2E.Tests.Services.Locations;
 
 public sealed class PlayerBoardGameFlowTests : MapEventTestBase
 {
+    private const string InitiatorId = "BoardGameInitiator";
+    private const string TargetId = "BoardGameTarget";
+    private const int Tablut = (int)CultureObject.BoardGameType.Tablut;
+
+    private static readonly string[] ClientUiHandlers =
+    {
+        "Handle_NetworkPlayerBoardGameChallenge",
+        "Handle_NetworkPlayerBoardGameStarted",
+        "Handle_NetworkPlayerBoardGameChallengeDeclined",
+    };
+
     public PlayerBoardGameFlowTests(ITestOutputHelper output) : base(output)
     {
     }
@@ -23,84 +40,48 @@ public sealed class PlayerBoardGameFlowTests : MapEventTestBase
     [Fact]
     public void PlayerBoardGame_AcceptedChallenge_StartsAndRelaysOnlyParticipantMoves()
     {
-        var harmony = new Harmony("e2e.playerboardgame.clientui");
-        harmony.Patch(
-            AccessTools.Method(typeof(PlayerBoardGameCoordinator), "Handle_NetworkPlayerBoardGameChallenge"),
-            prefix: new HarmonyMethod(typeof(PlayerBoardGameFlowTests), nameof(SuppressClientBoardGameUi)));
-        harmony.Patch(
-            AccessTools.Method(typeof(PlayerBoardGameCoordinator), "Handle_NetworkPlayerBoardGameStarted"),
-            prefix: new HarmonyMethod(typeof(PlayerBoardGameFlowTests), nameof(SuppressClientBoardGameUi)));
+        using var _ = PatchClientBoardGameUi();
 
-        try
-        {
-            var clients = Clients.Take(2).ToArray();
-            var initiatorClient = clients[0];
-            var receiverClient = clients[1];
+        var (initiatorClient, targetClient) = SetUpBoardGamePlayers();
 
-            initiatorClient.Resolve<IControllerIdProvider>().SetControllerId("BoardGameInitiator");
-            receiverClient.Resolve<IControllerIdProvider>().SetControllerId("BoardGameReceiver");
+        var challenge = SendChallenge(initiatorClient);
+        Assert.Equal(InitiatorId, challenge.InitiatorControllerId);
+        Assert.Equal(TargetId, challenge.TargetControllerId);
+        Assert.Equal(Tablut, challenge.BoardGameType);
 
-            CreatePlayerHeroParty("BoardGameInitiator");
-            CreatePlayerHeroParty("BoardGameReceiver");
+        var started = AcceptChallenge(targetClient, challenge);
+        Assert.Equal(InitiatorId, started.InitiatorControllerId);
+        Assert.Equal(TargetId, started.ResponderControllerId);
+        Assert.Equal(Tablut, started.BoardGameType);
 
-            Server.Call(() =>
-            {
-                var playerManager = Server.Resolve<IPlayerManager>();
-                playerManager.BindRegisteredPeer("BoardGameInitiator", initiatorClient.NetPeer);
-                playerManager.BindRegisteredPeer("BoardGameReceiver", receiverClient.NetPeer);
-            }, MapEventDisabledMethods);
+        Server.NetworkSentMessages.Clear();
+        initiatorClient.Call(() => initiatorClient.Resolve<INetwork>().SendAll(
+            new NetworkPlayerBoardGameMove(started.GameId, InitiatorId, fromIndex: 2, toIndex: 17)));
 
-            Server.NetworkSentMessages.Clear();
-            initiatorClient.Call(() => initiatorClient.Resolve<INetwork>().SendAll(
-                new NetworkRequestPlayerBoardGame("BoardGameReceiver", boardGameType: 4)));
+        var relayed = Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameMove>().Single();
+        Assert.Equal(started.GameId, relayed.GameId);
+        Assert.Equal(InitiatorId, relayed.SenderControllerId);
+        Assert.Equal(2, relayed.FromIndex);
+        Assert.Equal(17, relayed.ToIndex);
 
-            var challenge = Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameChallenge>().Single();
-            Assert.Equal("BoardGameInitiator", challenge.InitiatorControllerId);
-            Assert.Equal("BoardGameReceiver", challenge.TargetControllerId);
-            Assert.Equal(4, challenge.BoardGameType);
+        Server.NetworkSentMessages.Clear();
+        targetClient.Call(() => targetClient.Resolve<INetwork>().SendAll(
+            new NetworkPlayerBoardGameMove(started.GameId, InitiatorId, fromIndex: 2, toIndex: 17)));
 
-            Server.NetworkSentMessages.Clear();
-            receiverClient.Call(() => receiverClient.Resolve<INetwork>().SendAll(
-                new NetworkRespondPlayerBoardGameChallenge(challenge.ChallengeId, accepted: true)));
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameMove>());
 
-            var started = Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameStarted>().Single();
-            Assert.Equal("BoardGameInitiator", started.InitiatorControllerId);
-            Assert.Equal("BoardGameReceiver", started.ResponderControllerId);
-            Assert.Equal(4, started.BoardGameType);
+        targetClient.Call(() => targetClient.Resolve<INetwork>().SendAll(
+            new NetworkPlayerBoardGameCancelled(started.GameId, TargetId)));
 
-            Server.NetworkSentMessages.Clear();
-            initiatorClient.Call(() => initiatorClient.Resolve<INetwork>().SendAll(
-                new NetworkPlayerBoardGameMove(started.GameId, "BoardGameInitiator", fromIndex: 2, toIndex: 17)));
+        var cancelled = Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameCancelled>().Single();
+        Assert.Equal(started.GameId, cancelled.GameId);
+        Assert.Equal(TargetId, cancelled.SenderControllerId);
 
-            var relayed = Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameMove>().Single();
-            Assert.Equal(started.GameId, relayed.GameId);
-            Assert.Equal("BoardGameInitiator", relayed.SenderControllerId);
-            Assert.Equal(2, relayed.FromIndex);
-            Assert.Equal(17, relayed.ToIndex);
+        Server.NetworkSentMessages.Clear();
+        initiatorClient.Call(() => initiatorClient.Resolve<INetwork>().SendAll(
+            new NetworkPlayerBoardGameMove(started.GameId, InitiatorId, fromIndex: 2, toIndex: 17)));
 
-            Server.NetworkSentMessages.Clear();
-            receiverClient.Call(() => receiverClient.Resolve<INetwork>().SendAll(
-                new NetworkPlayerBoardGameMove(started.GameId, "BoardGameInitiator", fromIndex: 2, toIndex: 17)));
-
-            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameMove>());
-
-            receiverClient.Call(() => receiverClient.Resolve<INetwork>().SendAll(
-                new NetworkPlayerBoardGameCancelled(started.GameId, "BoardGameReceiver")));
-
-            var cancelled = Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameCancelled>().Single();
-            Assert.Equal(started.GameId, cancelled.GameId);
-            Assert.Equal("BoardGameReceiver", cancelled.SenderControllerId);
-
-            Server.NetworkSentMessages.Clear();
-            initiatorClient.Call(() => initiatorClient.Resolve<INetwork>().SendAll(
-                new NetworkPlayerBoardGameMove(started.GameId, "BoardGameInitiator", fromIndex: 2, toIndex: 17)));
-
-            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameMove>());
-        }
-        finally
-        {
-            harmony.UnpatchAll(harmony.Id);
-        }
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameMove>());
     }
 
     [Fact]
@@ -130,7 +111,115 @@ public sealed class PlayerBoardGameFlowTests : MapEventTestBase
         Assert.True(handler.Uninstalled);
     }
 
+    [Theory]
+    [InlineData(InitiatorId)]
+    [InlineData(TargetId)]
+    public void PlayerDisconnected_AfterPeerCleared_CancelsActiveGame(string leavingControllerId)
+    {
+        using var _ = PatchClientBoardGameUi();
+
+        var (initiatorClient, targetClient) = SetUpBoardGamePlayers();
+        var started = AcceptChallenge(targetClient, SendChallenge(initiatorClient));
+        var leavingClient = leavingControllerId == InitiatorId ? initiatorClient : targetClient;
+
+        Server.NetworkSentMessages.Clear();
+        DisconnectAfterPeerCleared(leavingClient.NetPeer);
+
+        var cancelled = Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameCancelled>().Single();
+        Assert.Equal(started.GameId, cancelled.GameId);
+        Assert.Equal(leavingControllerId, cancelled.SenderControllerId);
+    }
+
+    [Fact]
+    public void PlayerDisconnected_AfterPeerCleared_DeclinesChallengeToDroppedTarget()
+    {
+        using var _ = PatchClientBoardGameUi();
+
+        var (initiatorClient, targetClient) = SetUpBoardGamePlayers();
+
+        var challenge = SendChallenge(initiatorClient);
+
+        Server.NetworkSentMessages.Clear();
+        DisconnectAfterPeerCleared(targetClient.NetPeer);
+
+        var declined = Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameChallengeDeclined>().Single();
+        Assert.Equal(challenge.ChallengeId, declined.ChallengeId);
+        Assert.Equal(InitiatorId, declined.InitiatorControllerId);
+    }
+
+    private static IDisposable PatchClientBoardGameUi()
+    {
+        var harmony = new Harmony("e2e.playerboardgame.clientui");
+        foreach (var handler in ClientUiHandlers)
+        {
+            harmony.Patch(
+                AccessTools.Method(typeof(PlayerBoardGameCoordinator), handler),
+                prefix: new HarmonyMethod(typeof(PlayerBoardGameFlowTests), nameof(SuppressClientBoardGameUi)));
+        }
+
+        return new UnpatchScope(harmony);
+    }
+
+    private (EnvironmentInstance Initiator, EnvironmentInstance Target) SetUpBoardGamePlayers()
+    {
+        var clients = Clients.Take(2).ToArray();
+        clients[0].Resolve<IControllerIdProvider>().SetControllerId(InitiatorId);
+        clients[1].Resolve<IControllerIdProvider>().SetControllerId(TargetId);
+
+        CreatePlayerHeroParty(InitiatorId);
+        CreatePlayerHeroParty(TargetId);
+
+        Server.Call(() =>
+        {
+            var playerManager = Server.Resolve<IPlayerManager>();
+            playerManager.BindRegisteredPeer(InitiatorId, clients[0].NetPeer);
+            playerManager.BindRegisteredPeer(TargetId, clients[1].NetPeer);
+        }, MapEventDisabledMethods);
+
+        return (clients[0], clients[1]);
+    }
+
+    private NetworkPlayerBoardGameChallenge SendChallenge(EnvironmentInstance initiatorClient)
+    {
+        Server.NetworkSentMessages.Clear();
+        initiatorClient.Call(() => initiatorClient.Resolve<INetwork>().SendAll(
+            new NetworkRequestPlayerBoardGame(TargetId, Tablut)));
+
+        return Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameChallenge>().Single();
+    }
+
+    private NetworkPlayerBoardGameStarted AcceptChallenge(EnvironmentInstance targetClient, NetworkPlayerBoardGameChallenge challenge)
+    {
+        Server.NetworkSentMessages.Clear();
+        targetClient.Call(() => targetClient.Resolve<INetwork>().SendAll(
+            new NetworkRespondPlayerBoardGameChallenge(challenge.ChallengeId, accepted: true)));
+
+        return Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameStarted>().Single();
+    }
+
+    // Another disconnect handler can clear the peer binding before the coordinator sees the message.
+    private void DisconnectAfterPeerCleared(NetPeer peer)
+    {
+        Server.Call(() =>
+        {
+            Assert.NotNull(Server.Resolve<IPlayerManager>().ClearPeer(peer));
+            Server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnected(peer, default(DisconnectInfo)));
+        });
+    }
+
     public static bool SuppressClientBoardGameUi() => false;
+
+    private sealed class UnpatchScope : IDisposable
+    {
+        private readonly Harmony harmony;
+
+        public UnpatchScope(Harmony harmony)
+        {
+            this.harmony = harmony;
+        }
+
+        public void Dispose() => harmony.UnpatchAll(harmony.Id);
+    }
 
     private sealed class ExplicitBoardGameHandler : IBoardGameHandler
     {

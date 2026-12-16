@@ -108,15 +108,7 @@ internal sealed partial class TournamentSessionHandler
         weapon = null;
         if (string.IsNullOrEmpty(data.WeaponItemId))
             return data.WeaponUsageIndex == -1;
-        if (!objectManager.TryGetObject(data.WeaponItemId, out ItemObject item) ||
-            data.WeaponUsageIndex < 0 ||
-            data.WeaponUsageIndex >= item.Weapons.Count)
-        {
-            return false;
-        }
-
-        weapon = item.Weapons[data.WeaponUsageIndex];
-        return weapon != null;
+        return weaponUsageResolver.TryResolveWeaponUsage(data.WeaponItemId, data.WeaponUsageIndex, out weapon);
     }
 
     internal static bool IsValidProgressionData(TournamentHitProgressionData data)

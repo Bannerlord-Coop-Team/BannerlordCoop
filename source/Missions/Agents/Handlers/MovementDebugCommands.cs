@@ -273,6 +273,48 @@ internal static class MovementDebugCommands
         }
     }
 
+    public sealed class DistanceBandsCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.movement";
+
+        public string Name => "distance_bands";
+
+        public string Description => "Turns distance-banded movement send rates on or off for this client's current mission (on|off), or reports the state.";
+
+        public CoopCommandSide Side => CoopCommandSide.Both;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("state", "on or off. Omit to report the current state.", false),
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (!TryGetHandler(out IAgentMovementHandler handler) ||
+                !TryGetDebugControl(handler, out IAgentMovementDebugControl debugControl))
+                return Failed("No active co-op mission movement handler.");
+
+            if (args.Count > 0)
+            {
+                switch (args[0].ToLowerInvariant())
+                {
+                    case "on":
+                        debugControl.DistanceBandsEnabled = true;
+                        break;
+                    case "off":
+                        debugControl.DistanceBandsEnabled = false;
+                        break;
+                    default:
+                        return Failed("Expected on or off.");
+                }
+            }
+
+            return Succeeded(debugControl.DistanceBandsEnabled
+                ? "MOVEMENT_DISTANCE_BANDS on"
+                : "MOVEMENT_DISTANCE_BANDS off");
+        }
+    }
+
     public sealed class SimulateReceivePressureCoopCommand : ICoopCommand
     {
         public string Prefix => "coop.debug.movement";

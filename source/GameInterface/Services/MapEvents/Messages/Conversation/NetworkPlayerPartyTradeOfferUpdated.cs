@@ -29,6 +29,8 @@ internal readonly struct NetworkPlayerPartyTradeOfferUpdated : ICommand
     public readonly PlayerPartyMarriageOfferData[] OfferedMarriages;
     [ProtoMember(10)]
     public readonly bool OfferedBloodFeudSettlement;
+    [ProtoMember(11)]
+    public readonly string[] OfferedShips;
 
     public NetworkPlayerPartyTradeOfferUpdated(
         string sessionId,
@@ -40,7 +42,8 @@ internal readonly struct NetworkPlayerPartyTradeOfferUpdated : ICommand
         TroopRosterElementData[] offeredPrisoners = null,
         bool offeredPeace = false,
         PlayerPartyMarriageOfferData[] offeredMarriages = null,
-        bool offeredBloodFeudSettlement = false)
+        bool offeredBloodFeudSettlement = false,
+        string[] offeredShips = null)
     {
         SessionId = sessionId;
         PartyId = partyId;
@@ -52,5 +55,6 @@ internal readonly struct NetworkPlayerPartyTradeOfferUpdated : ICommand
         OfferedPeace = offeredPeace;
         OfferedMarriages = offeredMarriages ?? System.Array.Empty<PlayerPartyMarriageOfferData>();
         OfferedBloodFeudSettlement = offeredBloodFeudSettlement;
+        OfferedShips = offeredShips ?? System.Array.Empty<string>();
     }
 }

@@ -5,6 +5,7 @@ using Coop.Core.Client;
 using Coop.Core.Client.Messages;
 using Coop.Core.Client.States;
 using Coop.Core.Server.Connections.Messages;
+using Coop.Tests.Extensions;
 using Coop.Tests.Mocks;
 using GameInterface.Services.CharacterCreation.Messages;
 using GameInterface.Services.GameState.Interfaces;
@@ -77,8 +78,8 @@ namespace Coop.Tests.Client.States
             var message = Assert.Single(MockNetwork.GetPeerMessagesFromType<NetworkTransferNewHero>(serverPeer));
             Assert.Equal(heroData, message.PlayerHero);
             loadingInterfaceMock.Verify(x => x.ShowLoadingScreen(
-                "Joining Coop Campaign",
-                "Sending your character to the host..."), Times.Once);
+                TextArg.Rendered("Joining Coop Campaign"),
+                TextArg.Rendered("Sending your character to the host...")), Times.Once);
         }
 
         [Fact]
