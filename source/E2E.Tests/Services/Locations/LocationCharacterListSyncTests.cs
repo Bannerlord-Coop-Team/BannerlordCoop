@@ -1,4 +1,6 @@
-﻿using Common.Logging;
+﻿using Common;
+using Common.Logging;
+using Common.Messaging;
 using E2E.Tests.Environment;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Messages;
@@ -178,9 +180,11 @@ public class LocationCharacterListSyncTests : IDisposable
         var client = TestEnvironment.Clients.First();
         var locationId = TestEnvironment.CreateRegisteredObject<Location>();
         Assert.True(client.ObjectManager.TryGetObject<Location>(locationId, out var location));
+        string heroId = null!;
         client.Call(() =>
         {
             var heroCharacter = LocationRosterSetup.CreateClientHeroCharacter();
+            heroId = heroCharacter.StringId;
             Assert.True(client.ObjectManager.AddExisting(heroCharacter.StringId, heroCharacter));
             var entry = LocationRosterSetup.CreateEntry(heroCharacter);
             location._characterList = new List<LocationCharacter> { entry };
@@ -188,7 +192,7 @@ public class LocationCharacterListSyncTests : IDisposable
         });
 
         client.SimulateMessage(this,
-            new NetworkRemoveLocationCharacter(locationId, "client_hero", null, agentAlreadyRemoved: false));
+            new NetworkRemoveLocationCharacter(locationId, heroId, null, agentAlreadyRemoved: false));
 
         Assert.Empty(location.GetCharacterList());
     }
@@ -226,6 +230,37 @@ public class LocationCharacterListSyncTests : IDisposable
             Assert.True(client.ObjectManager.TryGetObject<Location>(locationId, out var location));
             Assert.Empty(location.GetCharacterList());
         }
+    }
+
+    private readonly struct DeferredLocationRegistration : IEvent { }
+
+    [Fact]
+    public void RemoveAllReceive_FindsLocationRegisteredByEarlierGameThreadWork()
+    {
+        var client = TestEnvironment.Clients.First();
+        var locationId = TestEnvironment.CreateRegisteredObject<Location>();
+        TestEnvironment.AddCharacterToLocation(locationId, TestEnvironment.CreateSyncedCharacter());
+        Assert.True(client.ObjectManager.TryGetObject<Location>(locationId, out var location));
+        client.Call(() => Assert.True(client.ObjectManager.Remove(location)));
+        void Register(MessagePayload<DeferredLocationRegistration> _)
+            => GameThread.RunSafe(() => Assert.True(client.ObjectManager.AddExisting(locationId, location)));
+        var messages = client.Resolve<IMessageBroker>();
+        messages.Subscribe<DeferredLocationRegistration>(Register);
+        try
+        {
+            // Both arrive on the poll thread; the location is registered only when the game thread runs.
+            client.SimulateMessage(this, new DeferredLocationRegistration(), markGameThread: false);
+            client.SimulateMessage(this, new NetworkRemoveAllLocationCharacters(locationId), markGameThread: false);
+            Assert.Single(location.GetCharacterList());
+
+            client.PumpGameThread();
+        }
+        finally
+        {
+            messages.Unsubscribe<DeferredLocationRegistration>(Register);
+        }
+
+        Assert.Empty(location.GetCharacterList());
     }
 
     [Fact]

@@ -86,8 +86,10 @@ internal class LocationCharacterListPatches
         if (entryId == null) return true;
         if (!ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority)) return true;
 
-        var decision = DecideMissionRemoval(authority, CampaignMission.Current?.Location == __instance,
-            authority.IsPassageMove(locationCharacter), __instance.ContainsCharacter(locationCharacter));
+        var decision = DecideMissionRemoval(authority,
+            isCurrentLocation: CampaignMission.Current?.Location == __instance,
+            isPassageMove: authority.IsPassageMove(locationCharacter),
+            containsEntry: __instance.ContainsCharacter(locationCharacter));
         switch (decision)
         {
             case MissionRemoval.RunOriginal:
@@ -249,51 +251,34 @@ internal class LocationCharacterListPatches
     /// notifies a running location mission; callers pass false when the agent is already gone.</summary>
     internal static void RemoveEntry(ILocationNpcRoster roster, Location location, LocationCharacter entry, bool notifyMission = true)
     {
-        bool hasEntryId = roster.GetEntryId(entry) != null;
-        roster.Unregister(entry);
-
-        if (IsLocalPrisonBreakLocation(location)) return;
-
-        // ChangeLocation with a null target dereferences the location encounter whenever any mission runs, so
-        // missions without one (field battles) use the plain removal.
-        bool missionWithoutEncounter = CampaignMission.Current != null && PlayerEncounter.LocationEncounter == null;
-        if (!notifyMission || location._ownerComplex == null || missionWithoutEncounter)
+        // Unregistered last, because the mission's fade inside ChangeLocation reads the entry id.
+        try
         {
-            location.RemoveLocationCharacter(entry);
-            return;
-        }
+            if (IsLocalPrisonBreakLocation(location)) return;
 
-        // The mission's fade runs inside ChangeLocation, after the roster stopped listing the entry.
-        IDisposable serverNpcExit = null;
-        if (hasEntryId && ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority))
-        {
-            serverNpcExit = authority.BeginServerNpcExit(entry);
-        }
-        using (serverNpcExit)
-        {
+            // ChangeLocation with a null target dereferences the location encounter whenever any mission runs, so
+            // missions without one (field battles) use the plain removal.
+            bool missionWithoutEncounter = CampaignMission.Current != null && PlayerEncounter.LocationEncounter == null;
+            if (!notifyMission || location._ownerComplex == null || missionWithoutEncounter)
+            {
+                location.RemoveLocationCharacter(entry);
+                return;
+            }
+
             location._ownerComplex.ChangeLocation(entry, location, null);
+        }
+        finally
+        {
+            roster.Unregister(entry);
         }
     }
 
-    public static void RemoveAllLocationCharacters(ILocationNpcRoster roster, Location location)
+    /// <summary>Clears the list; call on the game thread in an AllowedThread scope.</summary>
+    internal static void RemoveAllLocationCharacters(Location location)
     {
-        GameThread.Run(() =>
-        {
-            using (new AllowedThread())
-            {
-                foreach (var entry in location.GetCharacterList()?.ToList() ?? new List<LocationCharacter>())
-                {
-                    // Like an exact removal, so a spawn record in flight cannot rebuild a cleared NPC.
-                    var entryId = roster.GetEntryId(entry);
-                    if (entryId != null) roster.RecordRemoved(entryId);
-                    roster.Unregister(entry);
-                }
+        if (IsLocalPrisonBreakLocation(location)) return;
 
-                if (IsLocalPrisonBreakLocation(location)) return;
-
-                location.RemoveAllCharacters();
-            }
-        });
+        location.RemoveAllCharacters();
     }
 
     // The prison break mission swaps in its own local prison roster, so server roster changes there would

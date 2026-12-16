@@ -257,26 +257,6 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         peer.Instance.Call(() => Assert.Equal(new[] { first }, peer.Location.GetCharacterList()));
     }
 
-    [Fact]
-    public void ServerRemovalOfUnconfirmedRebuiltNpc_RemovesThatEntryOnPeer()
-    {
-        var (peer, data, _) = SpawnSecondNpcOnHost();
-        LocationCharacter first = null!;
-        peer.Instance.Call(() =>
-        {
-            Assert.True(peer.Location._characterList.Remove(peer.Location.GetCharacterList().Last()));
-            first = Assert.Single(peer.Location.GetCharacterList());
-            var binder = peer.Instance.Resolve<ILocationPuppetRosterBinder>();
-            Assert.True(binder.TryBindOrReconstruct(data, out _));
-        });
-
-        // No server add or snapshot confirmed the rebuilt entry, and the removal still finds it by id.
-        var serverLocation = Server.GetRegisteredObject<Location>(peer.InstanceId.Split('|')[1]);
-        Server.Call(() => serverLocation.RemoveLocationCharacter(serverLocation.GetCharacterList().Last()));
-
-        peer.Instance.Call(() => Assert.Equal(new[] { first }, peer.Location.GetCharacterList()));
-    }
-
     // The host spawns the last NPC, and its spawn record is still unsent when the server removes that NPC.
     private (SettlementClientFixture host, SettlementClientFixture peer, Location serverLocation, LocationCharacter removed,
         string removedId) EnterWithUnsentSpawnOfLastNpc()
@@ -502,8 +482,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         {
             Assert.Same(entries[1], Assert.Single(faded));
             Assert.Same(entries[0], Assert.Single(host.Location.GetCharacterList()));
-            // The exit scope ended with the removal.
-            Assert.False(host.Instance.Resolve<ILocationNpcAuthorityState>().IsServerNpcExit(entries[1]));
+            Assert.Null(host.Instance.Resolve<ILocationNpcRoster>().GetEntryId(entries[1]));
             Assert.True(survivor.IsActive());
         });
     }

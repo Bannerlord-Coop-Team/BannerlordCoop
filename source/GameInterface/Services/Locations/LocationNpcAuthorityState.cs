@@ -46,12 +46,6 @@ public interface ILocationNpcAuthorityState
     /// <summary>True when the current move removes this entry from its source location.</summary>
     bool IsPassageMove(LocationCharacter entry);
 
-    /// <summary>Tracks the server NPC whose removal notifies the mission in a vanilla ChangeLocation call.</summary>
-    IDisposable BeginServerNpcExit(LocationCharacter entry);
-
-    /// <summary>True while this entry's server removal notifies the mission.</summary>
-    bool IsServerNpcExit(LocationCharacter entry);
-
     /// <summary>True if the agent is the main agent, a local party member or a known remote party puppet.</summary>
     bool IsPlayerPartyAgent(Agent agent, Agent mainAgent);
 
@@ -74,7 +68,6 @@ public class LocationNpcAuthorityState : ILocationNpcAuthorityState, IDisposable
     private readonly ThreadLocal<bool> suppressCapture = new ThreadLocal<bool>();
     private readonly ThreadLocal<bool> isReplayingNativePopulation = new ThreadLocal<bool>();
     private readonly ThreadLocal<LocationCharacter> passageEntry = new ThreadLocal<LocationCharacter>();
-    private readonly ThreadLocal<LocationCharacter> serverNpcExit = new ThreadLocal<LocationCharacter>();
     private string activeInstanceId;
     private Func<Agent, bool> partyAgentResolver;
 
@@ -135,12 +128,6 @@ public class LocationNpcAuthorityState : ILocationNpcAuthorityState, IDisposable
     public bool IsPassageMove(LocationCharacter entry) => entry != null && ReferenceEquals(entry, passageEntry.Value);
 
     /// <inheritdoc/>
-    public IDisposable BeginServerNpcExit(LocationCharacter entry) => new ThreadValueScope<LocationCharacter>(serverNpcExit, entry);
-
-    /// <inheritdoc/>
-    public bool IsServerNpcExit(LocationCharacter entry) => entry != null && ReferenceEquals(entry, serverNpcExit.Value);
-
-    /// <inheritdoc/>
     public bool IsPlayerPartyAgent(Agent agent, Agent mainAgent)
     {
         if (agent == null) return false;
@@ -194,7 +181,6 @@ public class LocationNpcAuthorityState : ILocationNpcAuthorityState, IDisposable
         suppressCapture.Dispose();
         isReplayingNativePopulation.Dispose();
         passageEntry.Dispose();
-        serverNpcExit.Dispose();
     }
 
     /// <summary>

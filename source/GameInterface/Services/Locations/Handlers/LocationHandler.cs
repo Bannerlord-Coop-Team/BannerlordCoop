@@ -216,9 +216,25 @@ public class LocationHandler : IHandler
 
     private void Handle_NetworkRemoveAllLocationCharacters(MessagePayload<NetworkRemoveAllLocationCharacters> payload)
     {
-        if (objectManager.TryGetObjectWithLogging(payload.What.LocationId, out Location location) == false) return;
+        var locationId = payload.What.LocationId;
 
-        LocationCharacterListPatches.RemoveAllLocationCharacters(roster, location);
+        GameThread.RunSafe(() =>
+        {
+            if (!objectManager.TryGetObjectWithLogging(locationId, out Location location)) return;
+
+            foreach (var entry in location.GetCharacterList())
+            {
+                // Like an exact removal, so a spawn record in flight cannot rebuild a cleared NPC.
+                var entryId = roster.GetEntryId(entry);
+                if (entryId != null) roster.RecordRemoved(entryId);
+                roster.Unregister(entry);
+            }
+
+            using (new AllowedThread())
+            {
+                LocationCharacterListPatches.RemoveAllLocationCharacters(location);
+            }
+        }, context: nameof(Handle_NetworkRemoveAllLocationCharacters));
     }
 
     private void Handle_NetworkAddLocationSpecialItem(MessagePayload<NetworkAddLocationSpecialItem> payload)
