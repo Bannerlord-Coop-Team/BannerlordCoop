@@ -12,6 +12,8 @@ internal class MissionAgentHandlerFadeoutPatch
 {
     static bool Prefix(MissionAgentHandler __instance, LocationCharacter locationCharacter)
     {
+        if (!ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority)) return true;
+
         var mission = __instance.Mission;
         // Vanilla's own guard skips the fade while the mission ends.
         var state = mission.CurrentState;
@@ -27,7 +29,6 @@ internal class MissionAgentHandlerFadeoutPatch
 
         // No agent was spawned from this entry. A server NPC's template match could be another NPC, so vanilla's
         // template match runs only for entries without an entry id, such as heroes, and for local exits.
-        return !ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority)
-            || !authority.IsServerNpcExit(locationCharacter);
+        return !authority.IsServerNpcExit(locationCharacter);
     }
 }

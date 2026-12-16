@@ -439,6 +439,8 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         var (host, serverLocation, _) = EnterMissionWithSyncedNpcs(2, "A");
         Agent survivor = null!;
         Agent? removed = null;
+        List<LocationCharacter> entries = null!;
+        LocationCharacter? faded = null;
         host.Instance.Call(() =>
         {
             Campaign.Current.LocationEncounter = new TownEncounter(host.Settlement);
@@ -449,8 +451,11 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             Mock.Get(host.Instance.CampaignMissionContext)
                 .Setup(mission => mission.OnCharacterLocationChanged(It.IsAny<LocationCharacter>(), host.Location, null))
                 .Callback<LocationCharacter, Location, Location>((entry, _, _) =>
-                    handler.FadeoutExitingLocationCharacter(entry));
-            var entries = host.Location.GetCharacterList().ToList();
+                {
+                    faded = entry;
+                    handler.FadeoutExitingLocationCharacter(entry);
+                });
+            entries = host.Location.GetCharacterList().ToList();
             survivor = host.Mission.SpawnAgent(entries[0].GetAgentBuildData());
             if (removedNpcSpawned) removed = host.Mission.SpawnAgent(entries[1].GetAgentBuildData());
         });
@@ -459,6 +464,10 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
 
         host.Instance.Call(() =>
         {
+            Assert.Same(entries[1], faded);
+            Assert.Same(entries[0], Assert.Single(host.Location.GetCharacterList()));
+            // The exit scope ended with the removal.
+            Assert.False(host.Instance.Resolve<ILocationNpcAuthorityState>().IsServerNpcExit(entries[1]));
             Assert.True(survivor.IsActive());
             if (removed != null) Assert.False(removed.IsActive());
         });
