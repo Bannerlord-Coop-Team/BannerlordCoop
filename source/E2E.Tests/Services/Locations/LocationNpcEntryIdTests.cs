@@ -278,7 +278,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
     }
 
     [Fact]
-    public void ServerRemovalBeforeCatchUpSpawn_PeerDoesNotRebuildEntry()
+    public void ServerRemovalBeforeDelayedInitialSpawn_PeerDoesNotRebuildEntry()
     {
         var (host, serverLocation, _) = EnterMissionWithSyncedNpcs(2, "A", "B");
         var peer = EnterLocation(Clients.Last(), host.InstanceId);
@@ -302,7 +302,10 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         host.Tick(0f);
         DrainNetwork();
 
-        Assert.Single(peer.Instance.InternalMessages.GetMessages<NetworkSpawnLocationAgents>());
+        var batch = Assert.Single(peer.Instance.InternalMessages.GetMessages<NetworkSpawnLocationAgents>());
+        Assert.Equal(SpawnBatchPurpose.Initial, batch.Purpose);
+        Assert.True(new LocationAgentSpawnBatchCodec().TryDecode(batch, out var records));
+        Assert.Equal(removedId, Assert.Single(records).RosterEntry.EntryId);
         peer.Instance.Call(() =>
         {
             Assert.Null(peer.Instance.Resolve<ILocationNpcRoster>().FindById(peer.Location, removedId));

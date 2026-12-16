@@ -175,17 +175,28 @@ public class LocationCharacterListSyncTests : IDisposable
     [Fact]
     public void StaleExactRemoval_ClientKeepsTheSameTemplateEntry()
     {
+        var server = TestEnvironment.Server;
         var client = TestEnvironment.Clients.First();
         var locationId = TestEnvironment.CreateRegisteredObject<Location>();
         var characterId = TestEnvironment.CreateSyncedCharacter();
         TestEnvironment.AddCharacterToLocation(locationId, characterId);
-
-        // An id the client no longer holds must not fall back to the template and take another NPC.
-        client.SimulateMessage(this,
-            new NetworkRemoveLocationCharacter(locationId, characterId, "stale", agentAlreadyRemoved: false));
-
+        TestEnvironment.AddCharacterToLocation(locationId, characterId);
         Assert.True(client.ObjectManager.TryGetObject<Location>(locationId, out var location));
-        Assert.Single(location.GetCharacterList());
+        var saved = location.GetCharacterList().First();
+        string? removedId = null;
+        server.Call(() =>
+        {
+            Assert.True(server.ObjectManager.TryGetObject<Location>(locationId, out var serverLocation));
+            var removed = serverLocation.GetCharacterList().Last();
+            removedId = server.Resolve<ILocationNpcRoster>().GetEntryId(removed);
+            serverLocation.RemoveLocationCharacter(removed);
+        });
+
+        // A repeat of that exact removal finds no entry and must not take the same-template survivor.
+        client.SimulateMessage(this,
+            new NetworkRemoveLocationCharacter(locationId, null, removedId, agentAlreadyRemoved: false));
+
+        Assert.Same(saved, Assert.Single(location.GetCharacterList()));
     }
 
     [Fact]
