@@ -27,6 +27,10 @@ public interface ILocationNpcRoster : IGameAbstraction
     void Unregister(LocationCharacter entry);
     LocationCharacter FindById(Location location, string entryId);
 
+    /// <summary>Finds an entry by id in the location, or else in another location of its settlement, and sets
+    /// the location to the one holding it. A passage move on the host leaves the server's entry in the source.</summary>
+    LocationCharacter FindByIdInSettlement(ref Location location, string entryId);
+
     /// <summary>Finds an entry for the template, preferring synced ones so a broadcast removal never takes a
     /// local ambient entry. Falls back to any unregistered match, such as a hero or an NPC not yet sent.</summary>
     LocationCharacter Find(Location location, CharacterObject character);
@@ -115,6 +119,20 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
         return location.GetCharacterList().FirstOrDefault(entry => GetEntryId(entry) == entryId);
     }
 
+    public LocationCharacter FindByIdInSettlement(ref Location location, string entryId)
+    {
+        var settlementLocations = location._ownerComplex?.GetListOfLocations() ?? Enumerable.Empty<Location>();
+        foreach (var candidate in settlementLocations.Prepend(location))
+        {
+            var entry = FindById(candidate, entryId);
+            if (entry == null) continue;
+
+            location = candidate;
+            return entry;
+        }
+        return null;
+    }
+
     public LocationCharacter Find(Location location, CharacterObject character)
     {
         var characterList = location.GetCharacterList();
@@ -124,7 +142,7 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
 
     public bool TryRemoveMissionNpc(Location location, string entryId)
     {
-        var entry = FindById(location, entryId);
+        var entry = FindByIdInSettlement(ref location, entryId);
         if (entry == null) return false;
 
         // Not RemoveLocationCharacter: the server prefix would broadcast this removal again, with the mission notify.
