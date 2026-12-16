@@ -366,7 +366,7 @@ public class BattleDamageRouter : IBattleDamageRouter
                     hit.Blow.IsMissile,
                     pending.ShotSequence);
             }
-            DeliverToVictimAuthority(victimInfo.CurrentAuthority, CreateNetworkDamage(
+            RouteNetworkDamage(victimInfo.CurrentAuthority, pending, CreateNetworkDamage(
                 victimInfo.AgentId,
                 pending,
                 isMount: false));
@@ -395,7 +395,7 @@ public class BattleDamageRouter : IBattleDamageRouter
                     hit.Blow.IsMissile,
                     pending.ShotSequence);
             }
-            DeliverToVictimAuthority(riderInfo.CurrentAuthority, CreateNetworkDamage(
+            RouteNetworkDamage(riderInfo.CurrentAuthority, pending, CreateNetworkDamage(
                 riderInfo.AgentId,
                 pending,
                 isMount: true));
@@ -415,16 +415,28 @@ public class BattleDamageRouter : IBattleDamageRouter
             hit.Blow.IsMissile);
     }
 
-    // Hints go to every peer but us; a victim that became ours during the guard epoch is accepted locally.
-    private void DeliverToVictimAuthority(string authorityControllerId, NetworkApplyBattleDamage damage)
+    // Hints go to every peer but us; a victim that became ours during the guard epoch is queued locally.
+    private void RouteNetworkDamage(
+        string authorityControllerId,
+        PendingLocalDamage pending,
+        NetworkApplyBattleDamage damage)
     {
+        bool victimIsOurs = authorityControllerId == session.OwnControllerId;
         if (IsImpactHint(damage))
             network.SendAll(damage);
-        else if (authorityControllerId != session.OwnControllerId)
+        else if (!victimIsOurs)
             network.Send(authorityControllerId, damage);
 
-        if (authorityControllerId == session.OwnControllerId)
-            AcceptNetworkDamage(damage);
+        if (victimIsOurs)
+            QueueOwnedDamage(pending, damage);
+    }
+
+    // Runs inside Tick or FlushForMissionEnd, which both drain inboundDamage after routing.
+    private void QueueOwnedDamage(PendingLocalDamage pending, NetworkApplyBattleDamage damage)
+    {
+        damage.AttachDecodedData(pending.Hit.Blow, pending.Hit.CollisionData);
+        RecordImpactHintIfAny(damage);
+        inboundDamage.Enqueue(damage);
     }
 
     private NetworkApplyBattleDamage CreateNetworkDamage(
@@ -447,11 +459,9 @@ public class BattleDamageRouter : IBattleDamageRouter
             session.OwnControllerId);
     }
 
-    private void Handle_NetworkApplyBattleDamage(MessagePayload<NetworkApplyBattleDamage> payload) =>
-        AcceptNetworkDamage(payload.What);
-
-    private void AcceptNetworkDamage(NetworkApplyBattleDamage damage)
+    private void Handle_NetworkApplyBattleDamage(MessagePayload<NetworkApplyBattleDamage> payload)
     {
+        NetworkApplyBattleDamage damage = payload.What;
         if (!battleDamageDataMapper.TryResolve(
                 damage.DamageData,
                 out Blow blow,
@@ -463,16 +473,7 @@ public class BattleDamageRouter : IBattleDamageRouter
             return;
         }
         damage.AttachDecodedData(blow, collisionData);
-
-        if (IsImpactHint(damage))
-        {
-            Vec3 impactVelocity = damage.Blow.WeaponRecord.Velocity;
-            if (!MissileReplayPlanner.IsFinite(impactVelocity) || impactVelocity.LengthSquared <= 0.0001f)
-                impactVelocity = damage.CollisionData.MissileVelocity;
-
-            coopMissionComponent.MissileHandler.RecordImpactHint(damage.AttackerAgentId,
-                damage.MissileShotSequence, damage.VictimAgentId, damage.IsMount, impactVelocity);
-        }
+        RecordImpactHintIfAny(damage);
 
         bool enqueued = false;
         lock (inboundDamageGate)
@@ -486,6 +487,19 @@ public class BattleDamageRouter : IBattleDamageRouter
 
         if (enqueued)
             GameThread.RunSafe(DrainInboundDamage);
+    }
+
+    private void RecordImpactHintIfAny(NetworkApplyBattleDamage damage)
+    {
+        if (!IsImpactHint(damage))
+            return;
+
+        Vec3 impactVelocity = damage.Blow.WeaponRecord.Velocity;
+        if (!MissileReplayPlanner.IsFinite(impactVelocity) || impactVelocity.LengthSquared <= 0.0001f)
+            impactVelocity = damage.CollisionData.MissileVelocity;
+
+        coopMissionComponent.MissileHandler.RecordImpactHint(damage.AttackerAgentId,
+            damage.MissileShotSequence, damage.VictimAgentId, damage.IsMount, impactVelocity);
     }
 
     private void DrainInboundDamage()

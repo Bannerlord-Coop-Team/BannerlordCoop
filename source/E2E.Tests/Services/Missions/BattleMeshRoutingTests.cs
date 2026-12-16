@@ -207,8 +207,10 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
         });
     }
 
-    [Fact]
-    public void PuppetHit_OnAVictimThisClientNowOwns_AppliesLocallyWithoutSending()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PuppetHit_OnAVictimThisClientNowOwns_AppliesLocallyWithoutSending(bool flushAtMissionEnd)
     {
         using var fixture = new MissionEngineFixture();
         var attacker = Clients.First();
@@ -229,7 +231,11 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
             attacker.Resolve<IMessageBroker>().Publish(this, new BattlePuppetHit(victim, null, blow, default));
             // Authority moves to this client while the blow waits out its guard epoch.
             Assert.True(registry.TryTransferAuthority("attacker", victimId));
-            GetDamageRouter(controller).Tick(0.016f);
+            var router = GetDamageRouter(controller);
+            if (flushAtMissionEnd)
+                router.FlushForMissionEnd();
+            else
+                router.Tick(0.016f);
 
             var network = Assert.IsType<MockBattleNetwork>(attacker.Resolve<IBattleNetwork>());
             Assert.Empty(network.NetworkSentMessages.OfType<NetworkApplyBattleDamage>());
