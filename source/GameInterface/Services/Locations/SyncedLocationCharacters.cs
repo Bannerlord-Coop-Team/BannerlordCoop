@@ -8,7 +8,7 @@ namespace GameInterface.Services.Locations;
 /// <summary>
 /// Gives each synced NPC a stable entry id, since entries can share a template and shift on removal.
 /// Server: the ids issued at an entry's first send; heroes get none. Client: entries received from
-/// the server (null id for heroes) and puppet entries rebuilt with a server id. Local ambience is never registered.
+/// the server (null id for heroes) and puppet entries rebuilt with an entry id. Local ambience is never registered.
 /// </summary>
 internal static class SyncedLocationCharacters
 {

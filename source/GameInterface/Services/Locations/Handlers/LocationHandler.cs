@@ -154,7 +154,8 @@ public class LocationHandler : IHandler
     {
         var data = payload.What.Data;
 
-        GameThread.Run(() =>
+        // Safe so a failed add cannot cancel the other receives queued in the same drain.
+        GameThread.RunSafe(() =>
         {
             using (new AllowedThread())
             {
@@ -278,8 +279,7 @@ public class LocationHandler : IHandler
 
             var currentSynced =
                 new List<(LocationCharacter Entry, string CharacterId, string EntryId, bool Unconfirmed)>();
-            foreach (var entry in location.GetCharacterList()?.Where(SyncedLocationCharacters.IsSynced)
-                ?? Enumerable.Empty<LocationCharacter>())
+            foreach (var entry in location.GetCharacterList().Where(SyncedLocationCharacters.IsSynced))
             {
                 var entryId = SyncedLocationCharacters.GetEntryId(entry);
                 var unconfirmed = SyncedLocationCharacters.IsUnconfirmed(entry);

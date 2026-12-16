@@ -1,5 +1,6 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment;
+using E2E.Tests.Util;
 using GameInterface.Services.Locations;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
@@ -56,4 +57,25 @@ internal static class LocationRosterSetup
             characterRelation: (int)LocationCharacter.CharacterRelations.Neutral,
             fixedLocation: false,
             useCivilianEquipment: true);
+
+    /// <summary>Builds a client hero character, since synced heroes are not linked to theirs on clients.</summary>
+    internal static CharacterObject CreateClientHeroCharacter()
+    {
+        using (new AllowedThread())
+        {
+            var heroCharacter = GameObjectCreator.CreateInitializedObject<CharacterObject>();
+            // Building the roster entry derives a face seed from the character's StringId.
+            heroCharacter.StringId = "client_hero";
+            var culture = heroCharacter.Culture;
+            culture.DefaultBattleEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            culture.DefaultStealthEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            culture.DefaultStealthEquipmentRoster.AllEquipments[0]._itemSlots[0].Item =
+                GameObjectCreator.CreateInitializedObject<ItemObject>();
+            var hero = HeroCreator.CreateSpecialHero(heroCharacter);
+            // CreateSpecialHero gives the hero a copy of its template, so link both ways as a campaign hero is.
+            hero._characterObject = heroCharacter;
+            heroCharacter.HeroObject = hero;
+            return heroCharacter;
+        }
+    }
 }
