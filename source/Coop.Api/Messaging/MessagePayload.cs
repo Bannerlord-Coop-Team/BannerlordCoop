@@ -12,7 +12,7 @@ namespace Coop.Api.Messaging
         /// The source passed to <see cref="IMessageBroker.Publish{T}"/>. For a message received from the network it's the
         /// sending machine, which <see cref="Coop.Api.ICoopNetwork.SendTo"/> takes to reply.
         /// </summary>
-        public object Who { get; set; }
+        public object Who { get; }
         /// <summary>The message itself.</summary>
         [ProtoMember(1)]
         public T What { get; }

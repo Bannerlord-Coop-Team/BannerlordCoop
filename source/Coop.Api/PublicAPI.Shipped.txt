@@ -44,7 +44,6 @@ Coop.Api.Messaging.MessagePayload<T>.MessagePayload(object source, T payload) ->
 Coop.Api.Messaging.MessagePayload<T>.What.get -> T
 Coop.Api.Messaging.MessagePayload<T>.When.get -> System.DateTime
 Coop.Api.Messaging.MessagePayload<T>.Who.get -> object
-Coop.Api.Messaging.MessagePayload<T>.Who.set -> void
 Coop.Api.CoopAddon
 Coop.Api.CoopAddon.CoopAddon() -> void
 Coop.Api.CoopAddonForAttribute
@@ -79,7 +78,6 @@ virtual Coop.Api.Messaging.CoopHandler.OnDispose() -> void
 virtual Coop.Api.CoopAddon.Register(Coop.Api.ICoopAddonRegistrar registrar) -> void
 Coop.Api.CoopObjectRegistry<T>
 Coop.Api.CoopObjectRegistry<T>.CoopObjectRegistry() -> void
-Coop.Api.CoopObjectRegistry<T>.RegisterExistingObject(string id, T obj) -> void
 Coop.Api.AutoSync.IAutoSync
 Coop.Api.AutoSync.IAutoSyncRegistry
 Coop.Api.AutoSync.IAutoSyncRegistry.AddField(System.Reflection.FieldInfo field, bool debug = false, bool coalesce = false) -> void
@@ -132,7 +130,7 @@ Coop.Api.PlayerJoined.HeroId.get -> string
 Coop.Api.PlayerJoined.PlayerJoined(string heroId) -> void
 static Coop.Api.CoopObjectRegistry<T>.AllConstructors() -> System.Collections.Generic.IEnumerable<System.Reflection.MethodBase>
 virtual Coop.Api.CoopObjectRegistry<T>.Constructors.get -> System.Collections.Generic.IEnumerable<System.Reflection.MethodBase>
-virtual Coop.Api.CoopObjectRegistry<T>.RegisterAllObjects() -> void
+virtual Coop.Api.CoopObjectRegistry<T>.RegisterAllObjects(System.Action<string, T> registerExisting) -> void
 Coop.Api.ICoopNetwork.SendAllExcept(object sender, Coop.Api.Messaging.IMessage message) -> void
 Coop.Api.ICoopNetwork.SendToServer(Coop.Api.Messaging.IMessage message) -> void
 static Coop.Api.Commands.CoopCommandResult.Fail(string output, string errorCode = "command_failed") -> Coop.Api.Commands.CoopCommandResult

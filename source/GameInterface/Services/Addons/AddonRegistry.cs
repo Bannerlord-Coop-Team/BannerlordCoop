@@ -2,7 +2,9 @@
 using GameInterface.Registry.Auto;
 using GameInterface.Services.ObjectManager;
 using Serilog;
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 
 namespace GameInterface.Services.Addons;
@@ -23,7 +25,11 @@ public class AddonRegistry<T> : AutoRegistryBase<T> where T : class
         : base(logger, objectManager)
     {
         this.addonRegistry = addonRegistry;
-        addonRegistry.SetRegistrar(RegisterExistingObject);
+
+        // The factory reads these last, so a null would fail it with the type already half registered.
+        if (addonRegistry.DestroyMethods.Contains(null))
+            throw new ArgumentException($"{addonRegistry.GetType().FullName}.{nameof(DestroyMethods)} has a null method, which looking up a misspelled name gives");
+
         autoRegistryFactory.AddRegistry(this);
     }
 
@@ -31,7 +37,19 @@ public class AddonRegistry<T> : AutoRegistryBase<T> where T : class
 
     public override IEnumerable<MethodBase> DestroyMethods => addonRegistry.DestroyMethods;
 
-    public override void RegisterAllObjects() => addonRegistry.RegisterAllObjects();
+    // Server start, client loading and every join's id map run all registries in one loop, so a throw here would stop them.
+    public override void RegisterAllObjects()
+    {
+        try
+        {
+            addonRegistry.RegisterAllObjects(RegisterExistingObject);
+        }
+        catch (Exception e)
+        {
+            Logger.Error(e, "Coop addon {Assembly} could not register every object of {Registry}",
+                addonRegistry.GetType().Assembly.GetName().Name, addonRegistry.GetType().FullName);
+        }
+    }
 
     public override void OnClientCreated(T obj, string id) => addonRegistry.OnClientCreated(obj, id);
 

@@ -20,7 +20,7 @@ namespace Coop.Tests.GameInterface.Services.MapEvents;
 
 public class BattleFinalizeHandlerRetryTests : IDisposable
 {
-    private readonly IMessageBroker broker = new MessageBroker();
+    private readonly MessageBroker broker = new MessageBroker();
     private readonly ThrowingSiegeMapEventLeaderReconciler leaderReconciler = new();
     private readonly BattleFinalizeHandler handler;
 

@@ -10,8 +10,6 @@ namespace Coop.Api;
 /// </summary>
 public abstract class CoopObjectRegistry<T> where T : class
 {
-    private Action<string, T> registerExisting;
-
     /// <summary>
     /// The constructors that create <typeparamref name="T"/>. When one runs on the server, the new instance gets an id
     /// and every client creates its copy under that id. Only the server should create instances. None by default, for
@@ -23,11 +21,11 @@ public abstract class CoopObjectRegistry<T> where T : class
     public virtual IEnumerable<MethodBase> DestroyMethods => Array.Empty<MethodBase>();
 
     /// <summary>
-    /// Registers the instances that exist when a session starts, with <see cref="RegisterExistingObject"/>. Every
-    /// machine must give each instance the same id, for example from its position in a list loaded in the same order.
-    /// Registers nothing by default.
+    /// Registers the instances that exist when a session starts, by calling <paramref name="registerExisting"/> with
+    /// each one's id, which co-op prefixes with the type name. Every machine must give each instance the same id, for
+    /// example from its position in a list loaded in the same order. Registers nothing by default.
     /// </summary>
-    public virtual void RegisterAllObjects() { }
+    public virtual void RegisterAllObjects(Action<string, T> registerExisting) { }
 
     /// <summary>Runs on the server after a new instance got <paramref name="id"/>.</summary>
     public virtual void OnServerCreated(T obj, string id) { }
@@ -47,19 +45,4 @@ public abstract class CoopObjectRegistry<T> where T : class
     /// <summary>Every instance constructor <typeparamref name="T"/> declares, for <see cref="Constructors"/>.</summary>
     protected static IEnumerable<MethodBase> AllConstructors() =>
         typeof(T).GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
-
-    /// <summary>Registers an instance that already exists under <paramref name="id"/>, which co-op prefixes with the type name.</summary>
-    protected void RegisterExistingObject(string id, T obj)
-    {
-        if (registerExisting == null)
-            throw new InvalidOperationException($"{GetType().Name} can only register objects while co-op runs it.");
-
-        registerExisting(id, obj);
-    }
-
-    // Co-op points this at its own registry, which owns the object manager.
-    internal void SetRegistrar(Action<string, T> register)
-    {
-        registerExisting = register;
-    }
 }

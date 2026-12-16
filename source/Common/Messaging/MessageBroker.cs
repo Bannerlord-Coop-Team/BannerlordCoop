@@ -8,7 +8,7 @@ using Coop.Api.Messaging;
 
 namespace Common.Messaging;
 
-public class MessageBroker : IMessageBroker
+public class MessageBroker : IMessageBroker, IDisposable
 {
     private static readonly ILogger Logger = LogManager.GetLogger<MessageBroker>();
     protected static MessageBroker instance;

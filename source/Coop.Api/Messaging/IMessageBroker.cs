@@ -5,7 +5,7 @@ namespace Coop.Api.Messaging;
 /// <summary>
 /// Publishes messages to their subscribers, and is how a handler hears about local events and received network messages.
 /// </summary>
-public interface IMessageBroker : IDisposable
+public interface IMessageBroker
 {
     /// <summary>
     /// Calls every subscriber of <typeparamref name="T"/> on this thread before returning, with <paramref name="source"/>
