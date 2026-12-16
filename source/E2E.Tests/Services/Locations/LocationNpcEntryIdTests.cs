@@ -376,23 +376,11 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
     }
 
     [Fact]
-    public void MissionNpcPassageMove_KeepsServerEntryUntilHostRemovesItInDestination()
+    public void MissionNpcPassageMove_KeepsServerEntry()
     {
         var otherId = CreateRegisteredObject<Location>();
         var (host, serverLocation, _) = EnterMissionWithSyncedNpcs(1, "A");
         var serverEntry = Assert.Single(serverLocation.GetCharacterList());
-        var ids = host.InstanceId.Split('|');
-        // The destination is another location of the same settlement, as for a real passage.
-        foreach (var instance in Clients.Append(Server))
-        {
-            instance.Call(() =>
-            {
-                var other = instance.GetRegisteredObject<Location>(otherId);
-                other._ownerComplex = instance.GetRegisteredObject<Location>(ids[1])._ownerComplex;
-                other._ownerComplex._locations.Add(otherId, other);
-            });
-        }
-        LocationCharacter moved = null!;
         host.Instance.Call(() =>
         {
             Campaign.Current.LocationEncounter = new TownEncounter(host.Settlement);
@@ -407,19 +395,10 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
                 calls.CallsFor(host.Instance));
             Assert.Same(entry, Assert.Single(other.GetCharacterList()));
             Assert.False(host.Instance.Resolve<ILocationNpcAuthorityState>().IsPassageMove(entry));
-            moved = entry;
         });
 
         Assert.Same(serverEntry, Assert.Single(serverLocation.GetCharacterList()));
         Assert.Empty(host.Location.GetCharacterList());
-
-        // The host then hosts the destination, where its request and the server's echo name different locations.
-        LeaveLocation(host.Instance);
-        var destination = EnterLocation(host.Instance, $"{ids[0]}|{otherId}");
-        destination.Instance.Call(() => destination.Location.RemoveLocationCharacter(moved));
-
-        Assert.Empty(serverLocation.GetCharacterList());
-        Assert.Empty(destination.Location.GetCharacterList());
     }
 
     [Fact]

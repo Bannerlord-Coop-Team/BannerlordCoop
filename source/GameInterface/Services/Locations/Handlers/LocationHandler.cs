@@ -192,7 +192,7 @@ public class LocationHandler : IHandler
             LocationCharacter entry;
             if (removal.EntryId != null)
             {
-                entry = roster.FindByIdInSettlement(ref location, removal.EntryId);
+                entry = roster.FindById(location, removal.EntryId);
             }
             else
             {
