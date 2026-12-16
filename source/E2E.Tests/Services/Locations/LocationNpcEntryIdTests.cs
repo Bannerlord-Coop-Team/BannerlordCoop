@@ -313,10 +313,11 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
                 null, null, (int)LocationCharacter.CharacterRelations.Neutral, false, true, entryId: entryId);
             client.Instance.SimulateMessage(this, new NetworkAddLocationCharacter(data), markGameThread: false);
         }
-        client.Instance.PumpGameThread();
+        var pumpFailure = Record.Exception(() => client.Instance.PumpGameThread());
 
         client.Instance.Call(() =>
             Assert.Equal("8", SyncedLocationCharacters.GetEntryId(Assert.Single(client.Location.GetCharacterList()))));
+        Assert.Null(pumpFailure);
     }
 
     [Fact]
