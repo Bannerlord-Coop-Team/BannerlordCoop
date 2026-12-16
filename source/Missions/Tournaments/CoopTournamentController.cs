@@ -1025,30 +1025,25 @@ public class CoopTournamentController : CoopMissionController
 
     private bool AreRuntimeStateAgentsResolved(NetworkTournamentRuntimeState state)
     {
+        var registry = coopMissionComponent.AgentRegistry;
         foreach (Guid agentId in TournamentRuntimeStateRules.GetAgents(state).Keys)
         {
-            bool registered = coopMissionComponent.AgentRegistry.TryGetAgentInfo(agentId, out _);
-            // Nothing respawns a horse whose rider is gone, so a departure that took it must not stall the state.
-            if (!registered &&
-                latestManifest.Agents.Any(data => data.MountAgentId == agentId &&
-                    !coopMissionComponent.AgentRegistry.TryGetAgentInfo(data.AgentId, out _)))
-            {
-                Logger.Debug(
-                    "[Tournament] Runtime state {Sequence} in {MatchId} skips horse {AgentId}, gone with its rider",
-                    state.Sequence,
-                    state.MatchId,
-                    agentId);
-                continue;
-            }
-            bool belongsToManifest = latestManifest.Agents.Any(data =>
-                data.AgentId == agentId || data.MountAgentId == agentId);
-            if (!belongsToManifest ||
+            TournamentAgentSpawnData spawn = FindManifestAgent(agentId);
+            if (spawn == null ||
                 !TournamentRuntimeAuthority.ShouldApplyHostAggregate(
                     agentId,
                     latestManifest,
                     snapshot,
                     session.OwnControllerId)) continue;
-            if (!registered) return false;
+            if (registry.TryGetAgentInfo(agentId, out _)) continue;
+            if (!TournamentRuntimeAuthority.IsMountOfDepartedRider(
+                    spawn, agentId, id => registry.TryGetAgentInfo(id, out _))) return false;
+
+            Logger.Debug(
+                "[Tournament] Runtime state {Sequence} in {MatchId} skips horse {AgentId}, gone with its rider",
+                state.Sequence,
+                state.MatchId,
+                agentId);
         }
         return true;
     }
