@@ -1244,7 +1244,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
             WeaponDropItemTracker.Begin();
             RunNativeAgentDrop(agent, EquipmentIndex.Weapon1);
             Assert.Empty(PublishedDrops(observer, agent));
-            AgentDropPatch.Publish(agent, EquipmentIndex.Weapon1, state.Weapon, WeaponDropItemTracker.End());
+            AgentDropPatch.Publish(
+                agent, EquipmentIndex.Weapon1, state.Weapon, WeaponDropItemTracker.End(), state.IsCasualty);
 
             Assert.Equal(1, AgentEquipmentShim.GetWeaponEntityLookupCount(agent));
             WeaponDropped dropped = Assert.Single(PublishedDrops(observer, agent));
@@ -3242,7 +3243,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     network,
                     objectManager,
                     spawner,
-                    observer.Resolve<IDeathDropTracker>());
+                    observer.Resolve<IDeathDropTracker>(),
+                    observer.Resolve<IWeaponDropClock>());
 
                 messageBroker.Publish(
                     this,
@@ -3977,7 +3979,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     network,
                     objectManager,
                     spawner,
-                    observer.Resolve<IDeathDropTracker>());
+                    observer.Resolve<IDeathDropTracker>(),
+                    observer.Resolve<IWeaponDropClock>());
                 using var pickupHandler = new WeaponPickupHandler(
                     agentRegistry,
                     worldItemRegistry,
@@ -5309,7 +5312,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                 observer.Resolve<IBattleNetwork>(),
                 observer.Resolve<IObjectManager>(),
                 new RecordingWorldItemSpawner(),
-                observer.Resolve<IDeathDropTracker>());
+                observer.Resolve<IDeathDropTracker>(),
+                observer.Resolve<IWeaponDropClock>());
             handler.ConfigureLocalHostProvider(() => true);
 
             MethodInfo getOrCreate = typeof(WeaponDropHandler).GetMethod(
@@ -5409,7 +5413,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                 network,
                 observer.Resolve<IObjectManager>(),
                 new RecordingWorldItemSpawner(),
-                observer.Resolve<IDeathDropTracker>());
+                observer.Resolve<IDeathDropTracker>(),
+                observer.Resolve<IWeaponDropClock>());
             handler.ConfigureLocalHostProvider(() => true);
             Guid worldItemId = Guid.NewGuid();
             Guid agentId = Guid.NewGuid();
@@ -5489,7 +5494,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                            network,
                            objectManager,
                            new RecordingWorldItemSpawner(),
-                           observer.Resolve<IDeathDropTracker>()))
+                           observer.Resolve<IDeathDropTracker>(),
+                           observer.Resolve<IWeaponDropClock>()))
                 {
                     host.ConfigureLocalHostProvider(() => true);
                     hostBroker.Publish(
@@ -5543,7 +5549,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     network,
                     objectManager,
                     joinerSpawner,
-                    observer.Resolve<IDeathDropTracker>());
+                    observer.Resolve<IDeathDropTracker>(),
+                    observer.Resolve<IWeaponDropClock>());
                 foreach (NetworkWeaponDropStateResponse state in catchUpStates)
                     joinerBroker.Publish(this, state);
                 Common.GameThread.Instance.Update(TimeSpan.Zero);
@@ -5633,7 +5640,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     network,
                     objectManager,
                     spawner,
-                    observer.Resolve<IDeathDropTracker>());
+                    observer.Resolve<IDeathDropTracker>(),
+                    observer.Resolve<IWeaponDropClock>());
 
                 NetworkWeaponDropped drop = CreateDropMessage(
                     Guid.NewGuid(),
@@ -5831,7 +5839,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
             objectManager,
             spawner,
             controllerIdProvider,
-            observer.Resolve<IDeathDropTracker>());
+            observer.Resolve<IDeathDropTracker>(),
+            observer.Resolve<IWeaponDropClock>());
 
     private static NetworkWeaponDropped CreateDropMessage(
         Guid agentId,

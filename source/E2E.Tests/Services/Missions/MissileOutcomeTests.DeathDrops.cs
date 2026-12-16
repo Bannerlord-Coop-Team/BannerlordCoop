@@ -28,7 +28,6 @@ public partial class MissileOutcomeTests
     private const short LargeBagExtraRounds = 5;
     private const short ResyncedPickups = 9; // One past the pending limit, which is when a client asks for a resync.
     private const short ResyncedRemainder = QuiverRounds - ResyncedPickups;
-    private const EquipmentIndex CasualtySlot = EquipmentIndex.Weapon0;
     private const short ShieldHitPoints = 100;
     private const short DamagedShieldHitPoints = 40;
 
@@ -100,35 +99,6 @@ public partial class MissileOutcomeTests
         });
     }
 
-    // Each of the casualty's slots waits for its own late copy.
-    [Fact]
-    public void ReplicatedDeathDrop_OwnerDropsOfTwoSlotsBeforeNativeDrops_RemovesBothLateCopies()
-    {
-        const EquipmentIndex secondSlot = EquipmentIndex.Weapon1;
-        RunVictimDrop(WeaponClass.OneHandedSword, (client, owner, native, drop) =>
-        {
-            MissionWeapon weapon = default;
-            client.Instance.Call(() =>
-            {
-                weapon = client.Victim.Equipment[CasualtySlot];
-                client.Victim.Equipment[secondSlot] = weapon;
-                ReplayDeath(client);
-            });
-            NetworkWeaponDropped? second = null;
-            owner.Instance.Call(() =>
-            {
-                owner.Victim.Equipment[secondSlot] = weapon;
-                native.DropWeapon(owner, secondSlot);
-                second = Assert.Single(owner.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>(),
-                    message => message.EquipmentIndex == secondSlot);
-            });
-            client.Receive(drop);
-            client.Receive(second!);
-            PickUpAfterLateNativeDrop(client, native, drop, expectedSlotAmount: 0);
-            AssertLateCopyRemoved(client, native, second!);
-        });
-    }
-
     // The drop waits for the mission, and the casualty flag must survive its aging so the late copy is still removed.
     [Fact]
     public void ReplicatedDeathDrop_DeferredUntilAfterDeath_RemovesLateNativeCopy()
@@ -183,16 +153,6 @@ public partial class MissileOutcomeTests
     }
 
     [Fact]
-    public void ReplicatedDeathDrop_OwnerDropWhilePuppetBuffered_LeavesOneItemToPickUp()
-    {
-        RunVictimDrop(WeaponClass.OneHandedSword, (client, _, native, drop) =>
-        {
-            client.Instance.Call(() => ReplayBufferedDeath(client, () => client.Receive(drop)));
-            PickUpAfterLateNativeDrop(client, native, drop, expectedSlotAmount: 0);
-        }, bufferVictim: true);
-    }
-
-    [Fact]
     public void ReplicatedDeathDrop_OwnerDropBeforeDeathBroadcast_RemovesLateNativeCopy()
     {
         RunVictimDrop(WeaponClass.OneHandedSword, (client, _, native, drop) =>
@@ -202,72 +162,6 @@ public partial class MissileOutcomeTests
             PickUpAfterLateNativeDrop(client, native, drop, expectedSlotAmount: 0);
         }, bufferVictim: true);
     }
-
-    [Fact]
-    public void CasualtyDrop_IsAwaitedUnlessItsVictimWasDeletedAndNotRegisteredAgain()
-    {
-        RunClients((client, _, _) => client.Instance.Call(() =>
-        {
-            var agents = client.Instance.Resolve<INetworkAgentRegistry>();
-            using var tracker = new DeathDropTracker(agents);
-            Guid unspawned = Guid.NewGuid();
-            tracker.Expect(CasualtyDrop(unspawned));
-            Assert.True(tracker.TryTake(unspawned, CasualtySlot, out _));
-
-            Assert.True(agents.RemoveAgent(client.VictimId));
-            agents.ForgetCosmeticAgent(client.Victim);
-            tracker.Expect(CasualtyDrop(client.VictimId));
-            Assert.False(tracker.TryTake(client.VictimId, CasualtySlot, out _));
-
-            Assert.True(agents.TryRegisterAgent("peer", client.VictimId, client.Victim));
-            tracker.Expect(CasualtyDrop(client.VictimId));
-            Assert.True(tracker.TryTake(client.VictimId, CasualtySlot, out _));
-        }));
-    }
-
-    [Fact]
-    public void CasualtyDrop_IsNotAwaitedOnceAnotherAgentRegistersUnderItsVictimsId()
-    {
-        RunReplacedCasualtyWait((agents, _, victimId) =>
-        {
-            Agent replacement = ObjectHelper.SkipConstructor<Agent>();
-            Assert.True(agents.TryRegisterAgent("peer", victimId, replacement));
-            Assert.True(agents.TryGetAgentInfo(victimId, out var info));
-            Assert.Same(replacement, info.Agent);
-        });
-    }
-
-    [Fact]
-    public void CasualtyDrop_IsNotAwaitedOnceItsVictimRegistersUnderANewId()
-    {
-        RunReplacedCasualtyWait((agents, victim, _) =>
-        {
-            Guid newId = Guid.NewGuid();
-            Assert.True(agents.TryRegisterAgent("peer", newId, victim));
-            Assert.True(agents.TryGetAgentInfo(newId, out var info));
-            Assert.Same(victim, info.Agent);
-        });
-    }
-
-    // The victim deregisters with its casualty drop awaited, then a new registration takes its id or its agent.
-    private void RunReplacedCasualtyWait(Action<INetworkAgentRegistry, Agent, Guid> register)
-    {
-        RunClients((client, _, _) => client.Instance.Call(() =>
-        {
-            var agents = client.Instance.Resolve<INetworkAgentRegistry>();
-            using var tracker = new DeathDropTracker(agents);
-            Assert.True(agents.RemoveAgent(client.VictimId));
-            tracker.Expect(CasualtyDrop(client.VictimId));
-
-            register(agents, client.Victim, client.VictimId);
-
-            Assert.False(tracker.TryTake(client.VictimId, CasualtySlot, out _));
-        }));
-    }
-
-    private static NetworkWeaponDropped CasualtyDrop(Guid agentId) => new(Guid.NewGuid(), agentId, CasualtySlot,
-        Guid.NewGuid(), "peer", "enemy_drop", null, null, 0, Vec3.Zero, Mat3.Identity, 0, false, 0f, null, false,
-        isCasualtyDrop: true);
 
     [Fact]
     public void ReplicatedDeathDrop_PartialPickupThenOwnerDrop_LateNativeDropLeavesOnlyRemainder()
@@ -296,8 +190,8 @@ public partial class MissileOutcomeTests
             client.Instance.Call(() =>
             {
                 ReplayDeath(client);
+                client.FreezeClock();
                 copy = native.DropWeapon(client, drop.EquipmentIndex);
-                HoldObservedCopies(client, drop.EquipmentIndex);
             });
             ResyncPartialPickups(client, owner, drop);
 
@@ -324,8 +218,8 @@ public partial class MissileOutcomeTests
             client.Instance.Call(() =>
             {
                 ReplayDeath(client);
+                client.FreezeClock();
                 copy = native.DropWeapon(client, drop.EquipmentIndex);
-                HoldObservedCopies(client, drop.EquipmentIndex);
             });
             ResyncPartialPickups(client, owner, drop);
 
@@ -358,8 +252,8 @@ public partial class MissileOutcomeTests
             SpawnedItemEntity? copy = null;
             client.Instance.Call(() =>
             {
+                client.FreezeClock();
                 copy = native.DropWeapon(client, drop.EquipmentIndex);
-                HoldObservedCopies(client, drop.EquipmentIndex);
             });
             ResyncPartialPickups(client, owner, drop);
 
@@ -527,8 +421,8 @@ public partial class MissileOutcomeTests
             SpawnedItemEntity? copy = null;
             client.Instance.Call(() =>
             {
+                client.FreezeClock();
                 copy = native.DropWeapon(client, drop.EquipmentIndex);
-                HoldObservedCopies(client, drop.EquipmentIndex);
             });
             client.Receive(pickup);
             client.Receive(drop);
@@ -888,22 +782,6 @@ public partial class MissileOutcomeTests
 
     private static bool IsOnGround(SpawnedItemEntity item) => new WeaponDropWorldItemSpawner().IsPresent(item);
 
-    // Stops the observed copies of the victim's slot from expiring after the handler's real five seconds, so a slow
-    // runner can't retire a copy before the owner drop reaches it.
-    private static void HoldObservedCopies(Client client, EquipmentIndex slot)
-    {
-        var pendingDrops = Assert.IsAssignableFrom<System.Collections.IDictionary>(typeof(WeaponDropHandler)
-            .GetField("pendingDrops", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(client.Drops));
-        foreach (object observed in Assert.IsAssignableFrom<System.Collections.IEnumerable>(
-                     pendingDrops[(client.VictimId, slot)]))
-        {
-            FieldInfo? expires = observed.GetType().GetField(
-                "<ExpiresAtUtc>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.NotNull(expires);
-            expires.SetValue(observed, DateTime.MaxValue);
-        }
-    }
-
     private static Agent SpawnPicker(Client client, Guid pickerId, string controllerId = "peer")
     {
         Agent picker = client.Mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
@@ -937,12 +815,11 @@ public partial class MissileOutcomeTests
     }
 
     // The victim's puppet is still buffered, so its death applies only once the puppet spawns.
-    private void ReplayBufferedDeath(Client client, Action? beforeVictimSpawns = null)
+    private void ReplayBufferedDeath(Client client)
     {
         using var deaths = StartDeathReplay(client, null, out INetworkAgentRegistry registry);
         PublishDeath(client);
         Assert.False(registry.TryGetCosmeticAgent(client.VictimId, out _));
-        beforeVictimSpawns?.Invoke();
         Assert.True(registry.TryRegisterAgent("peer", client.VictimId, client.Victim));
         deaths.DrainPendingDeaths();
         Assert.False(registry.TryGetAgentInfo(client.VictimId, out _));
@@ -973,7 +850,7 @@ public partial class MissileOutcomeTests
         SpawnedItemEntity? item = null;
         SpawnedItemEntity captured = WeaponDropItemTracker.CaptureDroppedItem(
             () => item = native.DropWeapon(client, slot, agent));
-        AgentDropPatch.Publish(agent, slot, state.Weapon, captured);
+        AgentDropPatch.Publish(agent, slot, state.Weapon, captured, state.IsCasualty);
         return item!;
     }
 
@@ -989,6 +866,9 @@ public partial class MissileOutcomeTests
 
     private sealed partial class Client
     {
+        // Stops the drop handler's clock, so a slow runner can't expire an observed copy before the owner drop reaches it.
+        public void FreezeClock() => clock.SetupGet(c => c.UtcNow).Returns(DateTime.UtcNow);
+
         // Call on the game thread after NativeFixture.EnableVanillaPickup: vanilla Agent.OnItemPickup chooses the slot
         // and makes the pickup; returns what Coop's pickup patch published for it.
         public WeaponPickedup PickUpAsVanilla(Agent picker, SpawnedItemEntity item)

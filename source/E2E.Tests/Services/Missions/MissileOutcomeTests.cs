@@ -1226,6 +1226,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         public WeaponDropHandler Drops { get; }
         public IDeathDropTracker DeathDrops { get; }
         private readonly WeaponPickupHandler pickups;
+        private readonly Mock<IWeaponDropClock> clock = new();
 
         public Client(EnvironmentInstance instance, MissionEngineFixture engine, NativeFixture native,
             ItemObject item, Guid shooterId, Guid victimId, INavalShipEngine? shipEngine, bool bufferVictim = false)
@@ -1264,8 +1265,9 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             Handler = new MissileHandler(Network, Broker, agents, new MissileOrientationCodec(), spawner, Items,
                 new MissionObjectPath(), instance.Resolve<IAgentVisualActionAccessor>(), shipEngine);
             DeathDrops = instance.Resolve<IDeathDropTracker>();
+            clock.SetupGet(c => c.UtcNow).Returns(() => DateTime.UtcNow);
             Drops = new WeaponDropHandler(agents, Items, Broker, Network, instance.Resolve<IObjectManager>(), spawner,
-                instance.Resolve<IControllerIdProvider>(), DeathDrops);
+                instance.Resolve<IControllerIdProvider>(), DeathDrops, clock.Object);
             // The controller id lets this client ask the host for a resync, as the production handler can.
             pickups = new WeaponPickupHandler(agents, Items, Network, Broker, instance.Resolve<IObjectManager>(),
                 instance.Resolve<IControllerIdProvider>());
