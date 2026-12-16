@@ -1,10 +1,11 @@
 ﻿using Autofac;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using Coop.Api;
 using GameInterface.AutoSync;
+using Coop.Api.AutoSync;
 using GameInterface.Registry.Auto;
 using Serilog;
 using System;

@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Configuration;
 using GameInterface.Services.Voice;
 using GameInterface.Services.UI.CoopOptions.Providers.VoiceTab.Sections;

@@ -1,4 +1,5 @@
 ﻿using Common.Commands;
+using Coop.Api.Commands;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Services.Shutdown;
 using Coop.Core.Server.Services.Shutdown.Commands;

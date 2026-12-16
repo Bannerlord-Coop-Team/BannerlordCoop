@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Serialization.External;
 using TaleWorlds.CampaignSystem;
 

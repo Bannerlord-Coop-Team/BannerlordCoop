@@ -1,4 +1,4 @@
-﻿namespace Common.Commands;
+﻿namespace Coop.Api.Commands;
 
 /// <summary>Where a <see cref="ICoopCommand"/> may run. Running it on the other side fails with <c>command_wrong_side</c>.</summary>
 public enum CoopCommandSide

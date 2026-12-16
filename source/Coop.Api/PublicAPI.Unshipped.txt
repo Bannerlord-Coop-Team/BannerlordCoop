@@ -1,56 +1,56 @@
-Common.Commands.CoopCommandCompletion
-Common.Commands.CoopCommandCompletion.Complete(Common.Commands.CoopCommandResult outcome) -> void
-Common.Commands.CoopCommandCompletion.CoopCommandCompletion() -> void
-Common.Commands.CoopCommandCompletion.Observe(System.Action<Common.Commands.CoopCommandResult> observer) -> void
-Common.Commands.CoopCommandResult
-Common.Commands.CoopCommandResult.Completion.get -> Common.Commands.CoopCommandCompletion
-Common.Commands.CoopCommandResult.CoopCommandResult(bool succeeded, string output, string errorCode = null) -> void
-Common.Commands.CoopCommandResult.CoopCommandResult(string acknowledgement, Common.Commands.CoopCommandCompletion completion) -> void
-Common.Commands.CoopCommandResult.ErrorCode.get -> string
-Common.Commands.CoopCommandResult.Output.get -> string
-Common.Commands.CoopCommandResult.Succeeded.get -> bool
-Common.Commands.CoopCommandSide
-Common.Commands.CoopCommandSide.Both = 0 -> Common.Commands.CoopCommandSide
-Common.Commands.CoopCommandSide.Client = 2 -> Common.Commands.CoopCommandSide
-Common.Commands.CoopCommandSide.Server = 1 -> Common.Commands.CoopCommandSide
-Common.Commands.ExpectedArgs
-Common.Commands.ExpectedArgs.Description.get -> string
-Common.Commands.ExpectedArgs.ExpectedArgs(string name, string description, bool isRequired = true) -> void
-Common.Commands.ExpectedArgs.IsRequired.get -> bool
-Common.Commands.ExpectedArgs.Name.get -> string
-Common.Commands.ICoopCommand
-Common.Commands.ICoopCommand.Description.get -> string
-Common.Commands.ICoopCommand.ExpectedArgs.get -> Common.Commands.IExpectedArgs[]
-Common.Commands.ICoopCommand.Name.get -> string
-Common.Commands.ICoopCommand.Prefix.get -> string
-Common.Commands.ICoopCommand.ProcessCommand(Common.Commands.ICoopCommandArgs args) -> Common.Commands.CoopCommandResult
-Common.Commands.ICoopCommand.Side.get -> Common.Commands.CoopCommandSide
-Common.Commands.ICoopCommandArgs
-Common.Commands.IExpectedArgs
-Common.Commands.IExpectedArgs.Description.get -> string
-Common.Commands.IExpectedArgs.IsRequired.get -> bool
-Common.Commands.IExpectedArgs.Name.get -> string
-Common.Messaging.CoopHandler
-Common.Messaging.CoopHandler.CoopHandler(Common.Messaging.IMessageBroker messageBroker, Coop.Api.ICoopRole role, Coop.Api.ICoopGameThread gameThread) -> void
-Common.Messaging.CoopHandler.Dispose() -> void
-Common.Messaging.CoopHandler.OnBoth<T>(System.Action<Common.Messaging.MessagePayload<T>> handler, bool runOnGameThread = true) -> void
-Common.Messaging.CoopHandler.OnClient<T>(System.Action<Common.Messaging.MessagePayload<T>> handler, bool runOnGameThread = true) -> void
-Common.Messaging.CoopHandler.OnServer<T>(System.Action<Common.Messaging.MessagePayload<T>> handler, bool runOnGameThread = true) -> void
-Common.Messaging.CoopHandler.Unsubscribe<T>(System.Action<Common.Messaging.MessagePayload<T>> handler) -> void
-Common.Messaging.ICommand
-Common.Messaging.IEvent
-Common.Messaging.IHandler
-Common.Messaging.IMessage
-Common.Messaging.IMessageBroker
-Common.Messaging.IMessageBroker.Publish<T>(object source, T message) -> void
-Common.Messaging.IMessageBroker.Subscribe<T>(System.Action<Common.Messaging.MessagePayload<T>> subscription) -> void
-Common.Messaging.IMessageBroker.Unsubscribe<T>(System.Action<Common.Messaging.MessagePayload<T>> subscription) -> void
-Common.Messaging.MessagePayload<T>
-Common.Messaging.MessagePayload<T>.MessagePayload(object source, T payload) -> void
-Common.Messaging.MessagePayload<T>.What.get -> T
-Common.Messaging.MessagePayload<T>.When.get -> System.DateTime
-Common.Messaging.MessagePayload<T>.Who.get -> object
-Common.Messaging.MessagePayload<T>.Who.set -> void
+Coop.Api.Commands.CoopCommandCompletion
+Coop.Api.Commands.CoopCommandCompletion.Complete(Coop.Api.Commands.CoopCommandResult outcome) -> void
+Coop.Api.Commands.CoopCommandCompletion.CoopCommandCompletion() -> void
+Coop.Api.Commands.CoopCommandCompletion.Observe(System.Action<Coop.Api.Commands.CoopCommandResult> observer) -> void
+Coop.Api.Commands.CoopCommandResult
+Coop.Api.Commands.CoopCommandResult.Completion.get -> Coop.Api.Commands.CoopCommandCompletion
+Coop.Api.Commands.CoopCommandResult.CoopCommandResult(bool succeeded, string output, string errorCode = null) -> void
+Coop.Api.Commands.CoopCommandResult.CoopCommandResult(string acknowledgement, Coop.Api.Commands.CoopCommandCompletion completion) -> void
+Coop.Api.Commands.CoopCommandResult.ErrorCode.get -> string
+Coop.Api.Commands.CoopCommandResult.Output.get -> string
+Coop.Api.Commands.CoopCommandResult.Succeeded.get -> bool
+Coop.Api.Commands.CoopCommandSide
+Coop.Api.Commands.CoopCommandSide.Both = 0 -> Coop.Api.Commands.CoopCommandSide
+Coop.Api.Commands.CoopCommandSide.Client = 2 -> Coop.Api.Commands.CoopCommandSide
+Coop.Api.Commands.CoopCommandSide.Server = 1 -> Coop.Api.Commands.CoopCommandSide
+Coop.Api.Commands.ExpectedArgs
+Coop.Api.Commands.ExpectedArgs.Description.get -> string
+Coop.Api.Commands.ExpectedArgs.ExpectedArgs(string name, string description, bool isRequired = true) -> void
+Coop.Api.Commands.ExpectedArgs.IsRequired.get -> bool
+Coop.Api.Commands.ExpectedArgs.Name.get -> string
+Coop.Api.Commands.ICoopCommand
+Coop.Api.Commands.ICoopCommand.Description.get -> string
+Coop.Api.Commands.ICoopCommand.ExpectedArgs.get -> Coop.Api.Commands.IExpectedArgs[]
+Coop.Api.Commands.ICoopCommand.Name.get -> string
+Coop.Api.Commands.ICoopCommand.Prefix.get -> string
+Coop.Api.Commands.ICoopCommand.ProcessCommand(Coop.Api.Commands.ICoopCommandArgs args) -> Coop.Api.Commands.CoopCommandResult
+Coop.Api.Commands.ICoopCommand.Side.get -> Coop.Api.Commands.CoopCommandSide
+Coop.Api.Commands.ICoopCommandArgs
+Coop.Api.Commands.IExpectedArgs
+Coop.Api.Commands.IExpectedArgs.Description.get -> string
+Coop.Api.Commands.IExpectedArgs.IsRequired.get -> bool
+Coop.Api.Commands.IExpectedArgs.Name.get -> string
+Coop.Api.Messaging.CoopHandler
+Coop.Api.Messaging.CoopHandler.CoopHandler(Coop.Api.Messaging.IMessageBroker messageBroker, Coop.Api.ICoopRole role, Coop.Api.ICoopGameThread gameThread) -> void
+Coop.Api.Messaging.CoopHandler.Dispose() -> void
+Coop.Api.Messaging.CoopHandler.OnBoth<T>(System.Action<Coop.Api.Messaging.MessagePayload<T>> handler, bool runOnGameThread = true) -> void
+Coop.Api.Messaging.CoopHandler.OnClient<T>(System.Action<Coop.Api.Messaging.MessagePayload<T>> handler, bool runOnGameThread = true) -> void
+Coop.Api.Messaging.CoopHandler.OnServer<T>(System.Action<Coop.Api.Messaging.MessagePayload<T>> handler, bool runOnGameThread = true) -> void
+Coop.Api.Messaging.CoopHandler.Unsubscribe<T>(System.Action<Coop.Api.Messaging.MessagePayload<T>> handler) -> void
+Coop.Api.Messaging.ICommand
+Coop.Api.Messaging.IEvent
+Coop.Api.Messaging.IHandler
+Coop.Api.Messaging.IMessage
+Coop.Api.Messaging.IMessageBroker
+Coop.Api.Messaging.IMessageBroker.Publish<T>(object source, T message) -> void
+Coop.Api.Messaging.IMessageBroker.Subscribe<T>(System.Action<Coop.Api.Messaging.MessagePayload<T>> subscription) -> void
+Coop.Api.Messaging.IMessageBroker.Unsubscribe<T>(System.Action<Coop.Api.Messaging.MessagePayload<T>> subscription) -> void
+Coop.Api.Messaging.MessagePayload<T>
+Coop.Api.Messaging.MessagePayload<T>.MessagePayload(object source, T payload) -> void
+Coop.Api.Messaging.MessagePayload<T>.What.get -> T
+Coop.Api.Messaging.MessagePayload<T>.When.get -> System.DateTime
+Coop.Api.Messaging.MessagePayload<T>.Who.get -> object
+Coop.Api.Messaging.MessagePayload<T>.Who.set -> void
 Coop.Api.CoopAddon
 Coop.Api.CoopAddon.CoopAddon() -> void
 Coop.Api.CoopAddonForAttribute
@@ -63,8 +63,8 @@ Coop.Api.ICoopAddonRegistrar.RegisterTransient<TService, TImplementation>() -> v
 Coop.Api.ICoopGameThread
 Coop.Api.ICoopGameThread.RunSafe(System.Action action) -> void
 Coop.Api.ICoopNetwork
-Coop.Api.ICoopNetwork.SendAll(Common.Messaging.IMessage message) -> void
-Coop.Api.ICoopNetwork.SendTo(object sender, Common.Messaging.IMessage message) -> void
+Coop.Api.ICoopNetwork.SendAll(Coop.Api.Messaging.IMessage message) -> void
+Coop.Api.ICoopNetwork.SendTo(object sender, Coop.Api.Messaging.IMessage message) -> void
 Coop.Api.ICoopObjects
 Coop.Api.ICoopObjects.TryGetId(object obj, out string id) -> bool
 Coop.Api.ICoopObjects.TryGetIdWithLogging(object obj, out string id) -> bool
@@ -78,23 +78,23 @@ Coop.Api.ICoopRole.IsClient.get -> bool
 Coop.Api.ICoopRole.IsServer.get -> bool
 abstract Coop.Api.CoopAddon.ApiVersion.get -> int
 const Coop.Api.CoopAddon.CurrentApiVersion = 1 -> int
-static Common.Messaging.MessagePayload<T>.explicit operator Common.Messaging.MessagePayload<T>(Common.Messaging.MessagePayload<Common.Messaging.IMessage> payload) -> Common.Messaging.MessagePayload<T>
-static Common.Messaging.MessagePayload<T>.implicit operator Common.Messaging.MessagePayload<Common.Messaging.IMessage>(Common.Messaging.MessagePayload<T> payload) -> Common.Messaging.MessagePayload<Common.Messaging.IMessage>
+static Coop.Api.Messaging.MessagePayload<T>.explicit operator Coop.Api.Messaging.MessagePayload<T>(Coop.Api.Messaging.MessagePayload<Coop.Api.Messaging.IMessage> payload) -> Coop.Api.Messaging.MessagePayload<T>
+static Coop.Api.Messaging.MessagePayload<T>.implicit operator Coop.Api.Messaging.MessagePayload<Coop.Api.Messaging.IMessage>(Coop.Api.Messaging.MessagePayload<T> payload) -> Coop.Api.Messaging.MessagePayload<Coop.Api.Messaging.IMessage>
 static Coop.Api.CoopServices.TryResolve<T>(out T service) -> bool
-virtual Common.Messaging.CoopHandler.OnDispose() -> void
+virtual Coop.Api.Messaging.CoopHandler.OnDispose() -> void
 virtual Coop.Api.CoopAddon.Register(Coop.Api.ICoopAddonRegistrar registrar) -> void
 Coop.Api.CoopObjectRegistry<T>
 Coop.Api.CoopObjectRegistry<T>.CoopObjectRegistry() -> void
 Coop.Api.CoopObjectRegistry<T>.RegisterExistingObject(string id, T obj) -> void
-GameInterface.AutoSync.IAutoSync
-GameInterface.AutoSync.IAutoSyncRegistry
-GameInterface.AutoSync.IAutoSyncRegistry.AddField(System.Reflection.FieldInfo field, bool debug = false, bool coalesce = false) -> void
-GameInterface.AutoSync.IAutoSyncRegistry.AddField<T, TValue>(System.Linq.Expressions.Expression<System.Func<T, TValue>> field, bool debug = false, bool coalesce = false) -> void
-GameInterface.AutoSync.IAutoSyncRegistry.AddField<T>(string name, bool debug = false, bool coalesce = false) -> void
-GameInterface.AutoSync.IAutoSyncRegistry.AddProperty(System.Reflection.PropertyInfo property, bool debug = false, bool coalesce = false) -> void
-GameInterface.AutoSync.IAutoSyncRegistry.AddProperty<T, TValue>(System.Linq.Expressions.Expression<System.Func<T, TValue>> property, bool debug = false, bool coalesce = false) -> void
-GameInterface.AutoSync.IAutoSyncRegistry.AddProperty<T>(string name, bool debug = false, bool coalesce = false) -> void
-GameInterface.AutoSync.IAutoSyncRegistry.AddTargetMethod(System.Type type, System.Reflection.MethodInfo method) -> bool
+Coop.Api.AutoSync.IAutoSync
+Coop.Api.AutoSync.IAutoSyncRegistry
+Coop.Api.AutoSync.IAutoSyncRegistry.AddField(System.Reflection.FieldInfo field, bool debug = false, bool coalesce = false) -> void
+Coop.Api.AutoSync.IAutoSyncRegistry.AddField<T, TValue>(System.Linq.Expressions.Expression<System.Func<T, TValue>> field, bool debug = false, bool coalesce = false) -> void
+Coop.Api.AutoSync.IAutoSyncRegistry.AddField<T>(string name, bool debug = false, bool coalesce = false) -> void
+Coop.Api.AutoSync.IAutoSyncRegistry.AddProperty(System.Reflection.PropertyInfo property, bool debug = false, bool coalesce = false) -> void
+Coop.Api.AutoSync.IAutoSyncRegistry.AddProperty<T, TValue>(System.Linq.Expressions.Expression<System.Func<T, TValue>> property, bool debug = false, bool coalesce = false) -> void
+Coop.Api.AutoSync.IAutoSyncRegistry.AddProperty<T>(string name, bool debug = false, bool coalesce = false) -> void
+Coop.Api.AutoSync.IAutoSyncRegistry.AddTargetMethod(System.Type type, System.Reflection.MethodInfo method) -> bool
 virtual Coop.Api.CoopObjectRegistry<T>.DestroyMethods.get -> System.Collections.Generic.IEnumerable<System.Reflection.MethodBase>
 virtual Coop.Api.CoopObjectRegistry<T>.OnClientCreated(T obj, string id) -> void
 virtual Coop.Api.CoopObjectRegistry<T>.OnClientDestroyed(T obj, string id) -> void
@@ -119,7 +119,7 @@ Coop.Api.ICoopLogger.Warning(System.Exception exception, string messageTemplate,
 Coop.Api.ICoopLogger.Warning(string messageTemplate, params object[] args) -> void
 static Coop.Api.CoopLogManager.GetLogger(System.Type type) -> Coop.Api.ICoopLogger
 static Coop.Api.CoopLogManager.GetLogger<T>() -> Coop.Api.ICoopLogger
-Coop.Api.ICoopNetwork.SendToPlayer(string heroId, Common.Messaging.IMessage message) -> bool
+Coop.Api.ICoopNetwork.SendToPlayer(string heroId, Coop.Api.Messaging.IMessage message) -> bool
 Coop.Api.ICoopPlayers.Disconnect(string heroId, string reason) -> bool
 Coop.Api.ICoopPlayers.ShowMessage(string heroId, string text) -> bool
 Coop.Api.ICoopPlayers.TryActAsPlayer(string heroId, out System.IDisposable scope) -> bool
@@ -139,7 +139,7 @@ Coop.Api.PlayerJoined.PlayerJoined(string heroId) -> void
 static Coop.Api.CoopObjectRegistry<T>.AllConstructors() -> System.Collections.Generic.IEnumerable<System.Reflection.MethodBase>
 virtual Coop.Api.CoopObjectRegistry<T>.Constructors.get -> System.Collections.Generic.IEnumerable<System.Reflection.MethodBase>
 virtual Coop.Api.CoopObjectRegistry<T>.RegisterAllObjects() -> void
-Coop.Api.ICoopNetwork.SendAllExcept(object sender, Common.Messaging.IMessage message) -> void
-Coop.Api.ICoopNetwork.SendToServer(Common.Messaging.IMessage message) -> void
-static Common.Commands.CoopCommandResult.Fail(string output, string errorCode = "command_failed") -> Common.Commands.CoopCommandResult
-static Common.Commands.CoopCommandResult.Ok(string output) -> Common.Commands.CoopCommandResult
+Coop.Api.ICoopNetwork.SendAllExcept(object sender, Coop.Api.Messaging.IMessage message) -> void
+Coop.Api.ICoopNetwork.SendToServer(Coop.Api.Messaging.IMessage message) -> void
+static Coop.Api.Commands.CoopCommandResult.Fail(string output, string errorCode = "command_failed") -> Coop.Api.Commands.CoopCommandResult
+static Coop.Api.Commands.CoopCommandResult.Ok(string output) -> Coop.Api.Commands.CoopCommandResult

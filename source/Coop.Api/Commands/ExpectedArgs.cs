@@ -1,6 +1,6 @@
 ﻿using System;
 
-namespace Common.Commands;
+namespace Coop.Api.Commands;
 
 /// <summary>One argument a <see cref="ICoopCommand"/> takes, used to check the arguments and print its usage.</summary>
 public interface IExpectedArgs

@@ -40,9 +40,9 @@ public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
             var objects = start.Compilation.GetTypeByMetadataName("Coop.Api.ICoopObjects");
             var players = start.Compilation.GetTypeByMetadataName("Coop.Api.ICoopPlayers");
             var gameThread = start.Compilation.GetTypeByMetadataName("Coop.Api.ICoopGameThread");
-            var payload = start.Compilation.GetTypeByMetadataName("Common.Messaging.MessagePayload`1");
+            var payload = start.Compilation.GetTypeByMetadataName("Coop.Api.Messaging.MessagePayload`1");
             var protoContract = start.Compilation.GetTypeByMetadataName("ProtoBuf.ProtoContractAttribute");
-            var coopHandler = start.Compilation.GetTypeByMetadataName("Common.Messaging.CoopHandler");
+            var coopHandler = start.Compilation.GetTypeByMetadataName("Coop.Api.Messaging.CoopHandler");
             if (objects == null || players == null || gameThread == null || payload == null || protoContract == null || coopHandler == null) return;
 
             start.RegisterOperationAction(operationContext =>

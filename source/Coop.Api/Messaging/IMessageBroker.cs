@@ -1,6 +1,6 @@
 ﻿using System;
 
-namespace Common.Messaging;
+namespace Coop.Api.Messaging;
 
 /// <summary>
 /// Publishes messages to their subscribers, and is how a handler hears about local events and received network messages.

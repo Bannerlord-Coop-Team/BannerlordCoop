@@ -1,5 +1,5 @@
 ﻿using Autofac;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Serialization;
 using GameInterface.AutoSync.Builders;
 using HarmonyLib;

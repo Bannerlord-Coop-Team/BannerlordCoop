@@ -123,7 +123,7 @@ public class ServerBattleCompletionHandlerKeptHostTests : IDisposable
     }
 
     // Publishes on the server and waits for the handler's serialized game-thread work.
-    private void Publish<T>(T message) where T : Common.Messaging.IEvent
+    private void Publish<T>(T message) where T : Coop.Api.Messaging.IEvent
     {
         broker.Publish(this, message);
         GameThread.Run(() => { }, blocking: true);

@@ -1,4 +1,4 @@
-﻿namespace Common.Messaging
+﻿namespace Coop.Api.Messaging
 {
     /// <summary>
     /// A command drives functionality rather than reacting to it like

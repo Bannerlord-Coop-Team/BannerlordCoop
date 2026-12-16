@@ -5,7 +5,7 @@ namespace Coop.Api.Analyzers.Tests;
 public class WeakSubscriptionAnalyzerTests
 {
     private const string Source = @"
-using Common.Messaging;
+using Coop.Api.Messaging;
 
 public readonly struct Thing : IEvent { }
 

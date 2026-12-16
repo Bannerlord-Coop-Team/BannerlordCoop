@@ -5,7 +5,7 @@ namespace Coop.Api.Analyzers.Tests;
 public class NetworkMessageContractAnalyzerTests
 {
     private const string Source = @"
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Api;
 using ProtoBuf;
 

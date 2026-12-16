@@ -8,6 +8,7 @@ using Autofac.Core.Registration;
 using Autofac.Core.Resolving.Pipeline;
 using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using Common.Logging;
 using Common.Network;
 using Common.PacketHandlers;

@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Services.Banners.Messages;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans.Data;

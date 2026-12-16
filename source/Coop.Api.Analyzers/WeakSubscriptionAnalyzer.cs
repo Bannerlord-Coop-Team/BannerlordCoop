@@ -33,7 +33,7 @@ public sealed class WeakSubscriptionAnalyzer : DiagnosticAnalyzer
 
         context.RegisterCompilationStartAction(start =>
         {
-            var broker = start.Compilation.GetTypeByMetadataName("Common.Messaging.IMessageBroker");
+            var broker = start.Compilation.GetTypeByMetadataName("Coop.Api.Messaging.IMessageBroker");
             if (broker == null) return;
 
             start.RegisterOperationAction(operationContext => AnalyzeInvocation(operationContext, broker), OperationKind.Invocation);

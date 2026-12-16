@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Services.Towns.Data;
 using System.Collections.Generic;
 using System.Linq;

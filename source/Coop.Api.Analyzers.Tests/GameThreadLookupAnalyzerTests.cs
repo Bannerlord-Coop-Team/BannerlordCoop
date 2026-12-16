@@ -5,7 +5,7 @@ namespace Coop.Api.Analyzers.Tests;
 public class GameThreadLookupAnalyzerTests
 {
     private const string Source = @"
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Api;
 using ProtoBuf;
 
@@ -70,7 +70,7 @@ public class ThingHandler : IHandler
     public async Task LookupInsideRunSafe_LambdaHasError_IsNotReported()
     {
         const string source = @"
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Api;
 using ProtoBuf;
 
@@ -106,7 +106,7 @@ public class ThingHandler
     public async Task LookupInCoopHandlerMethod_IsReportedOnlyWhenOptedOutOfTheGameThread()
     {
         const string source = @"
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Api;
 using ProtoBuf;
 

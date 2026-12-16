@@ -1,5 +1,5 @@
 using TaleWorlds.Localization;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.UI;
 using GameInterface.Services.UI.CoopOptions;
 using GameInterface.Services.UI.CoopOptions.Providers;

@@ -35,7 +35,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             var component = new Mock<ICoopMissionComponent>();
             component.SetupGet(value => value.AgentRegistry).Returns(registry);
             var casualties = new CasualtyAttributionMap();
-            using var fielder = new ReinforcementFielder(client.Resolve<Common.Messaging.IMessageBroker>(), client.ObjectManager,
+            using var fielder = new ReinforcementFielder(client.Resolve<Coop.Api.Messaging.IMessageBroker>(), client.ObjectManager,
                 component.Object, Mock.Of<IBattleSession>(), Mock.Of<IBattleDeploymentCoordinator>(),
                 Mock.Of<IAgentFormationAssigner>(), casualties, new BattleAgentBudget());
             var character = (CharacterObject)Game.Current.PlayerTroop;
@@ -79,7 +79,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             var component = new Mock<ICoopMissionComponent>();
             component.SetupGet(value => value.AgentRegistry).Returns(registry);
             var casualties = new CasualtyAttributionMap();
-            using var fielder = new ReinforcementFielder(client.Resolve<Common.Messaging.IMessageBroker>(), client.ObjectManager,
+            using var fielder = new ReinforcementFielder(client.Resolve<Coop.Api.Messaging.IMessageBroker>(), client.ObjectManager,
                 component.Object, Mock.Of<IBattleSession>(), Mock.Of<IBattleDeploymentCoordinator>(),
                 Mock.Of<IAgentFormationAssigner>(), casualties, new BattleAgentBudget());
             var character = (CharacterObject)Game.Current.PlayerTroop;

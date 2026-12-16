@@ -1,4 +1,4 @@
-﻿using GameInterface.AutoSync;
+﻿using Coop.Api.AutoSync;
 
 namespace E2E.TestAddon;
 

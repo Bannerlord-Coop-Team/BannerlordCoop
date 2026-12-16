@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Api;
 using Moq;
 using System.Runtime.CompilerServices;

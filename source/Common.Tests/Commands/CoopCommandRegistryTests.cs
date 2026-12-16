@@ -1,4 +1,5 @@
 ﻿using Common.Commands;
+using Coop.Api.Commands;
 using Moq;
 using Serilog;
 using System.Linq;

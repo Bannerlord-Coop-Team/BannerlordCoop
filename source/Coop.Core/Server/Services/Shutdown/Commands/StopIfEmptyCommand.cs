@@ -1,4 +1,4 @@
-﻿using Common.Commands;
+﻿using Coop.Api.Commands;
 using Common.Logging;
 using Coop.Core.Server.Connections;
 using Serilog;

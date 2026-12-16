@@ -2,7 +2,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace Common.Messaging;
+namespace Coop.Api.Messaging;
 
 /// <summary>
 /// Optional base for a handler. Each subscription runs on one side, on the game thread by default, stays alive as long as
