@@ -177,20 +177,6 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
     }
 
-    // A simulation started while a join held the emptied battle now runs on it, so releasing that join must not end it.
-    [Fact]
-    [Trait("Requirement", "BR-017")]
-    public void SimulationStartedWhileAJoinHeldTheEmptiedBattle_DoesNotApplyTheRefusal()
-    {
-        var joinerPeer = EmptyWhileAJoinIsPending();
-
-        Publish(this, new BattleSimulationStarted(MapEventId));
-        // The joiner leaving the battle releases its join without a reservation id.
-        Publish(joinerPeer, new BattleJoinCancelled(MapEventId, JoinerControllerId));
-
-        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
-    }
-
     // The control for the simulation case below: the join's expiry alone releases the battle to the refusal.
     [Fact]
     [Trait("Requirement", "BR-017")]

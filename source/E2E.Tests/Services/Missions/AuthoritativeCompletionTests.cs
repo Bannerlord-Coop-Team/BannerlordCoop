@@ -178,12 +178,10 @@ public class AuthoritativeCompletionTests : MapEventTestBase
         var mapEventId = SetupAlliedPlayersWithHost();
         var leader = Clients.First();
         var ally = Clients.Last();
-        Server.Call(() =>
-        {
-            Server.Resolve<IBattleHostRegistry>().Set(mapEventId,
-                new BattleHostAssignment(GuestControllerId, Array.Empty<string>()));
-            Assert.True(Server.Resolve<IMissionManager>().TryEnterMission(ally.NetPeer, GuestControllerId, mapEventId, out _));
-        });
+        Server.Call(() => Server.Resolve<IBattleHostRegistry>().Set(mapEventId,
+            new BattleHostAssignment(GuestControllerId, Array.Empty<string>())));
+        // Entered through the membership handler, so the mission has a start that the leader's later Leave follows.
+        Server.SimulateMessage(ally.NetPeer, new NetworkMissionEntered(GuestControllerId, mapEventId, 0));
         SetMockPlayerEncounter(leader);
         SetMockPlayerEncounter(ally);
         var disabled = LeaveDisabledMethods();
