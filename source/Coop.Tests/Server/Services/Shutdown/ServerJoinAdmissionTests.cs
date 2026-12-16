@@ -54,6 +54,14 @@ public class ServerJoinAdmissionTests
     private const string RestartingPopup = "The server is restarting. Try again in a few minutes.";
     private const string PasswordPopup = "The server password is incorrect.";
     private const string SaveName = "MP";
+    private const string RetryingNotice = "Retrying connection to server...";
+    // LiteNetLib datagram layout the external waker answers with.
+    private const byte PacketPropertyMask = 0x1F;
+    private const byte ConnectRequestProperty = 0x05;
+    private const byte ConnectionNumberMask = 0x60;
+    private const byte DisconnectProperty = 0x07;
+    private const int ConnectTimeOffset = 5;
+    private const int WakerReplyLength = 11;
 
     [Fact]
     public void Admission_StartsOpenAndTogglesBothWays()
@@ -165,6 +173,7 @@ public class ServerJoinAdmissionTests
         Assert.Equal(new byte[] { 40, 85 }, ReceivedProgress(broker).Distinct());
         Assert.Empty(broker.GetMessagesFromType<SendPopupMessage>());
         Assert.Empty(broker.GetMessagesFromType<EndCoopMode>());
+        Assert.DoesNotContain(broker.GetMessagesFromType<ShowLocalizedInformation>(), message => message.Text.ToString() == RetryingNotice);
     }
 
     // The external waker emits raw datagrams, so this pins the documented bytes against LiteNetLib's real client.
@@ -184,10 +193,10 @@ public class ServerJoinAdmissionTests
             {
                 var from = new IPEndPoint(IPAddress.Any, 0);
                 byte[] request = waker.Receive(ref from);
-                if ((request[0] & 0x1F) != 0x05 || request.Length < 13) continue;
+                if ((request[0] & PacketPropertyMask) != ConnectRequestProperty || request.Length < ConnectTimeOffset + sizeof(long)) continue;
 
                 // LiteNetLib resends a request with the same connect time, so answer each attempt once.
-                long connectTime = BitConverter.ToInt64(request, 5);
+                long connectTime = BitConverter.ToInt64(request, ConnectTimeOffset);
                 if (!answered.TryGetValue(connectTime, out byte progress))
                 {
                     if (progressPerAttempt.Count == 0) continue;
@@ -195,11 +204,7 @@ public class ServerJoinAdmissionTests
                     answered[connectTime] = progress;
                 }
 
-                byte[] reply = new byte[11];
-                reply[0] = (byte)((request[0] & 0x60) | 0x07);
-                Buffer.BlockCopy(request, 5, reply, 1, 8);
-                reply[9] = (byte)ConnectionRejectCode.ServerLoading;
-                reply[10] = progress;
+                byte[] reply = WakerReply(request, progress);
                 waker.Send(reply, reply.Length, from);
             }
         };
@@ -468,6 +473,17 @@ public class ServerJoinAdmissionTests
             Mock.Of<IReliableMessageBatcher<NetPeer>>(), session);
         client.Start();
         return client;
+    }
+
+    // Builds the documented waker reply: a Disconnect echoing the request's connect time, then ServerLoading and progress.
+    private static byte[] WakerReply(byte[] request, byte progress)
+    {
+        byte[] reply = new byte[WakerReplyLength];
+        reply[0] = (byte)((request[0] & ConnectionNumberMask) | DisconnectProperty);
+        Buffer.BlockCopy(request, ConnectTimeOffset, reply, 1, sizeof(long));
+        reply[9] = (byte)ConnectionRejectCode.ServerLoading;
+        reply[10] = progress;
+        return reply;
     }
 
     private static byte[] ReceivedProgress(TestMessageBroker broker) =>

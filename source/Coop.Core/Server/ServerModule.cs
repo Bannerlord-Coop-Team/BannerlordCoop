@@ -132,7 +132,7 @@ public class ServerModule : CommonModule
 
         // Graceful restart, in Release too.
         builder.RegisterType<ServerJoinAdmission>().As<IServerJoinAdmission>().InstancePerLifetimeScope();
-        // Boot progress that joins are refused with until the hosting controller reports done.
+        // Join hold the hosting controller sets on a listening server; the external waker covers the cold start.
         builder.RegisterType<ServerLoadProgress>().As<IServerLoadProgress>().InstancePerLifetimeScope();
         builder.RegisterType<SetLoadProgressCommand>().As<ICoopCommand>().InstancePerDependency();
         // AutoActivate so it sees the GameLoaded save name.

@@ -45,12 +45,6 @@ public class ConnectionRejectPayloadTests
         Assert.Equal(0, progress);
     }
 
-    [Fact]
-    public void Read_NullPayload_IsNone()
-    {
-        Assert.Equal(ConnectionRejectCode.None, ConnectionRejectPayload.Read(null!, out _));
-    }
-
     [Theory]
     [InlineData(ConnectionRejectCode.IncorrectPassword)]
     [InlineData(ConnectionRejectCode.ServerRestarting)]

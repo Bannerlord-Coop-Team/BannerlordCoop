@@ -49,8 +49,6 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
     private bool isConnected = false;
     private bool reconnectPending = false;
     private DateTime reconnectAfter = DateTime.MinValue;
-    // The loading screen shows the server's progress, so its retries skip the retrying notice.
-    private bool retryingWhileServerLoads = false;
 
     public CoopClient(
         INetworkConfig config,
@@ -139,7 +137,7 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
             {
                 Logger.Debug("Server is loading ({Progress}%), retrying", loadProgress);
                 messageBroker.Publish(this, new ServerLoadProgressReceived(loadProgress));
-                ScheduleReconnect(ServerLoadingRetryDelay, whileServerLoads: true);
+                ScheduleReconnect(ServerLoadingRetryDelay);
                 return;
             }
 
@@ -167,14 +165,17 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         {
             // During auto-connect, the client may attempt to connect before the server has finished
             // registering game objects and opened joining. Schedule a retry until it's accepted.
-            Logger.Warning("Connection attempt failed ({Reason}), retrying in 3 seconds...", disconnectInfo.Reason);
-            ScheduleReconnect(ConnectionFailedRetryDelay, whileServerLoads: false);
+            Logger.Warning("Connection attempt failed ({Reason}), retrying in {DelaySeconds} seconds...", disconnectInfo.Reason, ConnectionFailedRetryDelay.TotalSeconds);
+            var retryingText = new TextObject("{=str_coop_connection_retrying}Retrying connection to server...");
+            messageBroker.Publish(this, new ShowLocalizedInformation(retryingText));
+            Logger.Information("Retrying connection to {Endpoint}...", ServerEndpoint);
+            ScheduleReconnect(ConnectionFailedRetryDelay);
         }
     }
 
-    private void ScheduleReconnect(TimeSpan delay, bool whileServerLoads)
+    // Arms Update to reconnect once delay has passed.
+    private void ScheduleReconnect(TimeSpan delay)
     {
-        retryingWhileServerLoads = whileServerLoads;
         reconnectAfter = DateTime.UtcNow + delay;
         reconnectPending = true;
     }
@@ -328,13 +329,6 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         if (reconnectPending && DateTime.UtcNow >= reconnectAfter)
         {
             reconnectPending = false;
-
-            if (!retryingWhileServerLoads)
-            {
-                var retryingText = new TextObject("{=str_coop_connection_retrying}Retrying connection to server...");
-                messageBroker.Publish(this, new ShowLocalizedInformation(retryingText));
-                Logger.Information("Retrying connection to {Endpoint}...", ServerEndpoint);
-            }
             netManager.Connect(ServerEndpoint, Config.Token);
         }
     }

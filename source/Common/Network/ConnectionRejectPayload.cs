@@ -6,7 +6,9 @@ namespace Common.Network;
 /// <summary>Writes and reads the bytes a server attaches to a rejected LiteNetLib connection: a <see cref="ConnectionRejectCode"/>, then a progress byte for <see cref="ConnectionRejectCode.ServerLoading"/>.</summary>
 /// <remarks>
 /// An external waker answers the client's ConnectRequest datagram <c>req</c> (<c>req[0] &amp; 0x1F == 0x05</c>) with 11 bytes:
-/// <c>(req[0] &amp; 0x60) | 0x07</c>, <c>req[5..12]</c> (the connect time), <c>0x03</c>, then progress 0-100; progress above 100 reads as 100.
+/// byte 0 = <c>(req[0] &amp; 0x60) | 0x07</c> (LiteNetLib Disconnect, keeping the request's connection number);
+/// bytes 1-8 = the 8-byte connect time starting at <c>req[5]</c>; byte 9 = <c>0x03</c> (<see cref="ConnectionRejectCode.ServerLoading"/>);
+/// byte 10 = progress, where above 100 reads as 100.
 /// </remarks>
 public static class ConnectionRejectPayload
 {
