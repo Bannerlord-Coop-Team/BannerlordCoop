@@ -19,6 +19,7 @@ using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using Xunit;
 using Xunit.Abstractions;
@@ -186,6 +187,19 @@ public class AuthoritativeCompletionTests : MapEventTestBase
         SetMockPlayerEncounter(leader);
         SetMockPlayerEncounter(ally);
         var disabled = LeaveDisabledMethods();
+        MobileParty[] playerParties = null;
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            var playerManager = Server.Resolve<IPlayerManager>();
+            playerParties = new[] { HostControllerId, GuestControllerId }.Select(controllerId =>
+            {
+                Assert.True(playerManager.TryGetPlayer(controllerId, out var player));
+                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party));
+                return party;
+            }).ToArray();
+            Assert.All(playerParties, party => Assert.Same(mapEvent, party.Party.MapEventSide?.MapEvent));
+        });
 
         // The leader clicks Leave on its encounter menu, which sends its finalize.
         leader.Call(() =>
@@ -202,6 +216,8 @@ public class AuthoritativeCompletionTests : MapEventTestBase
 
         RetreatsOnServer(ally, GuestControllerId, mapEventId, disabled);
 
+        // A party still on a side of the battle stays stuck in it on the map.
+        Server.Call(() => Assert.All(playerParties, party => Assert.Null(party.Party.MapEventSide)));
         AssertMapEventRemoved(Server, mapEventId);
         foreach (var client in Clients)
             AssertMapEventRemoved(client, mapEventId);
