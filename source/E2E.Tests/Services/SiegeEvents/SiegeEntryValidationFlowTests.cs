@@ -61,16 +61,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         var context = CreateEntryContext(client);
         var farPosition = Position(900f, 900f);
 
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(
-                context.PartyId,
-                out var party));
-            using (new AllowedThread())
-            {
-                party.Position = farPosition;
-            }
-        });
+        MoveServerParty(context, farPosition);
 
         client.Call(() => client.Resolve<INetwork>().SendAll(
             new NetworkRequestStartSettlementEncounter(
@@ -618,6 +609,8 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
 
         MoveServerPartyToGate(context);
         now = 2 * retryDelay;
+        using var activation = new MethodCallRecorder(Priority.Last,
+            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) }));
         ArriveAtGate();
 
         Assert.Equal(3, client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>().Count());
@@ -633,6 +626,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
             Assert.True(client.ObjectManager.TryGetObject<Settlement>(context.SettlementId, out var settlement));
             Assert.Same(settlement, PlayerEncounter.EncounterSettlement);
         });
+        Assert.Equal(new[] { "town_outside" }, activation.MenusFor(client));
     }
 
     [Fact]
