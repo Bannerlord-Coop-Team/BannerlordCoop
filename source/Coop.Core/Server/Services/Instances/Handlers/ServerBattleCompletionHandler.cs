@@ -299,10 +299,11 @@ public class ServerBattleCompletionHandler : IHandler
             instanceId);
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
         // The finalize runs inline on the game thread, so the map event already shows whether it succeeded.
-        if (!mapEvent.IsFinalized)
+        bool finalized = mapEvent.IsFinalized;
+        if (!finalized)
             Logger.Warning("Emptied battle {Instance} is still open after its refused finalize; its side leader stays in it",
                 instanceId);
-        missionManager.CompleteInstanceConclusion(instanceId, succeeded: mapEvent.IsFinalized);
+        missionManager.CompleteInstanceConclusion(instanceId, succeeded: finalized);
     }
 
     private void Handle_SideLeaderFinalizeRefused(MessagePayload<SideLeaderFinalizeRefused> payload)

@@ -123,6 +123,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
 
     // A kept host's result that the leader contradicts is not settled when the mission empties: Q7 concludes it later.
     [Fact]
+    [Trait("Requirement", "BR-017")]
     public void ConflictingResultWithAKeptHost_ConcludesAtTheDeadlineInsteadOfFinalizing()
     {
         SetAssignment(keptAfterResult: false);
@@ -148,6 +149,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
 
     // A join held the first abandonment, so the joiner's mission is a new one that needs its own Leave (BR-104).
     [Fact]
+    [Trait("Requirement", "BR-017")]
     public void NewMissionAfterAHeldAbandonment_DoesNotApplyTheOldRefusal()
     {
         var joinerPeer = EmptyWhileAJoinIsPending();

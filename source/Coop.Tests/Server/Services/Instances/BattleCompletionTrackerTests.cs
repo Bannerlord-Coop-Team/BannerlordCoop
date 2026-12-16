@@ -388,9 +388,11 @@ public class BattleCompletionTrackerTests
         Assert.False(tracker.TryRecordResult(
             "battle", "host", BattleState.AttackerVictory, 1, new[] { "host", "peer" }, "host", 1, out _));
 
+        Assert.False(tracker.HasRefusedFinalize("battle"));
         Assert.False(tracker.TryTakeRefusedFinalize("battle"));
         tracker.HostAssigned("battle", "peer", 2);
 
+        Assert.True(tracker.HasRefusedFinalize("battle"));
         Assert.True(tracker.TryTakeRefusedFinalize("battle"));
         Assert.False(tracker.TryTakeRefusedFinalize("battle"));
     }

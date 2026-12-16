@@ -43,7 +43,7 @@ public interface IBattleCompletionTracker
     /// <summary>Keeps the battle's refused finalize, unless it arrived before the current mission started.</summary>
     void RecordRefusedFinalize(string instanceId, long arrivedAt);
 
-    /// <summary>Whether the battle has a kept refused finalize, without consuming it.</summary>
+    /// <summary>Whether <see cref="TryTakeRefusedFinalize"/> would take the refusal now, without consuming it.</summary>
     bool HasRefusedFinalize(string instanceId);
 
     /// <summary>Consumes the refusal only when there is no host result waiting for consensus.</summary>
@@ -211,7 +211,7 @@ public class BattleCompletionTracker : IBattleCompletionTracker
             return false;
 
         lock (gate)
-            return refusedFinalizes.Contains(instanceId);
+            return CanTakeRefusedFinalize(instanceId);
     }
 
     public bool TryTakeRefusedFinalize(string instanceId)
@@ -221,10 +221,11 @@ public class BattleCompletionTracker : IBattleCompletionTracker
 
         lock (gate)
         {
-            if (authoritativeReports.ContainsKey(instanceId))
+            if (!CanTakeRefusedFinalize(instanceId))
                 return false;
 
-            return refusedFinalizes.Remove(instanceId);
+            refusedFinalizes.Remove(instanceId);
+            return true;
         }
     }
 
@@ -333,6 +334,10 @@ public class BattleCompletionTracker : IBattleCompletionTracker
         concludedState = hostReport.BattleState;
         return true;
     }
+
+    // A refusal waits while a host result is held for consensus.
+    private bool CanTakeRefusedFinalize(string instanceId) =>
+        refusedFinalizes.Contains(instanceId) && !authoritativeReports.ContainsKey(instanceId);
 
     // Whether every given member reported the given state.
     private static bool AllReportsMatch(Dictionary<string, BattleResultReport> instanceReports, IEnumerable<string> members,
