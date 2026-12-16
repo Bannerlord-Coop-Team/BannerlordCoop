@@ -16,19 +16,22 @@ namespace GameInterface.Services.Addons;
 public class AddonRegistry<T> : AutoRegistryBase<T> where T : class
 {
     private readonly CoopObjectRegistry<T> addonRegistry;
+    private readonly ILoadedCoopAddons loadedAddons;
 
     public AddonRegistry(
         CoopObjectRegistry<T> addonRegistry,
         ILogger logger,
         IAutoRegistryFactory autoRegistryFactory,
-        IObjectManager objectManager)
+        IObjectManager objectManager,
+        ILoadedCoopAddons loadedAddons)
         : base(logger, objectManager)
     {
         this.addonRegistry = addonRegistry;
+        this.loadedAddons = loadedAddons;
 
-        // The factory reads these last, so a null would fail it with the type already half registered.
-        if (addonRegistry.DestroyMethods.Contains(null))
-            throw new ArgumentException($"{addonRegistry.GetType().FullName}.{nameof(DestroyMethods)} has a null method, which looking up a misspelled name gives");
+        // Checked before the factory, which would otherwise fail on one with the type already half registered.
+        ThrowIfAnyIsNull(addonRegistry.Constructors, nameof(Constructors));
+        ThrowIfAnyIsNull(addonRegistry.DestroyMethods, nameof(DestroyMethods));
 
         autoRegistryFactory.AddRegistry(this);
     }
@@ -48,6 +51,8 @@ public class AddonRegistry<T> : AutoRegistryBase<T> where T : class
         {
             Logger.Error(e, "Coop addon {Assembly} could not register every object of {Registry}",
                 addonRegistry.GetType().Assembly.GetName().Name, addonRegistry.GetType().FullName);
+            loadedAddons.AddSkipped(addonRegistry.GetType().Assembly,
+                $"{addonRegistry.GetType().FullName}.{nameof(RegisterAllObjects)} threw {e.GetBaseException().Message}");
         }
     }
 
@@ -58,4 +63,10 @@ public class AddonRegistry<T> : AutoRegistryBase<T> where T : class
     public override void OnServerCreated(T obj, string id) => addonRegistry.OnServerCreated(obj, id);
 
     public override void OnServerDestroyed(T obj, string id) => addonRegistry.OnServerDestroyed(obj, id);
+
+    private void ThrowIfAnyIsNull(IEnumerable<MethodBase> methods, string property)
+    {
+        if (methods.Contains(null))
+            throw new ArgumentException($"{addonRegistry.GetType().FullName}.{property} has a null method, which looking up a misspelled name gives");
+    }
 }

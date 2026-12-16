@@ -189,8 +189,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         if (!objectManager.TryGetIdWithLogging(hero, out var heroId)) return;
 
-        var player = playerManager.Players.FirstOrDefault(candidate => candidate.HeroId == heroId);
-        if (player == null)
+        if (!playerManager.TryGetPlayerByHeroId(heroId, out var player))
         {
             Logger.Error("Could not find the registered player for dead hero {HeroId}", heroId);
             return;
@@ -208,8 +207,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         if (!objectManager.TryGetIdWithLogging(hero, out var heroId)) return;
 
-        var player = playerManager.Players.FirstOrDefault(candidate => candidate.HeroId == heroId);
-        if (player == null ||
+        if (!playerManager.TryGetPlayerByHeroId(heroId, out var player) ||
             !objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party) ||
             party.IsActive)
         {

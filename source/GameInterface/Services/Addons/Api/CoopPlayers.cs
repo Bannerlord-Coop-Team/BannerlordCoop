@@ -44,7 +44,7 @@ internal class CoopPlayers : ICoopPlayers
     {
         heroId = null;
         // Only the current peer, so a stale peer of a player that reconnected stands for nobody.
-        if (!(sender is NetPeer peer) || !playerManager.TryGetCurrentPlayer(peer, out var player)) return false;
+        if (sender is not NetPeer peer || !playerManager.TryGetCurrentPlayer(peer, out var player)) return false;
 
         heroId = player.HeroId;
         return true;

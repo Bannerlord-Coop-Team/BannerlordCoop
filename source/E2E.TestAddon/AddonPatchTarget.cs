@@ -7,5 +7,5 @@ public static class AddonPatchTarget
 {
     // A caller that inlines this would skip the patch.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static string Describe() => "unpatched";
+    public static string Describe() => "original";
 }

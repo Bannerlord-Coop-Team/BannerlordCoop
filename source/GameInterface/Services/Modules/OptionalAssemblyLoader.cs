@@ -12,8 +12,26 @@ namespace GameInterface.Services.Modules;
 /// </summary>
 public interface IOptionalAssemblyLoader
 {
-    /// <summary>Loads <paramref name="file"/> and resolves all of its types; false when the file is missing or fails to load.</summary>
-    bool TryLoad(string file, out Assembly assembly);
+    /// <summary>Loads the assembly at <paramref name="path"/> and resolves all of its types; false when the file is missing or fails to load.</summary>
+    bool TryLoad(string path, out Assembly assembly);
+
+    /// <summary>
+    /// Loads the assembly at <paramref name="path"/> without resolving its types; false, with the reason in
+    /// <paramref name="failure"/>, when the file is missing or isn't a loadable assembly.
+    /// </summary>
+    bool TryOpen(string path, out Assembly assembly, out string failure);
+
+    /// <summary>
+    /// Resolves all of <paramref name="assembly"/>'s types; false, with the reason in <paramref name="failure"/>, when a
+    /// dependency is missing or mismatched.
+    /// </summary>
+    bool TryResolveTypes(Assembly assembly, out string failure);
+
+    /// <summary>
+    /// Reads <paramref name="assembly"/>'s <typeparamref name="T"/>, null when it has none; false, with the reason in
+    /// <paramref name="failure"/>, when another of its assembly attributes comes from a missing assembly, which fails the read.
+    /// </summary>
+    bool TryGetAttribute<T>(Assembly assembly, out T attribute, out string failure) where T : Attribute;
 }
 
 /// <inheritdoc cref="IOptionalAssemblyLoader"/>
@@ -21,28 +39,17 @@ public class OptionalAssemblyLoader : IOptionalAssemblyLoader
 {
     private static readonly ILogger Logger = LogManager.GetLogger<OptionalAssemblyLoader>();
 
-    private readonly string assemblyDirectory;
-
-    // Takes the folder the assembly ships in.
-    public OptionalAssemblyLoader(string assemblyDirectory)
-    {
-        this.assemblyDirectory = assemblyDirectory;
-    }
-
     /// <inheritdoc/>
-    public bool TryLoad(string file, out Assembly assembly)
+    public bool TryLoad(string path, out Assembly assembly)
     {
-        if (TryOpen(Path.Combine(assemblyDirectory, file), out assembly, out _) && TryResolveTypes(assembly, out _)) return true;
+        if (TryOpen(path, out assembly, out _) && TryResolveTypes(assembly, out _)) return true;
 
         assembly = null;
         return false;
     }
 
-    /// <summary>
-    /// Loads the assembly at <paramref name="path"/> without resolving its types; false, with the reason in
-    /// <paramref name="failure"/>, when the file is missing or isn't a loadable assembly.
-    /// </summary>
-    public static bool TryOpen(string path, out Assembly assembly, out string failure)
+    /// <inheritdoc/>
+    public bool TryOpen(string path, out Assembly assembly, out string failure)
     {
         assembly = null;
         failure = null;
@@ -60,17 +67,13 @@ public class OptionalAssemblyLoader : IOptionalAssemblyLoader
         }
         catch (Exception e) when (IsLoadFailure(e))
         {
-            failure = Describe(e);
-            Logger.Warning("Could not load {File}: {Reason}", Path.GetFileName(path), failure);
+            failure = LogFailure(path, e);
             return false;
         }
     }
 
-    /// <summary>
-    /// Resolves all of <paramref name="assembly"/>'s types; false, with the reason in <paramref name="failure"/>, when a
-    /// dependency is missing or mismatched.
-    /// </summary>
-    public static bool TryResolveTypes(Assembly assembly, out string failure)
+    /// <inheritdoc/>
+    public bool TryResolveTypes(Assembly assembly, out string failure)
     {
         failure = null;
         try
@@ -81,17 +84,13 @@ public class OptionalAssemblyLoader : IOptionalAssemblyLoader
         }
         catch (Exception e) when (IsLoadFailure(e))
         {
-            failure = Describe(e);
-            Logger.Warning("Could not load {File}: {Reason}", Path.GetFileName(assembly.Location), failure);
+            failure = LogFailure(assembly.Location, e);
             return false;
         }
     }
 
-    /// <summary>
-    /// Reads <paramref name="assembly"/>'s <typeparamref name="T"/>, null when it has none; false, with the reason in
-    /// <paramref name="failure"/>, when another of its assembly attributes comes from a missing assembly, which fails the read.
-    /// </summary>
-    public static bool TryGetAttribute<T>(Assembly assembly, out T attribute, out string failure) where T : Attribute
+    /// <inheritdoc/>
+    public bool TryGetAttribute<T>(Assembly assembly, out T attribute, out string failure) where T : Attribute
     {
         failure = null;
         try
@@ -101,8 +100,7 @@ public class OptionalAssemblyLoader : IOptionalAssemblyLoader
         }
         catch (Exception e) when (IsLoadFailure(e))
         {
-            failure = Describe(e);
-            Logger.Warning("Could not load {File}: {Reason}", Path.GetFileName(assembly.Location), failure);
+            failure = LogFailure(assembly.Location, e);
             attribute = null;
             return false;
         }
@@ -116,12 +114,12 @@ public class OptionalAssemblyLoader : IOptionalAssemblyLoader
         || e is ReflectionTypeLoadException
         || e is TypeLoadException;
 
-    // The load error, with the first loader exception when a type failed to resolve.
-    private static string Describe(Exception e)
+    // Returns the reason it logged, which is the first loader exception's when a type failed to resolve.
+    private static string LogFailure(string path, Exception e)
     {
-        if (!(e is ReflectionTypeLoadException typeLoad)) return e.Message;
-
-        var first = typeLoad.LoaderExceptions.FirstOrDefault(loaderException => loaderException != null);
-        return first?.Message ?? e.Message;
+        var typeLoad = e as ReflectionTypeLoadException;
+        string failure = typeLoad?.LoaderExceptions.FirstOrDefault(loaderException => loaderException != null)?.Message ?? e.Message;
+        Logger.Warning("Could not load {File}: {Reason}", Path.GetFileName(path), failure);
+        return failure;
     }
 }

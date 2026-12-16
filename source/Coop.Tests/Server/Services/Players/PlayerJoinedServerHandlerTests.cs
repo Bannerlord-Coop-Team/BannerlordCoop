@@ -26,7 +26,12 @@ public class PlayerJoinedServerHandlerTests
         broker.Subscribe<PlayerJoined>(payload => joinedFrom = payload.Who);
         using var handler = new PlayerJoinedServerHandler(broker, playerManager.Object);
 
-        broker.Publish(this, new PlayerCampaignSynchronized(peer));
+        // The join is still finishing while its handlers run on the game thread, so the addon hears about it afterwards.
+        GameThread.Run(() =>
+        {
+            broker.Publish(this, new PlayerCampaignSynchronized(peer));
+            Assert.Empty(broker.GetMessagesFromType<PlayerJoined>());
+        }, blocking: true);
         GameThread.Run(() => { }, blocking: true);
 
         var joined = Assert.Single(broker.GetMessagesFromType<PlayerJoined>());

@@ -9,8 +9,8 @@ namespace Coop.Api;
 public interface ICoopGameThread
 {
     /// <summary>
-    /// Queues <paramref name="action"/> to run on the game thread on a later frame. An exception it throws is logged,
-    /// not rethrown.
+    /// Runs <paramref name="action"/> on the game thread: right away when the caller is already on it, such as in a patch,
+    /// otherwise on a later frame. An exception it throws is logged, not rethrown.
     /// </summary>
     void RunSafe(Action action);
 }

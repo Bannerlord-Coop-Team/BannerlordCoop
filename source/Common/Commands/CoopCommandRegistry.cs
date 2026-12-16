@@ -23,15 +23,15 @@ public sealed class CoopCommandRegistry : ICoopCommandRegistry
     private readonly ILogger logger;
 
     public CoopCommandRegistry(IEnumerable<ICoopCommand> commands, ILogger logger)
-        : this(commands, Array.Empty<Lazy<ICoopCommand>>(), logger)
+        : this(commands, Array.Empty<AddonCommand>(), logger)
     {
     }
 
     /// <param name="addonCommands">
     /// Mods' coop addon commands, added after co-op's own. One that fails to create, is invalid or reuses a registered
-    /// name is logged and skipped instead of stopping co-op.
+    /// name is logged, reported and skipped instead of stopping co-op.
     /// </param>
-    public CoopCommandRegistry(IEnumerable<ICoopCommand> commands, IEnumerable<Lazy<ICoopCommand>> addonCommands, ILogger logger)
+    public CoopCommandRegistry(IEnumerable<ICoopCommand> commands, IEnumerable<AddonCommand> addonCommands, ILogger logger)
     {
         if (commands == null) throw new ArgumentNullException(nameof(commands));
         if (addonCommands == null) throw new ArgumentNullException(nameof(addonCommands));
@@ -46,21 +46,20 @@ public sealed class CoopCommandRegistry : ICoopCommandRegistry
             if (command == null)
                 throw new ArgumentException("The command collection cannot contain null values.", nameof(commands));
 
-            AddCommand(command);
+            AddCommand(command, commandMap, descriptorMap);
         }
 
-        foreach (Lazy<ICoopCommand> addonCommand in addonCommands)
+        foreach (AddonCommand addonCommand in addonCommands)
         {
-            ICoopCommand command = null;
             try
             {
-                command = addonCommand.Value;
-                AddCommand(command);
+                AddCommand(addonCommand.Create(), commandMap, descriptorMap);
             }
             catch (Exception e)
             {
-                Type type = command?.GetType();
-                logger.Error(e, "Skipping coop addon command {Type} from {Assembly}", type?.FullName, type?.Assembly.GetName().Name);
+                logger.Error(e, "Skipping coop addon command {Type} from {Assembly}",
+                    addonCommand.Type.FullName, addonCommand.Type.Assembly.GetName().Name);
+                addonCommand.ReportSkipped($"its command {addonCommand.Type.FullName} failed: {e.GetBaseException().Message}");
             }
         }
 
@@ -71,25 +70,28 @@ public sealed class CoopCommandRegistry : ICoopCommandRegistry
         commandsByName = new ReadOnlyDictionary<string, ICoopCommand>(commandMap);
         descriptorsByName = new ReadOnlyDictionary<string, CoopCommandDescriptor>(descriptorMap);
         Commands = descriptors.AsReadOnly();
+    }
 
-        void AddCommand(ICoopCommand command)
-        {
-            IExpectedArgs[] expectedArgs = command.ExpectedArgs;
-            CoopCommandSide side = command.Side;
-            ValidateCommand(command, expectedArgs, side);
+    private void AddCommand(
+        ICoopCommand command,
+        Dictionary<string, ICoopCommand> commandMap,
+        Dictionary<string, CoopCommandDescriptor> descriptorMap)
+    {
+        IExpectedArgs[] expectedArgs = command.ExpectedArgs;
+        CoopCommandSide side = command.Side;
+        ValidateCommand(command, expectedArgs, side);
 
-            var descriptor = new CoopCommandDescriptor(
-                command.Prefix,
-                command.Name,
-                command.Description,
-                expectedArgs,
-                side);
-            if (commandMap.ContainsKey(descriptor.FullName))
-                throw new InvalidOperationException($"The command '{descriptor.FullName}' is registered more than once.");
+        var descriptor = new CoopCommandDescriptor(
+            command.Prefix,
+            command.Name,
+            command.Description,
+            expectedArgs,
+            side);
+        if (commandMap.ContainsKey(descriptor.FullName))
+            throw new InvalidOperationException($"The command '{descriptor.FullName}' is registered more than once.");
 
-            commandMap.Add(descriptor.FullName, command);
-            descriptorMap.Add(descriptor.FullName, descriptor);
-        }
+        commandMap.Add(descriptor.FullName, command);
+        descriptorMap.Add(descriptor.FullName, descriptor);
     }
 
     public IReadOnlyList<CoopCommandDescriptor> Commands { get; }

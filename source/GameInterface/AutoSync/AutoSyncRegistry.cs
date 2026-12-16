@@ -2,14 +2,23 @@
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
 using Coop.Api.AutoSync;
+using ProtoBuf.Meta;
+using TaleWorlds.Core;
+using TaleWorlds.Library;
 
 namespace GameInterface.AutoSync;
 
 public class AutoSyncRegistry : IAutoSyncRegistry
 {
+    private static readonly HashSet<Type> SupportedCollections = new HashSet<Type>
+    {
+        typeof(List<>), typeof(MBList<>), typeof(Queue<>), typeof(Dictionary<,>),
+    };
+
     public readonly Dictionary<Type, AutoSyncRegistryItem> Registrations = new Dictionary<Type, AutoSyncRegistryItem>();
 
     public readonly Dictionary<Type, AutoSyncRegistrySerializer> Serializers = new Dictionary<Type, AutoSyncRegistrySerializer>();
@@ -21,8 +30,8 @@ public class AutoSyncRegistry : IAutoSyncRegistry
     
     public readonly List<Action<object, object>> ReadonlySetters = new List<Action<object, object>>();
 
-    // Removes each member and target method added so far, newest first
-    private readonly Stack<Action> undoAdds = new Stack<Action>();
+    // Removes each member and target method AddAllOrNone added so far, newest first. Null outside of it.
+    private Stack<Action> undoAdds;
 
     /// <summary>
     /// Runs <paramref name="add"/>, and removes every member and target method it added when it throws, so a coop addon's
@@ -30,7 +39,7 @@ public class AutoSyncRegistry : IAutoSyncRegistry
     /// </summary>
     public void AddAllOrNone(Action add)
     {
-        undoAdds.Clear();
+        undoAdds = new Stack<Action>();
         try
         {
             add();
@@ -39,6 +48,10 @@ public class AutoSyncRegistry : IAutoSyncRegistry
         {
             while (undoAdds.Count > 0) undoAdds.Pop()();
             throw;
+        }
+        finally
+        {
+            undoAdds = null;
         }
     }
 
@@ -108,13 +121,14 @@ public class AutoSyncRegistry : IAutoSyncRegistry
 
     public bool AddTargetMethod(Type type, MethodInfo methodInfo, string patchCategory = null)
     {
+        if (methodInfo == null) throw new ArgumentNullException(nameof(methodInfo));
 
         var item = GetOrAddItem(type);
         if (item.ContainsTargetMethod(methodInfo))
             return false;
 
         item.AddTargetMethod(methodInfo, patchCategory);
-        undoAdds.Push(() => item.RemoveTargetMethod(methodInfo));
+        undoAdds?.Push(() => item.RemoveTargetMethod(methodInfo));
 
         return true;
     }
@@ -152,6 +166,8 @@ public class AutoSyncRegistry : IAutoSyncRegistry
         if (memberInfo is not FieldInfo && memberInfo is not PropertyInfo)
             return false;
 
+        ThrowIfMemberTypeIsUnsupported(memberInfo);
+
         var item = GetOrAddItem(type);
         if(memberInfo is FieldInfo fieldInfo)
         {
@@ -159,7 +175,7 @@ public class AutoSyncRegistry : IAutoSyncRegistry
                 return false;
 
             item.AddField(fieldInfo, debug, coalesce, suppressClientDiagnosticWhenUnregistered);
-            undoAdds.Push(() => item.Fields.RemoveWhere(added => added.Value == fieldInfo));
+            undoAdds?.Push(() => item.Fields.RemoveWhere(added => added.Value == fieldInfo));
         }
         else if (memberInfo is PropertyInfo propertyInfo)
         {
@@ -167,7 +183,7 @@ public class AutoSyncRegistry : IAutoSyncRegistry
                 return false;
 
             item.AddProperty(propertyInfo, debug, coalesce);
-            undoAdds.Push(() => item.Properties.RemoveWhere(added => added.Value == propertyInfo));
+            undoAdds?.Push(() => item.Properties.RemoveWhere(added => added.Value == propertyInfo));
         }
         else
             throw new NotSupportedException($"Unsupported MemberInfo Type: {memberInfo.MemberType}");
@@ -179,11 +195,61 @@ public class AutoSyncRegistry : IAutoSyncRegistry
     {
         if (!Registrations.TryGetValue(type, out var item))
         {
+            ThrowIfClassIsUnsupported(type);
+
             item = new AutoSyncRegistryItem();
             Registrations.Add(type, item);
-            undoAdds.Push(() => Registrations.Remove(type));
+            undoAdds?.Push(() => Registrations.Remove(type));
         }
 
         return item;
+    }
+
+    // Every synced class compiles into one assembly, so a class it can't compile would stop co-op from starting.
+    private void ThrowIfClassIsUnsupported(Type type)
+    {
+        if (type.IsGenericType) throw new NotSupportedException($"AutoSync can't sync {type}, because it's generic");
+        if (type.Namespace == null) throw new NotSupportedException($"AutoSync can't sync {type}, because it has no namespace");
+
+        // The generated handler is named after the class alone.
+        var sameName = Registrations.Keys.FirstOrDefault(other => other.Name == type.Name);
+        if (sameName != null)
+            throw new NotSupportedException($"AutoSync can't sync {type}, because it already syncs {sameName}, which has the same class name");
+    }
+
+    private void ThrowIfMemberTypeIsUnsupported(MemberInfo member)
+    {
+        var type = member is FieldInfo field ? field.FieldType : ((PropertyInfo)member).PropertyType;
+
+        Type[] valueTypes;
+        if (type.IsArray)
+        {
+            if (type.GetArrayRank() > 1) throw Unsupported("it has more than one dimension");
+            valueTypes = new[] { type.GetElementType() };
+        }
+        else if (type.IsGenericType)
+        {
+            var definition = type.GetGenericTypeDefinition();
+            bool isPropertyOwnerField = definition == typeof(PropertyOwner<>) && member is FieldInfo;
+            if (!SupportedCollections.Contains(definition) && !isPropertyOwnerField)
+                throw Unsupported("the only generic types it supports are List, MBList, Queue and Dictionary");
+            valueTypes = type.GetGenericArguments();
+        }
+        else
+        {
+            valueTypes = new[] { type };
+        }
+
+        foreach (var valueType in valueTypes)
+        {
+            if (valueType.IsArray || valueType.IsGenericType) throw Unsupported($"it holds another collection or generic type, {valueType}");
+            if (valueType.Namespace == null) throw Unsupported($"{valueType} has no namespace");
+            // Only for an addon, because co-op's own members are added before its surrogates.
+            if (undoAdds != null && valueType.IsValueType && !RuntimeTypeModel.Default.CanSerialize(valueType))
+                throw Unsupported($"protobuf can't serialize the struct {valueType}, so it needs [ProtoContract]");
+        }
+
+        NotSupportedException Unsupported(string reason) =>
+            new NotSupportedException($"AutoSync can't sync {member.DeclaringType}.{member.Name} of type {type}, because {reason}");
     }
 }

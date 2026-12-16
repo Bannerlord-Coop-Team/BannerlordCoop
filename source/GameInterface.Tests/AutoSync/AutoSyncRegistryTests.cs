@@ -1,5 +1,6 @@
 ﻿using GameInterface.AutoSync;
 using System;
+using System.Collections.Generic;
 using Xunit;
 
 namespace GameInterface.Tests.AutoSync;
@@ -67,5 +68,84 @@ public class AutoSyncRegistryTests
         Assert.Equal("total", Assert.Single(item.Fields).Value.Name);
         Assert.Empty(item.Properties);
         Assert.Empty(item.TargetMethods);
+    }
+
+    // A misspelled AccessTools.Method lookup returns null.
+    [Fact]
+    public void AddTargetMethod_Null_Throws()
+    {
+        Assert.Throws<ArgumentNullException>(() => registry.AddTargetMethod(typeof(Board), null));
+        Assert.Empty(registry.Registrations);
+    }
+
+    // The generated assembly can't compile or ignores each of these, so it has to fail here, where a coop addon's is skipped.
+    [Theory]
+    [InlineData(nameof(UnsupportedMembers.Set), "the only generic types it supports")]
+    [InlineData(nameof(UnsupportedMembers.Nullable), "the only generic types it supports")]
+    [InlineData(nameof(UnsupportedMembers.Nested), "it holds another collection")]
+    [InlineData(nameof(UnsupportedMembers.ListArray), "it holds another collection")]
+    [InlineData(nameof(UnsupportedMembers.Grid), "more than one dimension")]
+    [InlineData(nameof(UnsupportedMembers.Global), "has no namespace")]
+    [InlineData(nameof(UnsupportedMembers.Globals), "has no namespace")]
+    public void AddField_UnsupportedType_ThrowsWithoutAddingIt(string field, string reason)
+    {
+        var exception = Assert.Throws<NotSupportedException>(() => registry.AddField<UnsupportedMembers>(field));
+
+        Assert.Contains(reason, exception.Message);
+        Assert.Empty(registry.Registrations);
+    }
+
+    [Fact]
+    public void AddAllOrNone_StructProtobufCantSerialize_Throws()
+    {
+        var exception = Assert.Throws<NotSupportedException>(() => registry.AddAllOrNone(
+            () => registry.AddField<UnsupportedMembers>(nameof(UnsupportedMembers.Struct))));
+
+        Assert.Contains("needs [ProtoContract]", exception.Message);
+        Assert.Empty(registry.Registrations);
+    }
+
+    [Theory]
+    [InlineData(typeof(GlobalNamespaceBoard), "has no namespace")]
+    [InlineData(typeof(GenericBoard<int>), "it's generic")]
+    [InlineData(typeof(OtherMod.Board), "has the same class name")]
+    public void AddField_UnsupportedClass_Throws(Type type, string reason)
+    {
+        registry.AddField<Board>("total");
+
+        var exception = Assert.Throws<NotSupportedException>(() => registry.AddField(type.GetField("Count")));
+
+        Assert.Contains(reason, exception.Message);
+        Assert.Equal(typeof(Board), Assert.Single(registry.Registrations).Key);
+    }
+
+    private class UnsupportedMembers
+    {
+        public HashSet<int> Set;
+        public int? Nullable;
+        public List<List<int>> Nested;
+        public List<int>[] ListArray;
+        public int[,] Grid;
+        public GlobalNamespaceBoard Global;
+        public List<GlobalNamespaceBoard> Globals;
+        public PlainStruct Struct;
+    }
+
+    private struct PlainStruct
+    {
+        public int Count;
+    }
+
+    private class GenericBoard<T>
+    {
+        public int Count;
+    }
+
+    private static class OtherMod
+    {
+        public class Board
+        {
+            public int Count;
+        }
     }
 }

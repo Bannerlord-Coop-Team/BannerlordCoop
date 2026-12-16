@@ -26,7 +26,7 @@ public abstract class CoopAddon
 
     /// <summary>
     /// Registers services co-op doesn't find on its own. Handlers, coop commands and the other co-op types in the
-    /// assembly are found without this.
+    /// assembly are found without this. Co-op calls it at the start of every session, on the same addon object.
     /// </summary>
     public virtual void Register(ICoopAddonRegistrar registrar)
     {

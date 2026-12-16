@@ -175,6 +175,7 @@ public class ThingHandler : CoopHandler
     {
         OnServer<NetworkThing>(obj => objects.TryGetObject<object>(obj.What.Id, out var onGameThread));
         OnServer<NetworkThing>(obj => objects.TryGetObject<object>(obj.What.Id, out var optedOut), runOnGameThread: false);
+        OnBoth<NetworkThing>(obj => objects.TryGetObject<object>(obj.What.Id, out var optedOutByPosition), false);
         OnServer<NetworkThing>(
             obj => gameThread.RunSafe(() => objects.TryGetObject<object>(obj.What.Id, out var moved)), runOnGameThread: false);
 
@@ -192,6 +193,7 @@ public class ThingHandler : CoopHandler
             new[]
             {
                 "objects.TryGetObject<object>(obj.What.Id, out var optedOut)",
+                "objects.TryGetObject<object>(obj.What.Id, out var optedOutByPosition)",
                 "objects.TryGetObject<object>(obj.What.Id, out var localOptedOut)",
             },
             diagnostics.Select(diagnostic => diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)));

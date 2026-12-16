@@ -25,7 +25,6 @@
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <!-- The package only has a ref folder, because co-op loads its own Coop.Api at runtime. -->
     <NoWarn>$(NoWarn);NU5128;NU5131</NoWarn>
-    <AnalyzersOutput>..\Coop.Api.Analyzers\bin\$(Configuration)\netstandard2.0\Coop.Api.Analyzers.dll</AnalyzersOutput>
   </PropertyGroup>
   <ItemGroup>
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
@@ -49,6 +48,6 @@
   <ItemGroup>
     <None Include="$(OutputPath)$(AssemblyName).dll" Pack="true" PackagePath="ref\$(TargetFramework)" Visible="false" />
     <None Include="$(OutputPath)$(AssemblyName).xml" Pack="true" PackagePath="ref\$(TargetFramework)" Visible="false" />
-    <None Include="$(AnalyzersOutput)" Pack="true" PackagePath="analyzers\dotnet\cs" Visible="false" />
+    <None Include="$(CoopApiAnalyzersFile)" Pack="true" PackagePath="analyzers\dotnet\cs" Visible="false" />
   </ItemGroup>
 </Project>

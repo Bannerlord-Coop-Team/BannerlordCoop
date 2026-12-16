@@ -33,6 +33,9 @@ public class TestEnvironment
 
     public IEnumerable<EnvironmentInstance> Clients { get; }
 
+    // One per process, as in CoopartiveMultiplayerExperience
+    private static readonly AddonAssemblyModule AddonModule = CreateAddonModule();
+
     private IContainer container;
     public IContainer Container => container;
 
@@ -66,6 +69,13 @@ public class TestEnvironment
         }
 
         Clients = clients;
+    }
+
+    private static AddonAssemblyModule CreateAddonModule()
+    {
+        var module = new AddonAssemblyModule(new FixedCoopAddonLoader(new E2E.TestAddon.TestAddon()));
+        module.ConnectCoopApi();
+        return module;
     }
 
     private EnvironmentInstance CreateClient(ITestOutputHelper output)
@@ -141,7 +151,7 @@ public class TestEnvironment
             builder.RegisterModule<GameInterfaceModule>();
 
             // In every environment, because AutoSync builds its generated assembly once per process
-            builder.RegisterModule(new AddonAssemblyModule(new FixedCoopAddonLoader(new E2E.TestAddon.TestAddon())));
+            builder.RegisterModule(AddonModule);
         }
 
         builder.RegisterInstance(TestQuestFeatureFlag.On).As<IQuestFeatureFlag>();

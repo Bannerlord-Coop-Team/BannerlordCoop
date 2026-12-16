@@ -111,7 +111,7 @@ public class GameInterface : IGameInterface
         autoSyncPatcher.PatchAll();
     }
 
-    // Runs every session, so an addon whose failed patches were removed is listed as skipped in each of them.
+    // Runs every session, since each lists the addons whose patches failed.
     private void ApplyAddonPatches()
     {
         foreach (AddonPatchRegistration addonPatch in addonPatches)

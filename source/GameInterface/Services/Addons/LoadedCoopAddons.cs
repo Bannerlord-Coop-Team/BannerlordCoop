@@ -20,27 +20,36 @@ public interface ILoadedCoopAddons
     /// </summary>
     IReadOnlyList<(string File, string Reason)> Skipped { get; }
 
-    /// <summary>Adds a part of a registered addon that failed, such as its patches, to <see cref="Skipped"/>.</summary>
+    /// <summary>Adds an addon, or a part of it such as its patches, that failed to <see cref="Skipped"/>, once per reason.</summary>
     void AddSkipped(Assembly addon, string reason);
 }
 
 /// <inheritdoc cref="ILoadedCoopAddons"/>
 public class LoadedCoopAddons : ILoadedCoopAddons
 {
+    private readonly List<string> names = new List<string>();
     private readonly List<(string File, string Reason)> skipped;
 
-    public LoadedCoopAddons(IReadOnlyList<string> names, IEnumerable<(string File, string Reason)> skipped)
+    /// <param name="skipped">What the addon loader skipped.</param>
+    public LoadedCoopAddons(IEnumerable<(string File, string Reason)> skipped)
     {
-        Names = names;
         this.skipped = skipped.ToList();
     }
 
     /// <inheritdoc/>
-    public IReadOnlyList<string> Names { get; }
+    public IReadOnlyList<string> Names => names;
 
     /// <inheritdoc/>
     public IReadOnlyList<(string File, string Reason)> Skipped => skipped;
 
+    /// <summary>Adds an addon whose types were registered to <see cref="Names"/>.</summary>
+    public void AddRegistered(Assembly addon) => names.Add($"{addon.GetName().Name} {addon.GetName().Version}");
+
     /// <inheritdoc/>
-    public void AddSkipped(Assembly addon, string reason) => skipped.Add((Path.GetFileName(addon.Location), reason));
+    public void AddSkipped(Assembly addon, string reason)
+    {
+        // Every join runs the registries again, so a failing one reports the same reason each time.
+        var skip = (Path.GetFileName(addon.Location), reason);
+        if (!skipped.Contains(skip)) skipped.Add(skip);
+    }
 }

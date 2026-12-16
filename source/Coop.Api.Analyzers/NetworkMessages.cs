@@ -36,7 +36,8 @@ internal static class NetworkMessages
             if (function != null && IsReceiveHandler(function, payload, protoContract)) return function;
         }
 
-        return containingSymbol is IMethodSymbol method && IsReceiveHandler(method, payload, protoContract) ? method : null;
+        if (containingSymbol is IMethodSymbol method && IsReceiveHandler(method, payload, protoContract)) return method;
+        return null;
     }
 
     public static bool HasAttribute(ISymbol symbol, INamedTypeSymbol attribute) =>

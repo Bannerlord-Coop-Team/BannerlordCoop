@@ -56,8 +56,9 @@ public sealed class NetworkMessageContractAnalyzer : DiagnosticAnalyzer
         if (argument == null) return;
 
         // The argument converts to IMessage, the type that matters is the one before that conversion.
-        var value = argument.Value is IConversionOperation conversion && conversion.IsImplicit ? conversion.Operand : argument.Value;
-        if (!(value.Type is INamedTypeSymbol messageType) || messageType.TypeKind == TypeKind.Interface) return;
+        var value = argument.Value;
+        if (value is IConversionOperation { IsImplicit: true } conversion) value = conversion.Operand;
+        if (value.Type is not INamedTypeSymbol messageType || messageType.TypeKind == TypeKind.Interface) return;
 
         string problem = FindProblem(messageType, protoContract, protoMember);
         if (problem == null) return;

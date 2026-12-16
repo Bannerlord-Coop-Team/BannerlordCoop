@@ -46,7 +46,7 @@ public sealed class WeakSubscriptionAnalyzer : DiagnosticAnalyzer
         if (invocation.TargetMethod.Name != "Subscribe" ||
             !SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, broker)) return;
 
-        if (!(invocation.Arguments.FirstOrDefault()?.Value is IDelegateCreationOperation creation)) return;
+        if (invocation.Arguments.FirstOrDefault()?.Value is not IDelegateCreationOperation creation) return;
 
         string reason = creation.Target switch
         {
@@ -64,7 +64,7 @@ public sealed class WeakSubscriptionAnalyzer : DiagnosticAnalyzer
     {
         var dataFlow = lambda.SemanticModel!.AnalyzeDataFlow(lambda.Syntax);
         return dataFlow.Succeeded && dataFlow.CapturedInside.Any(symbol =>
-            !(symbol is IParameterSymbol { IsThis: true }) && !IsDeclaredInside(lambda, symbol));
+            symbol is not IParameterSymbol { IsThis: true } && !IsDeclaredInside(lambda, symbol));
     }
 
     // CapturedInside also lists variables the lambda declares itself that a lambda nested in it captures.

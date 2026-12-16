@@ -29,7 +29,8 @@ internal sealed class PlayerJoinedServerHandler : IHandler
     {
         var peer = payload.What.PlayerId;
 
-        GameThread.RunSafe(() =>
+        // Queued even on the game thread, so it runs after the join finishes and the player's party is back on the map.
+        GameThread.EnqueueSafe(() =>
         {
             // LiteNetLib marks a dropped peer disconnected before the poller clears its binding.
             if (peer.ConnectionState != ConnectionState.Connected) return;

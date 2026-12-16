@@ -15,7 +15,9 @@ namespace Coop.Api.AutoSync;
 /// </para>
 /// <para>
 /// A member can hold a value protobuf can serialize, such as a number, string, enum or struct, an object with a co-op
-/// id, or an array, <c>List</c>, <c>MBList</c>, <c>Queue</c> or <c>Dictionary</c> of those.
+/// id, or an array, <c>List</c>, <c>MBList</c>, <c>Queue</c> or <c>Dictionary</c> of those. Adding a member of another
+/// type throws a <see cref="NotSupportedException"/>. So does a class that is generic, has no namespace or has the same
+/// name as another synced class.
 /// </para>
 /// <para>
 /// Prefer a property: it syncs wherever its setter runs, while a field syncs only when its own class sets it. Mark the

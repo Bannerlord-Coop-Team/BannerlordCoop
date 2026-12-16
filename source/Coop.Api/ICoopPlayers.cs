@@ -4,8 +4,9 @@ using System.Collections.Generic;
 namespace Coop.Api;
 
 /// <summary>
-/// Finds which heroes, parties and clans belong to players, and which player sent a message. Heroes are passed by
-/// network id, which <see cref="ICoopObjects"/> converts to and from the game object.
+/// Finds which heroes, parties and clans belong to players, and which player sent a message. It also acts on a player:
+/// runs code as them, shows them a message or disconnects them. Heroes are passed by network id, which
+/// <see cref="ICoopObjects"/> converts to and from the game object.
 /// </summary>
 public interface ICoopPlayers
 {

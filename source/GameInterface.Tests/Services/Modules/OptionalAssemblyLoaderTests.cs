@@ -7,6 +7,14 @@ using CecilTypeAttributes = Mono.Cecil.TypeAttributes;
 
 namespace GameInterface.Tests.Services.Modules;
 
+/// <summary>What in a written assembly comes from an assembly that doesn't exist.</summary>
+public enum MissingDependency
+{
+    None,
+    BaseType,
+    AssemblyAttribute,
+}
+
 /// <summary>
 /// Covers loading an optional assembly, where a missing, corrupt or dependency-broken file must read as unloadable.
 /// </summary>
@@ -33,7 +41,7 @@ public class OptionalAssemblyLoaderTests : IDisposable
     [Fact]
     public void TryLoad_MissingFile_IsFalse()
     {
-        Assert.False(new OptionalAssemblyLoader(directory).TryLoad(AssemblyFile, out var assembly));
+        Assert.False(new OptionalAssemblyLoader().TryLoad(Path.Combine(directory, AssemblyFile), out var assembly));
         Assert.Null(assembly);
     }
 
@@ -42,7 +50,7 @@ public class OptionalAssemblyLoaderTests : IDisposable
     {
         File.WriteAllBytes(Path.Combine(directory, AssemblyFile), Array.Empty<byte>());
 
-        Assert.False(new OptionalAssemblyLoader(directory).TryLoad(AssemblyFile, out var assembly));
+        Assert.False(new OptionalAssemblyLoader().TryLoad(Path.Combine(directory, AssemblyFile), out var assembly));
         Assert.Null(assembly);
     }
 
@@ -51,7 +59,7 @@ public class OptionalAssemblyLoaderTests : IDisposable
     {
         File.WriteAllBytes(Path.Combine(directory, AssemblyFile), new byte[] { 0x4D, 0x5A, 0x00, 0x01, 0x02, 0x03 });
 
-        Assert.False(new OptionalAssemblyLoader(directory).TryLoad(AssemblyFile, out var assembly));
+        Assert.False(new OptionalAssemblyLoader().TryLoad(Path.Combine(directory, AssemblyFile), out var assembly));
         Assert.Null(assembly);
     }
 
@@ -59,9 +67,9 @@ public class OptionalAssemblyLoaderTests : IDisposable
     [Fact]
     public void TryLoad_TypeFromMissingDependency_IsFalse()
     {
-        WriteAssembly(Path.Combine(directory, AssemblyFile), withMissingDependency: true);
+        WriteAssembly(Path.Combine(directory, AssemblyFile), MissingDependency.BaseType);
 
-        Assert.False(new OptionalAssemblyLoader(directory).TryLoad(AssemblyFile, out var assembly));
+        Assert.False(new OptionalAssemblyLoader().TryLoad(Path.Combine(directory, AssemblyFile), out var assembly));
         Assert.Null(assembly);
     }
 
@@ -69,25 +77,34 @@ public class OptionalAssemblyLoaderTests : IDisposable
     public void TryLoad_ValidAssembly_ReturnsIt()
     {
         string path = Path.Combine(directory, AssemblyFile);
-        WriteAssembly(path, withMissingDependency: false);
+        WriteAssembly(path, MissingDependency.None);
 
-        Assert.True(new OptionalAssemblyLoader(directory).TryLoad(AssemblyFile, out var assembly));
+        Assert.True(new OptionalAssemblyLoader().TryLoad(Path.Combine(directory, AssemblyFile), out var assembly));
         Assert.NotNull(assembly.GetType("Probe.Shipped"));
     }
 
-    // Writes a uniquely named assembly with one public type, optionally deriving from a type in an assembly that doesn't exist.
-    internal static void WriteAssembly(string path, bool withMissingDependency)
+    // Writes a uniquely named assembly with one public type.
+    internal static void WriteAssembly(string path, MissingDependency missingDependency)
     {
         string name = $"OptionalProbe{Guid.NewGuid():N}";
         var definition = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition(name, new Version(1, 0, 0, 0)), name, ModuleKind.Dll);
         var module = definition.MainModule;
 
         TypeReference baseType = module.TypeSystem.Object;
-        if (withMissingDependency)
+        if (missingDependency != MissingDependency.None)
         {
             var missing = new AssemblyNameReference($"MissingOptionalDependency{Guid.NewGuid():N}", new Version(1, 0, 0, 0));
             module.AssemblyReferences.Add(missing);
-            baseType = new TypeReference("Missing", "Base", module, missing);
+            if (missingDependency == MissingDependency.BaseType)
+            {
+                baseType = new TypeReference("Missing", "Base", module, missing);
+            }
+            else
+            {
+                var attribute = new TypeReference("Missing", "SomeAttribute", module, missing);
+                definition.CustomAttributes.Add(new CustomAttribute(
+                    new MethodReference(".ctor", module.TypeSystem.Void, attribute) { HasThis = true }));
+            }
         }
 
         module.Types.Add(new TypeDefinition("Probe", "Shipped", CecilTypeAttributes.Public | CecilTypeAttributes.Class, baseType));

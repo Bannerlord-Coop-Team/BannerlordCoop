@@ -1,4 +1,6 @@
 ﻿using Autofac;
+using Common;
+using Common.Commands;
 using Common.Messaging;
 using Common.Network;
 using Common.Serialization;
@@ -7,6 +9,7 @@ using Coop.Api.Messaging;
 using GameInterface.AutoSync;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.Addons;
+using GameInterface.Services.Modules;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Registry;
@@ -15,6 +18,7 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using Xunit;
 
@@ -28,6 +32,7 @@ public class AddonFailureTests : IDisposable
     private const string Usings = @"
 using Coop.Api;
 using Coop.Api.AutoSync;
+using Coop.Api.Commands;
 using Coop.Api.Messaging;
 using System;
 using System.Collections.Generic;
@@ -98,20 +103,27 @@ public class ThingSync : IAutoSync
         AssertCoopHandlerRuns(container);
     }
 
-    [Fact]
-    public void RegistryHasANullDestroyMethod_IsSkippedBeforeItJoinsTheFactory()
+    // The factory asks about a type by whether it's managed, so a skipped registry's type must not be.
+    [Theory]
+    [InlineData("DestroyMethods => new MethodBase[] { typeof(Thing).GetMethod(\"Misspelled\") }", "ThingRegistry.DestroyMethods has a null method")]
+    [InlineData("Constructors => new MethodBase[] { typeof(Thing).GetConstructor(new[] { typeof(int) }) }", "ThingRegistry.Constructors has a null method")]
+    [InlineData("Constructors => typeof(string).GetConstructors()", "Constructor does not match type Thing")]
+    public void RegistryHasAnInvalidMethod_IsSkippedBeforeItJoinsTheFactory(string property, string reason)
     {
-        using var container = BuildContainer(WorkingAddonClass + @"
-public class Thing { }
+        using var container = BuildContainer(WorkingAddonClass + $@"
+public class Thing {{ }}
 public class ThingRegistry : CoopObjectRegistry<Thing>
-{
-    public override IEnumerable<MethodBase> DestroyMethods => new MethodBase[] { typeof(Thing).GetMethod(""Misspelled"") };
+{{
+    public override IEnumerable<MethodBase> {property};
     public override void RegisterAllObjects(Action<string, Thing> registerExisting) => registerExisting(""first"", new Thing());
-}");
+}}");
+        var factory = container.Resolve<IAutoRegistryFactory>();
 
-        container.Resolve<IAutoRegistryFactory>().RegisterAll();
+        factory.RegisterAll();
 
-        AssertSkipped(container, "creating ThingRegistry threw");
+        AssertSkipped(container, reason);
+        var addonAssembly = container.Resolve<ICoopAddonLoader>().LoadAddons().Addons.Single().GetType().Assembly;
+        Assert.False(factory.IsManaged(addonAssembly.GetType("Thing")));
         Mock.Get(container.Resolve<IObjectManager>()).Verify(manager => manager.AddExisting(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
     }
 
@@ -137,7 +149,29 @@ public class ThingRegistry : CoopObjectRegistry<Thing>
         factory.BuildIdRemap(new Dictionary<string, string>());
 
         Assert.Equal(2, coopRegistry.RegisterCount);
+        // Both calls failed, and the list shows the reason once
+        AssertSkipped(container, "ThingRegistry.RegisterAllObjects threw registering failed");
         Mock.Get(container.Resolve<IObjectManager>()).Verify(manager => manager.AddExisting("Thing_first", It.IsAny<object>()), Times.Once);
+    }
+
+    // The command is created by the registry, after the addon is listed as loaded.
+    [Fact]
+    public void CommandThrowsWhenCreated_IsListed()
+    {
+        using var container = BuildContainer(WorkingAddonClass + @"
+public class PingCommand : ICoopCommand
+{
+    public PingCommand() => throw new InvalidOperationException(""command failed"");
+    public string Prefix => ""coop.broken"";
+    public string Name => ""ping"";
+    public string Description => ""Pings."";
+    public CoopCommandSide Side => CoopCommandSide.Both;
+    public IExpectedArgs[] ExpectedArgs => Array.Empty<IExpectedArgs>();
+    public CoopCommandResult ProcessCommand(ICoopCommandArgs args) => null;
+}");
+
+        Assert.Empty(container.Resolve<ICoopCommandRegistry>().Commands.Where(command => command.FullName != "coop.addons.list"));
+        AssertSkipped(container, "its command PingCommand failed: command failed");
     }
 
     // Autofac disposes the addon's types first and stops at the first exception.
@@ -187,7 +221,9 @@ public class BrokenHandler : IHandler
     {
         AddonCompiler.Compile(Path.Combine(module, "bin", "Win64_Shipping_Client", AddonFile), Usings + addonSource);
 
+        var addonLoader = new CoopAddonLoader(() => new[] { ("Broken", module) }, "Win64_Shipping_Client", new OptionalAssemblyLoader());
         var builder = new ContainerBuilder();
+        builder.RegisterInstance(addonLoader).As<ICoopAddonLoader>();
         // Outlives the container, like the static broker co-op registers
         builder.RegisterInstance(messageBroker).As<IMessageBroker>().ExternallyOwned();
         builder.RegisterInstance(Mock.Of<INetwork>());
@@ -196,12 +232,13 @@ public class BrokenHandler : IHandler
         builder.RegisterInstance(Mock.Of<ILogger>());
         builder.RegisterInstance(Mock.Of<IAutoSyncPatchCollector>());
         builder.RegisterInstance(Mock.Of<ISerializableTypeMapper>());
-        builder.RegisterInstance(Mock.Of<IRegistryCollection>());
+        builder.RegisterInstance(Mock.Of<IRegistryCollection>(collection => collection.RegistryMap == new Dictionary<Type, IRegistry>()));
         builder.RegisterType<AutoRegistryFactory>().As<IAutoRegistryFactory>().SingleInstance();
         builder.RegisterType<AutoSyncRegistry>().AsSelf().As<IAutoSyncRegistry>().SingleInstance();
+        builder.RegisterType<CoopCommandRegistry>().As<ICoopCommandRegistry>().SingleInstance();
         builder.RegisterType<CoopOwnHandler>().AsSelf().SingleInstance().AutoActivate();
         builder.RegisterType<CoopOwnRegistry>().SingleInstance();
-        builder.RegisterModule(new AddonAssemblyModule(new CoopAddonLoader(() => new[] { ("Broken", module) }, "Win64_Shipping_Client")));
+        builder.RegisterModule(new AddonAssemblyModule(addonLoader));
         return builder.Build();
     }
 

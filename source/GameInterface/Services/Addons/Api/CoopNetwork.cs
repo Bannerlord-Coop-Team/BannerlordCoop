@@ -58,7 +58,7 @@ internal class CoopNetwork : ICoopNetwork
     private static NetPeer PeerOf(object sender)
     {
         // A local publish has no peer to reply to, only a received message does.
-        if (!(sender is NetPeer peer))
+        if (sender is not NetPeer peer)
             throw new ArgumentException($"{nameof(sender)} must be the Who of a message received from the network.", nameof(sender));
 
         return peer;

@@ -40,17 +40,18 @@ public class CoopAddonTests : IDisposable
     }
 
     [Fact]
-    public void ServerCreatesAddonObjectAndSetsSyncedField_EveryClientGetsTheValue()
+    public void ServerCreatesAddonObjectAndSetsSyncedFields_EveryClientGetsTheValues()
     {
         var server = TestEnvironment.Server;
         string? thingId = null;
+        var changedAt = CampaignTime.Hours(5);
 
         server.Call(() =>
         {
             var thing = new AddonThing();
             Assert.True(server.ObjectManager.TryGetId(thing, out thingId));
 
-            thing.SetValue(42);
+            thing.SetValue(42, changedAt);
         });
 
         Assert.NotNull(thingId);
@@ -58,6 +59,7 @@ public class CoopAddonTests : IDisposable
         {
             Assert.True(client.ObjectManager.TryGetObject<AddonThing>(thingId, out var thing));
             Assert.Equal(42, thing.Value);
+            Assert.Equal(changedAt, thing.ChangedAt);
         }
     }
 
@@ -116,9 +118,25 @@ public class CoopAddonTests : IDisposable
     public void AddonPatchWithoutCategory_AppliesUnderTheAddonsOwnHarmonyId()
     {
         var describe = AccessTools.Method(typeof(AddonPatchTarget), nameof(AddonPatchTarget.Describe));
-        var patch = Assert.Single(Harmony.GetPatchInfo(describe).Postfixes);
+        var patch = Assert.Single(Harmony.GetPatchInfo(describe).Prefixes);
 
         Assert.Equal("Bannerlord.Coop.Addon.E2E.TestAddon", patch.owner);
-        Assert.Equal("patched", AddonPatchTarget.Describe());
+    }
+
+    // The patch resolves its services through the static CoopServices, which falls back to running the original.
+    [Fact]
+    public void AddonPatch_RunsTheOriginalOnTheServerAndWhileAClientAppliesAMessage()
+    {
+        TestEnvironment.Server.Call(() => Assert.Equal("original", AddonPatchTarget.Describe()));
+
+        var client = TestEnvironment.Clients.First();
+        client.Call(() =>
+        {
+            Assert.Null(AddonPatchTarget.Describe());
+            using (client.Resolve<ICoopPatchPolicy>().AllowOriginals())
+            {
+                Assert.Equal("original", AddonPatchTarget.Describe());
+            }
+        });
     }
 }

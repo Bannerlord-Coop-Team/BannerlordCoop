@@ -7,6 +7,11 @@
     <Publicize Remove="@(Publicize)" />
     <DoNotPublicize Remove="@(DoNotPublicize)" />
   </ItemGroup>
+  <!-- The addon analyzers' dll, which Coop.Api packs and Deploy.targets ships. Here instead of in Directory.Build.props,
+       because that runs before Configuration gets its default. -->
+  <PropertyGroup>
+    <CoopApiAnalyzersFile>$(MSBuildThisFileDirectory)Coop.Api.Analyzers\bin\$(Configuration)\netstandard2.0\Coop.Api.Analyzers.dll</CoopApiAnalyzersFile>
+  </PropertyGroup>
   <!-- Release builds stay without TESTER unless the workflow passes -p:CoopTesterBuild=true.
        A global -p:DefineConstants would replace each project's own constants, COOP_NAVAL in Coop.Core included. -->
   <PropertyGroup Condition="'$(CoopTesterBuild)' == 'true'">

@@ -169,15 +169,14 @@ public class GameInterfaceModule : Module
         builder.RegisterType<RglCommandLineRegistry>().As<IRglCommandLineRegistry>().InstancePerDependency();
         builder.RegisterType<ModPatchInventory>().As<IModPatchInventory>().InstancePerDependency();
         builder.RegisterType<TaleWorldsLoadedModuleProvider>().As<ILoadedModuleProvider>().InstancePerDependency();
-        builder.RegisterType<CoopCommandRegistry>()
-            .As<ICoopCommandRegistry>()
-            .WithParameter(ResolvedParameter.ForKeyed<IEnumerable<Lazy<ICoopCommand>>>(AddonTypesModule.AddonCommandKey))
-            .SingleInstance();
+        builder.RegisterType<CoopCommandRegistry>().As<ICoopCommandRegistry>().SingleInstance();
         builder.RegisterType<PeerTerminator>().As<IPeerTerminator>().InstancePerDependency();
         builder.RegisterAssemblyTypes(typeof(GameInterfaceModule).Assembly)
             .Where(type => type.IsClass &&
                            !type.IsAbstract &&
                            typeof(ICoopCommand).IsAssignableFrom(type) &&
+                           // AddonAssemblyModule registers it with the addon list it needs
+                           type != typeof(AddonListCommand) &&
                            ShouldRegister(type))
             .As(type => type.GetInterfaces()
                 .Where(interfaceType => interfaceType != typeof(ICoopCommand)))
@@ -371,10 +370,9 @@ public class GameInterfaceModule : Module
         base.Load(builder);
     }
 
-    // Whether a scanned type is registered: everything, except NavalOnlyTypes while NavalDLC co-op is off, and the
-    // command AddonAssemblyModule registers with the addon list it needs.
+    // Whether a scanned type is registered: everything, except NavalOnlyTypes while NavalDLC co-op is off.
     internal static bool ShouldRegister(Type type) =>
-        type != typeof(AddonListCommand) && (ModInformation.IsNavalEnabled || !NavalOnlyTypes.Contains(type));
+        ModInformation.IsNavalEnabled || !NavalOnlyTypes.Contains(type);
 
     // Log injector
     protected override void AttachToComponentRegistration(IComponentRegistryBuilder componentRegistry, IComponentRegistration registration)

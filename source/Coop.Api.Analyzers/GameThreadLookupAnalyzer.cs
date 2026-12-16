@@ -19,6 +19,9 @@ public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
 {
     public const string DiagnosticId = "COOP002";
 
+    // The CoopHandler subscribe methods' parameter that opts a handler out of the game thread.
+    private const string RunOnGameThreadParameter = "runOnGameThread";
+
     private static readonly DiagnosticDescriptor Rule = new DiagnosticDescriptor(
         DiagnosticId,
         "Look up ids on the game thread",
@@ -81,23 +84,28 @@ public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
         var model = invocation.SemanticModel!;
         foreach (var lambda in invocation.Syntax.Ancestors().OfType<AnonymousFunctionExpressionSyntax>())
         {
-            if (!(lambda.Parent is ArgumentSyntax argument) ||
-                !(argument.Parent?.Parent is InvocationExpressionSyntax outer)) continue;
+            if (lambda.Parent is not ArgumentSyntax argument ||
+                argument.Parent?.Parent is not InvocationExpressionSyntax outer) continue;
 
             var symbolInfo = model.GetSymbolInfo(outer);
-            if (!((symbolInfo.Symbol ?? symbolInfo.CandidateSymbols.FirstOrDefault()) is IMethodSymbol target)) continue;
+            if ((symbolInfo.Symbol ?? symbolInfo.CandidateSymbols.FirstOrDefault()) is not IMethodSymbol target) continue;
 
             if (target.Name == "RunSafe" && SymbolEqualityComparer.Default.Equals(target.ContainingType, gameThread)) return true;
 
             if (!SymbolEqualityComparer.Default.Equals(target.ContainingType, coopHandler)) continue;
 
-            // The only bool a subscribe method takes is runOnGameThread.
-            bool optedOut = outer.ArgumentList.Arguments.Any(other => model.GetConstantValue(other.Expression) is { HasValue: true, Value: false });
+            var runOnGameThread = outer.ArgumentList.Arguments
+                .Where((other, position) => ParameterNameOf(other, position, target) == RunOnGameThreadParameter)
+                .FirstOrDefault();
+            bool optedOut = runOnGameThread != null && model.GetConstantValue(runOnGameThread.Expression) is { HasValue: true, Value: false };
             if (!optedOut) return true;
         }
 
         return false;
     }
+
+    private static string? ParameterNameOf(ArgumentSyntax argument, int position, IMethodSymbol target) =>
+        argument.NameColon?.Name.Identifier.ValueText ?? target.Parameters.ElementAtOrDefault(position)?.Name;
 
     // True when the handler's class passes it to a CoopHandler subscribe method, the ones taking runOnGameThread, without
     // opting out. Only searches the tree being analyzed, since the semantic model of another tree isn't available here.
@@ -109,14 +117,14 @@ public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
 
         foreach (var call in calls)
         {
-            if (!(model.GetOperation(call) is IInvocationOperation subscribe) ||
+            if (model.GetOperation(call) is not IInvocationOperation subscribe ||
                 !SymbolEqualityComparer.Default.Equals(subscribe.TargetMethod.ContainingType, coopHandler)) continue;
 
-            var runOnGameThread = subscribe.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "runOnGameThread");
+            var runOnGameThread = subscribe.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == RunOnGameThreadParameter);
             if (runOnGameThread == null) continue;
 
             var handler = subscribe.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "handler")?.Value;
-            if (!(handler is IDelegateCreationOperation creation && creation.Target is IMethodReferenceOperation reference) ||
+            if (handler is not IDelegateCreationOperation { Target: IMethodReferenceOperation reference } ||
                 !SymbolEqualityComparer.Default.Equals(reference.Method.OriginalDefinition, method.OriginalDefinition)) continue;
 
             bool optedOut = runOnGameThread.Value.ConstantValue is { HasValue: true, Value: false };

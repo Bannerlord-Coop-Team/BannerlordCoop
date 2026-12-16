@@ -40,7 +40,7 @@ public static class CoopServices
         return service != null;
     }
 
-    // Co-op points this at its active session scope once, when it builds its first session container.
+    // Co-op points this at its active session scope once, before it builds its first session container.
     internal static void SetResolver(Func<Type, object> sessionResolver)
     {
         resolver = sessionResolver;

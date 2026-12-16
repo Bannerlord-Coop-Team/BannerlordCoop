@@ -1,5 +1,6 @@
 ﻿using Coop.Api;
 using GameInterface.Services.Addons;
+using GameInterface.Services.Modules;
 using GameInterface.Tests.Services.Modules;
 using Moq;
 using System;
@@ -61,6 +62,19 @@ public class CoopAddonLoaderTests : IDisposable
         var skip = Assert.Single(skipped);
         Assert.Equal("SomeMod.CoopAddon.dll", skip.File);
         Assert.Contains($"built for addon API {apiVersion}", skip.Reason);
+    }
+
+    // Every session loads the addons again, and a second object would lose what the first one set up.
+    [Fact]
+    public void LoadAddons_CalledAgain_ReturnsTheSameAddons()
+    {
+        string module = CreateModule("SomeMod");
+        WriteAddon(module, "SomeMod.CoopAddon.dll", CoopAddon.CurrentApiVersion);
+        var loader = CreateLoader(module);
+
+        var addon = Assert.Single(loader.LoadAddons().Addons);
+
+        Assert.Same(addon, Assert.Single(loader.LoadAddons().Addons));
     }
 
     // Two mods shipping the same addon file would otherwise register its handlers twice.
@@ -126,11 +140,13 @@ public class CoopAddonLoaderTests : IDisposable
     }
 
     // The reason comes from the assembly loader, so the list says which dependency is missing instead of only that it failed.
-    [Fact]
-    public void LoadAddons_AddonMissingADependency_ListsTheMissingAssembly()
+    [Theory]
+    [InlineData(MissingDependency.BaseType)]
+    [InlineData(MissingDependency.AssemblyAttribute)]
+    public void LoadAddons_AddonMissingADependency_ListsTheMissingAssembly(MissingDependency missingDependency)
     {
         string module = CreateModule("PartialMod");
-        OptionalAssemblyLoaderTests.WriteAssembly(Path.Combine(BinFolder(module), "PartialMod.CoopAddon.dll"), withMissingDependency: true);
+        OptionalAssemblyLoaderTests.WriteAssembly(Path.Combine(BinFolder(module), "PartialMod.CoopAddon.dll"), missingDependency);
 
         var (addons, skipped) = CreateLoader(module).LoadAddons();
 
@@ -147,7 +163,7 @@ public class CoopAddonLoaderTests : IDisposable
     {
         string module = CreateModule("2859188632");
         WriteAddon(module, "PingMod.CoopAddon.dll", CoopAddon.CurrentApiVersion);
-        var loader = new CoopAddonLoader(() => new[] { ("PingMod", module) }, PlatformFolder);
+        var loader = new CoopAddonLoader(() => new[] { ("PingMod", module) }, PlatformFolder, new OptionalAssemblyLoader());
 
         var addon = Assert.Single(loader.LoadAddons().Addons);
 
@@ -196,7 +212,7 @@ public class CoopAddonLoaderTests : IDisposable
 
     // Each module's id is its folder name.
     private static CoopAddonLoader CreateLoader(params string[] moduleFolders) =>
-        new CoopAddonLoader(() => moduleFolders.Select(folder => (Path.GetFileName(folder), folder)), PlatformFolder);
+        new CoopAddonLoader(() => moduleFolders.Select(folder => (Path.GetFileName(folder), folder)), PlatformFolder, new OptionalAssemblyLoader());
 
     private string CreateModule(string name)
     {
@@ -211,14 +227,16 @@ public class CoopAddonLoaderTests : IDisposable
     private static string WriteAddon(string module, string file, int apiVersion, bool throwInConstructor = false, string addonFor = null)
     {
         string name = $"AddonProbe{Guid.NewGuid():N}";
+        string addonForAttribute = addonFor == null ? "" : $"[assembly: CoopAddonFor(\"{addonFor}\")]";
+        string constructorBody = throwInConstructor ? "throw new System.InvalidOperationException();" : "";
         AddonCompiler.Compile(Path.Combine(BinFolder(module), file), $@"
 using Coop.Api;
-{(addonFor == null ? "" : $@"[assembly: CoopAddonFor(""{addonFor}"")]")}
+{addonForAttribute}
 namespace {name}
 {{
     public class Addon : CoopAddon
     {{
-        public Addon() {{ {(throwInConstructor ? "throw new System.InvalidOperationException();" : "")} }}
+        public Addon() {{ {constructorBody} }}
         public override int ApiVersion => {apiVersion};
     }}
 }}");

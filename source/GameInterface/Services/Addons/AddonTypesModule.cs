@@ -1,4 +1,5 @@
 ﻿using Autofac;
+using Common.Commands;
 using Common.Logging;
 using Coop.Api;
 using Coop.Api.Commands;
@@ -16,9 +17,6 @@ namespace GameInterface.Services.Addons;
 /// </summary>
 internal class AddonTypesModule : OptionalAssemblyModule
 {
-    // An addon's commands are keyed with this, so the command registry skips a bad one instead of stopping co-op.
-    internal const string AddonCommandKey = "CoopAddonCommand";
-
     private static readonly ILogger Logger = LogManager.GetLogger<AddonTypesModule>();
 
     private readonly Assembly assembly;
@@ -59,7 +57,13 @@ internal class AddonTypesModule : OptionalAssemblyModule
 
     protected override void RegisterCommand(ContainerBuilder builder, Type type)
     {
-        builder.RegisterType(type).InstancePerDependency().Keyed<ICoopCommand>(AddonCommandKey).OnRelease(Release);
+        builder.RegisterType(type).AsSelf().InstancePerDependency().OnRelease(Release);
+        builder.Register(context =>
+        {
+            var scope = context.Resolve<ILifetimeScope>();
+            var loadedAddons = context.Resolve<ILoadedCoopAddons>();
+            return new AddonCommand(type, () => (ICoopCommand)scope.Resolve(type), reason => loadedAddons.AddSkipped(assembly, reason));
+        }).InstancePerDependency();
     }
 
     // A constructor that throws, such as an auto sync adding a property without a setter, skips only that type.
