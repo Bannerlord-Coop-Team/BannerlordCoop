@@ -72,7 +72,7 @@ internal class DefaultPartySizeLimitModelPatches
         {
             // Use default value if negative
             var multiplier = 1f;
-            if (ModConfigProvider.ModOptions.LooterPartySizeMultiplier >= 0)
+            if (ModConfigProvider.ModOptions.LooterPartySizeMultiplier >= ModOptionsData.MinimumLooterMultiplier)
                 multiplier = ModConfigProvider.ModOptions.LooterPartySizeMultiplier;
 
             foreach (var troopRosterElement in __result.GetTroopRoster())

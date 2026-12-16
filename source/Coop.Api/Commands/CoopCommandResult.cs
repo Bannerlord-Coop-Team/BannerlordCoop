@@ -19,6 +19,13 @@ public sealed class CoopCommandResult
         ErrorCode = errorCode;
     }
 
+    /// <summary>A successful result for work that finishes later, which <paramref name="completion"/> then reports.</summary>
+    public CoopCommandResult(string acknowledgement, CoopCommandCompletion completion)
+        : this(true, acknowledgement)
+    {
+        Completion = completion;
+    }
+
     /// <summary>A successful result that shows <paramref name="output"/> in the console.</summary>
     public static CoopCommandResult Ok(string output) => new CoopCommandResult(true, output);
 
@@ -34,4 +41,7 @@ public sealed class CoopCommandResult
 
     /// <summary>A short machine-readable reason, such as <c>invalid_arguments</c>, or null when the command succeeded.</summary>
     public string ErrorCode { get; }
+
+    /// <summary>The final outcome for a command whose initial result acknowledges accepted work.</summary>
+    public CoopCommandCompletion Completion { get; }
 }

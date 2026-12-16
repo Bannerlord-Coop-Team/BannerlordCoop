@@ -3,7 +3,6 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Policies;
-using GameInterface.Services.Armies;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.MobileParties.Patches;
@@ -155,9 +154,8 @@ internal class SiegeEntryFlowPatches
         var mainParty = MobileParty.MainParty;
         if (mainParty.BesiegerCamp != null || mainParty.CurrentSettlement == null)
             return true;
-        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
 
-        armyLeaver.Leave(mainParty);
+        mainParty.Army = null;
         PlayerSiege.FinalizePlayerSiege();
 
         return PlayerLeaveSettlementPatch.RequestLeave();
@@ -202,15 +200,12 @@ internal class SiegeEntryFlowPatches
         return false;
     }
 
-    // The army follower "Leave Army" option clears the camp and the army in one consequence. The camp routes
-    // through the server, and the army leave goes through IArmyLeaver like BreakInLeavePrefix, because
-    // OnRemovePartyInternalPrefix drops a client's native Army write without publishing it (#4697).
+    // The follower's menu closes here, so the camp approval must not close it again.
     [HarmonyPatch(typeof(SiegeEventCampaignBehavior), nameof(SiegeEventCampaignBehavior.menu_siege_strategies_passive_wait_leave_on_consequence))]
     [HarmonyPrefix]
     private static bool PassiveWaitLeavePrefix()
     {
         if (ModInformation.IsServer) return true;
-        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
 
         var mainParty = MobileParty.MainParty;
         GameMenu.ExitToLast();
@@ -222,7 +217,7 @@ internal class SiegeEntryFlowPatches
         MessageBroker.Instance.Publish(
             null,
             new BreakSiegeAttempted(mainParty, finishLocalMenus: false));
-        armyLeaver.Leave(mainParty);
+        mainParty.Army = null;
         return false;
     }
 
@@ -259,11 +254,8 @@ internal class SiegeEntryFlowPatches
         return false;
     }
 
-    // The join_siege_event menu's "Don't get involved." drops an army follower out of its army, removes the
-    // party from any battle it is on a side of, clears the camp, then holds the party. Suppress-and-route like
-    // the leave menus above; the army exit and the battle-side removal each replicate through their own co-op
-    // flow (neither MobileParty.Army nor a single-party MapEventSide removal is auto-synced), the camp write
-    // routes through the server, and the hold is reissued here (see HoldAfterSiegeLeave).
+    // "Don't get involved" leaves the army only for a follower. Route the battle and camp
+    // removals separately and reissue the hold after leaving (see HoldAfterSiegeLeave).
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.break_in_leave_consequence))]
     [HarmonyPrefix]
     private static bool BreakInLeavePrefix()
@@ -273,11 +265,10 @@ internal class SiegeEntryFlowPatches
 
         var mainParty = MobileParty.MainParty;
         if (mainParty.BesiegerCamp == null) return true;
-        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
 
         if (mainParty.Army?.LeaderParty != mainParty)
         {
-            armyLeaver.Leave(mainParty);
+            mainParty.Army = null;
         }
 
         // A besieger prompted into join_siege_event can already sit on a side of the sally-out/relief map

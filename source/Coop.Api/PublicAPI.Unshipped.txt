@@ -1,5 +1,11 @@
+Common.Commands.CoopCommandCompletion
+Common.Commands.CoopCommandCompletion.Complete(Common.Commands.CoopCommandResult outcome) -> void
+Common.Commands.CoopCommandCompletion.CoopCommandCompletion() -> void
+Common.Commands.CoopCommandCompletion.Observe(System.Action<Common.Commands.CoopCommandResult> observer) -> void
 Common.Commands.CoopCommandResult
+Common.Commands.CoopCommandResult.Completion.get -> Common.Commands.CoopCommandCompletion
 Common.Commands.CoopCommandResult.CoopCommandResult(bool succeeded, string output, string errorCode = null) -> void
+Common.Commands.CoopCommandResult.CoopCommandResult(string acknowledgement, Common.Commands.CoopCommandCompletion completion) -> void
 Common.Commands.CoopCommandResult.ErrorCode.get -> string
 Common.Commands.CoopCommandResult.Output.get -> string
 Common.Commands.CoopCommandResult.Succeeded.get -> bool

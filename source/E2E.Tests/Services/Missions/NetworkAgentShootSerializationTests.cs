@@ -2,6 +2,9 @@
 using Common.PacketHandlers;
 using Common.Serialization;
 using GameInterface.Surrogates;
+using GameInterface.Services.ItemObjects;
+using GameInterface.Services.ObjectManager;
+using Moq;
 using Missions.Battles;
 using Missions.Messages;
 using Missions.Missiles;
@@ -144,9 +147,8 @@ public class NetworkAgentShootSerializationTests
         };
         blow.WeaponRecord._isMissile = true;
         blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex = 42;
-        var attackerWeapon = new WeaponComponentData(null, WeaponClass.Arrow, default);
         AttackCollisionData collisionData = default;
-        var mapper = new BattleDamageDataMapper();
+        var mapper = new BattleDamageDataMapper(Mock.Of<IObjectManager>(), Mock.Of<IWeaponUsageResolver>());
         BattleDamageData damageData = mapper.Pack(in blow, in collisionData);
 
         var original = new NetworkApplyBattleDamage(
@@ -155,7 +157,8 @@ public class NetworkAgentShootSerializationTests
             damageData,
             blow.IsMissile,
             missileShotSequence: 4_500_000_123L,
-            attackerWeapon: attackerWeapon,
+            missileItemId: "western_javelin_t2",
+            missileUsageIndex: 1,
             sourceControllerId: "collision-peer");
 
         var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
@@ -164,7 +167,8 @@ public class NetworkAgentShootSerializationTests
         var result = Assert.IsType<NetworkApplyBattleDamage>(serializer.Deserialize<IMessage>(packet.Data));
 
         Assert.True(mapper.TryResolve(result.DamageData, out Blow decodedBlow, out _));
-        Assert.InRange(packet.Data.Length, 1, 1199);
+        // Development sent this as 227 B with a blank arrow WeaponComponentData; a real one adds its sound and trail strings.
+        Assert.InRange(packet.Data.Length, 150, 160);
         Assert.Equal(blow.InflictedDamage, decodedBlow.InflictedDamage);
         Assert.Equal(blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex,
             decodedBlow.WeaponRecord.AffectorWeaponSlotOrMissileIndex);
@@ -173,7 +177,7 @@ public class NetworkAgentShootSerializationTests
         Assert.True(result.IsMissile);
         Assert.Equal(4_500_000_123L, result.MissileShotSequence);
         Assert.Equal("collision-peer", result.SourceControllerId);
-        Assert.NotNull(result.AttackerWeapon);
-        Assert.Equal(WeaponClass.Arrow, result.AttackerWeapon.WeaponClass);
+        Assert.Equal("western_javelin_t2", result.MissileItemId);
+        Assert.Equal(1, result.MissileUsageIndex);
     }
 }

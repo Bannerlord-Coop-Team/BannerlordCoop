@@ -168,6 +168,8 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Agent), nameof(Agent.SetAlarmState), nameof(Agent_SetAlarmState));
         Prefix(typeof(Agent), nameof(Agent.ResetEnemyCaches), nameof(Agent_ResetEnemyCaches));
         Prefix(typeof(Agent), nameof(Agent.FadeIn), nameof(Agent_FadeIn));
+        // The routed-blow attacker check (and the battle's visibility sweep) reads an agent's render switch.
+        Prefix(typeof(Agent), nameof(Agent.GetRenderCheckEnabled), nameof(Agent_GetRenderCheckEnabled));
         // Retreat/adoption paths: own-party classification reads the origin, the adoption clears a mount's
         // interpolation target, and the retreat despawn fades the withdrawing troops out.
         Prefix(typeof(Agent), "get_Origin", nameof(Agent_get_Origin));
@@ -211,6 +213,7 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Agent), "get_MovementLockedState", nameof(Agent_get_MovementLockedState));
         Prefix(typeof(Agent), nameof(Agent.GetTargetPosition), nameof(Agent_GetTargetPosition));
         Prefix(typeof(Agent), nameof(Agent.GetTargetDirection), nameof(Agent_GetTargetDirection));
+        Prefix(typeof(Agent), nameof(Agent.SetTargetAgent), nameof(Agent_SetTargetAgent));
         Prefix(typeof(Agent), nameof(Agent.SetTargetPosition), nameof(Agent_SetTargetPosition));
         Prefix(typeof(Agent), nameof(Agent.SetTargetPositionAndDirection), nameof(Agent_SetTargetPositionAndDirection));
         Prefix(typeof(Agent), nameof(Agent.ClearTargetFrame), nameof(Agent_ClearTargetFrame));
@@ -245,7 +248,10 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Agent), "set_MovementFlags", nameof(Agent_set_MovementFlags));
         Prefix(typeof(Agent), "get_EventControlFlags", nameof(Agent_get_EventControlFlags));
         Prefix(typeof(Agent), "set_EventControlFlags", nameof(Agent_set_EventControlFlags));
+        Prefix(typeof(Agent), nameof(Agent.GetScriptedFlags), nameof(Agent_GetScriptedFlags));
+        Prefix(typeof(Agent), nameof(Agent.SetScriptedFlags), nameof(Agent_SetScriptedFlags));
         Prefix(typeof(Agent), "get_CrouchMode", nameof(Agent_get_CrouchMode));
+        Prefix(typeof(Agent), nameof(Agent.IsInWater), nameof(Agent_IsInWater));
         Prefix(typeof(Agent), "get_CurrentGuardMode", nameof(Agent_get_CurrentGuardMode));
         Prefix(typeof(Agent), nameof(Agent.SetWeaponGuard), nameof(Agent_SetWeaponGuard));
         Prefix(typeof(Agent), nameof(Agent.ResetGuard), nameof(Agent_ResetGuard));
@@ -906,13 +912,7 @@ public sealed class MissionEngineFixture : IDisposable
             victim.WasKilled = removedState == AgentState.Killed;
             NativeAgentFields.SyncHealth(__instance, victim);
             NativeAgentFields.MarkRemoved(__instance, removedState);
-            var removedBlow = new KillingBlow(blow, Vec3.Zero, Vec3.Zero, victim.DeathAction, 0);
-            if (BattleSpawnGate.TryGetReplicatedDeath(__instance, out _, out var killingBlow))
-            {
-                removedBlow = killingBlow;
-                if (killingBlow.IsValid)
-                    victim.DeathAction = killingBlow.DeathAction;
-            }
+            var removedBlow = new KillingBlow(blow, Vec3.Zero, Vec3.Zero, deathAction: -1, weaponItemKind: 0);
             if (victim.MountAgent != null && AgentMirror.TryGet(victim.MountAgent, out var horse) && horse.RiderAgent == __instance)
                 horse.RiderAgent = null;
             victim.MountAgent = null;
@@ -1022,6 +1022,14 @@ public sealed class MissionEngineFixture : IDisposable
         return !AgentMirror.TryGet(__instance, out _);
     }
 
+    // Headless agents are never hidden, so a mirrored agent always renders.
+    private static bool Agent_GetRenderCheckEnabled(Agent __instance, ref bool __result)
+    {
+        if (!AgentMirror.TryGet(__instance, out _)) return true;
+        __result = true;
+        return false;
+    }
+
     private static bool Agent_FadeIn(Agent __instance)
     {
         // No visual loop headless — accept the call so freshly spawned (reinforcement) agents don't deref natives.
@@ -1073,14 +1081,13 @@ public sealed class MissionEngineFixture : IDisposable
         return false;
     }
 
-    private static bool Agent_MakeDead(Agent __instance, bool isKilled, ActionIndexCache actionIndex)
+    private static bool Agent_MakeDead(Agent __instance, bool isKilled)
     {
         // A killed agent is gone: mirror it dead+inactive so death-broadcast paths are assertable.
         if (!AgentMirror.TryGet(__instance, out var m)) return true;
         m.Health = 0f;
         m.IsActive = false;
         m.WasKilled = isKilled;
-        m.DeathAction = actionIndex.Index;
         return false;
     }
 
@@ -1228,6 +1235,13 @@ public sealed class MissionEngineFixture : IDisposable
     {
         if (!AgentMirror.TryGet(__instance, out var m)) return true;
         __result = m.LastTargetDirection;
+        return false;
+    }
+
+    private static bool Agent_SetTargetAgent(Agent __instance, Agent agent)
+    {
+        if (!AgentMirror.TryGet(__instance, out var mirror)) return true;
+        mirror.TargetAgent = agent;
         return false;
     }
 
@@ -1582,10 +1596,31 @@ public sealed class MissionEngineFixture : IDisposable
         return false;
     }
 
+    private static bool Agent_GetScriptedFlags(Agent __instance, ref Agent.AIScriptedFrameFlags __result)
+    {
+        if (!AgentMirror.TryGet(__instance, out var m)) return true;
+        __result = m.ScriptedFlags;
+        return false;
+    }
+
+    private static bool Agent_SetScriptedFlags(Agent __instance, Agent.AIScriptedFrameFlags flags)
+    {
+        if (!AgentMirror.TryGet(__instance, out var m)) return true;
+        m.ScriptedFlags = flags;
+        return false;
+    }
+
     private static bool Agent_get_CrouchMode(Agent __instance, ref bool __result)
     {
         if (!AgentMirror.TryGet(__instance, out var m)) return true;
         __result = m.CrouchMode;
+        return false;
+    }
+
+    private static bool Agent_IsInWater(Agent __instance, ref bool __result)
+    {
+        if (!AgentMirror.TryGet(__instance, out var mirror)) return true;
+        __result = mirror.IsInWater;
         return false;
     }
 
