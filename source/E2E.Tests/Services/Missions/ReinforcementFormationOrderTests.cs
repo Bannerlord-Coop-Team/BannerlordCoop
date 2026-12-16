@@ -17,7 +17,7 @@ public class ReinforcementFormationOrderTests : MissionTestEnvironment
     public ReinforcementFormationOrderTests(ITestOutputHelper output) : base(output, numClients: 1) { }
 
     [Fact]
-    public void LateAllyBatch_KeepsLocalPlayerFormationUnderPlayerCommand()
+    public void TroopsJoiningAnOccupiedPlayerFormation_KeepThePlayersOrder()
     {
         using var fixture = new MissionEngineFixture();
         var client = Clients.First();
