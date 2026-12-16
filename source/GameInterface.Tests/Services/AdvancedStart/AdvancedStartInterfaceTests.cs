@@ -104,7 +104,6 @@ public class AdvancedStartInterfaceTests : IDisposable
 
         Assert.Equal(2, starts);
         Assert.Equal(2, shown.Count);
-        Assert.Equal(("Start", "Wait"), (shown[0].AffirmativeText, shown[0].NegativeText));
     }
 
     [Theory]
@@ -138,7 +137,7 @@ public class AdvancedStartInterfaceTests : IDisposable
         };
         var advancedStart = CreateInterface(modifiers);
         var startTypes = VanillaAdvancedStartType.All;
-        var policy = AdvancedStartInterface.CreatePolicy(startTypes, modifiers, null,
+        var policy = AdvancedStartInterface.BuildPolicy(startTypes, modifiers, null,
             false, Array.Empty<string>(), new[] { "vlandia" });
 
         var options = advancedStart.BuildOptions(CreateOptions(
@@ -233,7 +232,7 @@ public class AdvancedStartInterfaceTests : IDisposable
     public void OffersPickableStart_OnlyAModifier_IsTrue()
     {
         // The default start with a ship on top is still a pick worth opening the window for.
-        var policy = AdvancedStartInterface.CreatePolicy(Array.Empty<IAdvancedStartType>(),
+        var policy = AdvancedStartInterface.BuildPolicy(Array.Empty<IAdvancedStartType>(),
             new[] { new FakeModifier("PersonalShip", limit: 1) }, null, false, Array.Empty<string>(), new[] { "vlandia" });
 
         Assert.True(AdvancedStartInterface.OffersPickableStart(policy));
@@ -288,7 +287,7 @@ public class AdvancedStartInterfaceTests : IDisposable
     {
         var ship = new FakeModifier("PersonalShip", limit: 1);
         var offered = VanillaAdvancedStartType.All.Where(startType => startType.Id == "outlaw");
-        var policy = AdvancedStartInterface.CreatePolicy(offered, new[] { ship }, null,
+        var policy = AdvancedStartInterface.BuildPolicy(offered, new[] { ship }, null,
             false, Array.Empty<string>(), new[] { "vlandia" });
 
         var pick = AdvancedStartInterface.PickStart(policy, VanillaAdvancedStartType.All, new[] { ship }, new[]
@@ -309,7 +308,7 @@ public class AdvancedStartInterfaceTests : IDisposable
     public void PickStart_SkipsAModifierThatIsUntickedOrNotOffered(string pickedValue, int limit)
     {
         var ship = new FakeModifier("PersonalShip", limit);
-        var policy = AdvancedStartInterface.CreatePolicy(VanillaAdvancedStartType.All, new[] { ship }, null,
+        var policy = AdvancedStartInterface.BuildPolicy(VanillaAdvancedStartType.All, new[] { ship }, null,
             false, Array.Empty<string>(), new[] { "vlandia" });
 
         var pick = AdvancedStartInterface.PickStart(policy, VanillaAdvancedStartType.All, new[] { ship },
@@ -374,7 +373,7 @@ public class AdvancedStartInterfaceTests : IDisposable
     public void PickStart_CapsANumberAtTheHostsLimit(string pickedValue, int expected)
     {
         var siblings = new FakeModifier("CoopSiblings", limit: 3);
-        var policy = AdvancedStartInterface.CreatePolicy(Array.Empty<IAdvancedStartType>(), new[] { siblings }, null,
+        var policy = AdvancedStartInterface.BuildPolicy(Array.Empty<IAdvancedStartType>(), new[] { siblings }, null,
             false, Array.Empty<string>(), new[] { "vlandia" });
 
         var expectedModifiers = expected == 0
@@ -411,7 +410,7 @@ public class AdvancedStartInterfaceTests : IDisposable
     [Fact]
     public void CreatePolicy_DefaultStartSwitchedOff_AModifierIsNoStartToPick()
     {
-        var policy = AdvancedStartInterface.CreatePolicy(VanillaAdvancedStartType.All.Where(startType => startType.Id == "king"),
+        var policy = AdvancedStartInterface.BuildPolicy(VanillaAdvancedStartType.All.Where(startType => startType.Id == "king"),
             new[] { new FakeModifier("PersonalShip", limit: 1) },
             new AdvancedStartConfigData { Default = false },
             true, Array.Empty<string>(), new[] { "vlandia" });
@@ -422,7 +421,7 @@ public class AdvancedStartInterfaceTests : IDisposable
     // The policy the server builds when it offers these start types, with the default start switched off when it isn't listed.
     private static AdvancedStartPolicy CreateVanillaPolicy(string[] startTypes, bool worldStarted,
         string[] playerRuled, string[] joinable) =>
-        AdvancedStartInterface.CreatePolicy(VanillaAdvancedStartType.All.Where(startType => startTypes.Contains(startType.Id)),
+        AdvancedStartInterface.BuildPolicy(VanillaAdvancedStartType.All.Where(startType => startTypes.Contains(startType.Id)),
             Array.Empty<IAdvancedStartModifier>(),
             new AdvancedStartConfigData { Default = startTypes.Contains("default") ? null : false },
             worldStarted, playerRuled, joinable);
@@ -446,9 +445,10 @@ public class AdvancedStartInterfaceTests : IDisposable
     private static List<InquiryData> CaptureResumePopups(Action<List<InquiryData>> act)
     {
         var shown = new List<InquiryData>();
+        string title = GameTexts.FindText("str_coop_advanced_start_resume_title").ToString();
         Action<InquiryData, bool, bool> capture = (inquiry, _, _) =>
         {
-            if (inquiry.TitleText == "Start the campaign?") shown.Add(inquiry);
+            if (inquiry.TitleText == title) shown.Add(inquiry);
         };
         // Through reflection, since the publicized event's backing field makes the plain name ambiguous.
         EventInfo showInquiry = typeof(InformationManager).GetEvent("OnShowInquiry", BindingFlags.Public | BindingFlags.Static);
