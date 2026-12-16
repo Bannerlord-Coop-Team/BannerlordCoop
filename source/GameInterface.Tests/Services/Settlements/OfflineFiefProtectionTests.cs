@@ -97,13 +97,17 @@ public class OfflineFiefProtectionTests : IDisposable
         Assert.Equal(expectedBlocked, protection.ShouldBlock(CreateFief(independentClan), aiParty, Army.ArmyTypes.Raider));
     }
 
-    [Fact]
-    public void AiOwnedFief_InAKingdomWithOfflinePlayers_IsNotBlocked()
+    // The kingdom's offline player is the ruler in one row and only a vassal in the other.
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void AiOwnedFief_IsBlockedOnlyInAPlayerRuledKingdom(bool playerRules, bool expectedBlocked)
     {
         var aiClan = ObjectHelper.SkipConstructor<Clan>();
         aiClan._kingdom = kingdom;
+        kingdom._rulingClan = playerRules ? ownerClan : aiClan;
 
-        Assert.False(protection.ShouldBlock(CreateFief(aiClan), aiParty, Army.ArmyTypes.Besieger));
+        Assert.Equal(expectedBlocked, protection.ShouldBlock(CreateFief(aiClan), aiParty, Army.ArmyTypes.Besieger));
     }
 
     [Fact]

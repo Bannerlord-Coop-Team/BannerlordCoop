@@ -163,6 +163,7 @@
     // Stop AI parties from besieging or raiding the fiefs of players who are offline.
     // (Default) false: AI parties besiege and raid player fiefs as in vanilla.
     // true: AI parties don't pick a player clan's town, castle or village as a siege or raid target while no player of the owner's kingdom is online, or of the owner clan when it has no kingdom.
+    // In a kingdom ruled by a player, the AI lords' fiefs are protected the same way.
     // Parties already besieging or raiding a fief when the last player logs off carry on.
     "blockAiAttacksOnOfflinePlayerFiefs": false,
 

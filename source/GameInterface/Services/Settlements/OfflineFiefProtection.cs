@@ -8,16 +8,16 @@ using TaleWorlds.CampaignSystem.Settlements;
 namespace GameInterface.Services.Settlements;
 
 /// <summary>
-/// Decides whether the server keeps an AI party from picking a player fief as a new siege or raid target while its
-/// owner's side has no player online.
+/// Decides whether the server keeps an AI party from picking a player's fief, or any fief of a player-ruled kingdom, as a
+/// new siege or raid target while that side has no player online.
 /// </summary>
 public interface IOfflineFiefProtection
 {
     /// <summary>
     /// True when <see cref="ModOptions.BlockAiAttacksOnOfflinePlayerFiefs"/> is on, <paramref name="missionType"/> is a
-    /// siege or a raid that <paramref name="party"/> isn't already carrying out at <paramref name="settlement"/>, a
-    /// player clan owns the settlement, and no player of the owner's kingdom is online, or of the owner clan when it has
-    /// no kingdom.
+    /// siege or a raid that <paramref name="party"/> isn't already carrying out at <paramref name="settlement"/>, and
+    /// the owner's side is offline: in a kingdom, a player clan owns the settlement or rules the kingdom and no player of
+    /// that kingdom is online; with no kingdom, a player clan owns it and none of its players is online.
     /// </summary>
     bool ShouldBlock(Settlement settlement, MobileParty party, Army.ArmyTypes missionType);
 }
@@ -43,11 +43,16 @@ public class OfflineFiefProtection : IOfflineFiefProtection
 
         // A village's owner is its bound town's owner.
         Clan owner = settlement.OwnerClan;
-        if (owner == null || owner.IsEliminated || !playerManager.Contains(owner)) return false;
+        if (owner == null || owner.IsEliminated) return false;
 
-        if (owner.Kingdom == null) return !playerManager.HasConnectedPlayer(clan => clan == owner);
+        Kingdom kingdom = owner.Kingdom;
+        if (kingdom == null)
+            return playerManager.Contains(owner) && !playerManager.HasConnectedPlayer(clan => clan == owner);
 
-        // Any member of the owner's kingdom counts, a mercenary included, since it can defend the fief.
-        return !playerManager.HasConnectedPlayer(clan => clan.Kingdom == owner.Kingdom);
+        // An AI lord's fief counts too when a player rules the kingdom.
+        if (!playerManager.Contains(owner) && !playerManager.Contains(kingdom.RulingClan)) return false;
+
+        // Any member of the kingdom counts, a mercenary included, since it can defend the fief.
+        return !playerManager.HasConnectedPlayer(clan => clan.Kingdom == kingdom);
     }
 }
