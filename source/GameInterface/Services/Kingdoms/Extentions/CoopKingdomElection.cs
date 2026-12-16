@@ -2,6 +2,7 @@
 using GameInterface.Services.Clans.Extensions;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Election;
 using TaleWorlds.Core;
@@ -13,6 +14,8 @@ namespace GameInterface.Services.Kingdoms.Extentions
     {
         private float? randomFloat;
         public static readonly HashSet<KingdomDecision> _opponentProposedAllianceDecisions = new();
+        // A redirected offer is proposed by the target kingdom's ruling clan, so this keeps who made the original decision.
+        private static readonly ConditionalWeakTable<KingdomDecision, Clan> _redirectedOfferProposers = new();
         public float RandomFloat
         {
             get
@@ -191,7 +194,7 @@ namespace GameInterface.Services.Kingdoms.Extentions
                 applyResults: true,
                 isProposedByOpponent: true);
 
-            playerKingdom.AddDecision(playerDecision, ignoreInfluenceCost: true);
+            AddRedirectedOffer(playerKingdom, playerDecision, peaceDecision.ProposerClan);
             return true;
         }
 
@@ -239,7 +242,7 @@ namespace GameInterface.Services.Kingdoms.Extentions
             // AddDecision can resolve the offer at once, and the redirect check above reads this set,
             // so add it first. Drop it unless it is still pending, whether refused or already resolved.
             _opponentProposedAllianceDecisions.Add(playerDecision);
-            playerKingdom.AddDecision(playerDecision, ignoreInfluenceCost: true);
+            AddRedirectedOffer(playerKingdom, playerDecision, allianceDecision.ProposerClan);
             if (!playerKingdom.UnresolvedDecisions.Contains(playerDecision))
             {
                 _opponentProposedAllianceDecisions.Remove(playerDecision);
@@ -280,10 +283,24 @@ namespace GameInterface.Services.Kingdoms.Extentions
             }
 
             var playerDecision = new AcceptCallToWarAgreementDecision(playerKingdom.RulingClan, proposingKingdom, callToWarDecision.KingdomToCallToWarAgainst);
-            playerKingdom.AddDecision(playerDecision, ignoreInfluenceCost: true);
+            AddRedirectedOffer(playerKingdom, playerDecision, callToWarDecision.ProposerClan);
 
             return true;
         }
+
+        /// <summary>The clan that made a decision: the original proposer for an offer redirected to a player kingdom.</summary>
+        internal static Clan GetOriginalProposer(KingdomDecision decision)
+        {
+            if (decision == null) return null;
+            return _redirectedOfferProposers.TryGetValue(decision, out Clan proposer) ? proposer : decision.ProposerClan;
+        }
+
+        private static void AddRedirectedOffer(Kingdom playerKingdom, KingdomDecision offer, Clan originalProposer)
+        {
+            _redirectedOfferProposers.Add(offer, originalProposer);
+            playerKingdom.AddDecision(offer, ignoreInfluenceCost: true);
+        }
+
         public DecisionOutcome GetAiChoiceCoop(MBReadOnlyList<DecisionOutcome> possibleOutcomes)
         {
             this.DetermineOfficialSupport();

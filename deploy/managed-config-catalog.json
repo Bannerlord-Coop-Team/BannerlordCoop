@@ -1,5 +1,5 @@
 {
-  "contentDigest": "b23232011f57b9f0c4a85dc753d874070170d0d4bfb5c0f0a1047a1eb2ee684f",
+  "contentDigest": "52fb038ff6ab6f77debe627d645ec27e107db882f565b48260d30818145f8267",
   "options": [
     {
       "key": "voiceEnabled",
@@ -72,12 +72,6 @@
       "key": "blockAiWarDeclarationsOnOfflinePlayers",
       "type": "boolean",
       "availableSince": "0.1.6",
-      "default": false
-    },
-    {
-      "key": "blockAiDiplomacyOnOfflinePlayers",
-      "type": "boolean",
-      "availableSince": "0.1.10",
       "default": false
     },
     {

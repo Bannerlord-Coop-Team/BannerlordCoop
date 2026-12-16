@@ -17,15 +17,17 @@ public interface IOfflineFactionProtection
 {
     /// <summary>
     /// Server only. Finds the player-ruled kingdom or independent player clan with no connected
-    /// player whose stance a decision would change, unless a connected player proposed it.
+    /// player whose stance a decision would change, unless a connected player clan made it.
     /// <see cref="ModOptions.BlockAiWarDeclarationsOnOfflinePlayers"/> protects a faction from being
     /// pulled into a war, and <see cref="ModOptions.BlockAiDiplomacyOnOfflinePlayers"/> from any
     /// war, peace, alliance, call to war or trade agreement.
     /// </summary>
     /// <param name="decision">The decision about to be added.</param>
+    /// <param name="proposerClan">The clan that made the decision. For an offer the server redirected to a
+    /// player kingdom, this is the proposer of the original decision, not the kingdom's ruling clan.</param>
     /// <param name="options">The server's options.</param>
     /// <returns>The protected faction when the decision is refused, otherwise null.</returns>
-    IFaction FindProtectedFaction(KingdomDecision decision, ModOptions options);
+    IFaction FindProtectedFaction(KingdomDecision decision, Clan proposerClan, ModOptions options);
 }
 
 /// <inheritdoc cref="IOfflineFactionProtection"/>
@@ -43,16 +45,13 @@ public class OfflineFactionProtection : IOfflineFactionProtection
         this.objectManager = objectManager;
     }
 
-    public IFaction FindProtectedFaction(KingdomDecision decision, ModOptions options)
+    public IFaction FindProtectedFaction(KingdomDecision decision, Clan proposerClan, ModOptions options)
     {
         bool blockDiplomacy = options.BlockAiDiplomacyOnOfflinePlayers;
         if (!blockDiplomacy && !options.BlockAiWarDeclarationsOnOfflinePlayers) return null;
+        if (decision == null || proposerClan == null) return null;
 
-        Clan proposerClan = decision?.ProposerClan;
-        if (proposerClan == null) return null;
-
-        // A player makes a decision only while connected. The server also proposes for offline
-        // player clans, such as an AI offer redirected to an offline ruler, and those count as AI.
+        // A player makes a decision only while connected, so an offline player clan's proposal counts as AI.
         List<Clan> connectedClans = GetConnectedPlayerClans();
         if (connectedClans.Contains(proposerClan)) return null;
 

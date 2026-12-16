@@ -59,11 +59,12 @@ internal class KingdomInterface : IKingdomInterface
                 new DecisionAdded(kingdom, kingdomDecision, ignoreInfluenceCost, clientRandomNumber));
             return false;
         }
-        if (offlineFactionProtection.FindProtectedFaction(kingdomDecision, ModConfigProvider.ModOptions) is IFaction protectedFaction)
+        Clan proposerClan = CoopKingdomElection.GetOriginalProposer(kingdomDecision);
+        if (offlineFactionProtection.FindProtectedFaction(kingdomDecision, proposerClan, ModConfigProvider.ModOptions) is IFaction protectedFaction)
         {
             Logger.Information(
                 "Refused {DecisionType} from clan {ProposerClanId} in {KingdomId}: no player of the protected faction {ProtectedFactionId} is online",
-                kingdomDecision.GetType().Name, kingdomDecision.ProposerClan.StringId, kingdom.StringId, protectedFaction.StringId);
+                kingdomDecision.GetType().Name, proposerClan.StringId, kingdom.StringId, protectedFaction.StringId);
             return false;
         }
         float randomNumber = AddDecision(kingdom, kingdomDecision, ignoreInfluenceCost, applyInfluenceCost: true);

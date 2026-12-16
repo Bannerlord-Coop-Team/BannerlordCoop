@@ -45,6 +45,7 @@ public class OfflineFactionProtectionFlowTests : IDisposable
     private readonly string aiKingdomId;
     private readonly string aiClanId;
     private readonly string playerKingdomId;
+    private readonly string voterClanId;
 
     public OfflineFactionProtectionFlowTests(ITestOutputHelper output)
     {
@@ -56,7 +57,7 @@ public class OfflineFactionProtectionFlowTests : IDisposable
         ConfigureClanInKingdom(aiClanId, aiKingdomId);
 
         // A connected player vassal makes the AI kingdom queue the vote instead of resolving it at once.
-        string voterClanId = CreateLedClan(VoterControllerId, VoterControllerId);
+        voterClanId = CreateLedClan(VoterControllerId, VoterControllerId);
         ConfigureClanInKingdom(voterClanId, aiKingdomId);
         TestEnvironment.ConnectRegisteredPlayer(Clients.First(), VoterControllerId);
 
@@ -210,6 +211,30 @@ public class OfflineFactionProtectionFlowTests : IDisposable
             Assert.Contains(offer, CoopKingdomElection._opponentProposedAllianceDecisions);
         }, AllianceVoteMethods);
         Assert.Equal(rulerOnline ? 1 : 0, Server.NetworkSentMessages.GetMessages<NetworkAddDecision>().Count());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PeaceOffer_RedirectedToOfflinePlayerKingdom_IsSentOnlyWhenAConnectedPlayerMadeIt(bool proposedByConnectedPlayer)
+    {
+        // The offer is proposed by the offline ruler's clan, so the gate must judge the original proposer.
+        SetOptions(blockWars: false, blockDiplomacy: true);
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject(aiClanId, out Clan aiClan));
+            Assert.True(Server.ObjectManager.TryGetObject(voterClanId, out Clan connectedPlayerClan));
+            Assert.True(Server.ObjectManager.TryGetObject(playerKingdomId, out Kingdom playerKingdom));
+
+            var peaceDecision = new MakePeaceKingdomDecision(proposedByConnectedPlayer ? connectedPlayerClan : aiClan, playerKingdom);
+            var accepted = peaceDecision.DetermineInitialCandidates()
+                .OfType<MakePeaceKingdomDecision.MakePeaceDecisionOutcome>()
+                .Single(outcome => outcome.ShouldPeaceBeDeclared);
+
+            Assert.True(CoopKingdomElection.TryRedirectPlayerPeaceOffer(peaceDecision, accepted));
+        });
+        Assert.Equal(proposedByConnectedPlayer ? 1 : 0, Server.NetworkSentMessages.GetMessages<NetworkAddDecision>().Count());
     }
 
     private static void SetWarOptionOnly(bool enabled) => SetOptions(blockWars: enabled, blockDiplomacy: false);

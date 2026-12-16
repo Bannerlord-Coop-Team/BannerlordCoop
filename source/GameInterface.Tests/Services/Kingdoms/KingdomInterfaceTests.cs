@@ -60,7 +60,7 @@ public class KingdomInterfaceTests : IDisposable
         var decision = ObjectHelper.SkipConstructor<DeclareWarDecision>();
         decision.ProposerClan = proposerClan;
         IFaction target = ObjectHelper.SkipConstructor<Kingdom>();
-        offlineFactionProtection.Setup(protection => protection.FindProtectedFaction(decision, It.IsAny<ModOptions>())).Returns(target);
+        offlineFactionProtection.Setup(protection => protection.FindProtectedFaction(decision, proposerClan, It.IsAny<ModOptions>())).Returns(target);
 
         bool runOriginal = kingdomInterface.AddDecisionPrefix(kingdom, decision, ignoreInfluenceCost: false);
 
@@ -111,7 +111,7 @@ public class KingdomInterfaceTests : IDisposable
         bool runOriginal = kingdomInterface.AddDecisionPrefix(kingdom, decision, ignoreInfluenceCost: false);
 
         Assert.True(runOriginal);
-        offlineFactionProtection.Verify(protection => protection.FindProtectedFaction(It.IsAny<CampaignKingdomDecision>(), It.IsAny<ModOptions>()), Times.Never);
+        offlineFactionProtection.Verify(protection => protection.FindProtectedFaction(It.IsAny<CampaignKingdomDecision>(), It.IsAny<Clan>(), It.IsAny<ModOptions>()), Times.Never);
     }
 
     [Fact]
