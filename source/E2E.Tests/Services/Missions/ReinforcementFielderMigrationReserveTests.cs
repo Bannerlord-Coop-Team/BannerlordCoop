@@ -60,8 +60,11 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         });
     }
 
-    [Fact]
-    public void RecoveryBatch_KeepsTheOrderOfAnOccupiedAllyFormation()
+    [Theory]
+    [InlineData(1, false, 1)]
+    [InlineData(0, true, 0)]
+    public void RecoveryBatch_ChargesAnAllyFormationOnlyWhenItWasEmpty(int troopsAlreadyInFormation, bool expectCharge,
+        int expectedKeptAllyOrders)
     {
         using var fixture = new MissionEngineFixture();
         NpcReleaseMockPatches.Apply();
@@ -78,7 +81,8 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             var allyFormation = mission.AttackerAllyTeam.GetFormation(soldier.GetFormationClass());
             // A mock formation skips the constructor that ties it to its team.
             AccessTools.Field(typeof(Formation), nameof(Formation.Team)).SetValue(allyFormation.Shell, allyTeam);
-            mission.SpawnAgent(new AgentBuildData(soldier).Team(allyTeam)).Formation = allyFormation.Shell;
+            for (int i = 0; i < troopsAlreadyInFormation; i++)
+                mission.SpawnAgent(new AgentBuildData(soldier).Team(allyTeam)).Formation = allyFormation.Shell;
             var teams = new Mock<IBattleTeamResolver>();
             teams.Setup(resolver => resolver.ResolveReinforcementTeam(mainTeam, It.IsAny<IAgentOriginBase>()))
                 .Returns(allyTeam);
@@ -97,8 +101,9 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             ReinforcementFielder.ChargeFormations(joinedFormations, out _, out _, out var keptAllyOrders, out _);
 
             Assert.Same(allyFormation.Shell, Assert.Single(mission.Agents, agent => agent.Origin == origin).Formation);
-            Assert.False(allyFormation.MovementOrderSet);
-            Assert.Equal(1, keptAllyOrders);
+            Assert.Equal(expectCharge, allyFormation.MovementOrderSet);
+            Assert.Equal(expectCharge, allyFormation.IsAIControlled);
+            Assert.Equal(expectedKeptAllyOrders, keptAllyOrders);
         });
     }
 

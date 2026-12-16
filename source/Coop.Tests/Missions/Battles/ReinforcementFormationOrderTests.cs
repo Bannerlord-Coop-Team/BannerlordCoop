@@ -38,6 +38,26 @@ public class ReinforcementFormationOrderTests
     }
 
     [Fact]
+    public void EmptyAllyFormation_DelegatesAndCharges()
+    {
+        var action = ReinforcementFielder.ClassifyJoinedFormation(
+            onLocalPlayerTeam: false, onPlayerAllyTeam: true, localCommanderActive: true, isAIControlled: true,
+            wasEmptyBeforeBatch: true);
+
+        Assert.Equal(JoinedFormationAction.DelegateAndCharge, action);
+    }
+
+    [Fact]
+    public void OccupiedAllyFormation_KeepsAllyOrder()
+    {
+        var action = ReinforcementFielder.ClassifyJoinedFormation(
+            onLocalPlayerTeam: false, onPlayerAllyTeam: true, localCommanderActive: true, isAIControlled: true,
+            wasEmptyBeforeBatch: false);
+
+        Assert.Equal(JoinedFormationAction.KeepAllyOrder, action);
+    }
+
+    [Fact]
     public void PlayerCommandedFormationWithUnits_KeepsPlayerOrder()
     {
         var action = ReinforcementFielder.ClassifyJoinedFormation(
