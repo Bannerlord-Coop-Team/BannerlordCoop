@@ -347,6 +347,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         }
     }
 
+    /// <summary>The <c>GetFormationSpawnFrame</c> request the recorder captured.</summary>
     private sealed record SpawnFrameRequest(Team Team, FormationClass FormationClass, bool IsReinforcement);
 
     // The native frame reads the team's deployment plan from the scene, so record the frame request instead.
