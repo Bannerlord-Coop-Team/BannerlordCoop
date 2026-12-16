@@ -3,10 +3,12 @@ using Common.Logging;
 using Common.Messaging;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common.Services.Connection.Messages;
+using GameInterface.Localization;
 using GameInterface.Services.GameDebug.Messages;
 using Serilog;
 using System;
 using System.Threading;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client.Services.Session;
 
@@ -29,7 +31,7 @@ public class SteamJoinWatchdog : IHandler
     private string address;
     private int port;
     private bool tunneled;
-    private string timeoutText;
+    private TextObject timeoutText;
 
     public SteamJoinWatchdog(IMessageBroker messageBroker)
     {
@@ -46,7 +48,7 @@ public class SteamJoinWatchdog : IHandler
         timer = null;
     }
 
-    public void Arm(string address, int port, bool tunneled = false, TimeSpan? timeout = null, string timeoutText = null)
+    public void Arm(string address, int port, bool tunneled = false, TimeSpan? timeout = null, TextObject timeoutText = null)
     {
         if (connected) return;
 
@@ -82,14 +84,24 @@ public class SteamJoinWatchdog : IHandler
 
             Logger.Warning("Watched join to {Address}:{Port} (tunneled={Tunneled}) timed out", address, port, tunneled);
 
-            // A tunneled join dials a local pump, so port-forwarding advice would be wrong there.
-            string popupText = timeoutText ?? (tunneled
-                ? "Could not reach the co-op host through Steam. Make sure the host is still in their session, then try the invite again."
-                : $"Could not reach the co-op host at {address}:{port}. " +
-                  $"The host must port-forward UDP {port} and set their public address on the co-op screen.");
-
+            TextObject popupText = timeoutText ?? UnreachableText(tunneled, address, port);
             messageBroker.Publish(this, new SendPopupMessage(popupText));
             messageBroker.Publish(this, new EndCoopMode());
         }, context: "SteamJoinTimeout");
+    }
+
+    internal static TextObject UnreachableText(bool tunneled, string address, int port)
+    {
+        // A tunneled join dials a local pump, so port-forwarding advice would be wrong there.
+        if (tunneled)
+        {
+            return new TextObject("{=str_coop_session_host_unreachable_steam}" +
+                "Could not reach the co-op host through Steam. Make sure the host is still in their session, then try the invite again.");
+        }
+
+        return new TextObject("{=str_coop_session_host_unreachable_direct}" +
+                "Could not reach the co-op host at {ADDRESS}:{PORT}. The host must port-forward UDP {PORT} and set their public address on the co-op screen.")
+            .SetTextVariable("ADDRESS", LiteralText.From(address))
+            .SetTextVariable("PORT", port.ToString());
     }
 }

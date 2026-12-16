@@ -4,6 +4,7 @@ using Common.Logging;
 #if DEBUG
 using Common.LiveTesting;
 #endif
+using Coop.Core.Common;
 using Coop.Core.Common.Configuration;
 using Common.Serialization;
 using Coop.Core;
@@ -15,6 +16,7 @@ using Coop.Lib.NoHarmony;
 using Coop.LiveTesting;
 #endif
 using Coop.UI.LoadGameUI;
+using GameInterface.Localization;
 using GameInterface;
 using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Handlers;
@@ -59,6 +61,8 @@ namespace Coop
     internal class CoopMod : NoHarmonyLoader
     {
         public static UpdateableList Updateables => UpdateablesHolder.List;
+
+        private static TextObject HostSandboxText => new TextObject("{=str_coop_menu_host_sandbox}Host Co-op Sandbox");
 
         // Kept out of CoopMod's type initializer, which runs before the constructor's check for a foreign Common.dll
         private static class UpdateablesHolder
@@ -556,7 +560,9 @@ namespace Coop
 #if DEBUG
             CoopCampaign = new InitialStateOption(
                     "CoOp Campaign",
-                    new TextObject(isServer ? "Host Co-op Sandbox" : "Join Co-op Sandbox"),
+                    isServer
+                        ? HostSandboxText
+                        : CoopMenuTexts.JoinSandbox,
                     9990,
                     () =>
                     {
@@ -568,8 +574,7 @@ namespace Coop
                         }
                         else if (!Coop.StartAsClient())
                         {
-                            InformationManager.DisplayMessage(new InformationMessage(
-                                CoopartiveMultiplayerExperience.StartRefusedNotice));
+                            InformationText.Show(ConnectionTexts.StartRefused);
                         }
                     },
                     () => { return (false, new TextObject("")); }
@@ -577,7 +582,7 @@ namespace Coop
 #else
             CoopCampaign = new InitialStateOption(
                     "CoOp Campaign",
-                    new TextObject("Host Co-op Sandbox"),
+                    HostSandboxText,
                     9990,
                     () =>
                     {
@@ -595,7 +600,7 @@ namespace Coop
             JoinCoopGame =
                 new InitialStateOption(
                   "Join Coop Game",
-                  new TextObject("Join Co-op Sandbox"),
+                  CoopMenuTexts.JoinSandbox,
                   9991,
                   JoinWindow,
               () => { return (false, new TextObject("")); }

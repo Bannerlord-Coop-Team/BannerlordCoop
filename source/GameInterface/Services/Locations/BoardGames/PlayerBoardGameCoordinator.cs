@@ -2,6 +2,7 @@
 using Common.Messaging;
 using Common.Network;
 using Common.Network.Messages;
+using GameInterface.Localization;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Locations.BoardGames.Messages;
 using GameInterface.Services.Locations.Conversations;
@@ -30,6 +31,7 @@ using TaleWorlds.MountAndBlade;
 using TaleWorlds.MountAndBlade.View.MissionViews;
 using TaleWorlds.MountAndBlade.View.Screens;
 using TaleWorlds.ScreenSystem;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Locations.BoardGames;
 
@@ -233,19 +235,22 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
                 return false;
             }
 
-            ShowMessage("That player is not ready for a board game.");
+            var notReadyText = new TextObject("{=str_coop_boardgame_player_not_ready}That player is not ready for a board game.");
+            InformationText.Show(notReadyText);
             return true;
         }
 
         if (!IsSupportedPlayerBoardGame((int)logic.CurrentBoardGame))
         {
-            ShowMessage("Player board games currently support Tablut only.");
+            var tablutOnlyText = new TextObject("{=str_coop_boardgame_tablut_only}Player board games currently support Tablut only.");
+            InformationText.Show(tablutOnlyText);
             return true;
         }
 
         if (activeGame != null)
         {
-            ShowMessage("You are already playing a board game.");
+            var alreadyPlayingText = new TextObject("{=str_coop_boardgame_already_playing}You are already playing a board game.");
+            InformationText.Show(alreadyPlayingText);
             return true;
         }
 
@@ -253,14 +258,16 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
             string.IsNullOrEmpty(controlled.ObjectControllerId) ||
             controlled.ObjectControllerId == controllerIdProvider.ControllerId)
         {
-            ShowMessage("Player board games are only available with another player in this location.");
+            var needsPlayer = new TextObject("{=str_coop_boardgame_needs_player_in_location}Player board games are only available with another player in this location.");
+            InformationText.Show(needsPlayer);
             return true;
         }
 
         network.SendAll(new NetworkRequestPlayerBoardGame(
             controlled.ObjectControllerId,
             (int)logic.CurrentBoardGame));
-        ShowMessage("Board game challenge sent.");
+        var challengeSentText = new TextObject("{=str_coop_boardgame_challenge_sent}Board game challenge sent.");
+        InformationText.Show(challengeSentText);
         return true;
     }
 
@@ -325,13 +332,20 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
 
         LocationPlayerInteractionWaitingOverlay.Instance.Hide();
         var gameName = ((CultureObject.BoardGameType)challenge.BoardGameType).ToString();
+        string title = new TextObject("{=str_coop_boardgame_challenge_title}Board Game Challenge").ToString();
+        string body = new TextObject("{=str_coop_boardgame_challenge_body}{PLAYER_NAME} wants to play {GAME_NAME}.")
+            .SetTextVariable("PLAYER_NAME", LiteralText.From(challenge.InitiatorName))
+            .SetTextVariable("GAME_NAME", gameName)
+            .ToString();
+        string acceptText = SharedTexts.Accept.ToString();
+        string declineText = SharedTexts.Decline.ToString();
         InformationManager.ShowInquiry(new InquiryData(
-            "Board Game Challenge",
-            $"{challenge.InitiatorName} wants to play {gameName}.",
+            title,
+            body,
             true,
             true,
-            "Accept",
-            "Decline",
+            acceptText,
+            declineText,
             () => network.SendAll(new NetworkRespondPlayerBoardGameChallenge(challenge.ChallengeId, accepted: true)),
             () => network.SendAll(new NetworkRespondPlayerBoardGameChallenge(challenge.ChallengeId, accepted: false)),
             string.Empty),
@@ -409,7 +423,8 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
     {
         if (ModInformation.IsServer || payload.What.InitiatorControllerId != controllerIdProvider.ControllerId) return;
 
-        GameThread.RunSafe(() => ShowMessage("Board game challenge declined."), context: nameof(Handle_NetworkPlayerBoardGameChallengeDeclined));
+        var declinedText = new TextObject("{=str_coop_boardgame_challenge_declined}Board game challenge declined.");
+        InformationText.Show(declinedText);
     }
 
     private void Handle_NetworkPlayerBoardGameMove(MessagePayload<NetworkPlayerBoardGameMove> payload)
@@ -608,7 +623,8 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
         if (!TryGetRemoteGame(message.GameId, message.SenderControllerId, out var game)) return;
 
         CompleteLocalGame(game.Logic, GameOverEnum.PlayerCanceledTheGame);
-        ShowMessage("The other player left the board game.");
+        var playerLeftText = new TextObject("{=str_coop_boardgame_other_player_left}The other player left the board game.");
+        InformationText.Show(playerLeftText);
     }
 
     private void CompleteLocalGame(MissionBoardGameLogic logic, GameOverEnum gameOver)
@@ -766,7 +782,4 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
 
         return player.ControllerId;
     }
-
-    private static void ShowMessage(string message)
-        => InformationManager.DisplayMessage(new InformationMessage(message));
 }
