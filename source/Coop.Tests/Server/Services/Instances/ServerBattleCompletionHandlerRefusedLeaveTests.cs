@@ -49,6 +49,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     private readonly Mock<IBattleHostRegistry> hostRegistry = new();
     private readonly PlayerManager playerManager;
     private readonly MissionManager missionManager;
+    private readonly MapEvent mapEvent = (MapEvent)RuntimeHelpers.GetUninitializedObject(typeof(MapEvent));
     private readonly ServerBattleCompletionHandler handler;
     private readonly NetPeer hostPeer;
     private readonly NetPeer leaderPeer;
@@ -64,7 +65,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         missionManager = new MissionManager(playerManager);
 
         var objectManager = new Mock<IObjectManager>();
-        var mapEvent = (MapEvent)RuntimeHelpers.GetUninitializedObject(typeof(MapEvent));
+        var mapEvent = this.mapEvent;
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(MapEventId, out mapEvent)).Returns(true);
         objectManager.Setup(manager => manager.TryGetObject(MapEventId, out mapEvent)).Returns(true);
 
@@ -110,7 +111,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     // A finalize that leaves the battle open keeps the leader's only Leave, so the conclusion retry applies it again.
     [Fact]
     [Trait("Requirement", "BR-017")]
-    public void FinalizeLeavingTheBattleOpen_RetriesTheRefusedLeave()
+    public void FinalizeLeavingTheBattleOpen_AppliesTheRefusedLeaveWhenTheRetryFinalizes()
     {
         handler.ConclusionRetryDelay = TimeSpan.Zero;
         SetAssignment(keptAfterResult: false);
@@ -119,9 +120,34 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Retreats(hostPeer, HostControllerId);
         Assert.Single(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
 
+        // The State setter reaches for the main party, which this fixture has none of.
+        mapEvent._state = MapEventState.WaitingRemoval;
         Publish(this, new CampaignTick());
 
         Assert.Equal(2, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
+        Assert.Equal(1, missionManager.GetDiagnostics().ConclusionTombstones);
+        Publish(this, new CampaignTick());
+        Assert.Equal(2, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
+    }
+
+    // A refusal that finds another conclusion holding the fence is kept, so the retry after that conclusion rolls back
+    // applies it.
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void RefusalBlockedByAHeldFence_IsAppliedOnTheRetry()
+    {
+        handler.ConclusionRetryDelay = TimeSpan.Zero;
+        SetAssignment(keptAfterResult: false);
+        Retreats(leaderPeer, LeaderControllerId);
+        Retreats(hostPeer, HostControllerId);
+        Assert.True(missionManager.TryBeginEmptyInstanceConclusion(MapEventId));
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
+        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+
+        Publish(this, new BattleStateChangeProcessed(MapEventId, BattleState.None, applied: false));
+        Publish(this, new CampaignTick());
+
+        Assert.Single(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
     }
 
     // A refusal recorded for an already empty mission gets no later departure to apply it, so recording applies it.
