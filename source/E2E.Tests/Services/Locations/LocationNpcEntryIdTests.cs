@@ -277,6 +277,39 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         peer.Instance.Call(() => Assert.Equal(new[] { first }, peer.Location.GetCharacterList()));
     }
 
+    [Fact]
+    public void ServerRemovalBeforeCatchUpSpawn_PeerDoesNotRebuildEntry()
+    {
+        var (host, serverLocation, _) = EnterMissionWithSyncedNpcs(2, "A", "B");
+        var peer = EnterLocation(Clients.Last(), host.InstanceId);
+        string removedId = null!;
+        CharacterObject character = null!;
+        peer.Instance.Call(() =>
+        {
+            // The peer has not received this NPC's add yet.
+            var roster = peer.Instance.Resolve<ILocationNpcRoster>();
+            var unseen = peer.Location.GetCharacterList().Last();
+            removedId = roster.GetEntryId(unseen);
+            character = unseen.Character;
+            peer.Location._characterList.Remove(unseen);
+            roster.Unregister(unseen);
+        });
+        // The host's spawn record for that NPC is still unsent when the server removes it.
+        host.Instance.Call(() => Mission.Current.SpawnAgent(host.Location.GetCharacterList().Last().GetAgentBuildData()
+            .Controller(AgentControllerType.AI).Team(host.Mission.DefenderTeam.Shell)));
+
+        Server.Call(() => serverLocation.RemoveLocationCharacter(serverLocation.GetCharacterList().Last()));
+        host.Tick(0f);
+        DrainNetwork();
+
+        Assert.Single(peer.Instance.InternalMessages.GetMessages<NetworkSpawnLocationAgents>());
+        peer.Instance.Call(() =>
+        {
+            Assert.Null(peer.Instance.Resolve<ILocationNpcRoster>().FindById(peer.Location, removedId));
+            Assert.DoesNotContain(Mission.Current.Agents, agent => agent.Character == character);
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

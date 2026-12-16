@@ -1,5 +1,6 @@
 ﻿using Common.Messaging;
 using GameInterface.Services.Locations.Messages;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
@@ -32,6 +33,10 @@ public interface ILocationNpcRoster : IGameAbstraction
 
     /// <summary>Removes one server NPC by entry id and publishes the confirmed removal.</summary>
     bool TryRemoveMissionNpc(Location location, string entryId);
+
+    /// <summary>Remembers a server-removed entry id, so a late puppet record cannot bring that NPC back.</summary>
+    void RecordRemoved(string entryId);
+    bool WasRemoved(string entryId);
 }
 
 /// <inheritdoc cref="ILocationNpcRoster"/>
@@ -41,6 +46,8 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
     private readonly ConditionalWeakTable<LocationCharacter, string> syncedCharacters = new();
     // Rebuilt puppet entries that no server add or snapshot row has matched yet.
     private readonly ConditionalWeakTable<LocationCharacter, object> unconfirmed = new();
+    // Server-removed ids. They come from a counter, so a removed id is never issued again.
+    private readonly HashSet<string> removedEntryIds = new();
     private long nextEntryId;
 
     public LocationNpcRoster(IMessageBroker messageBroker)
@@ -113,4 +120,8 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
             new LocationCharacterRemoved(location, entry.Character, entryId, agentAlreadyRemoved: true));
         return true;
     }
+
+    public void RecordRemoved(string entryId) => removedEntryIds.Add(entryId);
+
+    public bool WasRemoved(string entryId) => removedEntryIds.Contains(entryId);
 }

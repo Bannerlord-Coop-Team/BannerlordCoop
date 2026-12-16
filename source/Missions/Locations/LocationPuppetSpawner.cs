@@ -59,6 +59,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
     private readonly ILocationAgentBindingMap bindingMap;
     private readonly ILocationPartyAgentMap partyAgentMap;
     private readonly ILocationPuppetRosterBinder rosterBinder;
+    private readonly ILocationNpcRoster roster;
     private readonly IBattleAgentBudget agentBudget;
     private readonly ILocationAgentSpawnBatchCodec spawnBatchCodec;
     private readonly ILocationAuthorityMigrator authorityMigrator;
@@ -90,6 +91,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         ILocationAgentBindingMap bindingMap,
         ILocationPartyAgentMap partyAgentMap,
         ILocationPuppetRosterBinder rosterBinder,
+        ILocationNpcRoster roster,
         IBattleAgentBudget agentBudget,
         ILocationAgentSpawnBatchCodec spawnBatchCodec,
         ILocationAuthorityMigrator authorityMigrator,
@@ -104,6 +106,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         this.bindingMap = bindingMap;
         this.partyAgentMap = partyAgentMap;
         this.rosterBinder = rosterBinder;
+        this.roster = roster;
         this.agentBudget = agentBudget;
         this.spawnBatchCodec = spawnBatchCodec;
         this.authorityMigrator = authorityMigrator;
@@ -365,7 +368,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         Agent agent = data.Kind == LocationAgentKind.Animal
             ? SpawnAnimalPuppet(data)
             : SpawnHumanPuppet(data, out rosterBoundEntry);
-        if (agent == null) return true;                                 // unresolvable — drop (already logged)
+        if (agent == null) return true;                                 // unresolvable (logged) or server-removed — drop
 
         agent.FadeIn();
         if (data.Health > 0) agent.Health = data.Health;
@@ -431,7 +434,11 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         // origin makes the puppet visible to native bookkeeping (IsAlreadySpawned, GetLocationCharacter,
         // passage guards) and is what a promoted host re-binds AI through.
         if (data.RosterEntry != null)
+        {
+            // The server removed this NPC while its record was in flight, so no stand-in either.
+            if (roster.WasRemoved(data.RosterEntry.EntryId)) return null;
             rosterBinder.TryBindOrReconstruct(data.RosterEntry, out entry);
+        }
 
         AgentBuildData buildData;
         string actionSetCode;
