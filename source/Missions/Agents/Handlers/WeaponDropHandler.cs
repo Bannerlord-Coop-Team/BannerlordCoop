@@ -904,8 +904,7 @@ public class WeaponDropHandler : IWeaponDropHandler
              consumedWorldItemIds.Contains(message.WorldItemId)))
         {
             bool expiredWithoutPickup = expiredWhileDeferred && transitionState == null;
-            bool slotTransitionedHere = pickedUpBeforeDrop || expiredWithoutPickup;
-            bool emptiesVictimSlot = hasAgent && slotTransitionedHere;
+            bool emptiesVictimSlot = hasAgent && (pickedUpBeforeDrop || expiredWithoutPickup);
             if (emptiesVictimSlot)
                 ApplyRetiredDropTransition(message, agentInfo);
             // A victim whose slot was left alone here can still drop its own copy when its death replays.

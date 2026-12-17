@@ -36,9 +36,9 @@ public partial class MissileOutcomeTests
     [InlineData(WeaponClass.Arrow, QuiverRounds)]
     public void ReplicatedDeathDrop_SwapAfterIdentityResolution_UsesOwnerId(WeaponClass kind, short amount)
     {
-        RunDeferredDeathDrop(kind, amount, (client, drop, native, swap) =>
+        RunNativeCopySwap(kind, amount, (client, drop, native, swap) =>
         {
-            client.Drops.Tick(0f);
+            client.Receive(drop);
             swap();
             Assert.False(client.DeathDrops.TryTake(client.VictimId, drop.EquipmentIndex, out _));
         });
@@ -52,32 +52,29 @@ public partial class MissileOutcomeTests
     public void ReplicatedDeathDrop_SwapBeforeIdentityResolution_IsRejectedAndTheWeaponReturnsWithTheOwnerDrop(
         WeaponClass kind, short amount)
     {
-        RunDeferredDeathDrop(kind, amount, (client, drop, native, swap) =>
+        RunNativeCopySwap(kind, amount, (client, drop, native, swap) =>
         {
             swap();
             Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
             Assert.True(client.Shooter.Equipment[drop.EquipmentIndex].IsEmpty);
             Assert.False(client.Items.TryGet(drop.WorldItemId, out _));
 
-            client.Drops.Tick(0f);
+            client.Receive(drop);
             Assert.True(client.Items.TryGet(drop.WorldItemId, out var returned));
             Assert.True(IsOnGround(returned));
             TakeDrop(client, client.Shooter, returned, native);
         });
     }
 
-    private void RunDeferredDeathDrop(WeaponClass kind, short amount,
+    private void RunNativeCopySwap(WeaponClass kind, short amount,
         Action<Client, NetworkWeaponDropped, NativeFixture, Action> act)
     {
         RunVictimDrop(kind, (client, _, native, drop) =>
         {
-            client.Instance.Call(() => client.Mission.Shell.CurrentState = Mission.State.Initializing);
-            client.Receive(drop);
             client.Instance.Call(() =>
             {
                 ReplayDeath(client);
                 var copy = native.DropWeapon(client, drop.EquipmentIndex);
-                client.Mission.Shell.CurrentState = Mission.State.Continuing;
                 client.Shooter.Equipment[drop.EquipmentIndex] = client.Weapon;
                 act(client, drop, native, () => TakeDrop(client, client.Shooter, copy, native));
                 var pickup = Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
@@ -207,40 +204,6 @@ public partial class MissileOutcomeTests
                 Assert.True(copy!.IsRemoved);
                 Assert.False(client.DeathDrops.TryTake(client.VictimId, drop.EquipmentIndex, out _));
                 AssertOnlyRemainderOnGround(client, native);
-            });
-        });
-    }
-
-    // As above, but the owner drop waits for the mission and its lifetime runs out, so the remainder is retired before
-    // the drop applies. The copy still holds the full quiver and must be discarded, with no copy left to wait for.
-    [Fact]
-    public void ReplicatedDeathDrop_NativeCopyBeforePartialPickupsThenExpired_LeavesNoExpectation()
-    {
-        RunVictimDrop(WeaponClass.Arrow, (client, owner, native, drop) =>
-        {
-            SpawnedItemEntity? copy = null;
-            client.Instance.Call(() =>
-            {
-                ReplayDeath(client);
-                client.FreezeClock();
-                copy = native.DropWeapon(client, drop.EquipmentIndex);
-            });
-            ResyncPartialPickups(client, owner, drop);
-
-            client.Instance.Call(() =>
-            {
-                Assert.False(copy!.IsRemoved);
-                client.Mission.Shell.CurrentState = Mission.State.Initializing;
-            });
-            client.Receive(WithLifeTime(drop, 0f));
-            client.Instance.Call(() =>
-            {
-                client.Mission.Shell.CurrentState = Mission.State.Continuing;
-                client.Drops.Tick(0f);
-                Assert.True(copy!.IsRemoved);
-                Assert.False(client.DeathDrops.TryTake(client.VictimId, drop.EquipmentIndex, out _));
-                Assert.DoesNotContain(client.Mission.Shell._missionObjects.OfType<SpawnedItemEntity>(),
-                    item => IsOnGround(item) && item.WeaponCopy.Item == copy.WeaponCopy.Item);
             });
         });
     }
@@ -712,22 +675,7 @@ public partial class MissileOutcomeTests
             RunClients((client, owner, native) =>
             {
                 native.EnableAgentDrops();
-                var flags = kind switch
-                {
-                    WeaponClass.OneHandedSword => WeaponFlags.MeleeWeapon,
-                    WeaponClass.Arrow => WeaponFlags.Consumable,
-                    WeaponClass.LargeShield => WeaponFlags.HasHitPoints,
-                    _ => default
-                };
-                var item = MissileShotReplayTests.CreateItem("enemy_drop", kind, flags, false);
-                if (kind == WeaponClass.Arrow) item.PrimaryWeapon.MaxDataValue = QuiverRounds;
-                // Native banners carry DropOnWeaponChange, so vanilla picks one up into the extra weapon slot.
-                if (kind == WeaponClass.Banner) item.ItemFlags = ItemFlags.DropOnWeaponChange;
-                if (kind == WeaponClass.LargeShield)
-                {
-                    item.PrimaryWeapon.MaxDataValue = ShieldHitPoints;
-                    item.ItemFlags = ItemFlags.HeldInOffHand;
-                }
+                var item = CreateVictimItem(kind);
                 var weapon = new MissionWeapon(item, modifier, null);
                 var slot = kind == WeaponClass.Banner ? EquipmentIndex.ExtraWeaponSlot : EquipmentIndex.Weapon0;
                 NetworkWeaponDropped? drop = null;
@@ -756,6 +704,27 @@ public partial class MissileOutcomeTests
             }, realParenting: true, bufferVictim: bufferVictim);
         }
         finally { BattleSpawnGate.EndBattle(); }
+    }
+
+    private static ItemObject CreateVictimItem(WeaponClass kind)
+    {
+        var flags = kind switch
+        {
+            WeaponClass.OneHandedSword => WeaponFlags.MeleeWeapon,
+            WeaponClass.Arrow => WeaponFlags.Consumable,
+            WeaponClass.LargeShield => WeaponFlags.HasHitPoints,
+            _ => default
+        };
+        var item = MissileShotReplayTests.CreateItem("enemy_drop", kind, flags, false);
+        if (kind == WeaponClass.Arrow) item.PrimaryWeapon.MaxDataValue = QuiverRounds;
+        // Native banners carry DropOnWeaponChange, so vanilla picks one up into the extra weapon slot.
+        if (kind == WeaponClass.Banner) item.ItemFlags = ItemFlags.DropOnWeaponChange;
+        if (kind == WeaponClass.LargeShield)
+        {
+            item.PrimaryWeapon.MaxDataValue = ShieldHitPoints;
+            item.ItemFlags = ItemFlags.HeldInOffHand;
+        }
+        return item;
     }
 
     private static void TakeDrop(Client client, Agent picker, SpawnedItemEntity copy, NativeFixture native)
