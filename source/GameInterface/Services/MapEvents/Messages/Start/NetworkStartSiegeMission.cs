@@ -20,8 +20,7 @@ internal record NetworkStartSiegeMission : ICommand
     public SiegeEngineState[] AttackerEngines { get; }
     [ProtoMember(5)]
     public SiegeEngineState[] DefenderEngines { get; }
-    [ProtoMember(6)]
-    public string InitiatingPartyId { get; }
+    // ProtoMember 6 previously carried the initiator and is reserved.
     [ProtoMember(7)]
     public bool IsSallyOut { get; }
     [ProtoMember(8)]
@@ -30,19 +29,23 @@ internal record NetworkStartSiegeMission : ICommand
     [ProtoMember(9)]
     public bool IsLordsHall { get; }
 
+    /// <summary>The party whose explicit start request allows it to enter while wounded.</summary>
+    [ProtoMember(10)]
+    public string WoundedEntryPartyId { get; }
+
     public NetworkStartSiegeMission(string mapEventId, int wallLevel, float[] wallHitPointRatios,
-        SiegeEngineState[] attackerEngines, SiegeEngineState[] defenderEngines, string initiatingPartyId,
-        string settlementId, bool isSallyOut = false, bool isLordsHall = false)
+        SiegeEngineState[] attackerEngines, SiegeEngineState[] defenderEngines, string settlementId,
+        string woundedEntryPartyId, bool isSallyOut = false, bool isLordsHall = false)
     {
         MapEventId = mapEventId;
         WallLevel = wallLevel;
         WallHitPointRatios = wallHitPointRatios;
         AttackerEngines = attackerEngines;
         DefenderEngines = defenderEngines;
-        InitiatingPartyId = initiatingPartyId;
         SettlementId = settlementId;
         IsSallyOut = isSallyOut;
         IsLordsHall = isLordsHall;
+        WoundedEntryPartyId = woundedEntryPartyId;
     }
 }
 
