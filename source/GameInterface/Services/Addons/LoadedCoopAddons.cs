@@ -29,8 +29,7 @@ public interface ILoadedCoopAddons
     /// Logs <paramref name="exception"/> and adds the addon to <see cref="Skipped"/> as "<paramref name="action"/> threw"
     /// with the exception's message, for example <c>creating MyMod.PingHandler threw ...</c>.
     /// </summary>
-    /// <returns>The reason it added.</returns>
-    string AddFailure(Assembly addon, string action, Exception exception);
+    void AddFailure(Assembly addon, string action, Exception exception);
 }
 
 /// <inheritdoc cref="ILoadedCoopAddons"/>
@@ -65,11 +64,12 @@ public class LoadedCoopAddons : ILoadedCoopAddons
     }
 
     /// <inheritdoc/>
-    public string AddFailure(Assembly addon, string action, Exception exception)
+    public void AddFailure(Assembly addon, string action, Exception exception) => AddSkipped(addon, LogFailure(addon, action, exception));
+
+    /// <summary>Logs <paramref name="exception"/> and returns the reason <see cref="AddFailure"/> adds.</summary>
+    public static string LogFailure(Assembly addon, string action, Exception exception)
     {
         Logger.Error(exception, "Coop addon {Assembly} failed, {Action} threw", addon.GetName().Name, action);
-        string reason = $"{action} threw {exception.GetBaseException().Message}";
-        AddSkipped(addon, reason);
-        return reason;
+        return $"{action} threw {exception.GetBaseException().Message}";
     }
 }

@@ -29,7 +29,7 @@ public sealed class CoopCommandRegistry : ICoopCommandRegistry
 
     /// <param name="addonCommands">
     /// Mods' coop addon commands, added after co-op's own. One that fails to create, is invalid or reuses a registered
-    /// name is logged, reported and skipped instead of stopping co-op.
+    /// name is reported and skipped instead of stopping co-op.
     /// </param>
     public CoopCommandRegistry(IEnumerable<ICoopCommand> commands, IEnumerable<AddonCommand> addonCommands, ILogger logger)
     {
@@ -57,9 +57,7 @@ public sealed class CoopCommandRegistry : ICoopCommandRegistry
             }
             catch (Exception e)
             {
-                logger.Error(e, "Skipping coop addon command {Type} from {Assembly}",
-                    addonCommand.Type.FullName, addonCommand.Type.Assembly.GetName().Name);
-                addonCommand.ReportSkipped($"its command {addonCommand.Type.FullName} failed: {e.GetBaseException().Message}");
+                addonCommand.ReportFailure(e);
             }
         }
 

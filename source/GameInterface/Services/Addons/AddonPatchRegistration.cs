@@ -48,7 +48,7 @@ public sealed class AddonPatchRegistration
         }
         catch (Exception e)
         {
-            failures.Add(loadedAddons.AddFailure(assembly, "applying its patches", e));
+            failures.Add(LoadedCoopAddons.LogFailure(assembly, "applying its patches", e));
         }
 
         if (failures.Count > 0) Remove(harmony, failures);

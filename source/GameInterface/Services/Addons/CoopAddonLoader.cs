@@ -22,8 +22,7 @@ public interface ICoopAddonLoader
 {
     /// <summary>
     /// Loads every addon assembly of the active modules, skipping any that fail to load or target another API version.
-    /// Each skipped addon file, or bin folder that can't be searched, is returned with the reason. Later calls return the
-    /// same result, since a loaded assembly stays for the whole process.
+    /// Each skipped addon file, or bin folder that can't be searched, is returned with the reason.
     /// </summary>
     AddonLoadResult LoadAddons();
 
@@ -42,7 +41,6 @@ public class CoopAddonLoader : ICoopAddonLoader
     private readonly string platformFolder;
     private readonly IOptionalAssemblyLoader assemblyLoader;
     private readonly Dictionary<Assembly, string> moduleIds = new Dictionary<Assembly, string>();
-    private AddonLoadResult result;
 
     // Win64_Shipping_Client on the game and the dedicated server's own folder on the server, taken from where co-op itself loaded.
     public CoopAddonLoader()
@@ -65,10 +63,7 @@ public class CoopAddonLoader : ICoopAddonLoader
     public string GetModuleId(Assembly assembly) => moduleIds.TryGetValue(assembly, out string moduleId) ? moduleId : null;
 
     /// <inheritdoc/>
-    public AddonLoadResult LoadAddons() =>
-        result ??= LoadActiveModulesAddons();
-
-    private AddonLoadResult LoadActiveModulesAddons()
+    public AddonLoadResult LoadAddons()
     {
         var skipped = new List<SkippedAddon>();
         var modules = getActiveModules().ToList();
@@ -179,41 +174,56 @@ public class CoopAddonLoader : ICoopAddonLoader
         for (int loadOrder = 0; loadOrder < modules.Count; loadOrder++)
         {
             var (moduleId, moduleFolder) = modules[loadOrder];
-            string binFolder = Path.Combine(moduleFolder, "bin", platformFolder);
-            if (!Directory.Exists(binFolder)) continue;
-
-            string[] files;
-            try
-            {
-                // Subfolders let a module group its addons.
-                files = Directory.GetFiles(binFolder, AddonFilePattern, SearchOption.AllDirectories);
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                Logger.Warning("Could not search {Folder} for coop addons: {Reason}", binFolder, e.Message);
-                AddLoggedSkip(skipped, binFolder, $"could not search it for coop addons, {e.Message}");
-                continue;
-            }
+            if (!TryFindFiles(Path.Combine(moduleFolder, "bin", platformFolder), skipped, out string[] files)) continue;
 
             foreach (string file in files)
             {
-                if (!assemblyLoader.TryOpen(file, out var assembly, out string failure)
-                    || !assemblyLoader.TryGetAttribute<CoopAddonForAttribute>(assembly, out var addonFor, out failure))
-                {
-                    AddLoggedSkip(skipped, Path.GetFileName(file), failure);
-                    continue;
-                }
+                var addonFile = OpenAddonFile(file, moduleId, loadOrder, skipped);
+                if (addonFile == null) continue;
 
-                // An assembly name loads once, so a second file with the same name runs as the first one's build.
-                if (!string.Equals(Path.GetFullPath(assembly.Location), Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase))
-                    Logger.Information("{File} has the same assembly name as {LoadedFile}, so it runs as that build", file, assembly.Location);
-
-                if (!moduleIds.ContainsKey(assembly)) moduleIds.Add(assembly, moduleId);
-                addonFiles.Add(new AddonFile(file, assembly, moduleId, addonFor?.ModuleId ?? moduleId, loadOrder));
+                if (!moduleIds.ContainsKey(addonFile.Assembly)) moduleIds.Add(addonFile.Assembly, moduleId);
+                addonFiles.Add(addonFile);
             }
         }
 
         return addonFiles;
+    }
+
+    // False when the module has no bin folder, or when it can't be searched, which is added to skipped.
+    private static bool TryFindFiles(string binFolder, List<SkippedAddon> skipped, out string[] files)
+    {
+        files = Array.Empty<string>();
+        if (!Directory.Exists(binFolder)) return false;
+
+        try
+        {
+            // Subfolders let a module group its addons.
+            files = Directory.GetFiles(binFolder, AddonFilePattern, SearchOption.AllDirectories);
+            return true;
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+        {
+            Logger.Warning("Could not search {Folder} for coop addons: {Reason}", binFolder, e.Message);
+            AddLoggedSkip(skipped, binFolder, $"could not search it for coop addons, {e.Message}");
+            return false;
+        }
+    }
+
+    // Null, with the reason added to skipped, when the file can't be opened or its CoopAddonFor attribute can't be read.
+    private AddonFile OpenAddonFile(string file, string moduleId, int loadOrder, List<SkippedAddon> skipped)
+    {
+        if (!assemblyLoader.TryOpen(file, out var assembly, out string failure)
+            || !assemblyLoader.TryGetAttribute<CoopAddonForAttribute>(assembly, out var addonFor, out failure))
+        {
+            AddLoggedSkip(skipped, Path.GetFileName(file), failure);
+            return null;
+        }
+
+        // An assembly name loads once, so a second file with the same name runs as the first one's build.
+        if (!string.Equals(Path.GetFullPath(assembly.Location), Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase))
+            Logger.Information("{File} has the same assembly name as {LoadedFile}, so it runs as that build", file, assembly.Location);
+
+        return new AddonFile(file, assembly, moduleId, addonFor?.ModuleId ?? moduleId, loadOrder);
     }
 
     // Co-op registers an assembly's types and patches once, so one CoopAddon class stands for the whole assembly.

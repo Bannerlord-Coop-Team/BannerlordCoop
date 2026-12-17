@@ -1,5 +1,4 @@
 ﻿using Autofac;
-using Common.Util;
 using Coop.Naval.AdvancedStarts;
 using Coop.Naval.CoopSession.Interfaces;
 using Coop.Naval.Models;
@@ -17,17 +16,21 @@ namespace Coop.Naval;
 /// <summary>
 /// Registers the War Sails campaign services and this assembly's patches.
 /// </summary>
-public class CoopNavalModule : Module
+public class CoopNavalModule : OptionalAssemblyModule
 {
+    public CoopNavalModule()
+        : base(typeof(CoopNavalModule).Assembly)
+    {
+    }
+
     protected override void Load(ContainerBuilder builder)
     {
         base.Load(builder);
 
-        builder.RegisterModule(new OptionalAssemblyModule(typeof(CoopNavalModule).Assembly));
         builder.RegisterInstance(new HarmonyPatchCategoryRegistration(typeof(CoopNavalModule).Assembly, GameInterface.GameInterface.HARMONY_NAVAL_CATEGORY));
         builder.RegisterInstance(new HarmonyPatchCategoryRegistration(typeof(CoopNavalModule).Assembly, GameInterface.GameInterface.HARMONY_GAME_STARTED_CATEGORY));
 
-        foreach (var type in typeof(CoopNavalModule).Assembly.GetTypes().Where(t => typeof(IGameAbstraction).IsAssignableFrom(t) && t.IsConcrete()))
+        foreach (var type in GetConcreteTypes<IGameAbstraction>())
         {
             var interfaceToRegister = type.GetInterfaces().SingleOrDefault(
                 i => typeof(IGameAbstraction).IsAssignableFrom(i) &&
@@ -44,7 +47,7 @@ public class CoopNavalModule : Module
         builder.RegisterType<LeftoverShipDistributor>().As<ILeftoverShipDistributor>().InstancePerDependency();
         foreach (var startType in NavalAdvancedStartType.All)
             builder.RegisterInstance(startType).As<IAdvancedStartType>();
-        foreach (var type in typeof(CoopNavalModule).Assembly.GetTypes().Where(t => typeof(IAdvancedStartModifier).IsAssignableFrom(t) && t.IsConcrete()))
+        foreach (var type in GetConcreteTypes<IAdvancedStartModifier>())
         {
             builder.RegisterType(type).As<IAdvancedStartModifier>().InstancePerDependency();
         }

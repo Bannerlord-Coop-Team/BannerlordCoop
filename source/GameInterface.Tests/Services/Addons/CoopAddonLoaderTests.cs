@@ -66,15 +66,15 @@ public class CoopAddonLoaderTests : IDisposable
 
     // Every session loads the addons again, and a second object would lose what the first one set up.
     [Fact]
-    public void LoadAddons_CalledAgain_ReturnsTheSameAddons()
+    public void HostLoadAddons_CalledAgain_ReturnsTheSameAddons()
     {
         string module = CreateModule("SomeMod");
         WriteAddon(module, "SomeMod.CoopAddon.dll", CoopAddon.CurrentApiVersion);
-        var loader = CreateLoader(module);
+        var host = new CoopAddonHost(CreateLoader(module));
 
-        var addon = Assert.Single(loader.LoadAddons().Addons);
+        var addon = Assert.Single(host.LoadAddons().Addons);
 
-        Assert.Same(addon, Assert.Single(loader.LoadAddons().Addons));
+        Assert.Same(addon, Assert.Single(host.LoadAddons().Addons));
     }
 
     // Two mods shipping the same addon file would otherwise register its handlers twice.

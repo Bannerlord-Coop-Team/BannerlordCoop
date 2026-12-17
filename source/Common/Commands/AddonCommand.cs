@@ -8,16 +8,14 @@ namespace Common.Commands;
 /// </summary>
 public sealed class AddonCommand
 {
-    public AddonCommand(Type type, Func<ICoopCommand> create, Action<string> reportSkipped)
+    public AddonCommand(Func<ICoopCommand> create, Action<Exception> reportFailure)
     {
-        Type = type;
         Create = create;
-        ReportSkipped = reportSkipped;
+        ReportFailure = reportFailure;
     }
 
-    public Type Type { get; }
     public Func<ICoopCommand> Create { get; }
 
-    /// <summary>Called with the reason when the registry skips the command.</summary>
-    public Action<string> ReportSkipped { get; }
+    /// <summary>Called with the exception when the registry skips the command.</summary>
+    public Action<Exception> ReportFailure { get; }
 }

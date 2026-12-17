@@ -15,12 +15,20 @@ internal class AutofacAddonRegistrar : ICoopAddonRegistrar
 
     public void RegisterTransient<TService, TImplementation>() where TImplementation : class, TService
     {
+        ThrowIfCantCreate(typeof(TImplementation));
         registrations.Add(builder => builder.RegisterType<TImplementation>().As<TService>().InstancePerDependency().OnRelease(instance => AddonTypesModule.Release(instance)));
     }
 
     public void RegisterSingleton<TService, TImplementation>() where TImplementation : class, TService
     {
+        ThrowIfCantCreate(typeof(TImplementation));
         registrations.Add(builder => builder.RegisterType<TImplementation>().As<TService>().SingleInstance().OnRelease(instance => AddonTypesModule.Release(instance)));
+    }
+
+    // Autofac would only throw once the container is built, after Register's catch, which stops the whole session.
+    private static void ThrowIfCantCreate(Type implementation)
+    {
+        if (!AddonTypesModule.CanCreate(implementation)) throw new ArgumentException(AddonTypesModule.CantCreateReason(implementation));
     }
 
     public void ApplyTo(ContainerBuilder builder)

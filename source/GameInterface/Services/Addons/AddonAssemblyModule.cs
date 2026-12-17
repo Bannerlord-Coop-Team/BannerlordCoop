@@ -47,7 +47,7 @@ public class AddonAssemblyModule : Autofac.Module
                 continue;
             }
 
-            builder.RegisterModule(new AddonTypesModule(assembly));
+            builder.RegisterModule(new AddonTypesModule(assembly, loadedAddons));
             builder.RegisterInstance(new AddonPatchRegistration(assembly, loadedAddons, addonHost));
             registrar.ApplyTo(builder);
             loadedAddons.AddRegistered(assembly);

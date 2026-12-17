@@ -346,8 +346,8 @@ public class CoopCommandRegistryTests : IDisposable
     [Fact]
     public void Constructor_AddonCommandsThatFailToCreateOrAreInvalid_AreSkippedAndReported()
     {
-        var skipped = new List<string>();
-        AddonCommand Addon(Func<ICoopCommand> create) => new AddonCommand(typeof(TestCommand), create, skipped.Add);
+        var failures = new List<Exception>();
+        AddonCommand Addon(Func<ICoopCommand> create) => new AddonCommand(create, failures.Add);
 
         var registry = new CoopCommandRegistry(
             new ICoopCommand[] { new TestCommand("coop.debug.test", "capture", "Captures values.") },
@@ -362,9 +362,9 @@ public class CoopCommandRegistryTests : IDisposable
         Assert.Equal(
             new[] { "coop.debug.test.capture", "coop.mymod.ping" },
             registry.Commands.Select(command => command.FullName));
-        Assert.Collection(skipped,
-            reason => Assert.Contains("constructor failed", reason),
-            reason => Assert.Contains("'mymod' must begin with 'coop'", reason));
+        Assert.Collection(failures,
+            failure => Assert.Contains("constructor failed", failure.Message),
+            failure => Assert.Contains("'mymod' must begin with 'coop'", failure.Message));
     }
 
     private static CoopCommandRegistry CreateRegistry(params ICoopCommand[] commands)

@@ -91,17 +91,24 @@ public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
             if ((symbolInfo.Symbol ?? symbolInfo.CandidateSymbols.FirstOrDefault()) is not IMethodSymbol target) continue;
 
             if (target.Name == "RunSafe" && SymbolEqualityComparer.Default.Equals(target.ContainingType, gameThread)) return true;
-
-            if (!SymbolEqualityComparer.Default.Equals(target.ContainingType, coopHandler)) continue;
-
-            var runOnGameThread = outer.ArgumentList.Arguments
-                .Where((other, position) => ParameterNameOf(other, position, target) == RunOnGameThreadParameter)
-                .FirstOrDefault();
-            bool optedOut = runOnGameThread != null && model.GetConstantValue(runOnGameThread.Expression) is { HasValue: true, Value: false };
-            if (!optedOut) return true;
+            if (RunsHandlerOnGameThread(outer, target, model, coopHandler)) return true;
         }
 
         return false;
+    }
+
+    // True when the call is a CoopHandler subscribe method, one taking runOnGameThread, that doesn't pass false for it.
+    // Reads the argument from syntax, so it also works on the candidate symbol of a call that doesn't bind.
+    private static bool RunsHandlerOnGameThread(InvocationExpressionSyntax call, IMethodSymbol target, SemanticModel model, INamedTypeSymbol coopHandler)
+    {
+        if (!SymbolEqualityComparer.Default.Equals(target.ContainingType, coopHandler) ||
+            !target.Parameters.Any(parameter => parameter.Name == RunOnGameThreadParameter)) return false;
+
+        var runOnGameThread = call.ArgumentList.Arguments
+            .Where((argument, position) => ParameterNameOf(argument, position, target) == RunOnGameThreadParameter)
+            .FirstOrDefault();
+        bool optedOut = runOnGameThread != null && model.GetConstantValue(runOnGameThread.Expression) is { HasValue: true, Value: false };
+        return !optedOut;
     }
 
     private static string? ParameterNameOf(ArgumentSyntax argument, int position, IMethodSymbol target) =>
@@ -117,18 +124,13 @@ public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
 
         foreach (var call in calls)
         {
-            if (model.GetOperation(call) is not IInvocationOperation subscribe ||
-                !SymbolEqualityComparer.Default.Equals(subscribe.TargetMethod.ContainingType, coopHandler)) continue;
-
-            var runOnGameThread = subscribe.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == RunOnGameThreadParameter);
-            if (runOnGameThread == null) continue;
+            if (model.GetOperation(call) is not IInvocationOperation subscribe) continue;
 
             var handler = subscribe.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "handler")?.Value;
             if (handler is not IDelegateCreationOperation { Target: IMethodReferenceOperation reference } ||
                 !SymbolEqualityComparer.Default.Equals(reference.Method.OriginalDefinition, method.OriginalDefinition)) continue;
 
-            bool optedOut = runOnGameThread.Value.ConstantValue is { HasValue: true, Value: false };
-            if (!optedOut) return true;
+            if (RunsHandlerOnGameThread(call, subscribe.TargetMethod, model, coopHandler)) return true;
         }
 
         return false;

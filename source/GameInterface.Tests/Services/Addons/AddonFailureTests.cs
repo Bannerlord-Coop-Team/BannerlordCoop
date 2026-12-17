@@ -45,6 +45,7 @@ public class Addon : CoopAddon { public override int ApiVersion => CurrentApiVer
 
     private readonly string module = Path.Combine(Path.GetTempPath(), $"addon-failure-{Guid.NewGuid():N}");
     private readonly MessageBroker messageBroker = new MessageBroker();
+    private CoopAddonHost addonHost;
 
     // A loaded assembly keeps its file locked, which doesn't matter for the next test.
     public void Dispose()
@@ -88,18 +89,46 @@ public class SecondAddon : CoopAddon { public override int ApiVersion => Current
     public void AutoSyncThrowsHalfway_SyncsNoneOfItsMembers()
     {
         using var container = BuildContainer(WorkingAddonClass + @"
-public class Thing { public int Total; public int ReadOnly => Total; }
+namespace Broken { public class Thing { public int Total; public int ReadOnly => Total; } }
 public class ThingSync : IAutoSync
 {
     public ThingSync(IAutoSyncRegistry registry)
     {
-        registry.AddField((Thing thing) => thing.Total);
-        registry.AddProperty((Thing thing) => thing.ReadOnly);
+        registry.AddField((Broken.Thing thing) => thing.Total);
+        registry.AddProperty((Broken.Thing thing) => thing.ReadOnly);
     }
 }");
 
         Assert.Empty(container.Resolve<AutoSyncRegistry>().Registrations);
-        AssertSkipped(container, "creating ThingSync threw");
+        AssertSkipped(container, "ReadOnly does not have a set method");
+        AssertCoopHandlerRuns(container);
+    }
+
+    // Autofac would throw for it when the container is built, after every addon catch.
+    [Fact]
+    public void HandlerHasNoPublicConstructor_SkipsOnlyThatHandler()
+    {
+        using var container = BuildContainer(WorkingAddonClass + @"
+public class PingHandler : IHandler { internal PingHandler() { } public void Dispose() { } }");
+
+        Assert.Single(container.Resolve<ILoadedCoopAddons>().Names);
+        AssertSkipped(container, "PingHandler needs to be a non-abstract class with a public constructor");
+        AssertCoopHandlerRuns(container);
+    }
+
+    [Fact]
+    public void RegisteredServiceHasNoPublicConstructor_SkipsTheAddon()
+    {
+        using var container = BuildContainer(@"
+public class Addon : CoopAddon
+{
+    public override int ApiVersion => CurrentApiVersion;
+    public override void Register(ICoopAddonRegistrar registrar) => registrar.RegisterSingleton<IDisposable, Pinger>();
+}
+public class Pinger : IDisposable { internal Pinger() { } public void Dispose() { } }");
+
+        Assert.Empty(container.Resolve<ILoadedCoopAddons>().Names);
+        AssertSkipped(container, "Pinger needs to be a non-abstract class with a public constructor");
         AssertCoopHandlerRuns(container);
     }
 
@@ -122,7 +151,7 @@ public class ThingRegistry : CoopObjectRegistry<Thing>
         factory.RegisterAll();
 
         AssertSkipped(container, reason);
-        var addonAssembly = container.Resolve<ICoopAddonLoader>().LoadAddons().Addons.Single().GetType().Assembly;
+        var addonAssembly = addonHost.LoadAddons().Addons.Single().GetType().Assembly;
         Assert.False(factory.IsManaged(addonAssembly.GetType("Thing")));
         Mock.Get(container.Resolve<IObjectManager>()).Verify(manager => manager.AddExisting(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
     }
@@ -171,7 +200,7 @@ public class PingCommand : ICoopCommand
 }");
 
         Assert.Empty(container.Resolve<ICoopCommandRegistry>().Commands.Where(command => command.FullName != "coop.addons.list"));
-        AssertSkipped(container, "its command PingCommand failed: command failed");
+        AssertSkipped(container, "adding command PingCommand threw command failed");
     }
 
     // Autofac disposes the addon's types first and stops at the first exception.
@@ -238,7 +267,8 @@ public class BrokenHandler : IHandler
         builder.RegisterType<CoopCommandRegistry>().As<ICoopCommandRegistry>().SingleInstance();
         builder.RegisterType<CoopOwnHandler>().AsSelf().SingleInstance().AutoActivate();
         builder.RegisterType<CoopOwnRegistry>().SingleInstance();
-        builder.RegisterModule(new AddonAssemblyModule(new CoopAddonHost(addonLoader)));
+        addonHost = new CoopAddonHost(addonLoader);
+        builder.RegisterModule(new AddonAssemblyModule(addonHost));
         return builder.Build();
     }
 

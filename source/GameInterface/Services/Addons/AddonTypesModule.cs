@@ -20,14 +20,16 @@ internal class AddonTypesModule : OptionalAssemblyModule
     private static readonly ILogger Logger = LogManager.GetLogger<AddonTypesModule>();
 
     private readonly Assembly assembly;
+    private readonly ILoadedCoopAddons loadedAddons;
 
     // Each type to create once the container is built, and the addon's class to name if that fails.
     private readonly List<(Type Service, Type AddonType)> activatedTypes = new List<(Type, Type)>();
 
-    public AddonTypesModule(Assembly assembly)
+    public AddonTypesModule(Assembly assembly, ILoadedCoopAddons loadedAddons)
         : base(assembly)
     {
         this.assembly = assembly;
+        this.loadedAddons = loadedAddons;
     }
 
     protected override void Load(ContainerBuilder builder)
@@ -38,7 +40,7 @@ internal class AddonTypesModule : OptionalAssemblyModule
         foreach (var type in GetConcreteTypes<object>())
         {
             var managedType = GetCoopObjectRegistryType(type);
-            if (managedType == null) continue;
+            if (managedType == null || SkipIfCantCreate(type)) continue;
 
             var addonRegistryType = typeof(AddonRegistry<>).MakeGenericType(managedType);
             builder.RegisterType(type).As(typeof(CoopObjectRegistry<>).MakeGenericType(managedType)).SingleInstance().OnRelease(Release);
@@ -51,20 +53,23 @@ internal class AddonTypesModule : OptionalAssemblyModule
 
     protected override void RegisterActivated(ContainerBuilder builder, Type type)
     {
+        if (SkipIfCantCreate(type)) return;
+
         builder.RegisterType(type).AsSelf().SingleInstance().OnRelease(Release);
         activatedTypes.Add((type, type));
     }
 
     protected override void RegisterCommand(ContainerBuilder builder, Type type)
     {
+        if (SkipIfCantCreate(type)) return;
+
         builder.RegisterType(type).AsSelf().InstancePerDependency().OnRelease(Release);
         builder.Register(context =>
         {
             var scope = context.Resolve<ILifetimeScope>();
-            var loadedAddons = context.Resolve<ILoadedCoopAddons>();
             Func<ICoopCommand> create = () => (ICoopCommand)scope.Resolve(type);
-            Action<string> reportSkipped = reason => loadedAddons.AddSkipped(assembly, reason);
-            return new AddonCommand(type, create, reportSkipped);
+            Action<Exception> reportFailure = e => loadedAddons.AddFailure(assembly, $"adding command {type.FullName}", e);
+            return new AddonCommand(create, reportFailure);
         }).InstancePerDependency();
     }
 
@@ -72,7 +77,6 @@ internal class AddonTypesModule : OptionalAssemblyModule
     private void ActivateAddonTypes(ILifetimeScope scope)
     {
         var autoSyncRegistry = scope.Resolve<AutoSyncRegistry>();
-        var loadedAddons = scope.Resolve<ILoadedCoopAddons>();
         foreach (var (service, addonType) in activatedTypes)
         {
             try
@@ -84,6 +88,24 @@ internal class AddonTypesModule : OptionalAssemblyModule
                 loadedAddons.AddFailure(assembly, $"creating {addonType.FullName}", e);
             }
         }
+    }
+
+    /// <summary>
+    /// False for a type Autofac can't create. Autofac only uses public constructors, and throws for a type without one when
+    /// the container is built, which would stop the session.
+    /// </summary>
+    internal static bool CanCreate(Type type) => !type.IsAbstract && type.GetConstructors().Length > 0;
+
+    internal static string CantCreateReason(Type type) => $"{type.FullName} needs to be a non-abstract class with a public constructor";
+
+    // True, with the type logged and listed as skipped, when Autofac can't create it.
+    private bool SkipIfCantCreate(Type type)
+    {
+        if (CanCreate(type)) return false;
+
+        Logger.Error("Coop addon {Assembly} failed, {Reason}", assembly.GetName().Name, CantCreateReason(type));
+        loadedAddons.AddSkipped(assembly, CantCreateReason(type));
+        return true;
     }
 
     // The container disposes addon types before co-op's own and stops at the first exception, which would leave co-op's
