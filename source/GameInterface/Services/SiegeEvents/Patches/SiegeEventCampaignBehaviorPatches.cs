@@ -153,7 +153,7 @@ internal class SiegeEventCampaignBehaviorPatches
         if (leader == MobileParty.MainParty) return;
 
         args.IsEnabled = false;
-        args.Tooltip = new TextObject("{=!}Only the siege leader can command the assault.");
+        args.Tooltip = new TextObject("{=str_coop_siege_only_leader_commands_assault}Only the siege leader can command the assault.");
     }
 
     // Lets vanilla evaluate the option only when the settlement, camp and engine containers all point at the player's siege.

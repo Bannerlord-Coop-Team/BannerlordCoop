@@ -103,6 +103,9 @@ public class MissionModule : Module
         builder.RegisterType<MovementPriorityScheduler>()
             .As<IMovementPriorityScheduler>()
             .InstancePerDependency();
+        builder.RegisterType<MovementDistanceBands>()
+            .As<IMovementDistanceBands>()
+            .InstancePerDependency();
         builder.RegisterType<MovementTrafficBudgetFactory>()
             .As<IMovementTrafficBudgetFactory>()
             .InstancePerDependency();
@@ -161,6 +164,9 @@ public class MissionModule : Module
         // Per mission component, so hull identities never leak into the next mission.
         builder.RegisterType<NetworkShipRegistry>().As<INetworkShipRegistry>().InstancePerDependency();
         builder.RegisterType<BattleTeamResolver>().As<IBattleTeamResolver>().InstancePerDependency();
+        builder.RegisterType<OwnedFormationReplicatorFactory>()
+            .As<IOwnedFormationReplicatorFactory>()
+            .InstancePerDependency();
         builder.RegisterType<BattlePlayerPartyResolver>().As<IBattlePlayerPartyResolver>().InstancePerDependency();
         builder.RegisterType<GuardedHitWindow>()
             .As<IGuardedHitWindow>()

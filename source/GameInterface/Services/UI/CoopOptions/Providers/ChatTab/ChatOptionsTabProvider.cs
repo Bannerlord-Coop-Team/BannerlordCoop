@@ -2,13 +2,14 @@
 using GameInterface.Configuration;
 using GameInterface.Services.UI.CoopOptions.Providers.ChatTab.Sections;
 using System;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.CoopOptions.Providers.ChatTab;
 
 public class ChatOptionsTabProvider : ICoopOptionsTabProvider
 {
     public const string TabId = "ChatTab";
-    public const string TabName = "Chat";
+    public static TextObject TabName => ChatSection.Title;
 
     public string Id => TabId;
     public bool IsAvailable(ModOptions modOptions) => true;
@@ -20,7 +21,7 @@ public class ChatOptionsTabProvider : ICoopOptionsTabProvider
     {
         return new CoopOptionsTabVM(
             Id,
-            TabName,
+            TabName.ToString(),
             new CoopOptionsSectionVM[]
             {
                 new ChatSection(GetShowChatOrDefault(options), messageBroker)

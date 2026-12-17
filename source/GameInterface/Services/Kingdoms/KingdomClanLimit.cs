@@ -22,7 +22,7 @@ public class KingdomClanLimit : IKingdomClanLimit
     {
         // A ruler without a kingdom makes an independent clan, which nothing limits.
         if (kingdom == null) return false;
-        if (options.MaxClansPerKingdom <= 0) return false;
+        if (options.MaxClansPerKingdom <= ModOptionsData.UnlimitedClansPerKingdom) return false;
         if (!Counts(asMercenary, options)) return false;
 
         // A clan already counted in the kingdom is never refused, but a mercenary becoming a vassal there starts to count when mercenaries don't.
