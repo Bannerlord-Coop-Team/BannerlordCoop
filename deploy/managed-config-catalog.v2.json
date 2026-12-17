@@ -53,6 +53,14 @@
     {"group":"voice","key":"mapFullVolumeDistance","type":"number","label":"Map full volume distance","availableSince":"0.1.6","min":0.0,"max":3.4028234663852886E+38,"default":5},
     {"group":"voice","key":"mapMaximumDistance","type":"number","label":"Map maximum voice distance","availableSince":"0.1.6","min":0.0,"max":3.4028234663852886E+38,"greaterThan":"mapFullVolumeDistance","default":20},
     {"group":"voice","key":"sceneFullVolumeDistance","type":"number","label":"Scene full volume distance","availableSince":"0.1.6","min":0.0,"max":3.4028234663852886E+38,"default":10},
-    {"group":"voice","key":"sceneMaximumDistance","type":"number","label":"Scene maximum voice distance","availableSince":"0.1.6","min":0.0,"max":3.4028234663852886E+38,"greaterThan":"sceneFullVolumeDistance","default":50}
+    {"group":"voice","key":"sceneMaximumDistance","type":"number","label":"Scene maximum voice distance","availableSince":"0.1.6","min":0.0,"max":3.4028234663852886E+38,"greaterThan":"sceneFullVolumeDistance","default":50},
+    {"group":"advancedStart","key":"enabled","type":"boolean","label":"Offer advanced starting options","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"default","type":"boolean","label":"Offer the default start","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"outlaw","type":"boolean","label":"Offer the outlaw start","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"beggar","type":"boolean","label":"Offer the beggar start","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"trader","type":"boolean","label":"Offer the trader start","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"mercenary","type":"boolean","label":"Offer the mercenary start","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"vassal","type":"boolean","label":"Offer the vassal start","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"king","type":"boolean","label":"Offer the king start","availableSince":"0.1.10","default":true}
   ]
 }

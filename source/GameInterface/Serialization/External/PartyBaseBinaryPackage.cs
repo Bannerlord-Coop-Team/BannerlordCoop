@@ -1,7 +1,9 @@
 ﻿using GameInterface.Services.PartyVisuals.Extensions;
 using System;
 using System.Collections.Generic;
+using TaleWorlds.CampaignSystem.Naval;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Library;
 
 namespace GameInterface.Serialization.External;
 
@@ -36,6 +38,8 @@ public class PartyBaseBinaryPackage : BinaryPackageBase<PartyBase>
 
     protected override void UnpackInternal()
     {
+        // The join package excludes ships and skips the PartyBase field initializers.
+        Object._ships = new MBList<Ship>();
         base.UnpackFields();
 
         Object.MobileParty.CreateNewPartyVisual();

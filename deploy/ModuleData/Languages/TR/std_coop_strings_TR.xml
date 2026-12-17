@@ -99,6 +99,24 @@ Enrolled competitors:
     <string id="coop_tournament_unsupported" text="Ortak turnuvalar, Bannerlord v1.4.7'deki yalnızca standart Dövüş Turnuvası'nı destekler." /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
     <string id="coop_tournament_watch_match" text="İzle" /> <!-- Watch -->
     <string id="coop_vassalage_rejected" text="Vasallık anlaşması tamamlanamadı." /> <!-- The vassalage agreement could not be completed. -->
+    <string id="str_coop_advanced_start_default_description" text="Sunucuya standart sandbox başlangıcıyla katıl." /> <!-- Join the server with the standard sandbox start. -->
+    <string id="str_coop_advanced_start_default_off" text="Sunucu sahibi bu başlangıcı yalnızca başka bir başlangıç seçilemediğinde sunar." /> <!-- The host only offers this start when no other start can be picked. -->
+    <string id="str_coop_advanced_start_kingdom_missing" text="Bu krallık bu dünyada yok." /> <!-- This kingdom isn't part of this world. -->
+    <string id="str_coop_advanced_start_kingdom_ruled" text="Bu krallığı zaten başka bir oyuncu yönetiyor." /> <!-- Another player already rules this kingdom. -->
+    <string id="str_coop_advanced_start_leave_confirm" text="Ayrıl" /> <!-- Leave -->
+    <string id="str_coop_advanced_start_leave_text" text="Yeni karakterin kaybolacak ve ana menüye döneceksin." /> <!-- Your new character will be lost and you will return to the main menu. -->
+    <string id="str_coop_advanced_start_leave_title" text="Sunucudan ayrılınsın mı?" /> <!-- Leave the server? -->
+    <string id="str_coop_advanced_start_locked_text" text="{OPTION} seçilemez. {REASON}" /> <!-- {OPTION} can't be picked. {REASON} -->
+    <string id="str_coop_advanced_start_locked_title" text="Başlangıç seçeneği kullanılamıyor" /> <!-- Starting option not available -->
+    <string id="str_coop_advanced_start_no_kingdom" text="Bu dünyada bu başlangıca uygun bir krallık yok." /> <!-- No kingdom in this world can take this start. -->
+    <string id="str_coop_advanced_start_not_applied" text="Başlangıç seçeneğin uygulanamadı." /> <!-- Your starting option couldn't be applied. -->
+    <string id="str_coop_advanced_start_options_description" text="Sunucu sahibinin bu sunucuda izin verdiği başlangıçlardan birini seç." /> <!-- Pick from the starts the host allows on this server. -->
+    <string id="str_coop_advanced_start_options_note" text="Bir krallığı yönetmek gibi dünyayı değiştiren başlangıçlar yalnızca sefer ilk kez devam ettirilmeden önce seçilebilir." /> <!-- Starts that change the world, like ruling a kingdom, can only be picked before the campaign is first resumed. -->
+    <string id="str_coop_advanced_start_resume_confirm" text="Başlat" /> <!-- Start -->
+    <string id="str_coop_advanced_start_resume_text" text="Zaman akmaya başladığında, sonradan katılan oyuncular dünyayı değiştiren başlangıç seçeneklerini artık seçemez. İsteyen herkesin önceden katıldığından emin ol." /> <!-- Once time starts, players who join later can no longer pick starting options that change the world. Make sure everyone who wants one has joined first. -->
+    <string id="str_coop_advanced_start_resume_title" text="Sefer başlatılsın mı?" /> <!-- Start the campaign? -->
+    <string id="str_coop_advanced_start_resume_wait" text="Bekle" /> <!-- Wait -->
+    <string id="str_coop_advanced_start_world_started" text="Yalnızca sefer ilk kez devam ettirilmeden önce seçilebilir." /> <!-- Only available before the campaign is first resumed. -->
     <string id="str_coop_arena_coming_soon" text="YAKINDA" /> <!-- COMING SOON -->
     <string id="str_coop_army_cannot_invite_player" text="Ordunda bir oyuncuyu davet edemezsin." /> <!-- You cannot invite a player to your army. -->
     <string id="str_coop_art_of_trade_purchase_refused" text="Malları satın alacak altının kalmadığı için anlaşma iptal edildi." /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
@@ -365,6 +383,7 @@ The server may be running an incompatible version of the mod. -->
     <string id="str_coop_connection_waiting_for_save_data" text="Sunucu kayıt verileri bekleniyor..." /> <!-- Waiting for host save data... -->
     <string id="str_coop_connection_waiting_for_save_data_remaining" text="Sunucu kayıt verileri bekleniyor... {COUNT} kayıt paketi kaldı" /> <!-- Waiting for host save data... {COUNT} save packets remaining -->
     <string id="str_coop_connection_waiting_for_server_load" text="Sunucunun sefer kaydını yüklemesi bekleniyor..." /> <!-- Waiting for the server to load the campaign save... -->
+    <string id="str_coop_connection_waking_server" text="Sunucu uyandırılıyor {PROGRESS}%" /> <!-- Waking Server {PROGRESS}% -->
     <string id="str_coop_crashreport_body" text="Bannerlord'un otomatik çökme raporu modu etkinleştirilsin mi? Tam bir rapor işlem belleğini, günlükleri, yapılandırma dosyalarını ve en yeni kaydınızı içerebilir. BannerlordCoop yerel çökme tanılamalarını ayrıca saklar ve bunları asla yüklemez. BannerlordCoop'un paylaşılabilir ZIP dosyası, Bannerlord bir bellek dökümü oluşturduğunda bunu içerir ancak kayıtları ve yapılandırma dosyalarını içermez." /> <!-- Enable Bannerlord's automatic crash-report mode? A full report may include process memory, logs, configuration files, and your newest save. BannerlordCoop separately keeps local crash diagnostics and never uploads them. Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files. -->
     <string id="str_coop_crashreport_enable" text="Etkinleştir" /> <!-- Enable -->
     <string id="str_coop_crashreport_title" text="Otomatik Çökme Raporları" /> <!-- Automatic Crash Reports -->

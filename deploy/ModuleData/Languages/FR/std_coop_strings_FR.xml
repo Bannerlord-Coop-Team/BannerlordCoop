@@ -99,6 +99,24 @@ Enrolled competitors:
     <string id="coop_tournament_unsupported" text="Les tournois coopératifs ne prennent en charge que le tournoi de combat standard de Bannerlord v1.4.7." /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
     <string id="coop_tournament_watch_match" text="Regarder" /> <!-- Watch -->
     <string id="coop_vassalage_rejected" text="L'accord de vassalité n'a pas pu être conclu." /> <!-- The vassalage agreement could not be completed. -->
+    <string id="str_coop_advanced_start_default_description" text="Rejoignez le serveur avec le départ standard du mode bac à sable." /> <!-- Join the server with the standard sandbox start. -->
+    <string id="str_coop_advanced_start_default_off" text="L'hôte ne propose ce départ que lorsqu'aucun autre ne peut être choisi." /> <!-- The host only offers this start when no other start can be picked. -->
+    <string id="str_coop_advanced_start_kingdom_missing" text="Ce royaume ne fait pas partie de ce monde." /> <!-- This kingdom isn't part of this world. -->
+    <string id="str_coop_advanced_start_kingdom_ruled" text="Un autre joueur dirige déjà ce royaume." /> <!-- Another player already rules this kingdom. -->
+    <string id="str_coop_advanced_start_leave_confirm" text="Quitter" /> <!-- Leave -->
+    <string id="str_coop_advanced_start_leave_text" text="Votre nouveau personnage sera perdu et vous reviendrez au menu principal." /> <!-- Your new character will be lost and you will return to the main menu. -->
+    <string id="str_coop_advanced_start_leave_title" text="Quitter le serveur ?" /> <!-- Leave the server? -->
+    <string id="str_coop_advanced_start_locked_text" text="Impossible de choisir {OPTION}. {REASON}" /> <!-- {OPTION} can't be picked. {REASON} -->
+    <string id="str_coop_advanced_start_locked_title" text="Option de départ indisponible" /> <!-- Starting option not available -->
+    <string id="str_coop_advanced_start_no_kingdom" text="Aucun royaume de ce monde ne convient à ce départ." /> <!-- No kingdom in this world can take this start. -->
+    <string id="str_coop_advanced_start_not_applied" text="Votre option de départ n'a pas pu être appliquée." /> <!-- Your starting option couldn't be applied. -->
+    <string id="str_coop_advanced_start_options_description" text="Choisissez parmi les départs que l'hôte autorise sur ce serveur." /> <!-- Pick from the starts the host allows on this server. -->
+    <string id="str_coop_advanced_start_options_note" text="Les départs qui modifient le monde, comme diriger un royaume, ne peuvent être choisis qu'avant la première reprise de la campagne." /> <!-- Starts that change the world, like ruling a kingdom, can only be picked before the campaign is first resumed. -->
+    <string id="str_coop_advanced_start_resume_confirm" text="Lancer" /> <!-- Start -->
+    <string id="str_coop_advanced_start_resume_text" text="Une fois que le temps s'écoule, les joueurs qui arrivent plus tard ne peuvent plus choisir d'options de départ qui modifient le monde. Assurez-vous que tous ceux qui en veulent une ont déjà rejoint la partie." /> <!-- Once time starts, players who join later can no longer pick starting options that change the world. Make sure everyone who wants one has joined first. -->
+    <string id="str_coop_advanced_start_resume_title" text="Lancer la campagne ?" /> <!-- Start the campaign? -->
+    <string id="str_coop_advanced_start_resume_wait" text="Attendre" /> <!-- Wait -->
+    <string id="str_coop_advanced_start_world_started" text="Disponible uniquement avant la première reprise de la campagne." /> <!-- Only available before the campaign is first resumed. -->
     <string id="str_coop_arena_coming_soon" text="BIENTÔT DISPONIBLE" /> <!-- COMING SOON -->
     <string id="str_coop_army_cannot_invite_player" text="Vous ne pouvez pas inviter un joueur dans votre armée." /> <!-- You cannot invite a player to your army. -->
     <string id="str_coop_art_of_trade_purchase_refused" text="Vous n'aviez plus assez d'argent pour acheter les marchandises, l'affaire a donc été annulée." /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
@@ -365,6 +383,7 @@ The server may be running an incompatible version of the mod. -->
     <string id="str_coop_connection_waiting_for_save_data" text="En attente des données de sauvegarde de l'hôte..." /> <!-- Waiting for host save data... -->
     <string id="str_coop_connection_waiting_for_save_data_remaining" text="En attente des données de sauvegarde de l'hôte... {COUNT} paquets de sauvegarde restants" /> <!-- Waiting for host save data... {COUNT} save packets remaining -->
     <string id="str_coop_connection_waiting_for_server_load" text="En attente du chargement de la sauvegarde de campagne par le serveur..." /> <!-- Waiting for the server to load the campaign save... -->
+    <string id="str_coop_connection_waking_server" text="Réveil du serveur {PROGRESS}%" /> <!-- Waking Server {PROGRESS}% -->
     <string id="str_coop_crashreport_body" text="Activer le mode de rapport de plantage automatique de Bannerlord ? Un rapport complet peut inclure la mémoire du processus, des journaux, des fichiers de configuration et votre sauvegarde la plus récente. BannerlordCoop conserve séparément des diagnostics de plantage en local et ne les téléverse jamais. Son archive ZIP partageable inclut un vidage mémoire lorsque Bannerlord en crée un, mais exclut les sauvegardes et les fichiers de configuration." /> <!-- Enable Bannerlord's automatic crash-report mode? A full report may include process memory, logs, configuration files, and your newest save. BannerlordCoop separately keeps local crash diagnostics and never uploads them. Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files. -->
     <string id="str_coop_crashreport_enable" text="Activer" /> <!-- Enable -->
     <string id="str_coop_crashreport_title" text="Rapports de plantage automatiques" /> <!-- Automatic Crash Reports -->
