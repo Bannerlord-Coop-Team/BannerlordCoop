@@ -8,8 +8,7 @@ namespace Coop.Core.Server.Services.Instances;
 
 /// <summary>Reconciles per-client battle results against the server's current mission membership. A kept host's report
 /// still counts after it left, and once the wait for members expired the host's report alone concludes the battle. It
-/// also keeps a side leader's refused finalize and counts the attempts to apply it that left the battle open (BR-017).
-/// </summary>
+/// also keeps a side leader's refused finalize and counts the attempts that left the battle open (BR-017).</summary>
 public interface IBattleCompletionTracker
 {
     /// <summary>Records a member's report and tries to conclude; <paramref name="hostKept"/> is the assignment's kept flag.</summary>
@@ -226,8 +225,7 @@ public class BattleCompletionTracker : IBattleCompletionTracker
     {
         lock (gate)
         {
-            refusedFinalizeFailures.TryGetValue(instanceId, out int failures);
-            return failures;
+            return refusedFinalizeFailures.TryGetValue(instanceId, out int failures) ? failures : 0;
         }
     }
 
@@ -235,8 +233,7 @@ public class BattleCompletionTracker : IBattleCompletionTracker
     {
         lock (gate)
         {
-            refusedFinalizeFailures.TryGetValue(instanceId, out int failures);
-            failures++;
+            int failures = refusedFinalizeFailures.TryGetValue(instanceId, out int prior) ? prior + 1 : 1;
             refusedFinalizeFailures[instanceId] = failures;
             return failures;
         }
