@@ -355,7 +355,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<KingdomMembershipState>().AsSelf().As<IKingdomMembershipState>().SingleInstance();
         builder.RegisterType<OfflineWarProtection>().As<IOfflineWarProtection>().InstancePerDependency();
         // Single instance so the hot AI targeting patch resolves it from the container's cache.
-        builder.RegisterType<OfflineFiefProtection>().As<IOfflineFiefProtection>().SingleInstance();
+        builder.RegisterType<OfflineSiegeAndRaidProtection>().As<IOfflineSiegeAndRaidProtection>().SingleInstance();
         builder.RegisterType<ClientClanStrengthRefresher>().As<IClientClanStrengthRefresher>().InstancePerDependency();
         builder.RegisterType<MainPartyBattleRewardsCache>().As<IMainPartyBattleRewardsCache>().SingleInstance();
         builder.RegisterType<PlayerEncounterCleanup>().As<IPlayerEncounterCleanup>().InstancePerDependency();

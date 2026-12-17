@@ -18,21 +18,21 @@ using Xunit;
 namespace GameInterface.Tests.Services.Settlements;
 
 [Collection(ModInformationRoleCollection.Name)]
-public class OfflineFiefProtectionTests : IDisposable
+public class OfflineSiegeAndRaidProtectionTests : IDisposable
 {
     private readonly bool wasServer = ModInformation.IsServer;
-    private readonly ModOptions previousOptions = ModConfigProvider.ModOptions;
     private readonly Mock<IPlayerManager> playerManager = new();
+    private readonly ModConfigData config = new() { ModOptions = new ModOptionsData() };
     private readonly HashSet<Clan> playerClans = new();
     private readonly List<Clan> connectedPlayerClans = new();
-    private readonly OfflineFiefProtection protection;
+    private readonly OfflineSiegeAndRaidProtection protection;
 
     private readonly Kingdom kingdom = ObjectHelper.SkipConstructor<Kingdom>();
     private readonly Clan ownerClan;
     private readonly Settlement fief;
     private readonly MobileParty aiParty = CreateParty();
 
-    public OfflineFiefProtectionTests()
+    public OfflineSiegeAndRaidProtectionTests()
     {
         ModInformation.IsServer = true;
         SetOption(true);
@@ -41,7 +41,9 @@ public class OfflineFiefProtectionTests : IDisposable
             .Returns((object obj) => obj is Clan clan && playerClans.Contains(clan));
         playerManager.Setup(manager => manager.HasConnectedPlayer(It.IsAny<Func<Clan, bool>>()))
             .Returns((Func<Clan, bool> clanMatches) => connectedPlayerClans.Any(clanMatches));
-        protection = new OfflineFiefProtection(playerManager.Object);
+        var modConfig = new Mock<IModConfig>();
+        modConfig.SetupGet(c => c.Data).Returns(config);
+        protection = new OfflineSiegeAndRaidProtection(playerManager.Object, modConfig.Object);
 
         ownerClan = CreatePlayerClan(kingdom);
         fief = CreateFief(ownerClan);
@@ -50,7 +52,6 @@ public class OfflineFiefProtectionTests : IDisposable
     public void Dispose()
     {
         ModInformation.IsServer = wasServer;
-        ModConfigProvider.ModOptions = previousOptions;
     }
 
     [Fact]
@@ -65,7 +66,7 @@ public class OfflineFiefProtectionTests : IDisposable
     [InlineData(Army.ArmyTypes.Besieger, true)]
     [InlineData(Army.ArmyTypes.Raider, true)]
     [InlineData(Army.ArmyTypes.Defender, false)]
-    public void KingdomWithNoPlayerOnline_BlocksOnlyNewSiegesAndRaids(Army.ArmyTypes missionType, bool expectedBlocked)
+    public void KingdomWithNoPlayerOnline_BlocksSiegesAndRaidsButNotDefense(Army.ArmyTypes missionType, bool expectedBlocked)
     {
         connectedPlayerClans.Add(CreatePlayerClan(ObjectHelper.SkipConstructor<Kingdom>()));
 
@@ -113,7 +114,7 @@ public class OfflineFiefProtectionTests : IDisposable
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
-    public void AiVassalOfOfflinePlayerKingdom_DoesNotStartAttacks(bool kingdomPlayerOnline, bool expectedBlocked)
+    public void AiVassalOfPlayerRuledKingdom_IsBlockedOnlyWhileNoKingdomPlayerIsOnline(bool kingdomPlayerOnline, bool expectedBlocked)
     {
         var vassalClan = ObjectHelper.SkipConstructor<Clan>();
         vassalClan._kingdom = kingdom;
@@ -152,9 +153,9 @@ public class OfflineFiefProtectionTests : IDisposable
         Assert.False(protection.ShouldBlock(fief, aiParty, Army.ArmyTypes.Raider));
     }
 
-    private static void SetOption(bool enabled)
+    private void SetOption(bool enabled)
     {
-        ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { BlockAiSiegesAndRaidsForOfflinePlayers = enabled });
+        config.ModOptions.BlockAiSiegesAndRaidsForOfflinePlayers = enabled;
     }
 
     private Clan CreatePlayerClan(Kingdom? clanKingdom = null)

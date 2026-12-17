@@ -23,7 +23,7 @@ internal class AiMilitaryBehaviorPatches
 
     // Vanilla skips a settlement last attacked by the main party while DoNotAttackMainPartyUntil runs. Co-op skips it
     // while any attack protection in DefaultMobilePartyAIModelPatches runs against the last attacker, per party or faction.
-    // It also skips a siege or raid target that IOfflineFiefProtection protects.
+    // It also skips a siege or raid that IOfflineSiegeAndRaidProtection pauses, for an offline side as target or attacker.
     [HarmonyPatch(nameof(AiMilitaryBehavior.CheckIfSettlementIsSuitableForMilitaryAction))]
     [HarmonyPostfix]
     private static void CheckIfSettlementIsSuitableForMilitaryActionPostfix(
@@ -36,8 +36,8 @@ internal class AiMilitaryBehaviorPatches
             __result = false;
 
         if (__result &&
-            ContainerProvider.TryResolve<IOfflineFiefProtection>(out var offlineFiefProtection) &&
-            offlineFiefProtection.ShouldBlock(settlement, mobileParty, missionType))
+            ContainerProvider.TryResolve<IOfflineSiegeAndRaidProtection>(out var offlineProtection) &&
+            offlineProtection.ShouldBlock(settlement, mobileParty, missionType))
             __result = false;
     }
 
