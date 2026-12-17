@@ -11,6 +11,8 @@ using GameInterface.Surrogates;
 using LiteNetLib;
 using Missions.Agents.Handlers;
 using Missions.Agents.Messages;
+using GameInterface.Services.ItemObjects;
+using GameInterface.Services.ObjectManager;
 using Missions.Battles;
 using Missions.Messages;
 using Missions.Agents.Packets;
@@ -50,7 +52,7 @@ public class BattleMessageBatchingTests
         var controllerIdProvider = new Mock<IControllerIdProvider>();
         var steamBridge = new Mock<ISteamMissionBridge>();
         var compressor = new MovementPacketCompressor(serializer, new MovementSnapshotCodec());
-        var damageDataMapper = new BattleDamageDataMapper();
+        var damageDataMapper = new BattleDamageDataMapper(Mock.Of<IObjectManager>(), Mock.Of<IWeaponUsageResolver>());
         var relayedPackets = new List<RelayPacket>();
         relayNetwork
             .Setup(network => network.SendAll(It.IsAny<IPacket>()))

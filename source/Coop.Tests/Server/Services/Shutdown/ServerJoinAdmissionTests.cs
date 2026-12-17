@@ -14,11 +14,12 @@ using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Kingdoms;
 using Coop.Core.Server.Services.MobileParties;
+using Coop.Core.Server.Services.Save;
 using Coop.Core.Server.Services.Save.Messages;
+using Coop.Core.Server.Services.ServerLoad;
 using Coop.Core.Server.Services.Shutdown;
 using Coop.Core.Server.Services.Time;
-using GameInterface.CoopSessionData;
-using GameInterface.Services.CampaignService.Interfaces;
+using GameInterface.Services.AdvancedStart.Interfaces;
 using GameInterface.Services.Entity;
 using GameInterface.Services.GameDebug.Handlers;
 using GameInterface.Services.GameDebug.Messages;
@@ -27,16 +28,17 @@ using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Validators;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
-using GameInterface.Services.Ships;
 using GameInterface.Services.Save.Messages;
 using LiteNetLib;
 using LiteNetLib.Utils;
 using Moq;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Net;
+using System.Net.Sockets;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -52,6 +54,14 @@ public class ServerJoinAdmissionTests
     private const string RestartingPopup = "The server is restarting. Try again in a few minutes.";
     private const string PasswordPopup = "The server password is incorrect.";
     private const string SaveName = "MP";
+    private const string RetryingNotice = "Retrying connection to server...";
+    // LiteNetLib datagram layout the external waker answers with.
+    private const byte PacketPropertyMask = 0x1F;
+    private const byte ConnectRequestProperty = 0x05;
+    private const byte ConnectionNumberMask = 0x60;
+    private const byte DisconnectProperty = 0x07;
+    private const int ConnectTimeOffset = 5;
+    private const int WakerReplyLength = 11;
 
     [Fact]
     public void Admission_StartsOpenAndTogglesBothWays()
@@ -97,7 +107,7 @@ public class ServerJoinAdmissionTests
     {
         using var broker = new TestMessageBroker();
         var shown = new ConcurrentQueue<string>();
-        using var popups = new DebugMessageHandler(broker, shown.Enqueue);
+        using var popups = new PopupMessageHandler(broker, shown.Enqueue);
         using var session = new CancellationTokenSource();
         // The EndCoopMode teardown runs inline on the game thread and cancels the session.
         Action<MessagePayload<EndCoopMode>> tearDown = _ => session.Cancel();
@@ -107,6 +117,112 @@ public class ServerJoinAdmissionTests
 
         Assert.Equal(expected, Assert.Single(shown));
         GC.KeepAlive(tearDown);
+    }
+
+    [Fact]
+    public void LoadingServer_WrongPassword_IsRefusedForThePasswordNotTheProgress()
+    {
+        using var broker = new TestMessageBroker();
+        var loading = new ServerLoadProgress();
+        loading.Report(30);
+        using var cancellation = new CancellationTokenSource();
+        using var server = CreateServer(new TestMessageBroker(), new ServerJoinAdmission(), cancellation, loading);
+
+        RunLoopback(broker, server.OnConnectionRequest, "wrong", () => broker.GetMessagesFromType<SendPopupMessage>().Any());
+
+        Assert.Equal(PasswordPopup, Assert.Single(broker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
+        Assert.Empty(broker.GetMessagesFromType<ServerLoadProgressReceived>());
+    }
+
+    [Fact]
+    public void LoadingServer_ClientShowsEachProgressAndRetriesUntilLoadingCompletes()
+    {
+        using var broker = new TestMessageBroker();
+        var loading = new ServerLoadProgress();
+        loading.Report(40);
+        using var serverSession = new CancellationTokenSource();
+        using var server = CreateServer(new TestMessageBroker(), new ServerJoinAdmission(), serverSession, loading);
+        var serverListener = new EventBasedNetListener();
+        serverListener.ConnectionRequestEvent += server.OnConnectionRequest;
+        var serverTransport = new NetManager(serverListener);
+        Assert.True(serverTransport.StartInManualMode(IPAddress.Loopback, IPAddress.IPv6Loopback, 0));
+        using var clientSession = new CancellationTokenSource();
+        CoopClient? client = null;
+        Action pumpServer = () =>
+        {
+            serverTransport.ManualUpdate(15);
+            serverTransport.PollEvents();
+        };
+
+        try
+        {
+            client = StartClient(broker, serverTransport.LocalPort, clientSession);
+
+            WaitUntil(pumpServer, () => ReceivedProgress(broker).Contains((byte)40));
+            loading.Report(85);
+            WaitUntil(pumpServer, () => ReceivedProgress(broker).Contains((byte)85));
+            loading.Complete();
+            WaitUntil(pumpServer, () => broker.GetMessagesFromType<NetworkConnected>().Any());
+        }
+        finally
+        {
+            client?.Dispose();
+            serverTransport.Stop();
+        }
+
+        Assert.Equal(new byte[] { 40, 85 }, ReceivedProgress(broker).Distinct());
+        Assert.Empty(broker.GetMessagesFromType<SendPopupMessage>());
+        Assert.Empty(broker.GetMessagesFromType<EndCoopMode>());
+        Assert.DoesNotContain(broker.GetMessagesFromType<ShowLocalizedInformation>(), message => message.Text.ToString() == RetryingNotice);
+    }
+
+    // The external waker emits raw datagrams, so this pins the documented bytes against LiteNetLib's real client.
+    [Fact]
+    public void WakerDatagram_InTheDocumentedWireFormat_ShowsCappedProgressAndRetries()
+    {
+        using var broker = new TestMessageBroker();
+        using var waker = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        int port = ((IPEndPoint)waker.Client.LocalEndPoint!).Port;
+        var progressPerAttempt = new Queue<byte>(new byte[] { 7, 250 });
+        var answered = new Dictionary<long, byte>();
+        using var clientSession = new CancellationTokenSource();
+        CoopClient? client = null;
+        Action answerConnectRequests = () =>
+        {
+            while (waker.Available > 0)
+            {
+                var from = new IPEndPoint(IPAddress.Any, 0);
+                byte[] request = waker.Receive(ref from);
+                if ((request[0] & PacketPropertyMask) != ConnectRequestProperty || request.Length < ConnectTimeOffset + sizeof(long)) continue;
+
+                // LiteNetLib resends a request with the same connect time, so answer each attempt once.
+                long connectTime = BitConverter.ToInt64(request, ConnectTimeOffset);
+                if (!answered.TryGetValue(connectTime, out byte progress))
+                {
+                    if (progressPerAttempt.Count == 0) continue;
+                    progress = progressPerAttempt.Dequeue();
+                    answered[connectTime] = progress;
+                }
+
+                byte[] reply = WakerReply(request, progress);
+                waker.Send(reply, reply.Length, from);
+            }
+        };
+
+        try
+        {
+            client = StartClient(broker, port, clientSession);
+
+            WaitUntil(answerConnectRequests, () => ReceivedProgress(broker).Distinct().Count() == 2);
+        }
+        finally
+        {
+            client?.Dispose();
+        }
+
+        Assert.Equal(new byte[] { 7, 100 }, ReceivedProgress(broker).Distinct());
+        Assert.Empty(broker.GetMessagesFromType<SendPopupMessage>());
+        Assert.Empty(broker.GetMessagesFromType<EndCoopMode>());
     }
 
     [Fact]
@@ -120,7 +236,7 @@ public class ServerJoinAdmissionTests
             request.Reject(reason);
         }, Password, () => broker.GetMessagesFromType<SendPopupMessage>().Any());
 
-        Assert.Equal("The server rejected the connection.", Assert.Single(broker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal("The server rejected the connection.", Assert.Single(broker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
     }
 
     // A connection check that sends no usable join data, like the tools' Check server button (FF FF).
@@ -272,7 +388,7 @@ public class ServerJoinAdmissionTests
         RunLoopback(broker, joinsOpen, suppliedPassword, () => broker.GetMessagesFromType<SendPopupMessage>().Any());
 
         Assert.Empty(broker.GetMessagesFromType<NetworkConnected>());
-        return Assert.Single(broker.GetMessagesFromType<SendPopupMessage>()).Text;
+        return Assert.Single(broker.GetMessagesFromType<SendPopupMessage>()).Text.ToString();
     }
 
     private static void RunLoopback(
@@ -291,13 +407,15 @@ public class ServerJoinAdmissionTests
         RunLoopback(broker, server.OnConnectionRequest, suppliedPassword, complete, session);
     }
 
-    private static CoopServer CreateServer(TestMessageBroker broker, IServerJoinAdmission admission, CancellationTokenSource session) => new CoopServer(
+    private static CoopServer CreateServer(TestMessageBroker broker, IServerJoinAdmission admission, CancellationTokenSource session,
+        IServerLoadProgress? loadProgress = null) => new CoopServer(
         CreateConfig(Password).Object,
         broker,
         Mock.Of<IPacketManager>(),
         Mock.Of<IMessagePacketHandler>(),
         Mock.Of<IConnectionMessageQueue>(),
         admission,
+        loadProgress ?? new ServerLoadProgress(),
         new PeerTerminator(),
         Mock.Of<IControllerIdProvider>(),
         Mock.Of<IMissionManager>(),
@@ -342,6 +460,49 @@ public class ServerJoinAdmissionTests
         }
     }
 
+    /// <summary>Starts a real client with its own poller, dialing loopback <paramref name="port"/> with the server password.</summary>
+    private static CoopClient StartClient(TestMessageBroker broker, int port, CancellationTokenSource session)
+    {
+        var config = CreateConfig(Password);
+        config.SetupGet(value => value.Address).Returns(IPAddress.Loopback.ToString());
+        config.SetupGet(value => value.Port).Returns(port);
+        config.SetupGet(value => value.BindAddressIPv4).Returns(IPAddress.Loopback);
+        config.SetupGet(value => value.BindAddressIPv6).Returns(IPAddress.IPv6Loopback);
+        var client = new CoopClient(config.Object, broker, Mock.Of<IPacketManager>(),
+            Mock.Of<IMessagePacketHandler>(), Mock.Of<ICommonSerializer>(),
+            Mock.Of<IReliableMessageBatcher<NetPeer>>(), session);
+        client.Start();
+        return client;
+    }
+
+    // Builds the documented waker reply: a Disconnect echoing the request's connect time, then ServerLoading and progress.
+    private static byte[] WakerReply(byte[] request, byte progress)
+    {
+        byte[] reply = new byte[WakerReplyLength];
+        reply[0] = (byte)((request[0] & ConnectionNumberMask) | DisconnectProperty);
+        Buffer.BlockCopy(request, ConnectTimeOffset, reply, 1, sizeof(long));
+        reply[9] = (byte)ConnectionRejectCode.ServerLoading;
+        reply[10] = progress;
+        return reply;
+    }
+
+    // Collects the load progress values the client has published, in arrival order.
+    private static byte[] ReceivedProgress(TestMessageBroker broker) =>
+        broker.GetMessagesFromType<ServerLoadProgressReceived>().Select(message => message.Progress).ToArray();
+
+    // Pumps the network until the condition holds or 10 seconds pass.
+    private static void WaitUntil(Action pump, Func<bool> complete)
+    {
+        var timer = Stopwatch.StartNew();
+        while (!complete() && timer.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            pump();
+            Thread.Sleep(1);
+        }
+
+        Assert.True(complete(), "The loopback connection did not reach the expected state in time.");
+    }
+
     private static Mock<INetworkConfig> CreateConfig(string? token)
     {
         var config = new Mock<INetworkConfig>();
@@ -355,8 +516,7 @@ public class ServerJoinAdmissionTests
     private static void PumpUntil(NetManager server, NetManager client, CancellationToken session, Func<bool> complete)
     {
         // The client publishes the reject popup through the test game-loop pump.
-        var timer = Stopwatch.StartNew();
-        while (!complete() && timer.Elapsed < TimeSpan.FromSeconds(5))
+        WaitUntil(() =>
         {
             server.ManualUpdate(15);
             client.ManualUpdate(15);
@@ -366,10 +526,7 @@ public class ServerJoinAdmissionTests
             {
                 client.PollEvents();
             }
-            Thread.Sleep(1);
-        }
-
-        Assert.True(complete(), "The bounded loopback connection did not finish.");
+        }, complete);
     }
 
     /// <summary>
@@ -490,18 +647,15 @@ public class ServerJoinAdmissionTests
             Mock.Of<IPlayerCreationRollback>(),
             Mock.Of<IObjectManager>(),
             Mock.Of<IHeroInterface>(),
-            Mock.Of<ICoopSessionProvider>(),
-            Mock.Of<ISaveInterface>(),
+            () => Mock.Of<IJoinSaveTransfer>(),
             Mock.Of<IConnectionMessageQueue>(),
             Mock.Of<ISendCoalescer>(),
-            Mock.Of<IAttachmentIdMapper>(),
             Mock.Of<IExistingPlayerSender>(),
             Mock.Of<ISteamBanList>(),
-            Mock.Of<IServerOptionsProvider>(),
             Mock.Of<IJoinCampaignBaselineSender>(),
             Mock.Of<IJoinCampaignKingdomBaseLineSender>(),
             Mock.Of<IJoinValidationDenialLog>(),
-            Mock.Of<ILootShipHold>());
+            Mock.Of<IAdvancedStartInterface>());
     }
 
     /// <summary>The real join admission, which also signals once a shutdown has started closing it.</summary>
@@ -513,6 +667,8 @@ public class ServerJoinAdmissionTests
 
         public bool IsOpen => admission.IsOpen;
 
+        public bool IsEmptyStopPending => admission.IsEmptyStopPending;
+
         public void Open() => admission.Open();
 
         public void Close()
@@ -522,6 +678,10 @@ public class ServerJoinAdmissionTests
         }
 
         public bool TryAdmit(Action register) => admission.TryAdmit(register);
+
+        public bool TryCloseForEmptyStop() => admission.TryCloseForEmptyStop();
+
+        public void ReleaseEmptyStop() => admission.ReleaseEmptyStop();
 
         public void Dispose() => Closing.Dispose();
     }

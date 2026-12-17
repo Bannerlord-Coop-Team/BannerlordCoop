@@ -1,17 +1,20 @@
 ﻿using Common.Messaging;
 using Common.Network;
 using Coop.Core.Server.Services.Instances;
+using Coop.Core.Server.Services.Instances.Handlers;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
 using Missions.Battles;
 using Missions.Messages;
 using Moq;
 using System;
+using System.Diagnostics;
 using System.Linq;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
@@ -49,7 +52,7 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         for (int i = 0; i < clients.Length; i++)
         {
             Assert.True(missions[i].EndMissionCalled, $"{ControllerIds[i]} is still in the finalized battle's mission");
-            Assert.Single(clients[i].InternalMessages.GetMessages<SendInformationMessage>());
+            Assert.Single(clients[i].InternalMessages.GetMessages<ShowLocalizedInformation>());
         }
     }
 
@@ -89,7 +92,7 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         client.SimulateMessage(Server.NetPeer, new NetworkEndBattleMission(mapEventId));
 
         Assert.False(mission.EndMissionCalled);
-        Assert.Empty(client.InternalMessages.GetMessages<SendInformationMessage>());
+        Assert.Empty(client.InternalMessages.GetMessages<ShowLocalizedInformation>());
     }
 
     // Native CheckMissionEnded sets MissionEnded when the result is ready but keeps the mission open on the scoreboard.
@@ -131,7 +134,7 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         client.Call(() => logic.OnMissionTick(0f));
 
         Assert.True(mission.EndMissionCalled);
-        Assert.Single(client.InternalMessages.GetMessages<SendInformationMessage>());
+        Assert.Single(client.InternalMessages.GetMessages<ShowLocalizedInformation>());
     }
 
     [Fact]
@@ -159,6 +162,41 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         AcceptJoin(joiner, "successor", mapEventId);
 
         FinalizeOnServer(mapEventId);
+        var joinerMission = OpenBattleMission(fixture, joiner, mapEventId);
+        Server.SimulateMessage(joiner.NetPeer, new NetworkMissionEntered("successor", mapEventId, 0));
+
+        Assert.True(joinerMission.EndMissionCalled);
+        Server.Call(() => Assert.False(Server.Resolve<IMissionManager>().TryGetControllers(mapEventId, out _)));
+    }
+
+    // The expired join releases the emptied battle to the refused finalize with nobody left to get an end message.
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void JoinerEnteringAfterTheRefusedFinalizeOnExpiry_IsRefusedAndLeavesTheMission()
+    {
+        var (mapEventId, _) = SetupCoopBattle(ControllerIds);
+        var (host, joiner) = (Clients.First(), Clients.Last());
+        using var fixture = new MissionEngineFixture();
+        EnterBattleMission(fixture, host, "host", mapEventId);
+        Server.Call(() =>
+        {
+            Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero;
+            Server.Resolve<IMessageBroker>().Publish(this,
+                new SideLeaderFinalizeRefused(mapEventId, Stopwatch.GetTimestamp()));
+        });
+        AcceptJoin(joiner, "successor", mapEventId);
+        Server.SimulateMessage(host.NetPeer, new NetworkMissionLeft("host", mapEventId));
+        Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _),
+            "the pending join holds the emptied battle until it expires"));
+
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()), MapEventDisabledMethods);
+        Server.Call(() =>
+        {
+            Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _));
+            var diagnostics = Server.Resolve<IMissionManager>().GetDiagnostics();
+            Assert.Equal(0, diagnostics.ConcludingInstances);
+            Assert.Equal(1, diagnostics.ConclusionTombstones);
+        });
         var joinerMission = OpenBattleMission(fixture, joiner, mapEventId);
         Server.SimulateMessage(joiner.NetPeer, new NetworkMissionEntered("successor", mapEventId, 0));
 

@@ -25,10 +25,16 @@ it once the user agrees:
 ### Who runs what
 
 - **Check how a world event reaches the quest.** The server's mirror quest is never started, so its own vanilla
-  listeners never fire there. Check `QuestWorldEventRelayPatches` for the listener first. If it's missing, ask
-  before adding a framework relay. Hero death and coercion map events are shared relays; only forcing supplies
-  or volunteers are relayed for `OnMapEventStarted`. A differently named listener, such as `OnPrisonerTaken`,
-  still needs a per-quest dispatch. (#3810)
+  listeners never fire there. Check `IssueGiverDeathDispatchPatches` for `OnHeroKilled` and
+  `QuestWorldEventRelayPatches` for other listeners. If a relay is missing, ask before adding it. Only forcing
+  supplies or volunteers are relayed for `OnMapEventStarted`. A differently named listener, such as
+  `OnPrisonerTaken`, still needs a per-quest dispatch. (#3810, #5194)
+- **Keep the giver's death listener with a blocked cancellation.** A `CampaignEventDispatcher.OnHeroKilled`
+  postfix runs after `IssueManager.OnHeroKilled`, which can already have detached the quest and skipped its
+  branch reward. The shared prefix runs the listener first. If the owner has no party,
+  `IssueCancellationCoordinator` retries that listener as the owner before the
+  generic cancellation, without relaying the death again to the other quests. Catch listener failures on
+  retry so cancellation can still end an attached quest. Dismissing the issue alone leaves it running. (#5194)
 - **A patched caller can skip AutoSync.** A method Harmony compiles before the AutoSync writer is installed inlines
   the unpatched setter (`Hearth`, `AddPower`), so the write never syncs. Queue the caller's patch through
   `IAutoSyncPatchCollector` like `RaidEventComponentRegistry`, or put the writer in `HARMONY_STATIC_FIXES_CATEGORY`

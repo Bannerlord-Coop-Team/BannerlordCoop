@@ -20,7 +20,7 @@ internal static class EducationStageSeedPatch
         if (Game.Current == null || child == null) return;
 
         __state = Game.Current.RandomGenerator;
-        Game.Current.RandomGenerator = new MBFastRandom(StableHash.FromString($"{child.StringId}_{state}"));
+        Game.Current.RandomGenerator = new MBFastRandom(StableHash.FromString($"{child.StringId}_{(int)state}"));
     }
 
     [HarmonyFinalizer]

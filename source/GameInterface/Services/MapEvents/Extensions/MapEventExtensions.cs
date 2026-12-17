@@ -74,6 +74,10 @@ public static class MapEventExtensions
     public static bool WaitsForServerResults(this MapEvent mapEvent)
         => mapEvent.IsHideoutBattle || mapEvent.IsNavalMapEvent;
 
+    /// <summary>Whether the party leads its map event side.</summary>
+    public static bool LeadsItsMapEventSide(this PartyBase party)
+        => party.MapEventSide?.LeaderParty == party;
+
     /// <summary>
     /// Finds a party's MapEventParty on either side of the event, without going through PartiesOnSide(side) —
     /// safe to call even after the party's own MapEventSide has already been nulled elsewhere.

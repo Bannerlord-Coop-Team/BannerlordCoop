@@ -177,6 +177,13 @@ remain available for resolution at the players' discretion: a re-engaging player
 playable battle mission (BR-002, BR-054), or players may choose player simulation — BR-003's
 mutual exclusion resets when the battle instance is destroyed.
 
+Exception: the server ends the map event without a result once all of these hold when it checks:
+the mission is empty, it recorded the side leader's refused finalize (its Leave or vanilla's early
+finalize, refused because another player hosted), there is no host result, no accepted join is
+still pending and no player simulation runs on the map event. A new mission on the map event drops
+that recorded refusal, since the new mission needs its own Leave. A simulation only holds it back:
+if the simulation is cancelled, the server checks again and ends the map event.
+
 ---
 
 ## 3. Player and Troop Assignment
@@ -330,7 +337,8 @@ retreat.
 A player who retreats shall be removed from the battle instance's mission mesh.
 
 If no players remain in the battle instance after the retreat, the battle instance shall be
-destroyed (BR-017; the map event persists in its last synchronized state).
+destroyed (BR-017; the map event persists in its last synchronized state, except for a side
+leader's refused finalize as BR-017 describes).
 
 If other players remain, the battle instance shall persist, and a retreated player who re-engages
 the same map event shall re-enter that persisting battle instance, with their troops entering as

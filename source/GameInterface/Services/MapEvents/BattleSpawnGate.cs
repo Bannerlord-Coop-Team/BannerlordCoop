@@ -76,12 +76,9 @@ public static class BattleSpawnGate
     }
 
     /// <summary>
-    /// Set by the live battle's <c>BattleDamageRouter</c>: resolves whether a MOUNT agent is registered in the
-    /// battle's agent registry and, if so, whether its authority is remote. <c>true</c> → the horse is another
-    /// client's — <c>BattleBlowInterceptPatch</c> suppresses the local blow and routes it (even for a masterless
-    /// horse, whose rider-based gate would otherwise apply it locally and diverge). <c>false</c> → the horse is
-    /// ours — apply locally. <c>null</c> (or no probe installed) → unregistered — the patch falls back to
-    /// rider-keyed gating. Process-global like the rest of this gate: one live battle per game process.
+    /// The live battle's <c>BattleDamageRouter</c> returns <c>true</c> for a remotely owned mount,
+    /// <c>false</c> for a locally owned mount and <c>null</c> for an unregistered mount.
+    /// The probe is process-wide because each game process runs one live battle.
     /// </summary>
     public static Func<Agent, bool?> MountAuthorityProbe { get; set; }
 
