@@ -124,6 +124,9 @@ public interface IPlayerManager
     /// <summary>Gets the controller's current peer only while that peer is connected.</summary>
     bool TryGetCurrentConnectedPeer(string controllerId, out NetPeer peer);
 
+    /// <summary>Gets the connected peer of the player whose hero is <paramref name="heroId"/>.</summary>
+    bool TryGetConnectedPeerByHeroId(string heroId, out NetPeer peer);
+
     /// <summary>
     /// Checks whether the given mobileParty's owner is disconnected.
     /// </summary>
@@ -572,6 +575,12 @@ public class PlayerManager : IPlayerManager
         {
             return TryGetConnectedPeerUnderLock(controllerId, out peer);
         }
+    }
+
+    public bool TryGetConnectedPeerByHeroId(string heroId, out NetPeer peer)
+    {
+        peer = null;
+        return TryGetPlayerByHeroId(heroId, out var player) && TryGetCurrentConnectedPeer(player.ControllerId, out peer);
     }
 
     private bool TryGetConnectedPeerUnderLock(string controllerId, out NetPeer peer)

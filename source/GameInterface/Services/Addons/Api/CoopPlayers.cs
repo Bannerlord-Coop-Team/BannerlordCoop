@@ -66,8 +66,7 @@ internal class CoopPlayers : ICoopPlayers
 
     public bool Disconnect(string heroId, string reason)
     {
-        if (!playerManager.TryGetPlayerByHeroId(heroId, out var player) ||
-            !playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out var peer)) return false;
+        if (!playerManager.TryGetConnectedPeerByHeroId(heroId, out var peer)) return false;
 
         peerTerminator.DisconnectWithMessage(peer, reason);
         return true;

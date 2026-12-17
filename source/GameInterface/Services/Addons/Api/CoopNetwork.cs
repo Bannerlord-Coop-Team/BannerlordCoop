@@ -48,8 +48,7 @@ internal class CoopNetwork : ICoopNetwork
 
     public bool SendToPlayer(string heroId, IMessage message)
     {
-        if (!playerManager.TryGetPlayerByHeroId(heroId, out var player) ||
-            !playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out var peer)) return false;
+        if (!playerManager.TryGetConnectedPeerByHeroId(heroId, out var peer)) return false;
 
         network.Send(peer, message);
         return true;
