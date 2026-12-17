@@ -47,10 +47,10 @@ public sealed class ModConfigData
 }
 
 /// <summary>
-/// The "advancedStart" block: which vanilla advanced starting options a joining player
+/// The "advancedStart" block: which advanced starting options a joining player
 /// is offered after character creation. Read by AdvancedStartInterface on the server.
-/// Every key after Enabled is an option in the window: false, or 0 for MaxSiblings, hides it, except Default,
-/// which stays listed but locked. A missing key offers it.
+/// Every key after Enabled is an option in the window, and a missing key offers it. false hides an option,
+/// except Default, which stays listed but locked. MaxSiblings is a number, and 0 hides it.
 /// </summary>
 public sealed class AdvancedStartConfigData
 {

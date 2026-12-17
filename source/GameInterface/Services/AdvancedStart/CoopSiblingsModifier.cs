@@ -47,17 +47,10 @@ internal sealed class CoopSiblingsModifier : IAdvancedStartModifier
         var maleTemplates = relativeCreator.GetLordTemplates(hero.Culture);
         var femaleTemplates = relativeCreator.GetFemaleWandererTemplates(hero.Culture);
 
-        GiveSiblings(hero, value, maleTemplates, femaleTemplates);
-    }
-
-    /// <summary>Gives <paramref name="hero"/> dead parents if they have none, then <paramref name="count"/> adult
-    /// siblings in their party, made from the given templates.</summary>
-    internal void GiveSiblings(Hero hero, int count, List<CharacterObject> maleTemplates, List<CharacterObject> femaleTemplates)
-    {
         if (hero.Father == null) hero.Father = CreateDeadParent(hero, maleTemplates);
         if (hero.Mother == null) hero.Mother = CreateDeadParent(hero, femaleTemplates);
 
-        for (int i = 0; i < count; i++)
+        for (int i = 0; i < value; i++)
         {
             bool isFemale = MBRandom.RandomFloat < 0.5f;
             var sibling = CreateSibling(hero, isFemale ? femaleTemplates : maleTemplates);
@@ -80,7 +73,7 @@ internal sealed class CoopSiblingsModifier : IAdvancedStartModifier
     {
         int ageGap = MBRandom.RandomInt(-MaxSiblingAgeGap, MaxSiblingAgeGap + 1);
         int adultAge = Campaign.Current.Models.AgeModel.HeroComesOfAge;
-        int siblingAge = Math.Max(adultAge, (int)hero.Age + ageGap);
+        int siblingAge = (int)hero.Age + ageGap;
 
         var sibling = relativeCreator.CreateRelative(hero, templates, siblingAge);
         sibling.Father = hero.Father;
