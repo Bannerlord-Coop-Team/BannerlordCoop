@@ -25,6 +25,7 @@ public class CoopNavalModule : Module
         base.Load(builder);
 
         builder.RegisterInstance(new HarmonyPatchCategoryRegistration(typeof(CoopNavalModule).Assembly, GameInterface.GameInterface.HARMONY_NAVAL_CATEGORY));
+        builder.RegisterInstance(new HarmonyPatchCategoryRegistration(typeof(CoopNavalModule).Assembly, GameInterface.GameInterface.HARMONY_GAME_STARTED_CATEGORY));
 
         foreach (var type in GetConcreteTypes<IHandler>())
         {

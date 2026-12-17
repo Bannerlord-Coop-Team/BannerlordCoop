@@ -11,8 +11,9 @@ namespace Coop.Naval.AdvancedStarts.Patches;
 /// joining hero, so players with the same start don't all get the same castle, port town or ship, and a merchant
 /// venturer workshop another player doesn't own.
 /// </summary>
+// Applied at game start for the same reason as AdvancedStartMethodPatches, whose transpiler it uses.
 [HarmonyPatch]
-[HarmonyPatchCategory(GameInterface.GameInterface.HARMONY_NAVAL_CATEGORY)]
+[HarmonyPatchCategory(GameInterface.GameInterface.HARMONY_GAME_STARTED_CATEGORY)]
 internal class NavalAdvancedStartMethodPatches
 {
     private static IEnumerable<MethodBase> TargetMethods()
