@@ -198,6 +198,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<RomanceRetryCooldown>().As<IRomanceRetryCooldown>().InstancePerDependency();
         builder.RegisterType<Services.Crime.CrimeRatingService>().As<Services.Crime.ICrimeRatingService>().InstancePerDependency();
         builder.RegisterType<PlayerManager>().As<IPlayerManager>().SingleInstance();
+        builder.RegisterType<RelativeCreator>().As<IRelativeCreator>().InstancePerDependency();
         builder.RegisterType<HideoutPreparation>().As<IHideoutPreparation>().InstancePerDependency();
         builder.RegisterType<TradeSettlement>().As<ITradeSettlement>().InstancePerDependency();
         builder.RegisterType<TournamentMatchResultBuilder>().As<ITournamentMatchResultBuilder>().InstancePerDependency();

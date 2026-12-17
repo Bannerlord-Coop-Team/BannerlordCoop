@@ -47,13 +47,16 @@ public sealed class ModConfigData
 }
 
 /// <summary>
-/// The "advancedStart" block: which vanilla advanced starting options a joining player
+/// The "advancedStart" block: which advanced starting options a joining player
 /// is offered after character creation. Read by AdvancedStartInterface on the server.
-/// Every key after Enabled is an option in the window: false hides it, except Default,
-/// which stays listed but locked. A missing key offers it.
+/// Every key after Enabled is an option in the window, and a missing key offers it. false hides an option,
+/// except Default, which stays listed but locked. MaxSiblings is a number, and 0 hides it.
 /// </summary>
 public sealed class AdvancedStartConfigData
 {
+    internal const int DefaultMaxSiblings = 3;
+    internal const int SiblingsCap = 10;
+
     /// <summary>false: joining players never see the starting options window. Defaults to true.</summary>
     [ManagedConfigOption(Label = "Offer advanced starting options", AvailableSince = "0.1.10")]
     public bool? Enabled { get; set; }
@@ -88,6 +91,9 @@ public sealed class AdvancedStartConfigData
 
     [ManagedConfigOption(Label = "Offer a personal ship (War Sails)", AvailableSince = "0.1.10")]
     public bool? PersonalShip { get; set; }
+
+    [ManagedConfigOption(Label = "Maximum siblings", AvailableSince = "0.1.10", Min = 0, Max = SiblingsCap)]
+    public int? MaxSiblings { get; set; }
 
     [JsonExtensionData]
     public IDictionary<string, JToken> UnknownKeys { get; set; }

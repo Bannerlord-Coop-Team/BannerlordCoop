@@ -70,7 +70,8 @@ public class ServerBattleCompletionHandlerSiegeKeepTests : IDisposable
             playerManager.Object,
             hostRegistry.Object,
             new BattleCompletionTracker(),
-            Mock.Of<IBattleTroopReserveBuilder>());
+            Mock.Of<IBattleTroopReserveBuilder>(),
+            Mock.Of<IStalledMapEventResolver>());
     }
 
     public void Dispose() => handler.Dispose();

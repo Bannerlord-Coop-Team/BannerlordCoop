@@ -65,6 +65,9 @@ namespace Missions.Agents.Messages
         public float RemainingLifeTime { get; }
         [ProtoMember(18)]
         public Guid SiegeEquipmentGrant { get; }
+        /// <summary>The owner announced this drop after its agent died, so observers expect a native copy to follow.</summary>
+        [ProtoMember(19)]
+        public bool IsCasualtyDrop { get; }
 
         public NetworkWeaponDropped(
             Guid dropId,
@@ -83,7 +86,8 @@ namespace Missions.Agents.Messages
             float remainingLifeTime,
             AgentEquipmentData? currentEquipment,
             bool isCatchUp,
-            Guid siegeEquipmentGrant = default)
+            Guid siegeEquipmentGrant = default,
+            bool isCasualtyDrop = false)
         {
             DropId = dropId;
             AgentId = agentId;
@@ -103,6 +107,7 @@ namespace Missions.Agents.Messages
             HasCurrentEquipment = currentEquipment.HasValue;
             IsCatchUp = isCatchUp;
             SiegeEquipmentGrant = siegeEquipmentGrant;
+            IsCasualtyDrop = isCasualtyDrop;
         }
     }
 

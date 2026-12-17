@@ -1,6 +1,7 @@
 ﻿using Common.Messaging;
 using Common.Util;
 using GameInterface;
+using GameInterface.Services.MapEvents;
 using HarmonyLib;
 using Missions.Agents.Messages;
 using TaleWorlds.Core;
@@ -16,16 +17,18 @@ namespace Missions.Agents.Patches
     [HarmonyPatchCategory(MissionModule.WeaponDropPatchCategory)]
     public class AgentDropPatch
     {
-        /// <summary>The weapon a registered agent is about to drop, captured before the slot empties.</summary>
+        /// <summary>The weapon before the slot empties and whether the drop came from a casualty.</summary>
         internal readonly struct DropState
         {
             public bool IsCaptured { get; }
             public MissionWeapon Weapon { get; }
+            public bool IsCasualty { get; }
 
-            public DropState(MissionWeapon weapon)
+            public DropState(MissionWeapon weapon, bool isCasualty)
             {
                 IsCaptured = true;
                 Weapon = weapon;
+                IsCasualty = isCasualty;
             }
         }
 
@@ -47,7 +50,7 @@ namespace Missions.Agents.Patches
         {
             if (!__state.IsCaptured) return;
 
-            Publish(__instance, itemIndex, __state.Weapon, WeaponDropItemTracker.End());
+            Publish(__instance, itemIndex, __state.Weapon, WeaponDropItemTracker.End(), __state.IsCasualty);
         }
 
         // Stops waiting for the world item even when DropItem throws.
@@ -56,15 +59,24 @@ namespace Missions.Agents.Patches
             if (__state.IsCaptured) WeaponDropItemTracker.End();
         }
 
-        // Captures the dropped slot's weapon for a registered agent; anything else is never announced.
+        // Captures registered agents outside AllowedThread, a deregistered battle casualty, and a puppet in its replayed death.
         internal static DropState Capture(Agent agent, EquipmentIndex itemIndex)
         {
-            if (agent == null || AllowedThread.IsThisThreadAllowed()) return default;
-            if (!ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry) ||
-                !registry.TryGetAgentInfo(agent, out _))
-            {
+            if (agent == null || !ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry)) return default;
+
+            if (!registry.TryGetCosmeticAgentInfo(agent, out _, out bool locallyControlled, out bool registered))
                 return default;
+
+            // A puppet drops its banner inside its replayed death, while still registered here.
+            bool puppetDeath = BattleSpawnGate.IsReplicatedDeath(agent) && !locallyControlled;
+            if (!registered)
+            {
+                // Native death drops arrive after deregistration, while the casualty still has a cosmetic identity.
+                bool battleCasualty = BattleSpawnGate.IsCoopBattleActive && !agent.IsActive();
+                if (!battleCasualty) return default;
             }
+            // The observer must pair a puppet's death drop even under AllowedThread.
+            else if (AllowedThread.IsThisThreadAllowed() && !puppetDeath) return default;
 
             MissionWeapon weapon = default;
             if (itemIndex >= EquipmentIndex.WeaponItemBeginSlot &&
@@ -73,7 +85,8 @@ namespace Missions.Agents.Patches
                 weapon = agent.Equipment[itemIndex];
             }
 
-            return new DropState(weapon);
+            // A deregistered casualty's drops and a puppet's death drops are paired on the observer with the owner's drop.
+            return new DropState(weapon, isCasualty: !registered || puppetDeath);
         }
 
         // Announces a captured drop together with the world item it spawned, if any.
@@ -81,13 +94,15 @@ namespace Missions.Agents.Patches
             Agent agent,
             EquipmentIndex itemIndex,
             MissionWeapon weapon,
-            SpawnedItemEntity droppedItem)
+            SpawnedItemEntity droppedItem,
+            bool isCasualty)
         {
             WeaponDropped message = new WeaponDropped(
                 agent,
                 itemIndex,
                 weapon,
-                droppedItem);
+                droppedItem,
+                isCasualty);
             MessageBroker.Instance.Publish(agent, message);
         }
     }
@@ -164,7 +179,7 @@ namespace Missions.Agents.Patches
                 return;
             }
 
-            AgentDropPatch.Publish(agent, equipmentIndex, state.Drop.Weapon, droppedItem);
+            AgentDropPatch.Publish(agent, equipmentIndex, state.Drop.Weapon, droppedItem, state.Drop.IsCasualty);
         }
     }
 }

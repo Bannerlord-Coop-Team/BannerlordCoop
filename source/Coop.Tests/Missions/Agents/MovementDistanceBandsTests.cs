@@ -42,18 +42,18 @@ public class MovementDistanceBandsTests
     }
 
     [Fact]
-    public void FarMounts_AreHeldForLessTimeThanFarAgents()
+    public void FarHorses_AreHeldForLessTimeThanFarAgents()
     {
         float sinceLastSend = MountFarIntervalSeconds;
-        Assert.True(bands.IsHeld(MovementDistanceBand.Far, isMount: false, sinceLastSend));
-        Assert.False(bands.IsHeld(MovementDistanceBand.Far, isMount: true, sinceLastSend));
+        Assert.True(bands.IsHeld(MovementDistanceBand.Far, carriesHorse: false, sinceLastSend));
+        Assert.False(bands.IsHeld(MovementDistanceBand.Far, carriesHorse: true, sinceLastSend));
     }
 
     [Fact]
     public void Slack_ReleasesASendJustBeforeTheInterval()
     {
         // At 40 Hz bulk, the second tick after a send lands just under 1/20 s; the slack lets it through.
-        Assert.False(bands.IsHeld(MovementDistanceBand.Mid, isMount: false, secondsSinceLastSend: 0.049f));
-        Assert.True(bands.IsHeld(MovementDistanceBand.Mid, isMount: false, secondsSinceLastSend: 0.025f));
+        Assert.False(bands.IsHeld(MovementDistanceBand.Mid, carriesHorse: false, secondsSinceLastSend: 0.049f));
+        Assert.True(bands.IsHeld(MovementDistanceBand.Mid, carriesHorse: false, secondsSinceLastSend: 0.025f));
     }
 }

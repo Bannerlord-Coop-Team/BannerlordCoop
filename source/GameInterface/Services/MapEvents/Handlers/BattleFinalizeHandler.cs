@@ -5,6 +5,7 @@ using Common.Network;
 using Common.Util;
 using GameInterface.Services.Barters;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
@@ -14,6 +15,7 @@ using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using GameInterface.Services.Players.Data;
 using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.SiegeEvents.Patches;
 using GameInterface.Services.Villages.Messages;
@@ -21,6 +23,7 @@ using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
@@ -127,12 +130,17 @@ internal class BattleFinalizeHandler : IHandler
 
     private void Handle_NetworkMapEventFinalizeAttempted(MessagePayload<NetworkMapEventFinalizeAttempted> payload)
     {
+        // Stamped on arrival, so a refusal queued past a replacement mission's start is not that mission's Leave.
+        var arrivedAt = Stopwatch.GetTimestamp();
         // A leaving side leader closes its menu right after sending this and never asks again, so the whole
         // finalize runs on the game thread and an expired one is queued again.
-        GameThread.RunCleanupSafe(() => FinalizeAttemptedOnGameThread(payload), context: nameof(Handle_NetworkMapEventFinalizeAttempted));
+        GameThread.RunCleanupSafe(() => FinalizeAttemptedOnGameThread(payload, arrivedAt),
+            context: nameof(Handle_NetworkMapEventFinalizeAttempted));
     }
 
-    private void FinalizeAttemptedOnGameThread(MessagePayload<NetworkMapEventFinalizeAttempted> payload)
+    private void FinalizeAttemptedOnGameThread(
+        MessagePayload<NetworkMapEventFinalizeAttempted> payload,
+        long arrivedAt)
     {
         var requester = payload.Who as NetPeer;
 
@@ -152,6 +160,7 @@ internal class BattleFinalizeHandler : IHandler
             {
                 Logger.Information("Refused finalize of {MapEventId} from non-host peer {PeerId}",
                     payload.What.MapEventId, requester.Id);
+                KeepSideLeaderRefusal(requestingPlayer, payload.What.MapEventId, arrivedAt);
                 return;
             }
 
@@ -224,6 +233,26 @@ internal class BattleFinalizeHandler : IHandler
         }
 
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
+    }
+
+    // Keeps a side leader's refused finalize (BR-017). Coop's Leave sends a finalize only for a side leader (joiners
+    // use PlayerLeaveBattleAttempted); vanilla's FinalizeEvent can also send one from a non-leader, which is not kept.
+    private void KeepSideLeaderRefusal(Player player, string mapEventId, long arrivedAt)
+    {
+        if (player == null)
+            return;
+
+        if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
+            return;
+
+        if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
+        {
+            Logger.Debug("Not keeping the refused finalize of {MapEventId}: the map event is gone", mapEventId);
+            return;
+        }
+
+        if (party.MapEvent == mapEvent && party.Party.LeadsItsMapEventSide())
+            messageBroker.Publish(this, new SideLeaderFinalizeRefused(mapEventId, arrivedAt));
     }
 
     private bool HasConnectedPlayerOnSameSide(MobileParty party)

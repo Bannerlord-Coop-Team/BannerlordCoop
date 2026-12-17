@@ -13,17 +13,21 @@ namespace Missions.Agents.Messages
         public EquipmentIndex EquipmentIndex { get; }
         public MissionWeapon DroppedWeapon { get; }
         public SpawnedItemEntity DroppedItem { get; }
+        /// <summary>A casualty's drop, so the observer pairs its native copy with the owner's drop.</summary>
+        public bool IsCasualty { get; }
 
         public WeaponDropped(
             Agent agent,
             EquipmentIndex equipmentIndex,
             MissionWeapon droppedWeapon,
-            SpawnedItemEntity droppedItem)
+            SpawnedItemEntity droppedItem,
+            bool isCasualty = false)
         {
             Agent = agent;
             EquipmentIndex = equipmentIndex;
             DroppedWeapon = droppedWeapon;
             DroppedItem = droppedItem;
+            IsCasualty = isCasualty;
         }
     }
 }

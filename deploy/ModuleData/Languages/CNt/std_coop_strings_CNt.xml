@@ -99,6 +99,7 @@ Enrolled competitors:
     <string id="coop_tournament_unsupported" text="合作模式的競技大賽僅支援Bannerlord v1.4.7中的標準格鬥競技大賽。" /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
     <string id="coop_tournament_watch_match" text="觀戰" /> <!-- Watch -->
     <string id="coop_vassalage_rejected" text="無法完成封臣協議。" /> <!-- The vassalage agreement could not be completed. -->
+    <string id="str_coop_advanced_start_category" text="合作模式額外選項" /> <!-- Co-op Extras -->
     <string id="str_coop_advanced_start_default_description" text="以標準沙盒開局加入伺服器。" /> <!-- Join the server with the standard sandbox start. -->
     <string id="str_coop_advanced_start_default_off" text="只有在沒有其他開局可選時，主機才會提供此開局。" /> <!-- The host only offers this start when no other start can be picked. -->
     <string id="str_coop_advanced_start_kingdom_missing" text="此王國不存在於這個世界中。" /> <!-- This kingdom isn't part of this world. -->
@@ -116,6 +117,8 @@ Enrolled competitors:
     <string id="str_coop_advanced_start_resume_text" text="時間一旦開始流逝，之後加入的玩家將無法再選擇會改變世界的開局選項。請先確認所有想要選擇的玩家都已加入。" /> <!-- Once time starts, players who join later can no longer pick starting options that change the world. Make sure everyone who wants one has joined first. -->
     <string id="str_coop_advanced_start_resume_title" text="開始戰役？" /> <!-- Start the campaign? -->
     <string id="str_coop_advanced_start_resume_wait" text="等待" /> <!-- Wait -->
+    <string id="str_coop_advanced_start_siblings" text="兄弟姊妹" /> <!-- Siblings -->
+    <string id="str_coop_advanced_start_siblings_description" text="開局時隊伍中擁有此數量的成年兄弟姊妹。" /> <!-- Start with this many adult brothers and sisters in your party. -->
     <string id="str_coop_advanced_start_world_started" text="僅在戰役首次繼續之前可用。" /> <!-- Only available before the campaign is first resumed. -->
     <string id="str_coop_arena_coming_soon" text="即將推出" /> <!-- COMING SOON -->
     <string id="str_coop_army_cannot_invite_player" text="您無法邀請玩家加入您的軍團。" /> <!-- You cannot invite a player to your army. -->

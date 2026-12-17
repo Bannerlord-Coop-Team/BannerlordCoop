@@ -28,6 +28,15 @@ namespace Missions.Agents.Messages
         public AgentEquipmentData PreviousEquipment { get; }
         public Guid PickupId { get; }
 
+        // True when the pickup added its rounds to the ammo already in the slot instead of equipping in place of it.
+        // Vanilla OnItemPickup stacks only onto ammo with room left; it drops and replaces a full quiver, even of the same item.
+        public bool StackedOntoSlot =>
+            !PreviousSlotWeapon.IsEmpty &&
+            PreviousSlotWeapon.IsAnyConsumable() &&
+            PreviousSlotAmount < PreviousSlotWeapon.ModifiedMaxAmount &&
+            ReferenceEquals(PreviousSlotWeapon.Item, ResultingSlotWeapon.Item) &&
+            ResultingSlotAmount > PreviousSlotAmount;
+
         public WeaponPickedup(
             Agent agent,
             SpawnedItemEntity worldItem,

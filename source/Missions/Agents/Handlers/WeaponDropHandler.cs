@@ -58,6 +58,8 @@ public class WeaponDropHandler : IWeaponDropHandler
         public MissionWeapon Weapon { get; }
         public SpawnedItemEntity Item { get; }
         public DateTime ExpiresAtUtc { get; }
+        // A casualty's copy is only paired with its owner's drop; a pickup of it is rejected instead of waiting.
+        public bool IsCasualtyCopy { get; }
         public bool HasLaterAuthoritativeSlotTransition { get; set; }
         public bool HasPendingPickup { get; private set; }
         public bool PendingPickupConsumed { get; private set; }
@@ -67,13 +69,16 @@ public class WeaponDropHandler : IWeaponDropHandler
             Agent agent,
             EquipmentIndex equipmentIndex,
             MissionWeapon weapon,
-            SpawnedItemEntity item)
+            SpawnedItemEntity item,
+            bool isCasualtyCopy,
+            DateTime now)
         {
             Agent = agent;
             EquipmentIndex = equipmentIndex;
             Weapon = weapon;
             Item = item;
-            ExpiresAtUtc = DateTime.UtcNow.Add(ObservedDropTimeout);
+            IsCasualtyCopy = isCasualtyCopy;
+            ExpiresAtUtc = now.Add(ObservedDropTimeout);
         }
 
         public void RecordPendingPickup(WeaponPickedup pickup)
@@ -111,10 +116,10 @@ public class WeaponDropHandler : IWeaponDropHandler
         public NetworkWeaponDropResyncRequest Request { get; }
         public DateTime ExpiresAtUtc { get; }
 
-        public PendingResyncRequest(NetworkWeaponDropResyncRequest request)
+        public PendingResyncRequest(NetworkWeaponDropResyncRequest request, DateTime now)
         {
             Request = request;
-            ExpiresAtUtc = DateTime.UtcNow.Add(ResyncRequestTimeout);
+            ExpiresAtUtc = now.Add(ResyncRequestTimeout);
         }
     }
 
@@ -125,6 +130,8 @@ public class WeaponDropHandler : IWeaponDropHandler
     private readonly IObjectManager objectManager;
     private readonly IWeaponDropWorldItemSpawner worldItemSpawner;
     private readonly IControllerIdProvider controllerIdProvider;
+    private readonly IDeathDropTracker deathDrops;
+    private readonly IWeaponDropClock clock;
     private readonly Dictionary<(Guid AgentId, EquipmentIndex Slot), Queue<ObservedDrop>> pendingDrops =
         new Dictionary<(Guid AgentId, EquipmentIndex Slot), Queue<ObservedDrop>>();
     private readonly Dictionary<Guid, NetworkWeaponDropped> activeDrops =
@@ -159,7 +166,9 @@ public class WeaponDropHandler : IWeaponDropHandler
         IMessageBroker messageBroker,
         IBattleNetwork network,
         IObjectManager objectManager,
-        IWeaponDropWorldItemSpawner worldItemSpawner)
+        IWeaponDropWorldItemSpawner worldItemSpawner,
+        IDeathDropTracker deathDrops,
+        IWeaponDropClock clock)
         : this(
             networkAgentRegistry,
             worldItemRegistry,
@@ -167,7 +176,9 @@ public class WeaponDropHandler : IWeaponDropHandler
             network,
             objectManager,
             worldItemSpawner,
-            null)
+            null,
+            deathDrops,
+            clock)
     {
     }
 
@@ -178,7 +189,9 @@ public class WeaponDropHandler : IWeaponDropHandler
         IBattleNetwork network,
         IObjectManager objectManager,
         IWeaponDropWorldItemSpawner worldItemSpawner,
-        IControllerIdProvider controllerIdProvider)
+        IControllerIdProvider controllerIdProvider,
+        IDeathDropTracker deathDrops,
+        IWeaponDropClock clock)
     {
         this.networkAgentRegistry = networkAgentRegistry;
         this.worldItemRegistry = worldItemRegistry;
@@ -187,6 +200,8 @@ public class WeaponDropHandler : IWeaponDropHandler
         this.objectManager = objectManager;
         this.worldItemSpawner = worldItemSpawner;
         this.controllerIdProvider = controllerIdProvider;
+        this.deathDrops = deathDrops;
+        this.clock = clock;
 
         messageBroker.Subscribe<WeaponDropped>(HandleWeaponDropped);
         messageBroker.Subscribe<NetworkWeaponDropped>(HandleNetworkWeaponDropped);
@@ -218,6 +233,7 @@ public class WeaponDropHandler : IWeaponDropHandler
         messageBroker.Unsubscribe<WeaponPickupApplied>(HandleWeaponPickupApplied);
         messageBroker.Unsubscribe<PendingWorldItemPickupsRejected>(HandlePendingWorldItemPickupsRejected);
         messageBroker.Unsubscribe<MissileItemIdentified>(HandleMissileItemIdentified);
+        deathDrops.Dispose();
         deferredMissionDrops.Clear();
         pendingDrops.Clear();
         activeDrops.Clear();
@@ -280,15 +296,17 @@ public class WeaponDropHandler : IWeaponDropHandler
     private void HandleWeaponDropped(MessagePayload<WeaponDropped> payload)
     {
         WeaponDropped dropped = payload.What;
-        if (!networkAgentRegistry.TryGetAgentInfo(dropped.Agent, out CoopAgentInfo agentInfo))
+        if (!networkAgentRegistry.TryGetCosmeticAgentInfo(
+                dropped.Agent, out var agentInfo, out bool locallyControlled, out _))
         {
-            Logger.Debug("[WeaponDrop] Ignored unregistered agent drop slot={EquipmentIndex}", dropped.EquipmentIndex);
+            Logger.Debug("[WeaponDrop] Ignored drop of an agent with no cosmetic identity slot={EquipmentIndex}",
+                dropped.EquipmentIndex);
             return;
         }
 
-        if (!networkAgentRegistry.IsLocallyControlled(dropped.Agent))
+        if (!locallyControlled)
         {
-            TrackObservedDrop(agentInfo.AgentId, dropped);
+            HandlePeerDrop(agentInfo.AgentId, dropped);
             return;
         }
 
@@ -590,7 +608,8 @@ public class WeaponDropHandler : IWeaponDropHandler
             new AgentEquipmentData(dropped.Agent),
             isCatchUp: false,
             siegeEquipmentGrant: dropped.EquipmentIndex == EquipmentIndex.ExtraWeaponSlot
-                ? agentInfo.SiegeEquipmentGrant : Guid.Empty);
+                ? agentInfo.SiegeEquipmentGrant : Guid.Empty,
+            isCasualtyDrop: dropped.IsCasualty);
         return true;
     }
 
@@ -693,6 +712,52 @@ public class WeaponDropHandler : IWeaponDropHandler
         return true;
     }
 
+    // A native death drop whose owner drop already applied is a duplicate and is removed next frame;
+    // anything else waits to be paired.
+    private void HandlePeerDrop(Guid agentId, WeaponDropped dropped)
+    {
+        if (!deathDrops.TryTake(agentId, dropped.EquipmentIndex, out var ownerDrop))
+        {
+            TrackObservedDrop(agentId, dropped);
+            return;
+        }
+
+        // Wait a frame before removing the duplicate: the engine is still inside its drop callback.
+        GameThread.EnqueueSafe(() =>
+        {
+            if (!disposed && dropped.DroppedItem != null)
+                RemoveObservedItem(dropped.DroppedItem, ownerDrop, "duplicate-death-drop");
+        }, context: nameof(HandlePeerDrop));
+    }
+
+    // The item is already picked up or retired, so nothing spawns: the drop settles the native copy and is recorded.
+    private void ApplyGoneItemDrop(NetworkWeaponDropped message, MissionWeapon droppedWeapon, bool expectNativeCopy)
+    {
+        SettleNativeCopy(message, droppedWeapon, expectNativeCopy, "retired-before-drop");
+
+        TrackAppliedDropId(message.DropId);
+        TrackConsumedDropId(message.DropId);
+        MarkLiveDropApplied(message.WorldItemId);
+        RetryPendingResyncRequests(message.WorldItemId);
+    }
+
+    // Discards the native copy that arrived before this drop and rolls back any local pickup of it. If none arrived and
+    // one can still come, the owner drop is remembered so that copy is removed on arrival.
+    private void SettleNativeCopy(
+        NetworkWeaponDropped message, MissionWeapon droppedWeapon, bool expectNativeCopy, string reason)
+    {
+        if (TryTakeObservedDrop(message.AgentId, message.EquipmentIndex, droppedWeapon,
+                expectsWorldItem: true, out ObservedDrop observed))
+        {
+            DiscardObservedDrop(observed, message.AgentId, message.EquipmentIndex, reason);
+            AbandonObservedWorldItemIdentity(observed);
+        }
+        else if (expectNativeCopy)
+        {
+            deathDrops.Expect(message);
+        }
+    }
+
     private void TrackObservedDrop(Guid agentId, WeaponDropped dropped)
     {
         var key = (agentId, dropped.EquipmentIndex);
@@ -713,9 +778,12 @@ public class WeaponDropHandler : IWeaponDropHandler
             dropped.Agent,
             dropped.EquipmentIndex,
             dropped.DroppedWeapon,
-            dropped.DroppedItem);
+            dropped.DroppedItem,
+            dropped.IsCasualty,
+            clock.UtcNow);
         queue.Enqueue(observed);
-        if (observed.Item != null)
+        // A pickup of a casualty's copy is rejected at once; the weapon comes back with its owner's drop.
+        if (observed.Item != null && !dropped.IsCasualty)
             messageBroker.Publish(this, new WorldItemIdentityPending(observed.Item));
         ScheduleObservedDropExpiry(key, observed);
         Logger.Debug(
@@ -773,12 +841,14 @@ public class WeaponDropHandler : IWeaponDropHandler
             message.BannerCode, message.DataValue, message.Position, message.Rotation,
             message.SpawnFlags, message.HasLifeTime, remaining,
             message.HasCurrentEquipment ? message.CurrentEquipment : (AgentEquipmentData?)null,
-            message.IsCatchUp, message.SiegeEquipmentGrant);
+            message.IsCatchUp, message.SiegeEquipmentGrant, message.IsCasualtyDrop);
     }
 
     private void ApplyReadyNetworkDrop(NetworkWeaponDropped message, bool deferred = false)
     {
         if (disposed || !TryBuildCanonicalWeapon(message, out MissionWeapon canonical)) return;
+        // A native copy seen before this drop still holds the amount as dropped, not the remainder cut below.
+        MissionWeapon droppedWeapon = canonical;
         bool expiredWhileDeferred = deferred && message.HasLifeTime &&
             message.RemainingLifeTime <= 0f && message.WorldItemId != Guid.Empty &&
             !retiredWorldItemIds.Contains(message.WorldItemId) &&
@@ -811,22 +881,19 @@ public class WeaponDropHandler : IWeaponDropHandler
         bool hasAgent = networkAgentRegistry.TryGetAgentInfo(
             message.AgentId,
             out CoopAgentInfo agentInfo);
-        if (!hasAgent)
+        if (!hasAgent && !message.IsCasualtyDrop)
             Logger.Warning("[WeaponDrop] Reconciling drop={DropId} without agent={AgentId}", message.DropId, message.AgentId);
 
-        if (message.WorldItemId != Guid.Empty &&
-            worldItemTransitionStates.TryGetValue(
-                message.WorldItemId,
-                out transitionState) &&
-            transitionState.IsPreDrop &&
-            (transitionState.SlotTransitions.Count > 0 ||
-             transitionState.HasRemainingAmount) &&
+        bool pickedUpBeforeDrop = transitionState != null && transitionState.IsPreDrop;
+        bool pickupLeftAResult = pickedUpBeforeDrop &&
+            (transitionState.SlotTransitions.Count > 0 || transitionState.HasRemainingAmount);
+        if (pickupLeftAResult &&
             ApplyDropAfterPickup(
                 message,
                 ref canonical,
+                droppedWeapon,
                 hasAgent ? agentInfo : null,
-                transitionState.SlotTransitions.Contains(
-                    (message.AgentId, message.EquipmentIndex))))
+                transitionState.SlotTransitions.Contains((message.AgentId, message.EquipmentIndex))))
         {
             ForwardAcceptedDrop(message);
             return;
@@ -836,29 +903,12 @@ public class WeaponDropHandler : IWeaponDropHandler
             (retiredWorldItemIds.Contains(message.WorldItemId) ||
              consumedWorldItemIds.Contains(message.WorldItemId)))
         {
-            bool hadRetiredObservation = TryTakeObservedDrop(
-                message.AgentId,
-                message.EquipmentIndex,
-                canonical,
-                expectsWorldItem: true,
-                out ObservedDrop retiredObservation);
-            if (hadRetiredObservation)
-            {
-                DiscardObservedDrop(
-                    retiredObservation,
-                    message.AgentId,
-                    message.EquipmentIndex,
-                    "retired-before-drop");
-                ResolveObservedWorldItemIdentity(retiredObservation, message.WorldItemId);
-            }
-            if (hasAgent &&
-                ((transitionState != null && transitionState.IsPreDrop) ||
-                 (expiredWhileDeferred && transitionState == null)))
+            bool expiredWithoutPickup = expiredWhileDeferred && transitionState == null;
+            bool emptiesVictimSlot = hasAgent && (pickedUpBeforeDrop || expiredWithoutPickup);
+            if (emptiesVictimSlot)
                 ApplyRetiredDropTransition(message, agentInfo);
-            TrackAppliedDropId(message.DropId);
-            TrackConsumedDropId(message.DropId);
-            MarkLiveDropApplied(message.WorldItemId);
-            RetryPendingResyncRequests(message.WorldItemId);
+            // A victim whose slot was left alone here can still drop its own copy when its death replays.
+            ApplyGoneItemDrop(message, droppedWeapon, expectNativeCopy: !emptiesVictimSlot);
             Logger.Debug(
                 "[WeaponDrop] Applied retired drop transition={DropId} worldItem={WorldItemId}",
                 message.DropId,
@@ -920,11 +970,11 @@ public class WeaponDropHandler : IWeaponDropHandler
         {
             if (registeredItem == null &&
                 !TrySpawnCanonical(message, ref canonical, out registeredItem))
-            {
                 return;
-            }
 
             RecordApplied(message, registeredItem);
+            // No native copy is waiting here and the victim is not registered here, so a casualty's later copy is removed.
+            deathDrops.Expect(message);
             ForwardAcceptedDrop(message);
             return;
         }
@@ -937,6 +987,7 @@ public class WeaponDropHandler : IWeaponDropHandler
                 out SpawnedItemEntity droppedItem))
             return;
 
+        // No native copy to expect: the victim is still registered here and the transition emptied its slot.
         RecordApplied(message, droppedItem);
         Logger.Debug(
             "[WeaponDrop] Applied authoritative drop={DropId} origin={OriginControllerId} agent={AgentId} " +
@@ -1303,10 +1354,11 @@ public class WeaponDropHandler : IWeaponDropHandler
             if (matched != null) break;
         }
 
-        if (matched == null) return;
+        // The pickup handler rejected a casualty copy's pickup, so the owner's drop must still bring the item back.
+        if (matched == null || matched.IsCasualtyCopy) return;
 
         matched.RecordPendingPickup(pickup);
-        if (matched.PendingPickupConsumed && DateTime.UtcNow >= matched.ExpiresAtUtc)
+        if (matched.PendingPickupConsumed && clock.UtcNow >= matched.ExpiresAtUtc)
         {
             GameThread.EnqueueSafe(
                 () => CheckObservedDropExpiry(matchedKey, matched),
@@ -1415,18 +1467,19 @@ public class WeaponDropHandler : IWeaponDropHandler
     private bool ApplyDropAfterPickup(
         NetworkWeaponDropped message,
         ref MissionWeapon canonical,
+        MissionWeapon droppedWeapon,
         CoopAgentInfo agentInfo,
         bool preserveSourceSlot)
     {
+        // A copy already seen is discarded either way. Only an unregistered victim can still drop one later: a
+        // registered victim's slot is emptied by this drop or already holds its own newer pickup.
+        bool expectNativeCopy = agentInfo == null;
         if (retiredWorldItemIds.Contains(message.WorldItemId) ||
             consumedWorldItemIds.Contains(message.WorldItemId))
         {
             if (!preserveSourceSlot && agentInfo != null)
                 ApplyRetiredDropTransition(message, agentInfo);
-            TrackAppliedDropId(message.DropId);
-            TrackConsumedDropId(message.DropId);
-            MarkLiveDropApplied(message.WorldItemId);
-            RetryPendingResyncRequests(message.WorldItemId);
+            ApplyGoneItemDrop(message, droppedWeapon, expectNativeCopy);
             Logger.Debug(
                 "[WeaponDrop] Preserved consumed pickup before drop={DropId} worldItem={WorldItemId}",
                 message.DropId,
@@ -1458,7 +1511,9 @@ public class WeaponDropHandler : IWeaponDropHandler
             return false;
         }
 
+        SettleNativeCopy(message, droppedWeapon, expectNativeCopy, "replaced-after-pickup");
         RecordApplied(message, registeredItem);
+
         Logger.Debug(
             "[WeaponDrop] Materialized drop after newer pickup transition={DropId} worldItem={WorldItemId}",
             message.DropId,
@@ -1563,7 +1618,7 @@ public class WeaponDropHandler : IWeaponDropHandler
         state.HasRemainingAmount = !worldItemConsumed;
         state.RemainingAmount = resultingWorldItemAmount;
         if (state.IsPreDrop)
-            state.ExpiresAtUtc = DateTime.UtcNow.Add(PreDropStateTimeout);
+            state.ExpiresAtUtc = clock.UtcNow.Add(PreDropStateTimeout);
 
         RetryPendingResyncRequests(worldItemId);
     }
@@ -1582,7 +1637,7 @@ public class WeaponDropHandler : IWeaponDropHandler
         {
             Revision = 0,
             IsPreDrop = isPreDrop,
-            ExpiresAtUtc = DateTime.UtcNow.Add(PreDropStateTimeout),
+            ExpiresAtUtc = clock.UtcNow.Add(PreDropStateTimeout),
         };
         worldItemTransitionStates.Add(worldItemId, state);
         if (isPreDrop)
@@ -1717,7 +1772,7 @@ public class WeaponDropHandler : IWeaponDropHandler
 
         if (pendingResyncRequests.ContainsKey(request.RequestId))
         {
-            pendingResyncRequests[request.RequestId] = new PendingResyncRequest(request);
+            pendingResyncRequests[request.RequestId] = new PendingResyncRequest(request, clock.UtcNow);
             return;
         }
 
@@ -1727,7 +1782,7 @@ public class WeaponDropHandler : IWeaponDropHandler
             pendingResyncRequests.Remove(pendingResyncRequestOrder.Dequeue());
         }
 
-        pendingResyncRequests.Add(request.RequestId, new PendingResyncRequest(request));
+        pendingResyncRequests.Add(request.RequestId, new PendingResyncRequest(request, clock.UtcNow));
         pendingResyncRequestOrder.Enqueue(request.RequestId);
     }
 
@@ -1822,7 +1877,7 @@ public class WeaponDropHandler : IWeaponDropHandler
 
     private void PrunePreDropStates()
     {
-        DateTime now = DateTime.UtcNow;
+        DateTime now = clock.UtcNow;
         var snapshot = new List<KeyValuePair<Guid, WorldItemTransitionState>>(
             worldItemTransitionStates);
         foreach (KeyValuePair<Guid, WorldItemTransitionState> pair in snapshot)
@@ -1839,7 +1894,7 @@ public class WeaponDropHandler : IWeaponDropHandler
 
     private void PrunePendingResyncRequests()
     {
-        DateTime now = DateTime.UtcNow;
+        DateTime now = clock.UtcNow;
         var snapshot = new List<KeyValuePair<Guid, PendingResyncRequest>>(pendingResyncRequests);
         foreach (KeyValuePair<Guid, PendingResyncRequest> pair in snapshot)
         {
@@ -2094,7 +2149,7 @@ public class WeaponDropHandler : IWeaponDropHandler
             return;
         }
 
-        if (requireExpired && DateTime.UtcNow < observed.ExpiresAtUtc) return;
+        if (requireExpired && clock.UtcNow < observed.ExpiresAtUtc) return;
         if (requireExpired &&
             observed.HasPendingPickup &&
             !observed.PendingPickupConsumed)

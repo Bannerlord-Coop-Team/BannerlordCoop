@@ -39,7 +39,8 @@ public class ServerBattleCompletionHandlerKeptHostTests : IDisposable
             Mock.Of<IPlayerManager>(),
             hostRegistry.Object,
             completionTracker.Object,
-            Mock.Of<IBattleTroopReserveBuilder>());
+            Mock.Of<IBattleTroopReserveBuilder>(),
+            Mock.Of<IStalledMapEventResolver>());
     }
 
     public void Dispose() => handler.Dispose();

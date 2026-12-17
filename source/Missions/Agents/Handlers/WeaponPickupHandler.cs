@@ -622,7 +622,7 @@ namespace Missions.Agents.Handlers
                 worldItemModifierId: worldItemModifierId,
                 pickupId: pickupId,
                 isStuckMissile: payload.WorldItem.IsStuckMissile(),
-                stackedOntoSlot: StackedOntoSlot(payload));
+                stackedOntoSlot: payload.StackedOntoSlot);
 
             if (!TryClaimMissilePickup(message))
             {
@@ -955,12 +955,6 @@ namespace Missions.Agents.Handlers
                 pickup.AgentId,
                 pickup.WorldItemId);
         }
-
-        // True when the pickup added its rounds to the ammo already in the slot instead of equipping in place of it.
-        private static bool StackedOntoSlot(WeaponPickedup payload) =>
-            !payload.PreviousSlotWeapon.IsEmpty &&
-            ReferenceEquals(payload.PreviousSlotWeapon.Item, payload.ResultingSlotWeapon.Item) &&
-            payload.ResultingSlotAmount > payload.PreviousSlotAmount;
 
         private void RejectPendingIdentityPickups(
             Queue<PendingIdentityPickup> pending,
@@ -1446,14 +1440,15 @@ namespace Missions.Agents.Handlers
             {
                 if (!current.IsEmpty)
                     agent.RemoveEquippedWeapon(pickup.EquipmentIndex);
-                if (!pickup.PreviousSlotWeapon.IsEmpty)
+                // Vanilla OnItemPickup already dropped a replaced weapon as a separate synced drop.
+                if (pickup.StackedOntoSlot)
                 {
                     MissionWeapon previous = pickup.PreviousSlotWeapon;
                     agent.EquipWeaponWithNewEntity(pickup.EquipmentIndex, ref previous);
                 }
                 pickup.PreviousEquipment.Apply(agent);
             }
-            agentInfo.RecordAuthoritativeEquipment(pickup.PreviousEquipment);
+            agentInfo.RecordAuthoritativeEquipment(new AgentEquipmentData(agent));
             Logger.Warning(
                 "Rejected weapon pickup without canonical identity agent={AgentId} reason={Reason}",
                 pending.AgentId,
