@@ -8,6 +8,7 @@ using Coop.Core.Client;
 using Coop.Core.Common.Commands;
 using Coop.Core.Server;
 using GameInterface;
+using GameInterface.Services.GameDebug.Commands;
 using GameInterface.Services.LiveTesting;
 using GameInterface.Services.UI;
 using GameInterface.Services.UI.CoopOptions;
@@ -328,6 +329,10 @@ namespace Coop.LiveTesting
                     else if (string.Equals(command, "coop.debug.connection.report_build", StringComparison.Ordinal))
                     {
                         output = JoinBuildDebugCommands.ReportBuild(arguments);
+                    }
+                    else if (string.Equals(command, "coop.debug.character_creation.skip", StringComparison.Ordinal))
+                    {
+                        output = CharacterCreationDebugCommands.Skip(arguments);
                     }
 
                     if (output != null)
