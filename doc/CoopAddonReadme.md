@@ -39,6 +39,8 @@ This page gives an overview of what an addon can do.
    }
    ```
 
+   A unit test hands a patch fakes with `using (CoopServices.UseResolver(type => ...))`, which lasts until it's disposed.
+
 The rules in the repository's `AGENTS.md` (server-authoritative logic, `AllowOriginals` only on the receive path,
 look up ids inside `RunSafe`) apply to addons too. The analyzers catch some of them:
 

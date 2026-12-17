@@ -74,6 +74,7 @@ const Coop.Api.CoopAddon.CurrentApiVersion = 1 -> int
 static Coop.Api.Messaging.MessagePayload<T>.explicit operator Coop.Api.Messaging.MessagePayload<T>(Coop.Api.Messaging.MessagePayload<Coop.Api.Messaging.IMessage> payload) -> Coop.Api.Messaging.MessagePayload<T>
 static Coop.Api.Messaging.MessagePayload<T>.implicit operator Coop.Api.Messaging.MessagePayload<Coop.Api.Messaging.IMessage>(Coop.Api.Messaging.MessagePayload<T> payload) -> Coop.Api.Messaging.MessagePayload<Coop.Api.Messaging.IMessage>
 static Coop.Api.CoopServices.TryResolve<T>(out T service) -> bool
+static Coop.Api.CoopServices.UseResolver(System.Func<System.Type, object> testResolver) -> System.IDisposable
 virtual Coop.Api.Messaging.CoopHandler.OnDispose() -> void
 virtual Coop.Api.CoopAddon.Register(Coop.Api.ICoopAddonRegistrar registrar) -> void
 Coop.Api.CoopObjectRegistry<T>

@@ -40,9 +40,34 @@ public static class CoopServices
         return service != null;
     }
 
+    /// <summary>
+    /// For unit tests: makes <see cref="TryResolve{T}"/>, and so <see cref="IsServer"/>, <see cref="IsClient"/> and
+    /// <see cref="IsOriginalAllowed"/>, use <paramref name="testResolver"/> until the returned scope is disposed, which
+    /// restores the previous one. It's process-wide, so tests that use it can't run in parallel with each other.
+    /// </summary>
+    /// <param name="testResolver">Returns a fake for each service type, or null for one the test doesn't provide.</param>
+    public static IDisposable UseResolver(Func<Type, object> testResolver)
+    {
+        var scope = new ResolverScope(resolver);
+        resolver = testResolver;
+        return scope;
+    }
+
     // Co-op points this at its active session scope once, before it builds its first session container.
     internal static void SetResolver(Func<Type, object> sessionResolver)
     {
         resolver = sessionResolver;
+    }
+
+    private sealed class ResolverScope : IDisposable
+    {
+        private readonly Func<Type, object> previous;
+
+        public ResolverScope(Func<Type, object> previous)
+        {
+            this.previous = previous;
+        }
+
+        public void Dispose() => resolver = previous;
     }
 }
