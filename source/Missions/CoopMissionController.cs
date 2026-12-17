@@ -37,7 +37,7 @@ public abstract class CoopMissionController : MissionBehavior, IDisposable
     protected readonly IMessageBroker messageBroker;
     protected readonly IObjectManager objectManager;
     protected readonly ICoopMissionComponent coopMissionComponent;
-    private readonly IMissionContext missionContext;
+    protected readonly IMissionContext missionContext;
 
     internal IAgentMovementHandler AgentMovementHandler =>
         coopMissionComponent.AgentMovementHandler;

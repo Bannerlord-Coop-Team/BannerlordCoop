@@ -49,7 +49,6 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     private readonly ILocationConversationAgentGuard conversationAgentGuard;
     private readonly ILocationPartyPuppetRegistrar partyPuppetRegistrar;
     private readonly ILocationNpcAuthorityState authorityState;
-    private readonly IMissionContext missionContext;
     internal MissionMapTimeView MapTimeView { get; }
     internal PlayerNameplateMissionView PlayerNameplateView { get; }
 
@@ -93,7 +92,6 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         this.conversationAgentGuard = conversationAgentGuard;
         this.partyPuppetRegistrar = partyPuppetRegistrar;
         this.authorityState = authorityState;
-        this.missionContext = missionContext;
 
         // Composition-root style (mirrors CoopBattleController): the per-mission session and NPC
         // binding map are SHARED state, so the components are constructed here around single
@@ -516,6 +514,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     {
         authorityState.EndMission();
         relayNetwork.SendAll(new NetworkMissionLeft(controllerIdProvider.ControllerId, instanceId));
+        // Stop first: PlayerLeftLocation clears the peer mappings and stream marks the socket still uses.
         network.Stop();
         messageBroker.Publish(this, new PlayerLeftLocation());
     }

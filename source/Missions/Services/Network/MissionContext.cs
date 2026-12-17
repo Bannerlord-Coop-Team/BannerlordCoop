@@ -24,6 +24,7 @@ public interface IMissionContext : IDisposable
     bool TryGetPeer(string controllerId, out NetPeer netPeer);
 
     bool HasIncompleteUpdateStreams { get; }
+    /// <summary>Stops admitting this controller's updates until the local client leaves, and drops its direct peer mapping.</summary>
     void MarkUpdateStreamIncomplete(string controllerId);
     bool IsUpdateStreamIncomplete(string controllerId);
 

@@ -45,7 +45,6 @@ public class CoopTournamentController : CoopMissionController
     private readonly TournamentAgentSpawner agentSpawner;
     private readonly ITournamentSpectatorAgentManager spectatorAgentManager;
     private readonly TournamentSpawnManifestBuilder manifestBuilder;
-    private readonly IMissionContext missionContext;
     private readonly IPuppetMountStateRepairer puppetMountStateRepairer;
     internal MissionMapTimeView MapTimeView { get; }
     internal PlayerNameplateMissionView PlayerNameplateView { get; }
@@ -170,7 +169,6 @@ public class CoopTournamentController : CoopMissionController
         this.relayNetwork = relayNetwork;
         this.worldItemRegistry = worldItemRegistry;
         this.guardedHitWindow = guardedHitWindow;
-        this.missionContext = missionContext;
         this.puppetMountStateRepairer = puppetMountStateRepairer;
         spectatorAgentManager = spectatorAgentManagerFactory.Create(coopMissionComponent);
         session = new TournamentMissionSession(controllerIdProvider);

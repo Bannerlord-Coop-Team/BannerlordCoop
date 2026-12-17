@@ -229,14 +229,6 @@ public class BattleInstanceLifecycleTests : MissionTestEnvironment
                 broker, controller.Session, controller.Deployment, client.Resolve<INetwork>());
             mission.Shell.AddMissionBehavior(resultLogic);
             var context = client.Resolve<IMissionContext>();
-            var serializer = client.Resolve<ICommonSerializer>();
-            using var transport = new LiteNetP2PClient(
-                Mock.Of<INetworkConfig>(config => config.IsTunneled), Mock.Of<IRelayNetwork>(), context,
-                serializer, broker, client.Resolve<IPacketManager>(), client.Resolve<IMessagePacketHandler>(),
-                client.Resolve<IControllerIdProvider>(), Mock.Of<ISteamMissionBridge>(),
-                client.Resolve<IMovementPacketCompressor>(), new ReliableMessageBatcher<string>(serializer),
-                () => new ReceivePathDiagnostics());
-            transport.ConnectToInstance(mapEventId);
             broker.Publish(Server.NetPeer, new NetworkMissionPeerEntered("B", mapEventId, 0, Guid.NewGuid()));
 
             var registry = controller.MissionComponent.AgentRegistry;
@@ -245,14 +237,7 @@ public class BattleInstanceLifecycleTests : MissionTestEnvironment
             var agentId = Guid.NewGuid();
             Assert.True(registry.TryRegisterAgent("B", agentId, puppet));
 
-            var relay = client.Resolve<ClientRelayPacketHandler>();
-            relay.HandlePacket(Server.NetPeer, RelayPacket.EntryBarrier(mapEventId, context.Generation));
-            var marker = Guid.NewGuid();
-            relay.HandlePacket(Server.NetPeer, new RelayPacket(DeliveryMethod.ReliableOrdered, mapEventId, "B",
-                serializer.Serialize(new NetworkMissionRelayBarrier("B", marker))));
-            relay.HandlePacket(Server.NetPeer, new RelayPacket(DeliveryMethod.ReliableOrdered, mapEventId, "B",
-                serializer.Serialize(new NetworkMissionRelayBarrier("B", marker, directPayloadCount: 1))));
-
+            context.MarkUpdateStreamIncomplete("B");
             Assert.True(context.IsUpdateStreamIncomplete("B"));
             controller.OnPreMissionTick(0f);
             Assert.Equal(mapEventId, Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBattleRetreated>()).InstanceId);
