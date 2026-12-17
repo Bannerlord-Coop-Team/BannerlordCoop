@@ -40,6 +40,12 @@ public class ThingHandler
     {
         using (patchPolicy.AllowOriginals()) { }
     }
+
+    // The server's own logic, which has to run with patches live.
+    private void Tick()
+    {
+        using (patchPolicy.AllowOriginals()) { }
+    }
 }";
 
     [Fact]
@@ -47,10 +53,15 @@ public class ThingHandler
     {
         var diagnostics = await AnalyzerRunner.RunAsync(new AllowOriginalsAnalyzer(), Source);
 
-        var diagnostic = Assert.Single(diagnostics);
-        Assert.Equal(AllowOriginalsAnalyzer.DiagnosticId, diagnostic.Id);
-        int localHandlerLine = Source.Split('\n').ToList().FindLastIndex(line => line.Contains("AllowOriginals()"));
-        Assert.Equal(localHandlerLine, diagnostic.Location.GetLineSpan().StartLinePosition.Line);
+        // Every use but the first, which is in the received message's handler.
+        var expectedLines = Source.Split('\n')
+            .Select((line, index) => (line, index))
+            .Where(entry => entry.line.Contains("AllowOriginals()"))
+            .Select(entry => entry.index)
+            .Skip(1);
+        var reportedLines = diagnostics.Select(diagnostic => diagnostic.Location.GetLineSpan().StartLinePosition.Line).OrderBy(line => line);
+        Assert.All(diagnostics, diagnostic => Assert.Equal(AllowOriginalsAnalyzer.DiagnosticId, diagnostic.Id));
+        Assert.Equal(expectedLines, reportedLines);
     }
 
     // The lambda's containing method is the constructor, so only the lambda itself shows which message it handles.
