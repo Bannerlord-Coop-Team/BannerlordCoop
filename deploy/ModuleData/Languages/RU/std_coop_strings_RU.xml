@@ -99,6 +99,7 @@ Enrolled competitors:
     <string id="coop_tournament_unsupported" text="Кооперативные турниры поддерживают только стандартный боевой турнир Bannerlord v1.4.7." /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
     <string id="coop_tournament_watch_match" text="Смотреть" /> <!-- Watch -->
     <string id="coop_vassalage_rejected" text="Не удалось заключить вассальный договор." /> <!-- The vassalage agreement could not be completed. -->
+    <string id="str_coop_advanced_start_category" text="Дополнения Coop" /> <!-- Co-op Extras -->
     <string id="str_coop_advanced_start_default_description" text="Присоединиться к серверу со стандартным стартом песочницы." /> <!-- Join the server with the standard sandbox start. -->
     <string id="str_coop_advanced_start_default_off" text="Хост предлагает этот старт, только если нельзя выбрать никакой другой." /> <!-- The host only offers this start when no other start can be picked. -->
     <string id="str_coop_advanced_start_kingdom_missing" text="Этого королевства нет в этом мире." /> <!-- This kingdom isn't part of this world. -->
@@ -116,6 +117,8 @@ Enrolled competitors:
     <string id="str_coop_advanced_start_resume_text" text="Когда время пойдет, игроки, присоединившиеся позже, больше не смогут выбрать стартовые настройки, меняющие мир. Убедитесь, что все желающие уже присоединились." /> <!-- Once time starts, players who join later can no longer pick starting options that change the world. Make sure everyone who wants one has joined first. -->
     <string id="str_coop_advanced_start_resume_title" text="Начать кампанию?" /> <!-- Start the campaign? -->
     <string id="str_coop_advanced_start_resume_wait" text="Подождать" /> <!-- Wait -->
+    <string id="str_coop_advanced_start_siblings" text="Братья и сестры" /> <!-- Siblings -->
+    <string id="str_coop_advanced_start_siblings_description" text="Начните с этим числом взрослых братьев и сестер в вашем отряде." /> <!-- Start with this many adult brothers and sisters in your party. -->
     <string id="str_coop_advanced_start_world_started" text="Доступно только до первого возобновления кампании." /> <!-- Only available before the campaign is first resumed. -->
     <string id="str_coop_arena_coming_soon" text="СКОРО" /> <!-- COMING SOON -->
     <string id="str_coop_army_cannot_invite_player" text="Нельзя пригласить игрока в свою армию." /> <!-- You cannot invite a player to your army. -->

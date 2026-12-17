@@ -99,6 +99,7 @@ Enrolled competitors:
     <string id="coop_tournament_unsupported" text="Ortak turnuvalar, Bannerlord v1.4.7'deki yalnızca standart Dövüş Turnuvası'nı destekler." /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
     <string id="coop_tournament_watch_match" text="İzle" /> <!-- Watch -->
     <string id="coop_vassalage_rejected" text="Vasallık anlaşması tamamlanamadı." /> <!-- The vassalage agreement could not be completed. -->
+    <string id="str_coop_advanced_start_category" text="Coop Ekstraları" /> <!-- Co-op Extras -->
     <string id="str_coop_advanced_start_default_description" text="Sunucuya standart sandbox başlangıcıyla katıl." /> <!-- Join the server with the standard sandbox start. -->
     <string id="str_coop_advanced_start_default_off" text="Sunucu sahibi bu başlangıcı yalnızca başka bir başlangıç seçilemediğinde sunar." /> <!-- The host only offers this start when no other start can be picked. -->
     <string id="str_coop_advanced_start_kingdom_missing" text="Bu krallık bu dünyada yok." /> <!-- This kingdom isn't part of this world. -->
@@ -116,6 +117,8 @@ Enrolled competitors:
     <string id="str_coop_advanced_start_resume_text" text="Zaman akmaya başladığında, sonradan katılan oyuncular dünyayı değiştiren başlangıç seçeneklerini artık seçemez. İsteyen herkesin önceden katıldığından emin ol." /> <!-- Once time starts, players who join later can no longer pick starting options that change the world. Make sure everyone who wants one has joined first. -->
     <string id="str_coop_advanced_start_resume_title" text="Sefer başlatılsın mı?" /> <!-- Start the campaign? -->
     <string id="str_coop_advanced_start_resume_wait" text="Bekle" /> <!-- Wait -->
+    <string id="str_coop_advanced_start_siblings" text="Kardeşler" /> <!-- Siblings -->
+    <string id="str_coop_advanced_start_siblings_description" text="Birliğinde bu sayıda yetişkin erkek ve kız kardeşle başla." /> <!-- Start with this many adult brothers and sisters in your party. -->
     <string id="str_coop_advanced_start_world_started" text="Yalnızca sefer ilk kez devam ettirilmeden önce seçilebilir." /> <!-- Only available before the campaign is first resumed. -->
     <string id="str_coop_arena_coming_soon" text="YAKINDA" /> <!-- COMING SOON -->
     <string id="str_coop_army_cannot_invite_player" text="Ordunda bir oyuncuyu davet edemezsin." /> <!-- You cannot invite a player to your army. -->

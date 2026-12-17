@@ -4,6 +4,7 @@ using Common.Commands;
 using Common.Network;
 using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.Clans.Messages;
+using GameInterface.Services.Heroes;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Kingdoms;
@@ -334,10 +335,12 @@ namespace GameInterface.Services.GameDebug.Commands
             };
 
             private readonly ICommandObjectResolver resolver;
+            private readonly IRelativeCreator relativeCreator;
 
-            public ClanAddHeirsCoopCommand(ICommandObjectResolver resolver)
+            public ClanAddHeirsCoopCommand(ICommandObjectResolver resolver, IRelativeCreator relativeCreator)
             {
                 this.resolver = resolver;
+                this.relativeCreator = relativeCreator;
             }
 
             public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
@@ -365,16 +368,9 @@ namespace GameInterface.Services.GameDebug.Commands
                         return Failed(error);
                 }
 
-                // Culture lord templates are all male, so female heirs use the culture's female wanderer templates.
-                IEnumerable<CharacterObject> templateSource = isFemale
-                    ? CharacterObject.All.Where(character => character.IsTemplate && character.IsFemale &&
-                        character.Occupation == Occupation.Wanderer && character.Culture == playerHero.Culture)
-                    : playerHero.Culture?.LordTemplates;
-                var templates = templateSource?
-                    .Where(template => template != null)
-                    .ToList();
-                if (templates == null || templates.Count == 0)
-                    return Failed($"Player hero '{playerHero.StringId}' has no culture {(isFemale ? "female wanderer" : "lord")} templates.");
+                var templates = isFemale
+                    ? relativeCreator.GetFemaleWandererTemplates(playerHero.Culture)
+                    : relativeCreator.GetLordTemplates(playerHero.Culture);
 
                 int minimumAge = Campaign.Current.Models.AgeModel.HeroComesOfAge;
                 int maximumAge = Math.Max(minimumAge, 40);
@@ -383,14 +379,7 @@ namespace GameInterface.Services.GameDebug.Commands
                 for (int i = 0; i < count; i++)
                 {
                     int age = MBRandom.RandomInt(minimumAge, maximumAge + 1);
-                    var template = templates[MBRandom.RandomInt(templates.Count)];
-                    var relative = HeroCreator.CreateSpecialHero(
-                        template,
-                        playerHero.HomeSettlement ?? playerClan.HomeSettlement,
-                        playerClan,
-                        age: age);
-
-                    relative.SetNewOccupation(Occupation.Lord);
+                    var relative = relativeCreator.CreateRelative(playerHero, templates, age);
                     if (playerHero.IsFemale)
                     {
                         relative.Mother = playerHero;

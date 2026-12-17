@@ -116,7 +116,7 @@ public class ModConfigTests : IDisposable
     }
 
     [Fact]
-    public void ShippedTemplate_OffersEveryAdvancedStartType()
+    public void ShippedTemplate_OffersEveryAdvancedStartOption()
     {
         File.Copy(ShippedTemplatePath, ConfigPath);
 
@@ -134,6 +134,7 @@ public class ModConfigTests : IDisposable
         Assert.True(config.AdvancedStart.FleetAdmiral);
         Assert.True(config.AdvancedStart.MerchantVenturer);
         Assert.True(config.AdvancedStart.PersonalShip);
+        Assert.Equal(AdvancedStartConfigData.DefaultMaxSiblings, config.AdvancedStart.MaxSiblings);
     }
 
     [Fact]
