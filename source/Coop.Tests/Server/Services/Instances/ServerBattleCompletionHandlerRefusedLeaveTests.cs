@@ -277,7 +277,8 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         GameThread.Run(() => { }, blocking: true);
     }
 
-    // Registers a connected player for the controller and returns its peer.
+    // Registers a connected player for the controller and returns its peer. Each peer needs its own address, because
+    // NetPeer compares by endpoint and TestNetwork gives every peer the same port.
     private NetPeer RegisterPlayer(string controllerId, string ipAddress)
     {
         var peer = network.CreatePeer(ipAddress);
