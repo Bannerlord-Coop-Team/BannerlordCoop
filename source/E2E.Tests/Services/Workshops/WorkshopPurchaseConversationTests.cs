@@ -2,6 +2,7 @@
 using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using GameInterface.CoopSessionData;
 using GameInterface.Services.Actions.Messages;
 using GameInterface.Services.Actions.Patches;
 using GameInterface.Services.Clans.Messages;
@@ -132,6 +133,15 @@ public class WorkshopPurchaseConversationTests : IDisposable
 
         AssertWorkshopOwnedByBuyer(Server, state, expectedBuyerGold: 1000, expectedSellerGold: 0);
         Assert.Single(Server.NetworkSentMessages.GetMessages<WarehouseOwnerChanged>());
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetId(serverWorkshop.Settlement, out var settlementId));
+
+            // The buyer never announced their warehouse keys, so the owner change has to add them.
+            var workshopPlayerData = Server.Resolve<ICoopSessionProvider>().CoopSession.WorkshopPlayerData;
+            var warehouseSlots = Assert.Contains(state.BuyerId, workshopPlayerData.PlayerWarehouseRosterPerSettlement);
+            Assert.Contains(warehouseSlots, slot => slot.Key == settlementId);
+        });
         foreach (var environmentClient in Clients)
         {
             AssertWorkshopOwnedByBuyer(environmentClient, state, expectedBuyerGold: 1000, expectedSellerGold: 0);
