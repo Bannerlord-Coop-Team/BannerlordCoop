@@ -1,5 +1,6 @@
 ﻿using Common.Logging;
 using Common.Messaging;
+using GameInterface.Services.GameDebug.Commands;
 using GameInterface.Services.GameDebug.Interfaces;
 using GameInterface.Services.GameDebug.Messages;
 using HarmonyLib;
@@ -31,7 +32,7 @@ internal class CharacterCreationIntroPatch
 
 #if DEBUG
         bool inIntro = DebugCharacterCreationInterface.InCharacterCreationIntro();
-        if (ShouldAutomate(inIntro, __instance.GetType()))
+        if (CharacterCreationDebugCommands.SkipEnabled && ShouldAutomate(inIntro, __instance.GetType()))
         {
             // The DEBUG fast path previously depended on the lifecycle event above. Keep the
             // automation behavior without misreporting unrelated game-state transitions as

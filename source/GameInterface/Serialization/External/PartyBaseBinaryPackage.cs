@@ -28,7 +28,6 @@ public class PartyBaseBinaryPackage : BinaryPackageBase<PartyBase>
         "_customOwner",
         "_mapEventSide",
         "_numberOfHealthyMenPerTier",
-        "_ships",
     };
 
     protected override void PackInternal()

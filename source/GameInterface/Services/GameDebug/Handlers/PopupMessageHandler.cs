@@ -3,10 +3,13 @@ using Coop.Api.Messaging;
 using GameInterface.Localization;
 using GameInterface.Services.GameDebug.Messages;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.MountAndBlade.GauntletUI;
 using TaleWorlds.ScreenSystem;
 using TaleWorlds.Localization;
 
@@ -18,8 +21,6 @@ namespace GameInterface.Services.GameDebug.Handlers;
 internal class PopupMessageHandler : IHandler
 {
     private static readonly TimeSpan PopupHostReadyTimeout = TimeSpan.FromSeconds(30);
-    private const string InitialScreenTypeName =
-        "TaleWorlds.MountAndBlade.GauntletUI.GauntletInitialScreen";
 
     private readonly IMessageBroker messageBroker;
     private readonly Action<Action> enqueue;
@@ -31,7 +32,7 @@ internal class PopupMessageHandler : IHandler
         : this(
             messageBroker,
             EnqueueOutsideSession,
-            IsPopupHostReady,
+            () => IsPopupHostReady(GameStateManager.Current?.ActiveState, ScreenManager._screenList),
             () => DateTime.UtcNow,
             ShowPopup)
     {
@@ -100,14 +101,11 @@ internal class PopupMessageHandler : IHandler
         }
     }
 
-    private static bool IsPopupHostReady()
+    internal static bool IsPopupHostReady(TaleWorlds.Core.GameState activeState, IEnumerable<ScreenBase> screens)
     {
-        if (GameStateManager.Current?.ActiveState is not InitialState) return true;
-
-        return string.Equals(
-            ScreenManager.TopScreen?.GetType().FullName,
-            InitialScreenTypeName,
-            StringComparison.Ordinal);
+        if (activeState is not InitialState) return true;
+        // Menus such as the join menu are pushed over the main menu, so look for it anywhere in the stack
+        return screens.Any(screen => screen is GauntletInitialScreen);
     }
 
     private static void ShowPopup(string text)

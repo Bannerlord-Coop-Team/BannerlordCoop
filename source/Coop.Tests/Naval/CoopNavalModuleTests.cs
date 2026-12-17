@@ -19,6 +19,7 @@ using Moq;
 using NavalDLC.CampaignBehaviors;
 using Serilog;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem.Settlements.Buildings;
 using Xunit;
 using static GameInterface.GameInterface;
@@ -74,13 +75,13 @@ public class CoopNavalModuleTests
     }
 
     [Fact]
-    public void Load_RegistersNavalCategoryPatchesForTheAssembly()
+    public void Load_RegistersNavalAndGameStartedPatchesForTheAssembly()
     {
         using var container = BuildContainer();
 
-        var registration = Assert.Single(container.Resolve<IEnumerable<HarmonyPatchCategoryRegistration>>());
-        Assert.Equal(typeof(CoopNavalModule).Assembly, registration.Assembly);
-        Assert.Equal(HARMONY_NAVAL_CATEGORY, registration.Category);
+        var registrations = container.Resolve<IEnumerable<HarmonyPatchCategoryRegistration>>().ToArray();
+        Assert.All(registrations, registration => Assert.Equal(typeof(CoopNavalModule).Assembly, registration.Assembly));
+        Assert.Equal(new[] { HARMONY_NAVAL_CATEGORY, HARMONY_GAME_STARTED_CATEGORY }, registrations.Select(registration => registration.Category));
     }
 }
 #endif

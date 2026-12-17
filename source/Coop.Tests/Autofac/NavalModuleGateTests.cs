@@ -51,7 +51,7 @@ public sealed class NavalModuleGateTests : System.IDisposable
         using var container = BuildClientContainer();
 
         Assert.Equal(NavalAssemblyNames.OrderBy(name => name),
-            NavalPatchRegistrations(container).Select(r => r.Assembly.GetName().Name).OrderBy(name => name));
+            NavalPatchRegistrations(container).Select(r => r.Assembly.GetName().Name).Distinct().OrderBy(name => name));
         Assert.True(container.IsRegistered<ICoopNavalBattleLauncher>());
         Assert.True(container.IsRegistered<INavalBattleServicesFactory>());
     }
@@ -69,7 +69,7 @@ public sealed class NavalModuleGateTests : System.IDisposable
         using var container = builder.Build(ContainerBuildOptions.IgnoreStartableComponents);
 
         Assert.Equal(NavalAssemblyNames.OrderBy(name => name),
-            NavalPatchRegistrations(container).Select(r => r.Assembly.GetName().Name).OrderBy(name => name));
+            NavalPatchRegistrations(container).Select(r => r.Assembly.GetName().Name).Distinct().OrderBy(name => name));
         Assert.Contains(container.Resolve<IEnumerable<ICoopCommand>>(),
             command => $"{command.Prefix}.{command.Name}" == "coop.debug.naval.server_hp");
     }

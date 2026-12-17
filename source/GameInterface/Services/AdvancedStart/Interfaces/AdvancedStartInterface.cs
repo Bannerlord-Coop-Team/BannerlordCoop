@@ -15,7 +15,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
@@ -405,7 +404,6 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
 
         bool applied = false;
         var party = hero.PartyBelongedTo;
-        var oldKingdom = hero.Clan.Kingdom;
         try
         {
             using (new MainHeroSubstitutionScope(hero, party))
@@ -424,7 +422,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
 
         // What the start already changed stays even if it threw partway, so every client still gets it.
         party.MemberRoster.UpdateVersion();
-        ReplicateAppliedStart(hero, party, oldKingdom);
+        ReplicateAppliedStart(hero, party);
         return applied;
     }
 
@@ -472,7 +470,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
     }
 
     // Sends what the start changed that doesn't replicate by itself.
-    private void ReplicateAppliedStart(Hero hero, MobileParty party, Kingdom oldKingdom)
+    private void ReplicateAppliedStart(Hero hero, MobileParty party)
     {
         var clan = hero.Clan;
 
@@ -491,16 +489,6 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
         // The party visual was built in hero setup, before the start changed the hero's equipment. Clients redraw
         // theirs as each equipment slot write reaches them.
         party.Party.SetVisualAsDirty();
-
-        // Vanilla's kingdom starts set the clan's kingdom directly, which fires no kingdom change event, so other
-        // clients' nameplates never pick up the clan's new banner colours. The event replicates to them.
-        if (clan.Kingdom != oldKingdom)
-        {
-            var detail = clan.IsUnderMercenaryService
-                ? ChangeKingdomAction.ChangeKingdomActionDetail.JoinAsMercenary
-                : ChangeKingdomAction.ChangeKingdomActionDetail.JoinKingdom;
-            CampaignEventDispatcher.Instance.OnClanChangedKingdom(clan, oldKingdom, clan.Kingdom, detail, showNotification: false);
-        }
     }
 
     public void EndJoin()

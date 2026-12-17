@@ -1,6 +1,9 @@
 ﻿using Coop.Api.Messaging;
 using GameInterface.Services.GameDebug.Interfaces;
 using GameInterface.Services.GameDebug.Messages;
+#if DEBUG
+using GameInterface.Services.GameDebug.Commands;
+#endif
 
 namespace GameInterface.Services.GameDebug.Handlers
 {
@@ -25,7 +28,8 @@ namespace GameInterface.Services.GameDebug.Handlers
         private void Handle(MessagePayload<CharacterCreationStarted> obj)
         {
 #if DEBUG
-            characterCreationInterface.SkipCharacterCreation();
+            if (CharacterCreationDebugCommands.SkipEnabled)
+                characterCreationInterface.SkipCharacterCreation();
 #endif
         }
     }
