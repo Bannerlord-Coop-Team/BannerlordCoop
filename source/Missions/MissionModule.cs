@@ -54,7 +54,7 @@ public class MissionModule : Module
     internal const string AgentVoicePatchCategory = "CoopAgentVoicePatches";
     internal const string WeaponDropPatchCategory = "CoopWeaponDropPatches";
     internal const string WeaponPickupPatchCategory = "CoopWeaponPickupPatches";
-    internal const string PilotSeatPatchCategory = "CoopPilotSeatPatches";
+    internal const string StationUsePatchCategory = "CoopStationUsePatches";
     internal const string HideoutPatchCategory = "CoopHideoutPatches";
 
     protected override void Load(ContainerBuilder builder)
@@ -385,6 +385,6 @@ public class MissionModule : Module
             WeaponPickupPatchCategory);
         yield return new HarmonyPatchCategoryRegistration(
             typeof(ReplicatedPilotPointPatch).Assembly,
-            PilotSeatPatchCategory);
+            StationUsePatchCategory);
     }
 }
