@@ -55,17 +55,24 @@ public class Addon : CoopAddon { public override int ApiVersion => CurrentApiVer
         catch (IOException) { }
     }
 
+    // What it registered before throwing would otherwise be half of a skipped addon in the session.
     [Fact]
-    public void RegisterThrows_SkipsTheAddon()
+    public void RegisterThrows_SkipsTheAddonAndWhatItRegistered()
     {
         using var container = BuildContainer(@"
 public class Addon : CoopAddon
 {
     public override int ApiVersion => CurrentApiVersion;
-    public override void Register(ICoopAddonRegistrar registrar) => throw new InvalidOperationException(""register failed"");
-}");
+    public override void Register(ICoopAddonRegistrar registrar)
+    {
+        registrar.RegisterSingleton<IDisposable, Pinger>();
+        throw new InvalidOperationException(""register failed"");
+    }
+}
+public class Pinger : IDisposable { public void Dispose() { } }");
 
         Assert.Empty(container.Resolve<ILoadedCoopAddons>().Names);
+        Assert.False(container.IsRegistered<IDisposable>());
         AssertSkipped(container, "register failed");
         AssertCoopHandlerRuns(container);
     }
@@ -250,7 +257,9 @@ public class BrokenHandler : IHandler
     {
         AddonCompiler.Compile(Path.Combine(module, "bin", "Win64_Shipping_Client", AddonFile), Usings + addonSource);
 
-        var addonLoader = new CoopAddonLoader(() => new[] { ("Broken", module) }, "Win64_Shipping_Client", new OptionalAssemblyLoader());
+        var assemblyLoader = new OptionalAssemblyLoader();
+        var addonLoader = new CoopAddonLoader(
+            () => new[] { ("Broken", module) }, new AddonFileFinder("Win64_Shipping_Client", assemblyLoader), assemblyLoader);
         var builder = new ContainerBuilder();
         builder.RegisterInstance(addonLoader).As<ICoopAddonLoader>();
         // Outlives the container, like the static broker co-op registers

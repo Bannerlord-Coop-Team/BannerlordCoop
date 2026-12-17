@@ -103,7 +103,6 @@ using GameInterface.Utils.Commands;
 using HarmonyLib;
 using Serilog;
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;

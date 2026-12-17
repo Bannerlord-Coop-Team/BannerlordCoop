@@ -12,7 +12,7 @@ public sealed class AddonAssemblyNameAnalyzer : DiagnosticAnalyzer
 {
     public const string DiagnosticId = "COOP008";
 
-    // Mirrors CoopAddonLoader.AddonFilePattern, which this analyzer can't reference.
+    // Mirrors AddonFileFinder.AddonFilePattern, which this analyzer can't reference.
     private const string Suffix = ".CoopAddon";
 
     private static readonly DiagnosticDescriptor Rule = new DiagnosticDescriptor(

@@ -1,6 +1,7 @@
 ﻿using GameInterface.AutoSync;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Xunit;
 
 namespace GameInterface.Tests.AutoSync;
@@ -101,6 +102,22 @@ public class AutoSyncRegistryTests
         Assert.True(registry.Registrations.ContainsKey(typeof(UnsupportedMembers)));
     }
 
+    // Harmony would throw for these when co-op patches, after every addon catch.
+    [Theory]
+    [InlineData(nameof(PatchTargets.Abstract), "it's abstract")]
+    [InlineData(nameof(PatchTargets.Generic), "it's generic")]
+    [InlineData(nameof(PatchTargets.Overloaded), "another method with that name")]
+    public void AddAddonMembers_TargetMethodHarmonyCantFindOrPatch_Throws(string method, string reason)
+    {
+        var target = typeof(PatchTargets).GetMethods().First(candidate => candidate.Name == method);
+
+        var exception = Assert.Throws<NotSupportedException>(() => registry.AddAddonMembers(
+            () => registry.AddTargetMethod(typeof(PatchTargets), target)));
+
+        Assert.Contains(reason, exception.Message);
+        Assert.Empty(registry.Registrations);
+    }
+
     [Theory]
     [InlineData(typeof(GlobalNamespaceBoard), "has no namespace")]
     [InlineData(typeof(GenericBoard<int>), "it's generic")]
@@ -125,6 +142,23 @@ public class AutoSyncRegistryTests
         public GlobalNamespaceBoard Global;
         public List<GlobalNamespaceBoard> Globals;
         public PlainStruct Struct;
+    }
+
+    private abstract class PatchTargets
+    {
+        public abstract void Abstract();
+
+        public void Generic<T>()
+        {
+        }
+
+        public void Overloaded()
+        {
+        }
+
+        public void Overloaded(int count)
+        {
+        }
     }
 
     private struct PlainStruct

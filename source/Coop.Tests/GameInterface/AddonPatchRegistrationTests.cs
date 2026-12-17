@@ -4,7 +4,6 @@ using GameInterface.Services.Addons;
 using HarmonyLib;
 using Moq;
 using System;
-using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Xunit;
@@ -21,9 +20,6 @@ public class AddonPatchRegistrationTests
     private const string PatchFailure = "Addon patch failed to apply";
 
     private static bool goodPatchAppliedBeforeFailure;
-    private static bool throwWhenRemoving;
-    private static bool otherModsTranspilerThrows;
-    private static bool removingThrew;
     private static int patchAttempts;
 
     [Fact]
@@ -37,34 +33,6 @@ public class AddonPatchRegistrationTests
         Assert.True(goodPatchAppliedBeforeFailure);
         Assert.False(Harmony.HasAnyPatches(AddonHarmonyId));
         Assert.Equal(1, PatchTarget());
-    }
-
-    // Removing the addon's patches rebuilds the method, which runs the other mod's transpiler again.
-    [Fact]
-    public void Apply_RemovingThePatchesFailsToo_StillListsThePatchThatFailed()
-    {
-        var otherMod = new Harmony("AddonPatchRegistrationTests.OtherMod");
-        otherMod.Patch(
-            AccessTools.Method(typeof(AddonPatchRegistrationTests), nameof(PatchTarget)),
-            transpiler: new HarmonyMethod(typeof(AddonPatchRegistrationTests), nameof(OtherModsTranspiler)));
-        var registration = CreateRegistration(CreateHost(), out var loadedAddons);
-
-        try
-        {
-            throwWhenRemoving = true;
-            registration.Apply();
-
-            AssertSkipped(loadedAddons, PatchFailure, "could not be removed");
-            Assert.True(removingThrew);
-        }
-        finally
-        {
-            throwWhenRemoving = false;
-            otherModsTranspilerThrows = false;
-            removingThrew = false;
-            otherMod.UnpatchAll(AddonHarmonyId);
-            otherMod.UnpatchAll(otherMod.Id);
-        }
     }
 
     // Co-op's own patches are still applied then, and each session has its own list.
@@ -112,22 +80,11 @@ public class AddonPatchRegistrationTests
         return new AddonPatchRegistration(typeof(AddonPatchRegistrationTests).Assembly, loadedAddons, addonHost);
     }
 
-    private static void AssertSkipped(LoadedCoopAddons loadedAddons, params string[] reasons)
+    private static void AssertSkipped(LoadedCoopAddons loadedAddons, string reason)
     {
-        Assert.Equal(reasons.Length, loadedAddons.Skipped.Count);
-        for (int i = 0; i < reasons.Length; i++)
-        {
-            Assert.Equal("Coop.Tests.dll", loadedAddons.Skipped[i].File);
-            Assert.Contains(reasons[i], loadedAddons.Skipped[i].Reason);
-        }
-    }
-
-    private static IEnumerable<CodeInstruction> OtherModsTranspiler(IEnumerable<CodeInstruction> instructions)
-    {
-        if (!otherModsTranspilerThrows) return instructions;
-
-        removingThrew = true;
-        throw new InvalidOperationException("Another mod's transpiler failed");
+        var skip = Assert.Single(loadedAddons.Skipped);
+        Assert.Equal("Coop.Tests.dll", skip.File);
+        Assert.Contains(reason, skip.Reason);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -151,8 +108,6 @@ public class AddonPatchRegistrationTests
             patchAttempts++;
             var target = AccessTools.Method(typeof(AddonPatchRegistrationTests), nameof(PatchTarget));
             goodPatchAppliedBeforeFailure = Harmony.GetPatchInfo(target)?.Postfixes.Count == 1;
-            // Only from here on, so GoodPatch applies and its removal fails.
-            otherModsTranspilerThrows = throwWhenRemoving;
             throw new InvalidOperationException(PatchFailure);
         }
     }

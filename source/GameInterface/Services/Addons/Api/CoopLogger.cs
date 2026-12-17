@@ -15,8 +15,10 @@ internal class CoopLogger : ICoopLogger
     public CoopLogger(Type type, string moduleId)
     {
         logger = LogManager.GetLogger(type);
+        string name = moduleId ?? type.Assembly.GetName().Name;
         // Braces are escaped so the module id isn't read as a template property.
-        prefix = $"[{(moduleId ?? type.Assembly.GetName().Name).Replace("{", "{{").Replace("}", "}}")}] ";
+        string escapedName = name.Replace("{", "{{").Replace("}", "}}");
+        prefix = $"[{escapedName}] ";
     }
 
     public void Debug(string messageTemplate, params object[] args) => logger.Debug(prefix + messageTemplate, args);

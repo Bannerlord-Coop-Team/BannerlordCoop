@@ -36,13 +36,13 @@ internal class AddonTypesModule : OptionalAssemblyModule
     {
         base.Load(builder);
 
-        // An addon's CoopObjectRegistry<T> runs through an AddonRegistry<T>, the auto registry co-op knows how to use
+        // An addon's CoopObjectRegistry<T> runs through an AddonObjectRegistry<T>, the auto registry co-op knows how to use
         foreach (var type in GetConcreteTypes<object>())
         {
             var managedType = GetCoopObjectRegistryType(type);
             if (managedType == null || SkipIfCantCreate(type)) continue;
 
-            var addonRegistryType = typeof(AddonRegistry<>).MakeGenericType(managedType);
+            var addonRegistryType = typeof(AddonObjectRegistry<>).MakeGenericType(managedType);
             builder.RegisterType(type).As(typeof(CoopObjectRegistry<>).MakeGenericType(managedType)).SingleInstance().OnRelease(Release);
             builder.RegisterType(addonRegistryType).AsSelf().SingleInstance();
             activatedTypes.Add((addonRegistryType, type));

@@ -40,38 +40,26 @@ public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
 
         context.RegisterCompilationStartAction(start =>
         {
-            var objects = start.Compilation.GetTypeByMetadataName("Coop.Api.ICoopObjects");
-            var players = start.Compilation.GetTypeByMetadataName("Coop.Api.ICoopPlayers");
-            var gameThread = start.Compilation.GetTypeByMetadataName("Coop.Api.ICoopGameThread");
-            var payload = start.Compilation.GetTypeByMetadataName("Coop.Api.Messaging.MessagePayload`1");
-            var protoContract = start.Compilation.GetTypeByMetadataName("ProtoBuf.ProtoContractAttribute");
-            var coopHandler = start.Compilation.GetTypeByMetadataName("Coop.Api.Messaging.CoopHandler");
-            if (objects == null || players == null || gameThread == null || payload == null || protoContract == null || coopHandler == null) return;
+            var symbols = Symbols.TryCreate(start.Compilation);
+            if (symbols == null) return;
 
-            start.RegisterOperationAction(operationContext =>
-                AnalyzeInvocation(operationContext, objects, players, gameThread, payload, protoContract, coopHandler), OperationKind.Invocation);
+            start.RegisterOperationAction(operationContext => AnalyzeInvocation(operationContext, symbols), OperationKind.Invocation);
         });
     }
 
-    private static void AnalyzeInvocation(
-        OperationAnalysisContext context,
-        INamedTypeSymbol objects,
-        INamedTypeSymbol players,
-        INamedTypeSymbol gameThread,
-        INamedTypeSymbol payload,
-        INamedTypeSymbol protoContract,
-        INamedTypeSymbol coopHandler)
+    private static void AnalyzeInvocation(OperationAnalysisContext context, Symbols symbols)
     {
         var invocation = (IInvocationOperation)context.Operation;
         var target = invocation.TargetMethod;
-        bool isLookup = SymbolEqualityComparer.Default.Equals(target.ContainingType, objects) ||
-            (target.Name == "TryActAsPlayer" && SymbolEqualityComparer.Default.Equals(target.ContainingType, players));
+        bool isLookup = SymbolEqualityComparer.Default.Equals(target.ContainingType, symbols.Objects) ||
+            (target.Name == "TryActAsPlayer" && SymbolEqualityComparer.Default.Equals(target.ContainingType, symbols.Players));
         if (!isLookup) return;
 
-        var handler = NetworkMessages.GetReceiveHandler(invocation, context.ContainingSymbol, payload, protoContract);
+        var handler = NetworkMessages.GetReceiveHandler(invocation, context.ContainingSymbol, symbols.Payload, symbols.ProtoContract);
         if (handler == null) return;
 
-        if (IsInGameThreadLambda(invocation, gameThread, coopHandler) || IsSubscribedOnGameThread(handler, invocation.SemanticModel!, coopHandler)) return;
+        if (IsInGameThreadLambda(invocation, symbols.GameThread, symbols.CoopHandler) ||
+            IsSubscribedOnGameThread(handler, invocation.SemanticModel!, symbols.CoopHandler)) return;
 
         context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.Syntax.GetLocation(), invocation.TargetMethod.Name));
     }
@@ -134,5 +122,34 @@ public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
         }
 
         return false;
+    }
+
+    private sealed class Symbols
+    {
+        private Symbols(Compilation compilation)
+        {
+            Objects = compilation.GetTypeByMetadataName("Coop.Api.ICoopObjects");
+            Players = compilation.GetTypeByMetadataName("Coop.Api.ICoopPlayers");
+            GameThread = compilation.GetTypeByMetadataName("Coop.Api.ICoopGameThread");
+            Payload = compilation.GetTypeByMetadataName("Coop.Api.Messaging.MessagePayload`1");
+            ProtoContract = compilation.GetTypeByMetadataName("ProtoBuf.ProtoContractAttribute");
+            CoopHandler = compilation.GetTypeByMetadataName("Coop.Api.Messaging.CoopHandler");
+        }
+
+        public INamedTypeSymbol Objects { get; }
+        public INamedTypeSymbol Players { get; }
+        public INamedTypeSymbol GameThread { get; }
+        public INamedTypeSymbol Payload { get; }
+        public INamedTypeSymbol ProtoContract { get; }
+        public INamedTypeSymbol CoopHandler { get; }
+
+        // Null when the compilation lacks one of them, such as a project that doesn't reference Coop.Api.
+        public static Symbols TryCreate(Compilation compilation)
+        {
+            var symbols = new Symbols(compilation);
+            bool complete = symbols.Objects != null && symbols.Players != null && symbols.GameThread != null &&
+                symbols.Payload != null && symbols.ProtoContract != null && symbols.CoopHandler != null;
+            return complete ? symbols : null;
+        }
     }
 }

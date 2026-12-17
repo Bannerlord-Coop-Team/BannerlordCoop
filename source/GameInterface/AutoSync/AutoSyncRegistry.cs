@@ -115,6 +115,7 @@ public class AutoSyncRegistry : IAutoSyncRegistry
             parameterName);
     }
 
+    // The public overloads take an extra co-op-only parameter that the addon API leaves out.
     void IAutoSyncRegistry.AddField(FieldInfo field, bool debug, bool coalesce) => AddField(field, debug, coalesce);
 
     bool IAutoSyncRegistry.AddTargetMethod(Type type, MethodInfo method) => AddTargetMethod(type, method);
@@ -122,6 +123,10 @@ public class AutoSyncRegistry : IAutoSyncRegistry
     public bool AddTargetMethod(Type type, MethodInfo methodInfo, string patchCategory = null)
     {
         if (methodInfo == null) throw new ArgumentNullException(nameof(methodInfo));
+        // Only an addon's, because co-op's own would fail loudly on its first start, while an addon's would stop the session.
+        string unsupportedReason = addingAddonMembers ? AutoSyncPatchBuilder.GetUnsupportedTargetReason(methodInfo) : null;
+        if (unsupportedReason != null)
+            throw new NotSupportedException($"AutoSync can't patch {methodInfo.DeclaringType}.{methodInfo.Name}, because {unsupportedReason}");
 
         var item = GetOrAddItem(type);
         if (item.ContainsTargetMethod(methodInfo))
@@ -185,8 +190,6 @@ public class AutoSyncRegistry : IAutoSyncRegistry
             item.AddProperty(propertyInfo, debug, coalesce);
             undoAdds?.Push(() => item.Properties.RemoveWhere(added => added.Value == propertyInfo));
         }
-        else
-            throw new NotSupportedException($"Unsupported MemberInfo Type: {memberInfo.MemberType}");
 
         return true;
     }
@@ -219,30 +222,22 @@ public class AutoSyncRegistry : IAutoSyncRegistry
 
     private void ThrowIfMemberTypeIsUnsupported(MemberInfo member)
     {
-        var type = member is FieldInfo field ? field.FieldType : ((PropertyInfo)member).PropertyType;
+        var type = member switch
+        {
+            FieldInfo field => field.FieldType,
+            PropertyInfo property => property.PropertyType,
+            _ => throw new NotSupportedException($"Unsupported MemberInfo Type: {member.MemberType}"),
+        };
 
-        Type[] valueTypes;
-        if (type.IsArray)
+        if (type.IsArray && type.GetArrayRank() > 1) throw Unsupported("it has more than one dimension");
+        if (type.IsGenericType && !AutoSyncPatchBuilder.IsSupportedGeneric(type.GetGenericTypeDefinition(), member is FieldInfo))
         {
-            if (type.GetArrayRank() > 1) throw Unsupported("it has more than one dimension");
-            valueTypes = new[] { type.GetElementType() };
-        }
-        else if (type.IsGenericType)
-        {
-            if (!AutoSyncPatchBuilder.IsSupportedGeneric(type.GetGenericTypeDefinition(), member is FieldInfo))
-            {
-                // Name drops the arity after the backtick, so List`1 reads as List.
-                string supported = string.Join(", ", AutoSyncPatchBuilder.SupportedCollections.Select(collection => collection.Name.Split('`')[0]));
-                throw Unsupported($"the only generic types it supports are {supported}");
-            }
-            valueTypes = type.GetGenericArguments();
-        }
-        else
-        {
-            valueTypes = new[] { type };
+            // Name drops the arity after the backtick, so List`1 reads as List.
+            string supported = string.Join(", ", AutoSyncPatchBuilder.SupportedCollections.Select(collection => collection.Name.Split('`')[0]));
+            throw Unsupported($"the only generic types it supports are {supported}");
         }
 
-        foreach (var valueType in valueTypes)
+        foreach (var valueType in GetValueTypes(type))
         {
             if (valueType.IsArray || valueType.IsGenericType) throw Unsupported($"it holds another collection or generic type, {valueType}");
             if (valueType.Namespace == null) throw Unsupported($"{valueType} has no namespace");
@@ -252,5 +247,13 @@ public class AutoSyncRegistry : IAutoSyncRegistry
 
         NotSupportedException Unsupported(string reason) =>
             new NotSupportedException($"AutoSync can't sync {member.DeclaringType}.{member.Name} of type {type}, because {reason}");
+    }
+
+    // The values a member of this type holds: an array's elements, a generic collection's type arguments, or the type itself.
+    private static Type[] GetValueTypes(Type type)
+    {
+        if (type.IsArray) return new[] { type.GetElementType() };
+        if (type.IsGenericType) return type.GetGenericArguments();
+        return new[] { type };
     }
 }

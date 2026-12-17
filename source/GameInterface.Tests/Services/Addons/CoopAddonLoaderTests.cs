@@ -163,7 +163,7 @@ public class CoopAddonLoaderTests : IDisposable
     {
         string module = CreateModule("2859188632");
         WriteAddon(module, "PingMod.CoopAddon.dll", CoopAddon.CurrentApiVersion);
-        var loader = new CoopAddonLoader(() => new[] { ("PingMod", module) }, PlatformFolder, new OptionalAssemblyLoader());
+        var loader = CreateLoader(new[] { ("PingMod", module) });
 
         var addon = Assert.Single(loader.LoadAddons().Addons);
 
@@ -193,7 +193,7 @@ public class CoopAddonLoaderTests : IDisposable
     public void LoadFirstWorkingModule_LoadsTheFirstThatWorksAndSkipsTheRest(string[] broken, string expected, string[] expectedSkipped)
     {
         var files = new[] { "Community", "Diplomacy", "Fork" }
-            .Select((id, loadOrder) => new CoopAddonLoader.AddonFile($"{id}.CoopAddon.dll", null, id, "Diplomacy", loadOrder));
+            .Select((id, loadOrder) => new AddonFile($"{id}.CoopAddon.dll", null, id, "Diplomacy", loadOrder));
         var tried = new List<string>();
         var skipped = new List<(string File, string Reason)>();
 
@@ -212,7 +212,13 @@ public class CoopAddonLoaderTests : IDisposable
 
     // Each module's id is its folder name.
     private static CoopAddonLoader CreateLoader(params string[] moduleFolders) =>
-        new CoopAddonLoader(() => moduleFolders.Select(folder => (Path.GetFileName(folder), folder)), PlatformFolder, new OptionalAssemblyLoader());
+        CreateLoader(moduleFolders.Select(folder => (Path.GetFileName(folder), folder)));
+
+    private static CoopAddonLoader CreateLoader(IEnumerable<(string Id, string Folder)> modules)
+    {
+        var assemblyLoader = new OptionalAssemblyLoader();
+        return new CoopAddonLoader(() => modules, new AddonFileFinder(PlatformFolder, assemblyLoader), assemblyLoader);
+    }
 
     private string CreateModule(string name)
     {

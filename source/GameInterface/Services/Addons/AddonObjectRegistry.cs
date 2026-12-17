@@ -13,12 +13,12 @@ namespace GameInterface.Services.Addons;
 /// Runs an addon's <see cref="CoopObjectRegistry{T}"/> as one of co-op's auto registries, which addons can't subclass
 /// because they only reference Coop.Api.
 /// </summary>
-public class AddonRegistry<T> : AutoRegistryBase<T> where T : class
+public class AddonObjectRegistry<T> : AutoRegistryBase<T> where T : class
 {
     private readonly CoopObjectRegistry<T> addonRegistry;
     private readonly ILoadedCoopAddons loadedAddons;
 
-    public AddonRegistry(
+    public AddonObjectRegistry(
         CoopObjectRegistry<T> addonRegistry,
         ILogger logger,
         IAutoRegistryFactory autoRegistryFactory,

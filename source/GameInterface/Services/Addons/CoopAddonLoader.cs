@@ -5,7 +5,6 @@ using Serilog;
 using Serilog.Events;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Reflection;
 using TaleWorlds.ModuleManager;
@@ -33,29 +32,26 @@ public interface ICoopAddonLoader
 /// <inheritdoc cref="ICoopAddonLoader"/>
 public class CoopAddonLoader : ICoopAddonLoader
 {
-    internal const string AddonFilePattern = "*.CoopAddon.dll";
-
     private static readonly ILogger Logger = LogManager.GetLogger<CoopAddonLoader>();
 
     private readonly Func<IEnumerable<(string Id, string Folder)>> getActiveModules;
-    private readonly string platformFolder;
+    private readonly IAddonFileFinder fileFinder;
     private readonly IOptionalAssemblyLoader assemblyLoader;
     private readonly Dictionary<Assembly, string> moduleIds = new Dictionary<Assembly, string>();
 
-    // Win64_Shipping_Client on the game and the dedicated server's own folder on the server, taken from where co-op itself loaded.
     public CoopAddonLoader()
         : this(
             () => ModuleHelper.GetActiveModules().Select(module => (module.Id, module.FolderPath)),
-            Path.GetFileName(Path.GetDirectoryName(typeof(CoopAddonLoader).Assembly.Location)),
+            new AddonFileFinder(),
             new OptionalAssemblyLoader())
     {
     }
 
     internal CoopAddonLoader(
-        Func<IEnumerable<(string Id, string Folder)>> getActiveModules, string platformFolder, IOptionalAssemblyLoader assemblyLoader)
+        Func<IEnumerable<(string Id, string Folder)>> getActiveModules, IAddonFileFinder fileFinder, IOptionalAssemblyLoader assemblyLoader)
     {
         this.getActiveModules = getActiveModules;
-        this.platformFolder = platformFolder;
+        this.fileFinder = fileFinder;
         this.assemblyLoader = assemblyLoader;
     }
 
@@ -72,7 +68,13 @@ public class CoopAddonLoader : ICoopAddonLoader
         // Two modules shipping the same addon would otherwise register its handlers twice.
         var loadedAssemblies = new HashSet<Assembly>();
 
-        foreach (var forModule in FindAddonFiles(modules, skipped).GroupBy(addonFile => addonFile.ForModuleId))
+        var addonFiles = fileFinder.FindAddonFiles(modules, skipped);
+        foreach (var addonFile in addonFiles)
+        {
+            if (!moduleIds.ContainsKey(addonFile.Assembly)) moduleIds.Add(addonFile.Assembly, addonFile.ModuleId);
+        }
+
+        foreach (var forModule in addonFiles.GroupBy(addonFile => addonFile.ForModuleId))
         {
             if (!activeModuleIds.Contains(forModule.Key))
             {
@@ -165,67 +167,6 @@ public class CoopAddonLoader : ICoopAddonLoader
     private static void AddLoggedSkip(List<SkippedAddon> skipped, string file, string reason) =>
         skipped.Add(new SkippedAddon(file, reason));
 
-    // Opens every addon file without resolving its types, so an addon for a mod that isn't installed is skipped quietly.
-    private List<AddonFile> FindAddonFiles(
-        List<(string Id, string Folder)> modules, List<SkippedAddon> skipped)
-    {
-        var addonFiles = new List<AddonFile>();
-
-        for (int loadOrder = 0; loadOrder < modules.Count; loadOrder++)
-        {
-            var (moduleId, moduleFolder) = modules[loadOrder];
-            if (!TryFindFiles(Path.Combine(moduleFolder, "bin", platformFolder), skipped, out string[] files)) continue;
-
-            foreach (string file in files)
-            {
-                var addonFile = OpenAddonFile(file, moduleId, loadOrder, skipped);
-                if (addonFile == null) continue;
-
-                if (!moduleIds.ContainsKey(addonFile.Assembly)) moduleIds.Add(addonFile.Assembly, moduleId);
-                addonFiles.Add(addonFile);
-            }
-        }
-
-        return addonFiles;
-    }
-
-    // False when the module has no bin folder, or when it can't be searched, which is added to skipped.
-    private static bool TryFindFiles(string binFolder, List<SkippedAddon> skipped, out string[] files)
-    {
-        files = Array.Empty<string>();
-        if (!Directory.Exists(binFolder)) return false;
-
-        try
-        {
-            // Subfolders let a module group its addons.
-            files = Directory.GetFiles(binFolder, AddonFilePattern, SearchOption.AllDirectories);
-            return true;
-        }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-        {
-            Logger.Warning("Could not search {Folder} for coop addons: {Reason}", binFolder, e.Message);
-            AddLoggedSkip(skipped, binFolder, $"could not search it for coop addons, {e.Message}");
-            return false;
-        }
-    }
-
-    // Null, with the reason added to skipped, when the file can't be opened or its CoopAddonFor attribute can't be read.
-    private AddonFile OpenAddonFile(string file, string moduleId, int loadOrder, List<SkippedAddon> skipped)
-    {
-        if (!assemblyLoader.TryOpen(file, out var assembly, out string failure)
-            || !assemblyLoader.TryGetAttribute<CoopAddonForAttribute>(assembly, out var addonFor, out failure))
-        {
-            AddLoggedSkip(skipped, Path.GetFileName(file), failure);
-            return null;
-        }
-
-        // An assembly name loads once, so a second file with the same name runs as the first one's build.
-        if (!string.Equals(Path.GetFullPath(assembly.Location), Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase))
-            Logger.Information("{File} has the same assembly name as {LoadedFile}, so it runs as that build", file, assembly.Location);
-
-        return new AddonFile(file, assembly, moduleId, addonFor?.ModuleId ?? moduleId, loadOrder);
-    }
-
     // Co-op registers an assembly's types and patches once, so one CoopAddon class stands for the whole assembly.
     private static CoopAddon CreateAddon(AddonFile addonFile, List<SkippedAddon> skipped)
     {
@@ -284,26 +225,5 @@ public class CoopAddonLoader : ICoopAddonLoader
             addonType.FullName, addonFile.Assembly.GetName().Version, addonFile.File);
         addon = candidate;
         return true;
-    }
-
-    /// <summary>An addon assembly a module ships, opened but not yet checked.</summary>
-    internal sealed class AddonFile
-    {
-        public AddonFile(string file, Assembly assembly, string moduleId, string forModuleId, int loadOrder)
-        {
-            File = file;
-            Assembly = assembly;
-            ModuleId = moduleId;
-            ForModuleId = forModuleId;
-            LoadOrder = loadOrder;
-        }
-
-        public string File { get; }
-        public string FileName => Path.GetFileName(File);
-        public Assembly Assembly { get; }
-        public string ModuleId { get; }
-        // The module whose mod the addon gives co-op support, from CoopAddonForAttribute or else its own module.
-        public string ForModuleId { get; }
-        public int LoadOrder { get; }
     }
 }

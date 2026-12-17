@@ -89,7 +89,6 @@ public class CoopAddonTests : IDisposable
         });
     }
 
-    // The test addon's DuplicateAddonCommand also claims coop.addons.list, so this checks co-op's own command won.
     [Fact]
     public void AddonsListCommand_ListsTheLoadedTestAddon()
     {

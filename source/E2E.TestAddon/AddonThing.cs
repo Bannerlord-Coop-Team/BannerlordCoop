@@ -17,4 +17,7 @@ public class AddonThing
         Value = value;
         ChangedAt = changedAt;
     }
+
+    // AutoSync patches every method of a synced class, and Harmony can't patch a generic one, so the patch has to skip it.
+    public T Echo<T>(T value) => value;
 }
