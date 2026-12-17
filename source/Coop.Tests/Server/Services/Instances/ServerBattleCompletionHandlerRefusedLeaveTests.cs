@@ -1,6 +1,5 @@
 ﻿using Common;
 using Common.Messaging;
-using Common.Network;
 using Common.Tests.Utils;
 using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Instances.Handlers;
