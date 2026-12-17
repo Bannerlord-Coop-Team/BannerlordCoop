@@ -366,7 +366,7 @@ public class BattleDamageRouter : IBattleDamageRouter
                     hit.Blow.IsMissile,
                     pending.ShotSequence);
             }
-            RouteNetworkDamage(victimInfo.CurrentAuthority, pending, CreateNetworkDamage(
+            RouteNetworkDamage(victimInfo.CurrentAuthority, CreateNetworkDamage(
                 victimInfo.AgentId,
                 pending,
                 isMount: false));
@@ -395,7 +395,7 @@ public class BattleDamageRouter : IBattleDamageRouter
                     hit.Blow.IsMissile,
                     pending.ShotSequence);
             }
-            RouteNetworkDamage(riderInfo.CurrentAuthority, pending, CreateNetworkDamage(
+            RouteNetworkDamage(riderInfo.CurrentAuthority, CreateNetworkDamage(
                 riderInfo.AgentId,
                 pending,
                 isMount: true));
@@ -418,7 +418,6 @@ public class BattleDamageRouter : IBattleDamageRouter
     // Hints go to every peer but us; a victim that became ours during the guard epoch is queued locally.
     private void RouteNetworkDamage(
         string authorityControllerId,
-        PendingLocalDamage pending,
         NetworkApplyBattleDamage damage)
     {
         bool victimIsOurs = authorityControllerId == session.OwnControllerId;
@@ -428,15 +427,14 @@ public class BattleDamageRouter : IBattleDamageRouter
             network.Send(authorityControllerId, damage);
 
         if (victimIsOurs)
-            QueueOwnedDamage(pending, damage);
+            QueueOwnedDamage(damage);
     }
 
-    // Runs inside Tick or FlushForMissionEnd, which both drain inboundDamage after routing.
-    private void QueueOwnedDamage(PendingLocalDamage pending, NetworkApplyBattleDamage damage)
+    // Our own hit already landed natively, so it skips the presentation wait; the next deferred pass applies it.
+    private void QueueOwnedDamage(NetworkApplyBattleDamage damage)
     {
-        damage.AttachDecodedData(pending.Hit.Blow, pending.Hit.CollisionData);
-        RecordImpactHintIfAny(damage);
-        inboundDamage.Enqueue(damage);
+        deferredDamage.Enqueue(new DeferredDamage(damage, needsPresentation: false,
+            presentationEpoch, presentationTime));
     }
 
     private NetworkApplyBattleDamage CreateNetworkDamage(
@@ -447,7 +445,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         Blow blow = pending.Hit.Blow;
         AttackCollisionData collisionData = pending.Hit.CollisionData;
         BattleDamageData damageData = battleDamageDataMapper.Pack(in blow, in collisionData);
-        return new NetworkApplyBattleDamage(
+        var damage = new NetworkApplyBattleDamage(
             victimId,
             pending.AttackerId,
             damageData,
@@ -457,6 +455,8 @@ public class BattleDamageRouter : IBattleDamageRouter
             pending.MissileItemId,
             pending.MissileUsageIndex,
             session.OwnControllerId);
+        damage.AttachDecodedData(blow, collisionData);
+        return damage;
     }
 
     private void Handle_NetworkApplyBattleDamage(MessagePayload<NetworkApplyBattleDamage> payload)

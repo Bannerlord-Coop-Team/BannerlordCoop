@@ -156,13 +156,12 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
     }
 
     [Theory]
-    [InlineData(false, 0L, false)]
-    [InlineData(false, 0L, true)]
-    [InlineData(true, 0L, false)]
-    [InlineData(true, 1234L, false)]
-    [InlineData(true, 1234L, true)]
+    [InlineData(false, 0L, false, false)]
+    [InlineData(false, 0L, true, false)]
+    [InlineData(true, 0L, false, false)]
+    [InlineData(true, 1234L, false, true)]
     public void PuppetHit_SendsOnlyImpactHintsToEveryPeer_AndOtherBlowsToTheVictimOwner(
-        bool missile, long shotSequence, bool riderKeyedMount)
+        bool missile, long shotSequence, bool riderKeyedMount, bool expectBroadcast)
     {
         using var fixture = new MissionEngineFixture();
         var attacker = Clients.First();
@@ -192,7 +191,7 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
             var network = Assert.IsType<MockBattleNetwork>(attacker.Resolve<IBattleNetwork>());
             var routed = Assert.Single(network.NetworkSentMessages.OfType<NetworkApplyBattleDamage>());
             Assert.Equal(riderKeyedMount, routed.IsMount);
-            if (shotSequence != 0)
+            if (expectBroadcast)
             {
                 Assert.Empty(network.DirectMessageSends);
             }
@@ -208,9 +207,11 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PuppetHit_OnAVictimThisClientNowOwns_AppliesLocallyWithoutSending(bool flushAtMissionEnd)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void PuppetHit_OnAVictimThisClientNowOwns_AppliesLocallyWithoutSending(
+        bool missile, bool flushAtMissionEnd)
     {
         using var fixture = new MissionEngineFixture();
         var attacker = Clients.First();
@@ -220,6 +221,7 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
         attacker.Call(() =>
         {
             var mock = fixture.CreateMission(attacker);
+            mock.Shell._missilesDictionary = new Dictionary<int, Mission.Missile>();
             var controller = attacker.Resolve<CoopBattleController>();
             victim = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
                 .Controller(AgentControllerType.None));
@@ -228,6 +230,9 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
             Assert.True(registry.TryRegisterAgent("owner", victimId, victim));
 
             var blow = new Blow(0) { InflictedDamage = 30, DamageType = DamageTypes.Pierce };
+            // A missile hit on our own victim already landed natively, so it skips the presentation wait.
+            blow.WeaponRecord._isMissile = missile;
+            blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex = missile ? 42 : -1;
             attacker.Resolve<IMessageBroker>().Publish(this, new BattlePuppetHit(victim, null, blow, default));
             // Authority moves to this client while the blow waits out its guard epoch.
             Assert.True(registry.TryTransferAuthority("attacker", victimId));
