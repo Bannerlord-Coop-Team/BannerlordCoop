@@ -409,6 +409,30 @@ public class BattleCompletionTrackerTests
         Assert.Equal(kept, tracker.CanApplyRefusedFinalize("battle"));
     }
 
+    // A new mission of the battle starts its refused finalize attempts afresh.
+    [Fact]
+    public void RefusedFinalizeFailures_RiseAndResetWhenANewMissionStarts()
+    {
+        var tracker = CreateTracker();
+        tracker.RecordRefusedFinalizeFailure("battle");
+        Assert.Equal(2, tracker.RecordRefusedFinalizeFailure("battle"));
+
+        tracker.ResetMember("battle", "host", isFirstMember: true, startedAt: null);
+
+        Assert.Equal(0, tracker.GetRefusedFinalizeFailures("battle"));
+    }
+
+    [Fact]
+    public void Clear_ForgetsTheRefusedFinalizeFailures()
+    {
+        var tracker = CreateTracker();
+        tracker.RecordRefusedFinalizeFailure("battle");
+
+        tracker.Clear("battle");
+
+        Assert.Equal(0, tracker.GetRefusedFinalizeFailures("battle"));
+    }
+
     // A tracker with no reports yet.
     private static BattleCompletionTracker CreateTracker() => new BattleCompletionTracker();
 }

@@ -8,7 +8,8 @@ namespace Coop.Core.Server.Services.Instances;
 
 /// <summary>Reconciles per-client battle results against the server's current mission membership. A kept host's report
 /// still counts after it left, and once the wait for members expired the host's report alone concludes the battle. It
-/// also keeps a side leader's refused finalize (BR-017).</summary>
+/// also keeps a side leader's refused finalize and counts the attempts to apply it that left the battle open (BR-017).
+/// </summary>
 public interface IBattleCompletionTracker
 {
     /// <summary>Records a member's report and tries to conclude; <paramref name="hostKept"/> is the assignment's kept flag.</summary>
@@ -47,6 +48,14 @@ public interface IBattleCompletionTracker
     /// consensus. The refusal stays until the battle's state is cleared.</summary>
     bool CanApplyRefusedFinalize(string instanceId);
 
+    /// <summary>The attempts to apply the battle's refused finalize that left it open, since its state was last cleared.
+    /// </summary>
+    int GetRefusedFinalizeFailures(string instanceId);
+
+    /// <summary>Counts an attempt to apply the battle's refused finalize that left it open and returns the new count.
+    /// </summary>
+    int RecordRefusedFinalizeFailure(string instanceId);
+
     void HostAssigned(string instanceId, string hostControllerId, int hostEpoch);
 
     /// <summary>Stops waiting for unmatched members, so the host's report alone concludes the battle (Q7).</summary>
@@ -73,6 +82,7 @@ public class BattleCompletionTracker : IBattleCompletionTracker
     // Battles whose wait for their members expired, so the host's report concludes them alone.
     private readonly HashSet<string> membersNotAwaited = new();
     private readonly HashSet<string> refusedFinalizes = new();
+    private readonly Dictionary<string, int> refusedFinalizeFailures = new();
     // When each battle's current mission started, so a refusal that arrived before it is not that mission's Leave.
     private readonly Dictionary<string, long> missionStartedAt = new();
 
@@ -210,6 +220,26 @@ public class BattleCompletionTracker : IBattleCompletionTracker
 
         lock (gate)
             return refusedFinalizes.Contains(instanceId) && !authoritativeReports.ContainsKey(instanceId);
+    }
+
+    public int GetRefusedFinalizeFailures(string instanceId)
+    {
+        lock (gate)
+        {
+            refusedFinalizeFailures.TryGetValue(instanceId, out int failures);
+            return failures;
+        }
+    }
+
+    public int RecordRefusedFinalizeFailure(string instanceId)
+    {
+        lock (gate)
+        {
+            refusedFinalizeFailures.TryGetValue(instanceId, out int failures);
+            failures++;
+            refusedFinalizeFailures[instanceId] = failures;
+            return failures;
+        }
     }
 
     public void HostAssigned(string instanceId, string hostControllerId, int hostEpoch)
@@ -364,6 +394,7 @@ public class BattleCompletionTracker : IBattleCompletionTracker
         authoritativeReports.Remove(instanceId);
         membersNotAwaited.Remove(instanceId);
         refusedFinalizes.Remove(instanceId);
+        refusedFinalizeFailures.Remove(instanceId);
         missionStartedAt.Remove(instanceId);
     }
 

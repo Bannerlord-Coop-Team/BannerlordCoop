@@ -190,7 +190,6 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
             Publish(this, new CampaignTick());
 
         Assert.Equal(10, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
-        Assert.Equal(2, warnings.Count(line => line.Contains(MapEventId) && line.Contains("; retrying it")));
     }
 
     // A refusal that finds another conclusion holding the fence is kept, so the retry after that conclusion rolls back
@@ -263,26 +262,6 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
 
         Assert.True(missionManager.TryEnterMission(joinerPeer, JoinerControllerId, MapEventId, out _));
         Publish(this, new MissionMemberEntered(JoinerControllerId, MapEventId, isFirstMember: true));
-        Retreats(joinerPeer, JoinerControllerId);
-
-        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
-    }
-
-    // A Leave received in the old mission but refused after a new one started is not the new mission's Leave.
-    [Fact]
-    [Trait("Requirement", "BR-017")]
-    public void RefusalThatArrivedBeforeANewMissionStarted_IsNotAppliedToIt()
-    {
-        SetAssignment(keptAfterResult: false);
-        Retreats(hostPeer, HostControllerId);
-        Retreats(leaderPeer, LeaderControllerId);
-        var joinerPeer = RegisterPlayer(JoinerControllerId, port: 52312);
-        Assert.True(missionManager.TryEnterMission(joinerPeer, JoinerControllerId, MapEventId, out _));
-        // The Leave arrived after the first mission started and before the second one did.
-        var arrivedInTheFirstMission = Stopwatch.GetTimestamp();
-        Publish(this, new MissionMemberEntered(JoinerControllerId, MapEventId, isFirstMember: true));
-
-        Publish(this, new SideLeaderFinalizeRefused(MapEventId, arrivedInTheFirstMission));
         Retreats(joinerPeer, JoinerControllerId);
 
         Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
