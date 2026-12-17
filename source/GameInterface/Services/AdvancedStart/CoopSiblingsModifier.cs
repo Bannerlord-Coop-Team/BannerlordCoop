@@ -73,7 +73,7 @@ internal sealed class CoopSiblingsModifier : IAdvancedStartModifier
     {
         int ageGap = MBRandom.RandomInt(-MaxSiblingAgeGap, MaxSiblingAgeGap + 1);
         int adultAge = Campaign.Current.Models.AgeModel.HeroComesOfAge;
-        int siblingAge = (int)hero.Age + ageGap;
+        int siblingAge = Math.Max(adultAge, (int)hero.Age + ageGap);
 
         var sibling = relativeCreator.CreateRelative(hero, templates, siblingAge);
         sibling.Father = hero.Father;
