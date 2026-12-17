@@ -1,7 +1,10 @@
 ﻿using GameInterface.AutoSync;
+using GameInterface.Registry.Auto;
+using Moq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Xunit;
 
 namespace GameInterface.Tests.AutoSync;
@@ -17,7 +20,7 @@ public class AutoSyncRegistryTests
         public Board Next;
     }
 
-    private readonly AutoSyncRegistry registry = new AutoSyncRegistry();
+    private readonly AutoSyncRegistry registry = new AutoSyncRegistry(Mock.Of<IAutoRegistryFactory>());
 
     [Fact]
     public void AddProperty_ByExpression_AddsTheProperty()
@@ -118,7 +121,34 @@ public class AutoSyncRegistryTests
         Assert.Empty(registry.Registrations);
     }
 
+    // The generated code can't compile or patch these, which would stop the session after every addon catch.
     [Theory]
+    [InlineData(nameof(UnsyncableMembers.StaticField), "it's static")]
+    [InlineData(nameof(UnsyncableMembers.Constant), "it's static")]
+    [InlineData(nameof(UnsyncableMembers.StaticProperty), "it's static")]
+    [InlineData(nameof(UnsyncableMembers.WriteOnly), "it has no getter")]
+    [InlineData(nameof(UnsyncableMembers.InitOnly), "its setter is init-only")]
+    [InlineData("Item", "it's an indexer")]
+    [InlineData(nameof(UnsyncableMembers.AbstractSetter), "its setter is abstract")]
+    [InlineData(nameof(UnsyncableMembers.Unmanaged), "no registry manages it")]
+    public void AddAddonMembers_MemberTheGeneratedCodeCantCompileOrPatch_Throws(string name, string reason)
+    {
+        var member = typeof(UnsyncableMembers)
+            .GetMember(name, BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance)
+            .Single();
+
+        var exception = Assert.Throws<NotSupportedException>(() => registry.AddAddonMembers(() =>
+        {
+            if (member is FieldInfo field) registry.AddField(field);
+            else registry.AddProperty((PropertyInfo)member);
+        }));
+
+        Assert.Contains(reason, exception.Message);
+        Assert.Empty(registry.Registrations);
+    }
+
+    [Theory]
+    [InlineData(typeof(PlainStruct), "it's a struct")]
     [InlineData(typeof(GlobalNamespaceBoard), "has no namespace")]
     [InlineData(typeof(GenericBoard<int>), "it's generic")]
     [InlineData(typeof(OtherMod.Board), "has the same class name")]
@@ -159,6 +189,18 @@ public class AutoSyncRegistryTests
         public void Overloaded(int count)
         {
         }
+    }
+
+    private abstract class UnsyncableMembers
+    {
+        public const int Constant = 1;
+        public static int StaticField;
+        public static int StaticProperty { get; set; }
+        public int WriteOnly { set { } }
+        public int InitOnly { get; init; }
+        public int this[int index] { get => index; set { } }
+        public abstract int AbstractSetter { get; set; }
+        public Dictionary<int, Board> Unmanaged;
     }
 
     private struct PlainStruct

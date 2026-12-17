@@ -72,8 +72,6 @@
       <DeployDllFiles Include="$(TargetDir)**\*.dll" />
       <!-- Addon projects reference the deployed Coop.Api.dll, and its summaries only show on hover with this beside it. -->
       <DeployDllFiles Include="$(TargetDir)Coop.Api.xml" Condition="Exists('$(TargetDir)Coop.Api.xml')" />
-      <!-- So addon projects can run the addon analyzers without a co-op checkout. The game never loads it. -->
-      <DeployDllFiles Include="$(CoopApiAnalyzersFile)" Condition="Exists('$(CoopApiAnalyzersFile)')" />
       <DeployExecutableFiles Include="$(TargetDir)Coop.CrashReporter.exe"
                              Condition="Exists('$(TargetDir)Coop.CrashReporter.exe')" />
     </ItemGroup>

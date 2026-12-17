@@ -15,9 +15,9 @@ internal interface IAddonFileFinder
     /// <summary>
     /// Opens every addon file of <paramref name="modules"/>, in their load order, without resolving its types, so an addon
     /// for a mod that isn't installed is skipped quietly. A file that can't be opened, or a bin folder that can't be
-    /// searched, is added to <paramref name="skipped"/> with the reason.
+    /// searched, is returned as skipped with the reason.
     /// </summary>
-    List<AddonFile> FindAddonFiles(List<(string Id, string Folder)> modules, List<SkippedAddon> skipped);
+    AddonFileSearchResult FindAddonFiles(List<(string Id, string Folder)> modules);
 }
 
 /// <inheritdoc cref="IAddonFileFinder"/>
@@ -43,9 +43,10 @@ internal class AddonFileFinder : IAddonFileFinder
     }
 
     /// <inheritdoc/>
-    public List<AddonFile> FindAddonFiles(List<(string Id, string Folder)> modules, List<SkippedAddon> skipped)
+    public AddonFileSearchResult FindAddonFiles(List<(string Id, string Folder)> modules)
     {
         var addonFiles = new List<AddonFile>();
+        var skipped = new List<SkippedAddon>();
 
         for (int loadOrder = 0; loadOrder < modules.Count; loadOrder++)
         {
@@ -59,7 +60,7 @@ internal class AddonFileFinder : IAddonFileFinder
             }
         }
 
-        return addonFiles;
+        return new AddonFileSearchResult(addonFiles, skipped);
     }
 
     // False when the module has no bin folder, or when it can't be searched, which is added to skipped.
@@ -99,6 +100,9 @@ internal class AddonFileFinder : IAddonFileFinder
         return new AddonFile(file, assembly, moduleId, addonFor?.ModuleId ?? moduleId, loadOrder);
     }
 }
+
+/// <summary>The addon files <see cref="IAddonFileFinder"/> opened, in module load order, and the ones it skipped.</summary>
+internal sealed record AddonFileSearchResult(IReadOnlyList<AddonFile> Files, IReadOnlyList<SkippedAddon> Skipped);
 
 /// <summary>An addon assembly a module ships, opened but not yet checked.</summary>
 internal sealed class AddonFile

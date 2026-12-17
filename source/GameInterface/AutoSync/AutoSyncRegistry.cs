@@ -6,6 +6,7 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
 using Coop.Api.AutoSync;
+using GameInterface.Registry.Auto;
 using ProtoBuf.Meta;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
@@ -25,11 +26,18 @@ public class AutoSyncRegistry : IAutoSyncRegistry
     
     public readonly List<Action<object, object>> ReadonlySetters = new List<Action<object, object>>();
 
+    private readonly IAutoRegistryFactory autoRegistryFactory;
+
     // Removes each member and target method AddAddonMembers added so far, newest first. Null outside of it.
     private Stack<Action> undoAdds;
 
     // Co-op's own members skip the addon-only checks, because they're added before co-op's protobuf surrogates.
     private bool addingAddonMembers;
+
+    public AutoSyncRegistry(IAutoRegistryFactory autoRegistryFactory)
+    {
+        this.autoRegistryFactory = autoRegistryFactory;
+    }
 
     /// <summary>
     /// Runs <paramref name="add"/> for a coop addon, with the checks only addon members get, and removes every member and
@@ -69,9 +77,6 @@ public class AutoSyncRegistry : IAutoSyncRegistry
     public void AddProperty(PropertyInfo property, bool debug = false, bool coalesce = false)
     {
         if (property == null) throw new ArgumentNullException(nameof(property));
-
-        // only prevent properties from being added if they are no collection like type
-        if (property.CanWrite == false) throw new ArgumentException($"{nameof(AutoSyncBuilder)} Property: {property.Name} does not have a set method");
 
         if (!AddMember(property.DeclaringType, property, debug, coalesce, false)) throw new ArgumentException($"{nameof(AutoSyncBuilder)} Property: {property.Name} has already been registered as a synced property");
     }
@@ -168,10 +173,7 @@ public class AutoSyncRegistry : IAutoSyncRegistry
         bool coalesce,
         bool suppressClientDiagnosticWhenUnregistered)
     {
-        if (memberInfo is not FieldInfo && memberInfo is not PropertyInfo)
-            return false;
-
-        ThrowIfMemberTypeIsUnsupported(memberInfo);
+        ThrowIfMemberIsUnsupported(memberInfo);
 
         var item = GetOrAddItem(type);
         if(memberInfo is FieldInfo fieldInfo)
@@ -212,6 +214,8 @@ public class AutoSyncRegistry : IAutoSyncRegistry
     private void ThrowIfClassIsUnsupported(Type type)
     {
         if (type.IsGenericType) throw new NotSupportedException($"AutoSync can't sync {type}, because it's generic");
+        // The generated handlers only take classes.
+        if (type.IsValueType) throw new NotSupportedException($"AutoSync can't sync {type}, because it's a struct");
         if (type.Namespace == null) throw new NotSupportedException($"AutoSync can't sync {type}, because it has no namespace");
 
         // The generated handler is named after the class alone.
@@ -220,7 +224,7 @@ public class AutoSyncRegistry : IAutoSyncRegistry
             throw new NotSupportedException($"AutoSync can't sync {type}, because it already syncs {sameName}, which has the same class name");
     }
 
-    private void ThrowIfMemberTypeIsUnsupported(MemberInfo member)
+    private void ThrowIfMemberIsUnsupported(MemberInfo member)
     {
         var type = member switch
         {
@@ -228,6 +232,19 @@ public class AutoSyncRegistry : IAutoSyncRegistry
             PropertyInfo property => property.PropertyType,
             _ => throw new NotSupportedException($"Unsupported MemberInfo Type: {member.MemberType}"),
         };
+
+        // The generated code reads and writes the member of one instance, and patches a property's setter.
+        if (member is FieldInfo { IsStatic: true }) throw Unsupported("it's static");
+        if (member is PropertyInfo synced)
+        {
+            if (synced.GetMethod == null) throw Unsupported("it has no getter");
+            if (synced.SetMethod == null) throw Unsupported("it has no setter");
+            if (synced.GetMethod.IsStatic) throw Unsupported("it's static");
+            if (synced.GetIndexParameters().Length > 0) throw Unsupported("it's an indexer");
+            if (synced.SetMethod.IsAbstract) throw Unsupported("its setter is abstract");
+            if (synced.SetMethod.ReturnParameter.GetRequiredCustomModifiers().Any(modifier => modifier.FullName == IsExternalInit))
+                throw Unsupported("its setter is init-only");
+        }
 
         if (type.IsArray && type.GetArrayRank() > 1) throw Unsupported("it has more than one dimension");
         if (type.IsGenericType && !AutoSyncPatchBuilder.IsSupportedGeneric(type.GetGenericTypeDefinition(), member is FieldInfo))
@@ -245,9 +262,21 @@ public class AutoSyncRegistry : IAutoSyncRegistry
                 throw Unsupported($"protobuf can't serialize the struct {valueType}, so it needs [ProtoContract]");
         }
 
+        // An addon's registries are created before its auto syncs, so they count here. Co-op's own get this check when they build.
+        if (addingAddonMembers && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Dictionary<,>))
+        {
+            var unsyncable = type.GetGenericArguments()
+                .FirstOrDefault(entry => !AutoSyncDictionaryBuilderBase.CanSyncEntry(entry, autoRegistryFactory.IsManaged(entry)));
+            if (unsyncable != null)
+                throw Unsupported($"protobuf can't serialize {unsyncable} and no registry manages it");
+        }
+
         NotSupportedException Unsupported(string reason) =>
             new NotSupportedException($"AutoSync can't sync {member.DeclaringType}.{member.Name} of type {type}, because {reason}");
     }
+
+    // Marks an init-only setter. Each assembly declares its own IsExternalInit, so an addon's is matched by name, not by type.
+    private const string IsExternalInit = "System.Runtime.CompilerServices.IsExternalInit";
 
     // The values a member of this type holds: an array's elements, a generic collection's type arguments, or the type itself.
     private static Type[] GetValueTypes(Type type)

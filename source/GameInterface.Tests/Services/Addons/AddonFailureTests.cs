@@ -107,7 +107,7 @@ public class ThingSync : IAutoSync
 }");
 
         Assert.Empty(container.Resolve<AutoSyncRegistry>().Registrations);
-        AssertSkipped(container, "ReadOnly does not have a set method");
+        AssertSkipped(container, "ReadOnly of type System.Int32, because it has no setter");
         AssertCoopHandlerRuns(container);
     }
 
@@ -144,10 +144,12 @@ public class Pinger : IDisposable { internal Pinger() { } public void Dispose() 
     [InlineData("DestroyMethods => new MethodBase[] { typeof(Thing).GetMethod(\"Misspelled\") }", "ThingRegistry.DestroyMethods has a null method")]
     [InlineData("Constructors => new MethodBase[] { typeof(Thing).GetConstructor(new[] { typeof(int) }) }", "ThingRegistry.Constructors has a null method")]
     [InlineData("Constructors => typeof(string).GetConstructors()", "Constructor does not match type Thing")]
+    [InlineData("DestroyMethods => new MethodBase[] { typeof(Thing).GetMethod(\"Destroy\") }", "can't have Thing.Destroy, because it's static")]
+    [InlineData("DestroyMethods => new MethodBase[] { typeof(ThingRegistry).GetMethod(\"RegisterAllObjects\") }", "because it isn't a method of Thing")]
     public void RegistryHasAnInvalidMethod_IsSkippedBeforeItJoinsTheFactory(string property, string reason)
     {
         using var container = BuildContainer(WorkingAddonClass + $@"
-public class Thing {{ }}
+public class Thing {{ public static void Destroy(Thing thing) {{ }} }}
 public class ThingRegistry : CoopObjectRegistry<Thing>
 {{
     public override IEnumerable<MethodBase> {property};
@@ -161,6 +163,43 @@ public class ThingRegistry : CoopObjectRegistry<Thing>
         var addonAssembly = addonHost.LoadAddons().Addons.Single().GetType().Assembly;
         Assert.False(factory.IsManaged(addonAssembly.GetType("Thing")));
         Mock.Get(container.Resolve<IObjectManager>()).Verify(manager => manager.AddExisting(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+    }
+
+    [Fact]
+    public void RegistryDestroyMethodsOnItsTypeAndASubclass_Load()
+    {
+        using var container = BuildContainer(WorkingAddonClass + @"
+public class Thing { public void Close() { } }
+public class Chest : Thing { public void Smash() { } }
+public class ThingRegistry : CoopObjectRegistry<Thing>
+{
+    public override IEnumerable<MethodBase> DestroyMethods => new MethodBase[] { typeof(Thing).GetMethod(""Close""), typeof(Chest).GetMethod(""Smash"") };
+}");
+        var factory = container.Resolve<IAutoRegistryFactory>();
+
+        Assert.Empty(container.Resolve<ILoadedCoopAddons>().Skipped);
+        var addonAssembly = addonHost.LoadAddons().Addons.Single().GetType().Assembly;
+        Assert.True(factory.IsManaged(addonAssembly.GetType("Thing")));
+    }
+
+    // The addon's registries are created before its auto syncs, so the dictionary check sees the type its registry manages.
+    [Fact]
+    public void AutoSyncDictionaryOfARegistryType_Loads()
+    {
+        using var container = BuildContainer(WorkingAddonClass + @"
+namespace Boards
+{
+    public class Thing { }
+    public class Shelf { public Dictionary<int, Thing> Things; }
+}
+public class ThingRegistry : CoopObjectRegistry<Boards.Thing> { }
+public class ShelfSync : IAutoSync
+{
+    public ShelfSync(IAutoSyncRegistry registry) => registry.AddField((Boards.Shelf shelf) => shelf.Things);
+}");
+
+        Assert.Empty(container.Resolve<ILoadedCoopAddons>().Skipped);
+        Assert.Single(container.Resolve<AutoSyncRegistry>().Registrations);
     }
 
     // Server start, client loading and every join run all registries in one loop.

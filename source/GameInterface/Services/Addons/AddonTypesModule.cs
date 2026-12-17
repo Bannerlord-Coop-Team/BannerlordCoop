@@ -34,9 +34,8 @@ internal class AddonTypesModule : OptionalAssemblyModule
 
     protected override void Load(ContainerBuilder builder)
     {
-        base.Load(builder);
-
-        // An addon's CoopObjectRegistry<T> runs through an AddonObjectRegistry<T>, the auto registry co-op knows how to use
+        // An addon's CoopObjectRegistry<T> runs through an AddonObjectRegistry<T>, the auto registry co-op knows how to use.
+        // They're created first, so an auto sync's dictionary check sees the types they manage.
         foreach (var type in GetConcreteTypes<object>())
         {
             var managedType = GetCoopObjectRegistryType(type);
@@ -48,6 +47,7 @@ internal class AddonTypesModule : OptionalAssemblyModule
             activatedTypes.Add((addonRegistryType, type));
         }
 
+        base.Load(builder);
         builder.RegisterBuildCallback(ActivateAddonTypes);
     }
 

@@ -11,7 +11,6 @@ using Common;
 using Common.Commands;
 using Coop.Api.Commands;
 using Common.Logging;
-using Common.Network;
 using Common.PacketHandlers;
 using GameInterface.AutoSync;
 using GameInterface.Configuration;
@@ -115,8 +114,6 @@ public class GameInterfaceModule : Module
     // TODO move to config
     public const string HarmonyId = "Bannerlord.Coop";
 
-    internal const string CoopNavalAssemblyName = "Coop.Naval";
-
     // GameInterface's War Sails types that the scanning registrations skip while NavalDLC co-op is off. Load registers its
     // naval patch category, naval registries and explicit naval registrations behind ModInformation.IsNavalEnabled instead.
     internal static readonly Type[] NavalOnlyTypes =
@@ -170,7 +167,6 @@ public class GameInterfaceModule : Module
         builder.RegisterType<ModPatchInventory>().As<IModPatchInventory>().InstancePerDependency();
         builder.RegisterType<TaleWorldsLoadedModuleProvider>().As<ILoadedModuleProvider>().InstancePerDependency();
         builder.RegisterType<CoopCommandRegistry>().As<ICoopCommandRegistry>().SingleInstance();
-        builder.RegisterType<PeerTerminator>().As<IPeerTerminator>().InstancePerDependency();
         builder.RegisterAssemblyTypes(typeof(GameInterfaceModule).Assembly)
             .Where(type => type.IsClass &&
                            !type.IsAbstract &&

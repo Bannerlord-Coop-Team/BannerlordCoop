@@ -11,10 +11,7 @@ using System.Reflection;
 
 namespace GameInterface.Services.Modules;
 
-/// <summary>
-/// Registers one optional assembly's handlers, auto registries, auto syncs and coop commands.
-/// RegistryModule skips Coop.Naval by name, so a new optional assembly with auto registries needs the same there.
-/// </summary>
+/// <summary>Registers one optional assembly's handlers, auto registries, auto syncs and coop commands.</summary>
 public class OptionalAssemblyModule : Autofac.Module
 {
     private readonly Assembly assembly;

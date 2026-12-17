@@ -129,8 +129,8 @@ jobs:
             cp "$file" "$binary/"
           done
           cp source/Coop/bin/Release/Coop.CrashReporter.exe "$binary/"
-          # Addon authors build against the installed module, so it ships Coop.Api's summaries and analyzers too.
-          cp source/Coop/bin/Release/Coop.Api.xml source/Coop.Api.Analyzers/bin/Release/netstandard2.0/Coop.Api.Analyzers.dll "$binary/"
+          # Addon authors build against the installed module, so it ships Coop.Api's summaries too. The loop above ships its analyzers.
+          cp source/Coop/bin/Release/Coop.Api.xml "$binary/"
           for required in Coop.Api.dll Coop.dll Common.dll Coop.Core.dll Coop.Steam.dll GameInterface.dll Missions.dll Coop.CrashReporter.exe; do
             test -s "$binary/$required"
           done

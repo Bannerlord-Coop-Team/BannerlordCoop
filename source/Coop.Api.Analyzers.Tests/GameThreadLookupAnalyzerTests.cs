@@ -62,7 +62,7 @@ public class ThingHandler : IHandler
         Assert.All(diagnostics, diagnostic => Assert.Equal(GameThreadLookupAnalyzer.DiagnosticId, diagnostic.Id));
         Assert.Equal(
             new[] { "objects.TryGetObject<object>(obj.What.Id, out var thing)", "players.TryActAsPlayer(obj.What.Id, out var scope)" },
-            diagnostics.Select(diagnostic => diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)));
+            diagnostics.Select(AnalyzerRunner.ReportedCode));
     }
 
     // Mid-edit, an unrelated error must not make a lookup inside RunSafe read as outside it, or hide one that is outside.
@@ -108,7 +108,7 @@ public class ThingHandler
 
         Assert.Equal(
             "objects.TryGetObjectWithLogging<object>(obj.What.Id, out var outside)",
-            diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+            AnalyzerRunner.ReportedCode(diagnostic));
     }
 
     // CoopHandler already runs a subscribed method inside RunSafe, unless the subscription opts out.
@@ -153,7 +153,7 @@ public class ThingHandler : CoopHandler
 
         Assert.Equal(
             new[] { "objects.TryGetObject<object>(obj.What.Id, out var other)" },
-            diagnostics.Select(diagnostic => diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)));
+            diagnostics.Select(AnalyzerRunner.ReportedCode));
     }
 
     // An inline handler's containing method is the constructor, so only the lambda or local function shows it's a handler.
@@ -196,6 +196,6 @@ public class ThingHandler : CoopHandler
                 "objects.TryGetObject<object>(obj.What.Id, out var optedOutByPosition)",
                 "objects.TryGetObject<object>(obj.What.Id, out var localOptedOut)",
             },
-            diagnostics.Select(diagnostic => diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)));
+            diagnostics.Select(AnalyzerRunner.ReportedCode));
     }
 }

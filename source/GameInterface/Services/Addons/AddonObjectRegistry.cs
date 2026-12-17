@@ -32,6 +32,7 @@ public class AddonObjectRegistry<T> : AutoRegistryBase<T> where T : class
         // Checked before the factory, which would otherwise fail on one with the type already half registered.
         ThrowIfAnyIsNull(addonRegistry.Constructors, nameof(Constructors));
         ThrowIfAnyIsNull(addonRegistry.DestroyMethods, nameof(DestroyMethods));
+        ThrowIfAnyCantDestroy(addonRegistry.DestroyMethods);
 
         autoRegistryFactory.AddRegistry(this);
     }
@@ -65,5 +66,20 @@ public class AddonObjectRegistry<T> : AutoRegistryBase<T> where T : class
     {
         if (methods.Contains(null))
             throw new ArgumentException($"{addonRegistry.GetType().FullName}.{property} has a null method, which looking up a misspelled name gives");
+    }
+
+    // The destroy patch sends the instance the method runs on, and Harmony only logs a method it can't patch.
+    private void ThrowIfAnyCantDestroy(IEnumerable<MethodBase> methods)
+    {
+        foreach (var method in methods)
+        {
+            if (method.IsStatic) Throw("it's static");
+            if (method.IsAbstract) Throw("it's abstract");
+            if (method.ContainsGenericParameters) Throw("it's generic");
+            if (!typeof(T).IsAssignableFrom(method.DeclaringType)) Throw($"it isn't a method of {typeof(T).Name}");
+
+            void Throw(string reason) => throw new ArgumentException(
+                $"{addonRegistry.GetType().FullName}.{nameof(DestroyMethods)} can't have {method.DeclaringType}.{method.Name}, because {reason}");
+        }
     }
 }

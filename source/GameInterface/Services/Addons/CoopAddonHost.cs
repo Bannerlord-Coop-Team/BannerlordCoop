@@ -1,4 +1,5 @@
 ﻿using Autofac;
+using Common.Logging;
 using Coop.Api;
 using GameInterface.Services.Addons.Api;
 using System;
@@ -52,7 +53,8 @@ public sealed class CoopAddonHost : ICoopAddonHost
     {
         // Addon patches are static, so they resolve services through CoopServices from whichever session is active.
         CoopServices.SetResolver(type => ContainerProvider.TryGetContainer(out var scope) ? scope.ResolveOptional(type) : null);
-        CoopLogManager.SetFactory(type => new CoopLogger(type, addonLoader.GetModuleId(type.Assembly)));
+        CoopLogManager.SetFactory(type =>
+            new CoopLogger(LogManager.GetLogger(type), addonLoader.GetModuleId(type.Assembly) ?? type.Assembly.GetName().Name));
         return addonLoader.LoadAddons();
     }
 

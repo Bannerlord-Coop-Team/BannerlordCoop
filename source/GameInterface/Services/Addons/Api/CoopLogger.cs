@@ -1,5 +1,4 @@
-﻿using Common.Logging;
-using Coop.Api;
+﻿using Coop.Api;
 using Serilog;
 using System;
 
@@ -11,12 +10,11 @@ internal class CoopLogger : ICoopLogger
     private readonly ILogger logger;
     private readonly string prefix;
 
-    /// <param name="moduleId">The module that ships <paramref name="type"/>, or null to log its assembly's name instead.</param>
-    public CoopLogger(Type type, string moduleId)
+    /// <param name="name">The addon's module id or assembly name, which starts every line.</param>
+    public CoopLogger(ILogger logger, string name)
     {
-        logger = LogManager.GetLogger(type);
-        string name = moduleId ?? type.Assembly.GetName().Name;
-        // Braces are escaped so the module id isn't read as a template property.
+        this.logger = logger;
+        // Braces are escaped so the name isn't read as a template property.
         string escapedName = name.Replace("{", "{{").Replace("}", "}}");
         prefix = $"[{escapedName}] ";
     }

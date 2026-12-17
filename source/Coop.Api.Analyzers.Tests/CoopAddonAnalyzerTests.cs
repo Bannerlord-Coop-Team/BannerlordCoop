@@ -37,7 +37,7 @@ public abstract class BaseAddon : CoopAddon
         Assert.All(diagnostics, diagnostic => Assert.Equal(AddonConstructorAnalyzer.DiagnosticId, diagnostic.Id));
         Assert.Equal(
             new[] { "ConstructorWithArgumentAddon", "PrivateConstructorAddon" },
-            diagnostics.Select(diagnostic => diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)));
+            diagnostics.Select(AnalyzerRunner.ReportedCode));
     }
 
     [Fact]
@@ -48,7 +48,7 @@ public abstract class BaseAddon : CoopAddon
         Assert.All(diagnostics, diagnostic => Assert.Equal(AddonAssemblyNameAnalyzer.DiagnosticId, diagnostic.Id));
         Assert.Equal(
             new[] { "ImplicitConstructorAddon", "ConstructorWithArgumentAddon", "PrivateConstructorAddon" },
-            diagnostics.Select(diagnostic => diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)));
+            diagnostics.Select(AnalyzerRunner.ReportedCode));
     }
 
     [Fact]

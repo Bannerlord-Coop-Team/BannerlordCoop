@@ -42,6 +42,6 @@ public class ThingHandler
         Assert.All(diagnostics, diagnostic => Assert.Equal(WeakSubscriptionAnalyzer.DiagnosticId, diagnostic.Id));
         Assert.Equal(
             new[] { "obj => System.Console.WriteLine(tag)", "HandleStatic" },
-            diagnostics.Select(diagnostic => diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)));
+            diagnostics.Select(AnalyzerRunner.ReportedCode));
     }
 }

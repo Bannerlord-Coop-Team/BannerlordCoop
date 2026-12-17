@@ -46,4 +46,8 @@ internal static class AnalyzerRunner
         var diagnostics = await compilation.WithAnalyzers(ImmutableArray.Create(analyzer)).GetAnalyzerDiagnosticsAsync();
         return diagnostics.OrderBy(diagnostic => diagnostic.Location.SourceSpan.Start).ToImmutableArray();
     }
+
+    /// <summary>The source code <paramref name="diagnostic"/> flags.</summary>
+    public static string ReportedCode(Diagnostic diagnostic) =>
+        diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan);
 }

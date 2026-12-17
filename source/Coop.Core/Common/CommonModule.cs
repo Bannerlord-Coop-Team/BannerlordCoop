@@ -43,6 +43,7 @@ public abstract class CommonModule : Module
 
         #region Network
         builder.RegisterType<NetworkConfig>().As<INetworkConfig>().SingleInstance();
+        builder.RegisterType<PeerTerminator>().As<IPeerTerminator>().InstancePerDependency();
         builder.RegisterGeneric(typeof(ReliableMessageBatcher<>))
             .As(typeof(IReliableMessageBatcher<>))
             .InstancePerDependency();

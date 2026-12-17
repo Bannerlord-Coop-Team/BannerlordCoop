@@ -17,7 +17,10 @@ public abstract class CoopObjectRegistry<T> where T : class
     /// </summary>
     public virtual IEnumerable<MethodBase> Constructors => Array.Empty<MethodBase>();
 
-    /// <summary>The methods that destroy an instance. When one runs on the server, clients destroy their copy. None by default.</summary>
+    /// <summary>
+    /// The instance methods of <typeparamref name="T"/> or a subclass that destroy the instance they run on, such as a
+    /// <c>Close()</c>. When one runs on the server, clients destroy their copy. None by default.
+    /// </summary>
     public virtual IEnumerable<MethodBase> DestroyMethods => Array.Empty<MethodBase>();
 
     /// <summary>

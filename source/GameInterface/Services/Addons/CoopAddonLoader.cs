@@ -61,14 +61,15 @@ public class CoopAddonLoader : ICoopAddonLoader
     /// <inheritdoc/>
     public AddonLoadResult LoadAddons()
     {
-        var skipped = new List<SkippedAddon>();
         var modules = getActiveModules().ToList();
+        var (addonFiles, filesSkipped) = fileFinder.FindAddonFiles(modules);
+        var skipped = new List<SkippedAddon>(filesSkipped);
         var activeModuleIds = new HashSet<string>(modules.Select(module => module.Id));
         var loaded = new List<(AddonFile File, CoopAddon Addon)>();
         // Two modules shipping the same addon would otherwise register its handlers twice.
         var loadedAssemblies = new HashSet<Assembly>();
 
-        var addonFiles = fileFinder.FindAddonFiles(modules, skipped);
+        // Keeps each assembly's first module, because a later file with the same assembly name loads as that same assembly.
         foreach (var addonFile in addonFiles)
         {
             if (!moduleIds.ContainsKey(addonFile.Assembly)) moduleIds.Add(addonFile.Assembly, addonFile.ModuleId);

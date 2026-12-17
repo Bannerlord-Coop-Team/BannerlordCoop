@@ -31,7 +31,7 @@ public class GenericHandlerReferenceTests
     {
         var factory = new Mock<IAutoRegistryFactory>();
         factory.Setup(f => f.IsManaged(It.IsAny<Type>())).Returns(true);
-        var builder = new AutoSyncFieldBuilder(factory.Object, new AutoSyncRegistry(), new AutoSyncConstantsBuilder());
+        var builder = new AutoSyncFieldBuilder(factory.Object, new AutoSyncRegistry(factory.Object), new AutoSyncConstantsBuilder());
         var field = AccessTools.Field(typeof(MapEvent), memberName);
 
         var result = builder.GetSubscription(new Debuggable<System.Reflection.FieldInfo>(field, false));

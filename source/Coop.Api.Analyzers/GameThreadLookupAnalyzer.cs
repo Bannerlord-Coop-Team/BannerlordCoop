@@ -95,8 +95,9 @@ public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
         var runOnGameThread = call.ArgumentList.Arguments
             .Where((argument, position) => ParameterNameOf(argument, position, target) == RunOnGameThreadParameter)
             .FirstOrDefault();
-        bool optedOut = runOnGameThread != null && model.GetConstantValue(runOnGameThread.Expression) is { HasValue: true, Value: false };
-        return !optedOut;
+        if (runOnGameThread == null) return true;
+
+        return model.GetConstantValue(runOnGameThread.Expression) is not { HasValue: true, Value: false };
     }
 
     private static string? ParameterNameOf(ArgumentSyntax argument, int position, IMethodSymbol target) =>
@@ -114,14 +115,18 @@ public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
         {
             if (model.GetOperation(call) is not IInvocationOperation subscribe) continue;
 
-            var handler = subscribe.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "handler")?.Value;
-            if (handler is not IDelegateCreationOperation { Target: IMethodReferenceOperation reference } ||
-                !SymbolEqualityComparer.Default.Equals(reference.Method.OriginalDefinition, method.OriginalDefinition)) continue;
-
-            if (RunsHandlerOnGameThread(call, subscribe.TargetMethod, model, coopHandler)) return true;
+            if (PassesAsHandler(subscribe, method) && RunsHandlerOnGameThread(call, subscribe.TargetMethod, model, coopHandler)) return true;
         }
 
         return false;
+    }
+
+    // True when the call's handler argument is a method reference to method.
+    private static bool PassesAsHandler(IInvocationOperation subscribe, IMethodSymbol method)
+    {
+        var handler = subscribe.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "handler")?.Value;
+        return handler is IDelegateCreationOperation { Target: IMethodReferenceOperation reference } &&
+            SymbolEqualityComparer.Default.Equals(reference.Method.OriginalDefinition, method.OriginalDefinition);
     }
 
     private sealed class Symbols
