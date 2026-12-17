@@ -107,5 +107,5 @@ The logs name the addon each time, and crash reports list the loaded addons.
 3. In a session, run `coop.addons.list` in the console on the server and on a client. It lists the addons that side
    loaded, and each addon, or part of one, it skipped with the reason.
 4. For more detail, check `Coop_server.log` and `Coop_client.log` for `Loaded coop addon`, followed by the addon's type,
-   version and file. Otherwise a `Skipping coop addon` line gives the reason, or a `could not create` line
-   when only one of its classes was skipped.
+   version and file. Otherwise a `Skipping coop addon` line gives the reason, or a `Coop addon ... failed` line
+   when only part of it, such as one class or its patches, was skipped.

@@ -25,7 +25,7 @@ public interface ICoopAddonLoader
     /// Each skipped addon file, or bin folder that can't be searched, is returned with the reason. Later calls return the
     /// same result, since a loaded assembly stays for the whole process.
     /// </summary>
-    (IReadOnlyList<CoopAddon> Addons, IReadOnlyList<(string File, string Reason)> Skipped) LoadAddons();
+    AddonLoadResult LoadAddons();
 
     /// <summary>The id of the module that ships <paramref name="assembly"/>, or null when it isn't an addon <see cref="LoadAddons"/> found.</summary>
     string GetModuleId(Assembly assembly);
@@ -42,7 +42,7 @@ public class CoopAddonLoader : ICoopAddonLoader
     private readonly string platformFolder;
     private readonly IOptionalAssemblyLoader assemblyLoader;
     private readonly Dictionary<Assembly, string> moduleIds = new Dictionary<Assembly, string>();
-    private (IReadOnlyList<CoopAddon> Addons, IReadOnlyList<(string File, string Reason)> Skipped)? result;
+    private AddonLoadResult result;
 
     // Win64_Shipping_Client on the game and the dedicated server's own folder on the server, taken from where co-op itself loaded.
     public CoopAddonLoader()
@@ -65,12 +65,12 @@ public class CoopAddonLoader : ICoopAddonLoader
     public string GetModuleId(Assembly assembly) => moduleIds.TryGetValue(assembly, out string moduleId) ? moduleId : null;
 
     /// <inheritdoc/>
-    public (IReadOnlyList<CoopAddon> Addons, IReadOnlyList<(string File, string Reason)> Skipped) LoadAddons() =>
+    public AddonLoadResult LoadAddons() =>
         result ??= LoadActiveModulesAddons();
 
-    private (IReadOnlyList<CoopAddon> Addons, IReadOnlyList<(string File, string Reason)> Skipped) LoadActiveModulesAddons()
+    private AddonLoadResult LoadActiveModulesAddons()
     {
-        var skipped = new List<(string File, string Reason)>();
+        var skipped = new List<SkippedAddon>();
         var modules = getActiveModules().ToList();
         var activeModuleIds = new HashSet<string>(modules.Select(module => module.Id));
         var loaded = new List<(AddonFile File, CoopAddon Addon)>();
@@ -96,7 +96,7 @@ public class CoopAddonLoader : ICoopAddonLoader
         }
 
         // Addons register in module load order, whichever module they're for.
-        return (loaded.OrderBy(entry => entry.File.LoadOrder).Select(entry => entry.Addon).ToList(), skipped);
+        return new AddonLoadResult(loaded.OrderBy(entry => entry.File.LoadOrder).Select(entry => entry.Addon).ToList(), skipped);
     }
 
     // Tries the modules shipping addons for one module in turn: that module itself, then the latest in load order, so an
@@ -138,7 +138,7 @@ public class CoopAddonLoader : ICoopAddonLoader
 
     // Null, with the reason added to skipped, when the file has no addon co-op can use.
     private CoopAddon LoadAddon(
-        AddonFile addonFile, HashSet<Assembly> loadedAssemblies, List<(string File, string Reason)> skipped)
+        AddonFile addonFile, HashSet<Assembly> loadedAssemblies, List<SkippedAddon> skipped)
     {
         if (!assemblyLoader.TryResolveTypes(addonFile.Assembly, out string failure))
         {
@@ -156,7 +156,7 @@ public class CoopAddonLoader : ICoopAddonLoader
     }
 
     private static void Skip(
-        List<(string File, string Reason)> skipped,
+        List<SkippedAddon> skipped,
         AddonFile addonFile,
         string reason,
         LogEventLevel level = LogEventLevel.Information,
@@ -167,12 +167,12 @@ public class CoopAddonLoader : ICoopAddonLoader
     }
 
     // For a failure that's already in the log, such as one IOptionalAssemblyLoader reported.
-    private static void AddLoggedSkip(List<(string File, string Reason)> skipped, string file, string reason) =>
-        skipped.Add((file, reason));
+    private static void AddLoggedSkip(List<SkippedAddon> skipped, string file, string reason) =>
+        skipped.Add(new SkippedAddon(file, reason));
 
     // Opens every addon file without resolving its types, so an addon for a mod that isn't installed is skipped quietly.
     private List<AddonFile> FindAddonFiles(
-        List<(string Id, string Folder)> modules, List<(string File, string Reason)> skipped)
+        List<(string Id, string Folder)> modules, List<SkippedAddon> skipped)
     {
         var addonFiles = new List<AddonFile>();
 
@@ -217,7 +217,7 @@ public class CoopAddonLoader : ICoopAddonLoader
     }
 
     // Co-op registers an assembly's types and patches once, so one CoopAddon class stands for the whole assembly.
-    private static CoopAddon CreateAddon(AddonFile addonFile, List<(string File, string Reason)> skipped)
+    private static CoopAddon CreateAddon(AddonFile addonFile, List<SkippedAddon> skipped)
     {
         var addonTypes = addonFile.Assembly.GetTypes()
             .Where(type => typeof(CoopAddon).IsAssignableFrom(type) && !type.IsAbstract && !type.ContainsGenericParameters)
@@ -246,7 +246,7 @@ public class CoopAddonLoader : ICoopAddonLoader
     }
 
     private static bool TryCreateAddon(
-        Type addonType, AddonFile addonFile, List<(string File, string Reason)> skipped, out CoopAddon addon)
+        Type addonType, AddonFile addonFile, List<SkippedAddon> skipped, out CoopAddon addon)
     {
         addon = null;
         CoopAddon candidate;
@@ -258,7 +258,7 @@ public class CoopAddonLoader : ICoopAddonLoader
         }
         catch (Exception e)
         {
-            Skip(skipped, addonFile, $"creating {addonType.FullName} threw {(e.InnerException ?? e).Message}", LogEventLevel.Warning, e);
+            Skip(skipped, addonFile, $"creating {addonType.FullName} threw {e.GetBaseException().Message}", LogEventLevel.Warning, e);
             return false;
         }
 

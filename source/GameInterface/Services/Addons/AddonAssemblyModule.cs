@@ -1,43 +1,23 @@
 ﻿using Autofac;
-using Common.Logging;
 using Coop.Api;
 using Coop.Api.Commands;
 using GameInterface.Services.Addons.Api;
 using GameInterface.Services.Addons.Commands;
-using Serilog;
 using System;
-using System.Collections.Generic;
-using System.Reflection;
 
 namespace GameInterface.Services.Addons;
 
 /// <summary>
-/// Registers the coop addon every active module ships, and the Coop.Api services addons use, so mods can add their own co-op support.
-/// Every session registers the same module, since loaded addons and their patches stay for the whole process.
+/// Registers a session's coop addons from the process's <see cref="ICoopAddonHost"/>, and the Coop.Api services addons use,
+/// so mods can add their own co-op support.
 /// </summary>
 public class AddonAssemblyModule : Autofac.Module
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<AddonAssemblyModule>();
+    private readonly ICoopAddonHost addonHost;
 
-    private readonly ICoopAddonLoader addonLoader;
-    private readonly Dictionary<Assembly, IReadOnlyList<string>> patchFailures = new Dictionary<Assembly, IReadOnlyList<string>>();
-
-    public AddonAssemblyModule()
-        : this(new CoopAddonLoader())
+    public AddonAssemblyModule(ICoopAddonHost addonHost)
     {
-        ConnectCoopApi();
-    }
-
-    internal AddonAssemblyModule(ICoopAddonLoader addonLoader)
-    {
-        this.addonLoader = addonLoader;
-    }
-
-    // Addon patches are static, so they resolve services through CoopServices from whichever session is active.
-    internal void ConnectCoopApi()
-    {
-        CoopServices.SetResolver(type => ContainerProvider.TryGetContainer(out var scope) ? scope.ResolveOptional(type) : null);
-        CoopLogManager.SetFactory(type => new CoopLogger(type, addonLoader.GetModuleId(type.Assembly)));
+        this.addonHost = addonHost;
     }
 
     protected override void Load(ContainerBuilder builder)
@@ -51,7 +31,7 @@ public class AddonAssemblyModule : Autofac.Module
         builder.RegisterType<CoopPlayers>().As<ICoopPlayers>().InstancePerDependency();
         builder.RegisterType<CoopChat>().As<ICoopChat>().InstancePerDependency();
 
-        var (addons, skipped) = addonLoader.LoadAddons();
+        var (addons, skipped) = addonHost.LoadAddons();
         var loadedAddons = new LoadedCoopAddons(skipped);
         foreach (var addon in addons)
         {
@@ -63,13 +43,12 @@ public class AddonAssemblyModule : Autofac.Module
             }
             catch (Exception e)
             {
-                Logger.Error(e, "Skipping coop addon {Addon}, its Register threw", addon.GetType().FullName);
-                loadedAddons.AddSkipped(assembly, $"{addon.GetType().FullName}.Register threw {e.Message}");
+                loadedAddons.AddFailure(assembly, $"{addon.GetType().FullName}.Register", e);
                 continue;
             }
 
             builder.RegisterModule(new AddonTypesModule(assembly));
-            builder.RegisterInstance(new AddonPatchRegistration(assembly, loadedAddons, patchFailures));
+            builder.RegisterInstance(new AddonPatchRegistration(assembly, loadedAddons, addonHost));
             registrar.ApplyTo(builder);
             loadedAddons.AddRegistered(assembly);
         }

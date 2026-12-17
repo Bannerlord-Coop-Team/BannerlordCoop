@@ -49,10 +49,7 @@ public class AddonRegistry<T> : AutoRegistryBase<T> where T : class
         }
         catch (Exception e)
         {
-            Logger.Error(e, "Coop addon {Assembly} could not register every object of {Registry}",
-                addonRegistry.GetType().Assembly.GetName().Name, addonRegistry.GetType().FullName);
-            loadedAddons.AddSkipped(addonRegistry.GetType().Assembly,
-                $"{addonRegistry.GetType().FullName}.{nameof(RegisterAllObjects)} threw {e.GetBaseException().Message}");
+            loadedAddons.AddFailure(addonRegistry.GetType().Assembly, $"{addonRegistry.GetType().FullName}.{nameof(RegisterAllObjects)}", e);
         }
     }
 

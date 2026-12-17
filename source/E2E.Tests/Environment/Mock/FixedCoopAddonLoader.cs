@@ -14,8 +14,7 @@ internal class FixedCoopAddonLoader : ICoopAddonLoader
         this.addons = addons;
     }
 
-    public (IReadOnlyList<CoopAddon> Addons, IReadOnlyList<(string File, string Reason)> Skipped) LoadAddons() =>
-        (addons, Array.Empty<(string, string)>());
+    public AddonLoadResult LoadAddons() => new AddonLoadResult(addons, Array.Empty<SkippedAddon>());
 
     public string GetModuleId(Assembly assembly) => null;
 }

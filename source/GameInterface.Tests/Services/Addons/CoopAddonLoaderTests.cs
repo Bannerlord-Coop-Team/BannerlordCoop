@@ -89,7 +89,7 @@ public class CoopAddonLoaderTests : IDisposable
         var (addons, skipped) = CreateLoader(first, second).LoadAddons();
 
         Assert.Single(addons);
-        Assert.Equal(("Shared.CoopAddon.dll", "another module's copy of it already loaded"), Assert.Single(skipped));
+        Assert.Equal(new SkippedAddon("Shared.CoopAddon.dll", "another module's copy of it already loaded"), Assert.Single(skipped));
     }
 
     // A broken addon must not stop the other mods' addons from loading.
@@ -120,7 +120,7 @@ public class CoopAddonLoaderTests : IDisposable
         var (addons, skipped) = CreateLoader(community).LoadAddons();
 
         Assert.Empty(addons);
-        Assert.Equal(("DiplomacyCoop.CoopAddon.dll", "it's for Diplomacy, which isn't active"), Assert.Single(skipped));
+        Assert.Equal(new SkippedAddon("DiplomacyCoop.CoopAddon.dll", "it's for Diplomacy, which isn't active"), Assert.Single(skipped));
     }
 
     // An outdated or broken addon of the mod's own must not leave the mod without co-op support.

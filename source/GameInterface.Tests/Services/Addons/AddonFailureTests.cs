@@ -238,7 +238,7 @@ public class BrokenHandler : IHandler
         builder.RegisterType<CoopCommandRegistry>().As<ICoopCommandRegistry>().SingleInstance();
         builder.RegisterType<CoopOwnHandler>().AsSelf().SingleInstance().AutoActivate();
         builder.RegisterType<CoopOwnRegistry>().SingleInstance();
-        builder.RegisterModule(new AddonAssemblyModule(addonLoader));
+        builder.RegisterModule(new AddonAssemblyModule(new CoopAddonHost(addonLoader)));
         return builder.Build();
     }
 

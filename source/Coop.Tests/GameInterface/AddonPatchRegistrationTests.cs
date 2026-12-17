@@ -29,7 +29,7 @@ public class AddonPatchRegistrationTests
     [Fact]
     public void Apply_APatchFailsToApply_UndoesTheAddonsOtherPatchesWithoutThrowing()
     {
-        var registration = CreateRegistration(new Dictionary<Assembly, IReadOnlyList<string>>(), out var loadedAddons);
+        var registration = CreateRegistration(CreateHost(), out var loadedAddons);
 
         registration.Apply();
 
@@ -47,7 +47,7 @@ public class AddonPatchRegistrationTests
         otherMod.Patch(
             AccessTools.Method(typeof(AddonPatchRegistrationTests), nameof(PatchTarget)),
             transpiler: new HarmonyMethod(typeof(AddonPatchRegistrationTests), nameof(OtherModsTranspiler)));
-        var registration = CreateRegistration(new Dictionary<Assembly, IReadOnlyList<string>>(), out var loadedAddons);
+        var registration = CreateRegistration(CreateHost(), out var loadedAddons);
 
         try
         {
@@ -71,8 +71,8 @@ public class AddonPatchRegistrationTests
     [Fact]
     public void PatchAll_OnReconnect_ListsTheFailedPatchesWithoutTryingThemAgain()
     {
-        var failures = new Dictionary<Assembly, IReadOnlyList<string>>();
-        CreateRegistration(failures, out _).Apply();
+        var addonHost = CreateHost();
+        CreateRegistration(addonHost, out _).Apply();
         patchAttempts = 0;
 
         var harmony = new Harmony("AddonPatchRegistrationTests.Coop");
@@ -88,7 +88,7 @@ public class AddonPatchRegistrationTests
                 Mock.Of<IAutoSyncPatcher>(),
                 Mock.Of<IGameInterfacePatchInstaller>(),
                 Array.Empty<HarmonyPatchCategoryRegistration>(),
-                new[] { CreateRegistration(failures, out var loadedAddons) }).PatchAll();
+                new[] { CreateRegistration(addonHost, out var loadedAddons) }).PatchAll();
 
             AssertSkipped(loadedAddons, PatchFailure);
             Assert.Equal(0, patchAttempts);
@@ -103,12 +103,13 @@ public class AddonPatchRegistrationTests
     {
     }
 
-    // Each registration stands for a session, which has its own list and shares the earlier sessions' failures.
-    private static AddonPatchRegistration CreateRegistration(
-        IDictionary<Assembly, IReadOnlyList<string>> failures, out LoadedCoopAddons loadedAddons)
+    private static CoopAddonHost CreateHost() => new CoopAddonHost(Mock.Of<ICoopAddonLoader>());
+
+    // Each registration stands for a session, which has its own list and shares the process's host.
+    private static AddonPatchRegistration CreateRegistration(ICoopAddonHost addonHost, out LoadedCoopAddons loadedAddons)
     {
-        loadedAddons = new LoadedCoopAddons(Array.Empty<(string, string)>());
-        return new AddonPatchRegistration(typeof(AddonPatchRegistrationTests).Assembly, loadedAddons, failures);
+        loadedAddons = new LoadedCoopAddons(Array.Empty<SkippedAddon>());
+        return new AddonPatchRegistration(typeof(AddonPatchRegistrationTests).Assembly, loadedAddons, addonHost);
     }
 
     private static void AssertSkipped(LoadedCoopAddons loadedAddons, params string[] reasons)

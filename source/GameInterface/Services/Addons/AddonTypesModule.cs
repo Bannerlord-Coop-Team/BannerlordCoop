@@ -62,7 +62,9 @@ internal class AddonTypesModule : OptionalAssemblyModule
         {
             var scope = context.Resolve<ILifetimeScope>();
             var loadedAddons = context.Resolve<ILoadedCoopAddons>();
-            return new AddonCommand(type, () => (ICoopCommand)scope.Resolve(type), reason => loadedAddons.AddSkipped(assembly, reason));
+            Func<ICoopCommand> create = () => (ICoopCommand)scope.Resolve(type);
+            Action<string> reportSkipped = reason => loadedAddons.AddSkipped(assembly, reason);
+            return new AddonCommand(type, create, reportSkipped);
         }).InstancePerDependency();
     }
 
@@ -79,8 +81,7 @@ internal class AddonTypesModule : OptionalAssemblyModule
             }
             catch (Exception e)
             {
-                Logger.Error(e, "Coop addon {Assembly} could not create {Type}, so it was skipped", assembly.GetName().Name, addonType.FullName);
-                loadedAddons.AddSkipped(assembly, $"creating {addonType.FullName} threw {e.GetBaseException().Message}");
+                loadedAddons.AddFailure(assembly, $"creating {addonType.FullName}", e);
             }
         }
     }

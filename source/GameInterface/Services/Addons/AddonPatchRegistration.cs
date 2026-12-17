@@ -17,18 +17,13 @@ public sealed class AddonPatchRegistration
 
     private readonly Assembly assembly;
     private readonly ILoadedCoopAddons loadedAddons;
-    private readonly IDictionary<Assembly, IReadOnlyList<string>> patchFailures;
+    private readonly ICoopAddonHost addonHost;
 
-    /// <param name="patchFailures">
-    /// Why each addon's patches failed, empty for an addon whose patches applied. Shared by every session, because patches
-    /// stay for the whole process.
-    /// </param>
-    public AddonPatchRegistration(
-        Assembly assembly, ILoadedCoopAddons loadedAddons, IDictionary<Assembly, IReadOnlyList<string>> patchFailures)
+    public AddonPatchRegistration(Assembly assembly, ILoadedCoopAddons loadedAddons, ICoopAddonHost addonHost)
     {
         this.assembly = assembly;
         this.loadedAddons = loadedAddons;
-        this.patchFailures = patchFailures;
+        this.addonHost = addonHost;
     }
 
     /// <summary>
@@ -37,13 +32,7 @@ public sealed class AddonPatchRegistration
     /// </summary>
     public void Apply()
     {
-        if (!patchFailures.TryGetValue(assembly, out var failures))
-        {
-            failures = Patch();
-            patchFailures.Add(assembly, failures);
-        }
-
-        foreach (string failure in failures)
+        foreach (string failure in addonHost.PatchOnce(assembly, Patch))
         {
             loadedAddons.AddSkipped(assembly, failure);
         }
@@ -59,11 +48,10 @@ public sealed class AddonPatchRegistration
         }
         catch (Exception e)
         {
-            Logger.Error(e, "Skipping the patches of {Assembly}, one failed to apply", assembly.GetName().Name);
-            failures.Add($"one of its patches failed to apply: {e.GetBaseException().Message}");
-            Remove(harmony, failures);
+            failures.Add(loadedAddons.AddFailure(assembly, "applying its patches", e));
         }
 
+        if (failures.Count > 0) Remove(harmony, failures);
         return failures;
     }
 
