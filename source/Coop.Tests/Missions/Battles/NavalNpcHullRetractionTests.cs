@@ -210,7 +210,7 @@ public class NavalNpcHullRetractionTests
             var deployment = new Mock<IBattleDeploymentCoordinator>();
             deployment.SetupGet(d => d.IsCommitted).Returns(true);
 
-            Engine.SetupGet(e => e.Hulls).Returns(() => LiveHulls);
+            Engine.Setup(e => e.ContainsHull(It.IsAny<MissionObject>())).Returns((MissionObject hull) => LiveHulls.Contains(hull));
             Engine.Setup(e => e.AgentsOnDeck(It.IsAny<MissionObject>())).Returns(Array.Empty<Agent>());
             Engine.Setup(e => e.ParkHullAgents(It.IsAny<MissionObject>())).Returns(Array.Empty<HullSwapAgent>());
             Engine.Setup(e => e.GetFrame(It.IsAny<MissionObject>())).Returns(MatrixFrame.Identity);

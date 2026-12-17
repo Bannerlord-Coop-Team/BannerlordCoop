@@ -99,30 +99,6 @@ internal class LordConversationsCampaignBehaviorPatches
         return false;
     }
 
-    [HarmonyPatch(nameof(LordConversationsCampaignBehavior.conversation_talk_lord_freed_to_lord_capture_on_consequence))]
-    [HarmonyPrefix]
-    public static bool ConversationTalkLordFreedToLordCaptureOnConsequencePrefix()
-    {
-        Campaign.Current.CurrentConversationContext = ConversationContext.Default;
-
-        var message = new TakeLordPrisoner(Campaign.Current.MainParty.Party, Hero.OneToOneConversationHero);
-        MessageBroker.Instance.Publish(null, message);
-        MarkFreedLordConversationHandled(Hero.OneToOneConversationHero);
-
-        return false;
-    }
-
-    [HarmonyPatch(nameof(LordConversationsCampaignBehavior.conversation_talk_lord_freed_to_lord_release_on_consequence))]
-    [HarmonyPrefix]
-    public static bool ConversationTalkLordFreedToLordReleaseOnConsequencePrefix()
-    {
-        var message = new LordFreedToRelease(Hero.MainHero, Hero.OneToOneConversationHero);
-        MessageBroker.Instance.Publish(null, message);
-        MarkFreedLordConversationHandled(Hero.OneToOneConversationHero);
-
-        return false;
-    }
-
     private static void MarkFreedLordConversationHandled(Hero conversationHero)
     {
         var pendingHeroes = PlayerEncounter.Current?._capturedAlreadyPrisonerHeroes;

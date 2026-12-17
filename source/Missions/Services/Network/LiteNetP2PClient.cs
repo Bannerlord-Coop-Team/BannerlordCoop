@@ -167,6 +167,8 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
 
         netManager = new NetManager(this)
         {
+            // Pools each received reader after its callback, so receive paths must copy what they keep.
+            AutoRecycle = true,
             NatPunchEnabled = true,
             DisconnectTimeout = (int)Config.DisconnectTimeout.TotalMilliseconds,
             PingInterval = (int)Config.PingInterval.TotalMilliseconds,

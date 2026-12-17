@@ -31,7 +31,6 @@ internal sealed partial class LordBarterHandler
             playerHero,
             playerParty,
             targetHero,
-            targetParty,
             parties.PlayerSide,
             parties.OpponentSide);
 
@@ -43,7 +42,6 @@ internal sealed partial class LordBarterHandler
         Hero playerHero,
         MobileParty playerParty,
         Hero targetHero,
-        MobileParty targetParty,
         IEnumerable<MobileParty> playerSide,
         IEnumerable<MobileParty> opponentSide)
     {
@@ -55,7 +53,6 @@ internal sealed partial class LordBarterHandler
                     playerHero,
                     playerParty,
                     targetHero,
-                    targetParty,
                     playerSide,
                     opponentSide)
                 : barterable.GetValueForFaction(targetHero.Clan);
@@ -66,11 +63,10 @@ internal sealed partial class LordBarterHandler
 
     // Mirrors SafePassageBarterable.GetUnitValueForFaction. The native method
     // cannot run on the dedicated server because it requires PlayerEncounter.
-    private static int CalculateSafePassageValue(
+    internal static int CalculateSafePassageValue(
         Hero playerHero,
         MobileParty playerParty,
         Hero targetHero,
-        MobileParty targetParty,
         IEnumerable<MobileParty> playerSide,
         IEnumerable<MobileParty> opponentSide)
     {
@@ -81,10 +77,11 @@ internal sealed partial class LordBarterHandler
 
         var price = (int)((wealth * wealthFactor) + 1000f);
         price /= 2;
+        // Vanilla values the other side of the barter here, which is the player's party and hero
         price += (int)(0.3f * wealthFactor *
-                       Campaign.Current.Models.ValuationModel.GetMilitaryValueOfParty(targetParty));
+                       Campaign.Current.Models.ValuationModel.GetMilitaryValueOfParty(playerParty));
         price += (int)(0.3f * wealthFactor *
-                       Campaign.Current.Models.ValuationModel.GetValueOfHero(targetHero));
+                       Campaign.Current.Models.ValuationModel.GetValueOfHero(playerHero));
         if (playerHero.GetPerkValue(DefaultPerks.Trade.MarketDealer))
             price += MathF.Round(price * DefaultPerks.Trade.MarketDealer.PrimaryBonus);
 
@@ -107,21 +104,14 @@ internal sealed partial class LordBarterHandler
         return MathF.Clamp(playerStrength / opponentStrength, 0f, 1f);
     }
 
-    private static float CalculatePlayerWealth(Hero playerHero, MobileParty playerParty)
+    private static int CalculatePlayerWealth(Hero playerHero, MobileParty playerParty)
     {
-        var wealth = (float)playerHero.Gold;
-        foreach (var item in playerParty.ItemRoster)
-        {
-            wealth += (float)item.EquipmentElement.Item.Value * item.Amount;
-            if (wealth >= int.MaxValue)
-            {
-                wealth = int.MaxValue;
-                break;
-            }
-        }
-
-        wealth = MathF.Clamp(wealth, 0f, int.MaxValue);
-        return wealth + 3000f + (playerHero.Clan.Renown * 50f);
+        // Sum gold and goods exactly, then convert to float in the clamp as vanilla does.
+        // A running float sum can lose precision past 16.7M.
+        long goldAndGoods = playerHero.Gold + playerParty.ItemRoster.Sum(item =>
+            (long)item.EquipmentElement.Item.Value * item.Amount);
+        var wealth = (int)MathF.Clamp((float)goldAndGoods, 0f, int.MaxValue);
+        return wealth + 3000 + (int)(playerHero.Clan.Renown * 50f);
     }
 
     private static float CalculateWealthFactor(float strengthRatio, MobileParty playerParty)

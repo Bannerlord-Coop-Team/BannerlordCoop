@@ -1,14 +1,26 @@
-﻿using System.Xml;
+﻿using GameInterface.Services.MapEvents.PlayerPartyInteractions;
+using System.Xml;
 
 namespace GameInterface.Services.Barters;
 
 public interface IBarterPrefabEditor : IGameAbstraction
 {
     void AddSpousePortrait(XmlNode root);
+
+    // Adds the ship thumbnail a player trade ship item shows in place of its image.
+    void AddShipThumbnail(XmlNode root);
+
+    // Adds the Ships toggle and list to a side panel of the barter screen, and leaves any other list panel as it is.
+    void AddShipColumn(XmlNode listPanel);
 }
 
 public class BarterPrefabEditor : IBarterPrefabEditor
 {
+    public const string ShipListIdSuffix = "PanelShipsList";
+
+    // Vanilla's barter screen spaces each column's gamepad indexes this far apart.
+    public const int ColumnIndexStep = 1000;
+
     public void AddSpousePortrait(XmlNode root)
     {
         var portrait = root.SelectSingleNode("./Children/ImageIdentifierWidget[@Id='ImageIdentifierWidget']");
@@ -37,5 +49,73 @@ public class BarterPrefabEditor : IBarterPrefabEditor
 
         root.SelectSingleNode("./Children").ReplaceChild(portraits, portrait);
         ((XmlElement)root).SetAttribute("ImageIdentifierWidget", "Portraits\\HeroPortrait\\ImageIdentifierWidget");
+    }
+
+    public void AddShipThumbnail(XmlNode root)
+    {
+        var children = root.SelectSingleNode("./Children");
+        if (children == null || children.SelectSingleNode("./ShipThumbnailWidget[@Id='ShipThumbnail']") != null) return;
+
+        // Fits the 16:9 thumbnail to the item width, the way War Sails' port list shows it.
+        var thumbnail = root.OwnerDocument.CreateElement("ShipThumbnailWidget");
+        thumbnail.SetAttribute("Id", "ShipThumbnail");
+        thumbnail.SetAttribute("IsVisible", $"@{nameof(PlayerPartyShipBarterItemVM.IsShip)}");
+        thumbnail.SetAttribute("DoNotAcceptEvents", "true");
+        thumbnail.SetAttribute("WidthSizePolicy", "StretchToParent");
+        thumbnail.SetAttribute("HeightSizePolicy", "CoverChildren");
+        thumbnail.SetAttribute("VerticalAlignment", "Center");
+        thumbnail.SetAttribute("SpriteBrush", "Naval.ShipThumbnails");
+        thumbnail.SetAttribute("PrefabId", $"@{nameof(PlayerPartyShipBarterItemVM.ShipPrefabId)}");
+        children.AppendChild(thumbnail);
+    }
+
+    public void AddShipColumn(XmlNode listPanel)
+    {
+        var panelId = listPanel.Attributes?["Id"]?.Value;
+        var isRightSide = panelId == "RightPanelListPanel";
+        if (!isRightSide && panelId != "LeftPanelListPanel") return;
+
+        var children = listPanel.SelectSingleNode("./Children");
+        var side = isRightSide ? "Right" : "Left";
+        var listId = side + ShipListIdSuffix;
+        if (children == null || children.SelectSingleNode($"./NavigatableListPanel[@Id='{listId}']") != null) return;
+
+        var transferAll = isRightSide ? nameof(PlayerPartyBarterVM.ExecuteTransferAllRightShip) : nameof(PlayerPartyBarterVM.ExecuteTransferAllLeftShip);
+        var shipList = isRightSide ? nameof(PlayerPartyBarterVM.RightShipList) : nameof(PlayerPartyBarterVM.LeftShipList);
+        var fragment = listPanel.OwnerDocument.CreateDocumentFragment();
+        fragment.InnerXml =
+            $"<BarterToggleTuple ListPanel='..\\{listId}' Parameter.ToggleTitleLbl='@{nameof(PlayerPartyBarterVM.ShipLbl)}' Parameter.ToggleValueLbl='' " +
+                $"Parameter.TransferAllAction='{transferAll}' WidgetToClose='..\\{listId}' RenderLate='true' />" +
+            $"<NavigatableListPanel Id='{listId}' DataSource='{{{shipList}}}' WidthSizePolicy='StretchToParent' HeightSizePolicy='CoverChildren' " +
+                "StackLayout.LayoutMethod='VerticalTopToBottom' MarginTop='2'>" +
+                "<ItemTemplate><BarterItemTuple /></ItemTemplate>" +
+            "</NavigatableListPanel>";
+        var toggle = (XmlElement)fragment.FirstChild;
+        var list = (XmlElement)fragment.LastChild;
+        if (isRightSide)
+        {
+            toggle.SetAttribute("Parameter.IsRightSideItem", "true");
+            ((XmlElement)list.SelectSingleNode("./ItemTemplate/BarterItemTuple")).SetAttribute("Parameter.IsRightSideItem", "true");
+            list.SetAttribute("MarginLeft", "3");
+        }
+
+        // Others is the Misc column, which stays at the bottom. Without it the Ships column just goes last.
+        var othersToggle = children.SelectSingleNode($"./BarterToggleTuple[@ListPanel='..\\{side}PanelOthersList']") as XmlElement;
+        var othersList = children.SelectSingleNode($"./NavigatableListPanel[@Id='{side}PanelOthersList']") as XmlElement;
+        if (othersList != null && int.TryParse(othersToggle?.GetAttribute("GamepadNavigationIndex"), out var othersIndex))
+        {
+            // Ships take the Others gamepad indexes and Others moves a column on, so gamepad order follows the column order.
+            SetColumnIndexes(toggle, list, othersIndex);
+            SetColumnIndexes(othersToggle, othersList, othersIndex + ColumnIndexStep);
+        }
+        children.InsertBefore(fragment, othersToggle);
+    }
+
+    // Like vanilla's other columns, the list's items take every index after its toggle up to the next column's toggle.
+    private static void SetColumnIndexes(XmlElement toggle, XmlElement list, int toggleIndex)
+    {
+        toggle.SetAttribute("GamepadNavigationIndex", toggleIndex.ToString());
+        list.SetAttribute("MinIndex", (toggleIndex + 1).ToString());
+        list.SetAttribute("MaxIndex", (toggleIndex + ColumnIndexStep - 1).ToString());
     }
 }

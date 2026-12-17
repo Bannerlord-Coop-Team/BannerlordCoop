@@ -1605,6 +1605,67 @@ public class MountedPuppetMovementTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void OnFootFollow_ReleasesTheTargetFrameOnlyWhileTheOwnerOutrunsIt()
+    {
+        using var fixture = new MissionEngineFixture();
+        var peer = Clients.First();
+
+        peer.Call(() =>
+        {
+            var mock = CreateMovementMission(fixture, peer);
+            Agent puppet = SpawnRider(mock);
+            Assert.True(AgentMirror.TryGet(puppet, out var puppetMirror));
+            var interpolator = new AgentPositionInterpolator(Mock.Of<ILocationNpcAuthorityState>());
+
+            AgentMovementLockedState FollowAt(float ownerSpeed)
+            {
+                interpolator.SetRiderTarget(
+                    puppet,
+                    CreateAgentData(new Vec3(1f, 0f, 0f), Vec2.Forward, ownerSpeed, mountData: null));
+                interpolator.Tick(1f / 60f);
+                return puppetMirror.MovementLockedState;
+            }
+
+            // 3.2 m/s sits between the retake and release speeds, so the puppet keeps the state it already had.
+            Assert.Equal(AgentMovementLockedState.FrameLocked, FollowAt(1f));
+            Assert.Equal(AgentMovementLockedState.FrameLocked, FollowAt(3.2f));
+            Assert.Equal(AgentMovementLockedState.None, FollowAt(5f));
+            Assert.Equal(Vec2.Forward, puppet.MovementInputVector);
+            Assert.Equal(AgentMovementLockedState.None, FollowAt(3.2f));
+            Assert.Equal(AgentMovementLockedState.FrameLocked, FollowAt(2f));
+        });
+    }
+
+    [Fact]
+    public void OnFootFollow_StopsARunningPuppetWithoutLockingItWhenItsOwnerSamplesStop()
+    {
+        using var fixture = new MissionEngineFixture();
+        var peer = Clients.First();
+
+        peer.Call(() =>
+        {
+            var mock = CreateMovementMission(fixture, peer);
+            Agent puppet = SpawnRider(mock);
+            Assert.True(AgentMirror.TryGet(puppet, out var puppetMirror));
+            var interpolator = new AgentPositionInterpolator(Mock.Of<ILocationNpcAuthorityState>());
+            interpolator.SetRiderTarget(
+                puppet,
+                CreateAgentData(new Vec3(1f, 0f, 0f), Vec2.Forward, 5f, mountData: null));
+            interpolator.Tick(1f / 60f);
+            puppet.MovementInputVector = Vec2.Forward;
+            puppetMirror.MovementFlags = Agent.MovementControlFlag.Forward;
+
+            // Past the stale target timeout.
+            interpolator.Tick(2f);
+
+            Assert.Equal(AgentMovementLockedState.None, puppetMirror.MovementLockedState);
+            Assert.Equal(Vec2.Zero, puppet.MovementInputVector);
+            Assert.Equal(Agent.MovementControlFlag.None, puppetMirror.MovementFlags);
+            Assert.False(interpolator.TryGetTargetFrame(puppet, out _, out _, out _));
+        });
+    }
+
+    [Fact]
     public void OnFootFollow_DiscardsTheTargetWhenThePuppetReachesZeroHealth()
     {
         using var fixture = new MissionEngineFixture();

@@ -54,5 +54,5 @@ internal class PlayerPartyPvpRules : IPlayerPartyPvpRules
     }
 
     private static bool HasResponseTimer(ModOptions options)
-        => options.PvpResponseTimerSeconds > 0;
+        => options.PvpResponseTimerSeconds > ModOptionsData.DisabledPvpResponseTimerSeconds;
 }
