@@ -66,7 +66,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
 
         handler = new ServerBattleCompletionHandler(
             broker,
-            Mock.Of<INetwork>(),
+            network,
             missionManager,
             objectManager.Object,
             playerManager,
