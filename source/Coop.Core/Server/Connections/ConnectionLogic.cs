@@ -66,7 +66,7 @@ public class ConnectionLogic : IConnectionLogic
     }
 
     public TransferSaveState SetTransferSaveState(Player acknowledgedPlayer) =>
-        ChangeState(CreateTransferSaveState(acknowledgedPlayer));
+        ChangeState(new TransferSaveState(this, context.CreateJoinSaveTransfer(), acknowledgedPlayer));
 
     private TState ChangeState<TState>(TState newState) where TState : IConnectionState
     {
@@ -96,18 +96,12 @@ public class ConnectionLogic : IConnectionLogic
         return new Dictionary<Type, Func<IConnectionState>>
         {
             [typeof(ResolveCharacterState)] = () => new ResolveCharacterState(this, context.MessageBroker, context.Network, context.ModuleValidator, context.PlayerManager, context.PlayerPartyRestorer, context.ObjectManager, context.ModuleInfoProvider, context.ModuleNameProvider, context.ExistingPlayerSender, context.SteamBanList, context.JoinValidationDenialLog),
-            [typeof(CreateCharacterState)] = () => new CreateCharacterState(this, context.ObjectManager, context.MessageBroker, context.Network, context.HeroInterface, context.PlayerManager, context.PlayerCreationRollback, context.ExistingPlayerSender),
+            [typeof(CreateCharacterState)] = () => new CreateCharacterState(this, context.ObjectManager, context.MessageBroker, context.Network, context.HeroInterface, context.PlayerManager, context.PlayerCreationRollback, context.ExistingPlayerSender, context.AdvancedStartInterface),
             [typeof(LoadingState)] = () => new LoadingState(this, context.MessageBroker, context.Network, context.JoinCampaignBaselineSender, context.JoinCampaignKingdomBaseLineSender, context.ConnectionMessageQueue, context.Coalescer),
             [typeof(CampaignState)] = () => new CampaignState(this, context.MessageBroker),
             [typeof(MissionState)] = () => new MissionState(this, context.MessageBroker),
         };
     }
-
-    // Kept out of the table because it needs the acknowledged player; SetTransferSaveState is its only caller.
-    private TransferSaveState CreateTransferSaveState(Player acknowledgedPlayer) => new TransferSaveState(
-        this, context.MessageBroker, context.Network, context.CoopSessionProvider, context.SaveInterface,
-        context.ConnectionMessageQueue, context.Coalescer, context.AttachmentIdMapper, context.ServerOptionsProvider,
-        context.LootShipHold, context.PlayerManager, acknowledgedPlayer);
 
     public void Dispose()
     {

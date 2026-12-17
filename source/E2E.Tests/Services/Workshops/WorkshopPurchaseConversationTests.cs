@@ -2,6 +2,7 @@
 using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using GameInterface.CoopSessionData;
 using GameInterface.Services.Actions.Messages;
 using GameInterface.Services.Actions.Patches;
 using GameInterface.Services.Clans.Messages;
@@ -10,7 +11,6 @@ using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.Workshops.Commands;
-using GameInterface.Services.Workshops.Interfaces;
 using HarmonyLib;
 using WarehouseOwnerChanged = GameInterface.Services.Workshops.Messages.ChangeWorkshopOwner;
 using WarehouseOwnerChangedEvent = GameInterface.Services.Workshops.Messages.WorkshopOwnerChanged;
@@ -104,7 +104,6 @@ public class WorkshopPurchaseConversationTests : IDisposable
                 expectedDispatchedWorkshop = serverWorkshop;
                 expectedDispatchedOldOwner = serverOldOwner;
                 observedOwnerChangeDispatches = 0;
-                Server.Resolve<ISessionWorkshopPlayerDataInterface>().AddPlayerKeys(state.BuyerId);
 
                 harmony.Patch(
                     AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnWorkshopOwnerChanged)),
@@ -134,6 +133,15 @@ public class WorkshopPurchaseConversationTests : IDisposable
 
         AssertWorkshopOwnedByBuyer(Server, state, expectedBuyerGold: 1000, expectedSellerGold: 0);
         Assert.Single(Server.NetworkSentMessages.GetMessages<WarehouseOwnerChanged>());
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetId(serverWorkshop.Settlement, out var settlementId));
+
+            // The buyer never announced their warehouse keys, so the owner change has to add them.
+            var workshopPlayerData = Server.Resolve<ICoopSessionProvider>().CoopSession.WorkshopPlayerData;
+            var warehouseSlots = Assert.Contains(state.BuyerId, workshopPlayerData.PlayerWarehouseRosterPerSettlement);
+            Assert.Contains(warehouseSlots, slot => slot.Key == settlementId);
+        });
         foreach (var environmentClient in Clients)
         {
             AssertWorkshopOwnedByBuyer(environmentClient, state, expectedBuyerGold: 1000, expectedSellerGold: 0);

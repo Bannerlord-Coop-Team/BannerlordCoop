@@ -474,7 +474,6 @@ public class BattlePuppetTeamOwnershipTests : MissionTestEnvironment
             var teams = new Mock<IBattleTeamResolver>();
             teams.Setup(t => t.ResolveReplicatedTeam(BattleSideEnum.Defender, false)).Returns(mission.DefenderTeam.Shell);
             var engine = new Mock<INavalShipEngine>();
-            engine.SetupGet(e => e.Hulls).Returns(new List<MissionObject>());
             deployment.SetupGet(d => d.IsTeamSetupOver).Returns(true);
             Formation noFormation = null!;
             engine.Setup(e => e.SpawnForeignHull(It.IsAny<BattleShipSpawnData>(), It.IsAny<Team>(), out noFormation))
@@ -554,7 +553,7 @@ public class BattlePuppetTeamOwnershipTests : MissionTestEnvironment
             teams.Setup(t => t.ResolveReplicatedTeam(BattleSideEnum.Defender, false)).Returns(mission.DefenderTeam.Shell);
             var engine = new Mock<INavalShipEngine>();
             var copy = MissionTestObjects.CreateHull();
-            engine.SetupGet(e => e.Hulls).Returns(new List<MissionObject> { copy });
+            engine.Setup(e => e.ContainsHull(copy)).Returns(true);
             bool initialShipsDeployed = false;
             deployment.SetupGet(d => d.IsTeamSetupOver).Returns(() => initialShipsDeployed);
             Formation noFormation = null!;

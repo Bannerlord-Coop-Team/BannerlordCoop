@@ -26,7 +26,7 @@ namespace E2E.Tests.Services.Missions;
 /// hooks, but <see cref="CoopAgentOrigin"/>'s three casualty hooks are empty, so
 /// <see cref="CoopTroopSupplier.NumRemovedTroops"/> is frozen at 0 and the engine never asks for another
 /// troop. These tests pin the missing origin→supplier feedback (seed-scoped, one-shot per origin) and the
-/// native contract the fix relies on.
+/// native contract the fix relies on. Also covers <see cref="MissionSpawnCapacityPatch.ClampReinforcements"/>.
 /// </summary>
 public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
 {
@@ -43,11 +43,12 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
     /// <summary>A populated supplier whose origins resolve a real registered character. The party id is
     /// deliberately unresolvable — the casualty hooks under test don't need a party, and the origins then
     /// take the simple (party-less) path through the removal prefix.</summary>
-    private static CoopTroopSupplier CreateSuppliedSupplier(IObjectManager objectManager, string characterId, int reserveCount)
+    private static CoopTroopSupplier CreateSuppliedSupplier(IObjectManager objectManager, string characterId, int reserveCount,
+        int battleSize = 1000)
     {
         var supplier = new CoopTroopSupplier("M1", BattleSideEnum.Defender, objectManager, new BattleAgentBudget());
         supplier.SetReserve(new[] { new PartyReserve("unresolvable-party", 0, Entries(characterId, reserveCount)) },
-            sideTotal: reserveCount, playerOwnedParties: 0, authoritativeBattleSize: 1000);
+            sideTotal: reserveCount, playerOwnedParties: 0, authoritativeBattleSize: battleSize);
         return supplier;
     }
 
@@ -239,6 +240,67 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             origins[299].SetKilled();
             phase.NumberActiveTroops = context.NumberOfActiveTroops;
             Assert.Equal(300, context.ComputeWaveBatch(phase));
+        });
+    }
+
+    [Fact]
+    public void ClampReinforcements_CountsOnlyActiveHumansAgainstTheBattleSize()
+    {
+        using var fixture = new MissionEngineFixture();
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            var mock = fixture.CreateMission(client);
+            var troop = Game.Current.PlayerTroop;
+            var defender = mock.SpawnAgent(new AgentBuildData(troop).Team(mock.DefenderTeam.Shell));
+            mock.SpawnAgent(new AgentBuildData(troop).Team(mock.AttackerTeam.Shell));
+            var budget = new BattleAgentBudget();
+
+            // No mount yet: live equals active humans, so this pins the shortcut bound.
+            Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 3, number: 2));
+
+            var mount = mock.SpawnMount();
+            Assert.True(AgentMirror.TryGet(mount, out var horse));
+            horse.IsHuman = false;
+
+            Assert.Equal(2, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 5, number: 2)); // 3 live fit: shortcut
+            Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 3, number: 2)); // the mount takes no slot
+            Assert.Equal(0, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 2, number: 2)); // both humans fill it
+            Assert.True(AgentMirror.TryGet(defender, out var removed));
+            removed.IsActive = false;
+            Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 2, number: 2)); // one slot freed
+            Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 3, number: 1)); // room for 2, never more than asked
+            Assert.Equal(2, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 0, number: 2)); // no battle size yet: left to the render clamp
+        });
+    }
+
+    [Fact]
+    public void ReinforcementDrip_AtTheBattleSize_KeepsTheReservedTroops()
+    {
+        var characterId = CreateRegisteredObject<CharacterObject>();
+        using var fixture = new MissionEngineFixture();
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            var mock = fixture.CreateMission(client);
+            var troop = Game.Current.PlayerTroop;
+            mock.SpawnAgent(new AgentBuildData(troop).Team(mock.DefenderTeam.Shell));
+            mock.SpawnAgent(new AgentBuildData(troop).Team(mock.AttackerTeam.Shell));
+            var supplier = CreateSuppliedSupplier(client.ObjectManager, characterId, reserveCount: 2, battleSize: 2);
+            var context = new MissionBattleSideSpawnContext(
+                new StubBattleSpawnLogic(default), BattleSideEnum.Defender, supplier, isPlayerSide: true);
+            context._reservedTroops.AddRange(supplier.SupplyTroops(2));
+            BattleSpawnGate.BeginBattle("battle-size-drip");
+            try
+            {
+                // The two active humans already fill the battle size, so the native one-troop drip spawns nothing.
+                Assert.Equal(0, context.SpawnTroops(1, isReinforcement: true));
+                Assert.Equal(2, context.ReservedTroopsCount);
+            }
+            finally
+            {
+                BattleSpawnGate.EndBattle();
+            }
         });
     }
 
