@@ -14,11 +14,6 @@ namespace GameInterface.AutoSync;
 
 public class AutoSyncRegistry : IAutoSyncRegistry
 {
-    private static readonly HashSet<Type> SupportedCollections = new HashSet<Type>
-    {
-        typeof(List<>), typeof(MBList<>), typeof(Queue<>), typeof(Dictionary<,>),
-    };
-
     public readonly Dictionary<Type, AutoSyncRegistryItem> Registrations = new Dictionary<Type, AutoSyncRegistryItem>();
 
     public readonly Dictionary<Type, AutoSyncRegistrySerializer> Serializers = new Dictionary<Type, AutoSyncRegistrySerializer>();
@@ -30,16 +25,20 @@ public class AutoSyncRegistry : IAutoSyncRegistry
     
     public readonly List<Action<object, object>> ReadonlySetters = new List<Action<object, object>>();
 
-    // Removes each member and target method AddAllOrNone added so far, newest first. Null outside of it.
+    // Removes each member and target method AddAddonMembers added so far, newest first. Null outside of it.
     private Stack<Action> undoAdds;
 
+    // Co-op's own members skip the addon-only checks, because they're added before co-op's protobuf surrogates.
+    private bool addingAddonMembers;
+
     /// <summary>
-    /// Runs <paramref name="add"/>, and removes every member and target method it added when it throws, so a coop addon's
-    /// auto sync that fails halfway doesn't sync the half it added.
+    /// Runs <paramref name="add"/> for a coop addon, with the checks only addon members get, and removes every member and
+    /// target method it added when it throws, so an auto sync that fails halfway doesn't sync the half it added.
     /// </summary>
-    public void AddAllOrNone(Action add)
+    public void AddAddonMembers(Action add)
     {
         undoAdds = new Stack<Action>();
+        addingAddonMembers = true;
         try
         {
             add();
@@ -52,6 +51,7 @@ public class AutoSyncRegistry : IAutoSyncRegistry
         finally
         {
             undoAdds = null;
+            addingAddonMembers = false;
         }
     }
 
@@ -229,10 +229,12 @@ public class AutoSyncRegistry : IAutoSyncRegistry
         }
         else if (type.IsGenericType)
         {
-            var definition = type.GetGenericTypeDefinition();
-            bool isPropertyOwnerField = definition == typeof(PropertyOwner<>) && member is FieldInfo;
-            if (!SupportedCollections.Contains(definition) && !isPropertyOwnerField)
-                throw Unsupported("the only generic types it supports are List, MBList, Queue and Dictionary");
+            if (!AutoSyncPatchBuilder.IsSupportedGeneric(type.GetGenericTypeDefinition(), member is FieldInfo))
+            {
+                // Name drops the arity after the backtick, so List`1 reads as List.
+                string supported = string.Join(", ", AutoSyncPatchBuilder.SupportedCollections.Select(collection => collection.Name.Split('`')[0]));
+                throw Unsupported($"the only generic types it supports are {supported}");
+            }
             valueTypes = type.GetGenericArguments();
         }
         else
@@ -244,8 +246,7 @@ public class AutoSyncRegistry : IAutoSyncRegistry
         {
             if (valueType.IsArray || valueType.IsGenericType) throw Unsupported($"it holds another collection or generic type, {valueType}");
             if (valueType.Namespace == null) throw Unsupported($"{valueType} has no namespace");
-            // Only for an addon, because co-op's own members are added before its surrogates.
-            if (undoAdds != null && valueType.IsValueType && !RuntimeTypeModel.Default.CanSerialize(valueType))
+            if (addingAddonMembers && valueType.IsValueType && !RuntimeTypeModel.Default.CanSerialize(valueType))
                 throw Unsupported($"protobuf can't serialize the struct {valueType}, so it needs [ProtoContract]");
         }
 

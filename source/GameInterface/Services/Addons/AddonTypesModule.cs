@@ -75,7 +75,7 @@ internal class AddonTypesModule : OptionalAssemblyModule
         {
             try
             {
-                autoSyncRegistry.AddAllOrNone(() => scope.Resolve(service));
+                autoSyncRegistry.AddAddonMembers(() => scope.Resolve(service));
             }
             catch (Exception e)
             {

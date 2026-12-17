@@ -13,6 +13,16 @@ namespace GameInterface.AutoSync.Builders
 {
     public class AutoSyncPatchBuilder
     {
+        /// <summary>The generic collections a synced property or field can be, besides a field's <see cref="PropertyOwner{T}"/>.</summary>
+        internal static readonly IReadOnlyCollection<Type> SupportedCollections = new HashSet<Type>
+        {
+            typeof(List<>), typeof(MBList<>), typeof(Queue<>), typeof(Dictionary<,>),
+        };
+
+        /// <summary>True for a generic type definition AutoSync has a builder for.</summary>
+        internal static bool IsSupportedGeneric(Type definition, bool isField) =>
+            SupportedCollections.Contains(definition) || (isField && definition == typeof(PropertyOwner<>));
+
         private readonly IObjectManager objectManager;
         private readonly AutoSyncPropertyBuilder autoSyncPropertyBuilder;
         private readonly AutoSyncFieldBuilder autoSyncFieldBuilder;
@@ -79,7 +89,7 @@ namespace GameInterface.AutoSync.Builders
             {
                 var propertyInfo = propertyItem.Value;
 
-                ValidateType(propertyInfo.PropertyType);
+                ValidateType(propertyInfo.PropertyType, isField: false);
                 usings.Add(AutoSyncUtils.GetNamespace(propertyInfo.PropertyType));
 
                 if (!propertyInfo.PropertyType.IsGenericType && !propertyInfo.PropertyType.IsArray)
@@ -134,7 +144,7 @@ namespace GameInterface.AutoSync.Builders
             {
                 var fieldInfo = fieldItem.Value;
 
-                ValidateType(fieldInfo.FieldType);
+                ValidateType(fieldInfo.FieldType, isField: true);
                 usings.Add(AutoSyncUtils.GetNamespace(fieldInfo.FieldType));
                 if (!fieldInfo.FieldType.IsGenericType && !fieldInfo.FieldType.IsArray)
                 {
@@ -260,16 +270,11 @@ namespace GameInterface.AutoSync.Builders
             return type.IsGenericType && type.GetGenericTypeDefinition() == genericTypeDefinition;
         }
 
-        private void ValidateType(Type type)
+        // AutoSyncRegistry rejects these when they're added, so this only guards members registered some other way.
+        private static void ValidateType(Type type, bool isField)
         {
-            Type typeToVerify;
-            // TODO:Check if this is enough or if it needs to be restricted more to List,MBList,Queue
-            if (type.IsGenericType)
-                typeToVerify = type.GetGenericArguments()[0];
-            else if (type.IsArray)
-                typeToVerify = type.GetElementType();
-            else
-                typeToVerify = type;
+            if (type.IsGenericType && !IsSupportedGeneric(type.GetGenericTypeDefinition(), isField))
+                throw new NotSupportedException($"AutoSync has no builder for {type}");
         }
     }
 }

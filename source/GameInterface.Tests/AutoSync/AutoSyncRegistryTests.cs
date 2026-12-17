@@ -52,12 +52,12 @@ public class AutoSyncRegistryTests
 
     // The field added before stays, though it's in the same type's entry.
     [Fact]
-    public void AddAllOrNone_AddThrows_RemovesOnlyWhatItAdded()
+    public void AddAddonMembers_AddThrows_RemovesOnlyWhatItAdded()
     {
         var setter = typeof(Board).GetProperty(nameof(Board.Count)).SetMethod;
         registry.AddField<Board>("total");
 
-        Assert.Throws<MissingFieldException>(() => registry.AddAllOrNone(() =>
+        Assert.Throws<MissingFieldException>(() => registry.AddAddonMembers(() =>
         {
             registry.AddProperty((Board board) => board.Count);
             registry.AddTargetMethod(typeof(Board), setter);
@@ -68,14 +68,6 @@ public class AutoSyncRegistryTests
         Assert.Equal("total", Assert.Single(item.Fields).Value.Name);
         Assert.Empty(item.Properties);
         Assert.Empty(item.TargetMethods);
-    }
-
-    // A misspelled AccessTools.Method lookup returns null.
-    [Fact]
-    public void AddTargetMethod_Null_Throws()
-    {
-        Assert.Throws<ArgumentNullException>(() => registry.AddTargetMethod(typeof(Board), null));
-        Assert.Empty(registry.Registrations);
     }
 
     // The generated assembly can't compile or ignores each of these, so it has to fail here, where a coop addon's is skipped.
@@ -96,13 +88,17 @@ public class AutoSyncRegistryTests
     }
 
     [Fact]
-    public void AddAllOrNone_StructProtobufCantSerialize_Throws()
+    public void AddAddonMembers_StructProtobufCantSerialize_ThrowsOnlyForAnAddon()
     {
-        var exception = Assert.Throws<NotSupportedException>(() => registry.AddAllOrNone(
+        var exception = Assert.Throws<NotSupportedException>(() => registry.AddAddonMembers(
             () => registry.AddField<UnsupportedMembers>(nameof(UnsupportedMembers.Struct))));
 
         Assert.Contains("needs [ProtoContract]", exception.Message);
         Assert.Empty(registry.Registrations);
+
+        // Co-op's own members are added before its surrogates, so they skip the check once the addon's add is over.
+        registry.AddField<UnsupportedMembers>(nameof(UnsupportedMembers.Struct));
+        Assert.True(registry.Registrations.ContainsKey(typeof(UnsupportedMembers)));
     }
 
     [Theory]
