@@ -164,6 +164,15 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
             Publish(this, new CampaignTick());
 
         Assert.Equal(5, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
+        // A battle event past the cap still tries once, but nothing queues another retry.
+        var lateReservationId = Guid.NewGuid();
+        Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, lateReservationId));
+        Publish(this, new BattleJoinCancelled(MapEventId, JoinerControllerId, lateReservationId));
+        Assert.Equal(6, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
+        for (int tick = 0; tick < 10; tick++)
+            Publish(this, new CampaignTick());
+
+        Assert.Equal(6, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
         Assert.Single(warnings, line => line.Contains(MapEventId) && line.Contains("no longer retrying"));
         Assert.True(tracker.CanApplyRefusedFinalize(MapEventId));
     }

@@ -8,7 +8,7 @@ namespace Coop.Core.Server.Services.Instances;
 
 /// <summary>Reconciles per-client battle results against the server's current mission membership. A kept host's report
 /// still counts after it left, and once the wait for members expired the host's report alone concludes the battle. It
-/// also keeps a side leader's refused finalize and counts the attempts that left the battle open (BR-017).</summary>
+/// also keeps a side leader's refused finalize and counts the attempts to apply it (BR-017).</summary>
 public interface IBattleCompletionTracker
 {
     /// <summary>Records a member's report and tries to conclude; <paramref name="hostKept"/> is the assignment's kept flag.</summary>
@@ -47,13 +47,9 @@ public interface IBattleCompletionTracker
     /// consensus. The refusal stays until the battle's state is cleared.</summary>
     bool CanApplyRefusedFinalize(string instanceId);
 
-    /// <summary>The attempts to apply the battle's refused finalize that left it open, since its state was last cleared.
-    /// </summary>
-    int GetRefusedFinalizeFailures(string instanceId);
-
-    /// <summary>Counts an attempt to apply the battle's refused finalize that left it open and returns the new count.
-    /// </summary>
-    int RecordRefusedFinalizeFailure(string instanceId);
+    /// <summary>Counts an attempt to apply the battle's refused finalize and returns the attempts since its state was
+    /// last cleared.</summary>
+    int RecordRefusedFinalizeAttempt(string instanceId);
 
     void HostAssigned(string instanceId, string hostControllerId, int hostEpoch);
 
@@ -81,7 +77,7 @@ public class BattleCompletionTracker : IBattleCompletionTracker
     // Battles whose wait for their members expired, so the host's report concludes them alone.
     private readonly HashSet<string> membersNotAwaited = new();
     private readonly HashSet<string> refusedFinalizes = new();
-    private readonly Dictionary<string, int> refusedFinalizeFailures = new();
+    private readonly Dictionary<string, int> refusedFinalizeAttempts = new();
     // When each battle's current mission started, so a refusal that arrived before it is not that mission's Leave.
     private readonly Dictionary<string, long> missionStartedAt = new();
 
@@ -221,21 +217,13 @@ public class BattleCompletionTracker : IBattleCompletionTracker
             return refusedFinalizes.Contains(instanceId) && !authoritativeReports.ContainsKey(instanceId);
     }
 
-    public int GetRefusedFinalizeFailures(string instanceId)
+    public int RecordRefusedFinalizeAttempt(string instanceId)
     {
         lock (gate)
         {
-            return refusedFinalizeFailures.TryGetValue(instanceId, out int failures) ? failures : 0;
-        }
-    }
-
-    public int RecordRefusedFinalizeFailure(string instanceId)
-    {
-        lock (gate)
-        {
-            int failures = refusedFinalizeFailures.TryGetValue(instanceId, out int prior) ? prior + 1 : 1;
-            refusedFinalizeFailures[instanceId] = failures;
-            return failures;
+            int attempts = refusedFinalizeAttempts.TryGetValue(instanceId, out int prior) ? prior + 1 : 1;
+            refusedFinalizeAttempts[instanceId] = attempts;
+            return attempts;
         }
     }
 
@@ -391,7 +379,7 @@ public class BattleCompletionTracker : IBattleCompletionTracker
         authoritativeReports.Remove(instanceId);
         membersNotAwaited.Remove(instanceId);
         refusedFinalizes.Remove(instanceId);
-        refusedFinalizeFailures.Remove(instanceId);
+        refusedFinalizeAttempts.Remove(instanceId);
         missionStartedAt.Remove(instanceId);
     }
 

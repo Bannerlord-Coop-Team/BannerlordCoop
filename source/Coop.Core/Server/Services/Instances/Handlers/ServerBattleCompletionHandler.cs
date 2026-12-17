@@ -295,8 +295,9 @@ public class ServerBattleCompletionHandler : IHandler
             return;
         }
 
-        bool firstAttempt = completionTracker.GetRefusedFinalizeFailures(instanceId) == 0;
-        var level = firstAttempt ? LogEventLevel.Warning : LogEventLevel.Debug;
+        // A finalize that succeeds clears the count with the rest of the battle's state.
+        int attempts = completionTracker.RecordRefusedFinalizeAttempt(instanceId);
+        var level = attempts == 1 ? LogEventLevel.Warning : LogEventLevel.Debug;
         Logger.Write(level, "Finalizing emptied battle {Instance} without a result: its side leader's finalize was refused",
             instanceId);
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
@@ -309,8 +310,7 @@ public class ServerBattleCompletionHandler : IHandler
         }
         else
         {
-            int failures = completionTracker.RecordRefusedFinalizeFailure(instanceId);
-            ScheduleRefusedFinalizeRetry(instanceId, failures, level);
+            ScheduleRefusedFinalizeRetry(instanceId, attempts, level);
         }
         missionManager.CompleteInstanceConclusion(instanceId, succeeded: finalized);
     }
@@ -615,17 +615,17 @@ public class ServerBattleCompletionHandler : IHandler
     }
 
     // Past the cap only a later battle event tries again, and it logs nothing more.
-    private void ScheduleRefusedFinalizeRetry(string instanceId, int failures, LogEventLevel level)
+    private void ScheduleRefusedFinalizeRetry(string instanceId, int attempts, LogEventLevel level)
     {
         // Another battle event can reach the cap while a retry is still queued.
         conclusionRetries.Remove(instanceId);
-        if (failures > MaxRefusedFinalizeAttempts)
+        if (attempts > MaxRefusedFinalizeAttempts)
             return;
 
-        if (failures == MaxRefusedFinalizeAttempts)
+        if (attempts == MaxRefusedFinalizeAttempts)
         {
             Logger.Warning("Emptied battle {Instance} is still open after {Attempts} attempts to apply its refused " +
-                "finalize; no longer retrying it", instanceId, failures);
+                "finalize; no longer retrying it", instanceId, attempts);
             return;
         }
 
