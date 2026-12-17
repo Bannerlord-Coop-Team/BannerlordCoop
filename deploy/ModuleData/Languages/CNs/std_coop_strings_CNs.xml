@@ -383,6 +383,7 @@ The server may be running an incompatible version of the mod. -->
     <string id="str_coop_connection_waiting_for_save_data" text="正在等待主机存档数据……" /> <!-- Waiting for host save data... -->
     <string id="str_coop_connection_waiting_for_save_data_remaining" text="正在等待主机存档数据……剩余{COUNT}个存档数据包" /> <!-- Waiting for host save data... {COUNT} save packets remaining -->
     <string id="str_coop_connection_waiting_for_server_load" text="正在等待服务器加载战役存档……" /> <!-- Waiting for the server to load the campaign save... -->
+    <string id="str_coop_connection_waking_server" text="正在唤醒服务器 {PROGRESS}%" /> <!-- Waking Server {PROGRESS}% -->
     <string id="str_coop_crashreport_body" text="是否启用 Bannerlord 的自动崩溃报告模式？完整报告可能包含进程内存、日志、配置文件以及你最新的存档。BannerlordCoop 会另行在本地保留崩溃诊断信息，且绝不会上传。其可分享的 ZIP 文件在 Bannerlord 生成内存转储时会包含该转储，但不包含存档和配置文件。" /> <!-- Enable Bannerlord's automatic crash-report mode? A full report may include process memory, logs, configuration files, and your newest save. BannerlordCoop separately keeps local crash diagnostics and never uploads them. Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files. -->
     <string id="str_coop_crashreport_enable" text="启用" /> <!-- Enable -->
     <string id="str_coop_crashreport_title" text="自动崩溃报告" /> <!-- Automatic Crash Reports -->

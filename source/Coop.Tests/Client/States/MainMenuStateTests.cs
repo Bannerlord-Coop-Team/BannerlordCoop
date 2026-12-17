@@ -110,6 +110,17 @@ namespace Coop.Tests.Client.States
         }
 
         [Fact]
+        public void ServerLoadProgress_WhileDialing_ShowsWakingServerOnTheConnectingScreen()
+        {
+            var state = StartDialing();
+
+            state.Handle_ServerLoadProgressReceived(Payload(new ServerLoadProgressReceived(42)));
+
+            loadingInterfaceMock.Verify(x => x.SetLoadingMessage(joinAttempt.Title,
+                It.Is<TextObject>(text => text.ToString() == "Waking Server 42%")), Times.Once);
+        }
+
+        [Fact]
         public void CancelJoinAttempt_TakesTheScreenDownAndEndsTheSession()
         {
             var state = StartDialing();
