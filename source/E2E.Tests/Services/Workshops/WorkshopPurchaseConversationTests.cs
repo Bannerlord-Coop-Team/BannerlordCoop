@@ -10,7 +10,6 @@ using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.Workshops.Commands;
-using GameInterface.Services.Workshops.Interfaces;
 using HarmonyLib;
 using WarehouseOwnerChanged = GameInterface.Services.Workshops.Messages.ChangeWorkshopOwner;
 using WarehouseOwnerChangedEvent = GameInterface.Services.Workshops.Messages.WorkshopOwnerChanged;
@@ -104,7 +103,6 @@ public class WorkshopPurchaseConversationTests : IDisposable
                 expectedDispatchedWorkshop = serverWorkshop;
                 expectedDispatchedOldOwner = serverOldOwner;
                 observedOwnerChangeDispatches = 0;
-                Server.Resolve<ISessionWorkshopPlayerDataInterface>().AddPlayerKeys(state.BuyerId);
 
                 harmony.Patch(
                     AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnWorkshopOwnerChanged)),
