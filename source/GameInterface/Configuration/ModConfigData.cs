@@ -1,5 +1,4 @@
-﻿using GameInterface.Services.AdvancedStart;
-using Newtonsoft.Json;
+﻿using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
@@ -55,6 +54,9 @@ public sealed class ModConfigData
 /// </summary>
 public sealed class AdvancedStartConfigData
 {
+    internal const int DefaultMaxSiblings = 3;
+    internal const int SiblingsCap = 10;
+
     /// <summary>false: joining players never see the starting options window. Defaults to true.</summary>
     [ManagedConfigOption(Label = "Offer advanced starting options", AvailableSince = "0.1.10")]
     public bool? Enabled { get; set; }
@@ -90,7 +92,7 @@ public sealed class AdvancedStartConfigData
     [ManagedConfigOption(Label = "Offer a personal ship (War Sails)", AvailableSince = "0.1.10")]
     public bool? PersonalShip { get; set; }
 
-    [ManagedConfigOption(Label = "Maximum siblings", AvailableSince = "0.1.10", Min = 0, Max = CoopSiblingsModifier.SiblingsCap)]
+    [ManagedConfigOption(Label = "Maximum siblings", AvailableSince = "0.1.10", Min = 0, Max = SiblingsCap)]
     public int? MaxSiblings { get; set; }
 
     [JsonExtensionData]

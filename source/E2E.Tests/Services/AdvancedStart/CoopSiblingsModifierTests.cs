@@ -2,6 +2,7 @@
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.AdvancedStart;
+using GameInterface.Services.Heroes;
 using HarmonyLib;
 using Helpers;
 using System.Reflection;
@@ -16,6 +17,12 @@ namespace E2E.Tests.Services.AdvancedStart;
 
 public class CoopSiblingsModifierTests : IDisposable
 {
+    private const string WandererTitle = "the Smith";
+    // Old enough that a sibling the full gap younger is still an adult.
+    private const int HeroAge = 40;
+    // Ages run up to a year past the whole-year gap.
+    private const int FractionalAgeSlack = 1;
+
     private E2ETestEnvironment TestEnvironment { get; }
     private readonly Harmony clock = new($"e2e.coop-siblings.{Guid.NewGuid():N}");
 
@@ -52,7 +59,7 @@ public class CoopSiblingsModifierTests : IDisposable
             var maleTemplate = CreateTemplate(hero.Culture, isFemale: false);
             var femaleTemplate = CreateTemplate(hero.Culture, isFemale: true);
 
-            CoopSiblingsModifier.GiveSiblings(hero, 2,
+            new CoopSiblingsModifier(server.Resolve<IRelativeCreator>()).GiveSiblings(hero, 2,
                 new List<CharacterObject> { maleTemplate }, new List<CharacterObject> { femaleTemplate });
         }, WithoutObituary);
         server.PumpGameThread();
@@ -77,7 +84,7 @@ public class CoopSiblingsModifierTests : IDisposable
         foreach (var parent in new[] { hero.Father, hero.Mother })
         {
             Assert.InRange(parent.Age, HeroAge + CoopSiblingsModifier.MinParentAgeGap,
-                HeroAge + CoopSiblingsModifier.MaxParentAgeGap + 1);
+                HeroAge + CoopSiblingsModifier.MaxParentAgeGap + FractionalAgeSlack);
         }
         if (assertHeroState)
         {
@@ -100,14 +107,10 @@ public class CoopSiblingsModifierTests : IDisposable
             if (assertHeroState)
                 Assert.Equal(Hero.CharacterStates.Active, sibling.HeroState);
             Assert.InRange(sibling.Age, HeroAge - CoopSiblingsModifier.MaxSiblingAgeGap,
-                HeroAge + CoopSiblingsModifier.MaxSiblingAgeGap + 1);
+                HeroAge + CoopSiblingsModifier.MaxSiblingAgeGap + FractionalAgeSlack);
             Assert.Same(party, sibling.PartyBelongedTo);
         }
     }
-
-    private const string WandererTitle = "the Smith";
-    // Old enough that a sibling the full gap younger is still an adult.
-    private const int HeroAge = 40;
 
     private static CharacterObject CreateTemplate(CultureObject culture, bool isFemale)
     {
