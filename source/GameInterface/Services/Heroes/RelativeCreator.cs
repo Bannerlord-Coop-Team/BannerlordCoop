@@ -44,9 +44,9 @@ internal class RelativeCreator : IRelativeCreator
 
         // Making a lord from a living wanderer's template drops it from the server's live wanderer templates and lets a
         // second wanderer spawn from it. Reused once all are taken, as co-op's wanderer spawning does.
-        var freeTemplates = templates
-            .Where(template => !Hero.AllAliveHeroes.Any(hero => hero.IsWanderer && hero.Template == template))
-            .ToList();
+        var usedTemplates = new HashSet<CharacterObject>(
+            Hero.AllAliveHeroes.Where(hero => hero.IsWanderer).Select(hero => hero.Template));
+        var freeTemplates = templates.Where(template => !usedTemplates.Contains(template)).ToList();
         return freeTemplates.Count > 0 ? freeTemplates : templates;
     }
 
