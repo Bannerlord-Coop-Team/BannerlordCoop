@@ -614,7 +614,7 @@ public class ServerBattleCompletionHandler : IHandler
         Logger.Warning("Battle conclusion for {Instance} was not applied; reopening it for retry", mapEventId);
     }
 
-    // Past the cap only a later battle event tries again, and it logs nothing more.
+    // Past the cap only a later battle event tries again, and this method logs and queues nothing more.
     private void ScheduleRefusedFinalizeRetry(string instanceId, int attempts, LogEventLevel level)
     {
         // Another battle event can reach the cap while a retry is still queued.
