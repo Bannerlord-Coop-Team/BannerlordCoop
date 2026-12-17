@@ -69,11 +69,12 @@ Open framework gaps are tracked as `[QUESTS]` issues (#3981 to #3988).
    replays at once unless work is already waiting for that giver, as vanilla ends quests mid dialog.
 9. Endings the server sees (a war, a kingdom change, a capture, an army dispersal, a settlement owner change) are decided on the server.
    `Framework/Dispatch/QuestWorldEventRelayPatches.cs` postfixes `CampaignEventDispatcher.OnWarDeclared`,
-   `OnClanChangedKingdom`, `OnHeroPrisonerTaken`, `OnArmyDispersed`, `OnHeroKilled`, `OnMapEventStarted`,
-   `OnSettlementOwnerChanged` and `OnVillageBeingRaided`. `Framework/Dispatch/QuestEventRelay.cs` runs each relay's
+   `OnClanChangedKingdom`, `OnHeroPrisonerTaken`, `OnArmyDispersed`, `OnMapEventStarted`,
+   `OnSettlementOwnerChanged` and `OnVillageBeingRaided`. `IssueGiverDeathDispatchPatches` relays `OnHeroKilled`
+   from the prefix on `IssueManager.OnHeroKilled`. `Framework/Dispatch/QuestEventRelay.cs` runs each relay's
    named listener with the exact parameter types on every running registered quest, as its owner through
    `IOutcomeDispatcher.RunAsOwners`. The village raid relay calls `OnVillageRaided`. A listener under another name
-   is skipped without a log. These two files pass
+   is skipped without a log. The relay patches pass
    listener names as strings because `Framework/` cannot name quest types. `OnPlayerDesertedBattle` is about one
    player: the server dispatches it inside the retreating player's `MainHeroSubstitutionScope`
    (`EncounterGameMenuBehaviorInterface.LeftSoldiersBehindConsequence`), and the relay runs vanilla's `OnPlayerDeserted`

@@ -1,0 +1,71 @@
+﻿using Common.Messaging;
+using Common.Util;
+using Coop.Core.Server.Services.MobileParties;
+using GameInterface.Services.MobileParties.Messages;
+using GameInterface.Services.ObjectManager;
+using Moq;
+using System;
+using TaleWorlds.CampaignSystem.Party;
+using Xunit;
+
+namespace Coop.Tests.Server.Services.MobileParties;
+
+/// <summary>Checks independent quiet periods and party cleanup with a controlled clock.</summary>
+public class SettlementRejectionMessageTrackerTests : IDisposable
+{
+    private readonly MessageBroker broker = new();
+    private readonly Mock<IObjectManager> objects = new();
+    private readonly SettlementRejectionMessageTracker tracker;
+    private long now;
+
+    public SettlementRejectionMessageTrackerTests()
+    {
+        tracker = new SettlementRejectionMessageTracker(broker, objects.Object) { Timestamp = () => now };
+    }
+
+    public void Dispose()
+    {
+        tracker.Dispose();
+        broker.Dispose();
+    }
+
+    [Fact]
+    public void RepeatedReason_ExpiresExactlyOneIntervalAfterSend()
+    {
+        Assert.True(tracker.ShouldSend(1, 2, "too far"));
+        now = SettlementRejectionMessageTracker.RepeatedRejectionMessageTicks - 1;
+        Assert.False(tracker.ShouldSend(1, 2, "too far"));
+        now++;
+        Assert.True(tracker.ShouldSend(1, 2, "too far"));
+    }
+
+    [Fact]
+    public void SecondReason_DoesNotRestartFirstReasonsQuietPeriod()
+    {
+        Assert.True(tracker.ShouldSend(1, 2, "too far"));
+        now = SettlementRejectionMessageTracker.RepeatedRejectionMessageTicks / 2;
+        Assert.True(tracker.ShouldSend(1, 2, "in battle"));
+        Assert.False(tracker.ShouldSend(1, 2, "too far"));
+
+        now = SettlementRejectionMessageTracker.RepeatedRejectionMessageTicks;
+        Assert.True(tracker.ShouldSend(1, 2, "too far"));
+        Assert.False(tracker.ShouldSend(1, 2, "in battle"));
+    }
+
+    [Fact]
+    public void DestroyedParty_ClearsOnlyItsOwnRejectionsAcrossSettlements()
+    {
+        var party = ObjectHelper.SkipConstructor<MobileParty>();
+        uint partyId = 1;
+        objects.Setup(manager => manager.TryGetHandle(party, out partyId)).Returns(true);
+        Assert.True(tracker.ShouldSend(partyId, 2, "too far"));
+        Assert.True(tracker.ShouldSend(partyId, 3, "too far"));
+        Assert.True(tracker.ShouldSend(4, 2, "too far"));
+
+        broker.Publish(this, new MobilePartyDestroyed(party));
+
+        Assert.True(tracker.ShouldSend(partyId, 2, "too far"));
+        Assert.True(tracker.ShouldSend(partyId, 3, "too far"));
+        Assert.False(tracker.ShouldSend(4, 2, "too far"));
+    }
+}

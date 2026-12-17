@@ -81,32 +81,22 @@ internal class ArmyManagementVMPatch
 
         if (__instance._partiesToRemove.Count > 0)
         {
-            bool flag = false;
-            // Request removal of dismissed parties from the army
-            var removeIds = __instance._partiesToRemove.Select(p => p.Party).ToList();
-            foreach (var party in removeIds)
+            var partiesToRemove = __instance._partiesToRemove.Select(p => p.Party).ToList();
+            if (partiesToRemove.Contains(MobileParty.MainParty))
             {
-                if (party == MobileParty.MainParty)
-                { 
-                    MessageBroker.Instance.Publish(__instance, new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, party, MobileParty.MainParty));
-                    using (new AllowedThread())
-                    {
-                        ArmyPatches.RemoveMobilePartyInArmy(party, MobileParty.MainParty.Army, MobileParty.MainParty);
-                    }
-                    flag = true;
-                }
+                MobileParty.MainParty.Army = null;
             }
-            if (!flag)
+            else
             {
-                foreach (var party2 in removeIds)
+                foreach (var party in partiesToRemove)
                 {
                     Army army = MobileParty.MainParty.Army;
-                    if (army != null && army.Parties.Contains(party2))
+                    if (army != null && army.Parties.Contains(party))
                     {
-                        MessageBroker.Instance.Publish(__instance, new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, party2, MobileParty.MainParty));
+                        MessageBroker.Instance.Publish(__instance, new MobilePartyInArmyRemoved(army, party, MobileParty.MainParty));
                         using (new AllowedThread())
                         {
-                            ArmyPatches.RemoveMobilePartyInArmy(party2, MobileParty.MainParty.Army, MobileParty.MainParty);
+                            ArmyPatches.RemoveMobilePartyInArmy(party, army, MobileParty.MainParty);
                         }
                     }
                 }
@@ -164,7 +154,7 @@ public class DefaultArmyManagementCalculationModelPatches
         if (party.IsPlayerParty())
         {
             __result = false;
-            explanation = new TextObject("You cannot invite a player to your army.", null);
+            explanation = new TextObject("{=str_coop_army_cannot_invite_player}You cannot invite a player to your army.", null);
             return false;
         }
         explanation = null;

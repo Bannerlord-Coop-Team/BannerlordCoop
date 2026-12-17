@@ -12,6 +12,7 @@ using Serilog;
 using System.Collections.Generic;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.Localization;
 
 namespace Missions.Battles;
 
@@ -25,7 +26,9 @@ namespace Missions.Battles;
 public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<CoopBattleMissionSpawnHandler>();
-    internal const string InvalidPlayerReserveMessage = "Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map.";
+    internal static TextObject InvalidPlayerReserveMessage =>
+        new TextObject("{=str_coop_battle_reserve_not_received}" +
+            "Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map.");
 
     // Hold this long for a still-in-flight reserve before sizing with whatever landed. A dropped or server-rejected
     // reserve request would otherwise never populate a supplier, and the deployment controller (which gates on
@@ -165,10 +168,11 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         }
 
         _invalidBattleAbortRequested = true;
-        Logger.Error("[BattleSync] Ending invalid battle (side={Side}, party={PartyId}, Def populated={DefP}, Atk populated={AtkP}, Def total={Def}, Atk total={Atk})",
-            _playerSide, GetLocalPlayerPartyId(), sizing.DefenderPopulated, sizing.AttackerPopulated,
-            sizing.DefenderOwned, sizing.AttackerOwned);
-        _messageBroker.Publish(this, new SendInformationMessage(InvalidPlayerReserveMessage));
+        var playerPartyId = GetLocalPlayerPartyId();
+        Logger.Error("[BattleSync] Local player origin missing from battle reserves (side={Side}, party={PartyId}, Def populated={DefP}, Atk populated={AtkP}); ending invalid mission",
+            _playerSide, playerPartyId, sizing.DefenderPopulated, sizing.AttackerPopulated);
+        _messageBroker.Publish(this, new ShowLocalizedInformation(InvalidPlayerReserveMessage));
+
         base.Mission.EndMission();
     }
 

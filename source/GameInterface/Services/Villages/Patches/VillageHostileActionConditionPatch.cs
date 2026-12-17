@@ -10,7 +10,7 @@ namespace GameInterface.Services.Villages.Patches;
 
 internal static class VillageHostileActionConditionPatch
 {
-    private static readonly TextObject CooldownTooltip = new("{=!}The village is recovering from a recent hostile action.");
+    private static readonly TextObject CooldownTooltip = new("{=str_coop_village_recovering_hostile_action}The village is recovering from a recent hostile action.");
 
     public static void ApplySyncedCooldown(MenuCallbackArgs args, bool result)
     {

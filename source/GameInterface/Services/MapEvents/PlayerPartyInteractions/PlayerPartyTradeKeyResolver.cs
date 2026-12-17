@@ -22,6 +22,9 @@ internal interface IPlayerPartyTradeKeyResolver
 
     // A marriage by both heroes' ids.
     bool TryResolveMarriage(PlayerPartyMarriageBarterable marriage, out PlayerPartyMarriageOfferData key);
+
+    // A ship by its id.
+    bool TryResolveShip(PlayerPartyShipBarterable ship, out string shipId);
 }
 
 // Shared by building and applying an offer, so both directions key every barterable the same way.
@@ -68,4 +71,7 @@ internal class PlayerPartyTradeKeyResolver : IPlayerPartyTradeKeyResolver
         key = new PlayerPartyMarriageOfferData(heroId, spouseId);
         return true;
     }
+
+    public bool TryResolveShip(PlayerPartyShipBarterable ship, out string shipId)
+        => objectManager.TryGetIdWithLogging(ship.Ship, out shipId);
 }

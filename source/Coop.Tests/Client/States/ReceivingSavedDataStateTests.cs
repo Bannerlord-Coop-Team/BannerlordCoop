@@ -3,6 +3,7 @@ using Common.Messaging;
 using Coop.Core.Client;
 using Coop.Core.Client.Messages;
 using Coop.Core.Client.States;
+using Coop.Tests.Extensions;
 using GameInterface.Services.Caravans;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.MobileParties;
@@ -55,7 +56,7 @@ namespace Coop.Tests.Client.States
                 new AgingPlayerData(new()),
                 new NavalPlayerData(new(), new(), new(), new()),
                 new AttachmentIdMap(new(), new()),
-                new ServerOptions(new()));
+                new ServerOptions(new(), false));
 
         [Fact]
         public void StateEntered_Shows_LoadingProgressMessage()
@@ -65,8 +66,8 @@ namespace Coop.Tests.Client.States
 
             // Assert
             loadingInterfaceMock.Verify(x => x.ShowLoadingScreen(
-                "Joining Coop Campaign",
-                "Waiting for host save data..."), Times.Once);
+                TextArg.Rendered("Joining Coop Campaign"),
+                TextArg.Rendered("Waiting for host save data...")), Times.Once);
         }
 
         [Fact]
@@ -85,11 +86,11 @@ namespace Coop.Tests.Client.States
             gameStateMock.Verify(x => x.LoadSaveData(gameSaveData), Times.Once);
             Assert.IsType<LoadingState>(clientLogic.State);
             loadingInterfaceMock.Verify(x => x.SetLoadingMessage(
-                "Joining Coop Campaign",
-                "Preparing host save data..."), Times.Once);
+                TextArg.Rendered("Joining Coop Campaign"),
+                TextArg.Rendered("Preparing host save data...")), Times.Once);
             loadingInterfaceMock.Verify(x => x.SetLoadingMessage(
-                "Loading Host Campaign",
-                "Loading host save data..."), Times.Once);
+                TextArg.Rendered("Loading Host Campaign"),
+                TextArg.Rendered("Loading host save data...")), Times.Once);
         }
 
         [Fact]
@@ -104,8 +105,8 @@ namespace Coop.Tests.Client.States
 
             // Assert
             loadingInterfaceMock.Verify(x => x.SetLoadingMessage(
-                "Joining Coop Campaign",
-                "Waiting for host save data... 12,345 save packets remaining"), Times.Once);
+                TextArg.Rendered("Joining Coop Campaign"),
+                TextArg.Rendered("Waiting for host save data... 12,345 save packets remaining")), Times.Once);
         }
 
         [Fact]
