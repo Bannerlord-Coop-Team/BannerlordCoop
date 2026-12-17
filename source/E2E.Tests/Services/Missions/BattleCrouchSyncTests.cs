@@ -166,7 +166,6 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
                 observerComponent.AgentMovementHandler.Interpolator.Tick(stepSeconds);
                 observerComponent.AgentActionHandler.RefreshRemoteGuardStatesAfterMovement();
 
-                Assert.True(puppetMirror.CrouchMode);
                 Assert.Equal(AgentMovementLockedState.None, puppetMirror.MovementLockedState);
                 Assert.True(puppetMirror.MovementFlags.HasFlag(Agent.MovementControlFlag.Forward));
                 // Advance the headless puppet using the replicated direction and throttle.

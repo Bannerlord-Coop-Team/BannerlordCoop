@@ -122,6 +122,12 @@
 	  <_Parameter1_IsLiteral>true</_Parameter1_IsLiteral>
 	</AssemblyAttribute>
   </ItemGroup>
+  <ItemGroup Condition="'$(CoopNavalDlc)' == 'true'">
+    <Reference Include="NavalDLC">
+      <HintPath>$(BannerlordDir)Modules\NavalDLC\bin\Win64_Shipping_Client\NavalDLC.dll</HintPath>
+    </Reference>
+    <Publicize Include="NavalDLC" />
+  </ItemGroup>
 <ItemGroup>
 	<Publicize Include="Coop.Naval" />
 	<Publicize Include="SandBox" />

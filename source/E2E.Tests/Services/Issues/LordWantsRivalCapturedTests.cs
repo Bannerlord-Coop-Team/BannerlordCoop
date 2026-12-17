@@ -632,7 +632,6 @@ public class LordWantsRivalCapturedTests : IDisposable
     [Theory]
     [InlineData(nameof(CampaignEventDispatcher.OnWarDeclared))]
     [InlineData(nameof(CampaignEventDispatcher.OnClanChangedKingdom))]
-    [InlineData(nameof(CampaignEventDispatcher.OnHeroKilled))]
     [InlineData(nameof(CampaignEventDispatcher.OnMapEventStarted))]
     public void SharedWorldEvents_AreLeftToTheFrameworkRelay(string dispatcherEvent)
     {

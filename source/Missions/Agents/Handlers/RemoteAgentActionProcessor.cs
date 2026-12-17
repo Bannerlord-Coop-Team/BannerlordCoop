@@ -387,7 +387,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                     (staleIds ??= new List<Guid>()).Add(agentId);
                     continue;
                 }
-                if (!IsCurrentActionAuthority(
+                if (!IsCurrentActionAuthorityAndRevision(
                     info,
                     guardState.Action.ControllerId,
                     guardState.Action.BattleHostEpoch,
@@ -1086,11 +1086,12 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
 
     private static int GetEndedMountedReactionChannel(RemoteGuardState previousGuard, AgentActionData release)
     {
-        if (previousGuard == null || !previousGuard.Action.Data.DrivesMountedReaction || previousGuard.Action.Data.HasHeldGuardInput)
+        AgentActionData previousData = previousGuard?.Action.Data;
+        if (previousData == null || !previousData.DrivesMountedReaction || previousData.HasHeldGuardInput)
             return -1;
 
         // The owner's explicit clear ends the mounted attacker's blocked swing.
-        int reactionChannel = previousGuard.Action.Data.GuardActionChannel;
+        int reactionChannel = previousData.GuardActionChannel;
         return release.GetActionSnapshot(reactionChannel) == ActionIndexCache.act_none ? reactionChannel : -1;
     }
 
@@ -1447,8 +1448,9 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                 RemoteAgentActionState state = _agentStates[agentId];
                 RemoteActionSequence sequence = state.LastStanceSequence.Value;
                 // Drop stale targets. Retry a current target while its stance is blocked.
-                if (TryGetCurrentStanceTarget(agentId, sequence, out Agent agent)
-                    && !AgentActionData.TryApplyStance(agent, state.PendingCrouchMode.Value))
+                if (TryGetCurrentRemoteTarget(
+                        agentId, sequence.ControllerId, sequence.BattleHostEpoch, sequence.AuthorityRevision, out var info)
+                    && !AgentActionData.TryApplyStance(info.Agent, state.PendingCrouchMode.Value))
                     continue;
 
                 (completed ??= new List<Guid>()).Add(agentId);
@@ -1460,16 +1462,21 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             SetPendingStance(agentId, _agentStates[agentId], null);
     }
 
-    private bool TryGetCurrentStanceTarget(Guid agentId, RemoteActionSequence sequence, out Agent agent)
+    private bool TryGetCurrentRemoteTarget(
+        Guid agentId, string controllerId, int battleHostEpoch, long? authorityRevision, out CoopAgentInfo info)
     {
-        agent = null;
-        if (!agentRegistry.TryGetAgentInfo(agentId, out var info)
-            || agentRegistry.IsLocallyControlled(agentId)
-            || !IsCurrentActionAuthority(info, sequence.ControllerId, sequence.BattleHostEpoch, sequence.AuthorityRevision))
+        if (!agentRegistry.TryGetAgentInfo(agentId, out info) || agentRegistry.IsLocallyControlled(agentId))
             return false;
 
-        agent = info.Agent;
-        return agent != null && agent.Mission == Mission.Current && agent.IsActive();
+        if (authorityRevision.HasValue
+            && !IsCurrentActionAuthorityAndRevision(info, controllerId, battleHostEpoch, authorityRevision.Value))
+            return false;
+
+        Agent agent = info.Agent;
+        if (agent == null || agent.Mission != Mission.Current || !agent.IsActive())
+            return false;
+
+        return authorityRevision.HasValue || IsCurrentActionAuthority(info, controllerId, battleHostEpoch);
     }
 
     private void RemovePendingRemoteAction(Guid agentId, RemoteAction action)
@@ -1543,7 +1550,9 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             actionsByController.Remove(controllerId);
     }
 
-    private bool IsCurrentActionAuthority(CoopAgentInfo info, string controllerId, int battleHostEpoch, long authorityRevision) =>
+    // The host epoch versions battle-host authority, while epoch-zero actions use the agent's authority revision.
+    private bool IsCurrentActionAuthorityAndRevision(
+        CoopAgentInfo info, string controllerId, int battleHostEpoch, long authorityRevision) =>
         (battleHostEpoch != 0 || authorityRevision == info.AuthorityRevision)
         && IsCurrentActionAuthority(info, controllerId, battleHostEpoch);
 

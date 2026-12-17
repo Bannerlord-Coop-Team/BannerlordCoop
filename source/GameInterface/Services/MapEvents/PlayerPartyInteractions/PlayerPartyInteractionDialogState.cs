@@ -1,4 +1,5 @@
-﻿using Common.Logging;
+﻿using GameInterface.Localization;
+using Common.Logging;
 using Common.Messaging;
 using GameInterface.Configuration;
 using GameInterface.Services.Clans;
@@ -39,7 +40,8 @@ public static class PlayerPartyInteractionDialogState
     public static string SessionId => hasState ? currentState.SessionId : null;
     public static string PartyId => hasState ? currentState.PartyId : null;
     public static string OtherPartyId => hasState ? currentState.OtherPartyId : null;
-    public static string OtherPlayerName => hasState ? currentState.OtherPlayerName : "the other player";
+    private static TextObject OtherPlayerNameText =>
+        PlayerInteractionTexts.OtherPlayerNameOrFallback(hasState ? currentState.OtherPlayerName : null);
     public static PlayerPartyInteractionPhase Phase => hasState ? currentState.Phase : PlayerPartyInteractionPhase.None;
     public static PlayerPartyInteractionProposal Proposal => hasState ? currentState.Proposal : PlayerPartyInteractionProposal.None;
     public static bool InitiatorAcceptedTrade => hasState && currentState.InitiatorAcceptedTrade;
@@ -192,7 +194,7 @@ public static class PlayerPartyInteractionDialogState
             ClanJoinUnavailableReason.TargetIsNotClanLeader => localJoins ? "str_coop_marriage_spouse_not_leader" : "str_coop_marriage_not_leader",
             _ => (localJoins ? textIds.Self : textIds.Spouse) ?? "str_coop_marriage_clan_unavailable"
         };
-        return GameTexts.FindText(textId).SetTextVariable("SPOUSE", OtherPlayerName);
+        return GameTexts.FindText(textId).SetTextVariable("SPOUSE", OtherPlayerNameText);
     }
 
     private static (string Self, string Spouse) GetClanJoinUnavailableTextIds(ClanJoinUnavailableReason reason) => reason switch
@@ -259,21 +261,28 @@ public static class PlayerPartyInteractionDialogState
         switch (Phase)
         {
             case PlayerPartyInteractionPhase.WaitingForProposal:
-                return $"Awaiting proposal from {OtherPlayerName}...";
+                return PlayerInteractionTexts.AwaitingProposalFrom(OtherPlayerNameText).ToString();
             case PlayerPartyInteractionPhase.WaitingForResponse:
-                return CanCancelWaiting
-                    ? GameTexts.FindText("str_coop_player_interaction_waiting_cancel").SetTextVariable("NAME", OtherPlayerName).ToString()
-                    : $"Awaiting response from {OtherPlayerName}...";
+                if (CanCancelWaiting)
+                {
+                    return GameTexts.FindText("str_coop_player_interaction_waiting_cancel")
+                        .SetTextVariable("NAME", OtherPlayerNameText)
+                        .ToString();
+                }
+
+                return new TextObject("{=str_coop_interaction_awaiting_response}Awaiting response from {PLAYER_NAME}...")
+                    .SetTextVariable("PLAYER_NAME", OtherPlayerNameText)
+                    .ToString();
             case PlayerPartyInteractionPhase.ProposalPending:
                 return GetProposalText();
             case PlayerPartyInteractionPhase.HostileDemandConfirm:
-                return "Eh? What do you want?";
+                return PlayerPartyInteractionTexts.HostilePrompt.ToString();
             case PlayerPartyInteractionPhase.HostileDemandPending:
-                return "I offer you one chance to surrender or die";
+                return PlayerPartyInteractionTexts.HostileDemand.ToString();
             case PlayerPartyInteractionPhase.TradeActive:
-                return "Let us review the trade.";
+                return new TextObject("{=str_coop_interaction_review_trade}Let us review the trade.").ToString();
             case PlayerPartyInteractionPhase.OfferServices:
-                return "What service do you wish to offer?";
+                return new TextObject("{=str_coop_interaction_which_service}What service do you wish to offer?").ToString();
             case PlayerPartyInteractionPhase.MarriageOptions:
                 return GameTexts.FindText("str_coop_marriage_choose").ToString();
             case PlayerPartyInteractionPhase.DivorceOptions:
@@ -283,7 +292,7 @@ public static class PlayerPartyInteractionDialogState
                 mercenaryConfirmText.SetTextVariable("MERCENARY_AWARD", MercenaryAwardMultiplier);
                 return mercenaryConfirmText.ToString();
             default:
-                return "What would you like to discuss?";
+                return new TextObject("{=str_coop_interaction_what_to_discuss}What would you like to discuss?").ToString();
         }
     }
 
@@ -596,18 +605,18 @@ public static class PlayerPartyInteractionDialogState
         switch (Proposal)
         {
             case PlayerPartyInteractionProposal.Trade:
-                return "I have a proposal that may benefit us both.";
+                return PlayerPartyInteractionTexts.TradeProposal.ToString();
             case PlayerPartyInteractionProposal.JoinClan:
-                return "I wish to offer my services in your clan.";
+                return PlayerPartyInteractionTexts.JoinClan.ToString();
             case PlayerPartyInteractionProposal.Vassal:
-                return "I wish to swear my allegiance to your majesty.";
+                return PlayerPartyInteractionTexts.SwearAllegiance.ToString();
             case PlayerPartyInteractionProposal.Mercenary:
                 var mercenaryProposalText = new TextObject("{=coop_player_party_mercenary_proposal}{OTHER_NAME} offers to serve as a mercenary. The kingdom will pay {MERCENARY_AWARD}{GOLD_ICON} gold per influence point earned, whenever the contract is honored. Do you accept?");
-                mercenaryProposalText.SetTextVariable("OTHER_NAME", OtherPlayerName);
+                mercenaryProposalText.SetTextVariable("OTHER_NAME", OtherPlayerNameText);
                 mercenaryProposalText.SetTextVariable("MERCENARY_AWARD", MercenaryAwardMultiplier);
                 return mercenaryProposalText.ToString();
             case PlayerPartyInteractionProposal.HostileDemand:
-                return "I offer you one chance to surrender or die";
+                return PlayerPartyInteractionTexts.HostileDemand.ToString();
             case PlayerPartyInteractionProposal.PatrilinealMarriage:
                 return GameTexts.FindText("str_coop_marriage_patrilineal_request").ToString();
             case PlayerPartyInteractionProposal.MatrilinealMarriage:
@@ -615,7 +624,9 @@ public static class PlayerPartyInteractionDialogState
             case PlayerPartyInteractionProposal.MapTracking:
                 return GameTexts.FindText("str_coop_map_tracking_request").ToString();
             default:
-                return $"{OtherPlayerName} has made a proposal.";
+                return new TextObject("{=str_coop_interaction_proposal_made}{PLAYER_NAME} has made a proposal.")
+                    .SetTextVariable("PLAYER_NAME", OtherPlayerNameText)
+                    .ToString();
         }
     }
 

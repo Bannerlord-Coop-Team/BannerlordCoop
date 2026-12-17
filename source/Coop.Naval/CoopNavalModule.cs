@@ -2,11 +2,13 @@
 using Common.Commands;
 using Common.Messaging;
 using Common.Util;
+using Coop.Naval.AdvancedStarts;
 using Coop.Naval.CoopSession.Interfaces;
 using Coop.Naval.Models;
 using Coop.Naval.PortScreen;
 using GameInterface;
 using GameInterface.AutoSync;
+using GameInterface.Services.AdvancedStart;
 using GameInterface.Registry.Auto;
 using GameInterface.Services;
 using GameInterface.Services.NavalDLC;
@@ -23,6 +25,7 @@ public class CoopNavalModule : Module
         base.Load(builder);
 
         builder.RegisterInstance(new HarmonyPatchCategoryRegistration(typeof(CoopNavalModule).Assembly, GameInterface.GameInterface.HARMONY_NAVAL_CATEGORY));
+        builder.RegisterInstance(new HarmonyPatchCategoryRegistration(typeof(CoopNavalModule).Assembly, GameInterface.GameInterface.HARMONY_GAME_STARTED_CATEGORY));
 
         foreach (var type in GetConcreteTypes<IHandler>())
         {
@@ -53,6 +56,12 @@ public class CoopNavalModule : Module
         builder.RegisterType<PortTransactionPricer>().As<IPortTransactionPricer>().InstancePerDependency();
         builder.RegisterType<MainHeroFigureheadsScope>().As<IMainHeroFigureheadsScope>().InstancePerDependency();
         builder.RegisterType<LeftoverShipDistributor>().As<ILeftoverShipDistributor>().InstancePerDependency();
+        foreach (var startType in NavalAdvancedStartType.All)
+            builder.RegisterInstance(startType).As<IAdvancedStartType>();
+        foreach (var type in GetConcreteTypes<IAdvancedStartModifier>())
+        {
+            builder.RegisterType(type).As<IAdvancedStartModifier>().InstancePerDependency();
+        }
 
         // AutoSyncModule only scans GameInterface, and these must activate before AutoSyncPatcher builds
         foreach (var type in GetConcreteTypes<IAutoSync>())

@@ -6,7 +6,9 @@ using Common.Messaging;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.ObjectManager;
 using Missions;
 using Missions.Battles;
 using Missions.Messages;
@@ -19,9 +21,9 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.Missions;
 
 /// <summary>
-/// Phase B headline: two clients over the mesh. A puppet hit on the attacker's client routes the blow to the
-/// victim's owner (<c>CoopBattleController.Handle_BattlePuppetHit</c> → <c>IBattleNetwork.SendAll</c> →
-/// <see cref="MeshNetworkRouter"/> → the owner's <c>Handle_NetworkApplyBattleDamage</c>), where it is applied.
+/// Phase B headline: two clients over the mesh. A puppet hit on the attacker's client is sent with
+/// <c>IBattleNetwork.Send</c> through the <see cref="MeshNetworkRouter"/> to the victim's owner, whose
+/// <c>Handle_NetworkApplyBattleDamage</c> applies it.
 /// Exercises the real routing, the mesh transport (incl. <c>NetworkApplyBattleDamage</c> serialization), and
 /// the owner-authoritative application — none of which a single-client test covers.
 /// </summary>
@@ -88,6 +90,165 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
 
         GC.KeepAlive(ownerController);
         GC.KeepAlive(attackerController);
+    }
+
+    [Fact]
+    public void RoutedMissileHit_GivesTheOwnerTheMissileUsageForTheHitReward()
+    {
+        using var fixture = new MissionEngineFixture();
+        var attacker = Clients.First();
+        var owner = Clients.Skip(1).First();
+        // Usage 0 is melee, so only an honoured usage index hands the owner the javelin usage.
+        ItemObject javelin = MissileShotReplayTests.CreateItem("routed_missile_javelin", WeaponClass.OneHandedPolearm,
+            WeaponFlags.MeleeWeapon, usingTableau: false);
+        javelin.AddWeapon(new WeaponComponentData(javelin, WeaponClass.Javelin,
+            WeaponFlags.RangedWeapon | WeaponFlags.Consumable), null);
+        foreach (var client in Clients)
+            Assert.True(client.Resolve<IObjectManager>().AddExisting(javelin.StringId, javelin));
+
+        var victimId = Guid.NewGuid();
+        Agent victimOnOwner = null;
+        MockMission ownerMission = null;
+        WeaponComponentData routedWeapon = null;
+        CoopBattleController ownerController = null;
+        CoopBattleController attackerController = null;
+
+        owner.Call(() =>
+        {
+            ownerMission = fixture.CreateMission(owner);
+            ownerController = owner.Resolve<CoopBattleController>();
+            victimOnOwner = ownerMission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
+                .Controller(AgentControllerType.None));
+            owner.Resolve<INetworkAgentRegistry>().TryRegisterAgent("owner", victimId, victimOnOwner);
+            ownerMission.RegisteredBlow = (_, _) => routedWeapon = BattleSpawnGate.RoutedAttackerWeapon;
+        });
+
+        attacker.Call(() =>
+        {
+            var mock = fixture.CreateMission(attacker);
+            attackerController = attacker.Resolve<CoopBattleController>();
+            Agent victimPuppet = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
+                .Controller(AgentControllerType.None));
+            attacker.Resolve<INetworkAgentRegistry>().TryRegisterAgent("owner", victimId, victimPuppet);
+
+            const int missileIndex = 42;
+            var thrown = new MissionWeapon(javelin, null, null) { CurrentUsageIndex = 1 };
+            mock.RegisterMissile(missileIndex, null, thrown);
+            var blow = new Blow(0) { InflictedDamage = 30, DamageType = DamageTypes.Pierce };
+            blow.WeaponRecord._isMissile = true;
+            blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex = missileIndex;
+            attacker.Resolve<IMessageBroker>().Publish(this, new BattlePuppetHit(victimPuppet, null, blow, default));
+            GetDamageRouter(attackerController).Tick(0.016f);
+        });
+
+        // A routed missile hit waits out the projectile's presentation before the owner applies it.
+        owner.Call(() =>
+        {
+            for (int i = 0; i < 10; i++)
+                GetDamageRouter(ownerController).Tick(0.1f);
+        });
+
+        Assert.True(AgentMirror.TryGet(victimOnOwner, out var ownerMirror));
+        Assert.Equal(70f, ownerMirror.Health);
+        Assert.Same(javelin.Weapons[1], routedWeapon);
+
+        GC.KeepAlive(attackerController);
+    }
+
+    [Theory]
+    [InlineData(false, 0L, false, false)]
+    [InlineData(false, 0L, true, false)]
+    [InlineData(true, 0L, false, false)]
+    [InlineData(true, 1234L, false, true)]
+    public void PuppetHit_SendsOnlyImpactHintsToEveryPeer_AndOtherBlowsToTheVictimOwner(
+        bool missile, long shotSequence, bool riderKeyedMount, bool expectBroadcast)
+    {
+        using var fixture = new MissionEngineFixture();
+        var attacker = Clients.First();
+        SetControllerId(attacker, "attacker");
+
+        attacker.Call(() =>
+        {
+            var mock = fixture.CreateMission(attacker);
+            mock.Shell._missilesDictionary = new Dictionary<int, Mission.Missile>();
+            var controller = attacker.Resolve<CoopBattleController>();
+            Agent puppet = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
+                .Controller(AgentControllerType.None));
+            Agent victim = riderKeyedMount ? mock.SpawnMount(puppet) : puppet;
+            Assert.True(attacker.Resolve<INetworkAgentRegistry>().TryRegisterAgent("owner", Guid.NewGuid(), puppet));
+
+            const int missileIndex = 42;
+            if (shotSequence != 0)
+                GetLocalShots(controller)[missileIndex] = (Guid.NewGuid(), shotSequence);
+
+            var blow = new Blow(0) { InflictedDamage = 30, DamageType = DamageTypes.Pierce };
+            blow.WeaponRecord._isMissile = missile;
+            blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex = missile ? missileIndex : -1;
+            attacker.Resolve<IMessageBroker>().Publish(this,
+                new BattlePuppetHit(victim, null, blow, default, isMount: riderKeyedMount));
+            GetDamageRouter(controller).Tick(0.016f);
+
+            var network = Assert.IsType<MockBattleNetwork>(attacker.Resolve<IBattleNetwork>());
+            var routed = Assert.Single(network.NetworkSentMessages.OfType<NetworkApplyBattleDamage>());
+            Assert.Equal(riderKeyedMount, routed.IsMount);
+            if (expectBroadcast)
+            {
+                Assert.Empty(network.DirectMessageSends);
+            }
+            else
+            {
+                var direct = Assert.Single(network.DirectMessageSends);
+                Assert.Equal("owner", direct.ControllerId);
+                Assert.Same(routed, direct.Message);
+            }
+
+            GC.KeepAlive(controller);
+        });
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void PuppetHit_OnAVictimThisClientNowOwns_AppliesLocallyWithoutSending(
+        bool missile, bool flushAtMissionEnd)
+    {
+        using var fixture = new MissionEngineFixture();
+        var attacker = Clients.First();
+        SetControllerId(attacker, "attacker");
+        Agent victim = null;
+
+        attacker.Call(() =>
+        {
+            var mock = fixture.CreateMission(attacker);
+            mock.Shell._missilesDictionary = new Dictionary<int, Mission.Missile>();
+            var controller = attacker.Resolve<CoopBattleController>();
+            victim = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
+                .Controller(AgentControllerType.None));
+            var registry = attacker.Resolve<INetworkAgentRegistry>();
+            var victimId = Guid.NewGuid();
+            Assert.True(registry.TryRegisterAgent("owner", victimId, victim));
+
+            var blow = new Blow(0) { InflictedDamage = 30, DamageType = DamageTypes.Pierce };
+            // A missile hit on our own victim already landed natively, so it skips the presentation wait.
+            blow.WeaponRecord._isMissile = missile;
+            blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex = missile ? 42 : -1;
+            attacker.Resolve<IMessageBroker>().Publish(this, new BattlePuppetHit(victim, null, blow, default));
+            // Authority moves to this client while the blow waits out its guard epoch.
+            Assert.True(registry.TryTransferAuthority("attacker", victimId));
+            var router = GetDamageRouter(controller);
+            if (flushAtMissionEnd)
+                router.FlushForMissionEnd();
+            else
+                router.Tick(0.016f);
+
+            var network = Assert.IsType<MockBattleNetwork>(attacker.Resolve<IBattleNetwork>());
+            Assert.Empty(network.NetworkSentMessages.OfType<NetworkApplyBattleDamage>());
+            GC.KeepAlive(controller);
+        });
+
+        Assert.True(AgentMirror.TryGet(victim, out var mirror));
+        Assert.Equal(70f, mirror.Health);
     }
 
     [Theory]
@@ -330,14 +491,7 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
                 component.MissileHandler);
             const int missileIndex = 42;
             const long shotSequence = 1234;
-            FieldInfo localShotsField = typeof(MissileHandler).GetField(
-                "localShots",
-                BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.NotNull(localShotsField);
-            var localShots = Assert.IsType<
-                Dictionary<int, (Guid AgentId, long ShotSequence)>>(
-                    localShotsField.GetValue(missileHandler));
-            localShots[missileIndex] = (shooterId, shotSequence);
+            GetLocalShots(controller)[missileIndex] = (shooterId, shotSequence);
 
             var blow = new Blow(shooter.Index)
             {
@@ -395,6 +549,18 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
         Assert.NotNull(damageRouterField);
         return Assert.IsType<BattleDamageRouter>(
             damageRouterField.GetValue(controller));
+    }
+
+    private static Dictionary<int, (Guid AgentId, long ShotSequence)> GetLocalShots(
+        CoopBattleController controller)
+    {
+        var missileHandler = Assert.IsType<MissileHandler>(GetBattleComponent(controller).MissileHandler);
+        FieldInfo localShotsField = typeof(MissileHandler).GetField(
+            "localShots",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(localShotsField);
+        return Assert.IsType<Dictionary<int, (Guid AgentId, long ShotSequence)>>(
+            localShotsField.GetValue(missileHandler));
     }
 
     private static ICoopMissionComponent GetBattleComponent(

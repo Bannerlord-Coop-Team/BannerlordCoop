@@ -81,7 +81,8 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
             playerManager,
             hostRegistry.Object,
             completionTracker.Object,
-            Mock.Of<IBattleTroopReserveBuilder>());
+            Mock.Of<IBattleTroopReserveBuilder>(),
+            Mock.Of<IStalledMapEventResolver>());
 
         hostPeer = RegisterPlayer(HostControllerId, port: 52300);
         Assert.True(missionManager.TryEnterMission(hostPeer, HostControllerId, MapEventId, out _));
