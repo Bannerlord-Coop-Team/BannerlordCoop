@@ -43,7 +43,7 @@ namespace GameInterface.Services.MapEvents.Handlers;
 /// tells every involved player to close its encounter (<see cref="NetworkClosePvpEncounter"/>). The requester-only
 /// <see cref="NetworkMapEventFinalized"/> reply remains as the no-player-party fallback.
 /// </summary>
-internal class BattleFinalizeHandler : IHandler
+internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
 {
     private static readonly ILogger Logger = LogManager.GetLogger<BattleFinalizeHandler>();
 
@@ -180,6 +180,27 @@ internal class BattleFinalizeHandler : IHandler
             return;
         }
 
+        if (FinalizeAndCloseEncounters(mapEvent, payload.What.MapEventId))
+            return;
+
+        if (requester != null)
+            network.Send(requester, new NetworkMapEventFinalized(payload.What.MapEventId));
+    }
+
+    /// <inheritdoc/>
+    public bool TryFinalize(MapEvent mapEvent)
+    {
+        GameThread.RunSafe(() =>
+        {
+            if (objectManager.TryGetIdWithLogging(mapEvent, out string mapEventId))
+                FinalizeAndCloseEncounters(mapEvent, mapEventId);
+        }, blocking: true, context: nameof(TryFinalize));
+        return mapEvent.IsFinalized;
+    }
+
+    // Returns whether any involved player party was told to close its encounter.
+    private bool FinalizeAndCloseEncounters(MapEvent mapEvent, string mapEventId)
+    {
         if (MapEventConfig.Debug)
             mapEventLogger.DebugMapEvent(mapEvent, "Handling network map event finalize attempted. Finalizing map event.");
 
@@ -188,14 +209,11 @@ internal class BattleFinalizeHandler : IHandler
         // Tell every involved player party to close its encounter menu through the same path. The legacy
         // requester-only finalized reply tears down a different local path and can leave a stale encounter menu
         // in live p2p hostile battles when player-party collection races teardown.
-        if (playerPartyIds.Length > 0)
-        {
-            PvpEncounterCloseSender.Send(network, playerPartyIds, mapEventId: payload.What.MapEventId);
-            return;
-        }
+        if (playerPartyIds.Length == 0)
+            return false;
 
-        if (requester != null)
-            network.Send(requester, new NetworkMapEventFinalized(payload.What.MapEventId));
+        PvpEncounterCloseSender.Send(network, playerPartyIds, mapEventId: mapEventId);
+        return true;
     }
 
     private bool TryLeaveSharedHideout(NetPeer requester, string mapEventId)

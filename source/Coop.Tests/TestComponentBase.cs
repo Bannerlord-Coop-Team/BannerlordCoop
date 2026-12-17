@@ -177,6 +177,7 @@ internal abstract class TestComponentBase
         RegisterMock<INavalNpcFleetAttemptTracker>(builder);
         // ServerBattleCompletionHandler holds a refused finalize back while the battle mode is busy.
         RegisterMock<IStalledMapEventResolver>(builder);
+        RegisterMock<IServerMapEventFinalizer>(builder);
         // LocationHostHandler (MissionModule, auto-activated) needs its registry the same way.
         RegisterMock<ILocationHostRegistry>(builder);
         // AgentHitSoundFixtureHandler (MissionModule, auto-activated in DEBUG) needs the args factory,
