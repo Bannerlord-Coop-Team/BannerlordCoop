@@ -26,6 +26,8 @@ using Coop.Core.Server.Services.Save;
 using Coop.Core.Server.Services.Session;
 using Coop.Core.Server.Services.Settlements;
 using Coop.Core.Server.Services.Shutdown;
+using Coop.Core.Server.Services.ServerLoad;
+using Coop.Core.Server.Services.ServerLoad.Commands;
 using Coop.Core.Server.Services.Shutdown.Commands;
 using Coop.Core.Server.Services.SiegeEvents;
 using Coop.Core.Server.Services.Telemetry;
@@ -130,6 +132,9 @@ public class ServerModule : CommonModule
 
         // Graceful restart, in Release too.
         builder.RegisterType<ServerJoinAdmission>().As<IServerJoinAdmission>().InstancePerLifetimeScope();
+        // Join hold the hosting controller sets on a listening server; the external waker covers the cold start.
+        builder.RegisterType<ServerLoadProgress>().As<IServerLoadProgress>().InstancePerLifetimeScope();
+        builder.RegisterType<SetLoadProgressCommand>().As<ICoopCommand>().InstancePerDependency();
         // AutoActivate so it sees the GameLoaded save name.
         builder.RegisterType<ServerShutdownCoordinator>()
             .As<IServerShutdownCoordinator>()

@@ -132,6 +132,9 @@ public class ModConfigTests : IDisposable
         Assert.True(config.AdvancedStart.Mercenary);
         Assert.True(config.AdvancedStart.Vassal);
         Assert.True(config.AdvancedStart.King);
+        Assert.True(config.AdvancedStart.FleetAdmiral);
+        Assert.True(config.AdvancedStart.MerchantVenturer);
+        Assert.True(config.AdvancedStart.PersonalShip);
         Assert.Equal(CoopSiblingsModifier.DefaultMaxSiblings, config.AdvancedStart.MaxSiblings);
     }
 

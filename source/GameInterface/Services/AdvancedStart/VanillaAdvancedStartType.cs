@@ -1,90 +1,51 @@
-﻿using GameInterface.Configuration;
-using System;
-using System.Linq;
+﻿using System;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.CampaignBehaviors;
+using TaleWorlds.CampaignSystem.Actions;
 using StartOptionIds = TaleWorlds.CampaignSystem.AdvancedStartOptions.DefaultAdvancedStartOptions;
+using VanillaStart = GameInterface.Services.AdvancedStart.AdvancedStartType<
+    TaleWorlds.CampaignSystem.CampaignBehaviors.CampaignAdvancedStartingPlayerOptionsCampaignBehavior>;
 
 namespace GameInterface.Services.AdvancedStart;
 
-/// <summary>
-/// One start type a joining player can pick in the starting options window, listed under its item id in vanilla's
-/// StartType option. Register an implementation to offer it; vanilla's default start needs none.
-/// </summary>
-public interface IAdvancedStartType
+/// <summary>Vanilla's start types, run through its own start behavior.</summary>
+internal static class VanillaAdvancedStartType
 {
-    /// <summary>The start type's item id in vanilla's StartType option.</summary>
-    string Id { get; }
-
-    /// <summary>Hands out fiefs, workshops, kingdoms or wars, so it's only offered before the campaign is first resumed.</summary>
-    bool ChangesWorld { get; }
-
-    /// <summary>Joins the kingdom picked in the KingdomId option.</summary>
-    bool NeedsKingdom { get; }
-
-    bool IsOffered(AdvancedStartConfigData config);
-
-    /// <summary>Server, game thread: whether the world can still run this start. One that can't is left out of the policy.</summary>
-    bool CanRunInWorld();
-
-    /// <summary>Server, game thread: gives <paramref name="hero"/> the start. It runs with the hero standing in as the
-    /// main hero, so vanilla start code can run unchanged.</summary>
-    void Run(Hero hero, string kingdomId);
-}
-
-/// <inheritdoc cref="IAdvancedStartType"/>
-internal sealed class VanillaAdvancedStartType : IAdvancedStartType
-{
-    internal static readonly VanillaAdvancedStartType[] All =
+    internal static readonly IAdvancedStartType[] All =
     {
-        new VanillaAdvancedStartType(StartOptionIds.StartTypeOutlawId, changesWorld: false, needsKingdom: false,
+        new VanillaStart(StartOptionIds.StartTypeOutlawId, changesWorld: false, needsKingdom: false,
             config => config?.Outlaw, (behavior, _) => behavior.StartGameAsOutlaw()),
-        new VanillaAdvancedStartType(StartOptionIds.StartTypeBeggarId, changesWorld: false, needsKingdom: false,
+        new VanillaStart(StartOptionIds.StartTypeBeggarId, changesWorld: false, needsKingdom: false,
             config => config?.Beggar, (behavior, _) => behavior.StartGameAsBeggar()),
-        new VanillaAdvancedStartType(StartOptionIds.StartTypeTraderId, changesWorld: true, needsKingdom: false,
-            config => config?.Trader, (behavior, _) => behavior.StartGameAsTrader(),
-            // Vanilla's trader start picks its caravan leader from the companions it just handed out, and throws
-            // when earlier joiners' starts left no free wanderer to hand out.
-            canRunInWorld: () => Hero.AllAliveHeroes.Any(candidate => candidate.IsWanderer && candidate.IsActive && candidate.CompanionOf == null)),
-        new VanillaAdvancedStartType(StartOptionIds.StartTypeMercenaryId, changesWorld: true, needsKingdom: true,
-            config => config?.Mercenary, (behavior, kingdomId) => behavior.StartGameAsMercenary(kingdomId)),
-        new VanillaAdvancedStartType(StartOptionIds.StartTypeVassalId, changesWorld: true, needsKingdom: true,
-            config => config?.Vassal, (behavior, kingdomId) => behavior.StartGameAsVassal(kingdomId)),
-        new VanillaAdvancedStartType(StartOptionIds.StartTypeKingId, changesWorld: true, needsKingdom: true,
-            config => config?.King, (behavior, kingdomId) => behavior.StartGameAsRuler(kingdomId)),
+        new VanillaStart(StartOptionIds.StartTypeTraderId, changesWorld: true, needsKingdom: false,
+            config => config?.Trader, (behavior, _) => behavior.StartGameAsTrader(), needsFreeWanderer: true),
+        new VanillaStart(StartOptionIds.StartTypeMercenaryId, changesWorld: true, needsKingdom: true,
+            config => config?.Mercenary, (behavior, kingdomId) => RunKingdomStart(() => behavior.StartGameAsMercenary(kingdomId))),
+        new VanillaStart(StartOptionIds.StartTypeVassalId, changesWorld: true, needsKingdom: true,
+            config => config?.Vassal, (behavior, kingdomId) => RunKingdomStart(() => behavior.StartGameAsVassal(kingdomId))),
+        new VanillaStart(StartOptionIds.StartTypeKingId, changesWorld: true, needsKingdom: true,
+            config => config?.King, (behavior, kingdomId) => RunKingdomStart(() => behavior.StartGameAsRuler(kingdomId))),
     };
 
-    private readonly Func<AdvancedStartConfigData, bool?> isEnabled;
-    private readonly Action<CampaignAdvancedStartingPlayerOptionsCampaignBehavior, string> run;
-    private readonly Func<bool> canRunInWorld;
-
-    private VanillaAdvancedStartType(string id, bool changesWorld, bool needsKingdom,
-        Func<AdvancedStartConfigData, bool?> isEnabled,
-        Action<CampaignAdvancedStartingPlayerOptionsCampaignBehavior, string> run,
-        Func<bool> canRunInWorld = null)
+    // Vanilla's kingdom starts set the clan's kingdom directly, which fires no kingdom change event, so other clients'
+    // nameplates would never pick up the clan's new banner colours. The event replicates to them.
+    private static void RunKingdomStart(Action start)
     {
-        Id = id;
-        ChangesWorld = changesWorld;
-        NeedsKingdom = needsKingdom;
-        this.isEnabled = isEnabled;
-        this.run = run;
-        this.canRunInWorld = canRunInWorld;
-    }
-
-    public string Id { get; }
-    public bool ChangesWorld { get; }
-    public bool NeedsKingdom { get; }
-
-    public bool IsOffered(AdvancedStartConfigData config) => isEnabled(config) != false;
-
-    public bool CanRunInWorld() => canRunInWorld?.Invoke() ?? true;
-
-    public void Run(Hero hero, string kingdomId)
-    {
-        var behavior = Campaign.Current.GetCampaignBehavior<CampaignAdvancedStartingPlayerOptionsCampaignBehavior>();
-        if (behavior == null)
-            throw new InvalidOperationException($"No {nameof(CampaignAdvancedStartingPlayerOptionsCampaignBehavior)} to run start type {Id}");
-
-        run(behavior, kingdomId);
+        var clan = Clan.PlayerClan;
+        var oldKingdom = clan.Kingdom;
+        try
+        {
+            start();
+        }
+        finally
+        {
+            // A start that threw partway keeps the kingdom it already joined.
+            if (clan.Kingdom != oldKingdom)
+            {
+                var detail = clan.IsUnderMercenaryService
+                    ? ChangeKingdomAction.ChangeKingdomActionDetail.JoinAsMercenary
+                    : ChangeKingdomAction.ChangeKingdomActionDetail.JoinKingdom;
+                CampaignEventDispatcher.Instance.OnClanChangedKingdom(clan, oldKingdom, clan.Kingdom, detail, showNotification: false);
+            }
+        }
     }
 }

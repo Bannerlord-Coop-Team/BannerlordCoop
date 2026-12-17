@@ -386,6 +386,7 @@ The server may be running an incompatible version of the mod. -->
     <string id="str_coop_connection_waiting_for_save_data" text="ホストのセーブデータを待っています..." /> <!-- Waiting for host save data... -->
     <string id="str_coop_connection_waiting_for_save_data_remaining" text="ホストのセーブデータを待っています... 残り{COUNT}個のセーブパケット" /> <!-- Waiting for host save data... {COUNT} save packets remaining -->
     <string id="str_coop_connection_waiting_for_server_load" text="サーバーがキャンペーンのセーブデータを読み込むのを待っています..." /> <!-- Waiting for the server to load the campaign save... -->
+    <string id="str_coop_connection_waking_server" text="サーバーを起動中 {PROGRESS}%" /> <!-- Waking Server {PROGRESS}% -->
     <string id="str_coop_crashreport_body" text="Bannerlordの自動クラッシュレポートモードを有効にしますか？完全なレポートには、プロセスのメモリ、ログ、設定ファイル、最新のセーブデータが含まれる場合があります。BannerlordCoopはこれとは別にクラッシュ診断情報をローカルに保存し、決してアップロードしません。BannerlordCoopの共有用ZIPには、Bannerlordがメモリダンプを作成した場合はそれが含まれますが、セーブデータと設定ファイルは含まれません。" /> <!-- Enable Bannerlord's automatic crash-report mode? A full report may include process memory, logs, configuration files, and your newest save. BannerlordCoop separately keeps local crash diagnostics and never uploads them. Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files. -->
     <string id="str_coop_crashreport_enable" text="有効にする" /> <!-- Enable -->
     <string id="str_coop_crashreport_title" text="自動クラッシュレポート" /> <!-- Automatic Crash Reports -->

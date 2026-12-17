@@ -62,6 +62,9 @@
     {"group":"advancedStart","key":"mercenary","type":"boolean","label":"Offer the mercenary start","availableSince":"0.1.10","default":true},
     {"group":"advancedStart","key":"vassal","type":"boolean","label":"Offer the vassal start","availableSince":"0.1.10","default":true},
     {"group":"advancedStart","key":"king","type":"boolean","label":"Offer the king start","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"fleetAdmiral","type":"boolean","label":"Offer the fleet admiral start (War Sails)","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"merchantVenturer","type":"boolean","label":"Offer the merchant venturer start (War Sails)","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"personalShip","type":"boolean","label":"Offer a personal ship (War Sails)","availableSince":"0.1.10","default":true},
     {"group":"advancedStart","key":"maxSiblings","type":"integer","label":"Maximum siblings","availableSince":"0.1.10","min":0,"max":10,"default":3}
   ]
 }

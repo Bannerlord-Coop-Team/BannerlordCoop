@@ -40,7 +40,8 @@ public class ReinforcementFielderSiegeHorsesTests : MissionTestEnvironment
             component.SetupGet(value => value.AgentRegistry).Returns(registry);
             using var fielder = new ReinforcementFielder(client.Resolve<Common.Messaging.IMessageBroker>(), client.ObjectManager,
                 component.Object, Mock.Of<IBattleSession>(), Mock.Of<IBattleDeploymentCoordinator>(),
-                Mock.Of<IAgentFormationAssigner>(), new CasualtyAttributionMap(), new BattleAgentBudget());
+                Mock.Of<IAgentFormationAssigner>(), new CasualtyAttributionMap(), new BattleAgentBudget(),
+                client.Resolve<IBattleTeamResolver>());
             var character = (CharacterObject)Game.Current.PlayerTroop;
             Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyIds[0], out var party));
             var supplier = new CoopTroopSupplier("M1", BattleSideEnum.Attacker, client.ObjectManager, new BattleAgentBudget());
@@ -50,17 +51,11 @@ public class ReinforcementFielderSiegeHorsesTests : MissionTestEnvironment
                 new[] { new CoopAgentOrigin(character, party.Party, 0, null, new UniqueTroopDescriptor(1), "besiegers") });
             mock.SpawnMounted = true; // the troop's equipment would mount a horse
 
-            int spawned = FieldRecoverySide(fielder, BattleSideEnum.Attacker, available: 1, sideSpawnsHorses);
+            int spawned = fielder.FieldRecoverySide(BattleSideEnum.Attacker, 1, new Dictionary<Formation, bool>(), sideSpawnsHorses);
 
             Assert.Equal(1, spawned);
             Assert.Equal(expectedMounts, Mission.Current.Agents.Count(agent => agent.IsMount));
         });
-    }
-
-    private static int FieldRecoverySide(ReinforcementFielder fielder, BattleSideEnum side, int available, bool sideSpawnsHorses)
-    {
-        var method = AccessTools.Method(typeof(ReinforcementFielder), "FieldRecoverySide");
-        return (int)method.Invoke(fielder, new object[] { side, available, new Dictionary<Formation, bool>(), sideSpawnsHorses })!;
     }
 
     // The queue TryQueueMigrationReserves builds from the roster once both reserve replies arrived.

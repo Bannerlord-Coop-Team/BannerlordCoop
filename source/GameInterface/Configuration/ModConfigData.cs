@@ -50,7 +50,7 @@ public sealed class ModConfigData
 /// <summary>
 /// The "advancedStart" block: which vanilla advanced starting options a joining player
 /// is offered after character creation. Read by AdvancedStartInterface on the server.
-/// The keys from Default to King are vanilla start types: false hides one from the window, except Default,
+/// Every key after Enabled is an option in the window: false, or 0 for MaxSiblings, hides it, except Default,
 /// which stays listed but locked. A missing key offers it.
 /// </summary>
 public sealed class AdvancedStartConfigData
@@ -80,6 +80,15 @@ public sealed class AdvancedStartConfigData
 
     [ManagedConfigOption(Label = "Offer the king start", AvailableSince = "0.1.10")]
     public bool? King { get; set; }
+
+    [ManagedConfigOption(Label = "Offer the fleet admiral start (War Sails)", AvailableSince = "0.1.10")]
+    public bool? FleetAdmiral { get; set; }
+
+    [ManagedConfigOption(Label = "Offer the merchant venturer start (War Sails)", AvailableSince = "0.1.10")]
+    public bool? MerchantVenturer { get; set; }
+
+    [ManagedConfigOption(Label = "Offer a personal ship (War Sails)", AvailableSince = "0.1.10")]
+    public bool? PersonalShip { get; set; }
 
     [ManagedConfigOption(Label = "Maximum siblings", AvailableSince = "0.1.10", Min = 0, Max = CoopSiblingsModifier.SiblingsCap)]
     public int? MaxSiblings { get; set; }
