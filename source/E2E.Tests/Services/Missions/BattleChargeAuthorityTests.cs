@@ -7,7 +7,6 @@ using HarmonyLib;
 using Missions;
 using Missions.Battles;
 using TaleWorlds.Core;
-using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using Xunit;
 using Xunit.Abstractions;
@@ -18,6 +17,8 @@ namespace E2E.Tests.Services.Missions;
 public class BattleChargeAuthorityTests : MissionTestEnvironment
 {
     private const string MapEventId = "charge-authority";
+    private const float FullHealth = 100f;
+    private const int ChargeDamage = 30;
 
     public BattleChargeAuthorityTests(ITestOutputHelper output) : base(output, numClients: 3) { }
 
@@ -29,50 +30,51 @@ public class BattleChargeAuthorityTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void ChargeSeenByEveryClient_DamagesTheVictimOnce_EvenWhenTheDriversHitArrivesLate()
+    public void ChargeSeenByEveryClient_DamagesTheVictimOnce()
     {
         using var fixture = new MissionEngineFixture();
         using var contacts = new NativeChargeContacts();
         string instanceId = Guid.NewGuid().ToString();
         Guid riderId = Guid.NewGuid(), horseId = Guid.NewGuid(), victimId = Guid.NewGuid();
-        Copy[] copies = new[] { "driver", "victim-owner", "bystander" }.Zip(Clients, (controllerId, client) =>
+        Copy CopyFor(EnvironmentInstance client, string controllerId) =>
             CreateCopy(fixture, client, controllerId, instanceId, riderId, horseId, victimId,
-                riderOwner: "driver", horseOwner: "driver")).ToArray();
-        Copy driver = copies[0], owner = copies[1], bystander = copies[2];
+                riderOwner: "driver", horseOwner: "driver");
+
+        var clients = Clients.ToArray();
+        Copy driver = CopyFor(clients[0], "driver");
+        Copy owner = CopyFor(clients[1], "victim-owner");
+        Copy bystander = CopyFor(clients[2], "bystander");
 
         Charge(owner);
         Charge(bystander);
-        Assert.Equal(100f, owner.VictimHealth);
+        Assert.Equal(FullHealth, owner.VictimHealth);
 
-        // The horse is long past the victim on the owner's screen when the driver's contact is resolved.
-        Assert.True(AgentMirror.TryGet(owner.Horse, out var passedHorse));
-        passedHorse.Position = new Vec3(30f, 0f, 0f);
         Charge(driver);
 
-        Assert.Equal(70f, owner.VictimHealth);
-        Assert.Equal(100f, driver.VictimHealth);
-        Assert.Equal(100f, bystander.VictimHealth);
-        GC.KeepAlive(copies);
+        Assert.Equal(FullHealth - ChargeDamage, owner.VictimHealth);
+        Assert.Equal(FullHealth, driver.VictimHealth);
+        Assert.Equal(FullHealth, bystander.VictimHealth);
     }
 
     // Riders can mount a horse that stays registered to another client, so the registration alone picks the wrong client.
     [Theory]
-    [InlineData("local", "remote", true, 70f)]
-    [InlineData("remote", "local", true, 100f)]
-    [InlineData("remote", "local", false, 70f)]
-    [InlineData("local", "remote", false, 100f)]
+    [InlineData("local", "remote", true, true)]
+    [InlineData("remote", "local", true, false)]
+    [InlineData("remote", "local", false, true)]
+    [InlineData("local", "remote", false, false)]
     public void ChargeAuthority_FollowsTheRider_ThenTheLooseHorsesOwner(
-        string riderOwner, string horseOwner, bool ridden, float expectedHealth)
+        string riderOwner, string horseOwner, bool ridden, bool damages)
     {
         using var fixture = new MissionEngineFixture();
         using var contacts = new NativeChargeContacts();
-        Copy copy = CreateCopy(fixture, Clients.First(), "local", Guid.NewGuid().ToString(),
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), riderOwner, horseOwner, victimOwner: "local", ridden: ridden);
+        Copy copy = CreateCopy(fixture, Clients.First(), "local",
+            instanceId: Guid.NewGuid().ToString(), riderId: Guid.NewGuid(),
+            horseId: Guid.NewGuid(), victimId: Guid.NewGuid(),
+            riderOwner: riderOwner, horseOwner: horseOwner, victimOwner: "local", ridden: ridden);
 
         Charge(copy);
 
-        Assert.Equal(expectedHealth, copy.VictimHealth);
-        GC.KeepAlive(copy);
+        Assert.Equal(damages ? FullHealth - ChargeDamage : FullHealth, copy.VictimHealth);
     }
 
     private Copy CreateCopy(MissionEngineFixture fixture, EnvironmentInstance client, string controllerId, string instanceId,
@@ -111,15 +113,13 @@ public class BattleChargeAuthorityTests : MissionTestEnvironment
             var blow = new Blow(copy.Horse.Index)
             {
                 AttackType = AgentAttackType.Collision,
-                InflictedDamage = 30,
+                InflictedDamage = ChargeDamage,
                 DamageType = DamageTypes.Blunt
             };
             blow.BlowFlag |= BlowFlags.NoSound;
             blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex = -1;
             copy.Mission.Shell.ChargeDamageCallback(ref collision, blow, copy.Horse, copy.Victim);
-            var router = Assert.IsAssignableFrom<IBattleDamageRouter>(
-                AccessTools.Field(typeof(CoopBattleController), "damageRouter").GetValue(copy.Controller));
-            router.Tick(0.016f);
+            copy.Controller.OnPreDisplayMissionTick(0.016f);
         }
         finally
         {

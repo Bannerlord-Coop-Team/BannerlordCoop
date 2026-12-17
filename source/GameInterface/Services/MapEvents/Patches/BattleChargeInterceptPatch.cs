@@ -18,15 +18,20 @@ internal class BattleChargeInterceptPatch
         if (!BattleSpawnConfig.Enabled) return true;
         if (!BattleSpawnGate.IsCoopBattleActive) return true;
 
-        return !IsDrivenRemotely(attacker);
+        AgentControllerType? riderController = attacker.RiderAgent is Agent rider && rider.IsActive()
+            ? rider.Controller
+            : null;
+        bool? remoteOwner = riderController.HasValue ? null : BattleSpawnGate.MountAuthorityProbe?.Invoke(attacker);
+        return !IsDrivenRemotely(riderController, remoteOwner);
     }
 
-    // A ridden horse follows its rider's owner even when registered to someone else; a loose one follows its own registration.
-    private static bool IsDrivenRemotely(Agent horse)
+    // An active rider takes precedence over the horse's registration.
+    // A loose horse follows its registered owner. An unregistered one resolves locally.
+    internal static bool IsDrivenRemotely(AgentControllerType? activeRiderController, bool? horseOwnedRemotely)
     {
-        if (horse.RiderAgent is Agent rider && rider.IsActive())
-            return rider.Controller == AgentControllerType.None;
+        if (activeRiderController.HasValue)
+            return activeRiderController == AgentControllerType.None;
 
-        return BattleSpawnGate.MountAuthorityProbe?.Invoke(horse) == true;
+        return horseOwnedRemotely == true;
     }
 }
