@@ -9,6 +9,8 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.MountAndBlade.GauntletUI;
+using TaleWorlds.ScreenSystem;
 using Xunit;
 
 namespace GameInterface.Tests.Services.GameDebug;
@@ -133,12 +135,19 @@ public class PopupMessageHandlerTests
     [Fact]
     public void IsPopupHostReady_OnTheJoinMenu_ShowsTheRefusalReason()
     {
-        Assert.True(PopupMessageHandler.IsPopupHostReady(new InitialState(), new CoopConnectionUI()));
+        var mainMenu = new InitialState();
+        var screens = new ScreenBase[] { new GauntletInitialScreen(mainMenu), new CoopConnectionUI() };
+
+        Assert.True(PopupMessageHandler.IsPopupHostReady(mainMenu, screens));
     }
 
     [Fact]
     public void IsPopupHostReady_BeforeTheMainMenuScreenIsUp_KeepsWaiting()
     {
-        Assert.False(PopupMessageHandler.IsPopupHostReady(new InitialState(), topScreen: null));
+        Assert.False(PopupMessageHandler.IsPopupHostReady(new InitialState(), new ScreenBase[] { new OtherScreen() }));
+    }
+
+    private sealed class OtherScreen : ScreenBase
+    {
     }
 }

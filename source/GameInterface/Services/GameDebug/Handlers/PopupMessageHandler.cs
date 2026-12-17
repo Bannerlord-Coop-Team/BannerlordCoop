@@ -2,8 +2,9 @@
 using Common.Messaging;
 using GameInterface.Localization;
 using GameInterface.Services.GameDebug.Messages;
-using GameInterface.Services.UI;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
@@ -31,7 +32,7 @@ internal class PopupMessageHandler : IHandler
         : this(
             messageBroker,
             EnqueueOutsideSession,
-            () => IsPopupHostReady(GameStateManager.Current?.ActiveState, ScreenManager.TopScreen),
+            () => IsPopupHostReady(GameStateManager.Current?.ActiveState, ScreenManager._screenList),
             () => DateTime.UtcNow,
             ShowPopup)
     {
@@ -100,11 +101,11 @@ internal class PopupMessageHandler : IHandler
         }
     }
 
-    internal static bool IsPopupHostReady(TaleWorlds.Core.GameState activeState, ScreenBase topScreen)
+    internal static bool IsPopupHostReady(TaleWorlds.Core.GameState activeState, IEnumerable<ScreenBase> screens)
     {
         if (activeState is not InitialState) return true;
-        // A refused join leaves the player on the join menu over the main menu, so show the reason there
-        return topScreen is CoopConnectionUI or GauntletInitialScreen;
+        // Menus such as the join menu are pushed over the main menu, so look for it anywhere in the stack
+        return screens.Any(screen => screen is GauntletInitialScreen);
     }
 
     private static void ShowPopup(string text)
