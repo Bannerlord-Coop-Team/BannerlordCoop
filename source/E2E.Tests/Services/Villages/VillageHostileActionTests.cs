@@ -1902,6 +1902,8 @@ public class VillageHostileActionTests : MapEventTestBase
         // Vanilla Help Attackers opens siege strategies for an undefended non-raid join.
         Assert.Equal(new[] { "menu_siege_strategies" }, menus.MenusFor(joiner));
         menus.Clear();
+        // The recorder skipped that switch, so leave the joiner in the menu vanilla opened, not join_encounter.
+        StageMenuContext(joiner, "menu_siege_strategies");
         RegisterRealVillageHostileActionMenus(leader);
         StageMenuContext(leader, ForceSuppliesMenuId);
         leader.NetworkSentMessages.Clear();
@@ -3924,9 +3926,8 @@ public class VillageHostileActionTests : MapEventTestBase
             Assert.Same(mapEvent, PlayerEncounter.EncounteredBattle);
             Assert.True(mapEvent.IsRaidHostileAction());
 
-            var runOriginal = InvokeRaidJoinEncounterConsequencePrefix("game_menu_join_encounter_help_attackers_on_consequence");
+            ClickHelpWithoutMenu(BattleSideEnum.Attacker);
 
-            Assert.False(runOriginal);
             Assert.NotNull(PlayerEncounter.Current);
             Assert.Same(mapEvent, PlayerEncounter.Battle);
             Assert.Null(MobileParty.MainParty.MapEvent);
@@ -3978,8 +3979,7 @@ public class VillageHostileActionTests : MapEventTestBase
             Assert.Null(joinerParty.MapEvent);
             Assert.Null(joinerParty.Party.MapEventSide);
 
-            var runOriginal = InvokeRaidJoinEncounterConsequencePrefix("game_menu_join_encounter_help_attackers_on_consequence");
-            Assert.False(runOriginal);
+            ClickHelpWithoutMenu(BattleSideEnum.Attacker);
             Assert.True(PlayerEncounter.Current.IsJoinedBattle);
             Assert.Same(mapEvent, PlayerEncounter.Battle);
             Assert.Null(joinerParty.MapEvent);
@@ -4257,8 +4257,7 @@ public class VillageHostileActionTests : MapEventTestBase
             Assert.False(attackerShown);
             Assert.False(attackerArgs.IsEnabled);
 
-            Assert.False(InvokeRaidJoinEncounterConsequencePrefix(
-                "game_menu_join_encounter_help_defenders_on_consequence"));
+            ClickHelpWithoutMenu(BattleSideEnum.Defender);
             Assert.True(PlayerEncounter.Current.IsJoinedBattle);
             Assert.Same(mapEvent, PlayerEncounter.Battle);
             Assert.Null(joinerParty.MapEvent);
@@ -4362,6 +4361,369 @@ public class VillageHostileActionTests : MapEventTestBase
             Server.Call(() => ServerBattleModeArbiter.Release(raidMapEventId!));
             client.Call(BattleModeRegistry.End);
         }
+    }
+
+    // Encounter menu init reads the joiner's side, which stays None until the server adds the joiner.
+    // The raid row needs no defenders, otherwise the existing raid check skips vanilla before it reads the side.
+    // With defenders, vanilla would open the encounter menu at once for an attacker.
+    [Theory]
+    [InlineData(VillageHostileAction.Raid, false, BattleSideEnum.Defender)]
+    [InlineData(VillageHostileAction.ForceSupplies, false, BattleSideEnum.Defender)]
+    [InlineData(VillageHostileAction.ForceSupplies, true, BattleSideEnum.Attacker)]
+    public void VillageEncounterMenu_PendingJoin_OpensEncounterAfterServerAddAndAllowsLeaving(
+        VillageHostileAction action,
+        bool defended,
+        BattleSideEnum side)
+    {
+        var join = OpenVillageJoinEncounter(action, defended);
+        var client = join.Client;
+        var disabledMethods = WithoutNetworkDelivery();
+
+        client.NetworkSentMessages.Clear();
+        client.Call(() =>
+        {
+            var menuContext = Campaign.Current.CurrentMenuContext;
+            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
+            var helpId = side == BattleSideEnum.Defender ? "join_encounter_help_defenders" : "join_encounter_help_attackers";
+            var help = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == helpId);
+            Assert.True(help.IsEnabled);
+            ClickHelp(join.Behavior, side, new MenuCallbackArgs(menuContext, help.Text));
+            AssertJoinerWaitsInJoinEncounter(join);
+        }, disabledMethods);
+
+        var request = client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>().Single();
+        Assert.Equal(join.MapEventId, request.MapEventId);
+        Assert.Equal(side, request.Side);
+
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() => Server.SimulateMessage(client.NetPeer, request), disabledMethods);
+        var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
+        Assert.Equal(request.RequestId, reply.RequestId);
+        Assert.True(reply.Accepted);
+
+        // Deliver the server's changes in wire order, stopping before the join reply.
+        var beforeReply = Server.NetworkSentMessages.Messages.TakeWhile(message => message is not NetworkJoinBattleReply).ToArray();
+        Assert.Single(beforeReply.OfType<NetworkAddBattleParty>());
+        client.NetworkSentMessages.Clear();
+        client.Call(() =>
+        {
+            foreach (var message in beforeReply)
+                client.SimulateMessage(Server.NetPeer, Server.SerializeForWire(message));
+            client.PumpGameThread();
+            var mapEvent = client.GetRegisteredObject<MapEvent>(join.MapEventId);
+            var joinerParty = client.GetRegisteredObject<MobileParty>(join.JoinerMobilePartyId);
+            Assert.Same(mapEvent.GetMapEventSide(side), joinerParty.Party.MapEventSide);
+            Assert.Same(mapEvent, PlayerEncounter.Battle);
+            Assert.True(PlayerEncounter.Current.IsJoinedBattle);
+            var requests = client.Resolve<IBattleJoinRequestTracker>();
+            Assert.True(requests.TryGetPendingJoin(PartyBase.MainParty, out _));
+            Assert.Equal("encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+            Assert.Equal(1, join.EncounterInits);
+
+            client.SimulateMessage(Server.NetPeer, Server.SerializeForWire<IMessage>(reply));
+            client.PumpGameThread();
+
+            Assert.False(requests.TryGetPendingJoin(PartyBase.MainParty, out _));
+            var menuContext = Campaign.Current.CurrentMenuContext;
+            Assert.Equal("encounter", menuContext.GameMenu.StringId);
+            Assert.Equal(1, join.EncounterInits);
+            var leaveOption = menuContext.GameMenu.MenuOptions.Single();
+            Assert.True(leaveOption.IsEnabled);
+            Assert.True(Campaign.Current.GameMenuManager.GetVirtualMenuOptionConditionsHold(menuContext, 0));
+            leaveOption.OnConsequence(new MenuCallbackArgs(menuContext, leaveOption.Text));
+        }, disabledMethods);
+
+        var leave = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
+        Assert.Equal(GetPartyBaseId(join.JoinerMobilePartyId), leave.PartyId);
+    }
+
+    // Another player's add reaches every client, so a player still deciding in join_encounter must stay there.
+    [Fact]
+    public void VillageJoinEncounter_AnotherPartyJoins_KeepsTheUndecidedPlayerInJoinEncounter()
+    {
+        var join = OpenVillageJoinEncounter(VillageHostileAction.ForceSupplies, defended: false);
+        var client = join.Client;
+        var (_, otherMobilePartyId) = CreatePlayerHeroParty("PlayerThree");
+        var disabledMethods = WithoutNetworkDelivery();
+
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(join.MapEventId);
+            var otherParty = Server.GetRegisteredObject<MobileParty>(otherMobilePartyId);
+            otherParty.Party.MapEventSide = mapEvent.DefenderSide;
+            Assert.Same(mapEvent.DefenderSide, otherParty.Party.MapEventSide);
+        }, disabledMethods);
+
+        var serverChanges = Server.NetworkSentMessages.Messages.ToArray();
+        Assert.Single(serverChanges.OfType<NetworkAddBattleParty>());
+        client.Call(() =>
+        {
+            foreach (var message in serverChanges)
+                client.SimulateMessage(Server.NetPeer, Server.SerializeForWire(message));
+            client.PumpGameThread();
+
+            var mapEvent = client.GetRegisteredObject<MapEvent>(join.MapEventId);
+            var otherParty = client.GetRegisteredObject<MobileParty>(otherMobilePartyId);
+            Assert.Same(mapEvent.DefenderSide, otherParty.Party.MapEventSide);
+            Assert.Equal("join_encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+            Assert.Equal(0, join.EncounterInits);
+            Assert.Null(MobileParty.MainParty.Party.MapEventSide);
+        }, disabledMethods);
+    }
+
+    public enum ArmyRole
+    {
+        None,
+        Member,
+        Leader,
+    }
+
+    // Vanilla sends an undefended attacker outside an army to menu_siege_strategies and an army member to army_wait, neither of which reads its side.
+    // An army leader goes to the encounter menu instead, so it waits in join_encounter for the server's add.
+    [Theory]
+    [InlineData(VillageHostileAction.ForceSupplies, ArmyRole.None, "menu_siege_strategies")]
+    [InlineData(VillageHostileAction.ForceVolunteers, ArmyRole.Member, "army_wait")]
+    [InlineData(VillageHostileAction.ForceSupplies, ArmyRole.Leader, "join_encounter")]
+    public void VillageJoinEncounter_UndefendedAttacker_OpensTheMenuForItsArmyRole(
+        VillageHostileAction action,
+        ArmyRole armyRole,
+        string expectedMenu)
+    {
+        var join = OpenVillageJoinEncounter(action, defended: false);
+        var client = join.Client;
+        var armyId = TestEnvironment.CreateRegisteredObject<Army>();
+        // The army_wait background reads the hero's culture, which the harness hero lacks.
+        var disabledMethods = WithoutNetworkDelivery()
+            .Append(AccessTools.Method(typeof(PlayerArmyWaitBehavior), nameof(PlayerArmyWaitBehavior.game_menu_army_wait_on_init)))
+            .ToList();
+
+        client.NetworkSentMessages.Clear();
+        client.Call(() =>
+        {
+            var army = client.GetRegisteredObject<Army>(armyId);
+            using (new AllowedThread())
+            {
+                if (armyRole != ArmyRole.None) MobileParty.MainParty.Army = army;
+                if (armyRole == ArmyRole.Leader) army.LeaderParty = MobileParty.MainParty;
+            }
+
+            ClickHelp(join.Behavior, BattleSideEnum.Attacker, new MenuCallbackArgs((MenuContext)null, null));
+            Assert.Equal(expectedMenu, Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+            Assert.Equal(0, join.EncounterInits);
+        }, disabledMethods);
+
+        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
+        Assert.Equal(BattleSideEnum.Attacker, request.Side);
+    }
+
+    // The active slow raid already refuses Help attackers with no tooltip, so only force supplies shows the pending one.
+    [Theory]
+    [InlineData(VillageHostileAction.Raid, false)]
+    [InlineData(VillageHostileAction.ForceSupplies, true)]
+    public void VillageJoinEncounter_WhileJoinPending_DisablesHelpAndHidesLeaveUntilRejection(
+        VillageHostileAction action,
+        bool helpAttackersEnabledNormally)
+    {
+        var pendingHelpAttackersTooltip = helpAttackersEnabledNormally ? JoinEncounterConditionPatch.PendingJoinTooltip.ToString() : "";
+        var join = OpenVillageJoinEncounter(action, defended: false);
+        var client = join.Client;
+        var handlerMock = new Mock<IMenuContextHandler>();
+        handlerMock.Setup(handler => handler.OnMenuRefresh()).Callback(() =>
+            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(Campaign.Current.CurrentMenuContext));
+
+        client.NetworkSentMessages.Clear();
+        client.Call(() =>
+        {
+            var menuContext = Campaign.Current.CurrentMenuContext;
+            menuContext.Handler = handlerMock.Object;
+            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
+            var helpAttackers = JoinOption(menuContext, "join_encounter_help_attackers");
+            var helpDefenders = JoinOption(menuContext, "join_encounter_help_defenders");
+            var leaveOption = JoinOption(menuContext, "join_encounter_leave");
+            Assert.Equal(helpAttackersEnabledNormally, helpAttackers.IsEnabled);
+            Assert.True(helpDefenders.IsEnabled);
+            Assert.True(leaveOption.GetConditionsHold(Game.Current, menuContext));
+
+            // Help waits in the same menu with its exit hidden until the server replies.
+            join.Behavior.game_menu_join_encounter_help_defenders_on_consequence(new MenuCallbackArgs(menuContext, helpDefenders.Text));
+            AssertJoinerWaitsInJoinEncounter(join);
+            Assert.False(helpAttackers.IsEnabled);
+            Assert.Equal(pendingHelpAttackersTooltip, helpAttackers.Tooltip.ToString());
+            Assert.False(helpDefenders.IsEnabled);
+            Assert.Equal(JoinEncounterConditionPatch.PendingJoinTooltip.ToString(), helpDefenders.Tooltip.ToString());
+            Assert.False(leaveOption.GetConditionsHold(Game.Current, menuContext));
+        }, WithoutNetworkDelivery());
+
+        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
+        Assert.Equal(BattleSideEnum.Defender, request.Side);
+
+        client.NetworkSentMessages.Clear();
+        client.SimulateMessage(Server.NetPeer, new NetworkJoinBattleReply(
+            request.RequestId, request.MapEventId, request.PartyId, accepted: false));
+
+        client.Call(() =>
+        {
+            Assert.Null(PlayerEncounter.Battle);
+            Assert.False(PlayerEncounter.Current.IsJoinedBattle);
+            Assert.False(client.Resolve<IBattleJoinRequestTracker>().TryGetPendingJoin(PartyBase.MainParty, out _));
+            var menuContext = Campaign.Current.CurrentMenuContext;
+            var helpAttackers = JoinOption(menuContext, "join_encounter_help_attackers");
+            var helpDefenders = JoinOption(menuContext, "join_encounter_help_defenders");
+            var leaveOption = JoinOption(menuContext, "join_encounter_leave");
+            Assert.Equal(helpAttackersEnabledNormally, helpAttackers.IsEnabled);
+            Assert.True(helpDefenders.IsEnabled);
+            Assert.True(leaveOption.GetConditionsHold(Game.Current, menuContext));
+
+            // Now Leave exits cleanly without finalizing the raid.
+            ClickDontGetInvolved();
+            Assert.Null(PlayerEncounter.Current);
+            Assert.Null(Campaign.Current.CurrentMenuContext);
+        }, WithoutNetworkDelivery());
+        Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkMapEventFinalizeAttempted>());
+    }
+
+    // Clicks vanilla's "Don't get involved" in join_encounter.
+    private static void ClickDontGetInvolved()
+    {
+        var menuContext = Campaign.Current.CurrentMenuContext;
+        // Finish exits the menu, which unregisters its context by id.
+        menuContext.StringId = "village_join_menu_context";
+        var leaveOption = JoinOption(menuContext, "join_encounter_leave");
+        leaveOption.OnConsequence(new MenuCallbackArgs(menuContext, leaveOption.Text));
+    }
+
+    private static GameMenuOption JoinOption(MenuContext menuContext, string optionId) =>
+        menuContext.GameMenu.MenuOptions.Single(option => option.IdString == optionId);
+
+    // Runs vanilla's Help consequence for one side with no menu open.
+    private static void ClickHelpWithoutMenu(BattleSideEnum side) =>
+        ClickHelp(ObjectHelper.SkipConstructor<EncounterGameMenuBehavior>(), side, new MenuCallbackArgs((MenuContext)null, null));
+
+    private static void ClickHelp(EncounterGameMenuBehavior behavior, BattleSideEnum side, MenuCallbackArgs args)
+    {
+        if (side == BattleSideEnum.Attacker)
+            behavior.game_menu_join_encounter_help_attackers_on_consequence(args);
+        else
+            behavior.game_menu_join_encounter_help_defenders_on_consequence(args);
+    }
+
+    /// <summary>PlayerTwo's client in join_encounter on PlayerOne's village action.</summary>
+    private sealed class VillageJoinEncounter
+    {
+        public EnvironmentInstance Client { get; init; } = null!;
+        public string MapEventId { get; init; } = null!;
+        public string JoinerMobilePartyId { get; init; } = null!;
+        public EncounterGameMenuBehavior Behavior { get; init; } = null!;
+
+        /// <summary>How many times the encounter menu's init ran.</summary>
+        public int EncounterInits { get; set; }
+    }
+
+    // The encounter menu's init runs the vanilla step that reads the joiner's side, and both Leave options run their vanilla calls.
+    private VillageJoinEncounter OpenVillageJoinEncounter(VillageHostileAction action, bool defended)
+    {
+        var client = Clients.First();
+        var (raiderHeroId, raiderMobilePartyId) = CreatePlayerHeroParty("PlayerOne");
+        var (joinerHeroId, joinerMobilePartyId) = CreatePlayerHeroParty("PlayerTwo");
+        TestEnvironment.ConnectRegisteredPlayer(client, "PlayerTwo");
+        var target = CreateVillageTarget();
+        var defenderTroopId = defended ? TestEnvironment.CreateRegisteredObject<CharacterObject>() : null;
+        string? mapEventId = null;
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(raiderHeroId, out var raiderHero));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(raiderMobilePartyId, out var raiderParty));
+            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(target.SettlementId, out var settlement));
+
+            using (new AllowedThread())
+            {
+                raiderParty.MemberRoster.AddToCounts(raiderHero.CharacterObject, 1);
+                raiderHero.PartyBelongedTo = raiderParty;
+            }
+
+            var mapEvent = CreateHostileActionMapEvent(raiderParty.Party, settlement.Party, action);
+            Assert.True(Server.ObjectManager.TryGetId(mapEvent, out mapEventId));
+        }, MapEventDisabledMethods);
+
+        var join = new VillageJoinEncounter
+        {
+            Client = client,
+            MapEventId = mapEventId!,
+            JoinerMobilePartyId = joinerMobilePartyId,
+            Behavior = ObjectHelper.SkipConstructor<EncounterGameMenuBehavior>(),
+        };
+
+        client.Call(() =>
+        {
+            var mapEvent = client.GetRegisteredObject<MapEvent>(join.MapEventId);
+            var joinerHero = client.GetRegisteredObject<Hero>(joinerHeroId);
+            var joinerParty = client.GetRegisteredObject<MobileParty>(joinerMobilePartyId);
+
+            using (new AllowedThread())
+            {
+                Campaign.Current.MainParty = joinerParty;
+                joinerParty.MemberRoster.AddToCounts(joinerHero.CharacterObject, 1);
+                joinerHero.PartyBelongedTo = joinerParty;
+                Game.Current.PlayerTroop = joinerHero.CharacterObject;
+                // Enough defenders that the encounter init doesn't take vanilla's village surrender path.
+                if (defenderTroopId != null)
+                    mapEvent.MapEventSettlement.Party.MemberRoster.AddToCounts(client.GetRegisteredObject<CharacterObject>(defenderTroopId), 50);
+            }
+
+            // PlayerEncounter.Finish writes the menu id, which the harness campaign doesn't have.
+            Campaign.Current.MapStateData ??= new MapStateData();
+
+            var starter = AddVanillaMenu(join.Behavior, "join_encounter",
+                ("join_encounter_help_attackers", "Help attackers.", false),
+                ("join_encounter_help_defenders", "Help defenders.", false),
+                ("join_encounter_abandon", "Abandon army.", true),
+                ("join_encounter_leave", "Don't get involved.", true));
+            starter.AddGameMenu("encounter", "Encounter", initArgs =>
+            {
+                join.Behavior.UpdateVillageHostileActionEncounter(initArgs);
+                join.EncounterInits++;
+            });
+            starter.AddGameMenuOption("encounter", "leave", "Leave...",
+                leaveArgs => join.Behavior.game_menu_encounter_leave_on_condition(leaveArgs),
+                leaveArgs => join.Behavior.game_menu_encounter_leave_on_consequence(leaveArgs), isLeave: true);
+            starter.AddGameMenu("army_wait", "Army wait", _ => { });
+            starter.AddGameMenu("menu_siege_strategies", "Siege strategies", _ => { });
+
+            EnterJoinEncounter(join);
+
+            Assert.False(Game.Current.GameStateManager.LastOrDefault<MapState>().MapConversationActive);
+            Assert.True(mapEvent.DefenderSide.LeaderParty.IsSettlement);
+            Assert.Equal(defended, mapEvent.DefenderSide.TroopCount > 0);
+        }, MapEventDisabledMethods);
+
+        return join;
+    }
+
+    // Opens join_encounter with a new encounter on the village action, as meeting the raider does.
+    private static void EnterJoinEncounter(VillageJoinEncounter join)
+    {
+        var gameStateManager = Game.Current.GameStateManager;
+        var mapState = gameStateManager.CreateState<MapState>();
+        mapState._menuContext = ObjectHelper.SkipConstructor<MenuContext>();
+        mapState._menuContext.GameMenu = Campaign.Current.GameMenuManager.GetGameMenu("join_encounter");
+        gameStateManager._gameStates.Add(mapState);
+
+        var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+        encounter._encounteredParty = join.Client.GetRegisteredObject<MapEvent>(join.MapEventId).AttackerSide.LeaderParty;
+        Campaign.Current.PlayerEncounter = encounter;
+    }
+
+    // The joiner waits in join_encounter, because opening the encounter menu with side None throws in its init.
+    private static void AssertJoinerWaitsInJoinEncounter(VillageJoinEncounter join)
+    {
+        var mapEvent = join.Client.GetRegisteredObject<MapEvent>(join.MapEventId);
+        Assert.Equal("join_encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+        Assert.Equal(0, join.EncounterInits);
+        Assert.Same(mapEvent, PlayerEncounter.Battle);
+        Assert.Null(join.Client.GetRegisteredObject<MobileParty>(join.JoinerMobilePartyId).Party.MapEventSide);
+        Assert.Equal(BattleSideEnum.None, mapEvent.PlayerSide);
     }
 
     // Only multi-player non-raid starts are rejected, so one single-player non-raid row covers the accept path.
@@ -5581,18 +5943,6 @@ public class VillageHostileActionTests : MapEventTestBase
         var invocationArgs = new object[] { originalMethod, args, true };
         postfix.Invoke(null, invocationArgs);
         return ((bool)invocationArgs[2], args);
-    }
-
-    private static bool InvokeRaidJoinEncounterConsequencePrefix(string methodName)
-    {
-        var originalMethod = AccessTools.Method(typeof(EncounterGameMenuBehavior), methodName);
-        Assert.NotNull(originalMethod);
-
-        var patchType = AccessTools.TypeByName("GameInterface.Services.MapEvents.Patches.RaidJoinEncounterPatch");
-        var prefix = AccessTools.Method(patchType, "Prefix");
-        Assert.NotNull(prefix);
-
-        return (bool)prefix.Invoke(null, new object[] { originalMethod })!;
     }
 
     private void RegisterPeer(EnvironmentInstance client, string controllerId)

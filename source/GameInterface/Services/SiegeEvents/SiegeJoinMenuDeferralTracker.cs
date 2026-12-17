@@ -1,4 +1,5 @@
 ﻿using Common;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -6,106 +7,75 @@ using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.SiegeEvents;
 
-/// <summary>
-/// Tracks the client's one pending siege assault or sally-out join whose join_siege_event menu waits for the server's involved-party snapshot.
-/// </summary>
+/// <summary>Defers the client's siege join menu until the server's involved party snapshot arrives.</summary>
 public interface ISiegeJoinMenuDeferralTracker : IGameAbstraction
 {
-    /// <summary>Records a join request so its menu activation can be deferred; ignores non-siege battles.</summary>
-    void Arm(MapEvent mapEvent, PartyBase joiningParty);
-
-    /// <summary>Returns true when the current join_siege_event activation should wait for the snapshot, otherwise drops the deferral if the main party already joined.</summary>
+    /// <summary>Returns true when the current join_siege_event activation should wait for the snapshot. Drops the deferral if the main party already joined.</summary>
     bool TryDefer(PlayerEncounter currentEncounter, PartyBase mainParty);
 
-    /// <summary>Decides what the snapshot for <paramref name="mapEvent"/> does with the deferred menu; keeps the deferral only for another map event or a main party that has not joined yet.</summary>
-    SiegeJoinMenuDeferralResult Consume(MapEvent mapEvent, PlayerEncounter currentEncounter, PartyBase mainParty);
+    /// <summary>Returns true when the snapshot can open the deferred menu. Drops a deferral whose encounter changed.</summary>
+    bool TryConsume(MapEvent mapEvent, PlayerEncounter currentEncounter, PartyBase mainParty);
 
     /// <summary>Drops any pending deferral.</summary>
     void Clear();
 }
 
 /// <summary>
-/// Holds the pending join's map event, party, and the encounter whose menu activation was deferred.
+/// Holds the deferred siege menu's encounter until the involved-party snapshot arrives.
 /// </summary>
 internal sealed class SiegeJoinMenuDeferralTracker : ISiegeJoinMenuDeferralTracker
 {
-    private PartyBase pendingJoiningParty;
-    private PlayerEncounter pendingEncounter;
-    private MapEvent pendingMapEvent;
+    private readonly IBattleJoinRequestTracker joinRequests;
+    // Menu callbacks run on the game thread; session disposal can clear the deferral.
+    private volatile PlayerEncounter deferredEncounter;
 
-    /// <summary>Records a siege assault or sally-out join request.</summary>
-    public void Arm(MapEvent mapEvent, PartyBase joiningParty)
+    public SiegeJoinMenuDeferralTracker(IBattleJoinRequestTracker joinRequests)
     {
-        if (!mapEvent.IsSiegeStyleJoin())
-            return;
-
-        pendingMapEvent = mapEvent;
-        pendingJoiningParty = joiningParty;
+        this.joinRequests = joinRequests;
     }
 
-    /// <summary>Defers the activation when it belongs to the main party's pending join that is not applied yet.</summary>
+    /// <summary>Defers the activation when it belongs to the main party's waiting siege join that is not applied yet.</summary>
     public bool TryDefer(PlayerEncounter currentEncounter, PartyBase mainParty)
     {
         var mapEvent = currentEncounter?._mapEvent;
-        if (!ReferenceEquals(mapEvent, pendingMapEvent) ||
-            !ReferenceEquals(pendingJoiningParty, mainParty))
+        if (mapEvent == null || !mapEvent.IsSiegeStyleJoin())
             return false;
 
-        if (ReferenceEquals(mainParty?.MapEvent, mapEvent))
+        if (!joinRequests.TryGetPendingJoin(mainParty, out var request) ||
+            !request.IsInOriginalEncounter(currentEncounter))
+            return false;
+
+        if (ReferenceEquals(mainParty.MapEvent, mapEvent))
         {
-            Clear();
+            deferredEncounter = null;
             return false;
         }
 
-        pendingEncounter = currentEncounter;
+        deferredEncounter = currentEncounter;
         return true;
     }
 
     /// <summary>Consumes the deferral once the main party is in <paramref name="mapEvent"/> under the same encounter.</summary>
-    public SiegeJoinMenuDeferralResult Consume(MapEvent mapEvent, PlayerEncounter currentEncounter, PartyBase mainParty)
+    public bool TryConsume(MapEvent mapEvent, PlayerEncounter currentEncounter, PartyBase mainParty)
     {
-        if (!ReferenceEquals(pendingMapEvent, mapEvent))
-            return SiegeJoinMenuDeferralResult.None;
+        var pending = deferredEncounter;
+        if (pending == null || !ReferenceEquals(pending._mapEvent, mapEvent))
+            return false;
 
-        if (pendingEncounter == null)
+        if (!ReferenceEquals(currentEncounter, pending))
         {
-            Clear();
-            return SiegeJoinMenuDeferralResult.None;
+            deferredEncounter = null;
+            return false;
         }
 
-        if (!ReferenceEquals(currentEncounter, pendingEncounter))
-        {
-            Clear();
-            return SiegeJoinMenuDeferralResult.DroppedForChangedEncounter;
-        }
+        // Another party's join can send this battle's snapshot before ours. A later snapshot opens the menu.
+        if (!ReferenceEquals(mainParty.MapEvent, mapEvent))
+            return false;
 
-        if (!ReferenceEquals(mainParty?.MapEvent, mapEvent))
-            return SiegeJoinMenuDeferralResult.None;
-
-        Clear();
-        return SiegeJoinMenuDeferralResult.Open;
+        deferredEncounter = null;
+        return true;
     }
 
     /// <summary>Drops any pending deferral.</summary>
-    public void Clear()
-    {
-        pendingJoiningParty = null;
-        pendingEncounter = null;
-        pendingMapEvent = null;
-    }
-}
-
-/// <summary>
-/// What an involved-party snapshot should do about a deferred join_siege_event menu.
-/// </summary>
-public enum SiegeJoinMenuDeferralResult
-{
-    /// <summary>No deferred menu opens for this snapshot, so the caller takes its normal path; a deferral whose main party has not joined yet stays pending.</summary>
-    None,
-
-    /// <summary>The deferred menu should open now.</summary>
-    Open,
-
-    /// <summary>The deferral was dropped because the player's encounter changed, so the caller does nothing.</summary>
-    DroppedForChangedEncounter,
+    public void Clear() => deferredEncounter = null;
 }

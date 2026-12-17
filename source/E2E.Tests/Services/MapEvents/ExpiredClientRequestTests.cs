@@ -1,9 +1,10 @@
 ﻿using Common;
-using Common.Messaging;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Util;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using HarmonyLib;
@@ -24,8 +25,6 @@ namespace E2E.Tests.Services.MapEvents;
 /// </summary>
 public class ExpiredClientRequestTests : MapEventTestBase
 {
-    private static readonly TimeSpan LongTimeout = TimeSpan.FromSeconds(10);
-
     public ExpiredClientRequestTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
@@ -39,8 +38,8 @@ public class ExpiredClientRequestTests : MapEventTestBase
         Server.NetworkSentMessages.Clear();
         Server.Call(() =>
         {
-            using (GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(200)))
-                new PollerReceive<NetworkMapEventFinalizeAttempted>(Server, client.NetPeer, request).AssertReturned();
+            using (ServerPoller.LimitDeadline())
+                ServerPoller.Receive(Server, client.NetPeer, request).AssertReturned();
 
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventCtx.MapEventId, out _), "the expired finalize ran");
             Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkMapEventFinalized>());
@@ -63,8 +62,8 @@ public class ExpiredClientRequestTests : MapEventTestBase
         Server.NetworkSentMessages.Clear();
         Server.Call(() =>
         {
-            using (GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(200)))
-                RunHeldUntilThePollerGivesUp<NetworkMapEventFinalizeAttempted, MapEventFinalized>(client, request).AssertReturned();
+            using (ServerPoller.LimitDeadline())
+                ServerPoller.ReceiveHeldOn<NetworkMapEventFinalizeAttempted, MapEventFinalized>(Server, client.NetPeer, request).AssertReturned();
 
             RunQueuedActions(Server);
         }, MapEventDisabledMethods);
@@ -86,8 +85,8 @@ public class ExpiredClientRequestTests : MapEventTestBase
         Server.InternalMessages.Clear();
         Server.Call(() =>
         {
-            using var shortTimeout = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(200));
-            new PollerReceive<NetworkRequestJoinBattle>(Server, client.NetPeer, request).AssertTimedOut();
+            using var shortTimeout = ServerPoller.LimitDeadline();
+            ServerPoller.Receive(Server, client.NetPeer, request).AssertTimedOut();
         }, MapEventDisabledMethods);
         Server.PumpGameThread();
         client.PumpGameThread();
@@ -107,7 +106,7 @@ public class ExpiredClientRequestTests : MapEventTestBase
     }
 
     [Fact]
-    public void ClientJoin_TimingOutWhileItRuns_RepliesOnceWithTheJoinResult()
+    public void ClientJoin_AttachClaimsReplyBeforeDeadline_SendsOneAcceptanceAfterAttachment()
     {
         var mapEventCtx = CreateServerMapEvent();
         var (_, partyId) = CreatePlayerHeroParty("PlayerOne");
@@ -118,11 +117,15 @@ public class ExpiredClientRequestTests : MapEventTestBase
         Server.NetworkSentMessages.Clear();
         Server.Call(() =>
         {
-            using var shortTimeout = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(200));
-            RunHeldUntilThePollerGivesUp<NetworkRequestJoinBattle, BattleJoinAccepted>(client, request).AssertTimedOut();
+            using var shortTimeout = ServerPoller.LimitDeadline();
+            var party = Server.GetRegisteredObject<MobileParty>(partyId).Party;
+            // The add comes after the join claims the reply. Hold it until the poller times out to check that the claim wins.
+            ServerPoller.ReceiveHeldOn<NetworkRequestJoinBattle, MapEventPartyBattlePartyAdded>(Server, client.NetPeer, request)
+                .AssertTimedOut();
+            Assert.Same(Server.GetRegisteredObject<MapEvent>(mapEventCtx.MapEventId).AttackerSide, party.MapEventSide);
         }, MapEventDisabledMethods);
-        Server.PumpGameThread();
 
+        Assert.Equal(request.PartyId, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>()).PartyId);
         var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
         Assert.Equal(request.RequestId, reply.RequestId);
         Assert.True(reply.Accepted);
@@ -139,8 +142,8 @@ public class ExpiredClientRequestTests : MapEventTestBase
         Server.NetworkSentMessages.Clear();
         Server.Call(() =>
         {
-            using (GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(200)))
-                new PollerReceive<NetworkRequestLeaveBattle>(Server, client.NetPeer, request).AssertReturned();
+            using (ServerPoller.LimitDeadline())
+                ServerPoller.Receive(Server, client.NetPeer, request).AssertReturned();
 
             Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(partyBaseId, out var party));
             Assert.NotNull(party.MapEvent);
@@ -161,8 +164,8 @@ public class ExpiredClientRequestTests : MapEventTestBase
         Server.NetworkSentMessages.Clear();
         Server.Call(() =>
         {
-            using (GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(200)))
-                RunHeldUntilThePollerGivesUp<NetworkRequestLeaveBattle, PartyBehaviorChangeAttempted>(client, request).AssertReturned();
+            using (ServerPoller.LimitDeadline())
+                ServerPoller.ReceiveHeldOn<NetworkRequestLeaveBattle, PartyBehaviorChangeAttempted>(Server, client.NetPeer, request).AssertReturned();
 
             RunQueuedActions(Server);
         }, LeaveDisabledMethods());
@@ -180,8 +183,8 @@ public class ExpiredClientRequestTests : MapEventTestBase
         Server.NetworkSentMessages.Clear();
         Server.Call(() =>
         {
-            using (GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(200)))
-                new PollerReceive<NetworkEndPlayerCaptivityAttempted>(Server, client.NetPeer, request).AssertReturned();
+            using (ServerPoller.LimitDeadline())
+                ServerPoller.Receive(Server, client.NetPeer, request).AssertReturned();
 
             AssertCaptivity(Server, heroId, captorPartyId);
             Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerCaptivityEnded>());
@@ -200,8 +203,8 @@ public class ExpiredClientRequestTests : MapEventTestBase
         Server.NetworkSentMessages.Clear();
         Server.Call(() =>
         {
-            using (GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(200)))
-                RunHeldUntilThePollerGivesUp<NetworkEndPlayerCaptivityAttempted, PlayerPartyReleasedFromCaptivity>(client, request).AssertReturned();
+            using (ServerPoller.LimitDeadline())
+                ServerPoller.ReceiveHeldOn<NetworkEndPlayerCaptivityAttempted, PlayerPartyReleasedFromCaptivity>(Server, client.NetPeer, request).AssertReturned();
 
             RunQueuedActions(Server);
         }, ReleaseDisabledMethods());
@@ -295,41 +298,6 @@ public class ExpiredClientRequestTests : MapEventTestBase
         AssertPlayerPartyRestored(Server, heroId, partyId);
     }
 
-    /// <summary>
-    /// Receives <paramref name="request"/> on a poller and runs its queued action, holding the game thread inside it
-    /// on <typeparamref name="THold"/> until the poller gave up on both waits. Call inside the server's scope.
-    /// </summary>
-    private PollerReceive<TRequest> RunHeldUntilThePollerGivesUp<TRequest, THold>(EnvironmentInstance client, TRequest request)
-        where TRequest : IMessage
-        where THold : IMessage
-    {
-        PollerReceive<TRequest>? receive = null;
-        bool gaveUpWhileItRan = false;
-        Action<MessagePayload<THold>> hold = _ => gaveUpWhileItRan = receive!.TryJoin(LongTimeout);
-        var broker = Server.Resolve<IMessageBroker>();
-        broker.Subscribe(hold);
-        try
-        {
-            receive = new PollerReceive<TRequest>(Server, client.NetPeer, request);
-            RunNextQueuedAction(Server);
-        }
-        finally
-        {
-            broker.Unsubscribe(hold);
-        }
-
-        Assert.True(gaveUpWhileItRan, "the poller did not time out while the request ran");
-        return receive;
-    }
-
-    /// <summary>Runs the next blocking action the poller queued. Call inside the instance's scope.</summary>
-    private static void RunNextQueuedAction(EnvironmentInstance instance)
-    {
-        Assert.True(SpinWait.SpinUntil(() => instance.PendingGameThreadActionCount > 0, LongTimeout),
-            "the poller queued no game-thread action");
-        GameThread.Instance.Update(TimeSpan.Zero);
-    }
-
     /// <summary>Runs everything queued inside the instance's scope, so its disabled methods stay in place.</summary>
     private static void RunQueuedActions(EnvironmentInstance instance)
     {
@@ -337,48 +305,6 @@ public class ExpiredClientRequestTests : MapEventTestBase
         {
             Assert.True(pass < 10, "the game-thread queue did not drain");
             GameThread.Instance.Update(TimeSpan.Zero);
-        }
-    }
-
-    /// <summary>
-    /// A message received on its own thread inside the instance's scope, as the network poller delivers it. That
-    /// thread is not the marked game thread, so blocking game-thread work queues until the test runs it.
-    /// </summary>
-    private sealed class PollerReceive<T> where T : IMessage
-    {
-        private readonly Thread thread;
-        private Exception? failure;
-
-        public PollerReceive(EnvironmentInstance instance, NetPeer source, T message)
-        {
-            var broker = instance.Resolve<IMessageBroker>();
-            thread = new Thread(() =>
-            {
-                try
-                {
-                    broker.Publish(source, message);
-                }
-                catch (Exception exception)
-                {
-                    failure = exception;
-                }
-            }) { IsBackground = true };
-            thread.Start();
-        }
-
-        public bool TryJoin(TimeSpan timeout) => thread.Join(timeout);
-
-        public void AssertTimedOut()
-        {
-            Assert.True(thread.Join(LongTimeout), "the poller did not give up after the blocking timeout");
-            Assert.IsType<TimeoutException>(failure?.GetBaseException());
-        }
-
-        /// <summary>The poller gave up without throwing, because the expired work was queued again.</summary>
-        public void AssertReturned()
-        {
-            Assert.True(thread.Join(LongTimeout), "the poller did not give up after the blocking timeout");
-            Assert.Null(failure);
         }
     }
 }
