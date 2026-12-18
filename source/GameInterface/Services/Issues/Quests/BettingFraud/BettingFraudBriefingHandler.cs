@@ -179,7 +179,6 @@ internal class BettingFraudBriefingHandler : IBettingFraudBriefingHandler, IHand
         using var journalReplay = new QuestJournalReplay();
         quest._fixedTournamentCount = data.FixedTournamentCount;
         quest._minorOffensiveCount = data.MinorOffensiveCount;
-        BettingFraudTournamentJudge.BindProgressLog(quest);
         quest._startLog.UpdateCurrentProgress(data.FixedTournamentCount);
 
         var state = (ConversationState)data.ConversationState;

@@ -275,7 +275,7 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
     }
 
     // The progress log is the owner's, so bind vanilla's field to its mirrored row
-    internal static void BindProgressLog(Quest quest)
+    private static void BindProgressLog(Quest quest)
     {
         if (quest._startLog != null)
         {
