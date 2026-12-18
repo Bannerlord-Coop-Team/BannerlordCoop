@@ -426,7 +426,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         NetworkApplyBattleDamage damage)
     {
         if (armyMembership.IsArmyAgent(victim.Agent))
-            damage = damage.ForAuthority(victim);
+            damage = damage.AtRevision(victim.AuthorityRevision);
 
         string authorityControllerId = victim.CurrentAuthority;
         if (CarriesImpactHint(damage))
@@ -483,7 +483,6 @@ public class BattleDamageRouter : IBattleDamageRouter
         damage.AttachDecodedData(blow, collisionData);
         if (CarriesImpactHint(damage))
             coopMissionComponent.MissileHandler.RecordImpactHint(CreateImpactHint(damage));
-        if (damage.VictimControllerId != null && !session.IsOwn(damage.VictimControllerId)) return;
 
         bool enqueued = false;
         lock (inboundDamageGate)
@@ -551,11 +550,10 @@ public class BattleDamageRouter : IBattleDamageRouter
     }
 
     private DamageRoute Route(CoopAgentInfo info, NetworkApplyBattleDamage damage) =>
-        DecideRoute(info.AuthorityRevision, info.CurrentAuthority == session.OwnControllerId,
-            damage.VictimControllerId == null ? null : damage.VictimRevision);
+        DecideRoute(info.AuthorityRevision, info.CurrentAuthority == session.OwnControllerId, damage.VictimRevision);
 
     private bool IsAwaitingTransfer(NetworkApplyBattleDamage damage) =>
-        damage.VictimControllerId != null
+        damage.VictimRevision.HasValue
         && coopMissionComponent.AgentRegistry.TryGetAgentInfo(damage.VictimAgentId, out var info)
         && Route(info, damage) == DamageRoute.Defer;
 
@@ -737,7 +735,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         if (route == DamageRoute.Forward)
         {
             // Membership can change in flight. Forward only to a strictly newer decision.
-            network.Send(info.CurrentAuthority, damage.ForAuthority(info));
+            network.Send(info.CurrentAuthority, damage.AtRevision(info.AuthorityRevision));
             return;
         }
         if (route == DamageRoute.Drop)

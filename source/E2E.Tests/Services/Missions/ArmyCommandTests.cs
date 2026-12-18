@@ -73,7 +73,7 @@ public class ArmyCommandTests : MissionTestEnvironment
             controllers[Enemy].OnPreDisplayMissionTick(0.1f);
         });
         var hit = Assert.Single(sender.NetworkSentMessages.GetMessages<NetworkApplyBattleDamage>());
-        Assert.Equal("B", hit.VictimControllerId);
+        Assert.Equal(0, hit.VictimRevision);
         var layout = new NetworkArmyLayout(battleId, "A", 1, Array.Empty<ArmyFormation>());
         var plan = new NetworkArmyPlan(layout.InstanceId, layout.LeaderId, layout, 1, 4,
             new[] { new ArmyClaim("C", Guid.NewGuid(), slot: 1, generation: 0, captain: true) },
