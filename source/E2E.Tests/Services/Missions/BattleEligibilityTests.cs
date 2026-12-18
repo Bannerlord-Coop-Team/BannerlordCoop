@@ -1,14 +1,20 @@
 ﻿using Common.Network;
+using Common.Network.Messages;
 using Common.Util;
+using E2E.Tests.Util;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.Players;
+using HarmonyLib;
+using Missions.Messages;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Missions;
@@ -24,6 +30,76 @@ namespace E2E.Tests.Services.Missions;
 public class BattleEligibilityTests : MissionTestEnvironment
 {
     public BattleEligibilityTests(ITestOutputHelper output) : base(output, numClients: 3) { }
+
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(2, 0)]
+    public void RejoiningArmyMember_KeepsTheOriginalRosterWhenAnotherMemberIsOffline(int absent, int returning)
+    {
+        string[] controllers = { "leader", "opponent", "captain" };
+        var (battleId, parties, heroes) = SetupCoopBattleWithHeroes(controllers);
+        var clients = Clients.ToArray();
+        Server.Call(() =>
+        {
+            var battle = Server.GetRegisteredObject<MapEvent>(battleId);
+            battle.Position = new CampaignVec2(default, isOnLand: true);
+            var leader = Server.GetRegisteredObject<MobileParty>(parties[0]);
+            var captain = Server.GetRegisteredObject<MobileParty>(parties[2]);
+            captain.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leader, Army.ArmyTypes.Raider);
+            foreach (var id in heroes)
+                Server.GetRegisteredObject<Hero>(id).HitPoints = 100;
+            Server.Resolve<BattleMissionStartHandler>().GetOrCreateMissionInitializerSnapshot(
+                battleId, () => new MissionInitializerRecord("e2e_land_battle"));
+        }, MapEventDisabledMethods);
+        for (int i = 0; i < clients.Length; i++)
+            ConnectRegisteredPlayer(clients[i], controllers[i]);
+
+        var original = Assert.Single(Start(0, 3).Armies);
+        Assert.Equal("leader", original.LeaderId);
+        Assert.Equal(new[] { "captain", "leader" }, original.Controllers.OrderBy(id => id));
+        Assert.Equal(2, original.MapEventPartyIds.Length);
+        for (int i = 0; i < clients.Length; i++)
+            Server.SimulateMessage(clients[i].NetPeer, new NetworkMissionEntered(controllers[i], battleId, 0));
+
+        // The opposing player keeps the mission alive while both army members lose their connections.
+        Disconnect(absent);
+        Disconnect(returning);
+        Assert.True(ServerBattleModeArbiter.IsMissionClaimed(battleId));
+        ConnectRegisteredPlayer(clients[returning], controllers[returning]);
+        var rejoined = Assert.Single(Start(returning, 2).Armies);
+        Assert.Equal(original.LeaderId, rejoined.LeaderId);
+        Assert.Equal(original.Controllers, rejoined.Controllers);
+        Assert.Equal(original.MapEventPartyIds, rejoined.MapEventPartyIds);
+
+        Server.SimulateMessage(clients[returning].NetPeer, new NetworkMissionEntered(controllers[returning], battleId, 0));
+        Disconnect(returning);
+        Disconnect(1);
+        Assert.False(ServerBattleModeArbiter.IsMissionClaimed(battleId));
+        ConnectRegisteredPlayer(clients[1], controllers[1]);
+        Assert.Empty(Start(1, 1).Armies ?? Array.Empty<BattleArmy>());
+
+        NetworkStartAttackMission Start(int index, int recipients)
+        {
+            clients[index].InternalMessages.Clear();
+            Server.NetworkSentMessages.Clear();
+            Server.Call(() => Server.SimulateMessage(clients[index].NetPeer, new NetworkBattleStartRequest(
+                Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, battleId, parties[index])),
+                MapEventDisabledMethods.Append(AccessTools.PropertyGetter(typeof(MBGameManager),
+                    nameof(MBGameManager.UnitSpawnPrioritization))).ToArray());
+            Assert.Equal(recipients, Server.NetworkSentMessages.GetMessageCount<NetworkStartAttackMission>());
+            return Assert.Single(clients[index].InternalMessages.GetMessages<NetworkStartAttackMission>());
+        }
+
+        void Disconnect(int index)
+        {
+            Server.Call(() =>
+            {
+                Server.Resolve<IPlayerManager>().ClearPeer(clients[index].NetPeer);
+                Server.SimulateMessage(this, new PlayerDisconnected(clients[index].NetPeer, default));
+            }, MapEventDisabledMethods);
+            Server.PumpGameThread();
+        }
+    }
 
     [Fact]
     [Trait("Requirement", "BR-004")]

@@ -75,8 +75,8 @@ internal class BattleMissionStartHandler : IHandler
     // mission is open so they load the same scene. Evicted with the terrain seed when the event finalizes.
     private readonly ConcurrentDictionary<string, NetworkStartSiegeMission> siegeMissionSnapshots = new ConcurrentDictionary<string, NetworkStartSiegeMission>();
 
-    // Server-side: the initiator of the first attack start sent to participants, cleared on a new claim or event finalization.
-    private readonly ConcurrentDictionary<string, string> missionInitiators = new ConcurrentDictionary<string, string>();
+    // Rejoining players need the same army as the peers still in the mission, including disconnected commanders.
+    private readonly ConcurrentDictionary<string, (string InitiatingPartyId, BattleArmy[] Armies)> attackMissionSnapshots = new();
 
     public BattleMissionStartHandler(
         IMessageBroker messageBroker,
@@ -122,7 +122,7 @@ internal class BattleMissionStartHandler : IHandler
         {
             mapEventMissionInitializers.TryRemove(mapEventId, out _);
             siegeMissionSnapshots.TryRemove(mapEventId, out _);
-            missionInitiators.TryRemove(mapEventId, out _);
+            attackMissionSnapshots.TryRemove(mapEventId, out _);
         }
     }
 
@@ -289,13 +289,7 @@ internal class BattleMissionStartHandler : IHandler
                 }
 
                 if (isNewMissionClaim)
-                    missionInitiators.TryRemove(payload.What.MapEventId, out _);
-
-                string initiatingPartyId;
-                if (hideoutRaid != null)
-                    initiatingPartyId = hideoutRaid.InitiatingPartyId;
-                else if (!missionInitiators.TryGetValue(payload.What.MapEventId, out initiatingPartyId))
-                    initiatingPartyId = payload.What.AttackerPartyId;
+                    attackMissionSnapshots.TryRemove(payload.What.MapEventId, out _);
 
                 operation = "snapshot mission participants";
                 var participants = GetMissionParticipants(payload.What.MapEventId, mapEvent);
@@ -306,7 +300,7 @@ internal class BattleMissionStartHandler : IHandler
                     var initializer = GetOrCreateMissionInitializerSnapshot(payload.What.MapEventId,
                         () => CreateHideoutMissionInitializer(mapEvent, attackerMobileParty, hideoutRaid));
                     missionStartMessage = new NetworkStartAttackMission(payload.What.MapEventId, initializer,
-                        initiatingPartyId, woundedEntryPartyId: initiatingPartyId,
+                        hideoutRaid.InitiatingPartyId, woundedEntryPartyId: hideoutRaid.InitiatingPartyId,
                         isHideout: true, isDirectAssault: hideoutRaid.IsDirectAssault);
                 }
                 // Vanilla flips Siege and SiegeOutside as defenders outside the walls join or leave, so a late
@@ -344,10 +338,12 @@ internal class BattleMissionStartHandler : IHandler
                             mapEvent,
                             RollTerrainSeed(),
                             GetAtmosphereOnCampaign(mapEvent)));
+                    if (!attackMissionSnapshots.TryGetValue(payload.What.MapEventId, out var snapshot))
+                        snapshot = (payload.What.AttackerPartyId, GetBattleArmies(mapEvent, participants));
                     missionStartMessage = new NetworkStartAttackMission(
                         payload.What.MapEventId, missionInitializer,
-                        initiatingPartyId, woundedEntryPartyId: payload.What.AttackerPartyId,
-                        armies: GetBattleArmies(mapEvent, participants));
+                        snapshot.InitiatingPartyId, woundedEntryPartyId: payload.What.AttackerPartyId,
+                        armies: snapshot.Armies);
                 }
 
                 operation = "reserve mission participants";
@@ -359,10 +355,9 @@ internal class BattleMissionStartHandler : IHandler
                 operation = "send battle start reply";
                 network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
                 startAccepted = true;
-                // An empty start must leave the initiator unset for the first start that reaches a participant.
-                bool startsAttackMission = missionStartMessage is NetworkStartAttackMission;
-                if (participants.Count > 0 && startsAttackMission)
-                    missionInitiators.TryAdd(payload.What.MapEventId, initiatingPartyId);
+                // An empty start must leave the snapshot unset for the first start that reaches a participant.
+                if (participants.Count > 0 && missionStartMessage is NetworkStartAttackMission attack && !attack.IsHideout)
+                    attackMissionSnapshots.TryAdd(payload.What.MapEventId, (attack.InitiatingPartyId, attack.Armies));
 
                 operation = "send mission start";
                 SendMissionStart(participants, missionStartMessage);
