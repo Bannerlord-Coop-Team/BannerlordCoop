@@ -67,16 +67,13 @@ namespace Missions.Agents.Patches
             if (!registry.TryGetCosmeticAgentInfo(agent, out _, out bool locallyControlled, out bool registered))
                 return default;
 
-            // A puppet drops its banner inside its replayed death, while still registered here.
-            bool puppetDeath = BattleSpawnGate.IsReplicatedDeath(agent) && !locallyControlled;
-            if (!registered)
-            {
-                // Native death drops arrive after deregistration, while the casualty still has a cosmetic identity.
-                bool battleCasualty = BattleSpawnGate.IsCoopBattleActive && !agent.IsActive();
-                if (!battleCasualty) return default;
-            }
-            // The observer must pair a puppet's death drop even under AllowedThread.
-            else if (AllowedThread.IsThisThreadAllowed() && !puppetDeath) return default;
+            // A puppet drops its banner in its replayed death, while still registered here, even under AllowedThread.
+            bool puppetDeath = registered && !locallyControlled && BattleSpawnGate.IsReplicatedDeath(agent);
+            // Native death drops arrive after deregistration, while the casualty still has a cosmetic identity.
+            bool battleCasualty = !registered && BattleSpawnGate.IsCoopBattleActive && !agent.IsActive();
+            bool isCasualty = puppetDeath || battleCasualty;
+            bool ordinaryDrop = registered && !AllowedThread.IsThisThreadAllowed();
+            if (!isCasualty && !ordinaryDrop) return default;
 
             MissionWeapon weapon = default;
             if (itemIndex >= EquipmentIndex.WeaponItemBeginSlot &&
@@ -86,7 +83,7 @@ namespace Missions.Agents.Patches
             }
 
             // A deregistered casualty's drops and a puppet's death drops are paired on the observer with the owner's drop.
-            return new DropState(weapon, isCasualty: !registered || puppetDeath);
+            return new DropState(weapon, isCasualty);
         }
 
         // Announces a captured drop together with the world item it spawned, if any.

@@ -23,7 +23,8 @@ public sealed class DeathDropTracker : IDeathDropTracker
     private readonly INetworkAgentRegistry agentRegistry;
     // Filled by Expect when a casualty's owner drop applies without an observed native copy; emptied by TryTake.
     private readonly Dictionary<(Guid AgentId, EquipmentIndex Slot), NetworkWeaponDropped> expectedDrops = new();
-    // Ids whose cosmetic agent was forgotten, so a casualty drop arriving later has no native copy to wait for.
+    // Ids whose cosmetic agent ended, by deletion or a new registration. Expect rechecks the registry, because the id
+    // may be in use again.
     private readonly HashSet<Guid> forgottenAgents = new();
 
     public DeathDropTracker(INetworkAgentRegistry agentRegistry)
@@ -51,7 +52,7 @@ public sealed class DeathDropTracker : IDeathDropTracker
         return true;
     }
 
-    // Native deletion ends the wait even when the victim never deregistered.
+    // Deletion or a new registration of the id or its agent ends the wait, even when the victim never deregistered.
     private void Forget(Guid agentId) => GameThread.RunSafe(() =>
     {
         forgottenAgents.Add(agentId);

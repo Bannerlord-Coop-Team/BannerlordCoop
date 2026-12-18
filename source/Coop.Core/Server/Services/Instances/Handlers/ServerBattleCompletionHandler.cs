@@ -286,8 +286,8 @@ public class ServerBattleCompletionHandler : IHandler
             return;
         }
 
-        // No member or join is left to get an end message, so only this fence refuses a stalled joiner's late entry. The
-        // refusal is kept until the battle finalizes, so a conclusion holding the fence that rolls back still gets it.
+        // Only this fence keeps a stalled joiner from entering late. If another conclusion holds it, the refusal stays
+        // recorded, and that conclusion's rollback queues the retry that applies it.
         if (!missionManager.TryBeginEmptyInstanceConclusion(instanceId))
         {
             Logger.Debug("Not applying the refused finalize of emptied battle {Instance} yet: a conclusion holds the fence",

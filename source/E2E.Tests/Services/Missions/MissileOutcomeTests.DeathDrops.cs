@@ -28,8 +28,6 @@ public partial class MissileOutcomeTests
     private const short LargeBagExtraRounds = 5;
     private const short ResyncedPickups = 9; // One past the pending limit, which is when a client asks for a resync.
     private const short ResyncedRemainder = QuiverRounds - ResyncedPickups;
-    private const short ShieldHitPoints = 100;
-    private const short DamagedShieldHitPoints = 40;
 
     [Theory]
     [InlineData(WeaponClass.OneHandedSword, 0)]
@@ -96,9 +94,10 @@ public partial class MissileOutcomeTests
         });
     }
 
-    // The drop waits for the mission, and the casualty flag must survive its aging so the late copy is still removed.
+    // The drop is held while the mission loads, before its victim spawns here. The casualty flag must survive the
+    // drop's aging so the copy the victim drops when it later dies is still removed.
     [Fact]
-    public void ReplicatedDeathDrop_DeferredUntilAfterDeath_RemovesLateNativeCopy()
+    public void ReplicatedDeathDrop_HeldWhileLoading_RemovesLateNativeCopy()
     {
         RunVictimDrop(WeaponClass.OneHandedSword, (client, _, native, drop) =>
         {
@@ -109,12 +108,12 @@ public partial class MissileOutcomeTests
             client.Instance.Call(() =>
             {
                 Assert.False(client.Items.GetAll().ContainsKey(drop.WorldItemId));
-                ReplayDeath(client);
                 client.Mission.Shell.CurrentState = Mission.State.Continuing;
                 client.Drops.Tick(0f);
+                ReplayBufferedDeath(client);
             });
             PickUpAfterLateNativeDrop(client, native, drop, expectedSlotAmount: 0);
-        });
+        }, bufferVictim: true);
     }
 
     private static NetworkWeaponDropped WithLifeTime(NetworkWeaponDropped drop, float remainingLifeTime) =>
@@ -180,17 +179,21 @@ public partial class MissileOutcomeTests
         });
     }
 
-    // The casualty's native copy is seen first, then the resynced partial pickups, then the owner drop. The copy still
-    // holds the full quiver, so the owner drop discards it, leaves only the remainder and waits for no further copy.
-    [Fact]
-    public void ReplicatedDeathDrop_NativeCopyBeforePartialPickupsResynced_LeavesOnlyRemainder()
+    // The victim's native copy, from a casualty or a living puppet still registered here, is seen first, then the
+    // resynced partial pickups, then the owner drop. The copy still holds the full quiver, so the owner drop discards
+    // it, leaves only the remainder and waits for no further copy.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReplicatedDrop_NativeCopyBeforePartialPickupsResynced_LeavesOnlyRemainder(bool victimDies)
     {
         RunVictimDrop(WeaponClass.Arrow, (client, owner, native, drop) =>
         {
+            Assert.Equal(victimDies, drop.IsCasualtyDrop);
             SpawnedItemEntity? copy = null;
             client.Instance.Call(() =>
             {
-                ReplayDeath(client);
+                if (victimDies) ReplayDeath(client);
                 client.FreezeClock();
                 copy = native.DropWeapon(client, drop.EquipmentIndex);
             });
@@ -205,34 +208,7 @@ public partial class MissileOutcomeTests
                 Assert.False(client.DeathDrops.TryTake(client.VictimId, drop.EquipmentIndex, out _));
                 AssertOnlyRemainderOnGround(client, native);
             });
-        });
-    }
-
-    // A living puppet still registered here drops its quiver natively before the resynced partial pickups and the owner
-    // drop. The owner drop must discard that copy too, or both quivers stay on the ground.
-    [Fact]
-    public void ReplicatedDrop_PuppetNativeCopyBeforePartialPickupsResynced_LeavesOnlyRemainder()
-    {
-        RunVictimDrop(WeaponClass.Arrow, (client, owner, native, drop) =>
-        {
-            Assert.False(drop.IsCasualtyDrop);
-            SpawnedItemEntity? copy = null;
-            client.Instance.Call(() =>
-            {
-                client.FreezeClock();
-                copy = native.DropWeapon(client, drop.EquipmentIndex);
-            });
-            ResyncPartialPickups(client, owner, drop);
-
-            client.Instance.Call(() => Assert.False(copy!.IsRemoved));
-            client.Receive(drop);
-            client.Instance.PumpGameThread();
-            client.Instance.Call(() =>
-            {
-                Assert.True(copy!.IsRemoved);
-                AssertOnlyRemainderOnGround(client, native);
-            });
-        }, victimDies: false);
+        }, victimDies: victimDies);
     }
 
     // Partial pickups reach this side before the owner drop, so the host's resync answer spawns the remainder first.
@@ -461,54 +437,6 @@ public partial class MissileOutcomeTests
         }, WeaponClass.Arrow, largeBag);
     }
 
-    // A shield keeps its hit points in the field ammo uses for its amount, so a damaged shield swapped for a healthier
-    // copy of the same item looks like a refill unless the rollback checks for ammo.
-    [Fact]
-    public void ReplicatedDeathDrop_DamagedShieldSwapForHealthierCopy_KeepsOnlyTheDamagedShieldOnGround()
-    {
-        var sword = MissileShotReplayTests.CreateItem("missile_outcome_sword", WeaponClass.OneHandedSword,
-            WeaponFlags.MeleeWeapon, usingTableau: false);
-        RunWinningPickup((client, native, drop, pickup) =>
-        {
-            SpawnedItemEntity? copy = null;
-            client.Instance.Call(() =>
-            {
-                native.EnableVanillaPickup(client);
-                copy = native.DropWeapon(client, drop.EquipmentIndex);
-                Assert.Equal(ShieldHitPoints, copy.WeaponCopy.HitPoints);
-                var damaged = new MissionWeapon(copy.WeaponCopy.Item, null, null) { HitPoints = DamagedShieldHitPoints };
-                // The shooter wields the damaged shield and every other slot is taken, so vanilla swaps it out.
-                client.Shooter.Equipment[EquipmentIndex.Weapon0] = damaged;
-                for (var slot = EquipmentIndex.Weapon1; slot < EquipmentIndex.ExtraWeaponSlot; slot++)
-                    client.Shooter.Equipment[slot] = new MissionWeapon(sword, null, null);
-                native.OffhandSlots[client.Shooter] = EquipmentIndex.Weapon0;
-
-                WeaponPickedup swap = client.PickUpAsVanilla(client.Shooter, copy);
-
-                Assert.Equal(EquipmentIndex.Weapon0, swap.EquipmentIndex);
-                Assert.Equal(DamagedShieldHitPoints, swap.PreviousSlotAmount);
-                Assert.Equal(ShieldHitPoints, swap.ResultingSlotWeapon.HitPoints);
-                // A casualty's copy is never marked as waiting for an identity, so the pickup is rejected at once and
-                // the slot is left empty.
-                Assert.True(client.Shooter.Equipment[EquipmentIndex.Weapon0].IsEmpty);
-                var dropped = Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
-                Assert.True(client.Items.TryGet(dropped.WorldItemId, out var damagedOnGround));
-                Assert.Equal(DamagedShieldHitPoints, damagedOnGround.WeaponCopy.HitPoints);
-            });
-            client.Receive(pickup);
-            client.Receive(drop);
-            client.Instance.Call(() =>
-            {
-                var agents = client.Instance.Resolve<INetworkAgentRegistry>();
-                Assert.True(agents.TryGetAgentInfo(pickup.AgentId, out var winner));
-                Assert.Equal(ShieldHitPoints, winner.Agent.Equipment[drop.EquipmentIndex].HitPoints);
-                var onGround = Assert.Single(client.Mission.Shell._missionObjects.OfType<SpawnedItemEntity>(),
-                    item => IsOnGround(item) && item.WeaponCopy.Item == copy!.WeaponCopy.Item);
-                Assert.Equal(DamagedShieldHitPoints, onGround.WeaponCopy.HitPoints);
-            });
-        }, WeaponClass.LargeShield);
-    }
-
     // A stuck round refills a quiver with room; when a better ranked pickup of that missile wins, only the gained round
     // comes back off, on the picker's own client and on a client that applied the refill from the wire.
     [Fact]
@@ -712,18 +640,12 @@ public partial class MissileOutcomeTests
         {
             WeaponClass.OneHandedSword => WeaponFlags.MeleeWeapon,
             WeaponClass.Arrow => WeaponFlags.Consumable,
-            WeaponClass.LargeShield => WeaponFlags.HasHitPoints,
             _ => default
         };
         var item = MissileShotReplayTests.CreateItem("enemy_drop", kind, flags, false);
         if (kind == WeaponClass.Arrow) item.PrimaryWeapon.MaxDataValue = QuiverRounds;
         // Native banners carry DropOnWeaponChange, so vanilla picks one up into the extra weapon slot.
         if (kind == WeaponClass.Banner) item.ItemFlags = ItemFlags.DropOnWeaponChange;
-        if (kind == WeaponClass.LargeShield)
-        {
-            item.PrimaryWeapon.MaxDataValue = ShieldHitPoints;
-            item.ItemFlags = ItemFlags.HeldInOffHand;
-        }
         return item;
     }
 

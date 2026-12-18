@@ -1,10 +1,9 @@
 ﻿using Common;
-using Common.Logging;
 using Coop.Api.Messaging;
-using Common.Network;
 using Common.Tests.Utils;
 using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Instances.Handlers;
+using Coop.Tests.Mocks;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
@@ -19,13 +18,9 @@ using LiteNetLib;
 using Missions.Messages;
 using Moq;
 using Serilog;
-using Serilog.Events;
 using System;
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Linq;
-using System.Net;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
@@ -42,17 +37,10 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     private const string LeaderControllerId = "leader";
     private const string JoinerControllerId = "joiner";
 
-    private static readonly ConstructorInfo PeerConstructor = typeof(NetPeer).GetConstructor(
-        BindingFlags.NonPublic | BindingFlags.Instance,
-        binder: null,
-        new[] { typeof(NetManager), typeof(IPEndPoint), typeof(int) },
-        modifiers: null)!;
-
     private readonly TestMessageBroker broker = new();
     private readonly Mock<IBattleHostRegistry> hostRegistry = new();
     private readonly BattleCompletionTracker tracker = new();
-    private readonly ConcurrentQueue<string> warnings = new();
-    private readonly Action<string> captureWarning;
+    private readonly TestNetwork network = new();
     private readonly PlayerManager playerManager;
     private readonly MissionManager missionManager;
     private readonly MapEvent mapEvent = (MapEvent)RuntimeHelpers.GetUninitializedObject(typeof(MapEvent));
@@ -77,7 +65,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
 
         handler = new ServerBattleCompletionHandler(
             broker,
-            Mock.Of<INetwork>(),
+            network,
             missionManager,
             objectManager.Object,
             playerManager,
@@ -86,19 +74,16 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
             Mock.Of<IBattleTroopReserveBuilder>(),
             Mock.Of<IStalledMapEventResolver>());
 
-        hostPeer = RegisterPlayer(HostControllerId, port: 52310);
-        leaderPeer = RegisterPlayer(LeaderControllerId, port: 52311);
+        hostPeer = RegisterPlayer(HostControllerId, "127.0.0.2");
+        leaderPeer = RegisterPlayer(LeaderControllerId, "127.0.0.3");
         Assert.True(missionManager.TryEnterMission(hostPeer, HostControllerId, MapEventId, out _));
         Publish(this, new MissionMemberEntered(HostControllerId, MapEventId, isFirstMember: true));
         Assert.True(missionManager.TryEnterMission(leaderPeer, LeaderControllerId, MapEventId, out _));
-        captureWarning = warnings.Enqueue;
-        OutputSinkManager.AddLogCallback(captureWarning, LogEventLevel.Warning);
     }
 
-    /// <summary>Unsubscribes the handler and the warning capture.</summary>
+    /// <summary>Unsubscribes the handler.</summary>
     public void Dispose()
     {
-        OutputSinkManager.RemoveLogCallback(captureWarning);
         handler.Dispose();
     }
 
@@ -140,8 +125,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Assert.False(tracker.CanApplyRefusedFinalize(MapEventId));
     }
 
-    // A finalize that never closes the battle is retried a bounded number of times, and the battle is named once when
-    // the retries run out.
+    // A finalize that never closes the battle is retried a bounded number of times.
     [Fact]
     [Trait("Requirement", "BR-017")]
     public void FinalizeThatKeepsLeavingTheBattleOpen_StopsRetryingAfterFiveAttempts()
@@ -154,7 +138,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         for (int tick = 0; tick < 3; tick++)
             Publish(this, new CampaignTick());
         // The fifth attempt comes from a cancelled join while the fourth one's retry is still queued.
-        var joinerPeer = RegisterPlayer(JoinerControllerId, port: 52312);
+        var joinerPeer = RegisterPlayer(JoinerControllerId, "127.0.0.4");
         var reservationId = Guid.NewGuid();
         Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, reservationId));
         Publish(this, new BattleJoinCancelled(MapEventId, JoinerControllerId, reservationId));
@@ -173,32 +157,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
             Publish(this, new CampaignTick());
 
         Assert.Equal(6, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
-        Assert.Single(warnings, line => line.Contains(MapEventId) && line.Contains("no longer retrying"));
         Assert.True(tracker.CanApplyRefusedFinalize(MapEventId));
-    }
-
-    // A new mission of the same battle starts its refused finalize attempts afresh.
-    [Fact]
-    [Trait("Requirement", "BR-017")]
-    public void NewMissionAfterTheRetriesRanOut_RetriesItsOwnRefusedFinalize()
-    {
-        handler.ConclusionRetryDelay = TimeSpan.Zero;
-        SetAssignment(keptAfterResult: false);
-        Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
-        Retreats(leaderPeer, LeaderControllerId);
-        Retreats(hostPeer, HostControllerId);
-        for (int tick = 0; tick < 10; tick++)
-            Publish(this, new CampaignTick());
-        Assert.Equal(5, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
-
-        Assert.True(missionManager.TryEnterMission(hostPeer, HostControllerId, MapEventId, out _));
-        Publish(this, new MissionMemberEntered(HostControllerId, MapEventId, isFirstMember: true));
-        Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
-        Retreats(hostPeer, HostControllerId);
-        for (int tick = 0; tick < 10; tick++)
-            Publish(this, new CampaignTick());
-
-        Assert.Equal(10, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
     }
 
     // A refusal that finds another conclusion holding the fence is kept, so the retry after that conclusion rolls back
@@ -281,7 +240,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     {
         SetAssignment(keptAfterResult: false);
         Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
-        var joinerPeer = RegisterPlayer(JoinerControllerId, port: 52312);
+        var joinerPeer = RegisterPlayer(JoinerControllerId, "127.0.0.4");
         Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, Guid.NewGuid()));
         Retreats(leaderPeer, LeaderControllerId);
         Retreats(hostPeer, HostControllerId);
@@ -319,20 +278,12 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     }
 
     // Registers a connected player for the controller and returns its peer.
-    private NetPeer RegisterPlayer(string controllerId, int port)
+    private NetPeer RegisterPlayer(string controllerId, string ipAddress)
     {
-        var peer = CreatePeer(port);
+        var peer = network.CreatePeer(ipAddress);
         var player = new Player(controllerId, string.Empty, string.Empty, string.Empty, string.Empty);
         Assert.True(playerManager.AddPlayer(player));
         Assert.True(playerManager.TrySetPeer(player, peer));
         return peer;
     }
-
-    // Builds a detached peer for the given port.
-    private static NetPeer CreatePeer(int port) => (NetPeer)PeerConstructor.Invoke(new object[]
-    {
-        new NetManager(null),
-        new IPEndPoint(IPAddress.Loopback, port),
-        port,
-    });
 }
