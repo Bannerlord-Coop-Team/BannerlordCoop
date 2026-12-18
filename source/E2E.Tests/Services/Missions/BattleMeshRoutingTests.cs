@@ -93,6 +93,93 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void LateShotOnACasualty_DoesNotBlockThePlayersNextHitOnASharedTarget()
+    {
+        using var fixture = new MissionEngineFixture();
+        var attacker = Clients.First();
+        var owner = Clients.Skip(1).First();
+        var arrow = MissileShotReplayTests.CreateItem("shared_battle_arrow", WeaponClass.Arrow,
+            WeaponFlags.RangedWeapon | WeaponFlags.Consumable, usingTableau: false);
+        foreach (var client in Clients)
+            Assert.True(client.Resolve<IObjectManager>().AddExisting(arrow.StringId, arrow));
+
+        Guid shooterId = Guid.NewGuid(), casualtyId = Guid.NewGuid(), targetId = Guid.NewGuid();
+        BattleSpawnGate.BeginBattle("battle-mesh-routing");
+        try
+        {
+            owner.Call(FightOnOwner);
+        }
+        finally
+        {
+            BattleSpawnGate.EndBattle();
+        }
+
+        void FightOnOwner()
+        {
+            var mission = fixture.CreateMission(owner);
+            var ownerController = owner.Resolve<CoopBattleController>();
+            var registry = owner.Resolve<INetworkAgentRegistry>();
+            var character = Game.Current.PlayerTroop;
+            mission.MainAgent = mission.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.Player));
+            var remoteShooter = mission.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.None));
+            var casualty = mission.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.AI));
+            var target = mission.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.AI));
+            Assert.True(registry.TryRegisterAgent("attacker", shooterId, remoteShooter));
+            Assert.True(registry.TryRegisterAgent("owner", casualtyId, casualty));
+            Assert.True(registry.TryRegisterAgent("owner", targetId, target));
+
+            casualty.RegisterBlow(new Blow(mission.MainAgent.Index) { InflictedDamage = 100 }, default);
+            Assert.False(casualty.IsActive());
+            Assert.True(registry.RemoveAgent(casualtyId));
+            target.RegisterBlow(new Blow(mission.MainAgent.Index) { InflictedDamage = 20 }, default);
+            Assert.Equal(80f, target.Health);
+            var received = new List<(Agent Victim, int Attacker)>();
+            mission.RegisteredBlow = (victim, blow) => received.Add((victim, blow.OwnerId));
+
+            attacker.Call(ShootFromPeer);
+            // Allow the routed missile's presentation wait to expire.
+            for (int i = 0; i < 10; i++)
+                ownerController.OnPreDisplayMissionTick(0.1f);
+
+            Assert.Equal((target, remoteShooter.Index), Assert.Single(received));
+            Assert.Equal(50f, target.Health);
+        }
+
+        void ShootFromPeer()
+        {
+            var mission = fixture.CreateMission(attacker);
+            var controller = attacker.Resolve<CoopBattleController>();
+            var registry = attacker.Resolve<INetworkAgentRegistry>();
+            var character = Game.Current.PlayerTroop;
+            mission.MainAgent = mission.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.Player));
+            Assert.True(registry.TryRegisterAgent("attacker", shooterId, mission.MainAgent));
+
+            void Shoot(Guid victimId, int missileIndex, int damage)
+            {
+                var puppet = mission.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.None));
+                Assert.True(registry.TryRegisterAgent("owner", victimId, puppet));
+                mission.RegisterMissile(missileIndex, mission.MainAgent, new MissionWeapon(arrow, null, null));
+                GetLocalShots(controller)[missileIndex] = (shooterId, missileIndex);
+                var blow = new Blow(mission.MainAgent.Index) { InflictedDamage = damage, DamageType = DamageTypes.Pierce };
+                blow.BlowFlag |= BlowFlags.NoSound;
+                blow.WeaponRecord._isMissile = true;
+                blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex = missileIndex;
+                puppet.RegisterBlow(blow, default);
+                controller.OnPreDisplayMissionTick(0.016f);
+                Assert.Equal(100f, puppet.Health);
+            }
+
+            // The shooter still sees the casualty until the owner's removal arrives.
+            Shoot(casualtyId, 1, 113);
+            Shoot(targetId, 2, 30);
+
+            var network = Assert.IsType<MockBattleNetwork>(attacker.Resolve<IBattleNetwork>());
+            Assert.Equal(new[] { casualtyId, targetId },
+                network.NetworkSentMessages.OfType<NetworkApplyBattleDamage>().Select(hit => hit.VictimAgentId));
+        }
+    }
+
+    [Fact]
     public void RoutedMissileHit_GivesTheOwnerTheMissileUsageForTheHitReward()
     {
         using var fixture = new MissionEngineFixture();
