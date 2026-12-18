@@ -27,8 +27,7 @@ public class CoopAllowPlayerDeploymentPatchTests
             // MissionScreen asks on the first plan, before either side has spawned.
             Assert.True(model.CanPlayerSideDeployWithOrderOfBattle());
 
-            Mission.Current.OnBattleSideSpawned(BattleSideEnum.Defender);
-            Mission.Current.OnBattleSideSpawned(BattleSideEnum.Attacker);
+            CompleteInitialSpawn();
             Assert.False(model.CanPlayerSideDeployWithOrderOfBattle());
         });
     }
@@ -36,13 +35,13 @@ public class CoopAllowPlayerDeploymentPatchTests
     [Fact]
     public void SallyOutDefenderFinishesDeploymentWithoutTheOrderOfBattleItNeverOpened()
     {
+        // The real model rejects sally-outs before it reads campaign state.
         var model = new SandboxBattleInitializationModel();
         RunInDeployment(Mission.MissionTeamAITypeEnum.SallyOut, BattleSideEnum.Defender, model, heroOnField: true, () =>
         {
             // The pre-spawn camera check must also skip a sally-out defender.
             Assert.False(model.CanPlayerSideDeployWithOrderOfBattle());
-            Mission.Current.OnBattleSideSpawned(BattleSideEnum.Attacker);
-            Mission.Current.OnBattleSideSpawned(BattleSideEnum.Defender);
+            CompleteInitialSpawn();
 
             // Native deployment never deploys a sally-out defender's formations, so its Order of Battle is never
             // initialized. Deployment finish hands it the gate exactly as MissionGauntletOrderOfBattleUIHandler does.
@@ -57,13 +56,22 @@ public class CoopAllowPlayerDeploymentPatchTests
     [Fact]
     public void SallyOutAttackerKeepsItsOwnOrderOfBattle()
     {
+        // Vanilla rejects both sides of a sally-out, so the attacker needs the co-op override.
         var model = new SandboxBattleInitializationModel();
         RunInDeployment(Mission.MissionTeamAITypeEnum.SallyOut, BattleSideEnum.Attacker, model, heroOnField: true, () =>
         {
-            Mission.Current.OnBattleSideSpawned(BattleSideEnum.Defender);
-            Mission.Current.OnBattleSideSpawned(BattleSideEnum.Attacker);
+            CompleteInitialSpawn();
             Assert.True(model.CanPlayerSideDeployWithOrderOfBattle());
         });
+    }
+
+    // SetupTeams spawns the enemy first, whichever side the player is on.
+    private static void CompleteInitialSpawn()
+    {
+        var mission = Mission.Current;
+        var playerSide = mission.PlayerTeam.Side;
+        mission.OnBattleSideSpawned(playerSide.GetOppositeSide());
+        mission.OnBattleSideSpawned(playerSide);
     }
 
     private static void RunInDeployment(Mission.MissionTeamAITypeEnum missionType, BattleSideEnum playerSide,
