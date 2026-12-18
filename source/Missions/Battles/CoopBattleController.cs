@@ -192,7 +192,7 @@ public class CoopBattleController : CoopMissionController
         var deployment = new BattleDeploymentCoordinator(network, messageBroker, session, ArmyDeployment);
         Deployment = deployment;
         coopMissionComponent.AgentMovementHandler.ConfigurePlacement(agent => !deployment.IsCommitted && members.IsOwnArmyAgent(agent));
-        ArmyHealth = new ArmyHealthReplicator(network, messageBroker, session, registry, members, () => ArmyPlans.IsActive);
+        ArmyHealth = new ArmyHealthReplicator(network, messageBroker, session, registry, members, () => ArmyPlans.AllArmiesActive);
 
         var resultCommitter = new BattleResultCommitter(network, relayNetwork, session, messageBroker);
 
@@ -269,10 +269,8 @@ public class CoopBattleController : CoopMissionController
             battleDamageDataMapper,
             visibilityDiagnostics,
             members);
-        // BR-102: ONE host-epoch policy shared by both siege replicators, so its accepted-epoch
-        // watermark spans every host-authority message type (engine placement + machine state/authority)
-        // — a superseded hosting generation is dropped consistently across both. The policy is a
-        // per-battle transient (see MissionModule), so this controller's per-battle lifetime resets it.
+        // BR-102 shares one epoch watermark per battle across ArmyRecovery, ArmyPlanCoordinator
+        // and the siege replicators. A newer host supersedes the old one for all of them.
         siegeEngineDeployment = new SiegeEngineDeploymentReplicator(network, messageBroker, session, hostEpochPolicy);
         siegeMachineState = new SiegeMachineStateReplicator(network, messageBroker, session, coopMissionComponent.AgentRegistry,
             hostEpochPolicy, rangedSiegeWeaponPresentation, siegeLadderPresentation);
@@ -316,6 +314,7 @@ public class CoopBattleController : CoopMissionController
 
     private void ApplyArmyPuppet(CoopAgentInfo info)
     {
+        if (members.IsOwnArmyAgent(info.Agent) && !info.Agent.IsMount) armyRoster.RegisterPuppet(info.AgentId);
         ArmyHealth.OnPuppetRegistered(info);
         ArmyCombat.OnPuppetRegistered(info);
     }

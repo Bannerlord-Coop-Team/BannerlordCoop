@@ -16,7 +16,7 @@ namespace Missions.Battles;
 /// <summary>Host decisions consumed by the local deployment UI.</summary>
 public interface IArmyPlanCoordinator : IDisposable
 {
-    bool IsActive { get; }
+    bool AllArmiesActive { get; }
     bool IsLayoutLocked { get; }
     void OnHostAssigned();
     /// <summary>Reports the accepted plan followed by the plan it replaced.</summary>
@@ -72,7 +72,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     public bool WaitingForArmies => Armies.Any(a => !plans.TryGetValue(a.LeaderId, out var plan)
         || plan.Phase != ArmyPlanPhase.Active);
     public bool IsLayoutLocked => unconfirmedLayout?.Ready == true || LocalPlan?.Phase is ArmyPlanPhase.Frozen or ArmyPlanPhase.Active;
-    public bool IsActive => Armies.Length != 0 && !WaitingForArmies;
+    public bool AllArmiesActive => Armies.Length != 0 && !WaitingForArmies;
 
     public ArmyPlanCoordinator(IBattleNetwork network, IMessageBroker broker, IBattleSession session,
         IHostEpochPolicy epochs, IArmyMembers members, IArmyRoster roster, IArmyRecovery recovery, IArmySupply supply, IArmyCombat combat)

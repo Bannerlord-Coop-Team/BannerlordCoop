@@ -167,6 +167,19 @@ public class MissionTestEnvironment : E2ETestEnvironment
         return keys;
     }
 
+    protected void FieldArmyWave(EnvironmentInstance client, MockMission mission, CoopTroopSupplier supplier, int count)
+    {
+        var wave = supplier.SupplyTroops(count).ToArray();
+        Assert.Equal(count, wave.Length);
+        foreach (var origin in wave)
+        {
+            var agent = mission.SpawnAgent(new AgentBuildData(origin.Troop).TroopOrigin(origin)
+                .Team(mission.PlayerTeam.Shell).Controller(AgentControllerType.AI));
+            agent.Formation = mission.PlayerTeam.GetFormation(FormationClass.Infantry).Shell;
+            client.Resolve<IMessageBroker>().Publish(this, new AgentSpawnedInBattle(agent));
+        }
+    }
+
     // Each headless client shares the process registry, including automatic reserves queued at entry.
     protected static void WithArmySupplier(string battleId, CoopTroopSupplier supplier, Action action)
     {

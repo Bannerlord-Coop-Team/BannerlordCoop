@@ -98,6 +98,87 @@ public class ArmyCommandTests : MissionTestEnvironment
     [InlineData(HorseArrival.Deleted)]
     public void TransferWaitsForALateHorseButNeverForARemovedHorse(HorseArrival horseArrival)
     {
+        WithAdoptedRider(scenario =>
+        {
+            var registry = scenario.Registry;
+            var info = scenario.Rider;
+            var rider = info.Agent;
+            var mountId = Guid.NewGuid();
+            rider.MountAgent = null;
+            rider.IsRunningAway = true;
+            var revision = ArmyCommand.AuthorityRevision(1, 2);
+            var move = new ArmyTransfer(info.AgentId, 1, revision, mountId);
+            if (horseArrival != HorseArrival.Late)
+            {
+                Assert.True(registry.TryRegisterAgent("A", mountId, scenario.Horse));
+                Assert.True(registry.RemoveAgent(mountId));
+                if (horseArrival == HorseArrival.Deleted) registry.ForgetCosmeticAgent(scenario.Horse);
+            }
+
+            scenario.BindActive(hostEpoch: 1, revision: 2, move);
+            if (horseArrival == HorseArrival.Late)
+            {
+                Assert.Equal("A", info.CurrentAuthority);
+                Assert.True(registry.TryRegisterAgent("A", mountId, scenario.Horse));
+                Assert.True(registry.TryGetAgentInfo(mountId, out var lateMount));
+                scenario.Command.ApplyPending(lateMount);
+            }
+            Assert.Equal(("C", revision), (info.CurrentAuthority, info.AuthorityRevision));
+            Assert.Equal(1, (int)rider.Formation.FormationIndex);
+            Assert.False(rider.IsRunningAway);
+
+            if (horseArrival == HorseArrival.Late)
+            {
+                Assert.True(registry.TryGetAgentInfo(mountId, out var mount));
+                Assert.Equal(("C", revision), (mount.CurrentAuthority, mount.AuthorityRevision));
+            }
+            else Assert.False(registry.TryGetAgentInfo(mountId, out _));
+        });
+    }
+
+    [Fact]
+    public void RiderOnlyTransferLeavesHorseBehindAndRecoveryPreservesLaterPanic()
+    {
+        WithAdoptedRider(scenario =>
+        {
+            var info = scenario.Rider;
+            var rider = info.Agent;
+            var mountId = Guid.NewGuid();
+            Assert.True(scenario.Registry.TryRegisterAgent("A", mountId, scenario.Horse));
+            var revision = ArmyCommand.AuthorityRevision(1, 2);
+            var mounted = new ArmyTransfer(info.AgentId, 1, revision, mountId);
+            scenario.BindActive(hostEpoch: 1, revision: 2, mounted);
+            Assert.Equal("C", info.CurrentAuthority);
+            Assert.True(scenario.Registry.TryGetAgentInfo(mountId, out var mount));
+            Assert.Equal(("C", revision), (mount.CurrentAuthority, mount.AuthorityRevision));
+
+            // The next decision explicitly moves only the rider, even on a still-mounted peer.
+            rider.MountAgent = scenario.Horse;
+            var dismounted = new ArmyTransfer(info.AgentId, 2, ArmyCommand.AuthorityRevision(1, 3), Guid.Empty);
+            scenario.BindActive(hostEpoch: 1, revision: 3, dismounted);
+            Assert.Equal("A", info.CurrentAuthority);
+            Assert.Equal(("C", revision), (mount.CurrentAuthority, mount.AuthorityRevision));
+
+            // Recovery advances movement authority without undoing a panic after that transfer.
+            rider.Formation = null;
+            rider.IsRunningAway = true;
+            scenario.BindActive(hostEpoch: 2, revision: 4, dismounted);
+            Assert.Equal(ArmyCommand.AuthorityRevision(2), info.AuthorityRevision);
+            Assert.True(rider.IsRunningAway);
+            Assert.Null(rider.Formation);
+        });
+    }
+
+    private sealed record MountedTransfer(ArmyCommand Command, INetworkAgentRegistry Registry,
+        CoopAgentInfo Rider, Agent Horse, NetworkArmyLayout Layout, ArmyClaim[] Claims)
+    {
+        public void BindActive(int hostEpoch, int revision, params ArmyTransfer[] transfers) =>
+            Command.Bind(new NetworkArmyPlan(Layout.InstanceId, Layout.LeaderId, Layout, hostEpoch, revision,
+                Claims, ArmyPlanPhase.Active, transfers: transfers));
+    }
+
+    private void WithAdoptedRider(Action<MountedTransfer> exercise)
+    {
         using var fixture = new MissionEngineFixture();
         var (battleId, _) = SetupCoopBattle("A", "enemy", "B", "C");
         var client = Clients.Last();
@@ -120,66 +201,17 @@ public class ArmyCommandTests : MissionTestEnvironment
             var horse = mock.SpawnMount(rider);
             rider.Formation = mock.AttackerTeam.GetFormation(FormationClass.Infantry).Shell;
             var riderId = Guid.NewGuid();
-            var mountId = Guid.NewGuid();
             Assert.True(registry.TryRegisterAgent("B", riderId, rider));
             Assert.True(registry.TryGetAgentInfo(riderId, out var info));
             var layout = new NetworkArmyLayout(battleId, "A", 1, Array.Empty<ArmyFormation>());
             var claims = new[] { new ArmyClaim("B", Guid.NewGuid(), 0, 0, true), new ArmyClaim("C", Guid.NewGuid(), 1, 0, true) };
-            void BindActive(int hostEpoch, int revision, params ArmyTransfer[] transfers) =>
-                command.Bind(new NetworkArmyPlan(layout.InstanceId, layout.LeaderId, layout, hostEpoch, revision,
-                    claims, ArmyPlanPhase.Active, transfers: transfers));
-
-            BindActive(hostEpoch: 1, revision: 1);
+            var scenario = new MountedTransfer(command, registry, info, horse, layout, claims);
+            scenario.BindActive(hostEpoch: 1, revision: 1);
 
             // B disconnected after A accepted the move. Only C heard the disconnect before the decision.
             unavailable.Add("B");
             Assert.True(registry.TryTransferAuthority("A", riderId));
-            rider.MountAgent = null;
-            rider.IsRunningAway = true;
-            var revision = ArmyCommand.AuthorityRevision(1, 2);
-            var move = new ArmyTransfer(riderId, 1, revision, mountId);
-            if (horseArrival != HorseArrival.Late)
-            {
-                Assert.True(registry.TryRegisterAgent("A", mountId, horse));
-                Assert.True(registry.RemoveAgent(mountId));
-                if (horseArrival == HorseArrival.Deleted) registry.ForgetCosmeticAgent(horse);
-            }
-
-            BindActive(hostEpoch: 1, revision: 2, move);
-            if (horseArrival == HorseArrival.Late)
-            {
-                Assert.Equal("A", info.CurrentAuthority);
-                Assert.True(registry.TryRegisterAgent("A", mountId, horse));
-                Assert.True(registry.TryGetAgentInfo(mountId, out var lateMount));
-                command.ApplyPending(lateMount);
-            }
-            Assert.Equal(("C", revision), (info.CurrentAuthority, info.AuthorityRevision));
-            Assert.Equal(1, (int)rider.Formation.FormationIndex);
-            Assert.False(rider.IsRunningAway);
-
-            if (horseArrival != HorseArrival.Late)
-            {
-                Assert.False(registry.TryGetAgentInfo(mountId, out _));
-                return;
-            }
-
-            Assert.True(registry.TryGetAgentInfo(mountId, out var mount));
-            Assert.Equal(("C", revision), (mount.CurrentAuthority, mount.AuthorityRevision));
-
-            // The next decision explicitly moves only the rider, even on a still-mounted peer.
-            rider.MountAgent = horse;
-            var dismounted = new ArmyTransfer(riderId, 2, ArmyCommand.AuthorityRevision(1, 3), Guid.Empty);
-            BindActive(hostEpoch: 1, revision: 3, dismounted);
-            Assert.Equal("A", info.CurrentAuthority);
-            Assert.Equal(("C", revision), (mount.CurrentAuthority, mount.AuthorityRevision));
-
-            // Recovery advances movement authority without undoing a panic after that transfer.
-            rider.Formation = null;
-            rider.IsRunningAway = true;
-            BindActive(hostEpoch: 2, revision: 4, dismounted);
-            Assert.Equal(ArmyCommand.AuthorityRevision(2), info.AuthorityRevision);
-            Assert.True(rider.IsRunningAway);
-            Assert.Null(rider.Formation);
+            exercise(scenario);
         });
     }
 

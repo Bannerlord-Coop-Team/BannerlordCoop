@@ -47,8 +47,10 @@ public class ArmyCommand : IArmyCommand
     private NetworkArmyPlan plan;
     public bool IsActive => plan?.Phase == ArmyPlanPhase.Active;
 
-    public CoopAgentInfo LocalHero() => registry.GetAgents(session.OwnControllerId)
-        .FirstOrDefault(info => PlayerController(info.Agent) == session.OwnControllerId);
+    public CoopAgentInfo LocalHero() => HeroOf(session.OwnControllerId);
+
+    private CoopAgentInfo HeroOf(string controller) => registry.GetAgents(controller)
+        .FirstOrDefault(info => PlayerController(info.Agent) == controller);
 
     public ArmyCommand(IBattleSession session, ICoopMissionComponent mission, IAgentFormationAssigner assigner,
         IPlayerManager players, BattleArmy army, Func<string, bool> isUnavailable)
@@ -69,7 +71,8 @@ public class ArmyCommand : IArmyCommand
         this.plan = plan;
         if (plan.Phase != ArmyPlanPhase.Active) return;
         ApplyTransfers(previous);
-        if (previous == null) RefreshAuthority();
+        // A commander can withdraw after the frozen assignments but before the commit reveals the troops.
+        if (previous?.Phase != ArmyPlanPhase.Active) RefreshAuthority();
     }
 
     public void Apply(NetworkArmyPlan plan)
@@ -125,14 +128,11 @@ public class ArmyCommand : IArmyCommand
     {
         var team = Mission.Current?.PlayerTeam;
         if (team?.FormationsIncludingEmpty == null || !army.Controllers.Contains(session.OwnControllerId)) return null;
-        var leader = LeaderAgent();
+        var leader = HeroOf(army.LeaderId)?.Agent;
         foreach (var formation in team.FormationsIncludingEmpty)
             ApplySeat(formation, leader);
         return team;
     }
-
-    private Agent LeaderAgent() => registry.GetAgents(army.LeaderId)
-        .FirstOrDefault(i => PlayerController(i.Agent) == army.LeaderId)?.Agent;
 
     private void ApplySeat(Formation formation, Agent leader)
     {
@@ -407,7 +407,7 @@ public class ArmyCommand : IArmyCommand
         if (commander == null) GiveAiOrders(formation);
         else if (formation.IsAIControlled && formation.CountOfUnits == 1)
         {
-            // Emptying a formation turns AI on, even when its captain keeps the seat.
+            // On the first soldier's return, setting PlayerOwner disables the AI enabled by emptying the slot.
             formation.PlayerOwner = Mission.Current.InitialPlayerAgent;
         }
     }

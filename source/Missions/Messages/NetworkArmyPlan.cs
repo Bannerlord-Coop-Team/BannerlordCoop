@@ -45,8 +45,7 @@ public class NetworkArmyPlan : IEvent
 
     public NetworkArmyPlan(string instanceId, string leaderId, NetworkArmyLayout layout,
         int hostEpoch, int revision, ArmyClaim[] claims,
-        ArmyPlanPhase phase = ArmyPlanPhase.Editing, string[] departed = null, string[] fallen = null,
-        ArmyTransfer[] transfers = null)
+        ArmyPlanPhase phase = ArmyPlanPhase.Editing, ArmyTransfer[] transfers = null)
     {
         InstanceId = instanceId;
         LeaderId = leaderId;
@@ -55,8 +54,6 @@ public class NetworkArmyPlan : IEvent
         Revision = revision;
         Claims = claims;
         Phase = phase;
-        Departed = departed;
-        Fallen = fallen;
         Transfers = transfers;
     }
 }

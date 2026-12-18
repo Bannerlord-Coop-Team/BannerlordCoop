@@ -172,13 +172,13 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         foreach (var (agent, record) in pendingSpawns)
         {
             // Native can move a spawn before the batch goes out. A gone agent keeps its captured spot.
-            var spawn = agent.IsActive() ? record.WithPosition(agent.Position) : record;
-            if (deployment.IsCommitted && agent.IsActive()
-                && coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info))
+            if (!agent.IsActive())
             {
-                bool assigned = assignReinforcement(info);
-                if (assigned) spawn = spawn.WithAssignment(info, ResolveAgentInfo(record.MountAgentId));
+                records.Add(record);
+                continue;
             }
+            var spawn = record.WithPosition(agent.Position);
+            if (deployment.IsCommitted) spawn = AssignReinforcement(agent, spawn);
             records.Add(spawn);
         }
         pendingSpawns.Clear();
@@ -186,6 +186,13 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         foreach (NetworkSpawnBattleAgents batch in batches)
             network.SendAll(batch);
         LogBatchSend("Broadcast", records.Count, batches, null);
+    }
+
+    private BattleAgentSpawnData AssignReinforcement(Agent agent, BattleAgentSpawnData spawn)
+    {
+        if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)) return spawn;
+        bool assigned = assignReinforcement(info);
+        return assigned ? spawn.WithAssignment(info, ResolveAgentInfo(spawn.MountAgentId)) : spawn;
     }
 
     public void FlushSpawnsAndPreviews()

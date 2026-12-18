@@ -383,15 +383,7 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
         var client = clients[i];
         client.Call(() => WithArmySupplier(battleId, suppliers[i], () =>
         {
-            if (field)
-            {
-                var mission = missions[i];
-                var origin = Assert.Single(suppliers[i].SupplyTroops(1));
-                var agent = mission.SpawnAgent(new AgentBuildData(origin.Troop).TroopOrigin(origin)
-                    .Team(mission.AttackerTeam.Shell).Controller(AgentControllerType.AI));
-                agent.Formation = mission.AttackerTeam.GetFormation(FormationClass.Infantry).Shell;
-                client.Resolve<IMessageBroker>().Publish(this, new AgentSpawnedInBattle(agent));
-            }
+            if (field) FieldArmyWave(client, missions[i], suppliers[i], 1);
             battles[i].OnMissionTick(0f);
         }));
     }

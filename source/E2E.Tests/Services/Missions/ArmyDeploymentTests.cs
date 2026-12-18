@@ -340,6 +340,110 @@ public class ArmyTransferTests : MissionTestEnvironment
         missions = new MockMission[clients.Length];
     }
 
+    private void CommitWhenViewFinishes()
+    {
+        var leaderView = SelectInfantrySlots();
+        leaderView.Setup(v => v.Finish()).Callback(battles[A].OnDeploymentFinished);
+        foreach (int i in new[] { B, C })
+        {
+            var view = new Mock<IArmyDeploymentView>();
+            view.SetupGet(v => v.SlotCount).Returns(2);
+            view.Setup(v => v.Finish()).Callback(battles[i].OnDeploymentFinished);
+            clients[i].Call(() => battles[i].ArmyDeployment.Bind(view.Object));
+        }
+    }
+
+    [Theory]
+    [InlineData(C, false)]
+    [InlineData(C, true)]
+    [InlineData(A, false)]
+    [InlineData(A, true)]
+    public void WithdrawalBetweenReadyAndStartHandsOtherPartiesSoldiersToHost(int leaving, bool alreadyAcknowledged)
+    {
+        using var fixture = new MissionEngineFixture();
+        SplitRecruits(fixture, "B");
+        CommitWhenViewFinishes();
+        SendToHost(C, new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("C", Guid.NewGuid(), 1, 0, true)));
+        int remaining = leaving == C ? A : C;
+        int held = alreadyAcknowledged ? remaining : leaving;
+        var link = clients[held].Resolve<MockBattleNetwork>();
+        link.RouteMessages = false;
+        clients[A].Call(battles[A].ArmyDeployment.RequestReady);
+        if (held == A)
+        {
+            // Deliver A's Ready, keeping only its subsequent acknowledgment in flight.
+            var ready = Assert.Single(link.NetworkSentMessages.GetMessages<NetworkArmyLayout>(), layout => layout.Ready);
+            clients[B].Call(() => clients[B].Resolve<IMessageBroker>().Publish(this, ready));
+        }
+        Assert.All(members, i => Assert.Equal(ArmyPlanPhase.Frozen, battles[i].ArmyDeployment.LocalPlan.Phase));
+        var ack = Assert.Single(link.NetworkSentMessages.GetMessages<NetworkArmyPlanApplied>());
+
+        var withdrawal = new MissionPeerLeft(battles[leaving].Session.OwnControllerId, battleId);
+        foreach (int i in new[] { remaining, Enemy, Ally, B })
+        {
+            clients[i].Call(() => clients[i].Resolve<IMessageBroker>().Publish(this, withdrawal));
+            if (i != B || alreadyAcknowledged) clients[i].PumpGameThread();
+        }
+        if (alreadyAcknowledged)
+        {
+            Assert.Equal(ArmyPlanPhase.Frozen, battles[B].ArmyDeployment.LocalPlan.Phase);
+            link.RouteMessages = true;
+            clients[held].Call(() => link.Send("B", ack));
+        }
+
+        FinishActivation();
+        int orphanSlot = leaving == C ? 1 : 0;
+        Assert.Null(battles[B].ArmyCombat.Command.Commander(orphanSlot));
+        var withdrawn = army.MapEventPartyIds[Array.IndexOf(members, leaving)];
+        AssertCommittedRoster(new[] { remaining, B, Enemy }, withdrawn,
+            slot => slot == orphanSlot ? "B" : battles[remaining].Session.OwnControllerId);
+    }
+
+    [Fact]
+    public void OutsideHostReceivesEverySurvivorAndSimulatesOnlyOrphanedSoldiers()
+    {
+        using var fixture = new MissionEngineFixture();
+        SplitRecruits(fixture, "enemy");
+        CommitWhenViewFinishes();
+        clients[B].Call(() => battles[B].ArmyDeployment.RequestClaim(0, captain: true));
+        foreach (int i in new[] { Enemy, Ally, B, C })
+            clients[i].Call(() => clients[i].Resolve<IMessageBroker>().Publish(this, new MissionPeerDisconnected("A", battleId)));
+        foreach (int i in new[] { Enemy, B, C }) clients[i].PumpGameThread();
+
+        clients[Enemy].Call(() => battles[Enemy].ArmyPlans.FreezeFallback(army));
+        FinishActivation();
+        AssertCommittedRoster(new[] { B, C, Enemy }, withdrawn: null, slot => slot == 0 ? "B" : "enemy");
+    }
+
+    private void FinishActivation()
+    {
+        foreach (var client in clients) client.PumpGameThread();
+        // Spawn and activation callbacks can enqueue work on a peer whose turn already passed.
+        foreach (var client in clients) client.PumpGameThread();
+    }
+
+    private void AssertCommittedRoster(int[] peers, string? withdrawn, Func<int, string> ownerOfSlot)
+    {
+        var survivors = expected.Where(pair => pair.Value.Party != withdrawn).ToDictionary(pair => pair.Key, pair => pair.Value);
+        foreach (int i in peers)
+            clients[i].Call(() =>
+            {
+                var registry = clients[i].Resolve<INetworkAgentRegistry>();
+                var agents = registry.GetControllerIds().SelectMany(registry.GetAgents).ToDictionary(info => info.AgentId);
+                Assert.Equal(survivors.Keys.OrderBy(id => id), agents.Keys.OrderBy(id => id));
+                foreach (var (id, troop) in survivors)
+                {
+                    var owner = id == heroId ? "B" : ownerOfSlot(troop.Slot);
+                    Assert.Equal(owner, agents[id].CurrentAuthority);
+                    bool local = battles[i].Session.IsOwn(owner);
+                    Assert.Equal(local, registry.IsLocallyControlled(id));
+                    Assert.Equal(local ? AgentControllerType.AI : AgentControllerType.None, agents[id].Agent.Controller);
+                    var origin = Assert.IsType<CoopAgentOrigin>(agents[id].Agent.Origin);
+                    Assert.Equal((troop.Party, troop.Seed), (origin.MapEventPartyId, origin.UniqueSeed));
+                }
+            });
+    }
+
     [Fact]
     public void ReinforcementsJoinTheirPlannedSlotAndCaptainOnEveryPeer()
     {
@@ -876,7 +980,7 @@ public class ArmyTransferTests : MissionTestEnvironment
 
     private void SplitRecruits(MissionEngineFixture fixture, string host, string? companion = null)
     {
-        hostIndex = host == "A" ? A : B;
+        hostIndex = host switch { "A" => A, "B" => B, "enemy" => Enemy, _ => throw new ArgumentException(nameof(host)) };
         (battleId, var partyIds, var heroIds) = SetupCoopBattleWithHeroes("A", "enemy", "B", "C", "ally");
         var partyKeys = AttackerPartyIds(partyIds[A], partyIds[B], partyIds[C]);
         var characterId = CreateRegisteredObject<CharacterObject>();
@@ -949,14 +1053,7 @@ public class ArmyTransferTests : MissionTestEnvironment
 
     private void FieldWave(int i, CoopTroopSupplier supplier, int count)
     {
-        var mission = missions[i];
-        foreach (var origin in supplier.SupplyTroops(count))
-        {
-            var agent = mission.SpawnAgent(new AgentBuildData(origin.Troop).TroopOrigin(origin)
-                .Team(mission.PlayerTeam.Shell).Controller(AgentControllerType.AI));
-            agent.Formation = mission.PlayerTeam.GetFormation(FormationClass.Infantry).Shell;
-            clients[i].Resolve<IMessageBroker>().Publish(this, new AgentSpawnedInBattle(agent));
-        }
+        FieldArmyWave(clients[i], missions[i], supplier, count);
         WithArmySupplier(battleId, supplier, () => battles[i].OnMissionTick(0f));
     }
 }

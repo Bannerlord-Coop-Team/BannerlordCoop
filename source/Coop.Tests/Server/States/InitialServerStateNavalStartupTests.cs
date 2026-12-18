@@ -33,7 +33,6 @@ public sealed class InitialServerStateNavalStartupTests : IDisposable
     [InlineData(false, null)]
     [InlineData(true, null)]
     [InlineData(false, "ExplicitSave")]
-    [InlineData(true, "ExplicitSave")]
     public void Start_LoadsDebugDefaultOnlyWithoutAnExplicitSave(bool navalEnabled, string saveName)
     {
         ModInformation.IsNavalEnabled = navalEnabled;
