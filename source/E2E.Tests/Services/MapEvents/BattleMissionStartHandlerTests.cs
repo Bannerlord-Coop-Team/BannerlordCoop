@@ -3,7 +3,9 @@ using Common;
 using Common.Messaging;
 using Common.Network;
 using Common.Network.Messages;
+using E2E.Tests.Util;
 using GameInterface;
+using GameInterface.Configuration;
 using GameInterface.Services.Hideouts;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
@@ -13,6 +15,7 @@ using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.Players;
 using GameInterface.Services.SiegeEvents;
 using HarmonyLib;
+using Helpers;
 using LiteNetLib;
 using Missions.Messages;
 using Moq;
@@ -20,6 +23,8 @@ using SandBox.GameComponents;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Map;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -86,7 +91,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 secondClient.Resolve<IMessageBroker>().Publish(Server.NetPeer, lateStart);
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
 
-                launcher.Verify(l => l.OpenCoopFieldBattle(It.IsAny<MissionInitializerRecord>()), Times.Once());
+                launcher.Verify(l => l.OpenCoopFieldBattle(It.IsAny<MissionInitializerRecord>(), It.IsAny<BattleArmy[]>()), Times.Once());
             }
             finally
             {
@@ -96,6 +101,91 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 ContainerProvider.SetContainer(secondClient.Container);
             }
         });
+    }
+
+    [Fact]
+    public void AttackMissionStart_WoundedDefendingArmyLeaderEntersWithHeroEvenWhenWoundedEntryIsDisabled()
+    {
+        var attacker = Clients.First();
+        var defender = Clients.Last();
+        var (attackerHeroId, attackerPartyId) = CreatePlayerHeroParty("attacker");
+        var battle = CreateServerMapEvent(attackerId: attackerPartyId);
+        SeedPartyTroopOnAll(attackerPartyId, TestEnvironment.CreateRegisteredObject<CharacterObject>(), 3);
+        string heroId = null!;
+        string characterId = null!;
+        Server.Call(() =>
+        {
+            var leader = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
+            var hero = leader.LeaderHero;
+            Assert.True(Server.ObjectManager.TryGetId(hero, out heroId));
+            Assert.True(Server.ObjectManager.TryGetId(hero.CharacterObject, out characterId));
+            if (!leader.MemberRoster.Contains(hero.CharacterObject))
+                leader.MemberRoster.AddToCounts(hero.CharacterObject, 1);
+            hero.HitPoints = 1;
+            var army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leader, Army.ArmyTypes.Raider);
+            var follower = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            follower.Army = army;
+            follower.AttachedTo = leader;
+        }, MapEventDisabledMethods);
+        RegisterAsPlayerParty("defender", heroId, battle.DefenderPartyId, characterObjectId: characterId);
+        TestEnvironment.ConnectRegisteredPlayer(attacker, "attacker");
+        TestEnvironment.ConnectRegisteredPlayer(defender, "defender");
+        PrepareAttackMission(battle.MapEventId, attackerHeroId);
+
+        var previousOptions = ModConfigProvider.ModOptions;
+        try
+        {
+            ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { PlayerWoundedBattleEntry = false });
+            SetMockPlayerEncounter(defender, attackerPartyId, battle.MapEventId);
+            defender.Call(() =>
+            {
+                Campaign.Current.MainParty = defender.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
+                var hero = defender.GetRegisteredObject<Hero>(heroId);
+                hero.HitPoints = 1;
+                Game.Current.PlayerTroop = hero.CharacterObject;
+                PlayerEncounter.Current.PlayerSide = BattleSideEnum.Defender;
+                PlayerEncounter.Current.OpponentSide = BattleSideEnum.Attacker;
+                var args = new MenuCallbackArgs((MenuContext)null!, null);
+                Assert.True(MenuHelper.EncounterAttackCondition(args));
+                Assert.True(args.IsEnabled);
+
+                // Vanilla checks for a protected opponent before checking wounds.
+                args = new MenuCallbackArgs((MenuContext)null!, null) { IsEnabled = false };
+                Assert.True(MenuHelper.EncounterAttackCondition(args));
+                Assert.False(args.IsEnabled);
+            });
+            var starts = RequestAttack(attacker.NetPeer, battle.MapEventId, attackerPartyId);
+            Assert.Equal(2, starts.Length);
+            Server.Call(() =>
+            {
+                var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+                var reserves = Server.Resolve<IBattleTroopReserveBuilder>().GetOwnedReserves(mapEvent, "defender", false);
+                var party = Assert.Single(reserves.Single(side => side.Side == BattleSideEnum.Defender).Parties,
+                    reserve => reserve.IsReceiverPlayerParty);
+                Assert.Equal(characterId, party.Entries.First().CharacterId);
+            });
+            var launcher = new Mock<ICoopFieldBattleLauncher>();
+            using var launcherScope = defender.Container.BeginLifetimeScope(builder =>
+                builder.RegisterInstance(launcher.Object).As<ICoopFieldBattleLauncher>());
+            defender.Call(() =>
+            {
+                try
+                {
+                    ContainerProvider.SetContainer(launcherScope);
+                    GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
+                    launcher.Verify(l => l.OpenCoopFieldBattle(It.IsAny<MissionInitializerRecord>(),
+                        It.IsAny<BattleArmy[]>()), Times.Once());
+                }
+                finally
+                {
+                    ContainerProvider.SetContainer(defender.Container);
+                }
+            });
+        }
+        finally
+        {
+            ModConfigProvider.ModOptions = previousOptions;
+        }
     }
 
     [Fact]
@@ -215,8 +305,8 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         var battleLauncher = new Mock<ICoopFieldBattleLauncher>();
         var hideoutLauncher = new Mock<ICoopHideoutMissionLauncher>();
         MissionInitializerRecord openedInitializer = default;
-        battleLauncher.Setup(l => l.OpenCoopFieldBattle(It.IsAny<MissionInitializerRecord>()))
-            .Callback<MissionInitializerRecord>(initializer => openedInitializer = initializer)
+        battleLauncher.Setup(l => l.OpenCoopFieldBattle(It.IsAny<MissionInitializerRecord>(), It.IsAny<BattleArmy[]>()))
+            .Callback<MissionInitializerRecord, BattleArmy[]>((initializer, _) => openedInitializer = initializer)
             .Returns((Mission)null!);
         hideoutLauncher.Setup(l => l.OpenCoopHideoutMission(It.IsAny<MissionInitializerRecord>(), isDirectAssault))
             .Callback<MissionInitializerRecord, bool>((initializer, _) => openedInitializer = initializer)
@@ -303,7 +393,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                     Assert.NotSame(staleEncounter, PlayerEncounter.Current);
                 Assert.NotNull(new SandboxBattleInitializationModel().GetAllAvailableTroopTypes());
                 battleLauncher.Verify(
-                    l => l.OpenCoopFieldBattle(It.IsAny<MissionInitializerRecord>()),
+                    l => l.OpenCoopFieldBattle(It.IsAny<MissionInitializerRecord>(), It.IsAny<BattleArmy[]>()),
                     isHideout ? Times.Never() : Times.Once());
                 hideoutLauncher.Verify(
                     l => l.OpenCoopHideoutMission(It.IsAny<MissionInitializerRecord>(), isDirectAssault),

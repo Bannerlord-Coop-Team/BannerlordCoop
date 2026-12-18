@@ -440,7 +440,8 @@ public class PuppetSpawner : IPuppetSpawner
         if (registry.TryGetAgentInfo(data.AgentId, out var existing))
         {
             // Only newly received snapshots refresh membership; buffered records may predate live transfers.
-            if (refreshFormation) RefreshExistingPuppet(data, existing);
+            if (refreshFormation && (deployment.IsCommitted || deployment.ArmyDeployment?.Contains(existing.Agent) != true))
+                RefreshExistingPuppet(data, existing);
             return true;
         }
         PendingAuthority pendingAuthority;
@@ -472,7 +473,9 @@ public class PuppetSpawner : IPuppetSpawner
             return false;
         }
 
-        var team = teamResolver.ResolveReplicatedTeam(data.Side, session.IsOwn(data.OwnerControllerId));
+        bool deployingTogether = !deployment.IsCommitted &&
+            deployment.ArmyDeployment?.Army?.MapEventPartyIds.Contains(data.MapEventPartyId) == true;
+        var team = teamResolver.ResolveReplicatedTeam(data.Side, deployingTogether || session.IsOwn(data.OwnerControllerId));
         if (team == null) return false;                                 // teams not created yet — buffer
 
         // Crew of a hull waits for that hull and joins its local formation, which is the hull's ship assignment.
@@ -609,7 +612,11 @@ public class PuppetSpawner : IPuppetSpawner
             data.MovementId,
             agent,
             pendingAuthority?.Revision ?? data.AuthorityRevision);
-        if (agentRegistered) discardedFormationAgentIds.Remove(data.AgentId);
+        if (agentRegistered)
+        {
+            discardedFormationAgentIds.Remove(data.AgentId);
+            if (deployingTogether) deployment.ArmyDeployment.RegisterPuppet(data.AgentId);
+        }
         if (agentRegistered && handoff != null
             && data.OwnerControllerId == handoff.ReturningControllerId
             && data.AuthorityRevision == handoff.Previous.AuthorityRevision + 1)

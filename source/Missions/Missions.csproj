@@ -214,6 +214,7 @@
     <Publicize Include="TaleWorlds.InputSystem:TaleWorlds.InputSystem.InputContext._registeredGameKeys" />
     <Publicize Include="TaleWorlds.GauntletUI" />
     <Publicize Include="TaleWorlds.GauntletUI.Data" />
+    <Publicize Include="TaleWorlds.MountAndBlade.ViewModelCollection" />
     <Publicize Include="TaleWorlds.MountAndBlade" />
     <Publicize Include="TaleWorlds.MountAndBlade.View:TaleWorlds.MountAndBlade.View.MissionViews.MissionMainAgentInteractionComponent._currentInteractableObject" />
     <Publicize Include="TaleWorlds.MountAndBlade.View:TaleWorlds.MountAndBlade.View.MissionViews.MissionMainAgentController._autoDismountModeActive" />

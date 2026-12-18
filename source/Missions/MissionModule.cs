@@ -55,6 +55,7 @@ public class MissionModule : Module
     internal const string WeaponDropPatchCategory = "CoopWeaponDropPatches";
     internal const string WeaponPickupPatchCategory = "CoopWeaponPickupPatches";
     internal const string StationUsePatchCategory = "CoopStationUsePatches";
+    internal const string ArmyPatchCategory = "CoopArmyPatches";
     internal const string HideoutPatchCategory = "CoopHideoutPatches";
 
     protected override void Load(ContainerBuilder builder)
@@ -364,6 +365,7 @@ public class MissionModule : Module
         yield return new HarmonyPatchCategoryRegistration(
             typeof(SiegeInteractionDebugBehavior).Assembly, "CoopSiegeInteractionDebug");
 #endif
+        yield return new HarmonyPatchCategoryRegistration(typeof(ArmyDeploymentPatches).Assembly, ArmyPatchCategory);
         yield return new HarmonyPatchCategoryRegistration(typeof(HideoutDepletionPatch).Assembly, HideoutPatchCategory);
         yield return new HarmonyPatchCategoryRegistration(
             typeof(AddMissileAuxPatch).Assembly,

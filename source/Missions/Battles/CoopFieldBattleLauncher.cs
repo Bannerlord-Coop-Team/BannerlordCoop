@@ -64,7 +64,7 @@ internal class CoopFieldBattleLauncher : ICoopFieldBattleLauncher
         this.network = network;
     }
 
-    public Mission OpenCoopFieldBattle(MissionInitializerRecord rec)
+    public Mission OpenCoopFieldBattle(MissionInitializerRecord rec, BattleArmy[] armies = null)
     {
         var mapEvent = PlayerEncounter.Battle ?? MobileParty.MainParty?.MapEvent;
         if (mapEvent == null || !objectManager.TryGetId(mapEvent, out var mapEventId))
@@ -94,7 +94,7 @@ internal class CoopFieldBattleLauncher : ICoopFieldBattleLauncher
         // the P2P instance and the host handler requests this client's OWN troop reserves, which reach the
         // (already-registered) suppliers during scene load. The host election follows at mission-ready
         // (CoopBattleController.AfterStart, once loading finishes) and delivers the remaining sides.
-        messageBroker.Publish(mapEvent, new PlayerEnteredBattle(mapEvent));
+        messageBroker.Publish(mapEvent, new PlayerEnteredBattle(mapEvent, armies));
         return mission;
     }
 
@@ -177,7 +177,7 @@ internal class CoopFieldBattleLauncher : ICoopFieldBattleLauncher
                 // the spawners + un-pause AI only on Start Battle (FinishDeployment). This replaces the coop
                 // force-spawn shortcut (CoopBattleController.EnsureSidesSpawning), now removed.
                 new CoopBattleDeploymentMissionController(isPlayerAttacker),
-                new BattleDeploymentHandler(isPlayerAttacker),
+                new CoopBattleDeploymentHandler(isPlayerAttacker),
             };
 
             return behaviors.ToArray();

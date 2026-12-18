@@ -1,39 +1,35 @@
-using Common.Logging;
+﻿using Common.Logging;
 using GameInterface.Configuration;
+using GameInterface.Services.MapEvents.Extensions;
 using HarmonyLib;
 using Helpers;
 using Serilog;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents.Patches;
 
 /// <summary>
-/// Enables the Attack button for players who are wounded if the config is enabled to allow wounded battle entry.
+/// Allows wounded players to attack when configured or when they lead an army in a field battle.
 /// </summary>
-[HarmonyPatch(typeof(MenuHelper))]
+[HarmonyPatch(typeof(MenuHelper), nameof(MenuHelper.EncounterAttackCondition))]
 public class EncounterAttackConditionPatch
 {
     private static readonly ILogger Logger = LogManager.GetLogger<EncounterAttackConditionPatch>();
 
-    /// <summary>
-    /// Enables the attack button for players who are wounded still.
-    /// </summary>
-    /// <param name="args">MenuCallbackArgs</param>
-    [HarmonyPatch(nameof(MenuHelper.EncounterAttackCondition))]
-    [HarmonyPostfix]
-    internal static void EncounterAttackConditionPostfix(MenuCallbackArgs args)
-    {
-        if (!ModConfigProvider.ModOptions.PlayerWoundedBattleEntry)
-        {
-            return;
-        }
+    // CheckEnemyAttackableHonorably can already have disabled Attack before the wound check.
+    [HarmonyPrefix]
+    private static void Prefix(MenuCallbackArgs args, out bool __state) => __state = args.IsEnabled;
 
-        if (!Hero.MainHero.IsWounded)
-        {
-            return;
-        }
+    [HarmonyPostfix]
+    private static void Postfix(MenuCallbackArgs args, bool __state)
+    {
+        if (!__state || !Hero.MainHero.IsWounded) return;
+        if (!ModConfigProvider.ModOptions.PlayerWoundedBattleEntry &&
+            !MapEvent.PlayerMapEvent.IsFieldBattleArmyLeader(MobileParty.MainParty)) return;
 
         Logger.Debug("Player is wounded and will be allowed to fight still.");
         AllowWoundedAttack(args);

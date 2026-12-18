@@ -21,6 +21,7 @@ using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Concurrent;
+using System.Linq;
 using System.Threading;
 using TaleWorlds.CampaignSystem;
 using System.Collections.Generic;
@@ -296,6 +297,9 @@ internal class BattleMissionStartHandler : IHandler
                 else if (!missionInitiators.TryGetValue(payload.What.MapEventId, out initiatingPartyId))
                     initiatingPartyId = payload.What.AttackerPartyId;
 
+                operation = "snapshot mission participants";
+                var participants = GetMissionParticipants(payload.What.MapEventId, mapEvent);
+
                 IMessage missionStartMessage;
                 if (hideoutRaid != null)
                 {
@@ -342,11 +346,9 @@ internal class BattleMissionStartHandler : IHandler
                             GetAtmosphereOnCampaign(mapEvent)));
                     missionStartMessage = new NetworkStartAttackMission(
                         payload.What.MapEventId, missionInitializer,
-                        initiatingPartyId, woundedEntryPartyId: payload.What.AttackerPartyId);
+                        initiatingPartyId, woundedEntryPartyId: payload.What.AttackerPartyId,
+                        armies: GetBattleArmies(mapEvent, participants));
                 }
-
-                operation = "snapshot mission participants";
-                var participants = GetMissionParticipants(payload.What.MapEventId, mapEvent);
 
                 operation = "reserve mission participants";
                 ReserveMissionParticipants(payload.What.MapEventId, participants);
@@ -437,10 +439,28 @@ internal class BattleMissionStartHandler : IHandler
                 peer,
                 sideId,
                 mapEventPartyId,
-                partyId));
+                partyId,
+                party));
         }
 
         return participants;
+    }
+
+    private BattleArmy[] GetBattleArmies(MapEvent battle, IReadOnlyList<MissionParticipant> participants)
+    {
+        var armies = new List<BattleArmy>();
+        foreach (var leader in participants.Where(p => battle.IsFieldBattleArmyLeader(p.Party)))
+        {
+            var army = leader.Party.Army;
+            var members = participants.Where(p => p.Party.Army == army).Select(p => p.ControllerId).ToArray();
+            var parties = new List<string>();
+            foreach (var entry in leader.Party.Party.MapEventSide.Parties)
+                if (entry.Party.MobileParty?.Army == army && objectManager.TryGetIdWithLogging(entry, out var id))
+                    parties.Add(id);
+
+            armies.Add(new BattleArmy(leader.ControllerId, members, parties.ToArray()));
+        }
+        return armies.ToArray();
     }
 
     private void ReserveMissionParticipants(string mapEventId, IReadOnlyList<MissionParticipant> participants)
@@ -482,14 +502,17 @@ internal class BattleMissionStartHandler : IHandler
         public string MapEventSideId { get; }
         public string MapEventPartyId { get; }
         public string PartyId { get; }
+        public MobileParty Party { get; }
 
         public MissionParticipant(
             string controllerId,
             NetPeer peer,
             string mapEventSideId,
             string mapEventPartyId,
-            string partyId)
+            string partyId,
+            MobileParty party)
         {
+            Party = party;
             ControllerId = controllerId;
             Peer = peer;
             MapEventSideId = mapEventSideId;
@@ -545,6 +568,7 @@ internal class BattleMissionStartHandler : IHandler
                 !objectManager.TryGetObject<Hero>(player.HeroId, out var hero) ||
                 !hero.IsWounded ||
                 !objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var mobileParty) ||
+                mapEvent.IsFieldBattleArmyLeader(mobileParty) ||
                 mapEvent.FindMapEventParty(mobileParty.Party) == null ||
                 !objectManager.TryGetId(mobileParty.Party, out var partyId))
                 continue;
@@ -637,7 +661,7 @@ internal class BattleMissionStartHandler : IHandler
         {
             LogAttackMissionLifecycle("executing queued open", sequence, message.MapEventId);
             OpenAttackMission(message.MapEventId, message.MissionInitializer,
-                message.WoundedEntryPartyId, sequence, message.IsHideout, message.IsDirectAssault);
+                message.WoundedEntryPartyId, sequence, message.IsHideout, message.IsDirectAssault, message.Armies);
 
             if (MissionState.Current == null)
                 LoadingWindow.DisableGlobalLoadingWindow();
@@ -869,7 +893,7 @@ internal class BattleMissionStartHandler : IHandler
     }
 
     private void OpenAttackMission(string mapEventId, MissionInitializerRecord missionInitializer,
-        string woundedEntryPartyId, long sequence, bool isHideout = false, bool isDirectAssault = false)
+        string woundedEntryPartyId, long sequence, bool isHideout, bool isDirectAssault, BattleArmy[] armies)
     {
         bool spawnGateEngaged = false;
         try
@@ -889,9 +913,12 @@ internal class BattleMissionStartHandler : IHandler
             }
 
             objectManager.TryGetId(MobileParty.MainParty, out var localPartyId);
-            if (!ShouldOpenBattleMission(Hero.MainHero?.IsWounded == true, localPartyId, woundedEntryPartyId))
+            // Use the server's participating army even if the campaign membership update is still queued.
+            bool leadsArmy = playerManager.TryGetPlayer(MobileParty.MainParty, out var localPlayer) &&
+                armies?.Any(army => army.LeaderId == localPlayer.ControllerId) == true;
+            if (!leadsArmy && !ShouldOpenBattleMission(Hero.MainHero?.IsWounded == true, localPartyId, woundedEntryPartyId))
             {
-                Logger.Information("Not opening {Message}: the local party is not the wounded-entry party", nameof(NetworkStartAttackMission));
+                Logger.Information("Not opening {Message}: the wounded player neither requested entry nor leads an army", nameof(NetworkStartAttackMission));
                 LogAttackMissionLifecycle("rejected wounded non-requester", sequence, mapEventId);
                 return;
             }
@@ -936,7 +963,7 @@ internal class BattleMissionStartHandler : IHandler
             }
             else if (ContainerProvider.TryResolve(out ICoopFieldBattleLauncher battleLauncher))
             {
-                mission = battleLauncher.OpenCoopFieldBattle(missionInitializer);
+                mission = battleLauncher.OpenCoopFieldBattle(missionInitializer, armies);
             }
             else
             {

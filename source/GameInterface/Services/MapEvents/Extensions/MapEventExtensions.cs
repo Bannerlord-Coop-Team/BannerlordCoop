@@ -70,6 +70,11 @@ public static class MapEventExtensions
     public static bool IsNavalBattleWithoutShips(this MapEvent mapEvent, MobileParty party)
         => mapEvent.IsNavalMapEvent && party.Ships.Count == 0;
 
+    /// <summary>Whether the party leads a participating army in this land field battle, on either side.</summary>
+    public static bool IsFieldBattleArmyLeader(this MapEvent mapEvent, MobileParty party)
+        => mapEvent?.IsFieldBattle == true && !mapEvent.IsNavalMapEvent &&
+           party?.MapEvent == mapEvent && party.Army?.LeaderParty == party;
+
     /// <summary>Whether a player on either side waits for the server's results instead of applying its own: hideout and naval battles.</summary>
     public static bool WaitsForServerResults(this MapEvent mapEvent)
         => mapEvent.IsHideoutBattle || mapEvent.IsNavalMapEvent;

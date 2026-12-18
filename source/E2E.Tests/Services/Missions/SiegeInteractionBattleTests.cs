@@ -859,8 +859,8 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         var resolver = new RecordingMissionInitializerResolver(expectedScene);
         var fieldLauncher = new Mock<ICoopFieldBattleLauncher>();
         MissionInitializerRecord? captured = null;
-        fieldLauncher.Setup(value => value.OpenCoopFieldBattle(It.IsAny<MissionInitializerRecord>()))
-            .Callback<MissionInitializerRecord>(record => captured = record)
+        fieldLauncher.Setup(value => value.OpenCoopFieldBattle(It.IsAny<MissionInitializerRecord>(), It.IsAny<BattleArmy[]>()))
+            .Callback<MissionInitializerRecord, BattleArmy[]>((record, _) => captured = record)
             .Returns((Mission)null!);
 
         using var scope = client.Container.BeginLifetimeScope(builder =>

@@ -21,6 +21,8 @@ public interface IBattleDeploymentCoordinator : IDisposable
     /// <summary>True once the battle is live: the NPC AI was released, or the host's broadcast recorded it as released.</summary>
     bool IsActivated { get; }
 
+    IArmyDeployment ArmyDeployment { get; }
+
     /// <summary>True once the local player has committed deployment (the withheld own-party troops were revealed).</summary>
     bool IsCommitted { get; }
 
@@ -104,14 +106,18 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
     // commit have happened.
     private bool deployerFinished;
 
+    public IArmyDeployment ArmyDeployment { get; }
+
     public BattleDeploymentCoordinator(
         IBattleNetwork network,
         IMessageBroker messageBroker,
         IBattleSession session,
         IBattleDeploymentTimer deploymentTimer = null,
         Func<DeploymentAutoFinishResult> finishNativeDeployment = null,
-        Action<Action> enqueueDeferred = null)
+        Action<Action> enqueueDeferred = null,
+        IArmyDeployment armyDeployment = null)
     {
+        ArmyDeployment = armyDeployment;
         this.network = network;
         this.messageBroker = messageBroker;
         this.session = session;
@@ -129,6 +135,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
 
     public void Dispose()
     {
+        ArmyDeployment?.Dispose();
         autoFinishPending = false;
         messageBroker.Unsubscribe<NetworkBattleDeploymentFinished>(Handle_NetworkBattleDeploymentFinished);
         messageBroker.Unsubscribe<NetworkBattleActivated>(Handle_NetworkBattleActivated);
@@ -211,6 +218,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
 
     public void CatchUpJoiner(string controllerId)
     {
+        if (!committed) ArmyDeployment?.CatchUp(controllerId);
         if (!activator.IsActivated) return;
 
         network.Send(controllerId, new NetworkBattleActivated(session.InstanceId));
@@ -227,6 +235,11 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
     // The seam's outcome feeds straight back to the timer, which disarms only on a terminal (non-Retry) result.
     public void Tick(float dt)
     {
+        if (ArmyDeployment?.Army != null)
+        {
+            if (!committed) ArmyDeployment.Flush(dt);
+            return;
+        }
         if (autoFinishPending || !deploymentTimer.Tick(dt)) return;
 
         if (!autoFinishRequested)

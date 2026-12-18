@@ -160,7 +160,8 @@ public class CoopBattleController : CoopMissionController
             () => session.IsLocalHost);
         var casualties = new CasualtyAttributionMap();
 
-        var deployment = new BattleDeploymentCoordinator(network, messageBroker, session);
+        var armyDeployment = new ArmyDeployment(network, messageBroker, session, coopMissionComponent.AgentRegistry, formationAssigner);
+        var deployment = new BattleDeploymentCoordinator(network, messageBroker, session, armyDeployment: armyDeployment);
         Deployment = deployment;
         var resultCommitter = new BattleResultCommitter(network, relayNetwork, session, messageBroker);
 

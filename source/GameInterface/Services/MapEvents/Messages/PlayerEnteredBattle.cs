@@ -1,4 +1,4 @@
-using Common.Messaging;
+﻿using Common.Messaging;
 using TaleWorlds.CampaignSystem.MapEvents;
 
 namespace GameInterface.Services.MapEvents.Messages;
@@ -14,8 +14,11 @@ public record PlayerEnteredBattle : IEvent
 {
     public MapEvent MapEvent { get; }
 
-    public PlayerEnteredBattle(MapEvent mapEvent)
+    public BattleArmy[] Armies { get; }
+
+    public PlayerEnteredBattle(MapEvent mapEvent, BattleArmy[] armies = null)
     {
         MapEvent = mapEvent;
+        Armies = armies;
     }
 }
