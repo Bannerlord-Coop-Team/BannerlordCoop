@@ -688,6 +688,7 @@
     <string id="str_coop_time_map_mode_normal" text="Normal" />
     <string id="str_coop_time_map_mode_paused" text="Paused" />
     <string id="str_coop_time_map_time_label" text="Map Time: {MODE}" />
+    <string id="str_coop_trade_or_peace_request" text="Let us discuss trade or peace." />
     <string id="str_coop_unstuck_awaiting_captivity_release" text="Awaiting the server captivity release; local state is restored by the release flow." />
     <string id="str_coop_unstuck_cleared_local_encounter" text="Cleared the local settlement/encounter state." />
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="Failed to clear the local encounter: {ERROR}" />

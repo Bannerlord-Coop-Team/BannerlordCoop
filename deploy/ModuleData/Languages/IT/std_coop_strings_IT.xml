@@ -711,6 +711,7 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_normal" text="Normale" /> <!-- Normal -->
     <string id="str_coop_time_map_mode_paused" text="In pausa" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="Ora della mappa: {MODE}" /> <!-- Map Time: {MODE} -->
+    <string id="str_coop_trade_or_peace_request" text="Parliamo di commercio o di pace." /> <!-- Let us discuss trade or peace. -->
     <string id="str_coop_unstuck_awaiting_captivity_release" text="In attesa del rilascio dalla prigionia da parte del server; lo stato locale verrà ripristinato dalla procedura di rilascio." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="Stato locale di insediamento/incontro azzerato." /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="Impossibile azzerare l'incontro locale: {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->

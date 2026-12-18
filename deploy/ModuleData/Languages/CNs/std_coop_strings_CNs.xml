@@ -711,6 +711,7 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_normal" text="正常" /> <!-- Normal -->
     <string id="str_coop_time_map_mode_paused" text="暂停" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="地图时间：{MODE}" /> <!-- Map Time: {MODE} -->
+    <string id="str_coop_trade_or_peace_request" text="我们来谈谈贸易或议和吧。" /> <!-- Let us discuss trade or peace. -->
     <string id="str_coop_unstuck_awaiting_captivity_release" text="正在等待服务器解除俘虏状态；本地状态将由解除流程恢复。" /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="已清除本地的定居点/遭遇状态。" /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="清除本地遭遇失败：{ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
