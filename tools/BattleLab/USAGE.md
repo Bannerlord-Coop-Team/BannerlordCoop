@@ -39,7 +39,7 @@ Run the remaining commands from this directory. The smoke test launches a rider 
 
 ### Get engine access
 
-`ghcr.io/bannerlord-coop-team/battle-lab-engine` is a private package because it holds TaleWorlds dedicated server files. People with a role on this repository can pull it. Supporters need a maintainer to grant them read access (see [Publish the engine image](#publish-the-engine-image)).
+`ghcr.io/bannerlord-coop-team/battle-lab-engine` is a private package because it holds TaleWorlds dedicated server files. Contributors with access to this repository can pull it.
 
 1. Create a [classic personal access token](https://github.com/settings/tokens/new?scopes=read:packages) with only `read:packages`. GHCR does not accept fine-grained tokens.
 2. With the token in `$env:GHCR_TOKEN`, log in once. Docker Desktop keeps the credential.
@@ -62,7 +62,7 @@ Remove-Item Env:BATTLE_SERVER_ROOT
 
 - Name the tag after the dedicated checkout's short commit. The script builds the startup hook, copies the Docker inputs, pushes the tag and writes its digest to `containers/engine-image.txt`. Commit that file so everyone runs the same engine.
 - Only `benchmark_battle_11` is included by default. Add `--scene <name>` once per extra scene that a test passes to `Battle(scene=...)`. A missing scene fails as a missing dedicated server input.
-- In the [package settings](https://github.com/orgs/Bannerlord-Coop-Team/packages/container/battle-lab-engine/settings), keep visibility **Private** and keep **Inherit access from source repository** on for developers. Grant supporters **Read** through a team under **Manage access**. Removing someone stops future pulls, but they keep images they already pulled.
+- In the [package settings](https://github.com/orgs/Bannerlord-Coop-Team/packages/container/battle-lab-engine/settings), keep visibility **Private** and **Inherit access from source repository** on, so repository access decides who can pull.
 
 ### Full native suite
 
