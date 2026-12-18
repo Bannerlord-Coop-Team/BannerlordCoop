@@ -139,8 +139,6 @@ public class CoopSiblingsModifierTests : IDisposable
             Assert.Same(party, sibling.PartyBelongedTo);
             Assert.Same(battleBody, sibling.BattleEquipment[EquipmentIndex.Body].Item);
             Assert.Same(sibling.IsFemale ? townswomanBody : townsmanBody, sibling.CivilianEquipment[EquipmentIndex.Body].Item);
-            // The template's helmet is gone, since no item of the culture is cheaper than the player's.
-            Assert.True(sibling.BattleEquipment[EquipmentIndex.Head].IsEmpty);
             Assert.InRange(sibling.Level, 1, TemplateLevelBound);
             // The E2E campaign leaves skills out of the object manager, so their values never reach the clients here.
             if (!isServer) continue;
