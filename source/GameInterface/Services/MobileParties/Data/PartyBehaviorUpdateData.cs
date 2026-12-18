@@ -110,25 +110,21 @@ public struct PartyBehaviorUpdateData
 [ProtoContract(SkipConstructor = true)]
 public struct NetworkPartyBehaviorUpdateData : IEquatable<NetworkPartyBehaviorUpdateData>
 {
-    private CampaignVec2? targetPosition;
-    private CampaignVec2? moveTargetPoint;
-
     [ProtoMember(1)] public uint MobilePartyId { get; set; }
     [ProtoMember(2)] public AiBehavior NewAiBehavior { get; set; }
     [ProtoMember(3)] public uint InteractablePointId { get; set; }
     [ProtoMember(4)] public CampaignVec2 BestTargetPoint { get; set; }
     [ProtoMember(5)] public CampaignVec2 PartyPosition { get; set; }
     [ProtoMember(6)] public AiBehavior DefaultBehavior { get; set; }
-    // TargetPosition and MoveTargetPoint are left off the wire when equal to BestTargetPoint, and read back as it.
-    public CampaignVec2 TargetPosition { get => targetPosition ?? BestTargetPoint; set => targetPosition = value; }
-    [ProtoMember(7)] private CampaignVec2? SentTargetPosition { get => OmitIfBestTarget(TargetPosition); set => targetPosition = value; }
+    /// <summary>Null when it is the same point as <see cref="BestTargetPoint"/>.</summary>
+    [ProtoMember(7)] public CampaignVec2? TargetPosition { get; set; }
     [ProtoMember(8)] public MobileParty.NavigationType DesiredAiNavigationType { get; set; }
     [ProtoMember(9)] public string OriginControllerId { get; set; }
     [ProtoMember(10)] public bool ForcePosition { get; set; }
     [ProtoMember(11)] public uint TargetPartyId { get; set; }
     [ProtoMember(12)] public uint TargetSettlementId { get; set; }
-    public CampaignVec2 MoveTargetPoint { get => moveTargetPoint ?? BestTargetPoint; set => moveTargetPoint = value; }
-    [ProtoMember(13)] private CampaignVec2? SentMoveTargetPoint { get => OmitIfBestTarget(MoveTargetPoint); set => moveTargetPoint = value; }
+    /// <summary>Null when it is the same point as <see cref="BestTargetPoint"/>.</summary>
+    [ProtoMember(13)] public CampaignVec2? MoveTargetPoint { get; set; }
     [ProtoMember(14)] public bool IsTargetingPort { get; set; }
     [ProtoMember(15)] public MoveModeType PartyMoveMode { get; set; }
     [ProtoMember(16)] public uint MoveTargetPartyId { get; set; }
@@ -136,8 +132,6 @@ public struct NetworkPartyBehaviorUpdateData : IEquatable<NetworkPartyBehaviorUp
     [ProtoMember(18)] public bool IsCurrentlyAtSea { get; set; }
     [ProtoMember(19)] public bool ResetMovementToHold { get; set; }
     [ProtoMember(20)] public bool IsInteractableWreckage { get; set; }
-
-    private CampaignVec2? OmitIfBestTarget(CampaignVec2 point) => point == BestTargetPoint ? (CampaignVec2?)null : point;
 
     public bool Equals(NetworkPartyBehaviorUpdateData other) =>
         MobilePartyId == other.MobilePartyId &&

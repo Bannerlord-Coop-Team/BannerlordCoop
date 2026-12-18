@@ -1,4 +1,5 @@
 ﻿using GameInterface.Services.ObjectManager;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.BattleWreckages;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -51,13 +52,13 @@ internal sealed class PartyBehaviorWireMapper : IPartyBehaviorWireMapper
             BestTargetPoint = source.BestTargetPoint,
             PartyPosition = source.PartyPosition,
             DefaultBehavior = source.DefaultBehavior,
-            TargetPosition = source.TargetPosition,
+            TargetPosition = OmitIfSame(source.TargetPosition, source.BestTargetPoint),
             DesiredAiNavigationType = source.DesiredAiNavigationType,
             OriginControllerId = source.OriginControllerId,
             ForcePosition = source.ForcePosition,
             TargetPartyId = targetPartyId,
             TargetSettlementId = targetSettlementId,
-            MoveTargetPoint = source.MoveTargetPoint,
+            MoveTargetPoint = OmitIfSame(source.MoveTargetPoint, source.BestTargetPoint),
             IsTargetingPort = source.IsTargetingPort,
             PartyMoveMode = source.PartyMoveMode,
             MoveTargetPartyId = moveTargetPartyId,
@@ -99,14 +100,14 @@ internal sealed class PartyBehaviorWireMapper : IPartyBehaviorWireMapper
             source.BestTargetPoint,
             source.PartyPosition,
             source.DefaultBehavior,
-            source.TargetPosition,
+            source.TargetPosition ?? source.BestTargetPoint,
             source.DesiredAiNavigationType)
         {
             OriginControllerId = source.OriginControllerId,
             ForcePosition = source.ForcePosition,
             TargetPartyId = targetPartyId,
             TargetSettlementId = targetSettlementId,
-            MoveTargetPoint = source.MoveTargetPoint,
+            MoveTargetPoint = source.MoveTargetPoint ?? source.BestTargetPoint,
             IsTargetingPort = source.IsTargetingPort,
             PartyMoveMode = source.PartyMoveMode,
             MoveTargetPartyId = moveTargetPartyId,
@@ -116,6 +117,12 @@ internal sealed class PartyBehaviorWireMapper : IPartyBehaviorWireMapper
             ResetMovementToHold = source.ResetMovementToHold,
         };
         return true;
+    }
+
+    private static CampaignVec2? OmitIfSame(CampaignVec2 point, CampaignVec2 bestTargetPoint)
+    {
+        if (point == bestTargetPoint) return null;
+        return point;
     }
 
     private bool TryGetHandle<T>(string id, out uint handle) where T : class
