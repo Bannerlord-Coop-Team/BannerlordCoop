@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using GameInterface.Services.MapEvents.TroopSupply;
 using ProtoBuf;
 using System;
 
@@ -9,6 +10,7 @@ public enum ArmyPlanPhase
     Editing,
     Frozen,
     Active,
+    Initial,
 }
 
 /// <summary>The host pairs each accepted layout with the claims still valid for its slots.</summary>
@@ -27,10 +29,21 @@ public class NetworkArmyPlan : IEvent
 
     [ProtoMember(8)] public readonly ArmyTransfer[] Transfers;
 
+    // A fully disconnected army can commit to AI without anyone having created a layout.
+    [ProtoMember(9)] private readonly string instanceId;
+    [ProtoMember(10)] private readonly string leaderId;
+    public string InstanceId => Layout?.InstanceId ?? instanceId;
+    public string LeaderId => Layout?.LeaderId ?? leaderId;
+
     public NetworkArmyPlan(NetworkArmyDeployment layout, int hostEpoch, int revision, ArmyClaim[] claims,
         ArmyPlanPhase phase = ArmyPlanPhase.Editing, string[] departed = null, string[] fallen = null,
-        ArmyTransfer[] transfers = null)
+        ArmyTransfer[] transfers = null, string instanceId = null, string leaderId = null)
     {
+        if (layout == null)
+        {
+            this.instanceId = instanceId;
+            this.leaderId = leaderId;
+        }
         Layout = layout;
         HostEpoch = hostEpoch;
         Revision = revision;
@@ -42,6 +55,7 @@ public class NetworkArmyPlan : IEvent
     }
 }
 
+/// <summary>A player asks the current battle host to move or release their own hero.</summary>
 [ProtoContract(SkipConstructor = true)]
 public class NetworkArmyClaimRequest : ICommand
 {
@@ -59,6 +73,7 @@ public class NetworkArmyClaimRequest : ICommand
     }
 }
 
+/// <summary>A hero's captain or support seat, valid until the slot is rebuilt. A negative slot releases it.</summary>
 [ProtoContract(SkipConstructor = true)]
 public class ArmyClaim
 {
@@ -78,7 +93,7 @@ public class ArmyClaim
     }
 }
 
-/// <summary>Members acknowledge the frozen revision. A successor asks them to attach their last host decision.</summary>
+/// <summary>Members acknowledge initial and frozen revisions, report previous decisions or supply the initial layout.</summary>
 [ProtoContract(SkipConstructor = true)]
 public class NetworkArmyReport : IEvent
 {
@@ -87,29 +102,34 @@ public class NetworkArmyReport : IEvent
     [ProtoMember(3)] public readonly int HostEpoch;
     [ProtoMember(4)] public readonly int AppliedRevision;
     [ProtoMember(5)] public readonly NetworkArmyPlan LastPlan;
+    [ProtoMember(6)] public readonly NetworkArmyDeployment InitialLayout;
 
     public NetworkArmyReport(string instanceId, string controllerId, int hostEpoch, int appliedRevision,
-        NetworkArmyPlan lastPlan = null)
+        NetworkArmyPlan lastPlan = null, NetworkArmyDeployment initialLayout = null)
     {
         InstanceId = instanceId;
         ControllerId = controllerId;
         HostEpoch = hostEpoch;
         AppliedRevision = appliedRevision;
         LastPlan = lastPlan;
+        InitialLayout = initialLayout;
     }
 }
 
+/// <summary>Request the last decision, or supply the host's regranted parties to one fallback layout provider.</summary>
 [ProtoContract(SkipConstructor = true)]
 public class NetworkRequestArmyPlan : ICommand
 {
     [ProtoMember(1)] public readonly string InstanceId;
     [ProtoMember(2)] public readonly string HostId;
     [ProtoMember(3)] public readonly int HostEpoch;
+    [ProtoMember(4)] public readonly PartyReserve[] HostGrants;
 
-    public NetworkRequestArmyPlan(string instanceId, string hostId, int hostEpoch)
+    public NetworkRequestArmyPlan(string instanceId, string hostId, int hostEpoch, PartyReserve[] hostGrants = null)
     {
         InstanceId = instanceId;
         HostId = hostId;
         HostEpoch = hostEpoch;
+        HostGrants = hostGrants;
     }
 }

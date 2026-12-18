@@ -66,7 +66,7 @@ public class ArmyCommand : IArmyCommand
         // A partial freeze and a host adoption can advance different copies by different amounts.
         // Fence recovered assignments above both paths in the new host's epoch.
         long? revision = plan.HostEpoch > 1 ? (long)plan.HostEpoch << 32 : null;
-        foreach (var formation in plan.Layout.Formations ?? Array.Empty<ArmyFormation>())
+        foreach (var formation in plan.Layout?.Formations ?? Array.Empty<ArmyFormation>())
         {
             if (formation.Slot < 0) continue;
             foreach (var id in formation.Agents ?? Array.Empty<Guid>())
@@ -107,7 +107,7 @@ public class ArmyCommand : IArmyCommand
             int slot = (int)formation.FormationIndex;
             var commander = Commander(slot);
             var claim = plan.Claims?.FirstOrDefault(c => c.Captain && c.Slot == slot);
-            Guid captainId = claim?.AgentId ?? plan.Layout.Formations?.FirstOrDefault(f => f.Slot == slot)?.Captain ?? Guid.Empty;
+            Guid captainId = claim?.AgentId ?? plan.Layout?.Formations?.FirstOrDefault(f => f.Slot == slot)?.Captain ?? Guid.Empty;
             Agent captain = captainId != Guid.Empty && registry.TryGetAgentInfo(captainId, out var info)
                 && info.Agent.IsActive() ? info.Agent : null;
             Agent owner = claim == null ? leader : captain;
@@ -148,7 +148,7 @@ public class ArmyCommand : IArmyCommand
             || sources.Any(slot => Commander(slot) != request.ControllerId)) return null;
 
         // A host outside the army has no local deployment VM or Formation.Captain for this side.
-        var npcCaptains = new HashSet<Guid>((plan.Layout.Formations ?? Array.Empty<ArmyFormation>()).Select(f => f.Captain));
+        var npcCaptains = new HashSet<Guid>((plan.Layout?.Formations ?? Array.Empty<ArmyFormation>()).Select(f => f.Captain));
         var candidates = registry.GetAgents(request.ControllerId)
             .Where(info => info.Agent is { IsMount: false, IsRunningAway: false, Formation: not null } agent
                 && agent.IsActive() && !npcCaptains.Contains(info.AgentId) && !IsPlayerHero(agent)

@@ -124,6 +124,7 @@ Enrolled competitors:
     <string id="str_coop_army_cannot_invite_player" text="플레이어를 군대에 초대할 수 없습니다." /> <!-- You cannot invite a player to your army. -->
     <string id="str_coop_army_fallback" text="군단장의 연결이 끊어졌습니다" /> <!-- Army leader disconnected -->
     <string id="str_coop_army_start" text="마지막으로 확정한 배치로 전투를 시작하시겠습니까?" /> <!-- Start the battle with the last confirmed deployment? -->
+    <string id="str_coop_army_start_ai" text="AI에게 군단 지휘를 맡기고 전투를 시작하시겠습니까?" /> <!-- Start the battle with the army under AI control? -->
     <string id="str_coop_art_of_trade_purchase_refused" text="물품을 살 골드가 부족해 거래가 취소되었습니다." /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
     <string id="str_coop_barter_bandit_invalid_terms" text="협동 모드에서 안전 통행 제안으로는 골드, 아이템, 포로만 도적에게 넘길 수 있습니다." /> <!-- Safe-passage offers in co-op can only transfer gold, items, or prisoners to the bandits. -->
     <string id="str_coop_barter_bandit_server_rejected" text="서버가 도적 흥정을 거부했습니다." /> <!-- The server rejected the bandit barter. -->

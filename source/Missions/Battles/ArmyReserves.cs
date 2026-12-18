@@ -10,6 +10,8 @@ namespace Missions.Battles;
 public interface IArmyReserves
 {
     void Register(PartyReserve[] parties);
+    bool PrepareInitial(string[] parties, IEnumerable<NetworkArmyRoster> survivors, PartyReserve[] hostGrants,
+        ArmyFormation[] formations);
     ArmyReserveSlots[] Split(ArmyFormation[] formations);
     void Commit(ArmyReserveSlots[] assignments);
     int GetSlot(CoopAgentOrigin origin);
@@ -32,6 +34,52 @@ public class ArmyReserves : IArmyReserves
     public void Register(PartyReserve[] parties)
     {
         foreach (var party in parties ?? Array.Empty<PartyReserve>()) reserves[party.PartyId] = party;
+    }
+
+    // Every surviving supplier must account for its fielded prefix. The departed supplier's last
+    // progress can be ahead of or behind the mesh. ReinforcementFielder recovers precisely its missing seeds.
+    public bool PrepareInitial(string[] parties, IEnumerable<NetworkArmyRoster> survivors, PartyReserve[] hostGrants,
+        ArmyFormation[] formations)
+    {
+        var fielded = new HashSet<(string Party, int Seed)>();
+        var agents = new HashSet<Guid>(survivors.SelectMany(r => r.Agents ?? Array.Empty<Guid>()));
+        foreach (var formation in formations)
+        {
+            foreach (var id in formation.Agents ?? Array.Empty<Guid>())
+            {
+                if (!agents.Remove(id) || !registry.TryGetAgentInfo(id, out var info)
+                    || info.Agent.Origin is not CoopAgentOrigin origin
+                    || !fielded.Add((origin.MapEventPartyId, origin.UniqueSeed))) return false;
+            }
+        }
+        if (agents.Count != 0) return false;
+
+        var grants = hostGrants.ToDictionary(p => p.PartyId);
+        foreach (var roster in survivors)
+            foreach (var party in roster.Reserves ?? Array.Empty<PartyReserve>())
+                grants[party.PartyId] = party;
+
+        var remaining = new List<PartyReserve>();
+        var eligible = new HashSet<(string Party, int Seed)>();
+        foreach (var id in parties)
+        {
+            if (!grants.TryGetValue(id, out var grant)) return false;
+            var entries = grant.Entries ?? Array.Empty<TroopReserveEntry>();
+            var waiting = new List<TroopReserveEntry>();
+            for (int i = 0; i < entries.Length; i++)
+            {
+                var key = (id, entries[i].Seed);
+                if (!eligible.Add(key)) return false;
+                bool live = fielded.Remove(key);
+                if (grant.IsReceiverPlayerParty && live != (i < grant.SuppliedCount)) return false;
+                if (!live) waiting.Add(entries[i]);
+            }
+            if (waiting.Count > 0) remaining.Add(new PartyReserve(id, 0, waiting.ToArray()));
+        }
+        if (fielded.Count != 0) return false;
+        reserves.Clear();
+        Register(remaining.ToArray());
+        return true;
     }
 
     // Follow the leader's actual distribution of each troop type, including the effects of filters.

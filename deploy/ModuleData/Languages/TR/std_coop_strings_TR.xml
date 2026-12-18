@@ -124,6 +124,7 @@ Enrolled competitors:
     <string id="str_coop_army_cannot_invite_player" text="Ordunda bir oyuncuyu davet edemezsin." /> <!-- You cannot invite a player to your army. -->
     <string id="str_coop_army_fallback" text="Ordu liderinin bağlantısı kesildi" /> <!-- Army leader disconnected -->
     <string id="str_coop_army_start" text="Savaş son onaylanan dizilişle başlatılsın mı?" /> <!-- Start the battle with the last confirmed deployment? -->
+    <string id="str_coop_army_start_ai" text="Ordu yapay zekânın kontrolündeyken savaş başlatılsın mı?" /> <!-- Start the battle with the army under AI control? -->
     <string id="str_coop_art_of_trade_purchase_refused" text="Malları satın alacak altının kalmadığı için anlaşma iptal edildi." /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
     <string id="str_coop_barter_bandit_invalid_terms" text="Co-op'ta güvenli geçiş teklifleri haydutlara yalnızca altın, eşya veya tutsak aktarabilir." /> <!-- Safe-passage offers in co-op can only transfer gold, items, or prisoners to the bandits. -->
     <string id="str_coop_barter_bandit_server_rejected" text="Sunucu haydut takasını reddetti." /> <!-- The server rejected the bandit barter. -->

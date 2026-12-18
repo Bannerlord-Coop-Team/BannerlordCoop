@@ -5,6 +5,8 @@ using E2E.Tests.Environment.MockEngine;
 using HarmonyLib;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using Missions;
@@ -33,10 +35,11 @@ public class RetainedPlayerHeroRecoveryTests : MissionTestEnvironment
     [InlineData(false, false)]
     [InlineData(true, true)]
     [InlineData(false, true)]
-    public void SuccessorReconstructsHandoffOnlyForStillPresentReturner(bool returnerPresent, bool spawnedByHost)
+    [InlineData(true, false, true)]
+    public void SuccessorReconstructsHandoffOnlyForStillPresentReturner(bool returnerPresent, bool spawnedByHost, bool inArmy = false)
     {
         using var fixture = new MissionEngineFixture();
-        var (battleId, partyIds) = SetupCoopBattle("successor", "returner");
+        var (battleId, partyIds) = SetupCoopBattle("successor", "opponent", "returner");
         var successor = Clients.First();
         successor.Call(() =>
         {
@@ -46,9 +49,9 @@ public class RetainedPlayerHeroRecoveryTests : MissionTestEnvironment
             Assert.True(successor.ObjectManager.TryGetObject<Hero>(player.HeroId, out var hero));
             Assert.True(successor.ObjectManager.TryGetId(hero.CharacterObject, out var characterId));
             players.RemovePlayer(player);
-            Assert.True(players.AddPlayer(new Player("returner", player.HeroId, partyIds[1], player.ClanId, characterId)));
-            Assert.True(successor.ObjectManager.TryGetObject<MobileParty>(partyIds[1], out var party));
-            var eventParty = party.MapEvent.DefenderSide.Parties.Single(value => value.Party == party.Party);
+            Assert.True(players.AddPlayer(new Player("returner", player.HeroId, partyIds[2], player.ClanId, characterId)));
+            Assert.True(successor.ObjectManager.TryGetObject<MobileParty>(partyIds[2], out var party));
+            var eventParty = party.MapEvent.AttackerSide.Parties.Single(value => value.Party == party.Party);
             Assert.True(successor.ObjectManager.TryGetId(eventParty, out var eventPartyId));
 
             var registry = successor.Resolve<INetworkAgentRegistry>();
@@ -63,19 +66,28 @@ public class RetainedPlayerHeroRecoveryTests : MissionTestEnvironment
                 .Returns(returnerPresent ? new[] { "successor", "returner" } : new[] { "successor" });
             var component = successor.Resolve<ICoopMissionComponent>();
             var casualties = new CasualtyAttributionMap();
-            var deployment = Mock.Of<IBattleDeploymentCoordinator>();
+            var network = Mock.Of<IBattleNetwork>();
+            var army = new ArmyDeployment(network, broker, session, component, Mock.Of<IAgentFormationAssigner>(),
+                players, successor.Resolve<IHostEpochPolicy>(), casualties);
+            using var deployment = new BattleDeploymentCoordinator(network, broker, session, armyDeployment: army);
+            if (inArmy)
+                broker.Publish(this, new PlayerEnteredBattle(party.MapEvent, new[]
+                {
+                    new BattleArmy("returner", new[] { "returner", "successor" }, new[] { eventPartyId })
+                }));
             var playerParties = new BattlePlayerPartyResolver(players, successor.ObjectManager);
             using var migrator = new BattleAuthorityMigrator(relay.Object, broker, successor.ObjectManager,
                 players, component, session, deployment, Mock.Of<IAgentFormationAssigner>(),
                 context.Object, Mock.Of<IReinforcementFielder>(),
                 Mock.Of<IBattlePartyWithdrawal>(), playerParties);
-            using var replicator = new OwnedAgentReplicator(Mock.Of<IBattleNetwork>(), broker,
+            using var replicator = new OwnedAgentReplicator(network, broker,
                 successor.ObjectManager, component, session, casualties, deployment,
                 new BattleAgentSpawnBatchCodec(), successor.Resolve<IMissionWeaponDataMapper>(),
                 playerParties, migrator);
             var agentId = Guid.NewGuid();
             var agent = mission.SpawnAgent(new AgentBuildData(hero.CharacterObject)
-                .Controller(AgentControllerType.None).Team(mission.DefenderTeam.Shell).Equipment(new Equipment()));
+                .TroopOrigin(new CoopAgentOrigin(hero.CharacterObject, party.Party, 0, null, new UniqueTroopDescriptor(1141), eventPartyId))
+                .Controller(AgentControllerType.None).Team(mission.AttackerTeam.Shell).Equipment(new Equipment()));
             agent.Health = 22;
             if (!spawnedByHost)
                 Assert.True(registry.TryRegisterAgent("former", "returner", "returner:first-mission", agentId, 7, agent, 1));

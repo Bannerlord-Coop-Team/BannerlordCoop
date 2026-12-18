@@ -72,7 +72,6 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     private readonly IBattlePlayerPartyResolver playerParties;
     private readonly IBattleAuthorityMigrator authorityMigrator;
     private float retainedHeroRecoverySeconds;
-    private bool previewSent;
     // Captured spawns waiting for the next tick's batch, each with the agent it was captured from.
     private readonly List<(Agent Agent, BattleAgentSpawnData Record)> pendingSpawns =
         new List<(Agent Agent, BattleAgentSpawnData Record)>();
@@ -132,8 +131,13 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
 
             // A joiner catches up on everything we own (our own party AND, on the host, the AI it drives).
             authorityMigrator?.ReplayPlayerHandoff(controllerId);
-            if (previewSent && !deployment.IsCommitted && deployment.ArmyDeployment.Army.Controllers.Contains(controllerId))
+            var army = deployment.ArmyDeployment;
+            if (army?.HasSentInitialSpawns == true && !deployment.IsCommitted && army.Army?.Controllers.Contains(controllerId) == true)
+            {
                 SendArmyPreview(new[] { controllerId });
+                if (army.RecoveringInitial && army.IsRosterReady)
+                    SendArmyPreview(new[] { controllerId }, recovery: true);
+            }
             var records = BuildOwnedAgentRecords(ownPartyOnly: false);
             records.RemoveAll(data => authorityMigrator?.TrySurrenderPlayerHero(controllerId, data) == true);
             if (records.Count == 0) return;
@@ -161,28 +165,43 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     /// <inheritdoc/>
     public void FlushPendingSpawns()
     {
-        if (!previewSent && deployment.ArmyDeployment?.Army is { } army && !deployment.IsCommitted && deployment.IsTeamSetupOver)
+        if (pendingSpawns.Count > 0)
         {
-            SendArmyPreview(army.Controllers.Where(id => !session.IsOwn(id)));
-            previewSent = true;
+            var records = pendingSpawns.ConvertAll(pending => AtCurrentPosition(pending.Agent, pending.Record));
+            pendingSpawns.Clear();
+            IReadOnlyList<NetworkSpawnBattleAgents> batches = spawnBatchCodec.Encode(records, SpawnBatchPurpose.Initial);
+            foreach (NetworkSpawnBattleAgents batch in batches)
+                network.SendAll(batch);
+            LogBatchSend("Broadcast", records.Count, batches, null);
         }
-
-        if (pendingSpawns.Count == 0) return;
-
-        var records = pendingSpawns.ConvertAll(pending => AtCurrentPosition(pending.Agent, pending.Record));
-        pendingSpawns.Clear();
-        IReadOnlyList<NetworkSpawnBattleAgents> batches = spawnBatchCodec.Encode(records, SpawnBatchPurpose.Initial);
-        foreach (NetworkSpawnBattleAgents batch in batches)
-            network.SendAll(batch);
-
-        LogBatchSend("Broadcast", records.Count, batches, null);
+        var army = deployment.ArmyDeployment;
+        if (army == null) return;
+        if (!army.HasSentInitialSpawns && deployment.IsTeamSetupOver)
+        {
+            if (army.Army != null && !deployment.IsCommitted)
+                SendArmyPreview(army.Army.Controllers.Where(id => !session.IsOwn(id)));
+            // An outside host can field the absent party itself. Its ordered grant follows those batches.
+            army.InitialSpawnsSent();
+        }
+        if (army.HasSentInitialSpawns && army.NeedsRecoveryRoster)
+            SendArmyPreview(army.Army.Controllers.Where(id => !session.IsOwn(id)), recovery: true);
     }
 
-    private void SendArmyPreview(IEnumerable<string> recipients)
+    private void SendArmyPreview(IEnumerable<string> recipients, bool recovery = false)
     {
         var records = BuildOwnedAgentRecords(ownPartyOnly: true, preview: true);
+        // A late loader may never have seen the departed leader's final batches. An outside host
+        // has no private previews, so survivors replay their adopted copies within the army.
+        if (recovery)
+        {
+            var army = deployment.ArmyDeployment;
+            foreach (var holder in coopMissionComponent.AgentRegistry.GetControllerIds())
+                if (!session.IsOwn(holder) && (session.IsHostController(holder) || army.IsDeparted(holder)))
+                    records.AddRange(BuildOwnedAgentRecords(ownPartyOnly: true, preview: true, holder: holder)
+                        .Where(r => army.IsDeparted(r.OriginalOwnerControllerId) || !army.Army.Controllers.Contains(holder)));
+        }
         var batches = spawnBatchCodec.Encode(records, SpawnBatchPurpose.Initial);
-        var roster = deployment.ArmyDeployment.CreateRoster(records.Select(r => r.AgentId).ToArray());
+        var roster = deployment.ArmyDeployment.CreateRoster(records.Select(r => r.AgentId).ToArray(), recovery);
         foreach (var controllerId in recipients)
         {
             foreach (var batch in batches)
@@ -259,7 +278,8 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
             // Consistent with the per-spawn withhold: don't replay own-party while our deployment is uncommitted,
             // or a joiner catch-up spawns them at their pre-arrangement formation and dedupes the commit broadcast
             // that carries the real one. They arrive via that commit broadcast (or a post-commit catch-up) instead.
-            if (!preview && deployment.ShouldWithhold(isOwnParty)) continue;
+            // The host's private handoff scan must still find an adopted hero before the returner can load.
+            if (!preview && !retainedPlayerHeroesOnly && deployment.ShouldWithhold(isOwnParty)) continue;
 
             // Carried by CharacterObject id, uniform for heroes and troops (hero CharacterObjects are registered).
             if (!objectManager.TryGetId(character, out var characterId)) continue;

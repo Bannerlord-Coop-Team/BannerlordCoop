@@ -385,6 +385,9 @@ public class PuppetSpawner : IPuppetSpawner
             {
                 if (!TrySpawnPuppetNow(data, ref slotsAvailable, refreshFormation: true, isFreshCatchUp: isFreshCatchUp))
                 {
+                    // A disconnect can cut off the roster marker after a partial private preview.
+                    if (!deployment.IsCommitted && deployment.ArmyDeployment?.Army?.MapEventPartyIds.Contains(data.MapEventPartyId) == true)
+                        deployment.ArmyDeployment.WaitForPuppet(data.AgentId, data.OwnerControllerId);
                     lock (pendingPuppetLock)
                     {
                         pendingPuppets.Add(data);
@@ -458,7 +461,10 @@ public class PuppetSpawner : IPuppetSpawner
 
         bool isOwnAgent = session.IsOwn(riderControllerId);
         bool retainedPlayerBootstrap = IsRetainedPlayerBootstrap(data);
-        if (LocalDeploymentBlocksSpawn(isOwnAgent) && !retainedPlayerBootstrap) return false;
+        bool deployingTogether = deployment.ArmyDeployment?.Army?.MapEventPartyIds.Contains(data.MapEventPartyId) == true;
+        // A survivor can be the only peer to have seen an orphan that is now ours to simulate.
+        bool adoptedPreview = deployingTogether && session.IsLocalHost && deployment.ArmyDeployment.IsDeparted(data.OriginalOwnerControllerId);
+        if (LocalDeploymentBlocksSpawn(isOwnAgent && !adoptedPreview) && !retainedPlayerBootstrap) return false;
 
         // BR-110: the engine renders at most a fixed number of agents. At capacity the puppet is deferred, not
         // dropped — buffered and retried by DrainPendingPuppets as removals free slots. A mounted record spawns
@@ -473,7 +479,6 @@ public class PuppetSpawner : IPuppetSpawner
             return false;
         }
 
-        bool deployingTogether = deployment.ArmyDeployment?.Army?.MapEventPartyIds.Contains(data.MapEventPartyId) == true;
         // An allied host can simulate orphaned soldiers without gaining orders over their army.
         bool playerTeam = deployingTogether || (session.IsOwn(data.OwnerControllerId)
             && deployment.ArmyDeployment?.IsArmyParty(data.MapEventPartyId) != true);
@@ -593,7 +598,7 @@ public class PuppetSpawner : IPuppetSpawner
             // AI exactly as the adopt/reinforcement paths do or it stands idle. If our
             // hero died while we were gone, the leaderless-control path (ChargeLeaderlessOwnTroops) charges
             // these formations at our deployment finish, exactly as it does for a fresh leaderless spawn.
-            AgentAiWaker.Wake(agent);
+            if (!adoptedPreview || deployment.IsActivated) AgentAiWaker.Wake(agent);
         }
         else
         {

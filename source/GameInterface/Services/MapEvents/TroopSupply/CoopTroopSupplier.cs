@@ -341,16 +341,22 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         }
     }
 
-    /// <summary>Copy only unsupplied army entries, without advancing the supplier.</summary>
-    public IEnumerable<PartyReserve> GetArmyReserves(string[] partyIds)
+    /// <summary>Copy the remaining supply. Recovery also needs the fielded prefix to reconcile adopted troops.</summary>
+    public IEnumerable<PartyReserve> GetArmyReserves(string[] partyIds, bool includeSupplied = false)
     {
         var result = new List<PartyReserve>();
         lock (gate)
         {
             foreach (var party in parties)
             {
+                if (Array.IndexOf(partyIds, party.PartyId) < 0) continue;
+                if (includeSupplied)
+                {
+                    result.Add(new PartyReserve(party.PartyId, party.Supplied, party.Entries, party.PartyId == playerPartyId));
+                    continue;
+                }
                 int count = party.Entries.Length - party.Supplied;
-                if (count <= 0 || Array.IndexOf(partyIds, party.PartyId) < 0) continue;
+                if (count <= 0) continue;
                 var waiting = new TroopReserveEntry[count];
                 Array.Copy(party.Entries, party.Supplied, waiting, 0, count);
                 result.Add(new PartyReserve(party.PartyId, 0, waiting));

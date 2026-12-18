@@ -22,6 +22,7 @@ public class NetworkArmyMemberAbsent : IEvent
     }
 }
 
+/// <summary>Private preview barrier. Recovery includes the full grants for reconciling adopted troops.</summary>
 [ProtoContract(SkipConstructor = true)]
 public class NetworkArmyRoster : IEvent
 {
@@ -30,16 +31,19 @@ public class NetworkArmyRoster : IEvent
     [ProtoMember(3)] public readonly Guid[] Agents;
 
     [ProtoMember(4)] public readonly PartyReserve[] Reserves;
+    [ProtoMember(5)] public readonly string[] Survivors;
 
-    public NetworkArmyRoster(string instanceId, string controllerId, Guid[] agents, PartyReserve[] reserves)
+    public NetworkArmyRoster(string instanceId, string controllerId, Guid[] agents, PartyReserve[] reserves, string[] survivors = null)
     {
         InstanceId = instanceId;
         ControllerId = controllerId;
         Reserves = reserves;
+        Survivors = survivors;
         Agents = agents;
     }
 }
 
+/// <summary>The leader's exact troop distribution, placement and reserve split for one layout revision.</summary>
 [ProtoContract(SkipConstructor = true)]
 public class NetworkArmyDeployment : IEvent
 {
@@ -64,6 +68,7 @@ public class NetworkArmyDeployment : IEvent
     }
 }
 
+/// <summary>Parallel seed and slot arrays identify unfielded troops within their original party.</summary>
 [ProtoContract(SkipConstructor = true)]
 public class ArmyReserveSlots
 {
@@ -79,6 +84,7 @@ public class ArmyReserveSlots
     }
 }
 
+/// <summary>One deployment slot with its fielded agents, filters, NPC assignments and placement.</summary>
 [ProtoContract(SkipConstructor = true)]
 public class ArmyFormation
 {

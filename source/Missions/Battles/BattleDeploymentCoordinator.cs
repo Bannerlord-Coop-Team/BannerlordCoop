@@ -235,6 +235,9 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
     // The seam's outcome feeds straight back to the timer, which disarms only on a terminal (non-Retry) result.
     public void Tick(float dt)
     {
+        // A host that already deployed gets no remote finish from an entirely absent army.
+        if (committed && !activator.IsActivated && session.IsLocalHost && ArmyDeployment?.WaitingForArmies == false)
+            ActivateAfterDeployment();
         if (ArmyDeployment?.Army != null)
         {
             if (!committed) ArmyDeployment.Flush(dt);
@@ -336,11 +339,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
         {
             Logger.Information("[BattleSync] Peer {Controller} finished deployment", controllerId);
 
-            if (ArmyDeployment?.WaitingForArmies != true && activator.OnRemoteDeploymentFinished(session.IsLocalHost))
-            {
-                network.SendAll(new NetworkBattleActivated(session.InstanceId));
-                ActivateNpcAi();
-            }
+            if (ArmyDeployment?.WaitingForArmies != true) ActivateAfterDeployment();
 
             if (session.IsHostController(controllerId) && !session.IsLocalHost)
             {
@@ -348,6 +347,13 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
                 if (committed) RelatchSiegeTactic();
             }
         }, context: nameof(Handle_NetworkBattleDeploymentFinished));
+    }
+
+    private void ActivateAfterDeployment()
+    {
+        if (!activator.OnRemoteDeploymentFinished(session.IsLocalHost)) return;
+        network.SendAll(new NetworkBattleActivated(session.InstanceId));
+        ActivateNpcAi();
     }
 
     // [Non-deployer, game thread] Our siege tactic latched its assault lanes at our own commit, possibly

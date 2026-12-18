@@ -124,6 +124,7 @@ Enrolled competitors:
     <string id="str_coop_army_cannot_invite_player" text="Ihr könnt keinen Spieler in Eure Armee einladen." /> <!-- You cannot invite a player to your army. -->
     <string id="str_coop_army_fallback" text="Heerführer hat die Verbindung verloren" /> <!-- Army leader disconnected -->
     <string id="str_coop_army_start" text="Schlacht mit der zuletzt bestätigten Aufstellung beginnen?" /> <!-- Start the battle with the last confirmed deployment? -->
+    <string id="str_coop_army_start_ai" text="Die Schlacht mit der Armee unter KI-Kontrolle beginnen?" /> <!-- Start the battle with the army under AI control? -->
     <string id="str_coop_art_of_trade_purchase_refused" text="Ihr hattet nicht mehr genug Gold, um die Waren zu kaufen, daher wurde das Geschäft abgesagt." /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
     <string id="str_coop_barter_bandit_invalid_terms" text="Angebote für freies Geleit können im Koop nur Gold, Gegenstände oder Gefangene an die Banditen übertragen." /> <!-- Safe-passage offers in co-op can only transfer gold, items, or prisoners to the bandits. -->
     <string id="str_coop_barter_bandit_server_rejected" text="Der Server hat den Tauschhandel mit den Banditen abgelehnt." /> <!-- The server rejected the bandit barter. -->
