@@ -327,25 +327,17 @@ internal sealed class ChatVM : ViewModel
         switch (message.Channel)
         {
             case ChatChannel.Global:
-                channelId = GlobalChannelId;
-                line = FormatLine(GlobalChannelName, DisplayName(message.SenderName, message.SenderControllerId), message.Text);
-                AddParticipant(message.SenderControllerId, message.SenderName);
-                break;
+                ReceivePlayerLine(GlobalChannelId, GlobalChannelName, message);
+                return;
             case ChatChannel.Vicinity:
-                channelId = VicinityChannelId;
-                line = FormatLine(VicinityChannelName, DisplayName(message.SenderName, message.SenderControllerId), message.Text);
-                AddParticipant(message.SenderControllerId, message.SenderName);
-                break;
+                ReceivePlayerLine(VicinityChannelId, VicinityChannelName, message);
+                return;
             case ChatChannel.Clan:
-                channelId = ClanChannelId;
-                line = FormatLine(ClanChannelName, DisplayName(message.SenderName, message.SenderControllerId), message.Text);
-                AddParticipant(message.SenderControllerId, message.SenderName);
-                break;
+                ReceivePlayerLine(ClanChannelId, ClanChannelName, message);
+                return;
             case ChatChannel.Kingdom:
-                channelId = KingdomChannelId;
-                line = FormatLine(KingdomChannelName, DisplayName(message.SenderName, message.SenderControllerId), message.Text);
-                AddParticipant(message.SenderControllerId, message.SenderName);
-                break;
+                ReceivePlayerLine(KingdomChannelId, KingdomChannelName, message);
+                return;
             case ChatChannel.Direct:
                 bool sentByLocalPlayer = string.Equals(
                     message.SenderControllerId,
@@ -383,6 +375,15 @@ internal sealed class ChatVM : ViewModel
             channelId,
             new ChatLineVM(line, getPlayerColor(message.SenderControllerId), isPlayerChat: true),
             incomingDirect);
+    }
+
+    private void ReceivePlayerLine(string channelId, TextObject channelName, NetworkChatMessage message)
+    {
+        string line = FormatLine(channelName, DisplayName(message.SenderName, message.SenderControllerId), message.Text);
+        AddParticipant(message.SenderControllerId, message.SenderName);
+        AddLine(
+            channelId,
+            new ChatLineVM(line, getPlayerColor(message.SenderControllerId), isPlayerChat: true));
     }
 
     private void EnsureFixedChannel(string channelId, string displayName, ChatChannelKind kind, bool addToList)

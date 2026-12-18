@@ -28,6 +28,8 @@ namespace Coop.Tests.Server.Services.Chat;
 
 public class ServerChatHandlerTests : IDisposable
 {
+    private const float VicinityRange = 12;
+
     private readonly StubMessageBroker messageBroker = new();
     private readonly TestNetwork network = new();
     private readonly IPlayerManager playerManager;
@@ -50,7 +52,7 @@ public class ServerChatHandlerTests : IDisposable
             .Returns((Player player) => player.ControllerId);
         config.SetupGet(value => value.Data).Returns(new ModConfigData
         {
-            Voice = new VoiceConfigData { MapFullVolumeDistance = 2, MapMaximumDistance = 12 }
+            Voice = new VoiceConfigData { MapFullVolumeDistance = 2, MapMaximumDistance = VicinityRange }
         });
         vicinity = new ChatVicinity(objectManager.Object, config.Object);
         handler = new ServerChatHandler(
@@ -75,8 +77,8 @@ public class ServerChatHandlerTests : IDisposable
         ConfigurePlayers((senderPeer, sender), (nearbyPeer, nearby), (distantPeer, distant));
         playerManager.AddPlayer(disconnected);
         SetPartyPosition(sender, new Vec2(100, 100));
-        SetPartyPosition(nearby, new Vec2(112, 100));
-        SetPartyPosition(distant, new Vec2(113, 100));
+        SetPartyPosition(nearby, new Vec2(100 + VicinityRange, 100));
+        SetPartyPosition(distant, new Vec2(100 + VicinityRange + 1, 100));
         SetPartyPosition(disconnected, new Vec2(101, 100));
 
         messageBroker.Publish(senderPeer,
