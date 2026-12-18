@@ -707,6 +707,7 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_normal" text="일반" /> <!-- Normal -->
     <string id="str_coop_time_map_mode_paused" text="일시 정지됨" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="지도 시간: {MODE}" /> <!-- Map Time: {MODE} -->
+    <string id="str_coop_trade_or_peace_request" text="교역이나 평화에 대해 이야기합시다." /> <!-- Let us discuss trade or peace. -->
     <string id="str_coop_unstuck_awaiting_captivity_release" text="서버의 포로 해방을 기다리는 중입니다. 해방 절차에서 로컬 상태가 복원됩니다." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="로컬 정착지/조우 상태를 초기화했습니다." /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="로컬 조우를 초기화하지 못했습니다: {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->

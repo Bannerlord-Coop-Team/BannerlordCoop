@@ -142,7 +142,20 @@ public class PlayerPartyInteractionCampaignBehavior : CampaignBehaviorBase
             InitialToken,
             InitiatorWaitToken,
             PlayerPartyInteractionTexts.TradeProposal.Value,
-            () => PlayerPartyInteractionDialogState.HasOption(PlayerPartyInteractionOption.TradeProposal),
+            () => PlayerPartyInteractionDialogState.HasOption(PlayerPartyInteractionOption.TradeProposal) &&
+                !PlayerPartyInteractionDialogState.CanOfferPeace(),
+            () => PlayerPartyInteractionDialogState.Submit(PlayerPartyInteractionOption.TradeProposal),
+            PlayerPartyDialogPriority,
+            IsTradeProposalEnabled,
+            null);
+
+        starter.AddPlayerLine(
+            "coop_player_party_interaction_trade_peace",
+            InitialToken,
+            InitiatorWaitToken,
+            GameTexts.FindText("str_coop_trade_or_peace_request").ToString(),
+            () => PlayerPartyInteractionDialogState.HasOption(PlayerPartyInteractionOption.TradeProposal) &&
+                PlayerPartyInteractionDialogState.CanOfferPeace(),
             () => PlayerPartyInteractionDialogState.Submit(PlayerPartyInteractionOption.TradeProposal),
             PlayerPartyDialogPriority,
             IsTradeProposalEnabled,
