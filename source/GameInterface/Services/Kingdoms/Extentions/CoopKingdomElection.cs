@@ -187,7 +187,7 @@ namespace GameInterface.Services.Kingdoms.Extentions
                 applyResults: true,
                 isProposedByOpponent: true);
 
-            playerKingdom.AddDecision(playerDecision, ignoreInfluenceCost: true);
+            AddRedirectedOffer(playerKingdom, playerDecision, peaceDecision.ProposerClan);
             return true;
         }
 
@@ -241,8 +241,14 @@ namespace GameInterface.Services.Kingdoms.Extentions
             }
 
             var playerDecision = new StartAllianceDecision(playerKingdom.RulingClan, proposingKingdom);
+            // AddDecision can resolve the offer at once, and the redirect check above reads this set,
+            // so add it first. Drop it unless it is still pending, whether refused or already resolved.
             _opponentProposedAllianceDecisions.Add(playerDecision);
-            playerKingdom.AddDecision(playerDecision, ignoreInfluenceCost: true);
+            AddRedirectedOffer(playerKingdom, playerDecision, allianceDecision.ProposerClan);
+            if (!playerKingdom.UnresolvedDecisions.Contains(playerDecision))
+            {
+                _opponentProposedAllianceDecisions.Remove(playerDecision);
+            }
 
             return true;
         }
@@ -279,10 +285,25 @@ namespace GameInterface.Services.Kingdoms.Extentions
             }
 
             var playerDecision = new AcceptCallToWarAgreementDecision(playerKingdom.RulingClan, proposingKingdom, callToWarDecision.KingdomToCallToWarAgainst);
-            playerKingdom.AddDecision(playerDecision, ignoreInfluenceCost: true);
+            AddRedirectedOffer(playerKingdom, playerDecision, callToWarDecision.ProposerClan);
 
             return true;
         }
+
+        private static void AddRedirectedOffer(Kingdom playerKingdom, KingdomDecision offer, Clan originalProposer)
+        {
+            if (!ContainerProvider.TryResolve(out IRedirectedOfferProposerScope proposerScope))
+            {
+                playerKingdom.AddDecision(offer, ignoreInfluenceCost: true);
+                return;
+            }
+
+            using (proposerScope.Enter(offer, originalProposer))
+            {
+                playerKingdom.AddDecision(offer, ignoreInfluenceCost: true);
+            }
+        }
+
         public DecisionOutcome GetAiChoiceCoop(MBReadOnlyList<DecisionOutcome> possibleOutcomes)
         {
             this.DetermineOfficialSupport();

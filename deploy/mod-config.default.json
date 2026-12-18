@@ -168,9 +168,17 @@
 
     // Stop AI kingdoms from proposing new wars on players who are offline.
     // (Default) false: AI kingdoms propose wars as in vanilla.
-    // true: The server refuses AI war proposals and alliance calls to war against a player-ruled kingdom or an independent player clan while none of its players are online.
+    // true: The server refuses AI war proposals and alliance calls to war against a player-ruled kingdom or an independent player clan while none of its players are online,
+    // and calls to war that would bring such a kingdom into a war.
     // Existing wars, rebellions, votes already in progress and player-proposed wars are not affected.
     "blockAiWarDeclarationsOnOfflinePlayers": false,
+
+    // Stop AI diplomacy from changing anything for players who are offline.
+    // (Default) false: AI diplomacy works as in vanilla.
+    // true: While none of its players are online, a player-ruled kingdom or an independent player clan gets no new wars, peace, alliances,
+    // calls to war or trade agreements unless a connected player proposes them. This includes AI offers it would otherwise accept on its own.
+    // Votes already in progress are not affected.
+    "blockAiDiplomacyOnOfflinePlayers": false,
 
     // Set grace period (hours) for AI parties to be able to join battles involving players.
     // Default is 6, meaning AI parties can only join a player battle within 6 hours of it starting.
