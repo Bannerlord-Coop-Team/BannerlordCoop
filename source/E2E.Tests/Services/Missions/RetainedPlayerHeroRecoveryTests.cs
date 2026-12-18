@@ -69,7 +69,7 @@ public class RetainedPlayerHeroRecoveryTests : MissionTestEnvironment
             var casualties = new CasualtyAttributionMap();
             var network = Mock.Of<IBattleNetwork>();
             var codec = new BattleAgentSpawnBatchCodec();
-            var members = new ArmyMembership(session);
+            var members = new ArmyMembership(session, players);
             var armyDeployment = new Mock<IArmyDeployment>();
             armyDeployment.Setup(value => value.IsOwnArmyAgent(It.IsAny<Agent>())).Returns<Agent>(members.IsOwnArmyAgent);
             using var deployment = new BattleDeploymentCoordinator(network, broker, session, armyDeployment.Object);

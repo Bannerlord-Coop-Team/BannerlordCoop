@@ -1,4 +1,5 @@
 ﻿using GameInterface.Services.MapEvents;
+using GameInterface.Services.Players;
 using Missions.Battles;
 using Moq;
 using Xunit;
@@ -10,7 +11,8 @@ public class ArmyMembershipTests
     [Fact]
     public void ServerConfirmationUpgradesAReplayedAbsenceButNotAWithdrawal()
     {
-        var members = new ArmyMembership(Mock.Of<IBattleSession>(s => s.OwnControllerId == "outside"));
+        var session = Mock.Of<IBattleSession>(s => s.OwnControllerId == "outside");
+        var members = new ArmyMembership(session, Mock.Of<IPlayerManager>());
         var army = new BattleArmy("A", new[] { "A", "B" }, new[] { "party-A", "party-B" });
         members.Enter(new[] { army });
 

@@ -174,7 +174,7 @@ public class CoopBattleController : CoopMissionController
 
         var registry = coopMissionComponent.AgentRegistry;
         var armyReserves = new ArmyReserves(registry, casualties);
-        var rosterMembers = new ArmyMembership(session);
+        var rosterMembers = new ArmyMembership(session, playerManager);
         members = rosterMembers;
         var supply = new ArmySupply(network, session, armyReserves, CoopTroopSupplierRegistry.GetSuppliers);
         armyRecovery = new ArmyRecovery(network, messageBroker, session, members, registry, armyReserves,
@@ -182,7 +182,7 @@ public class CoopBattleController : CoopMissionController
         armyRoster = new ArmyRoster(network, messageBroker, session, rosterMembers, registry, spawnBatchCodec, armyReserves,
             armyRecovery, supply, missionContext, AbortDeployment);
         ArmyCombat = new ArmyCombat(members, armyReserves, EnqueueArmyAction, army =>
-            new ArmyCommand(session, coopMissionComponent, formationAssigner, playerManager, army, members.IsUnavailable));
+            new ArmyCommand(session, coopMissionComponent, formationAssigner, members, army));
         ArmyPlans = new ArmyPlanCoordinator(network, messageBroker, session, hostEpochPolicy, members, armyRoster,
             armyRecovery, supply, ArmyCombat);
         armyReadyInquiry = new ArmyReadyInquiry(ArmyPlans);

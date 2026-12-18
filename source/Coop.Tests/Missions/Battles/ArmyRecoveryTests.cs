@@ -1,6 +1,7 @@
 ﻿using Common.Messaging;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.Players;
 using GameInterface.Services.MapEvents.TroopSupply;
 using Missions;
 using Missions.Battles;
@@ -23,7 +24,7 @@ public class ArmyRecoveryTests
         using var registry = new NetworkAgentRegistry(Mock.Of<IControllerIdProvider>());
         var reserves = new ArmyReserves(registry, Mock.Of<ICasualtyAttributionMap>());
         int failures = 0;
-        var members = new ArmyMembership(session);
+        var members = new ArmyMembership(session, Mock.Of<IPlayerManager>());
         using var recovery = new ArmyRecovery(Mock.Of<IBattleNetwork>(), Mock.Of<IMessageBroker>(), session,
             members, registry, reserves, Mock.Of<IHostEpochPolicy>(), () => failures++);
         members.Enter(new[] { new BattleArmy("A", new[] { "A", "B" }, new[] { "a", "b" }) });

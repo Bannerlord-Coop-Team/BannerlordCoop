@@ -1,7 +1,9 @@
 ﻿using GameInterface.Services.MapEvents;
+using GameInterface.Services.Players;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Battles;
@@ -27,6 +29,7 @@ public interface IArmyMembers : IArmyAgentLookup
     BattleArmy ArmyOf(string controllerId);
     BattleArmy ArmyLedBy(string leaderId);
     BattleArmy FindArmy(Agent agent);
+    string PlayerController(BattleArmy army, Agent agent);
     string[] Survivors(BattleArmy army);
     string FirstSurvivor(BattleArmy army);
     bool IsDeparted(string controllerId);
@@ -47,6 +50,7 @@ public interface IArmyRosterMembers : IArmyMembers
 public sealed class ArmyMembership : IArmyRosterMembers
 {
     private readonly IBattleSession session;
+    private readonly IPlayerManager players;
     private readonly Dictionary<string, ArmyDeparture> departed = new();
     private readonly HashSet<string> fallen = new();
 
@@ -55,7 +59,11 @@ public sealed class ArmyMembership : IArmyRosterMembers
     public IEnumerable<string> Departed => departed.Keys;
     public IEnumerable<string> Fallen => fallen;
 
-    public ArmyMembership(IBattleSession session) => this.session = session;
+    public ArmyMembership(IBattleSession session, IPlayerManager players)
+    {
+        this.session = session;
+        this.players = players;
+    }
 
     public void Enter(BattleArmy[] armies)
     {
@@ -74,6 +82,13 @@ public sealed class ArmyMembership : IArmyRosterMembers
     public bool IsOwnArmyParty(string partyId) => Army != null && Army.MapEventPartyIds.Contains(partyId);
 
     public bool IsOwnArmyAgent(Agent agent) => Army != null && Army.Contains(agent);
+
+    public string PlayerController(BattleArmy army, Agent agent)
+    {
+        if (agent?.Character is not CharacterObject character || !character.IsHero) return null;
+        if (!players.TryGetPlayer(character.HeroObject, out var player)) return null;
+        return army.Controllers.Contains(player.ControllerId) ? player.ControllerId : null;
+    }
 
     public BattleArmy FindArmy(Agent agent)
     {

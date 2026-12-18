@@ -270,10 +270,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         var plan = new NetworkArmyPlan(session.InstanceId, army.LeaderId, accepted, session.HostEpoch,
             NextRevision(previous), claims, phase, transfers: transfers ?? previous?.Transfers);
         if (phase is ArmyPlanPhase.Frozen or ArmyPlanPhase.Recovering)
-        {
-            foreach (var id in army.Controllers)
-                if (!members.IsDeparted(id)) awaitingApplication.Add(id);
-        }
+            awaitingApplication.UnionWith(members.Survivors(army));
         plans[army.LeaderId] = plan;
         bool publicDecision = phase == ArmyPlanPhase.Active || accepted == null;
         if (publicDecision) network.SendAll(plan);
@@ -283,8 +280,8 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
 
     private void SendToMembers(BattleArmy army, NetworkArmyPlan plan)
     {
-        foreach (var id in army.Controllers)
-            if (!session.IsOwn(id) && !members.IsDeparted(id)) network.Send(id, plan);
+        foreach (var id in members.Survivors(army))
+            if (!session.IsOwn(id)) network.Send(id, plan);
     }
 
     private void AdvanceAppliedPlans()
@@ -506,8 +503,8 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         successionEpoch = session.HostEpoch;
         awaitingSnapshots.Clear();
         awaitingApplication.Clear();
-        foreach (var id in Armies.SelectMany(a => a.Controllers))
-            if (!session.IsOwn(id) && !members.IsDeparted(id)) awaitingSnapshots.Add(id);
+        foreach (var id in Armies.SelectMany(members.Survivors))
+            if (!session.IsOwn(id)) awaitingSnapshots.Add(id);
         if (!AwaitingSnapshots)
         {
             CompleteSuccession();

@@ -191,9 +191,10 @@ public class ArmyCommandTests : MissionTestEnvironment
             client.Resolve<IBattleHostRegistry>().Set(battleId, new BattleHostAssignment("A", new[] { "B", "C" }, 1));
             var registry = client.Resolve<INetworkAgentRegistry>();
             var army = new BattleArmy("A", new[] { "A", "B", "C" }, new[] { "party-B" });
-            var unavailable = new HashSet<string>();
+            var members = new ArmyMembership(battle.Session, client.Resolve<IPlayerManager>());
+            members.Enter(new[] { army });
             var command = new ArmyCommand(battle.Session, client.Resolve<ICoopMissionComponent>(),
-                client.Resolve<IAgentFormationAssigner>(), client.Resolve<IPlayerManager>(), army, unavailable.Contains);
+                client.Resolve<IAgentFormationAssigner>(), members, army);
             Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(characterId, out var troop));
             var origin = new CoopAgentOrigin(troop, null, -1, null, new UniqueTroopDescriptor(17), "party-B");
             var rider = mock.SpawnAgent(new AgentBuildData(troop).Team(mock.AttackerTeam.Shell).TroopOrigin(origin)
@@ -209,7 +210,7 @@ public class ArmyCommandTests : MissionTestEnvironment
             scenario.BindActive(hostEpoch: 1, revision: 1);
 
             // B disconnected after A accepted the move. Only C heard the disconnect before the decision.
-            unavailable.Add("B");
+            members.Depart("B", ArmyDeparture.Disconnected);
             Assert.True(registry.TryTransferAuthority("A", riderId));
             exercise(scenario);
         });
@@ -247,9 +248,10 @@ public class ArmyCommandTests : MissionTestEnvironment
                 battle.Session.TryBegin(battleId);
                 client.Resolve<IBattleHostRegistry>().Set(battleId, new BattleHostAssignment("B", new[] { "A", "C" }, 1));
                 var registry = client.Resolve<INetworkAgentRegistry>();
-                var unavailable = new HashSet<string>();
+                var members = new ArmyMembership(battle.Session, client.Resolve<IPlayerManager>());
+                members.Enter(new[] { army });
                 var command = new ArmyCommand(battle.Session, client.Resolve<ICoopMissionComponent>(),
-                    client.Resolve<IAgentFormationAssigner>(), client.Resolve<IPlayerManager>(), army, unavailable.Contains);
+                    client.Resolve<IAgentFormationAssigner>(), members, army);
                 var (rider, player, origin) = SpawnParty(index == C);
                 Assert.True(registry.TryGetAgentInfo(riderId, out var info));
                 Assert.True(registry.TryGetAgentInfo(horseId, out var mount));
@@ -281,7 +283,7 @@ public class ArmyCommandTests : MissionTestEnvironment
                 }
 
                 // Host B simulates the orphan without gaining command.
-                unavailable.Add("A");
+                members.Depart("A", ArmyDeparture.Disconnected);
                 command.RefreshAuthority();
                 Assert.Null(command.Commander(2));
                 Assert.False(command.CanOrder(2));

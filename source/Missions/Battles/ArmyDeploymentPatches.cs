@@ -15,7 +15,7 @@ namespace Missions.Battles;
 internal static class ArmyDeploymentPatches
 {
     // Outside a player-led army this is null and the patches leave native controls alone.
-    private static IArmyDeploymentControls Active
+    private static IArmyDeploymentControls LocalArmyControls
     {
         get
         {
@@ -34,29 +34,29 @@ internal static class ArmyDeploymentPatches
     }
 
     [HarmonyPrefix, HarmonyPatch(typeof(SPOrderOfBattleVM), nameof(SPOrderOfBattleVM.LoadConfiguration))]
-    private static bool LoadPreferences() => Active == null;
+    private static bool LoadPreferences() => LocalArmyControls == null;
 
     [HarmonyPrefix, HarmonyPatch(typeof(SPOrderOfBattleVM), nameof(SPOrderOfBattleVM.SaveConfiguration))]
-    private static bool SavePreferences() => Active == null;
+    private static bool SavePreferences() => LocalArmyControls == null;
 
     [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.DistributeAllTroops))]
     private static bool DistributeInitialTroops()
     {
-        var deployment = Active;
+        var deployment = LocalArmyControls;
         return deployment == null || deployment.IsLeader;
     }
 
     // Select All Heroes and drag initiation both enter here, including for disabled portraits.
     [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.SelectHeroItem))]
-    private static bool SelectHero(OrderOfBattleHeroItemVM heroItem) => Active == null || !heroItem.IsDisabled;
+    private static bool SelectHero(OrderOfBattleHeroItemVM heroItem) => LocalArmyControls == null || !heroItem.IsDisabled;
 
     [HarmonyPostfix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.UpdateHeroItemSelection))]
-    private static void UpdateHeroTargets() => Active?.View?.UpdateHeroTargets();
+    private static void UpdateHeroTargets() => LocalArmyControls?.View?.UpdateHeroTargets();
 
     [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.ExecuteAcceptHeroes))]
     private static bool ReleaseHeroes()
     {
-        var view = Active?.View;
+        var view = LocalArmyControls?.View;
         if (view == null) return true;
         view.ReleaseHeroes();
         return false;
@@ -65,7 +65,7 @@ internal static class ArmyDeploymentPatches
     [HarmonyPostfix, HarmonyPatch(typeof(OrderOfBattleFormationItemVM), nameof(OrderOfBattleFormationItemVM.OnClassChanged))]
     private static void RebuildSlot(OrderOfBattleFormationItemVM __instance)
     {
-        var deployment = Active;
+        var deployment = LocalArmyControls;
         if (deployment == null || !deployment.CanEdit || __instance.Formation == null) return;
         deployment.SlotRebuilt(__instance.Formation.Index);
     }
@@ -73,14 +73,14 @@ internal static class ArmyDeploymentPatches
     [HarmonyPostfix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.RefreshMissingFormations))]
     private static void LimitReady(OrderOfBattleVM __instance)
     {
-        var deployment = Active;
+        var deployment = LocalArmyControls;
         if (deployment != null && !deployment.CanReady) __instance.CanStartMission = false;
     }
 
     [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.ExecuteBeginMission))]
     private static bool Ready(OrderOfBattleVM __instance)
     {
-        var deployment = Active;
+        var deployment = LocalArmyControls;
         if (deployment == null || deployment.CanFinish) return true;
         if (__instance.CanStartMission) deployment.RequestReady();
         return false;
@@ -89,14 +89,14 @@ internal static class ArmyDeploymentPatches
     [HarmonyPrefix, HarmonyPatch(typeof(DeploymentMissionController), nameof(DeploymentMissionController.FinishDeployment))]
     private static bool FinishDeployment()
     {
-        var deployment = Active;
+        var deployment = LocalArmyControls;
         return deployment == null || deployment.CanFinish;
     }
 
     [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.ExecuteAutoDeploy))]
     private static bool Reset()
     {
-        var deployment = Active;
+        var deployment = LocalArmyControls;
         if (deployment == null) return true;
         if (!deployment.CanEdit) return false;
         deployment.LayoutReset();
@@ -106,7 +106,7 @@ internal static class ArmyDeploymentPatches
     [HarmonyPrefix, HarmonyPatch(typeof(MissionOrderTroopControllerVM), nameof(MissionOrderTroopControllerVM.ExecuteConfirmTransfer))]
     private static bool ConfirmTransfer(MissionOrderTroopControllerVM __instance)
     {
-        var deployment = Active;
+        var deployment = LocalArmyControls;
         return deployment == null || !deployment.IsActive || (__instance.IsTransferActive && __instance.IsTransferValid);
     }
 
@@ -122,7 +122,7 @@ internal static class ArmyDeploymentPatches
     }
 
     [HarmonyPostfix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.OnOrderIssued))]
-    private static void PlacementChanged() => Active?.LayoutChanged();
+    private static void PlacementChanged() => LocalArmyControls?.LayoutChanged();
 
     [HarmonyPrefix, HarmonyPatch(typeof(OrderController), nameof(OrderController.IsFormationSelectable),
         new[] { typeof(Formation), typeof(Agent) })]
@@ -130,7 +130,7 @@ internal static class ArmyDeploymentPatches
     {
         var mission = Mission.Current;
         if (__instance != mission?.PlayerTeam?.PlayerOrderController) return true;
-        var deployment = Active;
+        var deployment = LocalArmyControls;
         return deployment == null || deployment.CanSelectFormation((int)formation.FormationIndex);
     }
 }

@@ -1,4 +1,5 @@
 ﻿using Common.Logging;
+using GameInterface.Configuration;
 using GameInterface.Services;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -451,7 +452,8 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
 
             var isPlayer = character.HeroObject?.IsPlayerHero() == true;
 
-            bool mayEnterWounded = isPlayer && mapEvent.CanPlayerEnterWounded(party.Party?.MobileParty, character.HeroObject);
+            bool mayEnterWounded = isPlayer && mapEvent.CanPlayerEnterWounded(
+                party.Party?.MobileParty, character.HeroObject, ModConfigProvider.ModOptions);
             if (element.IsWounded && !mayEnterWounded)
             {
                 LogSkippedHero(party, character, isPlayer ? "wounded, PlayerWoundedBattleEntry off" : "wounded, not a player hero");

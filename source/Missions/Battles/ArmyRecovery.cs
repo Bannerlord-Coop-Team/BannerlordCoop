@@ -83,7 +83,7 @@ public sealed class ArmyRecovery : IArmyRecovery
     {
         var survivor = members.FirstSurvivor(army);
         if (survivor == null) return;
-        // The leader's party belongs to the host on disconnect, even if its roster is empty.
+        // Even an empty leader party gets a grant. No parties means the regrant is pending and Handle_Grant will retry.
         if (parties.Length == 0) return;
         var request = new NetworkRequestInitialArmyLayout(session.InstanceId, session.HostEpoch, parties);
         if (session.IsOwn(survivor)) RequestInitial(request);

@@ -77,8 +77,8 @@ public static class MapEventExtensions
         => mapEvent?.IsFieldBattle == true && !mapEvent.IsNavalMapEvent &&
            party?.MapEvent == mapEvent && party.Army?.LeaderParty == party;
 
-    public static bool CanPlayerEnterWounded(this MapEvent mapEvent, MobileParty party, Hero player)
-        => ModConfigProvider.ModOptions.PlayerWoundedBattleEntry ||
+    public static bool CanPlayerEnterWounded(this MapEvent mapEvent, MobileParty party, Hero player, ModOptions options)
+        => options.PlayerWoundedBattleEntry ||
            (mapEvent.IsFieldBattleArmyLeader(party) && party.LeaderHero == player);
 
     /// <summary>Whether a player on either side waits for the server's results instead of applying its own: hideout and naval battles.</summary>

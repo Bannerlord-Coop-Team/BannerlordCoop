@@ -472,7 +472,8 @@ public class PuppetSpawner : IPuppetSpawner
         bool deployingTogether = members.IsOwnArmyParty(data.MapEventPartyId);
         // A survivor can be the only peer to have seen an orphan that is now ours to simulate.
         bool adoptedPreview = deployingTogether && session.IsLocalHost && members.IsDeparted(data.OriginalOwnerControllerId);
-        if (LocalDeploymentBlocksSpawn(isOwnAgent && !adoptedPreview) && !retainedPlayerBootstrap) return false;
+        bool holdForOwnDeployment = isOwnAgent && !adoptedPreview;
+        if (LocalDeploymentBlocksSpawn(holdForOwnDeployment) && !retainedPlayerBootstrap) return false;
 
         // BR-110: the engine renders at most a fixed number of agents. At capacity the puppet is deferred, not
         // dropped — buffered and retried by DrainPendingPuppets as removals free slots. A mounted record spawns
@@ -1033,13 +1034,13 @@ public class PuppetSpawner : IPuppetSpawner
         }
     }
 
-    private bool LocalDeploymentBlocksSpawn(bool isOwnAgent)
+    private bool LocalDeploymentBlocksSpawn(bool holdForOwnDeployment)
     {
         if (deployment.IsCommitted)
             return false;
 
         var controller = Mission.Current?.GetMissionBehavior<DeploymentMissionController>();
-        return controller != null && (isOwnAgent || !controller.TeamSetupOver);
+        return controller != null && (holdForOwnDeployment || !controller.TeamSetupOver);
     }
 
     public void DrainPendingPuppets()

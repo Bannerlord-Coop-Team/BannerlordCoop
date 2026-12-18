@@ -1,5 +1,6 @@
 ﻿using Common.Messaging;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.Players;
 using Missions;
 using Missions.Battles;
 using Missions.Services.Network;
@@ -17,7 +18,8 @@ public class ArmyRosterTests
     {
         var session = Mock.Of<IBattleSession>(s => s.OwnControllerId == "B" && s.IsOwn("B"));
         int failures = 0;
-        using var roster = new ArmyRoster(Mock.Of<IBattleNetwork>(), Mock.Of<IMessageBroker>(), session, new ArmyMembership(session),
+        var members = new ArmyMembership(session, Mock.Of<IPlayerManager>());
+        using var roster = new ArmyRoster(Mock.Of<IBattleNetwork>(), Mock.Of<IMessageBroker>(), session, members,
             Mock.Of<INetworkAgentRegistry>(), new BattleAgentSpawnBatchCodec(), Mock.Of<IArmyReserves>(),
             Mock.Of<IArmyRecovery>(), Mock.Of<IArmySupply>(), Mock.Of<IMissionContext>(), () => failures++);
         roster.Enter(new[] { new BattleArmy("A", new[] { "A", "B" }, new[] { "party" }) });

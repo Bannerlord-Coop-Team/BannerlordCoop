@@ -1,12 +1,10 @@
 ﻿using Common.Logging;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.Players;
 using Missions.Messages;
 using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 
@@ -26,8 +24,6 @@ public interface IArmyCommand
     IEnumerable<CoopAgentInfo> FieldedAgents(string controller = null);
     string Commander(int slot);
     bool CanOrder(int slot);
-    bool IsPlayerHero(Agent agent);
-    string PlayerController(Agent agent);
     bool Assign(CoopAgentInfo info, int slot);
 }
 
@@ -39,10 +35,9 @@ public class ArmyCommand : IArmyCommand
     private readonly ICoopMissionComponent mission;
     private readonly INetworkAgentRegistry registry;
     private readonly IAgentFormationAssigner assigner;
-    private readonly IPlayerManager players;
+    private readonly IArmyMembers members;
     private readonly BattleArmy army;
     private readonly Dictionary<Guid, Guid> waitingForMount = new();
-    private readonly Func<string, bool> isUnavailable;
 
     private NetworkArmyPlan plan;
     public bool IsActive => plan?.Phase == ArmyPlanPhase.Active;
@@ -50,18 +45,17 @@ public class ArmyCommand : IArmyCommand
     public CoopAgentInfo LocalHero() => HeroOf(session.OwnControllerId);
 
     private CoopAgentInfo HeroOf(string controller) => registry.GetAgents(controller)
-        .FirstOrDefault(info => PlayerController(info.Agent) == controller);
+        .FirstOrDefault(info => members.PlayerController(army, info.Agent) == controller);
 
     public ArmyCommand(IBattleSession session, ICoopMissionComponent mission, IAgentFormationAssigner assigner,
-        IPlayerManager players, BattleArmy army, Func<string, bool> isUnavailable)
+        IArmyMembers members, BattleArmy army)
     {
         this.session = session;
         this.mission = mission;
         registry = mission.AgentRegistry;
         this.assigner = assigner;
-        this.players = players;
+        this.members = members;
         this.army = army;
-        this.isUnavailable = isUnavailable;
     }
 
     // A rejoiner learns who commands each slot, but must keep live membership from the catch-up records.
@@ -101,21 +95,12 @@ public class ArmyCommand : IArmyCommand
         if (plan == null || slot < 0 || slot >= (int)FormationClass.NumberOfRegularFormations) return null;
         var captain = CaptainClaim(slot);
         string controller = captain?.ControllerId ?? army.LeaderId;
-        return isUnavailable(controller) ? null : controller;
+        return members.IsUnavailable(controller) ? null : controller;
     }
 
     private ArmyClaim CaptainClaim(int slot) => plan.Claims?.FirstOrDefault(c => c.Captain && c.Slot == slot);
 
     public bool CanOrder(int slot) => Commander(slot) is string owner && session.IsOwn(owner);
-
-    public bool IsPlayerHero(Agent agent) => PlayerController(agent) != null;
-
-    public string PlayerController(Agent agent)
-    {
-        if (agent?.Character is not CharacterObject character || !character.IsHero) return null;
-        if (!players.TryGetPlayer(character.HeroObject, out var player)) return null;
-        return army.Controllers.Contains(player.ControllerId) ? player.ControllerId : null;
-    }
 
     // Native role assignment initially gives the local general every slot. Rebuild the selection after it finishes.
     public void RefreshOrders()
@@ -209,7 +194,7 @@ public class ArmyCommand : IArmyCommand
         var npcCaptains = new HashSet<Guid>((plan.Layout?.Formations ?? Array.Empty<ArmyFormation>()).Select(f => f.Captain));
         var candidates = FieldedAgents(request.ControllerId)
             .Where(info => !info.Agent.IsRunningAway && info.Agent.Formation != null
-                && !npcCaptains.Contains(info.AgentId) && !IsPlayerHero(info.Agent))
+                && !npcCaptains.Contains(info.AgentId) && members.PlayerController(army, info.Agent) == null)
             .ToLookup(info => (int)info.Agent.Formation.FormationIndex);
         var counts = sources.Select(source => candidates[source].Count()).ToArray();
         var allocation = AllocateTransfer(counts, request.Count);
@@ -342,9 +327,17 @@ public class ArmyCommand : IArmyCommand
     private bool Assign(CoopAgentInfo info, int slot, long? authorityRevision, CoopAgentInfo mount)
     {
         var agent = info.Agent;
-        if (plan == null || agent.IsMount || !agent.IsActive() || IsPlayerHero(agent)) return false;
+        if (plan == null || agent.IsMount || !agent.IsActive()) return false;
         bool hostDecided = authorityRevision.HasValue;
         if (agent.IsRunningAway && !hostDecided) return false;
+        if (members.PlayerController(army, agent) is string player)
+        {
+            // A remote captain's orders never reach the host simulating a disconnected hero.
+            bool adoptedHere = !session.IsOwn(player) && session.IsOwn(info.CurrentAuthority);
+            if (IsActive && adoptedHere && agent.Formation is Formation formation && !CanOrder((int)formation.FormationIndex))
+                Charge(formation);
+            return false;
+        }
 
         string commander = Commander(slot);
         string owner = commander ?? session.HostControllerId;
@@ -415,6 +408,11 @@ public class ArmyCommand : IArmyCommand
     private static void GiveAiOrders(Formation formation)
     {
         if (formation.PlayerOwner != null) formation.PlayerOwner = null;
+        Charge(formation);
+    }
+
+    private static void Charge(Formation formation)
+    {
         if (formation.GetReadonlyMovementOrderReference().OrderEnum != MovementOrder.MovementOrderEnum.Charge)
             formation.SetMovementOrder(MovementOrder.MovementOrderCharge);
     }

@@ -91,6 +91,7 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
 
     public void RefreshPermissions()
     {
+        // Check native restrictions last so a missing troop class can still disable the leader's Ready.
         view.CanStartMission = deployment.CanReady;
         if (view.CanStartMission && deployment.IsLeader) view.RefreshMissingFormations();
         var ownHero = view._allHeroes.FirstOrDefault(hero => hero.IsMainHero);

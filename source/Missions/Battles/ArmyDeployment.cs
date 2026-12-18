@@ -161,7 +161,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         dirty = true;
     }
 
-    public bool IsPlayerHero(Agent agent) => Command.IsPlayerHero(agent);
+    public bool IsPlayerHero(Agent agent) => members.PlayerController(Army, agent) != null;
 
     public bool CanMoveNpc(Agent hero) => IsLeader && IsOwnArmyAgent(hero) && !IsPlayerHero(hero);
 

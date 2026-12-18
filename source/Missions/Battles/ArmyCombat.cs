@@ -72,7 +72,7 @@ public sealed class ArmyCombat : IArmyCombat
     {
         var army = members.FindArmy(agent);
         if (army == null) return;
-        var controller = commands[army.LeaderId].PlayerController(agent);
+        var controller = members.PlayerController(army, agent);
         if (controller != null && members.RecordFallen(controller)) RefreshLiveAuthority();
     }
 

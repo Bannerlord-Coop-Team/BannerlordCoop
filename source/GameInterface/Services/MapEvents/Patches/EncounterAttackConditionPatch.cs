@@ -1,4 +1,5 @@
 ﻿using Common.Logging;
+using GameInterface.Configuration;
 using GameInterface.Services.MapEvents.Extensions;
 using HarmonyLib;
 using Helpers;
@@ -27,7 +28,7 @@ public class EncounterAttackConditionPatch
     private static void Postfix(MenuCallbackArgs args, bool __state)
     {
         if (!__state || !Hero.MainHero.IsWounded) return;
-        if (!MapEvent.PlayerMapEvent.CanPlayerEnterWounded(MobileParty.MainParty, Hero.MainHero)) return;
+        if (!MapEvent.PlayerMapEvent.CanPlayerEnterWounded(MobileParty.MainParty, Hero.MainHero, ModConfigProvider.ModOptions)) return;
 
         Logger.Debug("Player is wounded and will be allowed to fight still.");
         AllowWoundedAttack(args);

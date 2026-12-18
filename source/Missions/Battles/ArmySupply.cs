@@ -37,10 +37,16 @@ public sealed class ArmySupply : IArmySupply
     public void RestoreSupply(BattleArmy army, NetworkRestoreArmySupply supply, bool initialSent)
     {
         reserves.Register(supply.Remaining);
-        if (initialSent) reserves.Register(GetGrants(army).Select(p => p.Remaining()).ToArray());
-        else
-            foreach (var supplier in suppliers(session.InstanceId))
-                supplier.RestoreLostPreviews(supply.LostPreviews ?? Array.Empty<string>());
+        if (initialSent)
+        {
+            // We already fielded a wave. Local counts supersede the host's earlier snapshot.
+            reserves.Register(GetGrants(army).Select(p => p.Remaining()).ToArray());
+            return;
+        }
+
+        // Before fielding, rewind only parties whose private previews disappeared.
+        foreach (var supplier in suppliers(session.InstanceId))
+            supplier.RestoreLostPreviews(supply.LostPreviews ?? Array.Empty<string>());
     }
 
     // The outside host saw no private previews. Keep its actual fielded parties on the retained
