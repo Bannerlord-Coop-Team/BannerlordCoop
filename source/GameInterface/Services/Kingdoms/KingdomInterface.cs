@@ -31,14 +31,17 @@ internal class KingdomInterface : IKingdomInterface
     private readonly IKingdomDecisionVoteManager decisionVoteManager;
     private readonly IOfflineFactionProtection offlineFactionProtection;
     private readonly IKingdomDecisionDataConverter decisionDataConverter;
+    private readonly IRedirectedOfferProposerScope redirectedOfferProposerScope;
     public KingdomInterface(
         IKingdomDecisionVoteManager decisionVoteManager,
         IOfflineFactionProtection offlineFactionProtection,
-        IKingdomDecisionDataConverter decisionDataConverter)
+        IKingdomDecisionDataConverter decisionDataConverter,
+        IRedirectedOfferProposerScope redirectedOfferProposerScope)
     {
         this.decisionVoteManager = decisionVoteManager;
         this.offlineFactionProtection = offlineFactionProtection;
         this.decisionDataConverter = decisionDataConverter;
+        this.redirectedOfferProposerScope = redirectedOfferProposerScope;
     }
     public bool AddDecisionPrefix(Kingdom kingdom, KingdomDecision kingdomDecision, bool ignoreInfluenceCost)
     {
@@ -59,7 +62,7 @@ internal class KingdomInterface : IKingdomInterface
                 new DecisionAdded(kingdom, kingdomDecision, ignoreInfluenceCost, clientRandomNumber));
             return false;
         }
-        Clan proposerClan = CoopKingdomElection.GetOriginalProposer(kingdomDecision);
+        Clan proposerClan = redirectedOfferProposerScope.GetProposer(kingdomDecision);
         if (offlineFactionProtection.FindProtectedFaction(kingdomDecision, proposerClan, ModConfigProvider.ModOptions) is IFaction protectedFaction)
         {
             Logger.Information(

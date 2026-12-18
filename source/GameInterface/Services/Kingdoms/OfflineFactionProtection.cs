@@ -63,7 +63,8 @@ public class OfflineFactionProtection : IOfflineFactionProtection
         return FindOfflinePlayerFaction(affected.StanceChanged, connectedClans);
     }
 
-    // Both options protect PulledIntoWar. Only the diplomacy option protects StanceChanged.
+    // PulledIntoWar: a faction another kingdom's choice puts at war, such as a war target or a called kingdom; both
+    // options protect it. StanceChanged: any other faction whose diplomacy changes; only the diplomacy option protects it.
     private readonly record struct AffectedFactions(IFaction[] PulledIntoWar, IFaction[] StanceChanged);
 
     private static readonly IFaction[] None = Array.Empty<IFaction>();

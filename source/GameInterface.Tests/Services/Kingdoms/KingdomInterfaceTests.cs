@@ -26,6 +26,7 @@ public class KingdomInterfaceTests : IDisposable
     private readonly Mock<IKingdomDecisionVoteManager> voteManager = new();
     private readonly Mock<IOfflineFactionProtection> offlineFactionProtection = new();
     private readonly Mock<IKingdomDecisionDataConverter> decisionDataConverter = new();
+    private readonly RedirectedOfferProposerScope proposerScope = new();
     private readonly List<DecisionAdded> published = new();
     private readonly Action<MessagePayload<DecisionAdded>> capture;
     private readonly KingdomInterface kingdomInterface;
@@ -37,7 +38,7 @@ public class KingdomInterfaceTests : IDisposable
         ModInformation.IsServer = true;
         capture = payload => published.Add(payload.What);
         MessageBroker.Instance.Subscribe(capture);
-        kingdomInterface = new KingdomInterface(voteManager.Object, offlineFactionProtection.Object, decisionDataConverter.Object);
+        kingdomInterface = new KingdomInterface(voteManager.Object, offlineFactionProtection.Object, decisionDataConverter.Object, proposerScope);
     }
 
     public void Dispose()
@@ -69,6 +70,28 @@ public class KingdomInterfaceTests : IDisposable
         Assert.Empty(kingdom._unresolvedDecisions);
         Assert.Equal(500f, proposerClan._influence);
         voteManager.VerifyNoOtherCalls();
+    }
+
+    // A redirected offer's ProposerClan is the target kingdom's ruler, so the gate must judge it by who made it.
+    [Fact]
+    public void AddDecisionPrefix_RedirectedOffer_IsJudgedByItsOriginalProposer()
+    {
+        UseSyncPolicy(allowOriginal: false);
+        var kingdom = ObjectHelper.SkipConstructor<Kingdom>();
+        kingdom._unresolvedDecisions = new MBList<CampaignKingdomDecision>();
+        var offer = ObjectHelper.SkipConstructor<MakePeaceKingdomDecision>();
+        offer.ProposerClan = ObjectHelper.SkipConstructor<Clan>();
+        var originalProposer = ObjectHelper.SkipConstructor<Clan>();
+        offlineFactionProtection.Setup(protection => protection.FindProtectedFaction(offer, It.IsAny<Clan>(), It.IsAny<ModOptions>()))
+            .Returns(ObjectHelper.SkipConstructor<Kingdom>());
+
+        using (proposerScope.Enter(offer, originalProposer))
+        {
+            kingdomInterface.AddDecisionPrefix(kingdom, offer, ignoreInfluenceCost: true);
+        }
+
+        offlineFactionProtection.Verify(protection => protection.FindProtectedFaction(offer, originalProposer, It.IsAny<ModOptions>()), Times.Once);
+        offlineFactionProtection.Verify(protection => protection.FindProtectedFaction(offer, offer.ProposerClan, It.IsAny<ModOptions>()), Times.Never);
     }
 
     [Fact]

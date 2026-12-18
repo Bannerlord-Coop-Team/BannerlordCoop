@@ -2,7 +2,6 @@
 using GameInterface.Services.Clans.Extensions;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Election;
 using TaleWorlds.Core;
@@ -14,8 +13,6 @@ namespace GameInterface.Services.Kingdoms.Extentions
     {
         private float? randomFloat;
         public static readonly HashSet<KingdomDecision> _opponentProposedAllianceDecisions = new();
-        // A redirected offer is proposed by the target kingdom's ruling clan, so this keeps who made the original decision.
-        private static readonly ConditionalWeakTable<KingdomDecision, Clan> _redirectedOfferProposers = new();
         public float RandomFloat
         {
             get
@@ -288,17 +285,18 @@ namespace GameInterface.Services.Kingdoms.Extentions
             return true;
         }
 
-        /// <summary>The clan that made a decision: the original proposer for an offer redirected to a player kingdom.</summary>
-        internal static Clan GetOriginalProposer(KingdomDecision decision)
-        {
-            if (decision == null) return null;
-            return _redirectedOfferProposers.TryGetValue(decision, out Clan proposer) ? proposer : decision.ProposerClan;
-        }
-
         private static void AddRedirectedOffer(Kingdom playerKingdom, KingdomDecision offer, Clan originalProposer)
         {
-            _redirectedOfferProposers.Add(offer, originalProposer);
-            playerKingdom.AddDecision(offer, ignoreInfluenceCost: true);
+            if (!ContainerProvider.TryResolve(out IRedirectedOfferProposerScope proposerScope))
+            {
+                playerKingdom.AddDecision(offer, ignoreInfluenceCost: true);
+                return;
+            }
+
+            using (proposerScope.Enter(offer, originalProposer))
+            {
+                playerKingdom.AddDecision(offer, ignoreInfluenceCost: true);
+            }
         }
 
         public DecisionOutcome GetAiChoiceCoop(MBReadOnlyList<DecisionOutcome> possibleOutcomes)
