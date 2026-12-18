@@ -7,6 +7,7 @@ using System.Numerics;
 using TaleWorlds.Engine.GauntletUI;
 using TaleWorlds.GauntletUI;
 using TaleWorlds.GauntletUI.BaseTypes;
+using TaleWorlds.MountAndBlade.GauntletUI.Widgets.Mission.OrderOfBattle;
 using TaleWorlds.ScreenSystem;
 using TaleWorlds.Library;
 
@@ -27,6 +28,15 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
     private const int MaximumDepth = 48;
     public const int MaximumLayers = 128;
     public const int MaximumRoots = 128;
+
+    // Vanilla subclasses whose click ends in ButtonWidget.HandleClick; any other subclass stays rejected.
+    private static readonly HashSet<Type> SupportedButtons = new HashSet<Type>
+    {
+        typeof(ButtonWidget),
+        typeof(OrderOfBattleHeroButtonWidget),
+        typeof(OrderOfBattleHeroDropWidget),
+        typeof(OrderOfBattleFormationClassDropdownListButtonWidget),
+    };
 
     public UiLayerStack Discover()
     {
@@ -152,7 +162,7 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
             Native = widget, Layer = layer, Parent = parent, ChildIndex = childIndex,
             Id = Limit(widget.Id), Type = Limit(widget.GetType().Name), Redacted = redacted,
             Text = Limit(label), Value = Limit(value),
-            IsExactButton = widget.GetType() == typeof(ButtonWidget), FullText = label, FullValue = value,
+            IsSupportedButton = IsSupportedButton(widget), FullText = label, FullValue = value,
             ContentTruncated = label?.Length > 128 || value?.Length > 128,
             X = widget.GlobalPosition.X, Y = widget.GlobalPosition.Y, Width = widget.Size.X, Height = widget.Size.Y,
             Visible = visible && InsideClips(widget, point), Enabled = enabled,
@@ -181,7 +191,7 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
 
     internal string[] Actions(Widget widget, bool scoped = false)
     {
-        if (widget.GetType() == typeof(ButtonWidget))
+        if (IsSupportedButton(widget))
             return ((ButtonWidget)widget).IsToggle ? new[] { "click", "toggle" } : new[] { "click" };
         if (scoped) return Array.Empty<string>();
         if (widget.GetType() == typeof(EditableTextWidget)) return new[] { "text" };
@@ -205,7 +215,7 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
         var current = Read(scoped ? layer : null);
         if (current.Truncated || !current.ScopeComplete || !current.Widgets.Any(w =>
             ReferenceEquals(w.Native, widget) && w.Visible && w.Enabled && w.HitTestable && !w.Redacted &&
-            (!w.ContentTruncated || (widget.GetType() == typeof(ButtonWidget) && (action == "click" || action == "toggle")))))
+            (!w.ContentTruncated || (IsSupportedButton(widget) && (action == "click" || action == "toggle")))))
             throw new UiAutomationException("not_interactable", "Native hit test no longer reaches this control.");
         if (action == "click" || action == "toggle")
         {
@@ -273,12 +283,14 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
     // Semantic native activation, not a simulated pointer gesture or a VM/event-name dispatch.
     internal void ActivateButton(ButtonWidget button)
     {
-        if (button.GetType() != typeof(ButtonWidget))
-            throw new UiAutomationException("unsupported_action", "Only the exact native ButtonWidget supports semantic activation.");
+        if (!IsSupportedButton(button))
+            throw new UiAutomationException("unsupported_action", "This native button type does not support semantic activation.");
         var events = button.EventManager;
         if (events._mouseIsDown || events._mouseAlternateIsDown || events.IsDragging || button.IsPressed ||
             button._clickState != ButtonWidget.ButtonClickState.None)
             throw new UiAutomationException("input_busy", "Release native input before UI automation.");
+        // A native release records this first; an open DropdownWidget closes itself when it isn't its own button.
+        events.LatestMouseUpWidget = button;
         try
         {
             button.HandleClick();
@@ -289,6 +301,8 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
             throw new InvalidOperationException("Native button activation failed; outcome is uncertain. Do not retry.", exception);
         }
     }
+
+    private static bool IsSupportedButton(Widget widget) => SupportedButtons.Contains(widget.GetType());
 
     private bool CanHit(Widget widget, GauntletLayer layer, Vector2 point, UiLayerStack stack)
     {

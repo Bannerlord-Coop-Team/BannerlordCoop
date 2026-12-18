@@ -291,6 +291,7 @@
     <!--<Publicize Include="TaleWorlds.MountAndBlade.GauntletUI.Widgets"/>                                                       -->
     <Publicize Include="TaleWorlds.MountAndBlade.GauntletUI.Widgets:TaleWorlds.MountAndBlade.GauntletUI.Widgets.Barter.BarterItemVisualBrushWidget.UpdateVisual" />
     <Publicize Include="TaleWorlds.MountAndBlade.GauntletUI.Widgets:TaleWorlds.MountAndBlade.GauntletUI.Widgets.Barter.BarterItemVisualBrushWidget.SetWidgetSpriteForAllStyles" />
+    <Publicize Include="TaleWorlds.MountAndBlade.GauntletUI.Widgets:TaleWorlds.MountAndBlade.GauntletUI.Widgets.Mission.OrderOfBattle.OrderOfBattleFormationClassDropdownListButtonWidget" />
     <!--<Publicize Include="TaleWorlds.MountAndBlade.Helpers"/>                                                                  -->
     <!--<Publicize Include="TaleWorlds.MountAndBlade.Launcher.Library"/>                                                         -->
     <!--<Publicize Include="TaleWorlds.MountAndBlade.Launcher.Steam"/>                                                           -->

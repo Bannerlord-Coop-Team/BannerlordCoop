@@ -14,6 +14,7 @@ using TaleWorlds.GauntletUI;
 using TaleWorlds.GauntletUI.BaseTypes;
 using TaleWorlds.GauntletUI.GauntletInput;
 using TaleWorlds.InputSystem;
+using TaleWorlds.MountAndBlade.GauntletUI.Widgets.Mission.OrderOfBattle;
 using TaleWorlds.TwoDimension;
 using Xunit;
 
@@ -797,6 +798,57 @@ public class GauntletWidgetAdapterTests
         Assert.Equal("unsupported_action", Assert.Throws<UiAutomationException>(() =>
             adapter.Act(new UiWidget { Native = button, Layer = screen.Layer }, "click", null, null, scoped)).Code);
         Assert.Equal("unsupported_action", Assert.Throws<UiAutomationException>(() => adapter.ActivateButton(button)).Code);
+    }
+
+    [Fact]
+    public void HeroCardAndAcceptAreaAreClickableWhileTheCoveredEmptySlotIsNot()
+    {
+        var context = Context();
+        var hero = new OrderOfBattleHeroButtonWidget(context) { Size = new Vector2(40, 40), DoNotPassEventsToChildren = true };
+        var emptySlot = new ButtonWidget(context) { Size = new Vector2(40, 40), Left = 100 };
+        var acceptArea = new OrderOfBattleHeroDropWidget(context) { Size = new Vector2(40, 40), Left = 100, AcceptDrop = true };
+        context.Root.AddChild(hero);
+        context.Root.AddChild(emptySlot);
+        context.Root.AddChild(acceptArea);
+        context.Root.UpdatePosition();
+        using var screen = new TestScreenScope(context);
+        var ui = new LiveTestUi(adapter);
+        var clicked = new List<Widget>();
+        hero.ClickEventHandlers.Add(clicked.Add);
+        acceptArea.ClickEventHandlers.Add(clicked.Add);
+
+        foreach (var target in new Widget[] { hero, acceptArea })
+        {
+            var snapshot = ui.Inspect(null, 0, ui.Discover().Layers[0].Layer);
+            Assert.False(snapshot.Elements.Single(e => e.Widget.Native == emptySlot).Widget.HitTestable);
+            ui.Act(snapshot.Snapshot, snapshot.Elements.Single(e => e.Widget.Native == target).Reference, "click", null, null);
+        }
+
+        Assert.Equal(new Widget[] { hero, acceptArea }, clicked);
+    }
+
+    [Fact]
+    public void ClickedDropdownStaysOpenUntilAnotherControlIsClicked()
+    {
+        var context = Context();
+        var dropdown = new DropdownWidget(context) { Size = new Vector2(40, 40), DoNotHandleDropdownListPanel = true };
+        var opener = new ButtonWidget(context) { ButtonType = ButtonType.Toggle, Size = new Vector2(40, 40) };
+        var list = new ListPanel(context) { IsVisible = false };
+        context.Root.AddChild(dropdown);
+        dropdown.AddChild(opener);
+        dropdown.AddChild(list);
+        dropdown.Button = opener;
+        dropdown.ListPanel = list;
+        var other = new ButtonWidget(context);
+        context.Root.AddChild(other);
+
+        adapter.ActivateButton(opener);
+        for (int frame = 0; frame < 4; frame++) dropdown.OnUpdate(0.016f);
+        Assert.True(list.IsVisible);
+
+        adapter.ActivateButton(other);
+        for (int frame = 0; frame < 2; frame++) dropdown.OnUpdate(0.016f);
+        Assert.False(list.IsVisible);
     }
 
     [Theory]
