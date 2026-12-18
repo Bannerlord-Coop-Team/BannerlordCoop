@@ -351,6 +351,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
             bool confirmed = unconfirmedLayout != null && plan.Layout != null
                 && plan.Layout.Revision >= unconfirmedLayout.Revision;
             if (confirmed || plan.Phase == ArmyPlanPhase.Active) unconfirmedLayout = null;
+            // Even a Recovering plan ends local replay and proposal. The host now waits for application.
             recovery.Finish();
             roster.ReceivePlan(plan);
 

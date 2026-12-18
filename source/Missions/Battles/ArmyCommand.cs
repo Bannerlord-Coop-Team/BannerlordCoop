@@ -10,6 +10,8 @@ using TaleWorlds.MountAndBlade;
 
 namespace Missions.Battles;
 
+internal enum ArmyOrderOwner { None, AI, Leader, Captain }
+
 /// <summary>Applies one army's slot assignments to living agents and their mounts.</summary>
 public interface IArmyCommand
 {
@@ -126,19 +128,25 @@ public class ArmyCommand : IArmyCommand
         var claim = CaptainClaim(slot);
         var captain = ResolveCaptain(slot, claim, commander);
         formation.Captain = captain;
-        if (commander == null && session.IsLocalHost && formation.CountOfUnits > 0)
+        var orders = OrderOwner(commander, claim != null, session.IsLocalHost, formation.CountOfUnits > 0);
+        if (orders == ArmyOrderOwner.AI)
         {
             GiveAiOrders(formation);
             return;
         }
-        var owner = OrderOwner(commander, claim, leader, captain);
+        var owner = orders switch
+        {
+            ArmyOrderOwner.Leader => leader,
+            ArmyOrderOwner.Captain => captain,
+            _ => null,
+        };
         if (formation.PlayerOwner != owner) formation.PlayerOwner = owner;
     }
 
-    private static Agent OrderOwner(string commander, ArmyClaim claim, Agent leader, Agent captain)
+    internal static ArmyOrderOwner OrderOwner(string commander, bool hasPlayerCaptain, bool localHost, bool occupied)
     {
-        if (commander == null) return null;
-        return claim == null ? leader : captain;
+        if (commander != null) return hasPlayerCaptain ? ArmyOrderOwner.Captain : ArmyOrderOwner.Leader;
+        return localHost && occupied ? ArmyOrderOwner.AI : ArmyOrderOwner.None;
     }
 
     private Agent ResolveCaptain(int slot, ArmyClaim claim, string commander)

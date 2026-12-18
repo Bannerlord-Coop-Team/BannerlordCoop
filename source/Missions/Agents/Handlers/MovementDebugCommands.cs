@@ -74,7 +74,7 @@ internal static class MovementDebugCommands
 
         public string Name => "controller_agents";
 
-        public string Description => "Reports agents currently controlled by a controller and local battle authority.";
+        public string Description => "Reports a controller's agents, local battle authority and the local army plan in one snapshot.";
 
         public CoopCommandSide Side => CoopCommandSide.Client;
 

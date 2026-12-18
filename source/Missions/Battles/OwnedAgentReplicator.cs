@@ -242,6 +242,15 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
 
     private enum RecordScope { Visible, DeployedParty, RetainedHeroes }
 
+    private bool IsInScope(RecordScope scope, Agent agent, CharacterObject character) => scope switch
+    {
+        RecordScope.RetainedHeroes => character.IsHero,
+        // Uncommitted troops reach army members only through the private preview.
+        RecordScope.Visible => !deployment.ShouldWithhold(agent, playerParties.IsLocalPartyAgent(agent)),
+        RecordScope.DeployedParty => playerParties.IsLocalPartyAgent(agent) || armyMembership.IsOwnArmyAgent(agent),
+        _ => throw new ArgumentOutOfRangeException(nameof(scope)),
+    };
+
     // [Game thread] Preview and commit use the same set of private troops, at their current positions.
     private List<BattleAgentSpawnData> BuildAgentRecords(RecordScope scope, string holder = null)
     {
@@ -252,19 +261,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
             // A mount travels on its rider's record, never as a separate spawn.
             if (agent == null || !agent.IsActive() || agent.IsMount || !(agent.Character is CharacterObject character)) continue;
 
-            switch (scope)
-            {
-                case RecordScope.RetainedHeroes:
-                    if (!character.IsHero) continue;
-                    break;
-                case RecordScope.Visible:
-                    // Uncommitted troops reach army members only through the private preview.
-                    if (deployment.ShouldWithhold(agent, playerParties.IsLocalPartyAgent(agent))) continue;
-                    break;
-                case RecordScope.DeployedParty:
-                    if (!playerParties.IsLocalPartyAgent(agent) && !armyMembership.IsOwnArmyAgent(agent)) continue;
-                    break;
-            }
+            if (!IsInScope(scope, agent, character)) continue;
 
             // Carried by CharacterObject id, uniform for heroes and troops (hero CharacterObjects are registered).
             if (!objectManager.TryGetId(character, out var characterId)) continue;

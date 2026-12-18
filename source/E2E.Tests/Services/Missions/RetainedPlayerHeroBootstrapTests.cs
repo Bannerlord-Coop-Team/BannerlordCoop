@@ -72,10 +72,15 @@ public class RetainedPlayerHeroBootstrapTests : MissionTestEnvironment
                 .SetValue(mission.Shell, new List<MissionBehavior> { controller, spawnHandler, mission.DeploymentController });
             var spawner = (IPuppetSpawner)typeof(CoopBattleController)
                 .GetField("puppetSpawner", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(controller);
+            // Exercise wounded mounts when the grant creates the rider, and the existing on-foot puppet otherwise.
+            mission.SpawnMounted = !puppetSpawnedFirst;
             var previous = new BattleAgentSpawnData(Guid.NewGuid(), characterId, default, BattleSideEnum.Defender,
                 22, "holder", eventPartyId, 1141, new Equipment(), default, null, movementId: 7,
                 originalOwnerControllerId: spawnedByHost ? "holder" : "returner",
-                movementScopeId: spawnedByHost ? "holder:current" : "returner:old", authorityRevision: spawnedByHost ? 0 : 1);
+                movementScopeId: spawnedByHost ? "holder:current" : "returner:old", authorityRevision: spawnedByHost ? 0 : 1,
+                mountAgentId: mission.SpawnMounted ? Guid.NewGuid() : Guid.Empty,
+                mountMovementId: mission.SpawnMounted ? (ushort)8 : (ushort)0,
+                mountHealth: mission.SpawnMounted ? 40 : 0);
             var grant = new NetworkRetainedPlayerHero(battleId, 1, "returner", previous);
             Assert.Same(controller, Mission.Current.GetMissionBehavior<CoopBattleController>());
             Assert.Same(spawnHandler, Mission.Current.GetMissionBehavior<CoopBattleMissionSpawnHandler>());
@@ -114,7 +119,7 @@ public class RetainedPlayerHeroBootstrapTests : MissionTestEnvironment
             else if (!catchUpFirst && !puppetSpawnedFirst)
                 broker.Publish(this, new NetworkSpawnBattleAgents(new[] { previous }));
             spawner.DrainPendingPuppets();
-            Assert.Single(mission.Agents);
+            Assert.Single(mission.Agents, agent => !agent.IsMount);
             Assert.Equal(puppetSpawnedFirst ? 0 : 1, mission.InitialPlayerBuildCount);
             Assert.Same(Mission.Current.InitialPlayerAgent, Mission.Current.MainAgent);
             Assert.True(controller.HasRetainedPlayerAgent(Mission.Current.InitialPlayerAgent));
@@ -128,6 +133,13 @@ public class RetainedPlayerHeroBootstrapTests : MissionTestEnvironment
             Assert.Equal(previous.OriginalOwnerControllerId, info.OriginalOwner);
             Assert.Equal(previous.MovementScopeId, info.MovementScopeId);
             Assert.Equal(22, info.Agent.Health);
+            if (mission.SpawnMounted)
+            {
+                Assert.True(returner.Resolve<INetworkAgentRegistry>().TryGetAgentInfo(previous.MountAgentId, out var mount));
+                Assert.Same(info.Agent.MountAgent, mount.Agent);
+                Assert.Equal("returner", mount.CurrentAuthority);
+                Assert.Equal(40f, mount.Agent.Health);
+            }
             Assert.Equal(0, supplier.GetRemainingForParty(eventPartyId));
             Assert.Equal(1, supplier.CaptureAllocationSnapshot().SuppliedTroops);
             // Exercise the actual post-Init clamp; native scene/plan initialization is outside this fixture.
@@ -154,8 +166,10 @@ public class RetainedPlayerHeroBootstrapTests : MissionTestEnvironment
             broker.Publish(this, grant);
             broker.Publish(this, new NetworkSpawnBattleAgents(new[] { previous }));
             spawner.DrainPendingPuppets();
-            Assert.Single(mission.Agents);
+            Assert.Single(mission.Agents, agent => !agent.IsMount);
             Assert.Equal(puppetSpawnedFirst ? 0 : 1, mission.InitialPlayerBuildCount);
+            if (mission.SpawnMounted) Assert.Single(mission.Agents, agent => agent.IsMount);
+            else Assert.Single(mission.Agents);
         });
     }
 }

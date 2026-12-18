@@ -58,6 +58,7 @@ public sealed class NetworkRetainedPlayerHero : IEvent
             data.OriginalOwnerControllerId, data.HasCurrentEquipment ? data.CurrentEquipment : null,
             data.MovementScopeId, data.MountOriginalOwnerControllerId, data.MountMovementScopeId,
             data.IsRunningAway, data.AuthorityRevision + 1,
-            data.MountAgentId == Guid.Empty ? data.MountAuthorityRevision : data.MountAuthorityRevision + 1);
+            data.MountAgentId == Guid.Empty ? data.MountAuthorityRevision : data.MountAuthorityRevision + 1,
+            mountHealth: data.MountHealth);
     }
 }

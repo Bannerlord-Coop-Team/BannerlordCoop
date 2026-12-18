@@ -495,8 +495,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         }
 
         ConvertPuppetToHostAi(agent, activateAi);
-        if (!armyMembership.IsOwnArmyAgent(agent)
-            && !agent.IsRunningAway && agent.Formation != null && !IsShipCrew(agent.Formation) &&
+        if (!agent.IsRunningAway && GetsAdoptionCharge(agent) &&
             hideout?.PreserveStealthPosture != true && hideout?.HoldsSurrenderedDefenders != true)
             agent.Formation.SetMovementOrder(MovementOrder.MovementOrderCharge);
 
@@ -591,7 +590,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
 
                     ConvertPuppetToHostAi(agent, activateAi);
                     if (agent.Controller == AgentControllerType.AI) aiCount++;
-                    if (agent.Formation != null && !armyMembership.IsOwnArmyAgent(agent))
+                    if (GetsAdoptionCharge(agent))
                         formations.Add(agent.Formation);
                 }
 
@@ -604,10 +603,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
                 if (hideout?.PreserveStealthPosture != true && hideout?.HoldsSurrenderedDefenders != true)
                 {
                     foreach (var formation in formations)
-                    {
-                        if (!IsShipCrew(formation))
-                            formation.SetMovementOrder(MovementOrder.MovementOrderCharge);
-                    }
+                        formation.SetMovementOrder(MovementOrder.MovementOrderCharge);
                 }
 
                 // TEMP diagnostic: how many adopted agents actually became AI-controlled, across how many
@@ -627,10 +623,13 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         RequestReserves();
     }
 
-    // A hull's crew gets no adoption Charge: its ship order drives it, a charge would send it off the deck, and the ship
-    // replicator re-crews the hull it takes over instead.
-    private bool IsShipCrew(Formation formation) =>
-        coopMissionComponent.ShipRegistry != null && coopMissionComponent.ShipRegistry.TryGetByFormation(formation, out _);
+    // ArmyCommand preserves captain orders and charges orphans. A ship's crew follows its hull orders.
+    private bool GetsAdoptionCharge(Agent agent)
+    {
+        if (agent.Formation == null || armyMembership.IsOwnArmyAgent(agent)) return false;
+        var ships = coopMissionComponent.ShipRegistry;
+        return ships == null || !ships.TryGetByFormation(agent.Formation, out _);
+    }
 
     // An agent that withdraws with the retreating player rather than being adopted: an own-party troop, or the horse one of
     // them is riding (a horse has no origin party of its own, so it follows its rider out).

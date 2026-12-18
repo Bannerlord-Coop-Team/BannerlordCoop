@@ -175,8 +175,8 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
             var transferRevision = ArmyCommand.AuthorityRevision(1, revision);
             broker.Publish(this, new NetworkArmyPlan(layout.InstanceId, layout.LeaderId, layout, 1, revision, new[]
             {
-                new ArmyClaim("B", Guid.NewGuid(), 0, 0, true),
-                new ArmyClaim("C", Guid.NewGuid(), 1, 0, true),
+                new ArmyClaim("B", Guid.NewGuid(), slot: 0, generation: 0, captain: true),
+                new ArmyClaim("C", Guid.NewGuid(), slot: 1, generation: 0, captain: true),
             }, ArmyPlanPhase.Active, transfers: new[]
             {
                 new ArmyTransfer(bRider, 1, transferRevision, bHorse),

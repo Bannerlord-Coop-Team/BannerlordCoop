@@ -86,7 +86,7 @@ public sealed class ArmyRecovery : IArmyRecovery
         // Even an empty leader party gets a grant. No parties means the regrant is pending and Handle_Grant will retry.
         if (parties.Length == 0) return;
         var request = new NetworkRequestInitialArmyLayout(session.InstanceId, session.HostEpoch, parties);
-        if (session.IsOwn(survivor)) RequestInitial(request);
+        if (session.IsOwn(survivor)) AcceptInitialRequest(request);
         else network.Send(survivor, request);
     }
 
@@ -105,9 +105,9 @@ public sealed class ArmyRecovery : IArmyRecovery
     }
 
     private void Handle_RequestInitial(MessagePayload<NetworkRequestInitialArmyLayout> payload) =>
-        GameThread.RunSafe(() => RequestInitial(payload.What), context: nameof(Handle_RequestInitial));
+        GameThread.RunSafe(() => AcceptInitialRequest(payload.What), context: nameof(Handle_RequestInitial));
 
-    internal void RequestInitial(NetworkRequestInitialArmyLayout request)
+    internal void AcceptInitialRequest(NetworkRequestInitialArmyLayout request)
     {
         if (Complete || Army == null || request.InstanceId != session.InstanceId) return;
         if (epochs.IsStale(request.HostEpoch, session.HostEpoch)) return;

@@ -52,7 +52,21 @@ public class ArmyDeploymentTests : MissionTestEnvironment
                 Assert.Equal(id == "enemy" ? "enemy" : "A", plan.LeaderId);
             });
 
+        // An ally's deployment marker may arrive while the defending army is still placing troops.
+        var host = clients["B"];
+        void AllyFinishes()
+        {
+            host.Call(() => host.Resolve<IMessageBroker>().Publish(this, new NetworkBattleDeploymentFinished("ally")));
+            host.PumpGameThread();
+        }
+        AllyFinishes();
+        Assert.False(controllers["B"].Deployment.IsActivated);
+
         clients["enemy"].Call(controllers["enemy"].ArmyDeployment.RequestReady);
+        host.PumpGameThread();
+        AllyFinishes();
+        Assert.True(controllers["B"].Deployment.IsActivated);
+        Assert.Single(host.Resolve<MockBattleNetwork>().NetworkSentMessages.GetMessages<NetworkBattleActivated>());
         foreach (var id in controllers.Keys)
         {
             clients[id].PumpGameThread();
@@ -98,7 +112,8 @@ public class ArmyDeploymentTests : MissionTestEnvironment
             }));
 
         void Claim(string who, int slot, int generation = 0) =>
-            Send(who, new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim(who, ids[who], slot, generation, true)));
+            Send(who, new NetworkArmyClaimRequest(battleId, "A", 1,
+                new ArmyClaim(who, ids[who], slot, generation, captain: true)));
 
         NetworkArmyPlan Latest() => clients["A"].InternalMessages.GetMessages<NetworkArmyPlan>().Last();
 
@@ -139,7 +154,7 @@ public class ArmyDeploymentTests : MissionTestEnvironment
         using var fixture = new MissionEngineFixture();
         var (battleId, clients, controllers) = OpenArmyLayouts(fixture, new BattleHostAssignment("B", new[] { "A", "C" }, 1));
         var leader = clients["A"].Resolve<MockBattleNetwork>();
-        var captain = new ArmyClaim("B", Guid.NewGuid(), 0, 0, true);
+        var captain = new ArmyClaim("B", Guid.NewGuid(), slot: 0, generation: 0, captain: true);
         var slots = new[] { new ArmyFormation(0, Array.Empty<Guid>(), DeploymentFormationClass.Infantry, 0) };
         clients["A"].Call(() => leader.Send("B", new NetworkArmyLayout(battleId, "A", 1, slots)));
         clients["B"].Call(() => clients["B"].Resolve<IMessageBroker>().Publish(this,
@@ -147,7 +162,8 @@ public class ArmyDeploymentTests : MissionTestEnvironment
 
         // C's competing claim crosses Ready. Hold its acknowledgment on the same link behind the claim.
         var follower = clients["C"].Resolve<MockBattleNetwork>();
-        var lateClaim = new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("C", Guid.NewGuid(), 0, 0, true));
+        var lateClaim = new NetworkArmyClaimRequest(battleId, "A", 1,
+            new ArmyClaim("C", Guid.NewGuid(), slot: 0, generation: 0, captain: true));
         follower.RouteMessages = false;
         clients["C"].Call(() => follower.Send("B", lateClaim));
         var ready = new NetworkArmyLayout(battleId, "A", 2, slots, ready: true);
@@ -369,7 +385,8 @@ public class ArmyTransferTests : MissionTestEnvironment
         using var fixture = new MissionEngineFixture();
         SplitRecruits(fixture, "B");
         CommitWhenViewFinishes();
-        SendToHost(C, new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("C", Guid.NewGuid(), 1, 0, true)));
+        SendToHost(C, new NetworkArmyClaimRequest(battleId, "A", 1,
+            new ArmyClaim("C", Guid.NewGuid(), slot: 1, generation: 0, captain: true)));
         int remaining = leaving == C ? A : C;
         int held = alreadyAcknowledged ? remaining : leaving;
         var link = clients[held].Resolve<MockBattleNetwork>();
@@ -414,7 +431,8 @@ public class ArmyTransferTests : MissionTestEnvironment
         SplitRecruits(fixture, "A");
         SelectInfantrySlots();
         var captainId = battles[captain].Session.OwnControllerId;
-        SendToHost(captain, new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim(captainId, Guid.NewGuid(), 1, 0, true)));
+        SendToHost(captain, new NetworkArmyClaimRequest(battleId, "A", 1,
+            new ArmyClaim(captainId, Guid.NewGuid(), slot: 1, generation: 0, captain: true)));
         clients[B].Call(() => battles[B].ArmyDeployment.RequestClaim(1, captain: false));
         var claims = battles[A].ArmyDeployment.LocalPlan.Claims;
         Assert.Equal(captainId, Assert.Single(claims, claim => claim.Captain && claim.Slot == 1).ControllerId);
@@ -662,10 +680,12 @@ public class ArmyTransferTests : MissionTestEnvironment
         clients[A].Call(() => leader.SlotRebuilt(1));
 
         // Only C's claim is stale at A. B's claim on the unchanged slot must still reach the view.
-        SendToHost(B, new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("B", heroId, 0, 0, true)));
+        SendToHost(B, new NetworkArmyClaimRequest(battleId, "A", 1,
+            new ArmyClaim("B", heroId, slot: 0, generation: 0, captain: true)));
         ArmyClaim[] displayed = Array.Empty<ArmyClaim>();
         view.Setup(v => v.ApplyClaims(It.IsAny<ArmyClaim[]>())).Callback<ArmyClaim[]>(claims => displayed = claims);
-        SendToHost(C, new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("C", Guid.NewGuid(), 1, 0, true)));
+        SendToHost(C, new NetworkArmyClaimRequest(battleId, "A", 1,
+            new ArmyClaim("C", Guid.NewGuid(), slot: 1, generation: 0, captain: true)));
         Assert.Equal(2, leader.LocalPlan.Claims.Length);
         Assert.Equal(heroId, Assert.Single(displayed).AgentId);
 
@@ -1002,7 +1022,8 @@ public class ArmyTransferTests : MissionTestEnvironment
         clients[B].Call(() => battles[B].ArmyDeployment.RequestClaim(0, captain: true));
         var captain = Assert.Single(battles[A].ArmyDeployment.LocalPlan.Claims);
         Assert.Equal((heroId, 1), (captain.AgentId, captain.Generation));
-        SendToHost(C, new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("C", Guid.NewGuid(), 1, 0, true)));
+        SendToHost(C, new NetworkArmyClaimRequest(battleId, "A", 1,
+            new ArmyClaim("C", Guid.NewGuid(), slot: 1, generation: 0, captain: true)));
         clients[A].Call(battles[A].ArmyDeployment.RequestReady);
         foreach (var client in clients) client.PumpGameThread();
         Assert.All(members, i => Assert.True(battles[i].ArmyDeployment.IsActive));

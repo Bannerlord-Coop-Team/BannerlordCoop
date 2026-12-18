@@ -308,7 +308,7 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
         {
             var hero = Assert.Single(clients[C].Resolve<INetworkAgentRegistry>().GetAgents("C"));
             clients[C].Resolve<MockBattleNetwork>().Send("B", new NetworkArmyClaimRequest(battleId, "A", 1,
-                new ArmyClaim("C", hero.AgentId, 0, 0, captain: true)));
+                new ArmyClaim("C", hero.AgentId, slot: 0, generation: 0, captain: true)));
         });
     }
 

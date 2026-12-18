@@ -71,7 +71,8 @@ public class ArmyCommandTests : MissionTestEnvironment
         var hit = Assert.Single(sender.NetworkSentMessages.GetMessages<NetworkApplyBattleDamage>());
         Assert.Equal("B", hit.VictimControllerId);
         var layout = new NetworkArmyLayout(battleId, "A", 1, Array.Empty<ArmyFormation>());
-        var plan = new NetworkArmyPlan(layout.InstanceId, layout.LeaderId, layout, 1, 4, new[] { new ArmyClaim("C", Guid.NewGuid(), 1, 0, true) },
+        var plan = new NetworkArmyPlan(layout.InstanceId, layout.LeaderId, layout, 1, 4,
+            new[] { new ArmyClaim("C", Guid.NewGuid(), slot: 1, generation: 0, captain: true) },
             ArmyPlanPhase.Active, transfers: new[] { new ArmyTransfer(victimId, 1, ArmyCommand.AuthorityRevision(1, 4), Guid.Empty) });
         clients[B].Call(() => clients[B].Resolve<IMessageBroker>().Publish(this, plan));
         sender.RouteMessages = true;
@@ -205,7 +206,11 @@ public class ArmyCommandTests : MissionTestEnvironment
             Assert.True(registry.TryRegisterAgent("B", riderId, rider));
             Assert.True(registry.TryGetAgentInfo(riderId, out var info));
             var layout = new NetworkArmyLayout(battleId, "A", 1, Array.Empty<ArmyFormation>());
-            var claims = new[] { new ArmyClaim("B", Guid.NewGuid(), 0, 0, true), new ArmyClaim("C", Guid.NewGuid(), 1, 0, true) };
+            var claims = new[]
+            {
+                new ArmyClaim("B", Guid.NewGuid(), slot: 0, generation: 0, captain: true),
+                new ArmyClaim("C", Guid.NewGuid(), slot: 1, generation: 0, captain: true),
+            };
             var scenario = new MountedTransfer(command, registry, info, horse, layout, claims);
             scenario.BindActive(hostEpoch: 1, revision: 1);
 
@@ -234,8 +239,8 @@ public class ArmyCommandTests : MissionTestEnvironment
         });
         var plan = new NetworkArmyPlan(layout.InstanceId, layout.LeaderId, layout, 1, 2, new[]
         {
-            new ArmyClaim("B", Guid.NewGuid(), 0, 0, true),
-            new ArmyClaim("C", heroId, 0, 0, false),
+            new ArmyClaim("B", Guid.NewGuid(), slot: 0, generation: 0, captain: true),
+            new ArmyClaim("C", heroId, slot: 0, generation: 0, captain: false),
         }, ArmyPlanPhase.Frozen);
 
         foreach (int index in new[] { A, B, C })

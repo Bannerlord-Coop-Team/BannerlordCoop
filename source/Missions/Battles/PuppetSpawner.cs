@@ -451,6 +451,7 @@ public class PuppetSpawner : IPuppetSpawner
         if (registry.TryGetAgentInfo(data.AgentId, out var existing))
         {
             // Only newly received snapshots refresh membership; buffered records may predate live transfers.
+            // Before commit, only the leader's layout may move our army's previews.
             if (refreshFormation && (deployment.IsCommitted || !members.IsOwnArmyAgent(existing.Agent)))
                 RefreshExistingPuppet(data, existing);
             return true;

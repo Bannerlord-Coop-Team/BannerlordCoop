@@ -32,14 +32,14 @@ public class ArmyRecoveryTests
         recovery.RecordRecovery(new NetworkArmyRecoveryRoster("battle", "B", null, null, new[] { "B" }));
 
         var own = new PartyReserve("b", 0, Array.Empty<TroopReserveEntry>());
-        recovery.RequestInitial(new NetworkRequestInitialArmyLayout("battle", 1, new[] { own }));
+        recovery.AcceptInitialRequest(new NetworkRequestInitialArmyLayout("battle", 1, new[] { own }));
         Assert.Null(recovery.TryPrepareInitial(Array.Empty<ArmyFormation>));
         Assert.Null(recovery.TryPrepareInitial(() => throw new InvalidOperationException("No new grant")));
         Assert.Equal(0, failures);
 
         var seed = new TroopReserveEntry(11, "imperial_recruit", 0);
         var regrant = new PartyReserve("a", 0, new[] { seed, seed });
-        recovery.RequestInitial(new NetworkRequestInitialArmyLayout("battle", 1, new[] { own, regrant }));
+        recovery.AcceptInitialRequest(new NetworkRequestInitialArmyLayout("battle", 1, new[] { own, regrant }));
         Assert.Null(recovery.TryPrepareInitial(Array.Empty<ArmyFormation>));
         Assert.Equal(1, failures);
     }
