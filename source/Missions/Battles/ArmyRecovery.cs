@@ -79,7 +79,7 @@ public sealed class ArmyRecovery : IArmyRecovery
 
     public void RestoreSupply(NetworkRestoreArmySupply supply, bool initialSent)
     {
-        reserves.Register(supply.HostGrants);
+        reserves.Register(supply.Remaining);
         if (initialSent) reserves.Register(GetGrants(Army).Select(p => p.Remaining()).ToArray());
         else
             foreach (var supplier in suppliers(session.InstanceId))
@@ -144,7 +144,7 @@ public sealed class ArmyRecovery : IArmyRecovery
 
     private bool AllSurvivorsAgree()
     {
-        var survivors = Army.Controllers.Where(id => !members.IsDeparted(id)).ToArray();
+        var survivors = members.Survivors(Army);
         foreach (var id in survivors)
         {
             if (!recoveryRosters.TryGetValue(id, out var roster)) return false;
@@ -161,7 +161,7 @@ public sealed class ArmyRecovery : IArmyRecovery
         if (!AllSurvivorsAgree()) return null;
 
         var formations = capture();
-        var result = PrepareInitial(Army.MapEventPartyIds, recoveryRosters.Values, initialRequest.HostGrants, formations);
+        var (result, remaining) = PrepareInitial(Army.MapEventPartyIds, recoveryRosters.Values, initialRequest.HostGrants, formations);
         if (result == ArmyRosterResult.WaitingForGrant)
         {
             Logger.Information("Waiting for regranted parties for army {Leader}", Army.LeaderId);
@@ -169,6 +169,7 @@ public sealed class ArmyRecovery : IArmyRecovery
         }
         initialRequest = null;
         if (!CheckInitial(result)) return null;
+        reserves.Replace(remaining);
         var layout = new NetworkArmyLayout(session.InstanceId, Army.LeaderId, 1, formations, reserves: reserves.Split(formations));
         return new NetworkInitialArmyLayout(session.InstanceId, session.OwnControllerId, session.HostEpoch, layout);
     }
@@ -184,9 +185,8 @@ public sealed class ArmyRecovery : IArmyRecovery
         return false;
     }
 
-    // Every surviving supplier must account for its fielded prefix. The departed supplier's last
-    // progress can be ahead of or behind the mesh. ReinforcementFielder recovers precisely its missing seeds.
-    private ArmyRosterResult PrepareInitial(string[] parties, IEnumerable<NetworkArmyRecoveryRoster> survivors, PartyReserve[] hostGrants,
+    private (ArmyRosterResult Result, PartyReserve[] Remaining) PrepareInitial(
+        string[] parties, IEnumerable<NetworkArmyRecoveryRoster> survivors, PartyReserve[] hostGrants,
         ArmyFormation[] formations)
     {
         var ids = formations.SelectMany(f => f.Agents ?? Array.Empty<Guid>());
@@ -194,21 +194,16 @@ public sealed class ArmyRecovery : IArmyRecovery
         foreach (var id in ids)
         {
             if (fielded.ContainsKey(id) || !registry.TryGetAgentInfo(id, out var info))
-                return ArmyRosterResult.DuplicateOrUnknownAgent;
-            if (info.Agent.Origin is not CoopAgentOrigin origin) return ArmyRosterResult.DuplicateOrUnknownAgent;
+                return (ArmyRosterResult.DuplicateOrUnknownAgent, null);
+            if (info.Agent.Origin is not CoopAgentOrigin origin) return (ArmyRosterResult.DuplicateOrUnknownAgent, null);
             fielded.Add(id, (origin.MapEventPartyId, origin.UniqueSeed));
         }
 
         var expected = new HashSet<Guid>(survivors.SelectMany(r => r.Agents ?? Array.Empty<Guid>()));
-        if (fielded.Keys.Any(id => !expected.Contains(id))) return ArmyRosterResult.DuplicateOrUnknownAgent;
-        if (expected.Count != fielded.Count) return ArmyRosterResult.MissingSurvivor;
+        if (fielded.Keys.Any(id => !expected.Contains(id))) return (ArmyRosterResult.DuplicateOrUnknownAgent, null);
+        if (expected.Count != fielded.Count) return (ArmyRosterResult.MissingSurvivor, null);
 
-        var grants = MergeGrants(hostGrants, survivors);
-        var remaining = new List<PartyReserve>();
-        var result = Reconcile(parties, grants, fielded.Values, remaining);
-        if (result != ArmyRosterResult.Valid) return result;
-        reserves.Replace(remaining.ToArray());
-        return ArmyRosterResult.Valid;
+        return Reconcile(parties, MergeGrants(hostGrants, survivors), fielded.Values);
     }
 
     private static Dictionary<string, PartyReserve> MergeGrants(PartyReserve[] hostGrants,
@@ -216,36 +211,42 @@ public sealed class ArmyRecovery : IArmyRecovery
     {
         var grants = (hostGrants ?? Array.Empty<PartyReserve>()).ToDictionary(p => p.PartyId);
         foreach (var roster in survivors)
-            foreach (var party in roster.Reserves ?? Array.Empty<PartyReserve>())
+            foreach (var party in roster.Grants ?? Array.Empty<PartyReserve>())
                 grants[party.PartyId] = party;
 
         return grants;
     }
 
-    internal static ArmyRosterResult Reconcile(string[] parties, Dictionary<string, PartyReserve> grants,
-        IEnumerable<(string Party, int Seed)> liveSeeds, List<PartyReserve> remaining)
+    internal static (ArmyRosterResult Result, PartyReserve[] Remaining) Reconcile(
+        string[] parties, Dictionary<string, PartyReserve> grants,
+        IEnumerable<(string Party, int Seed)> liveSeeds)
     {
         var fielded = new HashSet<(string Party, int Seed)>();
         foreach (var seed in liveSeeds)
-            if (!fielded.Add(seed)) return ArmyRosterResult.DuplicateSeed;
+            if (!fielded.Add(seed)) return (ArmyRosterResult.DuplicateSeed, null);
 
+        var remaining = new List<PartyReserve>();
         var eligible = new HashSet<(string Party, int Seed)>();
         foreach (var id in parties)
         {
-            if (!grants.TryGetValue(id, out var grant)) return ArmyRosterResult.WaitingForGrant;
+            if (!grants.TryGetValue(id, out var grant)) return (ArmyRosterResult.WaitingForGrant, null);
             var entries = grant.Entries ?? Array.Empty<TroopReserveEntry>();
             var waiting = new List<TroopReserveEntry>();
             for (int i = 0; i < entries.Length; i++)
             {
                 var key = (id, entries[i].Seed);
-                if (!eligible.Add(key)) return ArmyRosterResult.DuplicateSeed;
+                if (!eligible.Add(key)) return (ArmyRosterResult.DuplicateSeed, null);
                 bool live = fielded.Remove(key);
-                if (grant.IsReceiverPlayerParty && live != (i < grant.SuppliedCount)) return ArmyRosterResult.SupplyMismatch;
+                // Surviving suppliers must match their fielded prefix. A departed supplier's
+                // progress can differ from the mesh, so recover its missing seeds individually.
+                bool supplied = i < grant.SuppliedCount;
+                if (grant.IsReceiverPlayerParty && live != supplied) return (ArmyRosterResult.SupplyMismatch, null);
                 if (!live) waiting.Add(entries[i]);
             }
             if (waiting.Count > 0) remaining.Add(new PartyReserve(id, 0, waiting.ToArray()));
         }
-        return fielded.Count == 0 ? ArmyRosterResult.Valid : ArmyRosterResult.UnlistedTroop;
+        if (fielded.Count != 0) return (ArmyRosterResult.UnlistedTroop, null);
+        return (ArmyRosterResult.Valid, remaining.ToArray());
     }
 
     // A returning leader can field a soldier the survivors counted in reserves. Match it exactly once.

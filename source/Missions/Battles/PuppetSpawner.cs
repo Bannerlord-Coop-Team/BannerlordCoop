@@ -56,7 +56,7 @@ public class PuppetSpawner : IPuppetSpawner
     private readonly ICasualtyAttributionMap casualties;
     private readonly IArmyMembers members;
     private readonly IArmyRoster roster;
-    private readonly Action<CoopAgentInfo> onArmyPuppet;
+    private readonly Action<CoopAgentInfo> onPuppetRegistered;
     private readonly IBattleDeploymentCoordinator deployment;
     private readonly IAgentFormationAssigner formationAssigner;
     private readonly IBattleAgentBudget agentBudget;
@@ -92,7 +92,7 @@ public class PuppetSpawner : IPuppetSpawner
         IBattleSession session,
         ICasualtyAttributionMap casualties,
         IArmyMembers members, IArmyRoster roster,
-        Action<CoopAgentInfo> onArmyPuppet,
+        Action<CoopAgentInfo> onPuppetRegistered,
         IBattleDeploymentCoordinator deployment,
         IAgentFormationAssigner formationAssigner,
         IBattleAgentBudget agentBudget,
@@ -110,7 +110,7 @@ public class PuppetSpawner : IPuppetSpawner
         this.casualties = casualties;
         this.members = members;
         this.roster = roster;
-        this.onArmyPuppet = onArmyPuppet;
+        this.onPuppetRegistered = onPuppetRegistered;
         this.deployment = deployment;
         this.formationAssigner = formationAssigner;
         this.agentBudget = agentBudget;
@@ -606,6 +606,7 @@ public class PuppetSpawner : IPuppetSpawner
             // AI exactly as the adopt/reinforcement paths do or it stands idle. If our
             // hero died while we were gone, the leaderless-control path (ChargeLeaderlessOwnTroops) charges
             // these formations at our deployment finish, exactly as it does for a fresh leaderless spawn.
+            // An orphan adopted during deployment stays paused until activation.
             if (!adoptedPreview || deployment.IsActivated) AgentAiWaker.Wake(agent);
         }
         else
@@ -674,7 +675,7 @@ public class PuppetSpawner : IPuppetSpawner
                     mount,
                     pendingMountAuthority?.Revision ?? data.MountAuthorityRevision);
                 if (mountRegistered && registry.TryGetAgentInfo(data.MountAgentId, out var registeredMount))
-                    onArmyPuppet(registeredMount);
+                    onPuppetRegistered(registeredMount);
                 if (!mountRegistered)
                 {
                     Logger.Error(
@@ -713,7 +714,7 @@ public class PuppetSpawner : IPuppetSpawner
         }
 
         if (agentRegistered && registry.TryGetAgentInfo(data.AgentId, out var registered))
-            onArmyPuppet(registered);
+            onPuppetRegistered(registered);
 
         Logger.Debug("[BattleSync] Spawned puppet {Char} (agent {AgentId}, ownAgent={Own})", data.CharacterId, data.AgentId, isOwnAgent);
         slotsAvailable -= slotsNeeded;

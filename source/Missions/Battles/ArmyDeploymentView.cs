@@ -142,6 +142,7 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
 
     public void CancelSelection()
     {
+        if (!view.HasSelectedHeroes) return;
         foreach (var hero in view._selectedHeroes) hero.IsShown = true;
         view.ExecuteClearHeroSelection();
     }
@@ -176,7 +177,6 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
         foreach (var slot in formations)
         {
             if (slot.Slot < 0) continue;
-            if (view.HasSelectedHeroes && deployment.Generation(slot.Slot) != slot.Generation) CancelSelection();
 
             var item = view._allFormations[slot.Slot];
             if (slot.Class == DeploymentFormationClass.Unset) item.FormationClassSelector.SelectedIndex = 0;

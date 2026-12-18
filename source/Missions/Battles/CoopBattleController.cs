@@ -69,6 +69,7 @@ public class CoopBattleController : CoopMissionController
     public IArmyPlanCoordinator ArmyPlans { get; }
     public IArmyCombat ArmyCombat { get; }
     public IArmyHealthReplicator ArmyHealth { get; }
+    private readonly IArmyMembers members;
     private readonly IArmyRoster armyRoster;
     private readonly ArmyReadyInquiry armyReadyInquiry;
 
@@ -169,19 +170,13 @@ public class CoopBattleController : CoopMissionController
             () => session.IsLocalHost);
         var casualties = new CasualtyAttributionMap();
 
-        void EnqueueArmyAction(Action action) => GameThread.EnqueueSafe(action, context: nameof(CoopBattleController));
         var registry = coopMissionComponent.AgentRegistry;
         var armyReserves = new ArmyReserves(registry, casualties);
-        void AbortDeployment()
-        {
-            var reason = new TextObject("{=str_coop_army_sync_failed}Army deployment could not be synchronized. Returning to the map.");
-            messageBroker.Publish(this, new ShowLocalizedInformation(reason));
-            Mission.Current.EndMission();
-        }
-        var members = new ArmyMembership(session);
+        var rosterMembers = new ArmyMembership(session);
+        members = rosterMembers;
         var recovery = new ArmyRecovery(network, session, members, registry, armyReserves, hostEpochPolicy,
             CoopTroopSupplierRegistry.GetSuppliers, AbortDeployment);
-        armyRoster = new ArmyRoster(network, messageBroker, session, members, registry, spawnBatchCodec, armyReserves,
+        armyRoster = new ArmyRoster(network, messageBroker, session, rosterMembers, registry, spawnBatchCodec, armyReserves,
             recovery, AbortDeployment);
         ArmyCombat = new ArmyCombat(members, armyReserves, EnqueueArmyAction, army =>
             new ArmyCommand(session, coopMissionComponent, formationAssigner, playerManager, army, members.IsUnavailable));
@@ -192,14 +187,8 @@ public class CoopBattleController : CoopMissionController
             EnqueueArmyAction, () => Mission.Current?.GetMissionBehavior<DeploymentHandler>()?.FinishDeployment());
         var deployment = new BattleDeploymentCoordinator(network, messageBroker, session, ArmyDeployment);
         Deployment = deployment;
-        coopMissionComponent.AgentMovementHandler.ConfigurePlacement(agent => deployment.ShouldWithhold(agent, isOwnPartyTroop: false));
+        coopMissionComponent.AgentMovementHandler.ConfigurePlacement(agent => !deployment.IsCommitted && members.IsOwnArmyAgent(agent));
         ArmyHealth = new ArmyHealthReplicator(network, messageBroker, session, registry, members, () => ArmyPlans.IsActive);
-        void ApplyArmyPuppet(CoopAgentInfo info)
-        {
-            if (members.IsOwnArmyAgent(info.Agent)) armyRoster.RegisterPuppet(info.AgentId);
-            ArmyHealth.OnPuppetRegistered(info);
-            ArmyCombat.OnPuppetRegistered(info);
-        }
 
         var resultCommitter = new BattleResultCommitter(network, relayNetwork, session, messageBroker);
 
@@ -298,6 +287,22 @@ public class CoopBattleController : CoopMissionController
 
         // Decode order clips during battle setup so the first issued order does not hitch.
         coopMissionComponent.AgentVoiceHandler.WarmUp();
+    }
+
+    private static void EnqueueArmyAction(Action action) => GameThread.EnqueueSafe(action, context: nameof(CoopBattleController));
+
+    private void AbortDeployment()
+    {
+        var reason = new TextObject("{=str_coop_army_sync_failed}Army deployment could not be synchronized. Returning to the map.");
+        messageBroker.Publish(this, new ShowLocalizedInformation(reason));
+        Mission.Current.EndMission();
+    }
+
+    private void ApplyArmyPuppet(CoopAgentInfo info)
+    {
+        if (members.IsOwnArmyAgent(info.Agent)) armyRoster.RegisterPuppet(info.AgentId);
+        ArmyHealth.OnPuppetRegistered(info);
+        ArmyCombat.OnPuppetRegistered(info);
     }
 
     protected override void DisposeMission()

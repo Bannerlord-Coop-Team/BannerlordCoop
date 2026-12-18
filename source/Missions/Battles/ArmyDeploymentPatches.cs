@@ -40,7 +40,11 @@ internal static class ArmyDeploymentPatches
     private static bool SavePreferences() => Active == null;
 
     [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.DistributeAllTroops))]
-    private static bool DistributeInitialTroops() => Active?.IsLeader != false;
+    private static bool DistributeInitialTroops()
+    {
+        var deployment = Active;
+        return deployment == null || deployment.IsLeader;
+    }
 
     // Select All Heroes and drag initiation both enter here, including for disabled portraits.
     [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.SelectHeroItem))]
@@ -53,7 +57,7 @@ internal static class ArmyDeploymentPatches
     private static bool ReleaseHeroes()
     {
         var deployment = Active;
-        if (deployment?.HasView != true) return true;
+        if (deployment == null || !deployment.HasView) return true;
         deployment.ReleaseHeroes();
         return false;
     }
@@ -62,14 +66,15 @@ internal static class ArmyDeploymentPatches
     private static void RebuildSlot(OrderOfBattleFormationItemVM __instance)
     {
         var deployment = Active;
-        if (deployment?.CanEdit != true || __instance.Formation == null) return;
+        if (deployment == null || !deployment.CanEdit || __instance.Formation == null) return;
         deployment.SlotRebuilt(__instance.Formation.Index);
     }
 
     [HarmonyPostfix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.RefreshMissingFormations))]
     private static void LimitReady(OrderOfBattleVM __instance)
     {
-        if (Active?.CanReady == false) __instance.CanStartMission = false;
+        var deployment = Active;
+        if (deployment != null && !deployment.CanReady) __instance.CanStartMission = false;
     }
 
     [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.ExecuteBeginMission))]
@@ -82,7 +87,11 @@ internal static class ArmyDeploymentPatches
     }
 
     [HarmonyPrefix, HarmonyPatch(typeof(DeploymentMissionController), nameof(DeploymentMissionController.FinishDeployment))]
-    private static bool FinishDeployment() => Active?.CanFinish != false;
+    private static bool FinishDeployment()
+    {
+        var deployment = Active;
+        return deployment == null || deployment.CanFinish;
+    }
 
     [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.ExecuteAutoDeploy))]
     private static bool Reset()
@@ -95,15 +104,18 @@ internal static class ArmyDeploymentPatches
     }
 
     [HarmonyPrefix, HarmonyPatch(typeof(MissionOrderTroopControllerVM), nameof(MissionOrderTroopControllerVM.ExecuteConfirmTransfer))]
-    private static bool ConfirmTransfer(MissionOrderTroopControllerVM __instance) =>
-        Active?.IsActive != true || (__instance.IsTransferActive && __instance.IsTransferValid);
+    private static bool ConfirmTransfer(MissionOrderTroopControllerVM __instance)
+    {
+        var deployment = Active;
+        return deployment == null || !deployment.IsActive || (__instance.IsTransferActive && __instance.IsTransferValid);
+    }
 
     [HarmonyPrefix, HarmonyPatch(typeof(OrderController), nameof(OrderController.SetOrderWithFormationAndNumber))]
     private static bool Transfer(OrderController __instance, OrderType orderType, Formation orderFormation, int number)
     {
         if (orderType != OrderType.Transfer || __instance != Mission.Current?.PlayerTeam?.PlayerOrderController) return true;
         var battle = Mission.Current.GetMissionBehavior<CoopBattleController>();
-        if (battle?.ArmyDeployment.IsActive != true) return true;
+        if (battle == null || !battle.ArmyDeployment.IsActive) return true;
         var sources = __instance.SelectedFormations.Select(f => (int)f.FormationIndex).ToArray();
         battle.ArmyPlans.RequestTransfer(sources, (int)orderFormation.FormationIndex, number);
         return false;
@@ -118,6 +130,7 @@ internal static class ArmyDeploymentPatches
     {
         var mission = Mission.Current;
         if (__instance != mission?.PlayerTeam?.PlayerOrderController) return true;
-        return Active?.CanSelectFormation((int)formation.FormationIndex) != false;
+        var deployment = Active;
+        return deployment == null || deployment.CanSelectFormation((int)formation.FormationIndex);
     }
 }

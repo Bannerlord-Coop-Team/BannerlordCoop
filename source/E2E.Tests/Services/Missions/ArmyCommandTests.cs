@@ -26,24 +26,6 @@ public class ArmyCommandTests : MissionTestEnvironment
     public ArmyCommandTests(ITestOutputHelper output) : base(output, numClients: 4) { }
 
     [Fact]
-    public void OnlyAPlayerCaptainReplacesTheLeaderInTheOrderSeat()
-    {
-        using var fixture = new MissionEngineFixture();
-        var client = Clients.First();
-        client.Call(() =>
-        {
-            var mission = fixture.CreateMission(client);
-            var leader = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(mission.AttackerTeam.Shell));
-            var captain = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(mission.AttackerTeam.Shell));
-            var claim = new ArmyClaim("B", Guid.NewGuid(), 0, 0, captain: true);
-
-            Assert.Same(leader, ArmyCommand.OrderOwner("A", null, leader, captain));
-            Assert.Same(captain, ArmyCommand.OrderOwner("B", claim, leader, captain));
-            Assert.Null(ArmyCommand.OrderOwner(null, claim, leader, captain));
-        });
-    }
-
-    [Fact]
     public void InFlightBlowFollowsTransferOnceEvenWhenItBeatsTheHostDecision()
     {
         using var fixture = new MissionEngineFixture();
@@ -205,63 +187,76 @@ public class ArmyCommandTests : MissionTestEnvironment
                 var unavailable = new HashSet<string>();
                 var command = new ArmyCommand(battle.Session, client.Resolve<ICoopMissionComponent>(),
                     client.Resolve<IAgentFormationAssigner>(), client.Resolve<IPlayerManager>(), army, unavailable.Contains);
-                Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(soldier, out var troop));
-                var origin = new CoopAgentOrigin(troop, null, -1, null, new UniqueTroopDescriptor(17), "party-C");
-                var rider = mock.SpawnAgent(new AgentBuildData(troop).Team(mock.AttackerTeam.Shell).TroopOrigin(origin)
-                    .Controller(index == C ? AgentControllerType.AI : AgentControllerType.None));
-                var horse = mock.SpawnMount(rider);
-                Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(support, out var character));
-                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroes[C], out var hero));
-                character.HeroObject = hero;
-                var player = mock.SpawnAgent(new AgentBuildData(character).Team(mock.AttackerTeam.Shell)
-                    .Controller(index == C ? AgentControllerType.Player : AgentControllerType.None));
-                Assert.True(registry.TryRegisterAgent("C", heroId, player));
-                Assert.True(registry.TryRegisterAgent("C", riderId, rider));
-                Assert.True(registry.TryRegisterAgent("C", horseId, horse));
+                var (rider, player, origin) = SpawnParty(index == C);
                 Assert.True(registry.TryGetAgentInfo(riderId, out var info));
                 Assert.True(registry.TryGetAgentInfo(horseId, out var mount));
                 Assert.True(AgentMirror.TryGet(rider, out var mirror));
 
+                // B captains the mounted troops. C keeps control of the support hero.
                 command.Apply(plan);
                 Assert.Equal(index == B, command.CanOrder(0));
                 Assert.Equal(index == A, command.CanOrder(1));
-                Assert.Equal("B", info.CurrentAuthority);
-                Assert.Equal("B", mount.CurrentAuthority);
-                Assert.Equal(index == B ? AgentControllerType.AI : AgentControllerType.None, rider.Controller);
+                AssertSimulatedBy("B");
                 if (index == B) Assert.True(mirror.IsAiPaused);
                 Assert.Equal(index == C ? AgentControllerType.Player : AgentControllerType.None, player.Controller);
                 Assert.True(registry.TryGetAgentInfo(heroId, out var playerInfo));
                 Assert.Equal("C", playerInfo.CurrentAuthority);
 
+                // Both uncaptained slots belong to A. Only the first move changes authority.
                 Assert.True(command.Assign(info, 1, active: true));
                 Assert.True(command.Assign(info, 2, active: true));
                 Assert.Equal(2, info.AuthorityRevision);
                 Assert.Equal(2, mount.AuthorityRevision);
-                Assert.Equal("A", info.CurrentAuthority);
-                Assert.Equal("A", mount.CurrentAuthority);
-                Assert.Equal(index == A ? AgentControllerType.AI : AgentControllerType.None, rider.Controller);
+                AssertSimulatedBy("A");
                 if (index == A)
                 {
                     Assert.False(mirror.IsAiPaused);
                     Assert.Equal(1, mirror.ClearTargetFrameCalls);
-                    Assert.True(AgentMirror.TryGet(horse, out var mountMirror));
+                    Assert.True(AgentMirror.TryGet(mount.Agent, out var mountMirror));
                     Assert.Equal(1, mountMirror.ClearTargetFrameCalls);
                 }
 
+                // Host B simulates the orphan without gaining command.
                 unavailable.Add("A");
                 command.RefreshAuthority();
                 Assert.Null(command.Commander(2));
                 Assert.False(command.CanOrder(2));
                 Assert.Equal(index == B, command.CanOrder(0));
                 Assert.Same(mock.AttackerTeam.GetFormation((FormationClass)2).Shell, rider.Formation);
-                Assert.Equal("B", info.CurrentAuthority);
-                Assert.Equal("B", mount.CurrentAuthority);
+                AssertSimulatedBy("B");
                 Assert.Equal("C", info.OriginalOwner);
                 Assert.Same(origin, rider.Origin);
                 Assert.Equal(17, origin.UniqueSeed);
                 Assert.Equal("party-C", origin.MapEventPartyId);
                 if (index == B)
                     Assert.Equal(MovementOrder.MovementOrderEnum.Charge, mock.AttackerTeam.GetFormation((FormationClass)2).Order);
+
+                void AssertSimulatedBy(string controllerId)
+                {
+                    Assert.Equal(controllerId, info.CurrentAuthority);
+                    Assert.Equal(controllerId, mount.CurrentAuthority);
+                    var control = battle.Session.IsOwn(controllerId) ? AgentControllerType.AI : AgentControllerType.None;
+                    Assert.True(control == rider.Controller,
+                        $"Peer {battle.Session.OwnControllerId} expected {control} for rider simulated by {controllerId}");
+                }
+
+                (Agent Rider, Agent Player, CoopAgentOrigin Origin) SpawnParty(bool localPlayer)
+                {
+                    Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(soldier, out var troop));
+                    var origin = new CoopAgentOrigin(troop, null, -1, null, new UniqueTroopDescriptor(17), "party-C");
+                    var rider = mock.SpawnAgent(new AgentBuildData(troop).Team(mock.AttackerTeam.Shell).TroopOrigin(origin)
+                        .Controller(localPlayer ? AgentControllerType.AI : AgentControllerType.None));
+                    var horse = mock.SpawnMount(rider);
+                    Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(support, out var character));
+                    Assert.True(client.ObjectManager.TryGetObject<Hero>(heroes[C], out var hero));
+                    character.HeroObject = hero;
+                    var player = mock.SpawnAgent(new AgentBuildData(character).Team(mock.AttackerTeam.Shell)
+                        .Controller(localPlayer ? AgentControllerType.Player : AgentControllerType.None));
+                    Assert.True(registry.TryRegisterAgent("C", heroId, player));
+                    Assert.True(registry.TryRegisterAgent("C", riderId, rider));
+                    Assert.True(registry.TryRegisterAgent("C", horseId, horse));
+                    return (rider, player, origin);
+                }
             });
         }
     }

@@ -20,7 +20,7 @@ public interface IArmyCommand
     void Bind(NetworkArmyPlan plan);
     void Apply(NetworkArmyPlan plan);
     void RefreshOrders();
-    ArmyTransfer[] Transfer(NetworkArmyTransferRequest request);
+    ArmyTransfer[] Transfer(NetworkArmyTransferRequest request, long revision);
     void ApplyPending(CoopAgentInfo info);
     void RefreshAuthority();
     IEnumerable<CoopAgentInfo> FieldedAgents(string controller = null);
@@ -148,7 +148,7 @@ public class ArmyCommand : IArmyCommand
         if (formation.PlayerOwner != owner) formation.PlayerOwner = owner;
     }
 
-    internal static Agent OrderOwner(string commander, ArmyClaim claim, Agent leader, Agent captain)
+    private static Agent OrderOwner(string commander, ArmyClaim claim, Agent leader, Agent captain)
     {
         if (commander == null) return null;
         return claim == null ? leader : captain;
@@ -188,7 +188,7 @@ public class ArmyCommand : IArmyCommand
         }
     }
 
-    public ArmyTransfer[] Transfer(NetworkArmyTransferRequest request)
+    public ArmyTransfer[] Transfer(NetworkArmyTransferRequest request, long revision)
     {
         int[] sources = request.Sources;
         int target = request.Destination;
@@ -217,17 +217,16 @@ public class ArmyCommand : IArmyCommand
             return null;
         }
 
-        var assignments = (plan.Transfers ?? Array.Empty<ArmyTransfer>()).ToDictionary(move => move.AgentId);
-        long revision = AuthorityRevision(session.HostEpoch, plan.Revision + 1);
+        var moves = new List<ArmyTransfer>();
         for (int i = 0; i < sources.Length; i++)
         {
             foreach (var info in candidates[sources[i]].Take(allocation[i]))
             {
                 var mount = CurrentMount(info.Agent);
-                assignments[info.AgentId] = new ArmyTransfer(info.AgentId, target, revision, mount?.AgentId ?? Guid.Empty);
+                moves.Add(new ArmyTransfer(info.AgentId, target, revision, mount?.AgentId ?? Guid.Empty));
             }
         }
-        return assignments.Values.ToArray();
+        return moves.ToArray();
     }
 
     // Match native proportional allocation. Assign the rounding remainder to the last nonempty source.
@@ -333,8 +332,10 @@ public class ArmyCommand : IArmyCommand
     private bool Assign(CoopAgentInfo info, int slot, bool active, long? authorityRevision, CoopAgentInfo mount)
     {
         var agent = info.Agent;
-        if (plan == null || agent.IsMount || !agent.IsActive()
-            || (agent.IsRunningAway && !authorityRevision.HasValue) || IsPlayerHero(agent)) return false;
+        if (plan == null || agent.IsMount || !agent.IsActive() || IsPlayerHero(agent)) return false;
+        // A confirmed move can cross the previous owner's panic notification.
+        bool hostDecided = authorityRevision.HasValue;
+        if (agent.IsRunningAway && !hostDecided) return false;
 
         string commander = Commander(slot);
         string owner = commander ?? session.HostControllerId;
@@ -344,11 +345,18 @@ public class ArmyCommand : IArmyCommand
         bool mountChanged = mount != null && mount.CurrentAuthority != owner;
         long revision = info.AuthorityRevision;
         long mountRevision = mount?.AuthorityRevision ?? 0;
-        if (riderChanged) revision++;
-        if (mountChanged) mountRevision++;
-        if (authorityRevision.HasValue) revision = mountRevision = authorityRevision.Value;
+        if (hostDecided) revision = mountRevision = authorityRevision.Value;
+        else
+        {
+            if (riderChanged) revision++;
+            if (mountChanged) mountRevision++;
+        }
         if (!registry.TryTransferRiderAuthority(owner, info.AgentId, revision, mount?.AgentId ?? Guid.Empty, mountRevision))
+        {
+            Logger.Debug("Refused transfer of {Agent} to {Owner} at rider revision {RiderRevision} and mount revision {MountRevision}",
+                info.AgentId, owner, revision, mountRevision);
             return false;
+        }
 
         bool local = session.IsOwn(owner);
         SetControl(agent, slot, local, active, riderChanged, mountChanged ? mount.Agent : null);

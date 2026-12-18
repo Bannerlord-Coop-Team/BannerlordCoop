@@ -447,7 +447,7 @@ internal class BattleMissionStartHandler : IHandler
         foreach (var leader in participants.Where(p => battle.IsFieldBattleArmyLeader(p.Party)))
         {
             var army = leader.Party.Army;
-            var members = participants.Where(p => p.Party.Army == army && battle.IsFieldBattleArmyMember(p.Party))
+            var members = participants.Where(p => p.Party.Army == army)
                 .Select(p => p.ControllerId).ToArray();
             var parties = new List<string>();
             foreach (var entry in leader.Party.Party.MapEventSide.Parties)

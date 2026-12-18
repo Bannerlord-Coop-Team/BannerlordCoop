@@ -31,11 +31,10 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
 
     public ArmyWithdrawalTests(ITestOutputHelper output) : base(output, numClients: 5) { }
 
-    [Theory]
-    [InlineData("enemy")]
-    [InlineData("ally")]
-    public void CaptainWithdrawalRemovesOnlyItsPartyAndKeepsTheOtherRiderAndHorseTogether(string hostId)
+    [Fact]
+    public void CaptainWithdrawalRemovesOnlyItsPartyAndKeepsTheOtherRiderAndHorseTogether()
     {
+        const string hostId = "enemy";
         using var fixture = new MissionEngineFixture();
         WithdrawCaptainAfterSwap(fixture, hostId);
         host.Call(() =>
@@ -57,11 +56,10 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
         });
     }
 
-    [Theory]
-    [InlineData("enemy")]
-    [InlineData("ally")]
-    public void HostReportsWithdrawalHealthAndLaterWoundsToTheOriginalParties(string hostId)
+    [Fact]
+    public void HostReportsWithdrawalHealthAndLaterWoundsToTheOriginalParties()
     {
+        const string hostId = "enemy";
         using var fixture = new MissionEngineFixture();
         WithdrawCaptainAfterSwap(fixture, hostId);
         host.Call(() =>

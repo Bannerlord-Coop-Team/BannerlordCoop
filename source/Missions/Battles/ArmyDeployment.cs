@@ -36,7 +36,6 @@ public interface IArmyDeploymentControls : IArmyDeployment, IDisposable
     void ReleaseHeroes();
     bool IsPlayerHero(Agent agent);
     bool CanSelectFormation(int slot);
-    int Generation(int slot);
     void Bind(IArmyDeploymentView view);
     void OpenLayout();
     void LayoutChanged();
@@ -66,7 +65,6 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
     private NetworkArmyLayout layout;
     private bool open;
     private bool dirty;
-    private bool readyRequested;
     private bool disposed;
 
     public BattleArmy Army => members.Army;
@@ -80,9 +78,8 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
     public bool HasView => View != null;
     public void UpdateHeroTargets() => View?.UpdateHeroTargets();
     public void ReleaseHeroes() => View?.ReleaseHeroes();
-    private bool Locked => readyRequested || LocalPlan?.Phase is ArmyPlanPhase.Frozen or ArmyPlanPhase.Active;
-    public bool CanEdit => IsLeader && open && !disposed && !Locked;
-    public bool CanClaim => open && !disposed && !Locked && plans.HasCurrentLayout(Army);
+    public bool CanEdit => IsLeader && open && !disposed && !plans.IsLayoutLocked;
+    public bool CanClaim => open && !disposed && !plans.IsLayoutLocked && plans.HasCurrentLayout(Army);
     public bool CanReady => CanClaim && (IsLeader || plans.CanTakeOver(Army));
     public bool CanFinish { get; private set; }
 
@@ -126,8 +123,6 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         if (CanFinish) return Command.CanOrder(slot);
         return View == null || CanEdit;
     }
-
-    public int Generation(int slot) => generations[slot];
 
     public void Bind(IArmyDeploymentView view) => View = view;
 
@@ -177,23 +172,27 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         if (disposed) return;
         if (roster.CheckPuppetTimeout(dt)) return;
         if (string.IsNullOrEmpty(session.HostControllerId)) return;
-        if (pendingInitial != null) ApplyInitial();
-        else if (LocalPlan?.Phase != ArmyPlanPhase.Initial)
+        if (pendingInitial != null)
         {
-            if (dirty) PublishLayout();
-            else if (open && IsRosterReady && recovery.NeedsReplay)
-            {
-                var initial = recovery.TryPrepareInitial(CaptureFormations);
-                if (initial != null) plans.Submit(initial);
-            }
+            ApplyInitial();
+            return;
         }
+        if (LocalPlan?.Phase == ArmyPlanPhase.Initial) return;
+        if (dirty)
+        {
+            PublishLayout(ready: false);
+            return;
+        }
+        if (!open || !IsRosterReady || !recovery.NeedsReplay) return;
+        var initial = recovery.TryPrepareInitial(CaptureFormations);
+        if (initial != null) plans.Submit(initial);
     }
 
-    private void PublishLayout()
+    private void PublishLayout(bool ready)
     {
         var slots = CaptureFormations();
         layout = new NetworkArmyLayout(session.InstanceId, Army.LeaderId, (layout?.Revision ?? 0) + 1,
-            slots, readyRequested, reserves.Split(slots));
+            slots, ready, reserves.Split(slots));
         dirty = false;
         plans.Submit(layout);
     }
@@ -233,7 +232,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         if (!CanClaim) return;
         var hero = Command.LocalHero();
         if (hero == null) return;
-        if (dirty) PublishLayout();
+        if (dirty) PublishLayout(ready: false);
         var target = layout?.Formations?.FirstOrDefault(f => f.Slot == slot);
         if (slot >= 0 && target == null) return;
 
@@ -252,9 +251,8 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         }
 
         // Take a fresh snapshot even if the final slider change and Ready ran in the same frame.
-        readyRequested = true;
         View?.LockLayout();
-        PublishLayout();
+        PublishLayout(ready: true);
         RefreshPermissions();
     }
 
@@ -271,7 +269,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
             return;
         }
         pendingInitial = null;
-        if (Locked)
+        if (plans.IsLayoutLocked)
         {
             View?.LockLayout();
             dirty = false;
@@ -355,6 +353,8 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
     {
         var formations = plan.Layout.Formations ?? Array.Empty<ArmyFormation>();
         var claims = plan.Claims ?? Array.Empty<ArmyClaim>();
+        if (formations.Any(slot => slot.Slot >= 0 && generations[slot.Slot] != slot.Generation))
+            View?.CancelSelection();
         View?.ApplySlots(formations);
         View?.ApplyClaims(claims);
         foreach (var formation in formations)

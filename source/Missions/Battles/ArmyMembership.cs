@@ -24,22 +24,27 @@ public interface IArmyMembers : IArmyMembership
     BattleArmy Army { get; }
     IEnumerable<string> Departed { get; }
     IEnumerable<string> Fallen { get; }
-    void Enter(BattleArmy[] armies);
     BattleArmy ArmyOf(string controllerId);
     BattleArmy ArmyLedBy(string leaderId);
     BattleArmy FindArmy(Agent agent);
+    string[] Survivors(BattleArmy army);
     string FirstSurvivor(BattleArmy army);
     bool IsDeparted(string controllerId);
     bool IsDisconnected(string controllerId);
     bool IsUnavailable(string controllerId);
-    // Enter through ArmyRoster.Depart so the registration barrier and recovery are updated too.
-    bool Depart(string controllerId, ArmyDeparture reason);
-    void Return(string controllerId);
     bool RecordFallen(string controllerId);
 }
 
+/// <summary>Only the roster changes participation, together with the private spawn barrier.</summary>
+public interface IArmyRosterMembers : IArmyMembers
+{
+    void Enter(BattleArmy[] armies);
+    bool Depart(string controllerId, ArmyDeparture reason);
+    void Return(string controllerId);
+}
+
 /// <summary>Campaign membership stays fixed during the battle, even when a player leaves or falls.</summary>
-public sealed class ArmyMembership : IArmyMembers
+public sealed class ArmyMembership : IArmyRosterMembers
 {
     private readonly IBattleSession session;
     private readonly Dictionary<string, ArmyDeparture> departed = new();
@@ -83,6 +88,8 @@ public sealed class ArmyMembership : IArmyMembers
 
     public bool IsDisconnected(string controllerId) =>
         departed.TryGetValue(controllerId, out var reason) && reason == ArmyDeparture.Disconnected;
+
+    public string[] Survivors(BattleArmy army) => army.Controllers.Where(id => !IsDeparted(id)).ToArray();
 
     public string FirstSurvivor(BattleArmy army) => army.Controllers.FirstOrDefault(id => !IsDeparted(id));
 

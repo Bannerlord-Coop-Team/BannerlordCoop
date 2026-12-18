@@ -18,6 +18,7 @@ namespace Missions.Battles;
 public interface IArmyPlanCoordinator : IDisposable
 {
     bool IsActive { get; }
+    bool IsLayoutLocked { get; }
     void OnHostAssigned();
     event Action<NetworkArmyPlan, NetworkArmyPlan> PlanReceived;
     event Action PermissionsChanged;
@@ -69,6 +70,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     public NetworkArmyPlan LocalPlan => members.Army != null && plans.TryGetValue(members.Army.LeaderId, out var plan) ? plan : null;
     public bool WaitingForArmies => Armies.Any(a => !plans.TryGetValue(a.LeaderId, out var plan)
         || plan.Phase != ArmyPlanPhase.Active);
+    public bool IsLayoutLocked => unconfirmedLayout?.Ready == true || LocalPlan?.Phase is ArmyPlanPhase.Frozen or ArmyPlanPhase.Active;
     public bool IsActive => Armies.Length != 0 && !WaitingForArmies;
 
     public ArmyPlanCoordinator(IBattleNetwork network, IMessageBroker broker, IBattleSession session,
@@ -229,6 +231,13 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         Publish(army, current.Layout, MergeClaim(current.Claims, claim));
     }
 
+    private static ArmyTransfer[] MergeTransfers(ArmyTransfer[] previous, ArmyTransfer[] moves)
+    {
+        var assignments = (previous ?? Array.Empty<ArmyTransfer>()).ToDictionary(move => move.AgentId);
+        foreach (var move in moves) assignments[move.AgentId] = move;
+        return assignments.Values.ToArray();
+    }
+
     internal static ArmyClaim[] MergeClaim(ArmyClaim[] current, ArmyClaim claim)
     {
         var claims = new List<ArmyClaim>(current ?? Array.Empty<ArmyClaim>());
@@ -271,13 +280,15 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         AdvanceAppliedPlans();
     }
 
+    private static int NextRevision(NetworkArmyPlan previous) => (previous?.Revision ?? 0) + 1;
+
     private void Broadcast(BattleArmy army, NetworkArmyLayout accepted, ArmyClaim[] claims,
         ArmyPlanPhase phase, ArmyTransfer[] transfers = null)
     {
         plans.TryGetValue(army.LeaderId, out var previous);
         claims ??= Array.Empty<ArmyClaim>();
         accepted = WithoutDisplacedCaptains(accepted, claims);
-        var plan = new NetworkArmyPlan(accepted, session.HostEpoch, (previous?.Revision ?? 0) + 1, claims, phase,
+        var plan = new NetworkArmyPlan(accepted, session.HostEpoch, NextRevision(previous), claims, phase,
             transfers: transfers ?? previous?.Transfers, instanceId: session.InstanceId, leaderId: army.LeaderId);
         if (phase is ArmyPlanPhase.Frozen or ArmyPlanPhase.Initial)
         {
@@ -450,7 +461,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         {
             var supply = payload.What;
             if (!CanReceive(supply.InstanceId, supply.HostEpoch)) return;
-            if (unconfirmedLayout?.Ready == true || LocalPlan?.Phase is ArmyPlanPhase.Frozen or ArmyPlanPhase.Active) return;
+            if (IsLayoutLocked) return;
             recovery.RestoreSupply(supply, roster.InitialSent);
             SupplyRestored?.Invoke();
         }, context: nameof(Handle_RestoreSupply));
@@ -612,8 +623,9 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         if (!IsCurrentHost(request.InstanceId, request.HostEpoch) || AwaitingSnapshots) return;
         var army = members.ArmyOf(request.ControllerId);
         if (army == null || !plans.TryGetValue(army.LeaderId, out var plan) || plan.Phase != ArmyPlanPhase.Active) return;
-        var moves = combat.Transfer(army, request);
+        long revision = ArmyCommand.AuthorityRevision(session.HostEpoch, NextRevision(plan));
+        var moves = combat.Transfer(army, request, revision);
         if (moves == null) return;
-        Publish(army, plan.Layout, plan.Claims, ArmyPlanPhase.Active, moves);
+        Publish(army, plan.Layout, plan.Claims, ArmyPlanPhase.Active, MergeTransfers(plan.Transfers, moves));
     }
 }

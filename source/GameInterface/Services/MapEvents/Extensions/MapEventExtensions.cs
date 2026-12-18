@@ -75,9 +75,6 @@ public static class MapEventExtensions
         => mapEvent?.IsFieldBattle == true && !mapEvent.IsNavalMapEvent &&
            party?.MapEvent == mapEvent && party.Army?.LeaderParty == party;
 
-    public static bool IsFieldBattleArmyMember(this MapEvent mapEvent, MobileParty party) =>
-        mapEvent.IsFieldBattleArmyLeader(party?.Army?.LeaderParty) && mapEvent.FindMapEventParty(party.Party) != null;
-
     /// <summary>Whether a player on either side waits for the server's results instead of applying its own: hideout and naval battles.</summary>
     public static bool WaitsForServerResults(this MapEvent mapEvent)
         => mapEvent.IsHideoutBattle || mapEvent.IsNavalMapEvent;

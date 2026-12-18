@@ -217,6 +217,7 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
     public void OpposingHostSharesOnlyItsRegrantedSupplyAfterFieldingTheFirstSoldier()
     {
         using var fixture = new MissionEngineFixture();
+        using var inquiries = new InquiryCapture();
         DisconnectLeaderDuringSetup(fixture, outsideHost: true);
         Tick(C, field: true);
         OpenMemberBLayout();
@@ -237,6 +238,8 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
         Assert.Single(network.NetworkSentMessages.GetMessages<NetworkRequestInitialArmyLayout>());
         Tick(C);
         Tick(B);
+        Assert.Equal(ArmyPlanPhase.Initial, MemberB.LocalPlan.Phase);
+        Assert.Empty(inquiries.Shown);
         clients[C].Call(MemberC.OpenLayout);
         clients[B].Call(() =>
         {
@@ -246,13 +249,25 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
             Assert.Equal(3, plan.Layout.Formations.SelectMany(f => f.Agents).Distinct().Count());
             Assert.Equal(16, Assert.Single(plan.Layout.Reserves.Single(p => p.PartyId == grants[A].PartyId).Seeds));
         });
+        var agreed = MemberB.LocalPlan.Layout;
         enemy.Call(() =>
         {
             var observer = battles[Enemy].ArmyDeployment;
             Assert.Null(observer.LocalPlan);
             Assert.False(observer.HasView);
             Assert.False(observer.CanEdit);
+            Assert.Single(inquiries.Shown).AffirmativeAction();
         });
+
+        foreach (int i in new[] { B, C })
+        {
+            clients[i].PumpGameThread();
+            var active = Assert.Single(clients[i].InternalMessages.GetMessages<NetworkArmyPlan>(),
+                plan => plan.Phase == ArmyPlanPhase.Active);
+            Assert.Equal(agreed.Revision, active.Layout.Revision);
+            Assert.Equal(agreed.Formations.SelectMany(slot => slot.Agents),
+                active.Layout.Formations.SelectMany(slot => slot.Agents));
+        }
     }
 
     private NetworkArmyPlan RegrantLeaderParty(int suppliedCount)
@@ -593,18 +608,18 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
             Assert.Equal(!restored, supplier.WasPlayerHeroSupplied());
         });
     }
+}
 
-    /// <summary>Observes the native prompt and retains its callback to exercise stale clicks.</summary>
-    private sealed class InquiryCapture : IDisposable
-    {
-        // Publicizer exposes the backing field with the event's name (CS0229).
-        private readonly System.Reflection.EventInfo show = typeof(InformationManager).GetEvent("OnShowInquiry")!;
-        public List<InquiryData> Shown { get; } = new();
+/// <summary>Observes the native prompt and retains its callback to exercise stale clicks.</summary>
+internal sealed class InquiryCapture : IDisposable
+{
+    // Publicizer exposes the backing field with the event's name (CS0229).
+    private readonly System.Reflection.EventInfo show = typeof(InformationManager).GetEvent("OnShowInquiry")!;
+    public List<InquiryData> Shown { get; } = new();
 
-        public InquiryCapture() => show.AddEventHandler(null, (Action<InquiryData, bool, bool>)Capture);
+    public InquiryCapture() => show.AddEventHandler(null, (Action<InquiryData, bool, bool>)Capture);
 
-        private void Capture(InquiryData inquiry, bool pause, bool prioritize) => Shown.Add(inquiry);
+    private void Capture(InquiryData inquiry, bool pause, bool prioritize) => Shown.Add(inquiry);
 
-        public void Dispose() => show.RemoveEventHandler(null, (Action<InquiryData, bool, bool>)Capture);
-    }
+    public void Dispose() => show.RemoveEventHandler(null, (Action<InquiryData, bool, bool>)Capture);
 }

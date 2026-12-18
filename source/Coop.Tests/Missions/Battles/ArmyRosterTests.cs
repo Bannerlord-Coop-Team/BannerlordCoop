@@ -63,6 +63,7 @@ public class ArmyRosterTests
         Assert.False(roster.CheckPuppetTimeout(12f));
         Assert.Equal(0, failures);
         Assert.True(roster.CheckPuppetTimeout(3f));
+        Assert.False(roster.IsReady);
         Assert.Equal(1, failures);
     }
 
@@ -76,15 +77,13 @@ public class ArmyRosterTests
             ["B"] = new PartyReserve("B", 1, entries, isReceiverPlayerParty: true),
         };
         var parties = new[] { "A", "B" };
-        var remaining = new List<PartyReserve>();
-
-        var result = ArmyRecovery.Reconcile(parties, grants, new[] { ("A", 2), ("B", 1) }, remaining);
+        var (result, remaining) = ArmyRecovery.Reconcile(parties, grants, new[] { ("A", 2), ("B", 1) });
 
         Assert.Equal(ArmyRosterResult.Valid, result);
         Assert.Equal(1, Assert.Single(remaining[0].Entries).Seed);
         Assert.Equal(2, Assert.Single(remaining[1].Entries).Seed);
         Assert.Equal(ArmyRosterResult.SupplyMismatch,
-            ArmyRecovery.Reconcile(parties, grants, new[] { ("A", 2), ("B", 2) }, new()));
+            ArmyRecovery.Reconcile(parties, grants, new[] { ("A", 2), ("B", 2) }).Result);
     }
 
     [Fact]

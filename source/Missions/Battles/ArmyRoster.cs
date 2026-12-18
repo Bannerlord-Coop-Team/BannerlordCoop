@@ -36,7 +36,7 @@ public sealed class ArmyRoster : IArmyRoster
     private readonly IBattleNetwork network;
     private readonly IMessageBroker broker;
     private readonly IBattleSession session;
-    private readonly IArmyMembers members;
+    private readonly IArmyRosterMembers members;
     private readonly INetworkAgentRegistry registry;
     private readonly IBattleAgentSpawnBatchCodec codec;
     private readonly IArmyReserves reserves;
@@ -55,7 +55,7 @@ public sealed class ArmyRoster : IArmyRoster
     public bool RevealHostTroops => Army != null && !Army.Controllers.Contains(session.HostControllerId)
         && session.IsOwn(members.FirstSurvivor(Army));
 
-    public ArmyRoster(IBattleNetwork network, IMessageBroker broker, IBattleSession session, IArmyMembers members,
+    public ArmyRoster(IBattleNetwork network, IMessageBroker broker, IBattleSession session, IArmyRosterMembers members,
         INetworkAgentRegistry registry, IBattleAgentSpawnBatchCodec codec, IArmyReserves reserves,
         IArmyRecovery recovery, Action endMission)
     {
@@ -148,7 +148,7 @@ public sealed class ArmyRoster : IArmyRoster
             bool outsideHolder = !Army.Controllers.Contains(holder);
             records.AddRange(buildRecords(holder).Where(r => outsideHolder || members.IsDeparted(r.OriginalOwnerControllerId)));
         }
-        var survivors = Army.Controllers.Where(id => !members.IsDeparted(id)).ToArray();
+        var survivors = members.Survivors(Army);
         var replay = new NetworkArmyRecoveryRoster(session.InstanceId, session.OwnControllerId,
             records.Select(r => r.AgentId).ToArray(), recovery.GetGrants(Army), survivors);
         recovery.RecordRecovery(replay);
@@ -236,7 +236,6 @@ public sealed class ArmyRoster : IArmyRoster
         pendingSeconds += dt;
         if (pendingSeconds < SpawnTimeoutSeconds) return false;
         Logger.Error("Could not field army agents {Agents}", pendingAgents.Keys);
-        pendingAgents.Clear();
         endMission();
         return true;
     }
