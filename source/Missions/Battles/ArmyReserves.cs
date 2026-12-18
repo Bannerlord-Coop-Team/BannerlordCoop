@@ -80,33 +80,33 @@ public class ArmyReserves : IArmyReserves
             group.Add(slot);
         }
 
-        // Space each slot's share through the whole wave, including waves smaller than the fielded army.
-        foreach (var split in byType.Values.Concat(byClass.Values)) Interleave(split);
-
+        // Every contributing party draws from the same rotations.
+        var typeRotations = byType.ToDictionary(pair => pair.Key, pair => Interleave(pair.Value));
+        var classRotations = byClass.ToDictionary(pair => pair.Key, pair => Interleave(pair.Value));
         var result = new List<ArmyReserveSlots>();
-        // Each split has its own round-robin cursor shared across all contributing parties.
-        var next = new Dictionary<List<int>, int>();
         foreach (var party in parties)
         {
             var slots = new byte[party.Entries.Length];
             for (int i = 0; i < slots.Length; i++)
             {
                 var troop = party.Entries[i];
-                if (!byType.TryGetValue(troop.CharacterId, out var split) && !byClass.TryGetValue(troop.FormationClass, out split))
+                if (!typeRotations.TryGetValue(troop.CharacterId, out var rotation)
+                    && !classRotations.TryGetValue(troop.FormationClass, out rotation))
                 {
                     slots[i] = (byte)troop.FormationClass;
                     continue;
                 }
-                next.TryGetValue(split, out int index);
-                slots[i] = (byte)split[index % split.Count];
-                next[split] = index + 1;
+                int slot = rotation.Dequeue();
+                rotation.Enqueue(slot);
+                slots[i] = (byte)slot;
             }
             result.Add(new ArmyReserveSlots(party.PartyId, party.Entries.Select(t => t.Seed).ToArray(), slots));
         }
         return result.ToArray();
     }
 
-    private static void Interleave(List<int> split)
+    // Space each slot's share through the whole wave, including waves smaller than the fielded army.
+    private static Queue<int> Interleave(List<int> split)
     {
         var ranked = new List<(int Slot, double Rank)>();
         foreach (var group in split.GroupBy(slot => slot))
@@ -114,8 +114,7 @@ public class ArmyReserves : IArmyReserves
             int count = group.Count();
             for (int i = 0; i < count; i++) ranked.Add((group.Key, (i + 0.5) / count));
         }
-        split.Clear();
-        foreach (var entry in ranked.OrderBy(pair => pair.Rank)) split.Add(entry.Slot);
+        return new Queue<int>(ranked.OrderBy(pair => pair.Rank).Select(pair => pair.Slot));
     }
 
     public void Commit(ArmyReserveSlots[] assignments)

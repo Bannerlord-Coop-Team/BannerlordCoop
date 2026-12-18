@@ -58,7 +58,7 @@ public class NetworkArmyPlan : IEvent
     }
 }
 
-/// <summary>A hero's captain or support seat, valid until the slot is rebuilt. A negative slot releases it.</summary>
+/// <summary>A hero's captain or support seat, valid until the slot is rebuilt. The unassigned slot releases it.</summary>
 [ProtoContract(SkipConstructor = true)]
 public class ArmyClaim
 {
@@ -67,6 +67,8 @@ public class ArmyClaim
     [ProtoMember(3)] public readonly int Slot;
     [ProtoMember(4)] public readonly int Generation;
     [ProtoMember(5)] public readonly bool Captain;
+
+    public bool IsRelease => Slot == ArmyFormation.UnassignedSlot;
 
     public ArmyClaim(string controllerId, Guid agentId, int slot, int generation, bool captain)
     {

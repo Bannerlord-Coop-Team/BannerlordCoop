@@ -34,6 +34,9 @@ public interface IBattleDeploymentCoordinator : IDisposable
     /// <summary>Whether the agent belongs to the local player's party or army, which stay private until commit.</summary>
     bool IsPrivateDeployment(Agent agent);
 
+    /// <summary>Whether the agent is an army troop that only the leader's layout may place until commit.</summary>
+    bool IsArmyPreview(Agent agent);
+
     /// <summary>
     /// The local player finished their own deployment (Start Battle): announce it to the mesh, mark the battle
     /// live if we are the host, and charge our own troops when no player agent leads them. On the first commit,
@@ -163,6 +166,8 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
 
     public bool IsPrivateDeployment(Agent agent) =>
         playerParties.IsLocalPartyAgent(agent) || armyDeployment.IsOwnArmyAgent(agent);
+
+    public bool IsArmyPreview(Agent agent) => !committed && armyDeployment.IsOwnArmyAgent(agent);
 
     // [All clients] The local player just finished their own deployment (Start Battle): the native
     // FinishDeployment un-paused our own troops and handed us our hero.

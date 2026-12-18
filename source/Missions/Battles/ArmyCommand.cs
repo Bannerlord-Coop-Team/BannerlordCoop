@@ -306,8 +306,7 @@ public class ArmyCommand : IArmyCommand
         if (Assign(info, move.Slot, revision, assignedMount) && info.Agent.IsRunningAway)
         {
             // The host selected this agent before the old owner's retreat crossed the decision.
-            info.Agent.IsRunningAway = false;
-            info.PanicNotified = false;
+            info.EndPanic();
         }
     }
 
@@ -340,10 +339,7 @@ public class ArmyCommand : IArmyCommand
         if (agent.IsRunningAway && !hostDecided) return false;
         if (members.PlayerController(army, agent) is string player)
         {
-            // A remote captain's orders never reach the host simulating a disconnected hero.
-            bool adoptedHere = !session.IsOwn(player) && session.IsOwn(info.CurrentAuthority);
-            if (IsActive && adoptedHere && agent.Formation is Formation formation && !CanOrder((int)formation.FormationIndex))
-                Charge(formation);
+            ChargeUncommandedHeroFormation(info, player);
             return false;
         }
 
@@ -376,6 +372,15 @@ public class ArmyCommand : IArmyCommand
         SetControl(agent, slot, local, riderChanged, mountChanged ? mount.Agent : null);
         if (IsActive && local && agent.Formation != null) SetOrders(agent.Formation, commander);
         return true;
+    }
+
+    // A remote captain's orders never reach the host simulating a disconnected player's hero.
+    private void ChargeUncommandedHeroFormation(CoopAgentInfo hero, string player)
+    {
+        if (!IsActive || session.IsOwn(player) || !session.IsOwn(hero.CurrentAuthority)) return;
+        var formation = hero.Agent.Formation;
+        if (formation == null || CanOrder((int)formation.FormationIndex)) return;
+        Charge(formation);
     }
 
     private void SetControl(Agent agent, int slot, bool local, bool riderChanged, Agent transferredMount)

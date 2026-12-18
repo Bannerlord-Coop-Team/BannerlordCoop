@@ -169,17 +169,10 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 builder.RegisterInstance(launcher.Object).As<ICoopFieldBattleLauncher>());
             defender.Call(() =>
             {
-                try
-                {
-                    ContainerProvider.SetContainer(launcherScope);
-                    GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
-                    launcher.Verify(l => l.OpenCoopFieldBattle(It.IsAny<MissionInitializerRecord>(),
-                        It.Is<BattleArmy[]>(armies => armies.Single().LeaderId == "defender")), Times.Once());
-                }
-                finally
-                {
-                    ContainerProvider.SetContainer(defender.Container);
-                }
+                ContainerProvider.SetContainer(launcherScope);
+                GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
+                launcher.Verify(l => l.OpenCoopFieldBattle(It.IsAny<MissionInitializerRecord>(),
+                    It.Is<BattleArmy[]>(armies => armies.Single().LeaderId == "defender")), Times.Once());
             });
         }
         finally

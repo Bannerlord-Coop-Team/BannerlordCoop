@@ -69,7 +69,7 @@ public class ArmyTransferTests : MissionTestEnvironment
     [InlineData(C, true)]
     [InlineData(A, false)]
     [InlineData(A, true)]
-    public void WithdrawalBetweenReadyAndStartHandsOtherPartiesSoldiersToHost(int leaving, bool alreadyAcknowledged)
+    public void WithdrawalBetweenReadyAndStartHandsOtherPartiesSoldiersToHost(int leaving, bool leaverAcknowledged)
     {
         using var fixture = new MissionEngineFixture();
         SplitRecruits(fixture, "B");
@@ -77,7 +77,8 @@ public class ArmyTransferTests : MissionTestEnvironment
         SendToHost(C, new NetworkArmyClaimRequest(battleId, "A", 1,
             new ArmyClaim("C", Guid.NewGuid(), slot: 1, generation: 0, captain: true)));
         int remaining = leaving == C ? A : C;
-        int held = alreadyAcknowledged ? remaining : leaving;
+        // Hold back one acknowledgment so the host can't activate before the withdrawal.
+        int held = leaverAcknowledged ? remaining : leaving;
         var link = clients[held].Resolve<MockBattleNetwork>();
         link.RouteMessages = false;
         clients[A].Call(battles[A].ArmyDeployment.RequestReady);
@@ -94,9 +95,10 @@ public class ArmyTransferTests : MissionTestEnvironment
         foreach (int i in new[] { remaining, Enemy, Ally, B })
         {
             clients[i].Call(() => clients[i].Resolve<IMessageBroker>().Publish(this, withdrawal));
-            if (i != B || alreadyAcknowledged) clients[i].PumpGameThread();
+            // Without the leaver's acknowledgment, its withdrawal starts the battle. FinishActivation pumps B's queued start.
+            if (i != B || leaverAcknowledged) clients[i].PumpGameThread();
         }
-        if (alreadyAcknowledged)
+        if (leaverAcknowledged)
         {
             Assert.Equal(ArmyPlanPhase.Frozen, battles[B].ArmyDeployment.LocalPlan.Phase);
             link.RouteMessages = true;

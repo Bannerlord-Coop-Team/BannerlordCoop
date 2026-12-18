@@ -233,7 +233,11 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
             {
                 var claim = claims.FirstOrDefault(c => c.AgentId == info.AgentId);
                 var target = claim == null ? null : view._allFormations[claim.Slot];
-                AssignHero(hero, target, claim?.Captain == true);
+                bool captain = claim?.Captain == true;
+                // The displaced NPC leaves the leader's layout, so it must be shared again.
+                if (captain && deployment.IsLeader && target.HasCaptain && !deployment.IsPlayerHero(target.Captain.Agent))
+                    deployment.LayoutChanged();
+                AssignHero(hero, target, captain);
             }
         }
     }
@@ -243,12 +247,7 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
         if (hero.CurrentAssignedFormationItem == target && hero.IsLeadingAFormation == captain) return;
 
         view.ClearHeroAssignment(hero);
-        if (captain)
-        {
-            if (deployment.IsLeader && target.HasCaptain && !deployment.IsPlayerHero(target.Captain.Agent))
-                deployment.LayoutChanged();
-            view.AssignCaptain(hero.Agent, target);
-        }
+        if (captain) view.AssignCaptain(hero.Agent, target);
         else target?.AddHeroTroop(hero);
     }
 }

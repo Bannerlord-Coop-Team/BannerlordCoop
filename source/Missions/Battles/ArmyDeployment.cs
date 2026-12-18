@@ -237,7 +237,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         if (hero == null) return;
         if (dirty) PublishLayout(ready: false);
         var target = layout?.Formations?.FirstOrDefault(f => f.Slot == slot);
-        if (slot >= 0 && target == null) return;
+        if (slot != ArmyFormation.UnassignedSlot && target == null) return;
 
         var claim = new ArmyClaim(session.OwnControllerId, hero.AgentId, slot, target?.Generation ?? 0, captain);
         var request = new NetworkArmyClaimRequest(session.InstanceId, Army.LeaderId, session.HostEpoch, claim);

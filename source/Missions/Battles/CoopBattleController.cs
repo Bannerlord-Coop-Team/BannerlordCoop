@@ -191,7 +191,7 @@ public class CoopBattleController : CoopMissionController
             EnqueueArmyAction, FinishArmyDeployment);
         var deployment = new BattleDeploymentCoordinator(network, messageBroker, session, ArmyDeployment, playerParties);
         Deployment = deployment;
-        coopMissionComponent.AgentMovementHandler.ConfigurePlacement(agent => !deployment.IsCommitted && members.IsOwnArmyAgent(agent));
+        coopMissionComponent.AgentMovementHandler.ConfigurePlacement(deployment.IsArmyPreview);
         ArmyHealth = new ArmyHealthReplicator(network, messageBroker, session, registry, members, () => ArmyPlans.AllArmiesActive);
 
         var resultCommitter = new BattleResultCommitter(network, relayNetwork, session, messageBroker);

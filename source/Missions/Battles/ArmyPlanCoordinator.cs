@@ -224,7 +224,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         string rejected = null;
         if (!HasCurrentLayout(army)) rejected = "layout unavailable";
         else if (members.IsDeparted(claim.ControllerId)) rejected = "member unavailable";
-        else if (claim.Slot >= 0 && !current.Layout.MatchesSlot(claim)) rejected = "slot rebuilt";
+        else if (!claim.IsRelease && !current.Layout.MatchesSlot(claim)) rejected = "slot rebuilt";
         if (rejected != null)
         {
             Logger.Debug("Ignored army claim from {Controller} for slot {Slot}: {Reason}", claim.ControllerId, claim.Slot, rejected);
@@ -240,7 +240,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     {
         var claims = new List<ArmyClaim>(current ?? Array.Empty<ArmyClaim>());
         claims.RemoveAll(c => c.ControllerId == claim.ControllerId || (claim.Captain && c.Captain && c.Slot == claim.Slot));
-        if (claim.Slot >= 0) claims.Add(claim);
+        if (!claim.IsRelease) claims.Add(claim);
         return claims.ToArray();
     }
 
