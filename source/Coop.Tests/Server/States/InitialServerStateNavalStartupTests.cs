@@ -1,6 +1,7 @@
 ﻿#if DEBUG
 using Common;
 using Common.Messaging;
+using Coop.Core.Common.Session;
 using Coop.Core.Server;
 using Coop.Core.Server.Services.Save;
 using Coop.Core.Server.States;
@@ -20,6 +21,8 @@ public sealed class InitialServerStateNavalStartupTests : IDisposable
 {
     private readonly bool previousRole = ModInformation.IsServer;
     private readonly bool previousNavalDlc = ModInformation.IsNavalEnabled;
+    private readonly string previousSave = ManagedServerConfig.SaveName;
+    private readonly int previousOwner = ManagedServerConfig.OwnerProcessId;
 
     public InitialServerStateNavalStartupTests()
     {
@@ -27,11 +30,15 @@ public sealed class InitialServerStateNavalStartupTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Start_LoadsNavalSaveOnlyWithNavalDlc(bool navalEnabled)
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(false, "ExplicitSave")]
+    [InlineData(true, "ExplicitSave")]
+    public void Start_LoadsDebugDefaultOnlyWithoutAnExplicitSave(bool navalEnabled, string saveName)
     {
         ModInformation.IsNavalEnabled = navalEnabled;
+        ManagedServerConfig.OwnerProcessId = 0;
+        ManagedServerConfig.SaveName = saveName;
         var game = new Mock<IGameStateInterface>();
         using var broker = new MessageBroker();
         using var state = new InitialServerState(Mock.Of<IServerLogic>(), broker, Mock.Of<IRegistryManager>(),
@@ -40,8 +47,8 @@ public sealed class InitialServerStateNavalStartupTests : IDisposable
 
         state.Start();
 
-        game.Verify(value => value.LoadGameOrStartNew("MP_Naval"), navalEnabled ? Times.Once() : Times.Never());
-        game.Verify(value => value.LoadGame("MP"), navalEnabled ? Times.Never() : Times.Once());
+        game.Verify(value => value.LoadGameOrStartNew("MP_Naval"), saveName == null && navalEnabled ? Times.Once() : Times.Never());
+        game.Verify(value => value.LoadGame("MP"), saveName == null && !navalEnabled ? Times.Once() : Times.Never());
         game.VerifyNoOtherCalls();
     }
 
@@ -49,6 +56,8 @@ public sealed class InitialServerStateNavalStartupTests : IDisposable
     {
         ModInformation.IsServer = previousRole;
         ModInformation.IsNavalEnabled = previousNavalDlc;
+        ManagedServerConfig.SaveName = previousSave;
+        ManagedServerConfig.OwnerProcessId = previousOwner;
     }
 }
 #endif

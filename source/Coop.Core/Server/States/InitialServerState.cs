@@ -2,6 +2,7 @@
 using Common.Logging;
 using Common.Messaging;
 using Coop.Core.Common;
+using Coop.Core.Common.Session;
 using Coop.Core.Server.Services.Save;
 using GameInterface.Registry;
 using GameInterface.Services.GameState.Interfaces;
@@ -87,6 +88,9 @@ public class InitialServerState : ServerStateBase
     public override void Start()
     {
 #if DEBUG
+        // StartServerLogic loads the explicit /coopsave after this state starts, even without an owner process.
+        if (ManagedServerConfig.HasAutoLoadSave) return;
+
         loadingInterface.ShowLoadingScreen();
         // The MP dev save predates NavalDLC, so a NavalDLC server loads MP_Naval instead, or starts a new campaign on a machine
         // that has no MP_Naval save.
