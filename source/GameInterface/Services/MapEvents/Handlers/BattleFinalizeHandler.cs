@@ -51,8 +51,7 @@ public interface IServerMapEventFinalizer
 /// server finalizes on an explicit leave (<see cref="NetworkMapEventFinalizeAttempted"/>) and automatically on a
 /// concluded victory (<see cref="MapEventConcluded"/>), deduping so <c>FinalizeEventAux</c> never runs twice, and
 /// tells every involved player to close its encounter (<see cref="NetworkClosePvpEncounter"/>). The requester-only
-/// <see cref="NetworkMapEventFinalized"/> reply remains as the no-player-party fallback. It also serves
-/// <see cref="IServerMapEventFinalizer"/>.
+/// <see cref="NetworkMapEventFinalized"/> reply remains as the no-player-party fallback.
 /// </summary>
 internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
 {
