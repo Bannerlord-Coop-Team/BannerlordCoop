@@ -51,7 +51,7 @@ public class PuppetRoutApplier : IPuppetRoutApplier
         ICoopMissionComponent coopMissionComponent,
         ICasualtyAttributionMap casualties,
         IBattleAgentFader fader,
-        IBattleInstanceLifecycle lifecycle = null)
+        IBattleInstanceLifecycle lifecycle)
     {
         this.messageBroker = messageBroker;
         this.coopMissionComponent = coopMissionComponent;
@@ -186,7 +186,7 @@ public class PuppetRoutApplier : IPuppetRoutApplier
         // FadeOut AVEs on a torn-down horse); a leftover riderless horse is handled by the mount sync.
         if (agent != null && agent.IsActive() && agent.Health > 0)
         {
-            lifecycle?.RecordPuppetRout(agent);
+            lifecycle.RecordPuppetRout(agent);
             bool hideMount = agent.HasMount && agent.MountAgent != null && agent.MountAgent.IsActive();
             fader.FadeOut(agent, hideInstantly: true, hideMount);
         }

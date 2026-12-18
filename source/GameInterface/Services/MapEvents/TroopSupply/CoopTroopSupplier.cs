@@ -357,7 +357,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         }
     }
 
-    /// <summary>Copy the remaining supply. Recovery also needs the fielded prefix to reconcile adopted troops.</summary>
+    /// <summary>Copy full grants including supplied counts. Use PartyReserve.Remaining() for unfielded entries.</summary>
     public IEnumerable<PartyReserve> GetArmyGrants(string[] partyIds)
     {
         var result = new List<PartyReserve>();

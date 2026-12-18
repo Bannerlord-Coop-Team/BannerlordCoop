@@ -52,7 +52,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
     private readonly IPlayerManager playerManager;
     private readonly ICoopMissionComponent coopMissionComponent;
     private readonly IBattleSession session;
-    private readonly IArmyMembership army;
+    private readonly IArmyMembership armyMembership;
     private readonly IBattleDeploymentCoordinator deployment;
     private readonly IAgentFormationAssigner formationAssigner;
     private readonly IMissionContext missionContext;
@@ -76,7 +76,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         IPlayerManager playerManager,
         ICoopMissionComponent coopMissionComponent,
         IBattleSession session,
-        IArmyMembership army,
+        IArmyMembership armyMembership,
         IBattleDeploymentCoordinator deployment,
         IAgentFormationAssigner formationAssigner,
         IMissionContext missionContext,
@@ -91,7 +91,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         this.playerManager = playerManager;
         this.coopMissionComponent = coopMissionComponent;
         this.session = session;
-        this.army = army;
+        this.armyMembership = armyMembership;
         this.deployment = deployment;
         this.formationAssigner = formationAssigner;
         this.missionContext = missionContext;
@@ -495,7 +495,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         }
 
         ConvertPuppetToHostAi(agent, activateAi);
-        if (!army.IsOwnArmyAgent(agent)
+        if (!armyMembership.IsOwnArmyAgent(agent)
             && !agent.IsRunningAway && agent.Formation != null && !IsShipCrew(agent.Formation) &&
             hideout?.PreserveStealthPosture != true && hideout?.HoldsSurrenderedDefenders != true)
             agent.Formation.SetMovementOrder(MovementOrder.MovementOrderCharge);
@@ -591,7 +591,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
 
                     ConvertPuppetToHostAi(agent, activateAi);
                     if (agent.Controller == AgentControllerType.AI) aiCount++;
-                    if (agent.Formation != null && !army.IsOwnArmyAgent(agent))
+                    if (agent.Formation != null && !armyMembership.IsOwnArmyAgent(agent))
                         formations.Add(agent.Formation);
                 }
 
@@ -676,7 +676,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         // Fall back to the troop-class default only if the puppet has no formation yet.
         var formation = agent.Formation ?? formationAssigner.Assign(agent);
         // Adopting a disconnected support hero must not delegate its captain's entire formation.
-        if (!army.IsOwnArmyAgent(agent)) formation?.SetControlledByAI(true);
+        if (!armyMembership.IsOwnArmyAgent(agent)) formation?.SetControlledByAI(true);
         // Published once its formation is set, so a naval battle can enlist the agent as its hull's crew.
         messageBroker.Publish(this, new BattleAgentAdopted(agent));
 

@@ -224,6 +224,39 @@ public class ArmyDeploymentTests : MissionTestEnvironment
             plan => plan.Phase == ArmyPlanPhase.Active);
     }
 
+    [Theory]
+    [InlineData("A", "C")]
+    [InlineData("C", "A")]
+    public void LeadersReadyLostWithTheHostReachesTheNextHostAndStartsOnce(string first, string second)
+    {
+        using var fixture = new MissionEngineFixture();
+        var (battleId, clients, controllers) = OpenArmyLayouts(fixture, new BattleHostAssignment("B", new[] { "A", "C" }, 1));
+        var leader = controllers["A"].ArmyDeployment;
+        var link = clients["A"].Resolve<MockBattleNetwork>();
+        clients["A"].Call(() => leader.Flush(0));
+        link.RouteMessages = false;
+        clients["A"].Call(leader.RequestReady);
+        var final = Assert.Single(link.NetworkSentMessages.GetMessages<NetworkArmyLayout>(), layout => layout.Ready);
+        Assert.False(leader.CanReady);
+        Assert.Equal(ArmyPlanPhase.Editing, controllers["C"].ArmyDeployment.LocalPlan.Phase);
+        link.RouteMessages = true;
+
+        var survivors = new[] { first, second };
+        foreach (var id in survivors)
+            clients[id].Call(() => clients[id].Resolve<IMessageBroker>().Publish(this, new MissionPeerDisconnected("B", battleId)));
+        var election = new NetworkBattleHostAssigned(battleId, "C", new[] { "A" }, 2);
+        foreach (var id in survivors)
+            clients[id].Call(() => clients[id].Resolve<IMessageBroker>().Publish(this, election));
+        foreach (var id in survivors) clients[id].PumpGameThread();
+
+        var active = Assert.Single(clients["A"].InternalMessages.GetMessages<NetworkArmyPlan>(),
+            plan => plan.Phase == ArmyPlanPhase.Active);
+        Assert.Equal(2, active.HostEpoch);
+        Assert.Equal(final.Revision, active.Layout.Revision);
+        Assert.True(active.Layout.Ready);
+        Assert.True(controllers["C"].ArmyDeployment.IsActive);
+    }
+
     [Fact]
     public void SuccessorRecoversTheOnlyFrozenCopyBeforeTheLastPeerLearnsItsNewHost()
     {
@@ -480,6 +513,73 @@ public class ArmyTransferTests : MissionTestEnvironment
         view.Verify(v => v.Finish(), Times.Once);
     }
 
+    [Fact]
+    public void HealthFromTheNewCaptainCanArriveBeforeTheReinforcement()
+    {
+        using var fixture = new MissionEngineFixture();
+        StartBattle(fixture, "A");
+        foreach (int i in members) clients[i].Call(battles[i].OnDeploymentFinished);
+        var supplier = clients[A].Resolve<MockBattleNetwork>();
+        supplier.NetworkSentMessages.Clear();
+        supplier.RouteMessages = false;
+        clients[A].Call(() => FieldWave(A, leaderSupply, 1));
+        var batch = Assert.Single(supplier.NetworkSentMessages.GetMessages<NetworkSpawnBattleAgents>());
+        supplier.RouteMessages = true;
+        clients[A].Call(() => supplier.Send("B", batch));
+
+        missions[B].Shell.MissionBehaviors.Add(battles[B]);
+        clients[B].Call(() =>
+        {
+            var reinforcement = Assert.Single(clients[B].Resolve<INetworkAgentRegistry>().GetAgents("B"),
+                info => info.Agent.Origin is CoopAgentOrigin origin && origin.UniqueSeed == 20);
+            reinforcement.Agent.Health -= 23;
+        });
+        var loss = Assert.Single(clients[C].InternalMessages.GetMessages<NetworkArmyHealth>());
+        var recipient = clients[C].Resolve<INetworkAgentRegistry>();
+        Assert.False(recipient.TryGetAgentInfo(loss.AgentId, out _));
+        clients[A].Call(() => supplier.Send("C", batch));
+        clients[C].Call(() =>
+        {
+            Assert.True(recipient.TryGetAgentInfo(loss.AgentId, out var puppet));
+            Assert.Equal(77f, puppet.Agent.Health);
+        });
+    }
+
+    [Fact]
+    public void TwoNonlethalHitsAcrossATransferKillTheSoldierOnceUnderItsNewOwner()
+    {
+        using var fixture = new MissionEngineFixture();
+        StartBattle(fixture, "A");
+        var mirrors = new Dictionary<(int Peer, Guid Soldier), MirrorAgent>();
+        foreach (int i in members)
+            foreach (var info in clients[i].Resolve<INetworkAgentRegistry>().GetAgents("B"))
+            {
+                Assert.True(AgentMirror.TryGet(info.Agent, out var mirror));
+                mirrors.Add((i, info.AgentId), mirror);
+            }
+
+        var victim = TransferAcrossHits("A", recipientDamage: 45f)[0].AgentId;
+        foreach (int i in members)
+        {
+            Assert.Equal(i == C ? 1 : 0, mirrors[(i, victim)].DieCalls);
+            Assert.False(mirrors[(i, victim)].IsActive);
+            var deaths = clients[i].Resolve<MockBattleNetwork>().NetworkSentMessages.GetMessages<NetworkBattleAgentDied>();
+            var casualties = clients[i].NetworkSentMessages.GetMessages<NetworkRequestBattleCasualty>();
+            if (i == C)
+            {
+                Assert.Equal(victim, Assert.Single(deaths).AgentId);
+                Assert.Equal(expected[victim].Party, Assert.Single(casualties).MapEventPartyId);
+            }
+            else
+            {
+                Assert.Empty(deaths);
+                Assert.Empty(casualties);
+            }
+        }
+    }
+
+    private const float SenderDamage = 58f;
+
     [Theory]
     [InlineData("A")]
     [InlineData("B")]
@@ -487,12 +587,40 @@ public class ArmyTransferTests : MissionTestEnvironment
     {
         using var fixture = new MissionEngineFixture();
         StartBattle(fixture, host);
+        const float recipientDamage = 19f;
+        var moved = TransferAcrossHits(host, recipientDamage);
+        var transferred = moved.Select(move => move.AgentId).ToHashSet();
+        Assert.Equal(5, transferred.Count);
+        Assert.All(transferred, id => Assert.Equal(0, expected[id].Slot));
+        foreach (var i in members)
+            clients[i].Call(() =>
+            {
+                var registry = clients[i].Resolve<INetworkAgentRegistry>();
+                foreach (var pair in expected)
+                {
+                    Assert.True(registry.TryGetAgentInfo(pair.Key, out var info));
+                    var origin = Assert.IsType<CoopAgentOrigin>(info.Agent.Origin);
+                    Assert.Equal(pair.Value.Party, origin.MapEventPartyId);
+                    Assert.Equal(pair.Value.Seed, origin.UniqueSeed);
+                    if (pair.Key == heroId)
+                    {
+                        Assert.Equal("B", info.CurrentAuthority);
+                        continue;
+                    }
+                    int slot = transferred.Contains(pair.Key) ? 1 : pair.Value.Slot;
+                    Assert.Equal(slot, (int)info.Agent.Formation.FormationIndex);
+                    Assert.Equal(slot == 0 ? "B" : "C", info.CurrentAuthority);
+                    if (!transferred.Contains(pair.Key)) continue;
+                    float damageTaken = SenderDamage + (pair.Key == moved[0].AgentId ? recipientDamage : 0f);
+                    Assert.Equal(100f - damageTaken, info.Agent.Health);
+                }
+            });
+    }
+
+    private ArmyTransfer[] TransferAcrossHits(string host, float recipientDamage)
+    {
         // The real health setter patch finds the active controller through Mission.Current.
         foreach (int i in members) missions[i].Shell.MissionBehaviors.Add(battles[i]);
-
-        const float startingHealth = 100f;
-        const float senderDamage = 58f;
-        const float recipientDamage = 19f;
         // Hold B's last damage on its own link until the host has accepted B's transfer.
         var sender = clients[B].Resolve<MockBattleNetwork>();
         sender.RouteMessages = false;
@@ -500,7 +628,7 @@ public class ArmyTransferTests : MissionTestEnvironment
         {
             var registry = clients[B].Resolve<INetworkAgentRegistry>();
             foreach (var agent in registry.GetAgents("B").Where(a => a.AgentId != heroId))
-                agent.Agent.Health -= senderDamage;
+                agent.Agent.Health -= SenderDamage;
         });
         var damage = sender.NetworkSentMessages.GetMessages<NetworkArmyHealth>().ToArray();
         var sourceIds = expected.Where(pair => pair.Value.Slot == 0 && pair.Key != heroId).Select(pair => pair.Key);
@@ -531,32 +659,7 @@ public class ArmyTransferTests : MissionTestEnvironment
         {
             foreach (var hit in damage) sender.SendAll(hit);
         });
-        var transferred = moved.Select(move => move.AgentId).ToHashSet();
-        Assert.Equal(5, transferred.Count);
-        Assert.All(transferred, id => Assert.Equal(0, expected[id].Slot));
-        foreach (var i in members)
-            clients[i].Call(() =>
-            {
-                var registry = clients[i].Resolve<INetworkAgentRegistry>();
-                foreach (var pair in expected)
-                {
-                    Assert.True(registry.TryGetAgentInfo(pair.Key, out var info));
-                    var origin = Assert.IsType<CoopAgentOrigin>(info.Agent.Origin);
-                    Assert.Equal(pair.Value.Party, origin.MapEventPartyId);
-                    Assert.Equal(pair.Value.Seed, origin.UniqueSeed);
-                    if (pair.Key == heroId)
-                    {
-                        Assert.Equal("B", info.CurrentAuthority);
-                        continue;
-                    }
-                    int slot = transferred.Contains(pair.Key) ? 1 : pair.Value.Slot;
-                    Assert.Equal(slot, (int)info.Agent.Formation.FormationIndex);
-                    Assert.Equal(slot == 0 ? "B" : "C", info.CurrentAuthority);
-                    if (!transferred.Contains(pair.Key)) continue;
-                    float damageTaken = senderDamage + (pair.Key == moved[0].AgentId ? recipientDamage : 0f);
-                    Assert.Equal(startingHealth - damageTaken, info.Agent.Health);
-                }
-            });
+        return moved;
     }
 
     [Fact]
@@ -610,7 +713,7 @@ public class ArmyTransferTests : MissionTestEnvironment
                 foreach (var move in interrupted.Transfers)
                 {
                     Assert.True(registry.TryGetAgentInfo(move.AgentId, out var info));
-                    string commander = move.Slot == 1 ? "C" : move.Slot == 0 ? "B" : "A";
+                    string commander = move.Slot switch { 0 => "B", 1 => "C", _ => "A" };
                     Assert.Equal(commander == host ? successor : commander, info.CurrentAuthority);
                     Assert.Equal(move.Slot, (int)info.Agent.Formation.FormationIndex);
                     Assert.Equal(ArmyCommand.AuthorityRevision(2) + (commander == host ? 1 : 0), info.AuthorityRevision);

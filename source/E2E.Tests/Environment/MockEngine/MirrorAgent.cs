@@ -18,6 +18,7 @@ public sealed class MirrorAgent
     public float Health { get; set; } = 100f;
     public bool IsActive { get; set; } = true;
     public bool IsHuman { get; set; } = true;
+    public int DieCalls { get; set; }
     public bool WasKilled { get; set; }
     public int BloodBurstCalls { get; set; }
     public int OnFleeingCalls { get; set; }

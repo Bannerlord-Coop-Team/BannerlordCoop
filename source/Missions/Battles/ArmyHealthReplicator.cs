@@ -67,8 +67,7 @@ public sealed class ArmyHealthReplicator : IArmyHealthReplicator
         GameThread.RunSafe(() =>
         {
             var update = payload.What;
-            // The positive test also rejects NaN.
-            if (disposed || update.InstanceId != session.InstanceId || !(update.Health > 0)) return;
+            if (disposed || update.InstanceId != session.InstanceId) return;
             if (registry.TryGetAgentInfo(update.AgentId, out var info)) ApplyHealth(info, info.Agent.Health - update.Damage, update.Revision);
             else if (!pendingHealth.TryGetValue(update.AgentId, out var hp) || update.Health < hp)
                 pendingHealth[update.AgentId] = update.Health;

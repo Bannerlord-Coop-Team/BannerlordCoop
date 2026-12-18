@@ -37,7 +37,7 @@ public class BattleDamageRouter : IBattleDamageRouter
     private static readonly ILogger Logger = LogManager.GetLogger<BattleDamageRouter>();
 
     private readonly IBattleNetwork network;
-    private readonly IArmyMembership army;
+    private readonly IArmyMembership armyMembership;
     private readonly IMessageBroker messageBroker;
     private readonly ICoopMissionComponent coopMissionComponent;
     private readonly IBattleSession session;
@@ -146,10 +146,10 @@ public class BattleDamageRouter : IBattleDamageRouter
         IPuppetMountStateRepairer puppetMountStateRepairer,
         IBattleDamageDataMapper battleDamageDataMapper,
         IPuppetVisibilityDiagnostics visibilityDiagnostics,
-        IArmyMembership army)
+        IArmyMembership armyMembership)
     {
         this.network = network;
-        this.army = army;
+        this.armyMembership = armyMembership;
         this.messageBroker = messageBroker;
         this.coopMissionComponent = coopMissionComponent;
         this.session = session;
@@ -425,7 +425,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         NetworkApplyBattleDamage damage)
     {
         var agent = victim.Agent;
-        if (army.IsArmyAgent(agent))
+        if (armyMembership.IsArmyAgent(agent))
             damage = damage.ForAuthority(victim);
 
         string authorityControllerId = victim.CurrentAuthority;

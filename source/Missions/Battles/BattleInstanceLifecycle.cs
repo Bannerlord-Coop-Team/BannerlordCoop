@@ -55,7 +55,7 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
     private readonly INetworkWorldItemRegistry worldItemRegistry;
     private readonly IBattleSession session;
     private readonly IMissionContext missionContext;
-    private readonly IArmyMembership army;
+    private readonly IArmyMembership armyMembership;
     private readonly Func<string, IReadOnlyList<CoopTroopSupplier>> suppliers;
     private bool healthReported;
     private readonly Dictionary<string, Dictionary<int, float>> healthByParty = new();
@@ -71,7 +71,7 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
         INetworkWorldItemRegistry worldItemRegistry,
         IBattleSession session,
         IMissionContext missionContext,
-        IArmyMembership army,
+        IArmyMembership armyMembership,
         Func<string, IReadOnlyList<CoopTroopSupplier>> suppliers)
     {
         this.network = network;
@@ -82,7 +82,7 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
         this.worldItemRegistry = worldItemRegistry;
         this.session = session;
         this.missionContext = missionContext;
-        this.army = army;
+        this.armyMembership = armyMembership;
         this.suppliers = suppliers;
 
         messageBroker.Subscribe<PlayerEnteredBattle>(Handle_PlayerEnteredBattle);
@@ -188,7 +188,7 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
     // Hero callbacks follow simulation. Army roster health always follows the original supplier.
     private bool ReportsHealth(string partyId, bool ownsHealth, IReadOnlyList<CoopTroopSupplier> currentSuppliers)
     {
-        if (!army.IsArmyParty(partyId)) return ownsHealth;
+        if (!armyMembership.IsArmyParty(partyId)) return ownsHealth;
         foreach (var supplier in currentSuppliers)
             if (supplier.ContainsParty(partyId)) return true;
         return false;
@@ -211,7 +211,7 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
         if (healthReported || agent?.Origin is not CoopAgentOrigin origin || origin.MapEventPartyId == null
             || !agent.IsActive() || !(agent.Health > 0f)
             || !coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)
-            || (info.CurrentAuthority != session.HostControllerId && !army.IsArmyParty(origin.MapEventPartyId))) return;
+            || (info.CurrentAuthority != session.HostControllerId && !armyMembership.IsArmyParty(origin.MapEventPartyId))) return;
         // A successor needs its last observed holder health if that holder drops before replying.
         if (!withdrawnByParty.TryGetValue(origin.MapEventPartyId, out var survivors))
             withdrawnByParty[origin.MapEventPartyId] = survivors = new Dictionary<int, float>();
@@ -237,7 +237,7 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
                 var survivors = new Dictionary<int, float>(routed);
                 // After a disconnect the host can supply an army party another captain still commands.
                 var registry = coopMissionComponent.AgentRegistry;
-                var agents = army.IsArmyParty(partyId)
+                var agents = armyMembership.IsArmyParty(partyId)
                     ? registry.GetControllerIds().SelectMany(registry.GetAgents)
                     : registry.GetAgents(session.OwnControllerId);
                 foreach (var info in agents)

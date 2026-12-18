@@ -6,24 +6,32 @@ using TaleWorlds.Localization;
 
 namespace Missions.Battles;
 
-/// <summary>Shows or withdraws the outside host's Ready action as membership changes.</summary>
-public interface IArmyReadyInquiry : IDisposable
-{
-    void Refresh(BattleArmy army, bool hasLayout, Action<BattleArmy> ready);
-}
-
 /// <summary>An outside host can start an army without opening its private deployment view.</summary>
-internal sealed class ArmyReadyInquiry : IArmyReadyInquiry
+internal sealed class ArmyReadyInquiry : IDisposable
 {
+    private readonly IArmyPlanCoordinator plans;
     private BattleArmy current;
 
-    public void Refresh(BattleArmy army, bool hasLayout, Action<BattleArmy> ready)
+    public ArmyReadyInquiry(IArmyPlanCoordinator plans)
     {
+        this.plans = plans;
+        plans.PermissionsChanged += Refresh;
+    }
+
+    public void Dispose()
+    {
+        plans.PermissionsChanged -= Refresh;
+        Hide();
+    }
+
+    private void Refresh()
+    {
+        var army = plans.OutsideFallback;
         if (army == current) return;
-        Dispose();
+        Hide();
         current = army;
         if (army == null) return;
-        var question = hasLayout
+        var question = plans.HasLayout(army)
             ? new TextObject("{=str_coop_army_start}Start the battle with the last confirmed deployment?")
             : new TextObject("{=str_coop_army_start_ai}Start the battle with the army under AI control?");
         InformationManager.ShowInquiry(new InquiryData(
@@ -32,11 +40,11 @@ internal sealed class ArmyReadyInquiry : IArmyReadyInquiry
             {
                 if (current != army) return;
                 current = null;
-                ready(army);
+                plans.FreezeFallback(army);
             }, null));
     }
 
-    public void Dispose()
+    private void Hide()
     {
         if (current == null) return;
         current = null;

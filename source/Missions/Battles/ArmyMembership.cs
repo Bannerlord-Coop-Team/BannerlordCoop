@@ -32,6 +32,7 @@ public interface IArmyMembers : IArmyMembership
     bool IsDeparted(string controllerId);
     bool IsDisconnected(string controllerId);
     bool IsUnavailable(string controllerId);
+    // Enter through ArmyRoster.Depart so the registration barrier and recovery are updated too.
     bool Depart(string controllerId, ArmyDeparture reason);
     void Return(string controllerId);
     bool RecordFallen(string controllerId);

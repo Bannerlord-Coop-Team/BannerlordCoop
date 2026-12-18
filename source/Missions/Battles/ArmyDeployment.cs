@@ -56,7 +56,6 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
     private readonly IArmyRecovery recovery;
     private readonly Action finishDeployment;
     private readonly IArmyReserves reserves;
-    private readonly IArmyReadyInquiry inquiry;
     private readonly IArmyMembers members;
     private readonly IArmyRoster roster;
     private readonly IArmyPlanCoordinator plans;
@@ -89,7 +88,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
 
     public ArmyDeployment(IMessageBroker broker, IBattleSession session,
         INetworkAgentRegistry registry, IAgentFormationAssigner assigner, IArmyRecovery recovery,
-        IArmyMembers members, IArmyRoster roster, IArmyReserves reserves, IArmyPlanCoordinator plans, IArmyReadyInquiry inquiry,
+        IArmyMembers members, IArmyRoster roster, IArmyReserves reserves, IArmyPlanCoordinator plans,
         Func<IArmyCommand> command, Action<Action> enqueue, Action finishDeployment)
     {
         this.broker = broker;
@@ -102,7 +101,6 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         this.members = members;
         this.roster = roster;
         this.plans = plans;
-        this.inquiry = inquiry;
         this.command = command;
         this.enqueue = enqueue;
         plans.PlanReceived += Receive;
@@ -118,7 +116,6 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         plans.PermissionsChanged -= RefreshPermissions;
         broker.Unsubscribe<BattleAgentFormationChanged>(Handle_FormationChanged);
         plans.SupplyRestored -= LayoutChanged;
-        inquiry.Dispose();
         View = null;
     }
 
@@ -173,11 +170,13 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         dirty = true;
     }
 
-    public bool IsPlayerHero(Agent agent) => Command?.IsPlayerHero(agent) == true;
+    public bool IsPlayerHero(Agent agent) => Command.IsPlayerHero(agent);
 
     public void Flush(float dt)
     {
-        if (disposed || roster.CheckPuppetTimeout(dt) || string.IsNullOrEmpty(session.HostControllerId)) return;
+        if (disposed) return;
+        if (roster.CheckPuppetTimeout(dt)) return;
+        if (string.IsNullOrEmpty(session.HostControllerId)) return;
         if (pendingInitial != null) ApplyInitial();
         else if (LocalPlan?.Phase != ArmyPlanPhase.Initial)
         {
@@ -259,12 +258,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         RefreshPermissions();
     }
 
-    private void RefreshPermissions()
-    {
-        View?.RefreshPermissions();
-        var outside = plans.OutsideFallback;
-        inquiry.Refresh(outside, outside != null && plans.HasLayout(outside), plans.FreezeFallback);
-    }
+    private void RefreshPermissions() => View?.RefreshPermissions();
 
     public void CatchUp(string controllerId) => plans.CatchUp(controllerId);
 
@@ -286,19 +280,10 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         if (plan.Layout != null && plan.Phase != ArmyPlanPhase.Active)
         {
             bool newHost = plan.HostEpoch != previous?.HostEpoch;
-            if (newHost && ResendLeaderLayout(plan)) return;
             ApplySynchronizedLayout(plan, newHost);
         }
         RefreshPermissions();
         ApplyDecision(plan);
-    }
-
-    private bool ResendLeaderLayout(NetworkArmyPlan plan)
-    {
-        if (!IsLeader || plan.Phase != ArmyPlanPhase.Editing || layout == null) return false;
-        if (layout.Revision <= plan.Layout.Revision) return false;
-        plans.Submit(layout);
-        return true;
     }
 
     private void ApplySynchronizedLayout(NetworkArmyPlan plan, bool newHost)

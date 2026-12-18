@@ -12,6 +12,7 @@ using GameInterface.Services.MapEvents;
 using HarmonyLib;
 using Missions;
 using Missions.Battles;
+using Moq;
 using Missions.Data;
 using Missions.Messages;
 using TaleWorlds.Core;
@@ -46,7 +47,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
                 broker,
                 peer.Resolve<ICoopMissionComponent>(),
                 new CasualtyAttributionMap(),
-                new BattleAgentFader());
+                new BattleAgentFader(), Mock.Of<IBattleInstanceLifecycle>());
 
             broker.Publish(this, new NetworkBattleAgentRouted(agentId));
             applier.DrainPendingRouts();
@@ -83,7 +84,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
                 broker,
                 peer.Resolve<ICoopMissionComponent>(),
                 new CasualtyAttributionMap(),
-                new BattleAgentFader());
+                new BattleAgentFader(), Mock.Of<IBattleInstanceLifecycle>());
 
             broker.Publish(this, new NetworkBattleAgentFleeing(agentId, 0));
             applier.DrainPendingRouts();
@@ -128,7 +129,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
                 broker,
                 peer.Resolve<ICoopMissionComponent>(),
                 new CasualtyAttributionMap(),
-                new BattleAgentFader());
+                new BattleAgentFader(), Mock.Of<IBattleInstanceLifecycle>());
 
             peerAgent = mock.SpawnAgent(
                 new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
@@ -560,7 +561,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
                 broker,
                 peer.Resolve<ICoopMissionComponent>(),
                 new CasualtyAttributionMap(),
-                new BattleAgentFader());
+                new BattleAgentFader(), Mock.Of<IBattleInstanceLifecycle>());
 
             var agentId = Guid.NewGuid();
             broker.Publish(this, new NetworkBattleAgentRetreatState(agentId, false, 0));
@@ -593,7 +594,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
                 broker,
                 peer.Resolve<ICoopMissionComponent>(),
                 new CasualtyAttributionMap(),
-                new BattleAgentFader());
+                new BattleAgentFader(), Mock.Of<IBattleInstanceLifecycle>());
 
             var agentId = Guid.NewGuid();
             broker.Publish(this, new NetworkBattleAgentRetreatState(agentId, false, 0));
@@ -625,7 +626,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
                 broker,
                 peer.Resolve<ICoopMissionComponent>(),
                 new CasualtyAttributionMap(),
-                new BattleAgentFader());
+                new BattleAgentFader(), Mock.Of<IBattleInstanceLifecycle>());
 
             var agentId = Guid.NewGuid();
             var puppet = mock.SpawnAgent(
@@ -669,7 +670,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
                 broker,
                 peer.Resolve<ICoopMissionComponent>(),
                 new CasualtyAttributionMap(),
-                new BattleAgentFader());
+                new BattleAgentFader(), Mock.Of<IBattleInstanceLifecycle>());
 
             var runningAwayId = Guid.NewGuid();
             var ralliedId = Guid.NewGuid();

@@ -14,7 +14,7 @@ public interface IArmyCombat : IDisposable
     IArmyCommand Command { get; }
     void Enter(BattleArmy[] armies);
     void Activate(NetworkArmyPlan plan);
-    ArmyTransfer[] Transfer(BattleArmy army, NetworkArmyTransferRequest request, out string rejection);
+    ArmyTransfer[] Transfer(BattleArmy army, NetworkArmyTransferRequest request);
     bool AssignReinforcement(CoopAgentInfo info);
     void OnPuppetRegistered(CoopAgentInfo info);
     void OnFallen(Agent agent);
@@ -89,11 +89,10 @@ public sealed class ArmyCombat : IArmyCombat
         });
     }
 
-    public ArmyTransfer[] Transfer(BattleArmy army, NetworkArmyTransferRequest request, out string rejection)
+    public ArmyTransfer[] Transfer(BattleArmy army, NetworkArmyTransferRequest request)
     {
-        rejection = "duplicate request";
         if (!transferRequests.Add(request.RequestId)) return null;
-        return commands[army.LeaderId].Transfer(request, out rejection);
+        return commands[army.LeaderId].Transfer(request);
     }
 
     public void OnPuppetRegistered(CoopAgentInfo info)

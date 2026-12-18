@@ -28,7 +28,7 @@ public interface IArmyRoster : IDisposable
     void PublishToJoiner(Func<string, List<BattleAgentSpawnData>> buildRecords, string joining);
 }
 
-/// <summary>The private spawn barrier and the party grants used to verify a survivor's initial layout.</summary>
+/// <summary>Tracks private roster previews and the agents still waiting for registration.</summary>
 public sealed class ArmyRoster : IArmyRoster
 {
     private const float SpawnTimeoutSeconds = 15f;
@@ -76,7 +76,6 @@ public sealed class ArmyRoster : IArmyRoster
         if (Army == null) return;
         foreach (var id in Army.Controllers)
             if (!session.IsOwn(id)) waitingFor.Add(id);
-        broker.Subscribe<NetworkRequestInitialArmyLayout>(Handle_RequestInitial);
         broker.Subscribe<NetworkArmyRoster>(Handle_Roster);
         broker.Subscribe<NetworkArmyRecoveryRoster>(Handle_RecoveryRoster);
     }
@@ -85,7 +84,6 @@ public sealed class ArmyRoster : IArmyRoster
     {
         disposed = true;
         if (Army == null) return;
-        broker.Unsubscribe<NetworkRequestInitialArmyLayout>(Handle_RequestInitial);
         broker.Unsubscribe<NetworkArmyRoster>(Handle_Roster);
         broker.Unsubscribe<NetworkArmyRecoveryRoster>(Handle_RecoveryRoster);
     }
@@ -188,14 +186,6 @@ public sealed class ArmyRoster : IArmyRoster
             recovery.RecordRecovery(roster);
             ExpectAgents(roster.Agents, roster.ControllerId);
         }, context: nameof(Handle_RecoveryRoster));
-    }
-
-    private void Handle_RequestInitial(MessagePayload<NetworkRequestInitialArmyLayout> payload)
-    {
-        GameThread.RunSafe(() =>
-        {
-            if (!disposed) recovery.RequestInitial(payload.What);
-        }, context: nameof(Handle_RequestInitial));
     }
 
     public void ReceivePlan(NetworkArmyPlan plan)

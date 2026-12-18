@@ -174,7 +174,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                     ContainerProvider.SetContainer(launcherScope);
                     GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
                     launcher.Verify(l => l.OpenCoopFieldBattle(It.IsAny<MissionInitializerRecord>(),
-                        It.IsAny<BattleArmy[]>()), Times.Once());
+                        It.Is<BattleArmy[]>(armies => armies.Single().LeaderId == "defender")), Times.Once());
                 }
                 finally
                 {

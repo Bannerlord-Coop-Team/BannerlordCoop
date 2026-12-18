@@ -159,7 +159,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
     // Own-party troops are withheld until the local deployment commit (#4); everything else — the host's
     // NPC/AI — is replicated immediately so it shows frozen on every client during deployment (#1).
     public bool ShouldWithhold(Agent agent, bool isOwnPartyTroop) =>
-        !committed && (isOwnPartyTroop || (agent != null && armyDeployment.IsOwnArmyAgent(agent)));
+        !committed && (isOwnPartyTroop || armyDeployment.IsOwnArmyAgent(agent));
 
     // [All clients] The local player just finished their own deployment (Start Battle): the native
     // FinishDeployment un-paused our own troops and handed us our hero.

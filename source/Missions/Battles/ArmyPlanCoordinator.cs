@@ -49,13 +49,13 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     private readonly IArmyMembers members;
     private readonly IArmyRecovery recovery;
     private readonly IArmyCombat combat;
-    private readonly HashSet<string> recovering = new();
+    private readonly HashSet<string> awaitingSnapshots = new();
     private readonly HashSet<string> awaitingApplication = new();
     private readonly Dictionary<string, NetworkArmyPlan> plans = new();
     private readonly Dictionary<string, NetworkArmyPlan> futurePlans = new();
     private readonly Dictionary<string, NetworkArmyLayout> pendingLayouts = new();
     private NetworkArmyLayout unconfirmedLayout;
-    private int recoveryEpoch;
+    private int successionEpoch;
     private int publicationsInProgress;
     private bool disposed;
 
@@ -63,7 +63,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     public event Action PermissionsChanged;
     public event Action SupplyRestored;
 
-    private bool IsRecovering => recovering.Count != 0;
+    private bool AwaitingSnapshots => awaitingSnapshots.Count != 0;
     private bool IsPublishing => publicationsInProgress != 0;
     private BattleArmy[] Armies => members.Armies;
     public NetworkArmyPlan LocalPlan => members.Army != null && plans.TryGetValue(members.Army.LeaderId, out var plan) ? plan : null;
@@ -102,6 +102,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         broker.Unsubscribe<NetworkArmyPlan>(Handle_Plan);
         broker.Unsubscribe<NetworkArmyPlanSnapshot>(Handle_Snapshot);
         broker.Unsubscribe<NetworkArmyPlanApplied>(Handle_Applied);
+        broker.Unsubscribe<NetworkRequestInitialArmyLayout>(Handle_RequestInitial);
         broker.Unsubscribe<NetworkInitialArmyLayout>(Handle_InitialLayout);
         broker.Unsubscribe<NetworkArmyTransferRequest>(Handle_Transfer);
         broker.Unsubscribe<NetworkBattleTroopReserve>(Handle_Grant);
@@ -126,12 +127,13 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         broker.Subscribe<NetworkArmyPlan>(Handle_Plan);
         broker.Subscribe<NetworkArmyPlanSnapshot>(Handle_Snapshot);
         broker.Subscribe<NetworkArmyPlanApplied>(Handle_Applied);
+        broker.Subscribe<NetworkRequestInitialArmyLayout>(Handle_RequestInitial);
         broker.Subscribe<NetworkInitialArmyLayout>(Handle_InitialLayout);
         broker.Subscribe<NetworkArmyTransferRequest>(Handle_Transfer);
         broker.Subscribe<NetworkBattleTroopReserve>(Handle_Grant);
     }
 
-    public bool HasCurrentLayout(BattleArmy army) => !IsRecovering
+    public bool HasCurrentLayout(BattleArmy army) => !AwaitingSnapshots
         && plans.TryGetValue(army.LeaderId, out var plan) && plan.HostEpoch == session.HostEpoch
         && plan.Phase == ArmyPlanPhase.Editing;
 
@@ -140,7 +142,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
 
     public bool CanTakeOver(BattleArmy army)
     {
-        if (!session.IsLocalHost || !members.IsDeparted(army.LeaderId) || IsRecovering) return false;
+        if (!session.IsLocalHost || !members.IsDeparted(army.LeaderId) || AwaitingSnapshots) return false;
         if (HasLayout(army)) return HasCurrentLayout(army);
 
         // Only campaign-confirmed loss of the whole army permits a layout-free AI start.
@@ -166,7 +168,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
 
     public void RequestTransfer(int[] sources, int destination, int count)
     {
-        if (combat.Command?.IsActive != true || string.IsNullOrEmpty(session.HostControllerId)) return;
+        if (!combat.Command.IsActive || string.IsNullOrEmpty(session.HostControllerId)) return;
         var request = new NetworkArmyTransferRequest(session.InstanceId, session.HostEpoch, session.OwnControllerId,
             sources, destination, count);
         SendToHost(request, AcceptTransfer);
@@ -186,7 +188,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     {
         if (disposed || next.InstanceId != session.InstanceId || members.IsDeparted(next.LeaderId)) return;
         // The leader may learn the election before the host receives the server's assignment.
-        if (session.HostControllerId == null || IsRecovering)
+        if (session.HostControllerId == null || AwaitingSnapshots)
         {
             pendingLayouts[next.LeaderId] = next;
             return;
@@ -297,7 +299,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
 
     private void AdvanceAppliedPlans()
     {
-        if (!session.IsLocalHost || IsRecovering || IsPublishing) return;
+        if (!session.IsLocalHost || AwaitingSnapshots || IsPublishing) return;
         PromoteAppliedInitialLayouts();
         ActivateWhenAllFrozenApplied();
     }
@@ -357,9 +359,17 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         if (plan.Phase == ArmyPlanPhase.Active) combat.Activate(plan);
         if (members.Army?.LeaderId == plan.LeaderId)
         {
-            if (plan.Layout?.Revision >= unconfirmedLayout?.Revision || plan.Phase == ArmyPlanPhase.Active)
-                unconfirmedLayout = null;
+            bool confirmed = unconfirmedLayout != null && plan.Layout != null
+                && plan.Layout.Revision >= unconfirmedLayout.Revision;
+            if (confirmed || plan.Phase == ArmyPlanPhase.Active) unconfirmedLayout = null;
             roster.ReceivePlan(plan);
+
+            // A successor may replay an older edit while our last change or Ready is still in flight.
+            if (plan.HostEpoch != previous?.HostEpoch && plan.Phase == ArmyPlanPhase.Editing && unconfirmedLayout != null)
+            {
+                Submit(unconfirmedLayout);
+                return;
+            }
             PlanReceived?.Invoke(plan, previous);
         }
         else PermissionsChanged?.Invoke();
@@ -396,7 +406,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     {
         if (disposed || instanceId != session.InstanceId || !roster.Depart(controllerId, reason)) return;
         awaitingApplication.Remove(controllerId);
-        if (recovering.Remove(controllerId) && !IsRecovering) CompleteRecovery();
+        if (awaitingSnapshots.Remove(controllerId) && !AwaitingSnapshots) CompleteSuccession();
         foreach (var army in Armies)
             if (army.Controllers.Contains(controllerId)) RequestInitial(army);
         AdvanceAppliedPlans();
@@ -451,16 +461,18 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         if (!session.IsLocalHost)
         {
             var layout = unconfirmedLayout ?? LocalPlan?.Layout;
-            if (layout != null && session.IsOwn(layout.LeaderId) && session.IsHostController(controllerId)
-                && LocalPlan?.Phase != ArmyPlanPhase.Active) network.Send(controllerId, layout);
+            // A new host link may have missed the leader's latest edit.
+            bool leaderRejoiningHost = layout != null && session.IsOwn(layout.LeaderId)
+                && session.IsHostController(controllerId) && LocalPlan?.Phase != ArmyPlanPhase.Active;
+            if (leaderRejoiningHost) network.Send(controllerId, layout);
             return;
         }
 
         // A peer still loading during succession may have missed the request. Collect its
         // last plan before sending a potentially older copy from this host.
-        if (recovering.Contains(controllerId))
+        if (awaitingSnapshots.Contains(controllerId))
         {
-            network.Send(controllerId, new NetworkRequestArmyPlan(session.InstanceId, session.OwnControllerId, recoveryEpoch));
+            network.Send(controllerId, new NetworkRequestArmyPlan(session.InstanceId, session.OwnControllerId, successionEpoch));
             return;
         }
         foreach (var army in Armies)
@@ -476,9 +488,9 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     {
         if (disposed || Armies.Length == 0) return;
         ReplayFuturePlans();
-        if (session.IsLocalHost && session.HostEpoch > 1 && recoveryEpoch != session.HostEpoch)
-            BeginRecovery();
-        else if (!IsRecovering)
+        if (session.IsLocalHost && session.HostEpoch > 1 && successionEpoch != session.HostEpoch)
+            BeginSuccession();
+        else if (!AwaitingSnapshots)
         {
             ReplayPendingLayouts();
             foreach (var army in Armies) RequestInitial(army);
@@ -496,20 +508,20 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         }
     }
 
-    private void BeginRecovery()
+    private void BeginSuccession()
     {
-        recoveryEpoch = session.HostEpoch;
-        recovering.Clear();
+        successionEpoch = session.HostEpoch;
+        awaitingSnapshots.Clear();
         awaitingApplication.Clear();
         foreach (var id in Armies.SelectMany(a => a.Controllers))
-            if (!session.IsOwn(id) && !members.IsDeparted(id)) recovering.Add(id);
-        if (!IsRecovering)
+            if (!session.IsOwn(id) && !members.IsDeparted(id)) awaitingSnapshots.Add(id);
+        if (!AwaitingSnapshots)
         {
-            CompleteRecovery();
+            CompleteSuccession();
             return;
         }
-        var request = new NetworkRequestArmyPlan(session.InstanceId, session.OwnControllerId, recoveryEpoch);
-        foreach (var id in recovering.ToArray()) network.Send(id, request);
+        var request = new NetworkRequestArmyPlan(session.InstanceId, session.OwnControllerId, successionEpoch);
+        foreach (var id in awaitingSnapshots.ToArray()) network.Send(id, request);
     }
 
     private void ReplayPendingLayouts()
@@ -524,16 +536,16 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
 
     internal void AcceptSnapshot(NetworkArmyPlanSnapshot report)
     {
-        if (!IsCurrentHost(report.InstanceId, report.HostEpoch) || !recovering.Remove(report.ControllerId)) return;
+        if (!IsCurrentHost(report.InstanceId, report.HostEpoch) || !awaitingSnapshots.Remove(report.ControllerId)) return;
         var army = members.ArmyOf(report.ControllerId);
         plans.TryGetValue(army.LeaderId, out var current);
         var copy = report.LastPlan;
         if (copy != null && copy.IsNewerThan(current))
             plans[army.LeaderId] = copy;
-        if (!IsRecovering) CompleteRecovery();
+        if (!AwaitingSnapshots) CompleteSuccession();
     }
 
-    private void CompleteRecovery()
+    private void CompleteSuccession()
     {
         // Rebuild every army's acknowledgement set before releasing any frozen plan.
         PublishBatch(() =>
@@ -566,10 +578,18 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
 
     private void RequestInitial(BattleArmy army, PartyReserve[] grants = null)
     {
-        if (!session.IsLocalHost || IsRecovering) return;
+        if (!session.IsLocalHost || AwaitingSnapshots) return;
         if (!members.IsDeparted(army.LeaderId) || HasLayout(army)) return;
         if (army != members.Army && !roster.InitialSent) return;
         recovery.RequestFromSurvivor(army, grants);
+    }
+
+    private void Handle_RequestInitial(MessagePayload<NetworkRequestInitialArmyLayout> payload)
+    {
+        GameThread.RunSafe(() =>
+        {
+            if (!disposed) recovery.RequestInitial(payload.What);
+        }, context: nameof(Handle_RequestInitial));
     }
 
     private void Handle_InitialLayout(MessagePayload<NetworkInitialArmyLayout> payload) =>
@@ -577,7 +597,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
 
     private void AcceptInitial(NetworkInitialArmyLayout report)
     {
-        if (!IsCurrentHost(report.InstanceId, report.HostEpoch) || IsRecovering) return;
+        if (!IsCurrentHost(report.InstanceId, report.HostEpoch) || AwaitingSnapshots) return;
         var army = members.ArmyLedBy(report.InitialLayout.LeaderId);
         if (army == null || HasLayout(army) || !members.IsDeparted(army.LeaderId)) return;
         if (report.ControllerId == members.FirstSurvivor(army))
@@ -589,15 +609,11 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
 
     private void AcceptTransfer(NetworkArmyTransferRequest request)
     {
-        if (!IsCurrentHost(request.InstanceId, request.HostEpoch) || IsRecovering) return;
+        if (!IsCurrentHost(request.InstanceId, request.HostEpoch) || AwaitingSnapshots) return;
         var army = members.ArmyOf(request.ControllerId);
         if (army == null || !plans.TryGetValue(army.LeaderId, out var plan) || plan.Phase != ArmyPlanPhase.Active) return;
-        var moves = combat.Transfer(army, request, out string rejection);
-        if (moves == null)
-        {
-            Logger.Debug("Skipping army transfer {RequestId}: {Reason}", request.RequestId, rejection);
-            return;
-        }
+        var moves = combat.Transfer(army, request);
+        if (moves == null) return;
         Publish(army, plan.Layout, plan.Claims, ArmyPlanPhase.Active, moves);
     }
 }

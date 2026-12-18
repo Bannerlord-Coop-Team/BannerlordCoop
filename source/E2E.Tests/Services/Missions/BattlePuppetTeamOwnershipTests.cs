@@ -642,7 +642,7 @@ public class BattlePuppetTeamOwnershipTests : MissionTestEnvironment
                 broker,
                 client.Resolve<ICoopMissionComponent>(),
                 new CasualtyAttributionMap(),
-                new BattleAgentFader());
+                new BattleAgentFader(), Mock.Of<IBattleInstanceLifecycle>());
             using var spawner = new PuppetSpawner(
                 broker,
                 client.ObjectManager,

@@ -7,25 +7,11 @@ using TaleWorlds.Core;
 
 namespace Missions.Battles;
 
-public enum ArmyRosterResult
-{
-    Valid,
-    WaitingForGrant,
-    DuplicateOrUnknownAgent,
-    MissingSurvivor,
-    DuplicateSeed,
-    SupplyMismatch,
-    UnlistedTroop,
-    InactiveAgent,
-}
-
-/// <summary>Reconciles fielded identities with party supply and remembers slots for later waves.</summary>
+/// <summary>Projects reserve slots and remembers committed assignments for later waves.</summary>
 public interface IArmyReserves
 {
     void Register(PartyReserve[] parties);
-    ArmyRosterResult PrepareInitial(string[] parties, IEnumerable<NetworkArmyRecoveryRoster> survivors, PartyReserve[] hostGrants,
-        ArmyFormation[] formations);
-    ArmyRosterResult ValidateInitial(NetworkArmyLayout layout, IEnumerable<CoopAgentInfo> fielded, bool leaderPresent);
+    void Replace(PartyReserve[] remaining);
     ArmyReserveSlots[] Split(ArmyFormation[] formations);
     void Commit(ArmyReserveSlots[] assignments);
     int GetSlot(CoopAgentOrigin origin);
@@ -54,102 +40,10 @@ public class ArmyReserves : IArmyReserves
         }
     }
 
-    // Every surviving supplier must account for its fielded prefix. The departed supplier's last
-    // progress can be ahead of or behind the mesh. ReinforcementFielder recovers precisely its missing seeds.
-    public ArmyRosterResult PrepareInitial(string[] parties, IEnumerable<NetworkArmyRecoveryRoster> survivors, PartyReserve[] hostGrants,
-        ArmyFormation[] formations)
+    public void Replace(PartyReserve[] remaining)
     {
-        var ids = formations.SelectMany(f => f.Agents ?? Array.Empty<Guid>());
-        var fielded = new Dictionary<Guid, (string Party, int Seed)>();
-        foreach (var id in ids)
-        {
-            if (fielded.ContainsKey(id) || !registry.TryGetAgentInfo(id, out var info))
-                return ArmyRosterResult.DuplicateOrUnknownAgent;
-            if (info.Agent.Origin is not CoopAgentOrigin origin) return ArmyRosterResult.DuplicateOrUnknownAgent;
-            fielded.Add(id, (origin.MapEventPartyId, origin.UniqueSeed));
-        }
-
-        var expected = new HashSet<Guid>(survivors.SelectMany(r => r.Agents ?? Array.Empty<Guid>()));
-        if (fielded.Keys.Any(id => !expected.Contains(id))) return ArmyRosterResult.DuplicateOrUnknownAgent;
-        if (expected.Count != fielded.Count) return ArmyRosterResult.MissingSurvivor;
-
-        var grants = MergeGrants(hostGrants, survivors);
-        var remaining = new List<PartyReserve>();
-        var result = Reconcile(parties, grants, fielded.Values, remaining);
-        if (result != ArmyRosterResult.Valid) return result;
         reserves.Clear();
-        Register(remaining.ToArray());
-        return ArmyRosterResult.Valid;
-    }
-
-    private static Dictionary<string, PartyReserve> MergeGrants(PartyReserve[] hostGrants,
-        IEnumerable<NetworkArmyRecoveryRoster> survivors)
-    {
-        var grants = (hostGrants ?? Array.Empty<PartyReserve>()).ToDictionary(p => p.PartyId);
-        foreach (var roster in survivors)
-            foreach (var party in roster.Reserves ?? Array.Empty<PartyReserve>())
-                grants[party.PartyId] = party;
-
-        return grants;
-    }
-
-    internal static ArmyRosterResult Reconcile(string[] parties, Dictionary<string, PartyReserve> grants,
-        IEnumerable<(string Party, int Seed)> liveSeeds, List<PartyReserve> remaining)
-    {
-        var fielded = new HashSet<(string Party, int Seed)>();
-        foreach (var seed in liveSeeds)
-            if (!fielded.Add(seed)) return ArmyRosterResult.DuplicateSeed;
-
-        var eligible = new HashSet<(string Party, int Seed)>();
-        foreach (var id in parties)
-        {
-            if (!grants.TryGetValue(id, out var grant)) return ArmyRosterResult.WaitingForGrant;
-            var entries = grant.Entries ?? Array.Empty<TroopReserveEntry>();
-            var waiting = new List<TroopReserveEntry>();
-            for (int i = 0; i < entries.Length; i++)
-            {
-                var key = (id, entries[i].Seed);
-                if (!eligible.Add(key)) return ArmyRosterResult.DuplicateSeed;
-                bool live = fielded.Remove(key);
-                if (grant.IsReceiverPlayerParty && live != (i < grant.SuppliedCount)) return ArmyRosterResult.SupplyMismatch;
-                if (!live) waiting.Add(entries[i]);
-            }
-            if (waiting.Count > 0) remaining.Add(new PartyReserve(id, 0, waiting.ToArray()));
-        }
-        return fielded.Count == 0 ? ArmyRosterResult.Valid : ArmyRosterResult.UnlistedTroop;
-    }
-
-    // A returning leader can field a soldier the survivors counted in reserves. Match it exactly once.
-    public ArmyRosterResult ValidateInitial(NetworkArmyLayout layout, IEnumerable<CoopAgentInfo> fielded, bool leaderPresent)
-    {
-        var rows = fielded.Select(info =>
-        {
-            var origin = (CoopAgentOrigin)info.Agent.Origin;
-            return (info.AgentId, origin.MapEventPartyId, origin.UniqueSeed);
-        });
-        return ValidateCoverage(layout, rows, leaderPresent);
-    }
-
-    internal static ArmyRosterResult ValidateCoverage(NetworkArmyLayout layout, IEnumerable<(Guid AgentId, string Party, int Seed)> fielded,
-        bool leaderPresent)
-    {
-        var expected = new HashSet<Guid>();
-        foreach (var formation in layout.Formations ?? Array.Empty<ArmyFormation>())
-            foreach (var id in formation.Agents ?? Array.Empty<Guid>())
-                if (!expected.Add(id)) return ArmyRosterResult.DuplicateOrUnknownAgent;
-
-        var unfielded = new HashSet<(string Party, int Seed)>();
-        if (leaderPresent)
-            foreach (var party in layout.Reserves ?? Array.Empty<ArmyReserveSlots>())
-                foreach (var seed in party.Seeds ?? Array.Empty<int>())
-                    if (!unfielded.Add((party.PartyId, seed))) return ArmyRosterResult.DuplicateSeed;
-
-        foreach (var info in fielded)
-        {
-            if (expected.Remove(info.AgentId)) continue;
-            if (!unfielded.Remove((info.Party, info.Seed))) return ArmyRosterResult.UnlistedTroop;
-        }
-        return expected.Count == 0 ? ArmyRosterResult.Valid : ArmyRosterResult.InactiveAgent;
+        Register(remaining);
     }
 
     // Follow the leader's actual distribution of each troop type, including the effects of filters.

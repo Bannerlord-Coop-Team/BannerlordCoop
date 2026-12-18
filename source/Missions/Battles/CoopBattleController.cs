@@ -70,6 +70,7 @@ public class CoopBattleController : CoopMissionController
     public IArmyCombat ArmyCombat { get; }
     public IArmyHealthReplicator ArmyHealth { get; }
     private readonly IArmyRoster armyRoster;
+    private readonly ArmyReadyInquiry armyReadyInquiry;
 
     /// <summary>Reports a concluded battle's result to the campaign server.</summary>
     public IBattleResultCommitter ResultCommitter { get; }
@@ -178,15 +179,16 @@ public class CoopBattleController : CoopMissionController
             Mission.Current.EndMission();
         }
         var members = new ArmyMembership(session);
-        var recovery = new ArmyRecovery(network, session, members, armyReserves, hostEpochPolicy,
+        var recovery = new ArmyRecovery(network, session, members, registry, armyReserves, hostEpochPolicy,
             CoopTroopSupplierRegistry.GetSuppliers, AbortDeployment);
         armyRoster = new ArmyRoster(network, messageBroker, session, members, registry, spawnBatchCodec, armyReserves,
             recovery, AbortDeployment);
         ArmyCombat = new ArmyCombat(members, armyReserves, EnqueueArmyAction, army =>
             new ArmyCommand(session, coopMissionComponent, formationAssigner, playerManager, army, members.IsUnavailable));
         ArmyPlans = new ArmyPlanCoordinator(network, messageBroker, session, hostEpochPolicy, members, armyRoster, recovery, ArmyCombat);
+        armyReadyInquiry = new ArmyReadyInquiry(ArmyPlans);
         ArmyDeployment = new ArmyDeployment(messageBroker, session, registry, formationAssigner,
-            recovery, members, armyRoster, armyReserves, ArmyPlans, new ArmyReadyInquiry(), () => ArmyCombat.Command,
+            recovery, members, armyRoster, armyReserves, ArmyPlans, () => ArmyCombat.Command,
             EnqueueArmyAction, () => Mission.Current?.GetMissionBehavior<DeploymentHandler>()?.FinishDeployment());
         var deployment = new BattleDeploymentCoordinator(network, messageBroker, session, ArmyDeployment);
         Deployment = deployment;
@@ -318,6 +320,7 @@ public class CoopBattleController : CoopMissionController
             siegeMachineState.Dispose,
             siegeWeaponFire.Dispose,
             Deployment.Dispose,
+            armyReadyInquiry.Dispose,
             ArmyDeployment.Dispose,
             ArmyPlans.Dispose,
             ArmyCombat.Dispose,

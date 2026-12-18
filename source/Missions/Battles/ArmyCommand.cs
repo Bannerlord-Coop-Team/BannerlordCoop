@@ -20,7 +20,7 @@ public interface IArmyCommand
     void Bind(NetworkArmyPlan plan);
     void Apply(NetworkArmyPlan plan);
     void RefreshOrders();
-    ArmyTransfer[] Transfer(NetworkArmyTransferRequest request, out string rejection);
+    ArmyTransfer[] Transfer(NetworkArmyTransferRequest request);
     void ApplyPending(CoopAgentInfo info);
     void RefreshAuthority();
     IEnumerable<CoopAgentInfo> FieldedAgents(string controller = null);
@@ -78,13 +78,19 @@ public class ArmyCommand : IArmyCommand
         // A partial freeze and a host adoption can advance different copies by different amounts.
         // Fence recovered assignments above both paths in the new host's epoch.
         long? revision = plan.HostEpoch > 1 ? AuthorityRevision(plan.HostEpoch) : null;
+        List<Guid> missing = null;
         foreach (var formation in plan.Layout?.Formations ?? Array.Empty<ArmyFormation>())
         {
             if (formation.Slot < 0) continue;
             foreach (var id in formation.Agents ?? Array.Empty<Guid>())
+            {
                 if (registry.TryGetAgentInfo(id, out var info))
                     Assign(info, formation.Slot, active: false, revision, CurrentMount(info.Agent));
+                else (missing ??= new()).Add(id);
+            }
         }
+        if (missing != null)
+            Logger.Warning("Army {Leader} plan {Revision} missing fielded agents {Missing}", army.LeaderId, plan.Revision, missing);
     }
 
     public string Commander(int slot)
@@ -133,11 +139,19 @@ public class ArmyCommand : IArmyCommand
         var claim = plan.Claims?.FirstOrDefault(c => c.Captain && c.Slot == slot);
         var captain = ResolveCaptain(slot, claim, commander);
         formation.Captain = captain;
-        Agent owner = null;
-        if (commander != null) owner = claim == null ? leader : captain;
-        if (formation.PlayerOwner != owner) formation.PlayerOwner = owner;
         if (commander == null && session.IsLocalHost && formation.CountOfUnits > 0)
-            formation.SetMovementOrder(MovementOrder.MovementOrderCharge);
+        {
+            GiveAiOrders(formation);
+            return;
+        }
+        var owner = OrderOwner(commander, claim, leader, captain);
+        if (formation.PlayerOwner != owner) formation.PlayerOwner = owner;
+    }
+
+    internal static Agent OrderOwner(string commander, ArmyClaim claim, Agent leader, Agent captain)
+    {
+        if (commander == null) return null;
+        return claim == null ? leader : captain;
     }
 
     private Agent ResolveCaptain(int slot, ArmyClaim claim, string commander)
@@ -174,16 +188,20 @@ public class ArmyCommand : IArmyCommand
         }
     }
 
-    public ArmyTransfer[] Transfer(NetworkArmyTransferRequest request, out string rejection)
+    public ArmyTransfer[] Transfer(NetworkArmyTransferRequest request)
     {
         int[] sources = request.Sources;
         int target = request.Destination;
-        rejection = null;
+        string rejection = null;
         if (sources == null || sources.Length == 0) rejection = "no source";
         else if (target < 0 || target >= (int)FormationClass.NumberOfRegularFormations || sources.Contains(target))
             rejection = "invalid destination";
         else if (sources.Any(slot => Commander(slot) != request.ControllerId)) rejection = "source command changed";
-        if (rejection != null) return null;
+        if (rejection != null)
+        {
+            Logger.Debug("Skipping army transfer {RequestId}: {Reason}", request.RequestId, rejection);
+            return null;
+        }
 
         // A host outside the army has no local deployment VM or Formation.Captain for this side.
         var npcCaptains = new HashSet<Guid>((plan.Layout?.Formations ?? Array.Empty<ArmyFormation>()).Select(f => f.Captain));
@@ -195,7 +213,7 @@ public class ArmyCommand : IArmyCommand
         var allocation = AllocateTransfer(counts, request.Count);
         if (!allocation.Any(count => count > 0))
         {
-            rejection = "no eligible survivors";
+            Logger.Debug("Skipping army transfer {RequestId}: no eligible survivors", request.RequestId);
             return null;
         }
 
@@ -365,16 +383,18 @@ public class ArmyCommand : IArmyCommand
 
     private static void SetOrders(Formation formation, string commander)
     {
-        if (commander == null)
-        {
-            formation.PlayerOwner = null;
-            if (formation.GetReadonlyMovementOrderReference().OrderEnum != MovementOrder.MovementOrderEnum.Charge)
-                formation.SetMovementOrder(MovementOrder.MovementOrderCharge);
-        }
+        if (commander == null) GiveAiOrders(formation);
         else if (formation.IsAIControlled && formation.CountOfUnits == 1)
         {
             // Emptying a formation turns AI on, even when its captain keeps the seat.
             formation.PlayerOwner = Mission.Current.InitialPlayerAgent;
         }
+    }
+
+    private static void GiveAiOrders(Formation formation)
+    {
+        if (formation.PlayerOwner != null) formation.PlayerOwner = null;
+        if (formation.GetReadonlyMovementOrderReference().OrderEnum != MovementOrder.MovementOrderEnum.Charge)
+            formation.SetMovementOrder(MovementOrder.MovementOrderCharge);
     }
 }

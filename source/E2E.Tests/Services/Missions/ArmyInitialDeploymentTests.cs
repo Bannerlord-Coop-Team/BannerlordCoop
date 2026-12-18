@@ -76,7 +76,8 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
         clients[B].Call(() =>
         {
             clients[B].Resolve<IMessageBroker>().Publish(this, new NetworkBattleTroopReserve(battleId, 1,
-                new[] { new PartyReserve(army.MapEventPartyIds[0], 0, Array.Empty<TroopReserveEntry>()) }, 0, 0, 2, 1000));
+                new[] { new PartyReserve(army.MapEventPartyIds[0], 0, Array.Empty<TroopReserveEntry>()) },
+                sideTotalTroops: 0, playerOwnedPartyCount: 0, allocationRevision: 2, battleSize: 1000));
             Assert.True(deployments[B].CanReady);
             Assert.Equal(5, deployments[B].LocalPlan.Layout.Revision);
             Assert.Equal(FormationFilterType.HighTier, Assert.Single(deployments[B].LocalPlan.Layout.Formations[0].Filters));
@@ -197,7 +198,8 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
         });
         clients[C].Call(() => clients[C].Resolve<IMessageBroker>().Publish(this,
             new NetworkBattleTroopReserve(battleId, (int)BattleSideEnum.Attacker,
-                new[] { grants[C], grant, new PartyReserve(grants[B].PartyId, 0, entries) }, 6, 1, 3, 1000)));
+                new[] { grants[C], grant, new PartyReserve(grants[B].PartyId, 0, entries) },
+                sideTotalTroops: 6, playerOwnedPartyCount: 1, allocationRevision: 3, battleSize: 1000)));
         Tick(C);
         clients[C].Call(() =>
         {
@@ -226,9 +228,10 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
         {
             var broker = enemy.Resolve<IMessageBroker>();
             broker.Publish(this, new NetworkArmyMemberAbsent(battleId, "A"));
-            broker.Publish(this, new NetworkBattleTroopReserve(battleId, (int)BattleSideEnum.Attacker, adopted, 6, 2, 2, 1000));
+            broker.Publish(this, new NetworkBattleTroopReserve(battleId, (int)BattleSideEnum.Attacker, adopted,
+                sideTotalTroops: 6, playerOwnedPartyCount: 2, allocationRevision: 2, battleSize: 1000));
             Assert.Empty(network.NetworkSentMessages.GetMessages<NetworkRequestInitialArmyLayout>());
-            suppliers[Enemy].SetReserve(adopted, 6, 2, 1000);
+            suppliers[Enemy].SetReserve(adopted, sideTotal: 6, playerOwnedParties: 2, authoritativeBattleSize: 1000);
         });
         Tick(Enemy, field: true);
         Assert.Single(network.NetworkSentMessages.GetMessages<NetworkRequestInitialArmyLayout>());
@@ -257,7 +260,8 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
         // The campaign ledger can lag a private preview or count an agent no survivor received.
         var grant = new PartyReserve(grants[A].PartyId, suppliedCount, entries);
         clients[B].Call(() => clients[B].Resolve<IMessageBroker>().Publish(this, new NetworkBattleTroopReserve(
-            battleId, (int)BattleSideEnum.Attacker, new[] { grants[B], grant }, 6, 2, 2, 1000)));
+            battleId, (int)BattleSideEnum.Attacker, new[] { grants[B], grant },
+            sideTotalTroops: 6, playerOwnedPartyCount: 2, allocationRevision: 2, battleSize: 1000)));
         Tick(B);
         return Assert.Single(clients[C].InternalMessages.GetMessages<NetworkArmyPlan>());
     }
@@ -323,7 +327,8 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
                 BattleSpawnGate.BeginBattle(battleId);
                 var supplier = suppliers[i] = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker,
                     client.ObjectManager, new BattleAgentBudget());
-                if (i != Enemy) supplier.SetReserve(new[] { grants[i] }, 6, 3, 1000);
+                if (i != Enemy)
+                    supplier.SetReserve(new[] { grants[i] }, sideTotal: 6, playerOwnedParties: 3, authoritativeBattleSize: 1000);
             });
         }
 
@@ -450,7 +455,8 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
         {
             var supplier = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, host.ObjectManager, new BattleAgentBudget());
             supplier.SetReserve(new[] { new PartyReserve(army.MapEventPartyIds[1], 1,
-                new[] { new TroopReserveEntry(16, characterId, 0) }) }, 2, 1, 1000);
+                new[] { new TroopReserveEntry(16, characterId, 0) }) },
+                sideTotal: 2, playerOwnedParties: 1, authoritativeBattleSize: 1000);
             WithArmySupplier(battleId, supplier, () =>
                 host.Resolve<IMessageBroker>().Publish(this, new NetworkMissionPeerEntered("A", battleId)));
             ready.AffirmativeAction();
@@ -582,7 +588,8 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
             party.Party.SetCustomName(new TaleWorlds.Localization.TextObject("A"));
             Assert.True(leader.ObjectManager.TryGetId(hero.CharacterObject, out var id));
             supplier.SetReserve(new[] { new PartyReserve(army.MapEventPartyIds[0], 1,
-                new[] { new TroopReserveEntry(15, id, 0) }, isReceiverPlayerParty: true) }, 2, 1, 1000);
+                new[] { new TroopReserveEntry(15, id, 0) }, isReceiverPlayerParty: true) },
+                sideTotal: 2, playerOwnedParties: 1, authoritativeBattleSize: 1000);
             Assert.Equal(!restored, supplier.WasPlayerHeroSupplied());
         });
     }

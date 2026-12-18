@@ -18,7 +18,30 @@ namespace E2E.Tests.Services.Missions;
 /// <summary>Exercises mounted command, damage routing and ownership changes on mission agents.</summary>
 public class ArmyCommandTests : MissionTestEnvironment
 {
+    private const int A = 0;
+    private const int Enemy = 1;
+    private const int B = 2;
+    private const int C = 3;
+
     public ArmyCommandTests(ITestOutputHelper output) : base(output, numClients: 4) { }
+
+    [Fact]
+    public void OnlyAPlayerCaptainReplacesTheLeaderInTheOrderSeat()
+    {
+        using var fixture = new MissionEngineFixture();
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            var mission = fixture.CreateMission(client);
+            var leader = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(mission.AttackerTeam.Shell));
+            var captain = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(mission.AttackerTeam.Shell));
+            var claim = new ArmyClaim("B", Guid.NewGuid(), 0, 0, captain: true);
+
+            Assert.Same(leader, ArmyCommand.OrderOwner("A", null, leader, captain));
+            Assert.Same(captain, ArmyCommand.OrderOwner("B", claim, leader, captain));
+            Assert.Null(ArmyCommand.OrderOwner(null, claim, leader, captain));
+        });
+    }
 
     [Fact]
     public void InFlightBlowFollowsTransferOnceEvenWhenItBeatsTheHostDecision()
@@ -33,7 +56,7 @@ public class ArmyCommandTests : MissionTestEnvironment
         var controllers = new CoopBattleController[clients.Length];
         var victims = new Agent[clients.Length];
         var attackers = new Agent[clients.Length];
-        foreach (var i in new[] { 1, 2, 3 })
+        foreach (var i in new[] { Enemy, B, C })
         {
             var client = clients[i];
             client.Call(() =>
@@ -44,40 +67,40 @@ public class ArmyCommandTests : MissionTestEnvironment
                 Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(troopId, out var troop));
                 var origin = new CoopAgentOrigin(troop, null, -1, null, new UniqueTroopDescriptor(17), "party-B");
                 victims[i] = mock.SpawnAgent(new AgentBuildData(troop).Team(mock.AttackerTeam.Shell).TroopOrigin(origin)
-                    .Controller(i == 2 ? AgentControllerType.AI : AgentControllerType.None));
+                    .Controller(i == B ? AgentControllerType.AI : AgentControllerType.None));
                 attackers[i] = mock.SpawnAgent(new AgentBuildData(troop).Team(mock.DefenderTeam.Shell)
-                    .Controller(i == 1 ? AgentControllerType.AI : AgentControllerType.None));
+                    .Controller(i == Enemy ? AgentControllerType.AI : AgentControllerType.None));
                 var registry = client.Resolve<INetworkAgentRegistry>();
                 Assert.True(registry.TryRegisterAgent("B", victimId, victims[i]));
                 Assert.True(registry.TryRegisterAgent("enemy", attackerId, attackers[i]));
             });
         }
-        var sender = clients[1].Resolve<MockBattleNetwork>();
+        var sender = clients[Enemy].Resolve<MockBattleNetwork>();
         sender.RouteMessages = false;
-        clients[1].Call(() =>
+        clients[Enemy].Call(() =>
         {
-            var blow = new Blow(attackers[1].Index) { InflictedDamage = 20, DamageType = DamageTypes.Pierce };
-            clients[1].Resolve<IMessageBroker>().Publish(this, new BattlePuppetHit(victims[1], attackers[1], blow,
+            var blow = new Blow(attackers[Enemy].Index) { InflictedDamage = 20, DamageType = DamageTypes.Pierce };
+            clients[Enemy].Resolve<IMessageBroker>().Publish(this, new BattlePuppetHit(victims[Enemy], attackers[Enemy], blow,
                 new AttackCollisionData { InflictedDamage = 20 }));
-            controllers[1].OnPreDisplayMissionTick(0.1f);
+            controllers[Enemy].OnPreDisplayMissionTick(0.1f);
         });
         var hit = Assert.Single(sender.NetworkSentMessages.GetMessages<NetworkApplyBattleDamage>());
         Assert.Equal("B", hit.VictimControllerId);
         var layout = new NetworkArmyLayout(battleId, "A", 1, Array.Empty<ArmyFormation>());
         var plan = new NetworkArmyPlan(layout, 1, 4, new[] { new ArmyClaim("C", Guid.NewGuid(), 1, 0, true) },
             ArmyPlanPhase.Active, transfers: new[] { new ArmyTransfer(victimId, 1, ArmyCommand.AuthorityRevision(1, 4), Guid.Empty) });
-        clients[2].Call(() => clients[2].Resolve<IMessageBroker>().Publish(this, plan));
+        clients[B].Call(() => clients[B].Resolve<IMessageBroker>().Publish(this, plan));
         sender.RouteMessages = true;
-        clients[1].Call(() => sender.Send("B", hit));
-        clients[2].Call(() => Assert.Equal(100f, victims[2].Health));
-        clients[3].Call(() =>
+        clients[Enemy].Call(() => sender.Send("B", hit));
+        clients[B].Call(() => Assert.Equal(100f, victims[B].Health));
+        clients[C].Call(() =>
         {
-            controllers[3].OnPreDisplayMissionTick(0.1f);
-            Assert.Equal(100f, victims[3].Health);
-            clients[3].Resolve<IMessageBroker>().Publish(this, plan);
-            controllers[3].OnPreDisplayMissionTick(0.1f);
-            controllers[3].OnPreDisplayMissionTick(0.1f);
-            Assert.Equal(80f, victims[3].Health);
+            controllers[C].OnPreDisplayMissionTick(0.1f);
+            Assert.Equal(100f, victims[C].Health);
+            clients[C].Resolve<IMessageBroker>().Publish(this, plan);
+            controllers[C].OnPreDisplayMissionTick(0.1f);
+            controllers[C].OnPreDisplayMissionTick(0.1f);
+            Assert.Equal(80f, victims[C].Health);
         });
     }
 
@@ -169,7 +192,7 @@ public class ArmyCommandTests : MissionTestEnvironment
             new ArmyClaim("C", heroId, 0, 0, false),
         }, ArmyPlanPhase.Frozen);
 
-        foreach (int index in new[] { 0, 2, 3 })
+        foreach (int index in new[] { A, B, C })
         {
             var client = clients[index];
             client.Call(() =>
@@ -185,13 +208,13 @@ public class ArmyCommandTests : MissionTestEnvironment
                 Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(soldier, out var troop));
                 var origin = new CoopAgentOrigin(troop, null, -1, null, new UniqueTroopDescriptor(17), "party-C");
                 var rider = mock.SpawnAgent(new AgentBuildData(troop).Team(mock.AttackerTeam.Shell).TroopOrigin(origin)
-                    .Controller(index == 3 ? AgentControllerType.AI : AgentControllerType.None));
+                    .Controller(index == C ? AgentControllerType.AI : AgentControllerType.None));
                 var horse = mock.SpawnMount(rider);
                 Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(support, out var character));
-                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroes[3], out var hero));
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroes[C], out var hero));
                 character.HeroObject = hero;
                 var player = mock.SpawnAgent(new AgentBuildData(character).Team(mock.AttackerTeam.Shell)
-                    .Controller(index == 3 ? AgentControllerType.Player : AgentControllerType.None));
+                    .Controller(index == C ? AgentControllerType.Player : AgentControllerType.None));
                 Assert.True(registry.TryRegisterAgent("C", heroId, player));
                 Assert.True(registry.TryRegisterAgent("C", riderId, rider));
                 Assert.True(registry.TryRegisterAgent("C", horseId, horse));
@@ -200,13 +223,13 @@ public class ArmyCommandTests : MissionTestEnvironment
                 Assert.True(AgentMirror.TryGet(rider, out var mirror));
 
                 command.Apply(plan);
-                Assert.Equal(index == 2, command.CanOrder(0));
-                Assert.Equal(index == 0, command.CanOrder(1));
+                Assert.Equal(index == B, command.CanOrder(0));
+                Assert.Equal(index == A, command.CanOrder(1));
                 Assert.Equal("B", info.CurrentAuthority);
                 Assert.Equal("B", mount.CurrentAuthority);
-                Assert.Equal(index == 2 ? AgentControllerType.AI : AgentControllerType.None, rider.Controller);
-                if (index == 2) Assert.True(mirror.IsAiPaused);
-                Assert.Equal(index == 3 ? AgentControllerType.Player : AgentControllerType.None, player.Controller);
+                Assert.Equal(index == B ? AgentControllerType.AI : AgentControllerType.None, rider.Controller);
+                if (index == B) Assert.True(mirror.IsAiPaused);
+                Assert.Equal(index == C ? AgentControllerType.Player : AgentControllerType.None, player.Controller);
                 Assert.True(registry.TryGetAgentInfo(heroId, out var playerInfo));
                 Assert.Equal("C", playerInfo.CurrentAuthority);
 
@@ -216,8 +239,8 @@ public class ArmyCommandTests : MissionTestEnvironment
                 Assert.Equal(2, mount.AuthorityRevision);
                 Assert.Equal("A", info.CurrentAuthority);
                 Assert.Equal("A", mount.CurrentAuthority);
-                Assert.Equal(index == 0 ? AgentControllerType.AI : AgentControllerType.None, rider.Controller);
-                if (index == 0)
+                Assert.Equal(index == A ? AgentControllerType.AI : AgentControllerType.None, rider.Controller);
+                if (index == A)
                 {
                     Assert.False(mirror.IsAiPaused);
                     Assert.Equal(1, mirror.ClearTargetFrameCalls);
@@ -229,7 +252,7 @@ public class ArmyCommandTests : MissionTestEnvironment
                 command.RefreshAuthority();
                 Assert.Null(command.Commander(2));
                 Assert.False(command.CanOrder(2));
-                Assert.Equal(index == 2, command.CanOrder(0));
+                Assert.Equal(index == B, command.CanOrder(0));
                 Assert.Same(mock.AttackerTeam.GetFormation((FormationClass)2).Shell, rider.Formation);
                 Assert.Equal("B", info.CurrentAuthority);
                 Assert.Equal("B", mount.CurrentAuthority);
@@ -237,7 +260,7 @@ public class ArmyCommandTests : MissionTestEnvironment
                 Assert.Same(origin, rider.Origin);
                 Assert.Equal(17, origin.UniqueSeed);
                 Assert.Equal("party-C", origin.MapEventPartyId);
-                if (index == 2)
+                if (index == B)
                     Assert.Equal(MovementOrder.MovementOrderEnum.Charge, mock.AttackerTeam.GetFormation((FormationClass)2).Order);
             });
         }
