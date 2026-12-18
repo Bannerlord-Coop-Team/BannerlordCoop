@@ -474,7 +474,10 @@ public class PuppetSpawner : IPuppetSpawner
         }
 
         bool deployingTogether = deployment.ArmyDeployment?.Army?.MapEventPartyIds.Contains(data.MapEventPartyId) == true;
-        var team = teamResolver.ResolveReplicatedTeam(data.Side, deployingTogether || session.IsOwn(data.OwnerControllerId));
+        // An allied host can simulate orphaned soldiers without gaining orders over their army.
+        bool playerTeam = deployingTogether || (session.IsOwn(data.OwnerControllerId)
+            && deployment.ArmyDeployment?.IsArmyParty(data.MapEventPartyId) != true);
+        var team = teamResolver.ResolveReplicatedTeam(data.Side, playerTeam);
         if (team == null) return false;                                 // teams not created yet — buffer
 
         // Crew of a hull waits for that hull and joins its local formation, which is the hull's ship assignment.

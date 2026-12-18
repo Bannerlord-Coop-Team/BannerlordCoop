@@ -19,14 +19,16 @@ namespace E2E.Tests.Services.Missions;
 /// <summary>Checks removal and health attribution by supplying party after a command change.</summary>
 public class ArmyWithdrawalTests : MissionTestEnvironment
 {
-    public ArmyWithdrawalTests(ITestOutputHelper output) : base(output, numClients: 4) { }
+    public ArmyWithdrawalTests(ITestOutputHelper output) : base(output, numClients: 5) { }
 
-    [Fact]
-    public void CaptainWithdrawalRemovesOnlyItsPartyAndKeepsTheOtherRiderAndHorseTogether()
+    [Theory]
+    [InlineData("enemy")]
+    [InlineData("ally")]
+    public void CaptainWithdrawalRemovesOnlyItsPartyAndKeepsTheOtherRiderAndHorseTogether(string hostId)
     {
         using var fixture = new MissionEngineFixture();
-        var (battleId, parties) = SetupCoopBattle("A", "enemy", "B", "C");
-        var host = Clients.ElementAt(1);
+        var (battleId, parties) = SetupCoopBattle("A", "enemy", "B", "C", "ally");
+        var host = Clients.ElementAt(hostId == "ally" ? 4 : 1);
         var characterId = CreateRegisteredObject<CharacterObject>();
         var bRider = Guid.NewGuid();
         var cRider = Guid.NewGuid();
@@ -44,7 +46,9 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
         host.Call(() =>
         {
             var mock = CreateConnectedMission(fixture, host, battleId);
-            mock.PlayerTeam = mock.DefenderTeam;
+            mock.PlayerTeam = hostId == "ally" ? mock.AttackerTeam : mock.DefenderTeam;
+            mock.AddTeam(BattleSideEnum.Attacker);
+            mock.AddTeam(BattleSideEnum.Attacker);
             controller = host.Resolve<CoopBattleController>();
             var broker = host.Resolve<IMessageBroker>();
             var registry = host.Resolve<INetworkAgentRegistry>();
@@ -61,7 +65,7 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
             var army = new BattleArmy("A", new[] { "A", "B", "C" }, new[] { PartyId(0), bParty, cParty });
             BattleSpawnGate.BeginBattle(battleId);
             broker.Publish(this, new PlayerEnteredBattle(battle, new[] { army }));
-            host.Resolve<IBattleHostRegistry>().Set(battleId, new BattleHostAssignment("enemy", army.Controllers, 1));
+            host.Resolve<IBattleHostRegistry>().Set(battleId, new BattleHostAssignment(hostId, army.Controllers, 1));
 
             mock.SpawnMounted = true;
             broker.Publish(this, new NetworkSpawnBattleAgents(new[]
@@ -75,7 +79,7 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
             Assert.True(registry.TryGetAgentInfo(bHorse, out _));
             Assert.True(registry.TryGetAgentInfo(cHorse, out _));
 
-            // The captains exchanged cavalry. The opposing host only receives their active plan.
+            // The captains exchanged cavalry. The host outside their army only receives their active plan.
             var layout = new NetworkArmyDeployment(battleId, "A", 1, new[]
             {
                 new ArmyFormation(0, new[] { bRider }, DeploymentFormationClass.Cavalry, 0),
@@ -109,8 +113,8 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
             Assert.True(registry.TryGetAgentInfo(cHorse, out var horse));
             Assert.Same(rider.Agent.MountAgent, horse.Agent);
             Assert.Equal(61f, horse.Agent.Health);
-            Assert.Equal("enemy", rider.CurrentAuthority);
-            Assert.Equal("enemy", horse.CurrentAuthority);
+            Assert.Equal(hostId, rider.CurrentAuthority);
+            Assert.Equal(hostId, horse.CurrentAuthority);
             Assert.Equal("C", rider.OriginalOwner);
             Assert.Equal(68f, rider.Agent.Health);
             Assert.Equal(18, Assert.IsType<CoopAgentOrigin>(rider.Agent.Origin).UniqueSeed);
@@ -123,16 +127,22 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
             Assert.Equal(snapshot, report.SnapshotId);
             Assert.Equal(51f, report.Survivors[17]);
 
+            var orphan = Guid.NewGuid();
             var lateB = Guid.NewGuid();
             var lateC = Guid.NewGuid();
             broker.Publish(this, new NetworkSpawnBattleAgents(new[]
             {
+                Soldier(orphan, "C", hostId, cParty, 21, 0),
                 Soldier(lateB, "B", "C", bParty, 19, 1),
                 Soldier(lateC, "C", "B", cParty, 20, 0),
             }));
             Assert.False(registry.TryGetAgentInfo(lateB, out _));
             Assert.True(registry.TryGetAgentInfo(lateC, out var survivor));
-            Assert.Equal("enemy", survivor.CurrentAuthority);
+            Assert.Equal(hostId, survivor.CurrentAuthority);
+            Assert.True(registry.TryGetAgentInfo(orphan, out var adopted));
+            Assert.Equal(hostId, adopted.CurrentAuthority);
+            Assert.Same(rider.Agent.Team, adopted.Agent.Team);
+            Assert.NotSame(Mission.Current.PlayerTeam, adopted.Agent.Team);
 
             broker.Publish(this, new BattleAgentDied(rider.Agent, null, wounded: true));
             var casualty = Assert.Single(host.NetworkSentMessages.GetMessages<NetworkRequestBattleCasualty>());
@@ -163,7 +173,7 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
     public void OriginalSupplierReportsTheHealthOfItsRoutedTroopAfterAChangeOfCaptain()
     {
         using var fixture = new MissionEngineFixture();
-        var (battleId, parties) = SetupCoopBattle("A", "enemy", "B", "C");
+        var (battleId, parties) = SetupCoopBattle("A", "enemy", "B", "C", "ally");
         var client = Clients.ElementAt(3);
         var characterId = CreateRegisteredObject<CharacterObject>();
         client.Call(() =>
