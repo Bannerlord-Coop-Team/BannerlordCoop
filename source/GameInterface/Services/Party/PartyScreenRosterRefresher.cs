@@ -53,8 +53,8 @@ internal readonly struct PartyScreenSelectionIdentity
 /// </summary>
 internal class PartyScreenRosterRefresher : IPartyScreenRosterRefresher
 {
-    private const string PendingChangesResetMessage =
-        "Party updated. Pending changes reset.";
+    private static TextObject PendingChangesResetMessage =>
+        new TextObject("{=str_coop_party_pending_changes_reset}Party updated. Pending changes reset.");
 
     private static readonly ILogger Logger = LogManager.GetLogger<PartyScreenRosterRefresher>();
     private readonly IPartyScreenRosterBaselineProvider baselineProvider;
@@ -326,6 +326,15 @@ internal class PartyScreenRosterRefresher : IPartyScreenRosterRefresher
         replacement.UpdateRecruitable();
     }
 
+    internal static void RefreshDoneButton(PartyScreenLogic logic)
+    {
+        var partyVm = GetPartyVm(logic);
+        if (partyVm == null) return;
+
+        partyVm.IsDoneDisabled = !logic.IsDoneActive();
+        partyVm.DoneHint.HintText = new TextObject("{=!}" + logic.DoneReasonString);
+    }
+
     private void RefreshTroop(
         PartyScreenLogic logic,
         TroopRoster baseline,
@@ -361,8 +370,7 @@ internal class PartyScreenRosterRefresher : IPartyScreenRosterRefresher
         if (numberChanged)
         {
             partyVm.RefreshPartyInformation();
-            partyVm.IsDoneDisabled = !logic.IsDoneActive();
-            partyVm.DoneHint.HintText = new TextObject("{=!}" + logic.DoneReasonString);
+            RefreshDoneButton(logic);
             partyVm.IsCancelDisabled = !logic.IsCancelActive();
             RefreshSort(logic, partyVm, identity);
 
@@ -481,8 +489,9 @@ internal class PartyScreenRosterRefresher : IPartyScreenRosterRefresher
 
     private static void NotifyPendingChangesReset()
     {
-        Logger.Information(PendingChangesResetMessage);
-        MBInformationManager.AddQuickInformation(new TextObject(PendingChangesResetMessage));
+        TextObject message = PendingChangesResetMessage;
+        Logger.Information(message.ToString());
+        MBInformationManager.AddQuickInformation(message);
     }
 
     /// <summary>

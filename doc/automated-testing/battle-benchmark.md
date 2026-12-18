@@ -74,6 +74,7 @@ After the scenario, run `coop.debug.battle.animation_trace stop` on both clients
 
 | Field | Contents |
 | --- | --- |
+| `startUtc`, `durationMilliseconds` | UTC start of the capture and its length. Each `samples`, `reactions` and `sentActions` row has a `milliseconds` offset from `startUtc`. |
 | `samples` | Post-native action names and progress for both channels, plus crouch, walk, speed, position and health. |
 | `reactions` | Native collision and removal callbacks involving the selected agents. |
 | `sentActions` | Selected agents' transmitted bytes per channel, guard state, equipment revision and sequence. |
@@ -82,9 +83,9 @@ After the scenario, run `coop.debug.battle.animation_trace stop` on both clients
 | `truncated` | A trace reached its row limit. Discard the trace when this is true. |
 | `packetReadError` | The byte reader rejected a packet. Discard the trace when this field is set. |
 
-Align the two timelines using `startUtc` and their elapsed milliseconds. A sampled hit or stagger can appear
-in `samples` even if the peer misses the native hit callback. Use `MessageTraffic` from a benchmark window over
-the same exercise for message counts and rates, including movement and received packets.
+Align the two traces by adding each row's `milliseconds` to its file's `startUtc`. A sampled hit or stagger can
+appear in `samples` even if the peer misses the native hit callback. Use `MessageTraffic` from a benchmark window
+over the same exercise for message counts and rates, including movement and received packets.
 
 ## Comparing runs
 

@@ -107,6 +107,10 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     // [Host] Machines granted by crew proximity rather than a player mount; a mount claim outranks
     // these, and an unused hand-back starts a cooldown so a troopless winner can't flap the grant.
     private readonly HashSet<int> proximityGrants = new HashSet<int>();
+#if DEBUG
+    // Mount claims that confirm the grant origin of a revision-zero owner after host promotion.
+    private readonly HashSet<int> mountedInheritedClaims = new HashSet<int>();
+#endif
     private readonly Dictionary<int, string> grantWinner = new Dictionary<int, string>();
     private readonly Dictionary<int, int> grantStreak = new Dictionary<int, int>();
     private readonly Dictionary<int, float> regrantCooldown = new Dictionary<int, float>();
@@ -228,6 +232,9 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             aiDisabledMachines.Clear();
             locallySimulatedPrimaryMachines.Clear();
             proximityGrants.Clear();
+#if DEBUG
+            mountedInheritedClaims.Clear();
+#endif
             grantWinner.Clear();
             grantStreak.Clear();
             regrantCooldown.Clear();
@@ -274,6 +281,10 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         }
     }
 
+    private bool IsStampedByCurrentHost(int machineId, int hostEpoch)
+        => GetAuthorityEpoch(machineId) == hostEpoch &&
+            GetAuthorityHostController(machineId) == session.OwnControllerId;
+
     private void NormalizeAuthorityForCurrentHost(int machineId, bool initializeIfMissing)
     {
         int hostEpoch = session.HostEpoch;
@@ -281,7 +292,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         int currentEpoch = GetAuthorityEpoch(machineId);
         if ((!hasAuthority && !initializeIfMissing)
             || currentEpoch > hostEpoch
-            || (currentEpoch == hostEpoch && GetAuthorityHostController(machineId) == session.OwnControllerId))
+            || IsStampedByCurrentHost(machineId, hostEpoch))
         {
             return;
         }
@@ -289,6 +300,9 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         authorityEpochs[machineId] = hostEpoch;
         authorityRevisions[machineId] = 0;
         authorityHostControllers[machineId] = session.OwnControllerId;
+#if DEBUG
+        mountedInheritedClaims.Remove(machineId);
+#endif
         lastSent.Remove(machineId);
         lastSentLadderMotions.Remove(machineId);
         if (releasingLadders.Remove(machineId)) PushClaimsToGate();
@@ -404,6 +418,13 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             return new { available = false };
         int machineId = machine.Id.Id;
         bool claimed = claimedMachines.TryGetValue(machineId, out var claimant);
+        int hostEpoch = session.HostEpoch;
+        int authorityEpoch = GetSnapshotAuthorityEpoch(machineId);
+        int authorityRevision = GetAuthorityRevision(machineId);
+        bool ownedUnderCurrentHost = claimed && session.IsLocalHost && IsStampedByCurrentHost(machineId, hostEpoch);
+        // Promotion stamps the inherited owner at revision zero. A mount claim confirms use without changing that revision.
+        bool hasGrantOrMount = authorityRevision > 0 || mountedInheritedClaims.Contains(machineId);
+        bool grantKnown = ownedUnderCurrentHost && hasGrantOrMount;
         bool localUser = false;
         bool localMover = false;
         foreach (var point in machine.StandingPoints)
@@ -416,9 +437,9 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         {
             available = true, machineId, sessionId = session.InstanceId,
             observerControllerId = session.OwnControllerId, hostControllerId = session.HostControllerId,
-            hostEpoch = session.HostEpoch, authorityEpoch = GetSnapshotAuthorityEpoch(machineId),
-            authorityRevision = GetAuthorityRevision(machineId), authorityKnown = SiegeMissionAuthorityGate.IsAuthorityKnown,
+            hostEpoch, authorityEpoch, authorityRevision, authorityKnown = SiegeMissionAuthorityGate.IsAuthorityKnown,
             simulator = claimed ? claimant : session.HostControllerId, claimed,
+            proximityGrant = grantKnown ? (bool?)proximityGrants.Contains(machineId) : null,
             simulatedLocally = SiegeMissionAuthorityGate.IsMachineSimulatedLocally(machineId),
             localUser, localMover,
             contested = machine is SiegeWeapon weapon && weapon.IsDisabledForBattleSideAI(weapon.Side),
@@ -566,7 +587,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             || machine is SiegeLadder || machine is CastleGate || machine is StonePile;
     }
 
-    private static bool IsCrewGrantableMachine(UsableMachine machine)
+    internal static bool IsCrewGrantableMachine(UsableMachine machine)
     {
         return machine is RangedSiegeWeapon || IsMovementMachine(machine);
     }
@@ -1040,6 +1061,9 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 {
                     // The grantee's own player mounted: the crew grant becomes a mount claim.
                     proximityGrants.Remove(obj.MachineId);
+#if DEBUG
+                    if (GetAuthorityRevision(obj.MachineId) == 0) mountedInheritedClaims.Add(obj.MachineId);
+#endif
                     return;
                 }
 

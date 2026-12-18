@@ -42,7 +42,23 @@ internal class PlayerPartyTradeOfferBuilder : IPlayerPartyTradeOfferBuilder
             offeredPrisoners: ResolvePrisoners(offered.OfType<TransferPrisonerBarterable>()),
             offeredPeace: offeredPeace,
             offeredMarriages: ResolveMarriages(offered.OfType<PlayerPartyMarriageBarterable>()),
-            offeredBloodFeudSettlement: offered.OfType<PlayerPartyBloodFeudBarterable>().Any());
+            offeredBloodFeudSettlement: offered.OfType<PlayerPartyBloodFeudBarterable>().Any(),
+            offeredShips: ResolveShips(offered.OfType<PlayerPartyShipBarterable>()));
+    }
+
+    // Resolves offered ships by their ids.
+    private string[] ResolveShips(IEnumerable<PlayerPartyShipBarterable> ships)
+    {
+        var result = new List<string>();
+
+        foreach (var ship in ships)
+        {
+            if (!keyResolver.TryResolveShip(ship, out var shipId)) continue;
+
+            result.Add(shipId);
+        }
+
+        return result.ToArray();
     }
 
     // Resolves offered item stacks, capped at what the roster holds.

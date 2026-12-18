@@ -2,6 +2,7 @@
 using GameInterface.Services.UI.Messages;
 using TaleWorlds.Core.ViewModelCollection.Selector;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.CoopOptions.Providers.PlayerNameplatesTab.Sections;
 
@@ -16,15 +17,20 @@ public class PlayerNameplatesSection : CoopOptionsSectionVM
     {
         this.messageBroker = messageBroker;
         DisplayModeSelector = new SelectorVM<SelectorItemVM>(
-            new[] { "Always", "Hold Indicators", "Never" },
+            new[]
+            {
+                new TextObject("{=str_coop_options_nameplates_always}Always").ToString(),
+                new TextObject("{=str_coop_options_nameplates_hold_indicators}Hold Indicators").ToString(),
+                new TextObject("{=str_coop_options_nameplates_never}Never").ToString(),
+            },
             (int)displayMode,
             null);
     }
 
     public override string Id => SectionId;
-    public string TitleText => "Player Nameplates";
-    public string DescriptionText => "Show names above allied players in co-op missions.";
-    public string DisplayModeText => "Display Mode";
+    public string TitleText => new TextObject("{=str_coop_options_nameplates_title}Player Nameplates").ToString();
+    public string DescriptionText => new TextObject("{=str_coop_options_nameplates_description}Show names above allied players in co-op missions.").ToString();
+    public string DisplayModeText => new TextObject("{=str_coop_options_nameplates_display_mode}Display Mode").ToString();
 
     [DataSourceProperty]
     public SelectorVM<SelectorItemVM> DisplayModeSelector { get; }

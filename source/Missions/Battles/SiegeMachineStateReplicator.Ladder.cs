@@ -19,6 +19,15 @@ public partial class SiegeMachineStateReplicator
     private readonly Dictionary<int, Queue<PendingLadderUpdate>> pendingLadderUpdates = new();
     private float ladderMotionTime;
 
+    /// <summary>A transition or motion anchor waiting for registration or a matching authority grant.</summary>
+    internal readonly record struct PendingLadderUpdate(NetworkSiegeMachineState State, NetworkSiegeLadderAnimationState Anchor)
+    {
+        public int HostEpoch => State?.HostEpoch ?? Anchor.HostEpoch;
+        public int AuthorityRevision => State?.AuthorityRevision ?? Anchor.AuthorityRevision;
+        // A state can have no sender id. Only anchor updates have an anchor to read.
+        public string SenderControllerId => State != null ? State.SenderControllerId : Anchor.SenderControllerId;
+    }
+
     private void ResetLadderReplication()
     {
         lastSentLadderMotions.Clear();
@@ -139,15 +148,6 @@ public partial class SiegeMachineStateReplicator
         if (SiegeMissionAuthorityGate.IsMachineSimulatedLocally(ladder.Id.Id)) return;
         if (update.State?.LadderPose is { } pose) ladderPresentation.InstallPose(ladder, pose);
         if (update.Anchor != null) ladderPresentation.CorrectMotion(ladder, update.Anchor.Motion);
-    }
-
-    /// <summary>A transition or motion anchor waiting for registration or a matching authority grant.</summary>
-    internal readonly record struct PendingLadderUpdate(NetworkSiegeMachineState State, NetworkSiegeLadderAnimationState Anchor)
-    {
-        public int HostEpoch => State?.HostEpoch ?? Anchor.HostEpoch;
-        public int AuthorityRevision => State?.AuthorityRevision ?? Anchor.AuthorityRevision;
-        // A state can have no sender id. Only anchor updates have an anchor to read.
-        public string SenderControllerId => State != null ? State.SenderControllerId : Anchor.SenderControllerId;
     }
 
     private void DrainPendingLadderUpdates()

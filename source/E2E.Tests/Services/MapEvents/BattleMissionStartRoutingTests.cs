@@ -58,10 +58,10 @@ public class BattleMissionStartRoutingTests
     [InlineData(true, "local-party", "local-party", true)]
     [InlineData(true, "local-party", "other-party", false)]
     [InlineData(true, null, null, false)]
-    public void MissionStart_WoundedPlayerOnlyOpensOwnBattle(
-        bool isPlayerWounded, string? localPartyId, string? initiatingPartyId, bool expected)
+    public void MissionStart_WoundedPlayerOnlyOpensStartItRequested(
+        bool isPlayerWounded, string? localPartyId, string? woundedEntryPartyId, bool expected)
     {
         Assert.Equal(expected, BattleMissionStartHandler.ShouldOpenBattleMission(
-            isPlayerWounded, localPartyId, initiatingPartyId));
+            isPlayerWounded, localPartyId, woundedEntryPartyId));
     }
 }

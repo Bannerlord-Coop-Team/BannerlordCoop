@@ -595,7 +595,7 @@ public class CoopTroopSupplierTests
 
         supplier.SetReserve(new[] { Party("AI", 100) }, sideTotal: 100, playerOwnedParties: 0, authoritativeBattleSize: 1000);
 
-        Assert.Equal(0, supplier.PlayerOwnedPartyCount);
+        Assert.Equal(0, supplier.CaptureAllocationSnapshot().PlayerOwnedPartyCount);
     }
 
     [Fact]
@@ -608,7 +608,7 @@ public class CoopTroopSupplierTests
         supplier.SetReserve(Array.Empty<PartyReserve>(), sideTotal: 0, playerOwnedParties: 0, authoritativeBattleSize: 1000);
 
         Assert.Equal(0, supplier.SideTotalTroops);
-        Assert.Equal(0, supplier.PlayerOwnedPartyCount);
+        Assert.Equal(0, supplier.CaptureAllocationSnapshot().PlayerOwnedPartyCount);
         Assert.Equal(0, supplier.OwnedShareOf(10));
     }
 

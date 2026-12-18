@@ -9,23 +9,28 @@ public class KingdomDecisionRoundPresentationTests
 {
     private readonly KingdomDecisionRoundPresentation presentation = new();
 
-    [Fact]
-    public void FormatTitle_AddsCountdownOnceAndRestoresBaseTitle()
+    [Theory]
+    [InlineData("Vote for the new owner of Danustica", 54, "Vote for the new owner of Danustica. (Voting ends in 54s)")]
+    [InlineData("Vote for the new owner of Danustica.", 54, "Vote for the new owner of Danustica. (Voting ends in 54s)")]
+    [InlineData("", 54, "Voting ends in 54s")]
+    [InlineData("Vote for the new owner of Danustica", null, "Vote for the new owner of Danustica")]
+    public void FormatTitle_AppendsCountdownToBaseTitle(string baseTitle, int? remainingSeconds, string expected)
     {
-        const string baseTitle = "Vote for the new owner of Danustica";
+        Assert.Equal(expected, presentation.FormatTitle(baseTitle, remainingSeconds));
+    }
 
-        string titled = presentation.FormatTitle(baseTitle, 54);
-        string titledAgain = presentation.FormatTitle(titled, 54);
+    [Theory]
+    [InlineData("Alice", "alice", true, "Alice")]
+    [InlineData("Alice", "alice", false, "Alice (disconnected)")]
+    public void FormatWaitingClan_LabelsByClanAndConnection(string players, string clan, bool connected, string expected)
+    {
+        var status = new KingdomDecisionRoundClanStatusData("clan_a", clan, players, false, connected);
 
-        Assert.Equal("Vote for the new owner of Danustica. (Voting ends in 54s)", titled);
-        Assert.Equal(titled, titledAgain);
-        Assert.Equal(1, CountOccurrences(titledAgain, "Voting ends in"));
-        Assert.Equal(baseTitle + ".", presentation.GetBaseTitle(titledAgain));
-        Assert.Equal(baseTitle, presentation.FormatTitle(baseTitle, null));
+        Assert.Equal(expected, KingdomDecisionRoundPresentation.FormatWaitingClan(status));
     }
 
     [Fact]
-    public void FormatWaitingFeedback_ExcludesCountdownAndSplitsNamesIntoFourColumns()
+    public void FormatWaitingFeedback_PrefixesSubmittedStatusAndSplitsNamesIntoFourColumns()
     {
         var waitingClans = new[]
         {
@@ -38,28 +43,12 @@ public class KingdomDecisionRoundPresentationTests
 
         KingdomDecisionWaitingFeedback feedback = presentation.FormatWaitingFeedback(true, waitingClans);
 
-        Assert.Contains("Vote submitted", feedback.Header);
-        Assert.Contains("Waiting for", feedback.Header);
-        Assert.DoesNotContain("Voting ends in", feedback.Header);
-        Assert.DoesNotContain("54s", feedback.Header);
+        Assert.Equal("Vote submitted. Waiting for remaining players:", feedback.Header);
         Assert.Equal(4, feedback.Columns.Count);
         Assert.Equal("Alice (Clan A)\nBob (Clan B, disconnected)", feedback.Columns[0]);
         Assert.Equal("Cara (Clan C)\nCara (Clan D)", feedback.Columns[1]);
         Assert.Equal("Eve (Clan E)", feedback.Columns[2]);
         Assert.Equal(string.Empty, feedback.Columns[3]);
         Assert.Equal(5, feedback.Columns.Sum(column => string.IsNullOrEmpty(column) ? 0 : column.Split('\n').Length));
-    }
-
-    private static int CountOccurrences(string text, string value)
-    {
-        int count = 0;
-        int index = 0;
-        while ((index = text.IndexOf(value, index, System.StringComparison.Ordinal)) >= 0)
-        {
-            count++;
-            index += value.Length;
-        }
-
-        return count;
     }
 }

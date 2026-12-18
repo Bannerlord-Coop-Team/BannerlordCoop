@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using Common.Util;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.TroopSupply;
@@ -104,23 +103,12 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
         defender.SetReserve(Array.Empty<PartyReserve>(), sideTotal: DefenderSideTotal, playerOwnedParties: 1,
             authoritativeBattleSize: ServerBattleSize, snapshotRevision: 1);
 
-        // The native constructor needs the scene timer; the joint Init only needs the fields set here.
-        var spawnLogic = ObjectHelper.SkipConstructor<DefaultBattleMissionAgentSpawnLogic>();
-        AccessTools.Field(typeof(DefaultBattleMissionAgentSpawnLogic), "_phases").SetValue(spawnLogic,
-            new[] { new List<MissionSpawnPhase>(), new List<MissionSpawnPhase>() });
-        AccessTools.Field(typeof(DefaultBattleMissionAgentSpawnLogic), "_numberOfTroopsInTotal").SetValue(spawnLogic, new int[2]);
-        AccessTools.Field(typeof(DefaultBattleMissionAgentSpawnLogic), "_battleSideSpawnContexts").SetValue(spawnLogic,
-            new[] { ObjectHelper.SkipConstructor<MissionBattleSideSpawnContext>(),
-                ObjectHelper.SkipConstructor<MissionBattleSideSpawnContext>() });
-        AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission)).SetValue(spawnLogic, mission);
-        AccessTools.Field(typeof(Mission), "_initialAgentCountPerSide").SetValue(mission, new int[2]);
-
+        var spawnLogic = HeadlessSpawnEngine.CreateSpawnLogic(mission);
         var handler = new CoopBattleMissionSpawnHandler(defender, attacker, null, BattleSideEnum.Attacker);
         AccessTools.Field(typeof(CoopBattleMissionSpawnHandler), "_missionAgentSpawnLogic").SetValue(handler, spawnLogic);
 
-        var sizing = new CoopBattleMissionSpawnHandler.SideSizing(true, true, DefenderSideTotal, AttackerOwned,
-            ServerBattleSize);
-        AccessTools.Method(typeof(CoopBattleMissionSpawnHandler), "RunJointInit").Invoke(handler, new object[] { sizing });
+        var captured = handler.ReadSizing();
+        handler.RunJointInit(captured);
 
         // Mid-battle reserve refreshes recompute lifetime quotas from the settings Init stored, so they must hold
         // the shared policy too.
@@ -130,35 +118,4 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
         return spawnLogic._phases;
     }
 
-    /// <summary>
-    /// Lets the engine's option store and spawn-phase bookkeeping run headless: the option store's static
-    /// initializer asks the native layer for the system language, and enabling a side's spawner would start
-    /// native deployment. Patches are scoped to one test.
-    /// </summary>
-    private sealed class HeadlessSpawnEngine : IDisposable
-    {
-        private readonly Harmony harmony = new Harmony("e2e.tests.battle-shared-wave-policy");
-
-        public HeadlessSpawnEngine()
-        {
-            harmony.Patch(AccessTools.Method(typeof(TaleWorlds.Engine.Utilities), "GetSystemLanguage"),
-                prefix: new HarmonyMethod(AccessTools.Method(typeof(HeadlessSpawnEngine), nameof(SystemLanguage))));
-            harmony.Patch(AccessTools.Method(typeof(DefaultBattleMissionAgentSpawnLogic), "CheckDeployment"),
-                prefix: new HarmonyMethod(AccessTools.Method(typeof(HeadlessSpawnEngine), nameof(SkipDeployment))));
-        }
-
-        private static bool SystemLanguage(ref string __result)
-        {
-            __result = "English";
-            return false;
-        }
-
-        private static bool SkipDeployment(ref bool __result)
-        {
-            __result = false;
-            return false;
-        }
-
-        public void Dispose() => harmony.UnpatchAll(harmony.Id);
-    }
 }

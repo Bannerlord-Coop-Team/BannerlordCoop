@@ -35,6 +35,7 @@ public class ServerSettlementExitEnterHandler : IHandler
     private readonly ISettlementInterface settlementInterface;
     private readonly IKingdomCreationSettlementTracker settlementTracker;
     private readonly ISettlementEncounterDistanceValidator distanceValidator;
+    private readonly ISettlementRejectionMessageTracker rejectionMessageTracker;
     private readonly IPlayerFerryInterface playerFerryInterface;
     private readonly ILogger Logger = LogManager.GetLogger<ServerSettlementExitEnterHandler>();
 
@@ -46,6 +47,7 @@ public class ServerSettlementExitEnterHandler : IHandler
         ISettlementInterface settlementInterface,
         IKingdomCreationSettlementTracker settlementTracker,
         ISettlementEncounterDistanceValidator distanceValidator,
+        ISettlementRejectionMessageTracker rejectionMessageTracker,
         IPlayerFerryInterface playerFerryInterface = null)
     {
         this.messageBroker = messageBroker;
@@ -55,6 +57,7 @@ public class ServerSettlementExitEnterHandler : IHandler
         this.settlementInterface = settlementInterface;
         this.settlementTracker = settlementTracker;
         this.distanceValidator = distanceValidator;
+        this.rejectionMessageTracker = rejectionMessageTracker;
         // Only registered while War Sails is on, which is the only time a client asks for a ferry
         this.playerFerryInterface = playerFerryInterface;
         messageBroker.Subscribe<NetworkRequestStartSettlementEncounter>(Handle);
@@ -178,9 +181,9 @@ public class ServerSettlementExitEnterHandler : IHandler
             payload.PartyId, payload.SettlementId, reason);
 #endif
         network.Send(peer, new NetworkSettlementEncounterRejected(payload));
-        network.Send(
-            peer,
-            new SendInformationMessage($"Unable to enter the settlement: {reason}."));
+        if (!rejectionMessageTracker.ShouldSend(payload.PartyId, payload.SettlementId, reason)) return;
+
+        network.Send(peer, new SendInformationMessage($"Unable to enter the settlement: {reason}."));
     }
 
     private void Handle(MessagePayload<NetworkRequestEndSettlementEncounter> obj)

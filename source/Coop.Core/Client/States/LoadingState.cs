@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Coop.Core.Common;
 using GameInterface.Registry;
 using GameInterface.Services.Entity;
 using GameInterface.Services.GameState.Interfaces;
@@ -6,6 +7,7 @@ using GameInterface.Services.GameState.Messages;
 using GameInterface.Services.Heroes.Interfaces;
 using GameInterface.Services.Players;
 using GameInterface.Services.UI.Interfaces;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client.States;
 
@@ -56,28 +58,28 @@ public class LoadingState : ClientStateBase
     internal void Handle_CampaignLoaded(MessagePayload<CampaignReady> obj)
     {
         loadingInterface.SetLoadingMessage(
-            "Loading Host Campaign",
-            "Registering campaign objects...");
+            ConnectionTexts.LoadingHostCampaignTitle,
+            ConnectionTexts.RegisteringCampaignObjects);
         registryManager.RegisterAllGameObjects();
 
         loadingInterface.SetLoadingMessage(
-            "Loading Host Campaign",
-            "Applying synced object lifetimes...");
+            ConnectionTexts.LoadingHostCampaignTitle,
+            ConnectionTexts.ApplyingObjectLifetimes);
         registryManager.PatchLifetimes();
 
         loadingInterface.SetLoadingMessage(
-            "Loading Host Campaign",
-            "Registering player control...");
+            ConnectionTexts.LoadingHostCampaignTitle,
+            new TextObject("{=str_coop_connection_registering_player_control}Registering player control..."));
         RegisterPlayerAsControlled();
 
         loadingInterface.SetLoadingMessage(
-            "Loading Host Campaign",
-            "Switching to your hero...");
+            ConnectionTexts.LoadingHostCampaignTitle,
+            new TextObject("{=str_coop_connection_switching_to_hero}Switching to your hero..."));
         heroInterface.SwitchToPlayer(Logic.Player);
 
         loadingInterface.SetLoadingMessage(
-            "Loading Host Campaign",
-            "Entering campaign...");
+            ConnectionTexts.LoadingHostCampaignTitle,
+            new TextObject("{=str_coop_connection_entering_campaign}Entering campaign..."));
         Logic.EnterCampaignState();
     }
 
