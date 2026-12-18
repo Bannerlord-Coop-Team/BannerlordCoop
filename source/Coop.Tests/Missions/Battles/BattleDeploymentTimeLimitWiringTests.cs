@@ -50,6 +50,7 @@ public class BattleDeploymentTimeLimitWiringTests
             messageBroker.Object,
             session.Object,
             armyDeployment.Object,
+            Mock.Of<IBattlePlayerPartyResolver>(),
             new BattleDeploymentTimer(Limit),
             FakeNativeFinish,
             deferredActions.Enqueue);

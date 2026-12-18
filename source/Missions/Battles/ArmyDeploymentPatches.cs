@@ -107,6 +107,7 @@ internal static class ArmyDeploymentPatches
     private static bool ConfirmTransfer(MissionOrderTroopControllerVM __instance)
     {
         var deployment = LocalArmyControls;
+        // Native confirm checks neither flag, so a repeated or invalid confirm would send another request.
         return deployment == null || !deployment.IsActive || (__instance.IsTransferActive && __instance.IsTransferValid);
     }
 

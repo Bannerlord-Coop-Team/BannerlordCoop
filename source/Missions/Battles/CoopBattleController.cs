@@ -189,7 +189,7 @@ public class CoopBattleController : CoopMissionController
         ArmyDeployment = new ArmyDeployment(messageBroker, session, registry, formationAssigner,
             armyRecovery, members, armyRoster, armyReserves, ArmyPlans, () => ArmyCombat.Command,
             EnqueueArmyAction, FinishArmyDeployment);
-        var deployment = new BattleDeploymentCoordinator(network, messageBroker, session, ArmyDeployment);
+        var deployment = new BattleDeploymentCoordinator(network, messageBroker, session, ArmyDeployment, playerParties);
         Deployment = deployment;
         coopMissionComponent.AgentMovementHandler.ConfigurePlacement(agent => !deployment.IsCommitted && members.IsOwnArmyAgent(agent));
         ArmyHealth = new ArmyHealthReplicator(network, messageBroker, session, registry, members, () => ArmyPlans.AllArmiesActive);
@@ -232,12 +232,11 @@ public class CoopBattleController : CoopMissionController
             coopMissionComponent,
             session,
             casualties,
-            members, armyRoster,
+            armyRoster,
             ArmyCombat.AssignReinforcement,
             deployment,
             spawnBatchCodec,
             missionWeaponDataMapper,
-            playerParties,
             authorityMigrator);
         replicator = ownedAgentReplicator;
         puppetSpawner = new PuppetSpawner(

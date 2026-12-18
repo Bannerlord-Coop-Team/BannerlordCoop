@@ -219,7 +219,6 @@ public sealed class ArmyRecovery : IArmyRecovery
         return (ArmyRosterResult.Valid, remaining.ToArray());
     }
 
-    // A returning leader can field a soldier the survivors counted in reserves. Match it exactly once.
     private static ArmyRosterResult ValidateInitial(NetworkArmyLayout layout, IEnumerable<CoopAgentInfo> fielded, bool leaderPresent)
     {
         var rows = fielded.Select(info =>
@@ -239,6 +238,7 @@ public sealed class ArmyRecovery : IArmyRecovery
                 if (!expected.Add(id)) return ArmyRosterResult.DuplicateOrUnknownAgent;
 
         var unfielded = new HashSet<(string Party, int Seed)>();
+        // A returning leader can field a soldier the survivors counted in reserves. Match it exactly once.
         if (leaderPresent)
         {
             foreach (var party in layout.Reserves ?? Array.Empty<ArmyReserveSlots>())

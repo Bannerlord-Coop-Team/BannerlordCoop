@@ -29,7 +29,10 @@ public interface IBattleDeploymentCoordinator : IDisposable
     bool IsTeamSetupOver { get; }
 
     /// <summary>Withhold own-party and own-army spawns from public replication until commit.</summary>
-    bool ShouldWithhold(Agent agent, bool isOwnPartyTroop);
+    bool ShouldWithhold(Agent agent);
+
+    /// <summary>Whether the agent belongs to the local player's party or army, which stay private until commit.</summary>
+    bool IsPrivateDeployment(Agent agent);
 
     /// <summary>
     /// The local player finished their own deployment (Start Battle): announce it to the mesh, mark the battle
@@ -102,17 +105,20 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
     private bool deployerFinished;
 
     private readonly IArmyDeployment armyDeployment;
+    private readonly IBattlePlayerPartyResolver playerParties;
 
     public BattleDeploymentCoordinator(
         IBattleNetwork network,
         IMessageBroker messageBroker,
         IBattleSession session,
         IArmyDeployment armyDeployment,
+        IBattlePlayerPartyResolver playerParties,
         IBattleDeploymentTimer deploymentTimer = null,
         Func<DeploymentAutoFinishResult> finishNativeDeployment = null,
         Action<Action> enqueueDeferred = null)
     {
         this.armyDeployment = armyDeployment;
+        this.playerParties = playerParties;
         this.network = network;
         this.messageBroker = messageBroker;
         this.session = session;
@@ -153,8 +159,10 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
     }
 
     // Army members receive private previews while other peers see only the committed deployment.
-    public bool ShouldWithhold(Agent agent, bool isOwnPartyTroop) =>
-        !committed && (isOwnPartyTroop || armyDeployment.IsOwnArmyAgent(agent));
+    public bool ShouldWithhold(Agent agent) => !committed && IsPrivateDeployment(agent);
+
+    public bool IsPrivateDeployment(Agent agent) =>
+        playerParties.IsLocalPartyAgent(agent) || armyDeployment.IsOwnArmyAgent(agent);
 
     // [All clients] The local player just finished their own deployment (Start Battle): the native
     // FinishDeployment un-paused our own troops and handed us our hero.

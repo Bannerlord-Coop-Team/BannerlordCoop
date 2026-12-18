@@ -65,14 +65,12 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     private readonly ICoopMissionComponent coopMissionComponent;
     private readonly IBattleSession session;
     private readonly ICasualtyAttributionMap casualties;
-    private readonly IArmyAgentLookup armyMembership;
     private readonly IArmyRoster roster;
     private readonly Func<string, List<BattleAgentSpawnData>> buildPreview;
     private readonly Func<CoopAgentInfo, bool> assignReinforcement;
     private readonly IBattleDeploymentCoordinator deployment;
     private readonly IBattleAgentSpawnBatchCodec spawnBatchCodec;
     private readonly IMissionWeaponDataMapper missionWeaponDataMapper;
-    private readonly IBattlePlayerPartyResolver playerParties;
     private readonly IBattleAuthorityMigrator authorityMigrator;
     private float retainedHeroRecoverySeconds;
     // Captured spawns waiting for the next tick's batch, each with the agent it was captured from.
@@ -95,15 +93,13 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         ICoopMissionComponent coopMissionComponent,
         IBattleSession session,
         ICasualtyAttributionMap casualties,
-        IArmyAgentLookup armyMembership, IArmyRoster roster,
+        IArmyRoster roster,
         Func<CoopAgentInfo, bool> assignReinforcement,
         IBattleDeploymentCoordinator deployment,
         IBattleAgentSpawnBatchCodec spawnBatchCodec,
         IMissionWeaponDataMapper missionWeaponDataMapper,
-        IBattlePlayerPartyResolver playerParties,
         IBattleAuthorityMigrator authorityMigrator = null)
     {
-        this.playerParties = playerParties;
         this.authorityMigrator = authorityMigrator;
         this.network = network;
         this.messageBroker = messageBroker;
@@ -111,7 +107,6 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         this.coopMissionComponent = coopMissionComponent;
         this.session = session;
         this.casualties = casualties;
-        this.armyMembership = armyMembership;
         this.roster = roster;
         buildPreview = BuildPreview;
         this.assignReinforcement = assignReinforcement;
@@ -246,8 +241,8 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     {
         RecordScope.RetainedHeroes => character.IsHero,
         // Uncommitted troops reach army members only through the private preview.
-        RecordScope.Visible => !deployment.ShouldWithhold(agent, playerParties.IsLocalPartyAgent(agent)),
-        RecordScope.DeployedParty => playerParties.IsLocalPartyAgent(agent) || armyMembership.IsOwnArmyAgent(agent),
+        RecordScope.Visible => !deployment.ShouldWithhold(agent),
+        RecordScope.DeployedParty => deployment.IsPrivateDeployment(agent),
         _ => throw new ArgumentOutOfRangeException(nameof(scope)),
     };
 
@@ -450,7 +445,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         // see them mid-deployment. They are broadcast at their deployed positions when we commit (see
         // BroadcastOwnDeployedTroops). NPC/AI agents WE own (the host's enemy side) are not withheld —
         // they must show up frozen on every client during deployment (requirement #1).
-        if (deployment.ShouldWithhold(agent, playerParties.IsLocalPartyAgent(agent)))
+        if (deployment.ShouldWithhold(agent))
         {
             Logger.Debug("[BattleSync] Withholding own spawn {Char} (agent {AgentId}) until deployment commit", characterId, agentId);
             return;

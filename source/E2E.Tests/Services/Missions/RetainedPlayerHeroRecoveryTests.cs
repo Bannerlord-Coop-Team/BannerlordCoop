@@ -72,22 +72,21 @@ public class RetainedPlayerHeroRecoveryTests : MissionTestEnvironment
             var members = new ArmyMembership(session, players);
             var armyDeployment = new Mock<IArmyDeployment>();
             armyDeployment.Setup(value => value.IsOwnArmyAgent(It.IsAny<Agent>())).Returns<Agent>(members.IsOwnArmyAgent);
-            using var deployment = new BattleDeploymentCoordinator(network, broker, session, armyDeployment.Object);
+            var playerParties = new BattlePlayerPartyResolver(players, successor.ObjectManager);
+            using var deployment = new BattleDeploymentCoordinator(network, broker, session, armyDeployment.Object, playerParties);
             if (inArmy)
                 members.Enter(new[]
                 {
                     new BattleArmy("returner", new[] { "returner", "successor" }, new[] { eventPartyId })
                 });
-            var playerParties = new BattlePlayerPartyResolver(players, successor.ObjectManager);
             using var migrator = new BattleAuthorityMigrator(relay.Object, broker, successor.ObjectManager,
                 players, component, session, members, deployment, Mock.Of<IAgentFormationAssigner>(),
                 context.Object, Mock.Of<IReinforcementFielder>(),
                 Mock.Of<IBattlePartyWithdrawal>(), playerParties);
             using var replicator = new OwnedAgentReplicator(network, broker,
-                successor.ObjectManager, component, session, casualties, members, Mock.Of<IArmyRoster>(),
+                successor.ObjectManager, component, session, casualties, Mock.Of<IArmyRoster>(),
                 _ => false, deployment,
-                codec, successor.Resolve<IMissionWeaponDataMapper>(),
-                playerParties, migrator);
+                codec, successor.Resolve<IMissionWeaponDataMapper>(), migrator);
             var agentId = Guid.NewGuid();
             var agent = mission.SpawnAgent(new AgentBuildData(hero.CharacterObject)
                 .TroopOrigin(new CoopAgentOrigin(hero.CharacterObject, party.Party, 0, null, new UniqueTroopDescriptor(1141), eventPartyId))
@@ -97,7 +96,7 @@ public class RetainedPlayerHeroRecoveryTests : MissionTestEnvironment
                 Assert.True(registry.TryRegisterAgent("former", "returner", "returner:first-mission", agentId, 7, agent, 1));
             casualties.Record(agentId, eventPartyId, 1141, characterId);
 
-            Assert.Equal(inArmy, deployment.ShouldWithhold(agent, isOwnPartyTroop: false));
+            Assert.Equal(inArmy, deployment.ShouldWithhold(agent));
             replicator.RecoverRetainedPlayerHandoffs(0.5f);
             Assert.DoesNotContain(relay.Invocations, call => call.Arguments[0] is NetworkRequestRetainedPlayerHero);
             hosts.Set(battleId, new BattleHostAssignment("successor", new[] { "returner" }, 2));

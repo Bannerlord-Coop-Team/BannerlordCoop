@@ -20,14 +20,18 @@ public class BattleDeploymentCoordinatorTests
     private readonly Mock<IBattleNetwork> network = new();
     private readonly Mock<IMessageBroker> messageBroker = new();
     private readonly Mock<IBattleSession> session = new();
+    private readonly Mock<IBattlePlayerPartyResolver> playerParties = new();
     private readonly BattleDeploymentCoordinator sut;
 
     public BattleDeploymentCoordinatorTests()
     {
         session.SetupGet(s => s.OwnControllerId).Returns("us");
         session.SetupGet(s => s.InstanceId).Returns("mapEvent1");
-        sut = new BattleDeploymentCoordinator(network.Object, messageBroker.Object, session.Object, Mock.Of<IArmyDeployment>());
+        sut = new BattleDeploymentCoordinator(network.Object, messageBroker.Object, session.Object, Mock.Of<IArmyDeployment>(),
+            playerParties.Object);
     }
+
+    private void AsOwnPartyTroop() => playerParties.Setup(p => p.IsLocalPartyAgent(null)).Returns(true);
 
     private void AsHost() => session.SetupGet(s => s.IsLocalHost).Returns(true);
 
@@ -36,7 +40,9 @@ public class BattleDeploymentCoordinatorTests
     [Fact]
     public void OwnPartyTroop_BeforeCommit_IsWithheld()
     {
-        Assert.True(sut.ShouldWithhold(null!, isOwnPartyTroop: true));
+        AsOwnPartyTroop();
+
+        Assert.True(sut.ShouldWithhold(null!));
         Assert.False(sut.IsCommitted);
     }
 
@@ -44,17 +50,18 @@ public class BattleDeploymentCoordinatorTests
     public void NpcTroop_BeforeCommit_IsNotWithheld()
     {
         // Requirement #1: the host's NPC/AI replicates immediately so it shows frozen during deployment.
-        Assert.False(sut.ShouldWithhold(null!, isOwnPartyTroop: false));
+        Assert.False(sut.ShouldWithhold(null!));
     }
 
     [Fact]
     public void ShouldWithhold_IsASideEffectFreeQuery()
     {
-        sut.ShouldWithhold(null!, isOwnPartyTroop: true);
-        sut.ShouldWithhold(null!, isOwnPartyTroop: true);
+        AsOwnPartyTroop();
+        sut.ShouldWithhold(null!);
+        sut.ShouldWithhold(null!);
 
         Assert.False(sut.IsCommitted);
-        Assert.True(sut.ShouldWithhold(null!, isOwnPartyTroop: true));
+        Assert.True(sut.ShouldWithhold(null!));
     }
 
     [Fact]
@@ -70,11 +77,11 @@ public class BattleDeploymentCoordinatorTests
     [Fact]
     public void AfterCommit_NothingIsWithheld()
     {
+        AsOwnPartyTroop();
         sut.OnLocalDeploymentFinished();
 
         // Own-party reinforcements after commit replicate at once like any other owned spawn.
-        Assert.False(sut.ShouldWithhold(null!, isOwnPartyTroop: true));
-        Assert.False(sut.ShouldWithhold(null!, isOwnPartyTroop: false));
+        Assert.False(sut.ShouldWithhold(null!));
     }
 
     // --- Mesh effects around the activator's verdicts ---

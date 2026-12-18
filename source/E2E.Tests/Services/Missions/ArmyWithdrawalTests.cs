@@ -198,8 +198,10 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
             originalOwnerControllerId: original, authorityRevision: original == holder ? 0 : 1, mountHealth: 85f);
 
     [Fact]
-    public void OriginalSupplierReportsTheHealthOfItsRoutedTroopAfterAChangeOfCaptain()
+    public void OriginalSupplierReportsTheHealthOfItsLiveAndRoutedTroopsAfterAChangeOfCaptain()
     {
+        const int routedSeed = 77;
+        const int liveSeed = 78;
         using var fixture = new MissionEngineFixture();
         (battleId, var parties) = SetupCoopBattle("A", "enemy", "B", "C", "ally");
         var client = Clients.ElementAt(3);
@@ -217,26 +219,39 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
             var supplier = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, client.ObjectManager, new BattleAgentBudget());
             supplier.SetReserve(new[]
             {
-                new PartyReserve(partyId, 0, new[] { new TroopReserveEntry(77, characterId, 0) }, isReceiverPlayerParty: true),
-            }, sideTotal: 1, playerOwnedParties: 1, authoritativeBattleSize: 1000);
+                new PartyReserve(partyId, 0, new[]
+                {
+                    new TroopReserveEntry(routedSeed, characterId, 0), new TroopReserveEntry(liveSeed, characterId, 0),
+                }, isReceiverPlayerParty: true),
+            }, sideTotal: 2, playerOwnedParties: 1, authoritativeBattleSize: 1000);
             WithArmySupplier(battleId, supplier, () =>
             {
-                var origin = Assert.Single(supplier.SupplyTroops(1));
+                var origins = supplier.SupplyTroops(2).Cast<CoopAgentOrigin>().ToDictionary(origin => origin.UniqueSeed);
+                var routed = FieldWoundedUnderB(origins[routedSeed], health: 37f);
+                FieldWoundedUnderB(origins[liveSeed], health: 42f);
+                broker.Publish(this, new NetworkBattleAgentRouted(routed));
+                Assert.False(registry.TryGetAgentInfo(routed, out _));
+                controller.OnEndMissionInternal();
+            });
+
+            Guid FieldWoundedUnderB(CoopAgentOrigin origin, float health)
+            {
                 var troop = mock.SpawnAgent(new AgentBuildData(origin.Troop).TroopOrigin(origin)
                     .Team(mock.AttackerTeam.Shell).Controller(AgentControllerType.None));
                 troop.Health = 100f;
                 var id = Guid.NewGuid();
                 Assert.True(registry.TryRegisterAgent("C", id, troop));
                 Assert.True(registry.TryTransferAuthority("B", id));
-                broker.Publish(this, new NetworkArmyHealth(battleId, id, 37f, 63f, 1));
-                broker.Publish(this, new NetworkBattleAgentRouted(id));
-                Assert.False(registry.TryGetAgentInfo(id, out _));
-                controller.OnEndMissionInternal();
-            });
+                broker.Publish(this, new NetworkArmyHealth(battleId, id, health, 100f - health, 1));
+                return id;
+            }
+
             var report = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBattleTroopHealth>());
             Assert.Equal(partyId, report.PartyId);
-            Assert.Equal(37f, report.Survivors[77]);
-            Assert.Equal(37f, report.RoutedSurvivors[77]);
+            Assert.Equal(37f, report.Survivors[routedSeed]);
+            Assert.Equal(42f, report.Survivors[liveSeed]);
+            var routedSurvivor = Assert.Single(report.RoutedSurvivors);
+            Assert.Equal((routedSeed, 37f), (routedSurvivor.Key, routedSurvivor.Value));
             Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkRequestBattleCasualty>());
         });
     }

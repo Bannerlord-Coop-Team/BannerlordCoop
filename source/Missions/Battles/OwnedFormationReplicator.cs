@@ -32,7 +32,6 @@ public class OwnedFormationReplicator : IOwnedFormationReplicator
 {
     private readonly IBattleNetwork network;
     private readonly IMessageBroker messageBroker;
-    private readonly IBattlePlayerPartyResolver playerParties;
     private readonly ICoopMissionComponent coopMissionComponent;
     private readonly IBattleSession session;
     private readonly IBattleDeploymentCoordinator deployment;
@@ -42,14 +41,12 @@ public class OwnedFormationReplicator : IOwnedFormationReplicator
     public OwnedFormationReplicator(
         IBattleNetwork network,
         IMessageBroker messageBroker,
-        IBattlePlayerPartyResolver playerParties,
         ICoopMissionComponent coopMissionComponent,
         IBattleSession session,
         IBattleDeploymentCoordinator deployment)
     {
         this.network = network;
         this.messageBroker = messageBroker;
-        this.playerParties = playerParties;
         this.coopMissionComponent = coopMissionComponent;
         this.session = session;
         this.deployment = deployment;
@@ -125,7 +122,7 @@ public class OwnedFormationReplicator : IOwnedFormationReplicator
         if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)
             || info.CurrentAuthority != session.OwnControllerId || !agent.IsActive()
             || agent.IsMount || !(agent.Character is CharacterObject)
-            || deployment.ShouldWithhold(agent, playerParties.IsLocalPartyAgent(agent))) return null;
+            || deployment.ShouldWithhold(agent)) return null;
 
         var formation = agent.Formation;
         var shipId = coopMissionComponent.ShipRegistry?.GetShipIdOf(formation) ?? Guid.Empty;

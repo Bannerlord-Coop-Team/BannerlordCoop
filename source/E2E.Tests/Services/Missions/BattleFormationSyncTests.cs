@@ -120,7 +120,7 @@ public class BattleFormationSyncTests : MissionTestEnvironment
             var registry = owner.Resolve<INetworkAgentRegistry>();
             var network = new Mock<IBattleNetwork>();
             var session = Mock.Of<IBattleSession>(value => value.OwnControllerId == "owner" && value.InstanceId == "battle");
-            using var replicator = new OwnedFormationReplicator(network.Object, broker, owner.Resolve<IBattlePlayerPartyResolver>(),
+            using var replicator = new OwnedFormationReplicator(network.Object, broker,
                 owner.Resolve<ICoopMissionComponent>(), session, Mock.Of<IBattleDeploymentCoordinator>());
             var target = mission.DefenderTeam.GetFormation(FormationClass.Ranged).Shell;
 
@@ -291,7 +291,7 @@ public class BattleFormationSyncTests : MissionTestEnvironment
             var network = new Mock<IBattleNetwork>();
             var session = Mock.Of<IBattleSession>(value => value.OwnControllerId == "owner" && value.InstanceId == "battle");
             var component = owner.Resolve<ICoopMissionComponent>();
-            using var replicator = new OwnedFormationReplicator(network.Object, broker, owner.Resolve<IBattlePlayerPartyResolver>(),
+            using var replicator = new OwnedFormationReplicator(network.Object, broker,
                 component, session, Mock.Of<IBattleDeploymentCoordinator>());
             var shipId = RegisterHull(component.ShipRegistry, mission.DefenderTeam, FormationClass.Ranged);
             var crew = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
