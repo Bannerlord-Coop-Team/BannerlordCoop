@@ -82,6 +82,7 @@ public abstract class CoopMissionController : MissionBehavior, IDisposable
         coopMissionComponent.AgentActionHandler.ApplyRemoteGuardStates();
     }
 
+    // Called every pre-mission tick until the mission stops, so overrides must be safe to repeat.
     protected virtual void LeaveAfterIncompleteUpdateStream() => Mission.EndMission();
 
     public override void OnMissionTick(float dt)

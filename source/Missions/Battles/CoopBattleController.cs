@@ -91,7 +91,6 @@ public class CoopBattleController : CoopMissionController
 #endif
     private readonly ISiegeWeaponFireReplicator siegeWeaponFire;
     private readonly IBattleHostRegistry hostRegistryRef;
-    private readonly IMissionContext debugMissionContext;
     private NetworkBattleResultSnapshot? pendingResultSnapshot;
 
     // Whether the pre-live hold on vanilla's battle-end checks has been lifted (see OnMissionTick).
@@ -156,7 +155,6 @@ public class CoopBattleController : CoopMissionController
 
         var session = new BattleSession(controllerIdProvider, hostRegistry);
         Session = session;
-        debugMissionContext = missionContext;
         coopMissionComponent.WeaponDropHandler.ConfigureLocalHostProvider(
             () => session.IsLocalHost);
         var casualties = new CasualtyAttributionMap();
@@ -585,8 +583,7 @@ public class CoopBattleController : CoopMissionController
             error = "the target must be a remote controller";
             return false;
         }
-        if (debugMissionContext == null ||
-            !debugMissionContext.TryGetPeer(controllerId, out NetPeer peer) ||
+        if (!missionContext.TryGetPeer(controllerId, out NetPeer peer) ||
             peer.ConnectionState != ConnectionState.Connected)
         {
             error = "the target is not a connected mission peer";

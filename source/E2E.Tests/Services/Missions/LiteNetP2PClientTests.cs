@@ -231,20 +231,32 @@ public class LiteNetP2PClientTests
         Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
     }
 
-    [Fact]
-    public void ReconnectedPeerStartsANewDirectStreamAfterFallback()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReconnectedPeerStartsANewDirectStreamAfterFallback(bool directRouteFirst)
     {
         using var link = new PromotionFixture();
         link.Promote();
         link.DeliverRelay();
-        link.FallBack();
         link.Send(new NetworkBattleDeploymentFinished("sender"));
-        link.DeliverRelay();
+        link.DeliverDirect();
+        link.FallBack();
 
         link.Reconnect();
-        link.DeliverDirect();
-        link.DeliverRelay();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        if (directRouteFirst)
+        {
+            link.DeliverDirectReconnect();
+            link.DeliverRelay();
+        }
+        else
+        {
+            link.DeliverRelay();
+            link.DeliverDirectReconnect();
+        }
 
+        link.AssertOrder("spawn", "deployment", "deployment");
         Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
     }
 
@@ -328,7 +340,7 @@ public class LiteNetP2PClientTests
         link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
         link.DeliverDirect();
         Assert.True(link.ReceiverContext.TryGetPeer("sender", out _));
-        link.AdvanceDirectWait(HeldRelayPayloads.HoldTimeout);
+        link.AdvanceDirectWait(LiteNetP2PClient.RelayBarrierTimeout);
         link.Receiver.Update(TimeSpan.Zero);
 
         Assert.False(link.ReceiverContext.TryGetPeer("sender", out _));
@@ -344,7 +356,7 @@ public class LiteNetP2PClientTests
         using var link = new PromotionFixture();
         link.Promote();
         link.Send(new NetworkBattleDeploymentFinished("sender"));
-        link.AdvanceDirectWait(HeldRelayPayloads.HoldTimeout);
+        link.AdvanceDirectWait(LiteNetP2PClient.RelayBarrierTimeout);
         link.DeliverDirect();
         link.Receiver.Update(TimeSpan.Zero);
         link.DeliverRelay();
@@ -374,6 +386,7 @@ public class LiteNetP2PClientTests
         private readonly Guid senderCredential = Guid.NewGuid();
         private readonly Guid receiverCredential = Guid.NewGuid();
         private readonly List<byte[]> direct = new();
+        private readonly List<byte[]> directReconnect = new();
         private readonly Queue<RelayPacket> forwarded = new();
         private readonly List<string> published = new();
         private readonly List<string> applied = new();
@@ -456,10 +469,12 @@ public class LiteNetP2PClientTests
         public void Send(IMessage message)
         {
             bool mapped = senderContext.TryGetPeer("receiver", out _);
-            int before = mapped ? direct.Count : CountRelayedMessages();
+            int before = mapped ? DirectCount() : CountRelayedMessages();
             sender.Send("receiver", message);
             sender.FlushPendingMessages();
-            Assert.Equal(before + 1, mapped ? direct.Count : CountRelayedMessages());
+            Assert.Equal(before + 1, mapped ? DirectCount() : CountRelayedMessages());
+
+            int DirectCount() => direct.Count + directReconnect.Count;
 
             int CountRelayedMessages() =>
                 forwarded.Count(packet => serializer.Deserialize(packet.Payload) is not NetworkMissionRelayBarrier &&
@@ -474,6 +489,7 @@ public class LiteNetP2PClientTests
 
         public void Reconnect()
         {
+            outgoingReconnect.Tag = directReconnect;
             GetPendingPeerControllers(sender)[outgoingReconnect] = "receiver";
             GetPeerCredentials(sender)[outgoingReconnect] = receiverCredential;
             sender.OnPeerConnected(outgoingReconnect);
@@ -503,6 +519,18 @@ public class LiteNetP2PClientTests
                 Receiver.OnNetworkReceive(incoming, reader, 0, DeliveryMethod.ReliableOrdered);
             }
             direct.Clear();
+        }
+
+        public void DeliverDirectReconnect()
+        {
+            Assert.NotEmpty(directReconnect);
+            foreach (byte[] data in directReconnect)
+            {
+                var reader = ObjectHelper.SkipConstructor<NetPacketReader>();
+                reader.SetSource(data);
+                Receiver.OnNetworkReceive(incomingReconnect, reader, 0, DeliveryMethod.ReliableOrdered);
+            }
+            directReconnect.Clear();
         }
 
         public void AssertOrder(params string[] expected)
