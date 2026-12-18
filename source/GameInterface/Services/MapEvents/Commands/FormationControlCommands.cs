@@ -4,8 +4,12 @@ using System;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using TaleWorlds.Core;
+using TaleWorlds.Engine;
+using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using TaleWorlds.MountAndBlade.GauntletUI.Mission.Singleplayer;
+using TaleWorlds.MountAndBlade.View.MissionViews.Order;
 
 namespace GameInterface.Services.MapEvents.Commands;
 
@@ -180,6 +184,64 @@ internal class FormationControlCommands
                 .Distinct().OrderBy(slot => slot).ToArray();
             return slots.All(slot => slot >= 0 && slot < 8) ? slots : Array.Empty<int>();
         }
+    }
+
+    // coop.debug.battle.place_formation <right> <forward> <width> <turn_degrees>
+    /// <summary>Places the formation selected on the Order of Battle screen, as drawing its line on the ground does.</summary>
+    public sealed class PlaceFormationCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.battle";
+
+        public string Name => "place_formation";
+
+        public string Description => "Moves, turns and resizes the selected formation during deployment.";
+
+        public CoopCommandSide Side => CoopCommandSide.Client;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("right", "Metres to move right of the current facing; negative moves left."),
+            new ExpectedArgs("forward", "Metres to move forward; negative moves back."),
+            new ExpectedArgs("width", "Width of the drawn line in metres."),
+            new ExpectedArgs("turn_degrees", "Counterclockwise turn in degrees."),
+        };
+
+        // Runs the last step of the ground drag, with the line worked out from the arguments instead of the cursor.
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (!TryParse(args[0], out float right) || !TryParse(args[1], out float forward) ||
+                !TryParse(args[2], out float width) || !TryParse(args[3], out float turn) || width <= 0f)
+                return Failed("All arguments must be numbers up to 1000, and the width must be positive.");
+
+            var mission = Mission.Current;
+            var placer = mission?.GetMissionBehavior<OrderTroopPlacer>();
+            if (placer == null || mission.Mode != MissionMode.Deployment)
+                return Failed("Formations can only be placed during deployment.");
+            var selected = mission.PlayerTeam?.PlayerOrderController?.SelectedFormations;
+            if (selected == null || selected.Count != 1 || placer.SuspendTroopPlacer)
+                return Failed($"Select exactly one formation first, by clicking its card or marker with ui_action. selected={selected?.Count ?? 0}");
+
+            var formation = selected[0];
+            var start = formation.CreateNewOrderWorldPosition(WorldPosition.WorldPositionEnforcedCache.GroundVec3);
+            var end = start;
+            var facing = formation.Direction;
+            var center = start.AsVec2 + (facing.RightVec() * right) + (facing * forward);
+            facing.RotateCCW(turn * ((float)Math.PI / 180f));
+            var halfLine = facing.RightVec() * (width / 2f);
+            start.SetVec2(center - halfLine);
+            end.SetVec2(center + halfLine);
+            if (!placer.OrderFlag.IsPositionOnValidGround(start))
+                return Failed("The line starts on blocked ground or outside the deployment area; the formation was not moved.");
+
+            placer.UpdateFormationDrawingForMovementOrder(true, start, end, true);
+            placer.OnUnitDeployed?.Invoke();
+            return Succeeded(FormattableString.Invariant(
+                $"PLACE_FORMATION slot={formation.Index} position={formation.OrderPosition.x:F1},{formation.OrderPosition.y:F1} ") +
+                FormattableString.Invariant($"direction={formation.Direction.x:F3},{formation.Direction.y:F3} width={formation.Width:F1}"));
+        }
+
+        private static bool TryParse(string value, out float number) =>
+            float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number) && Math.Abs(number) <= 1000f;
     }
 }
 #endif
