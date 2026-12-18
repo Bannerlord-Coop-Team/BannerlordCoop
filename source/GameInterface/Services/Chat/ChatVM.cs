@@ -3,6 +3,7 @@ using GameInterface.Services.Chat.Messages;
 using GameInterface.Services.UI;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
 
@@ -21,9 +22,11 @@ internal sealed class ChatVM : ViewModel
     private static TextObject AllChannelName => new TextObject("{=str_coop_chat_channel_all}All");
     private static TextObject EventsChannelName => new TextObject("{=str_coop_chat_channel_events}Events");
     private static TextObject GlobalChannelName => new TextObject("{=str_coop_chat_channel_global}Global");
+    private static TextObject VicinityChannelName => new TextObject("{=str_coop_chat_channel_vicinity}Vicinity");
     private static TextObject ClanChannelName => new TextObject("{=str_coop_chat_channel_clan}Clan");
     private static TextObject KingdomChannelName => new TextObject("{=str_coop_chat_channel_kingdom}Kingdom");
     private static TextObject GlobalChatTitle => new TextObject("{=str_coop_chat_global_chat}Global chat");
+    private static TextObject VicinityChatTitle => new TextObject("{=str_coop_chat_vicinity_chat}Vicinity chat");
     private static TextObject ClanChatTitle => new TextObject("{=str_coop_chat_clan_chat}Clan chat");
     private static TextObject KingdomChatTitle => new TextObject("{=str_coop_chat_kingdom_chat}Kingdom chat");
     private static TextObject MuteText => new TextObject("{=str_coop_chat_mute}Mute");
@@ -79,7 +82,7 @@ internal sealed class ChatVM : ViewModel
         EnsureFixedChannel(AllChannelId, AllChannelName.ToString(), ChatChannelKind.All, addToList: true);
         EnsureFixedChannel(EventsChannelId, EventsChannelName.ToString(), ChatChannelKind.Events, addToList: true);
         EnsureFixedChannel(GlobalChannelId, GlobalChannelName.ToString(), ChatChannelKind.Global, addToList: true);
-        EnsureFixedChannel(VicinityChannelId, "Vicinity", ChatChannelKind.Vicinity, addToList: true);
+        EnsureFixedChannel(VicinityChannelId, VicinityChannelName.ToString(), ChatChannelKind.Vicinity, addToList: true);
         // Listed only while the local player belongs to that group
         EnsureFixedChannel(ClanChannelId, ClanChannelName.ToString(), ChatChannelKind.Clan, addToList: false);
         EnsureFixedChannel(KingdomChannelId, KingdomChannelName.ToString(), ChatChannelKind.Kingdom, addToList: false);
@@ -87,6 +90,11 @@ internal sealed class ChatVM : ViewModel
     }
 
     public event Action FeedScrolledToBottomRequested;
+
+#if DEBUG
+    internal IReadOnlyList<string> GetPlayerChatLines() =>
+        passiveHistory.Where(line => line.IsPlayerChat).Select(line => line.Text).ToArray();
+#endif
 
     [DataSourceProperty]
     public MBBindingList<ChatChannelVM> Channels { get; }
@@ -111,7 +119,7 @@ internal sealed class ChatVM : ViewModel
             }
             if (selectedChannel.IsEvents) return EventsChannelName.ToString();
             if (selectedChannel.IsGlobal) return GlobalChatTitle.ToString();
-            if (selectedChannel.IsVicinity) return "Vicinity chat";
+            if (selectedChannel.IsVicinity) return VicinityChatTitle.ToString();
             if (selectedChannel.IsClan) return ClanChatTitle.ToString();
             if (selectedChannel.IsKingdom) return KingdomChatTitle.ToString();
             return AllChannelName.ToString();
@@ -325,7 +333,7 @@ internal sealed class ChatVM : ViewModel
                 break;
             case ChatChannel.Vicinity:
                 channelId = VicinityChannelId;
-                line = $"[Vicinity] {DisplayName(message.SenderName, message.SenderControllerId)}: {message.Text}";
+                line = FormatLine(VicinityChannelName, DisplayName(message.SenderName, message.SenderControllerId), message.Text);
                 AddParticipant(message.SenderControllerId, message.SenderName);
                 break;
             case ChatChannel.Clan:
@@ -430,9 +438,9 @@ internal sealed class ChatVM : ViewModel
 
     private int IndexForGroupChannel(ChatChannelKind kind)
     {
-        // Group tabs follow the four permanent tabs.
-        if (kind == ChatChannelKind.Clan) return 4;
-        return Channels.Contains(channelsById[ClanChannelId]) ? 5 : 4;
+        int firstGroupIndex = Channels.IndexOf(channelsById[VicinityChannelId]) + 1;
+        if (kind == ChatChannelKind.Clan) return firstGroupIndex;
+        return Channels.Contains(channelsById[ClanChannelId]) ? firstGroupIndex + 1 : firstGroupIndex;
     }
 
     private bool IsReservedChannelId(string controllerId)

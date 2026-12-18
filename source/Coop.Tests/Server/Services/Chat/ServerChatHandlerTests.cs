@@ -7,6 +7,7 @@ using Coop.Tests.Mocks;
 using Coop.Tests.Stubs;
 using GameInterface.Services.Chat;
 using GameInterface.Services.Chat.Messages;
+using GameInterface.Configuration;
 using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -30,9 +31,11 @@ public class ServerChatHandlerTests : IDisposable
     private readonly StubMessageBroker messageBroker = new();
     private readonly TestNetwork network = new();
     private readonly IPlayerManager playerManager;
+    private readonly Mock<IModConfig> config = new();
     private readonly Mock<IObjectManager> objectManager = new();
     private readonly Mock<IChatPlayerNameResolver> playerNameResolver = new();
     private readonly Mock<IChatFactionMembership> factionMembership = new();
+    private readonly IChatVicinity vicinity;
     private readonly ServerChatHandler handler;
 
     public ServerChatHandlerTests()
@@ -45,17 +48,22 @@ public class ServerChatHandlerTests : IDisposable
         playerNameResolver
             .Setup(resolver => resolver.Resolve(It.IsAny<Player>()))
             .Returns((Player player) => player.ControllerId);
+        config.SetupGet(value => value.Data).Returns(new ModConfigData
+        {
+            Voice = new VoiceConfigData { MapFullVolumeDistance = 2, MapMaximumDistance = 12 }
+        });
+        vicinity = new ChatVicinity(objectManager.Object, config.Object);
         handler = new ServerChatHandler(
             messageBroker,
             network,
             playerManager,
             playerNameResolver.Object,
             factionMembership.Object,
-            objectManager.Object);
+            vicinity);
     }
 
     [Fact]
-    public void VicinityMessage_ReachesSenderAndNearbyConnectedPlayers()
+    public void VicinityMessage_ReachesOnlyConnectedPlayersWithinConfiguredMapRange()
     {
         var senderPeer = CreatePeer("127.0.0.1");
         var nearbyPeer = CreatePeer("127.0.0.2");
@@ -67,8 +75,8 @@ public class ServerChatHandlerTests : IDisposable
         ConfigurePlayers((senderPeer, sender), (nearbyPeer, nearby), (distantPeer, distant));
         playerManager.AddPlayer(disconnected);
         SetPartyPosition(sender, new Vec2(100, 100));
-        SetPartyPosition(nearby, new Vec2(112, 116));
-        SetPartyPosition(distant, new Vec2(113, 116));
+        SetPartyPosition(nearby, new Vec2(112, 100));
+        SetPartyPosition(distant, new Vec2(113, 100));
         SetPartyPosition(disconnected, new Vec2(101, 100));
 
         messageBroker.Publish(senderPeer,
@@ -202,7 +210,7 @@ public class ServerChatHandlerTests : IDisposable
             players.Object,
             playerNameResolver.Object,
             factionMembership.Object,
-            objectManager.Object);
+            vicinity);
 
         participantHandler.SendParticipants(requesterPeer);
 
@@ -235,7 +243,7 @@ public class ServerChatHandlerTests : IDisposable
             players.Object,
             playerNameResolver.Object,
             factionMembership.Object,
-            objectManager.Object);
+            vicinity);
 
         broker.Publish(joiningPeer, new PlayerCampaignSynchronized(joiningPeer));
         DrainGameThread();
@@ -373,7 +381,7 @@ public class ServerChatHandlerTests : IDisposable
             players.Object,
             playerNameResolver.Object,
             factionMembership.Object,
-            objectManager.Object);
+            vicinity);
 
         broker.Publish(departedPeer, new PlayerDisconnected(departedPeer, default));
         DrainGameThread();

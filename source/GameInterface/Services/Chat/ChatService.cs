@@ -22,7 +22,7 @@ public interface IChatService : IGameAbstraction
 }
 
 /// <summary>Owns the client chat view model and overlay for one co-op session.</summary>
-public sealed class ChatService : IChatService, IDisposable
+public sealed partial class ChatService : IChatService, IDisposable
 {
     private readonly INetwork network;
     private readonly IPlayerManager playerManager;

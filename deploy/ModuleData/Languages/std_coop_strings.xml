@@ -192,6 +192,7 @@
     <string id="str_coop_chat_channel_global" text="Global" />
     <string id="str_coop_chat_channel_kingdom" text="Kingdom" />
     <string id="str_coop_chat_channel_muted" text="{NAME} (Muted)" />
+    <string id="str_coop_chat_channel_vicinity" text="Vicinity" />
     <string id="str_coop_chat_clan_chat" text="Clan chat" />
     <string id="str_coop_chat_direct_from" text="From {NAME}" />
     <string id="str_coop_chat_direct_message" text="Direct message: {NAME}" />
@@ -202,6 +203,7 @@
     <string id="str_coop_chat_player" text="Player" />
     <string id="str_coop_chat_tag_chat" text="Chat" />
     <string id="str_coop_chat_unmute" text="Unmute" />
+    <string id="str_coop_chat_vicinity_chat" text="Vicinity chat" />
     <string id="str_coop_chat_you" text="You" />
     <string id="str_coop_clan_assets_leader_only" text="Only the clan leader can manage clan assets." />
     <string id="str_coop_clan_assign_player_governor" text="Assign {HERO} as governor of {SETTLEMENT}? They will keep their party, and their governor bonuses will remain active while travelling." />

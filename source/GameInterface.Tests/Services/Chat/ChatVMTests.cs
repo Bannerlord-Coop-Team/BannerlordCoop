@@ -223,10 +223,9 @@ public class ChatVMTests
     }
 
     [Fact]
-    public void VicinityTab_SendsAndShowsVicinityMessages()
+    public void Receive_VicinityMessage_ShowsInVicinityTab_NotInAll()
     {
-        var sent = new List<NetworkSendChatMessage>();
-        var vm = new ChatVM(sent.Add, () => "local");
+        var vm = new ChatVM(_ => { }, () => "local");
         vm.SetOpen(true);
         vm.Receive(new NetworkChatMessage(
             ChatChannel.Vicinity, "other", "Other Hero", string.Empty, string.Empty, "nearby only"));
@@ -237,14 +236,6 @@ public class ChatVMTests
         vicinity.ExecuteSelection();
         Assert.Equal("[Vicinity] Other Hero: nearby only", Assert.Single(vm.VisibleLines).Text);
         Assert.True(vm.IsChatInputEnabled);
-
-        vm.WrittenText = "hello nearby";
-        vm.ActionSend();
-
-        var request = Assert.Single(sent);
-        Assert.Equal(ChatChannel.Vicinity, request.Channel);
-        Assert.Equal(string.Empty, request.RecipientControllerId);
-        Assert.Equal("hello nearby", request.Text);
     }
 
     [Theory]
@@ -287,36 +278,26 @@ public class ChatVMTests
         Assert.Empty(vm.VisibleLines);
     }
 
-    [Fact]
-    public void ActionSend_ClanChannel_SendsClanRequest()
+    [Theory]
+    [InlineData(ChatChannel.Vicinity)]
+    [InlineData(ChatChannel.Clan)]
+    [InlineData(ChatChannel.Kingdom)]
+    public void ActionSend_SelectedChannel_SendsRequestOnThatChannel(ChatChannel channel)
     {
         var sent = new List<NetworkSendChatMessage>();
         var vm = new ChatVM(sent.Add, () => "local");
-        vm.SetGroupChannelMembership("clan-1", null);
-        vm.Channels.Single(channel => channel.IsClan).ExecuteSelection();
-        vm.WrittenText = "for the clan";
+        vm.SetGroupChannelMembership(
+            channel == ChatChannel.Clan ? "clan-1" : null,
+            channel == ChatChannel.Kingdom ? "kingdom-1" : null);
+        vm.Channels.Single(candidate => candidate.SendChannel == channel).ExecuteSelection();
+        vm.WrittenText = "hello channel";
 
         vm.ActionSend();
 
         var request = Assert.Single(sent);
-        Assert.Equal(ChatChannel.Clan, request.Channel);
-        Assert.Equal("for the clan", request.Text);
-    }
-
-    [Fact]
-    public void ActionSend_KingdomChannel_SendsKingdomRequest()
-    {
-        var sent = new List<NetworkSendChatMessage>();
-        var vm = new ChatVM(sent.Add, () => "local");
-        vm.SetGroupChannelMembership(null, "kingdom-1");
-        vm.Channels.Single(channel => channel.IsKingdom).ExecuteSelection();
-        vm.WrittenText = "for the realm";
-
-        vm.ActionSend();
-
-        var request = Assert.Single(sent);
-        Assert.Equal(ChatChannel.Kingdom, request.Channel);
-        Assert.Equal("for the realm", request.Text);
+        Assert.Equal(channel, request.Channel);
+        Assert.Equal(string.Empty, request.RecipientControllerId);
+        Assert.Equal("hello channel", request.Text);
     }
 
     [Fact]

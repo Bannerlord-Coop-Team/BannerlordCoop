@@ -164,6 +164,7 @@ internal abstract class TestComponentBase
         RegisterMock<IVoiceClient>(builder);
         RegisterMock<IChatPlayerNameResolver>(builder);
         RegisterMock<IChatFactionMembership>(builder);
+        RegisterMock<IChatVicinity>(builder);
         // BattleHostHandler (MissionModule, auto-activated) needs the registry and the troop ledger,
         // which the real containers get from GameInterfaceModule — not loaded here.
         RegisterMock<IBattleHostRegistry>(builder);

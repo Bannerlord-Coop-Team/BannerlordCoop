@@ -199,6 +199,7 @@ Enrolled competitors:
     <string id="str_coop_chat_channel_global" text="全体" /> <!-- Global -->
     <string id="str_coop_chat_channel_kingdom" text="王国" /> <!-- Kingdom -->
     <string id="str_coop_chat_channel_muted" text="{NAME}（ミュート中）" /> <!-- {NAME} (Muted) -->
+    <string id="str_coop_chat_channel_vicinity" text="近く" /> <!-- Vicinity -->
     <string id="str_coop_chat_clan_chat" text="クランチャット" /> <!-- Clan chat -->
     <string id="str_coop_chat_direct_from" text="{NAME}から" /> <!-- From {NAME} -->
     <string id="str_coop_chat_direct_message" text="ダイレクトメッセージ：{NAME}" /> <!-- Direct message: {NAME} -->
@@ -209,6 +210,7 @@ Enrolled competitors:
     <string id="str_coop_chat_player" text="プレイヤー" /> <!-- Player -->
     <string id="str_coop_chat_tag_chat" text="チャット" /> <!-- Chat -->
     <string id="str_coop_chat_unmute" text="ミュート解除" /> <!-- Unmute -->
+    <string id="str_coop_chat_vicinity_chat" text="近くのチャット" /> <!-- Vicinity chat -->
     <string id="str_coop_chat_you" text="あなた" /> <!-- You -->
     <string id="str_coop_clan_assets_leader_only" text="クランの資産を管理できるのはクランリーダーのみです。" /> <!-- Only the clan leader can manage clan assets. -->
     <string id="str_coop_clan_assign_player_governor" text="{HERO}を{SETTLEMENT}の統治者に任命しますか？部隊はそのまま維持され、移動中も統治者のボーナスは有効なままです。" /> <!-- Assign {HERO} as governor of {SETTLEMENT}? They will keep their party, and their governor bonuses will remain active while travelling. -->
