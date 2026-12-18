@@ -12,6 +12,7 @@ using GameInterface.Services.LiveTesting;
 using Moq;
 using TaleWorlds.GauntletUI;
 using TaleWorlds.GauntletUI.BaseTypes;
+using TaleWorlds.GauntletUI.GamepadNavigation;
 using TaleWorlds.GauntletUI.GauntletInput;
 using TaleWorlds.InputSystem;
 using TaleWorlds.MountAndBlade.GauntletUI.Widgets.Mission.OrderOfBattle;
@@ -825,6 +826,52 @@ public class GauntletWidgetAdapterTests
         }
 
         Assert.Equal(new Widget[] { hero, acceptArea }, clicked);
+    }
+
+    [Theory]
+    [InlineData("drag_drop", "DragBegin,DragEnd,Drop")]
+    [InlineData("drag_cancel", "DragBegin,DragEnd")]
+    public void HeldHeroDragBlocksClicksAndEndsWithDropOrCancel(string release, string expected)
+    {
+        var context = Context();
+        var hero = new OrderOfBattleHeroButtonWidget(context) { Size = new Vector2(40, 40), AcceptDrag = true };
+        hero.DragWidget = new Widget(context);
+        var acceptArea = new OrderOfBattleHeroDropWidget(context)
+            { Size = new Vector2(40, 40), Left = 100, AcceptDrop = true, DropEventHandledManually = true };
+        var other = new ButtonWidget(context) { Size = new Vector2(40, 40), Left = 200 };
+        context.Root.AddChild(hero);
+        context.Root.AddChild(acceptArea);
+        context.Root.AddChild(other);
+        context.Root.UpdatePosition();
+        using var screen = new TestScreenScope(context);
+        var ui = new LiveTestUi(adapter);
+        var notifications = new List<string>();
+        hero.EventFire += (_, name, _) => { if (name.StartsWith("Drag")) notifications.Add(name); };
+        acceptArea.EventFire += (_, name, _) => { if (name == "Drop") notifications.Add(name); };
+        void Act(Widget target, string action)
+        {
+            var snapshot = ui.Inspect(null, 0);
+            ui.Act(snapshot.Snapshot, snapshot.Elements.Single(e => e.Widget.Native == target).Reference, action, null, null);
+        }
+
+        // Vanilla needs its navigation manager when the drag visual leaves the tree.
+        GauntletGamepadNavigationManager.Initialize();
+        try
+        {
+            Act(hero, "drag_begin");
+            Assert.Same(hero, context.EventManager.DraggedWidget);
+            Assert.Equal("unsupported_action", Assert.Throws<UiAutomationException>(() => Act(other, "click")).Code);
+
+            Act(release == "drag_drop" ? acceptArea : other, release);
+        }
+        finally
+        {
+            GauntletGamepadNavigationManager.Instance.OnFinalize();
+        }
+
+        Assert.Equal(expected, string.Join(",", notifications));
+        Assert.Null(context.EventManager.DraggedWidget);
+        Assert.True(hero.IsVisible);
     }
 
     [Fact]

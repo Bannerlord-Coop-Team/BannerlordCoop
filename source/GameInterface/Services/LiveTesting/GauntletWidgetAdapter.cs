@@ -191,8 +191,19 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
 
     internal string[] Actions(Widget widget, bool scoped = false)
     {
+        if (widget.EventManager.IsDragging)
+        {
+            // A held drag ends on a drop target, or on any other button, where vanilla cancels it.
+            if (!IsSupportedButton(widget)) return Array.Empty<string>();
+            return new[] { widget.AcceptDrop ? "drag_drop" : "drag_cancel" };
+        }
         if (IsSupportedButton(widget))
-            return ((ButtonWidget)widget).IsToggle ? new[] { "click", "toggle" } : new[] { "click" };
+        {
+            var buttonActions = new List<string> { "click" };
+            if (((ButtonWidget)widget).IsToggle) buttonActions.Add("toggle");
+            if (widget.AcceptDrag) buttonActions.Add("drag_begin");
+            return buttonActions.ToArray();
+        }
         if (widget is SliderWidget slider && !slider.Locked) return new[] { "slider" };
         if (scoped) return Array.Empty<string>();
         if (widget.GetType() == typeof(EditableTextWidget)) return new[] { "text" };
@@ -227,6 +238,8 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
             }
             ActivateButton((ButtonWidget)widget);
         }
+        else if (action == "drag_begin") BeginDrag((ButtonWidget)widget);
+        else if (action == "drag_drop" || action == "drag_cancel") EndDrag((ButtonWidget)widget);
         else if (action == "text")
         {
             var editable = (EditableTextWidget)widget;
@@ -285,15 +298,51 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
     {
         if (!IsSupportedButton(button))
             throw new UiAutomationException("unsupported_action", "This native button type does not support semantic activation.");
+        RequireIdleInput(button);
+        // Vanilla records this on release, and an open DropdownWidget closes itself when it isn't its own button.
+        button.EventManager.LatestMouseUpWidget = button;
+        InvokeNative(button.HandleClick);
+    }
+
+    // Starts the button's own native drag, which stays held until drag_drop or drag_cancel.
+    private void BeginDrag(ButtonWidget button)
+    {
+        RequireIdleInput(button);
+        InvokeNative(() => button.EventManager.DispatchEvent(button, GauntletEvent.DragBegin));
+    }
+
+    // Ends the held drag over a hit-tested button, in the order of EventManager.MouseUp.
+    private void EndDrag(ButtonWidget target)
+    {
+        var events = target.EventManager;
+        if (events._mouseIsDown || events._mouseAlternateIsDown)
+            throw new UiAutomationException("input_busy", "Release native input before UI automation.");
+        InvokeNative(() =>
+        {
+            if (!target.AcceptDrop) events.MouseUp(isFromInput: false);
+            else
+            {
+                events.DispatchEvent(events.DraggedWidget, GauntletEvent.DragEnd);
+                if (target.PreviewEvent(GauntletEvent.Drop)) events.DispatchEvent(target, GauntletEvent.Drop);
+                else events.CancelAndReturnDrag();
+                if (events.IsDragging) events.ClearDragObject();
+            }
+        });
+    }
+
+    private void RequireIdleInput(ButtonWidget button)
+    {
         var events = button.EventManager;
         if (events._mouseIsDown || events._mouseAlternateIsDown || events.IsDragging || button.IsPressed ||
             button._clickState != ButtonWidget.ButtonClickState.None)
             throw new UiAutomationException("input_busy", "Release native input before UI automation.");
-        // A native release records this first; an open DropdownWidget closes itself when it isn't its own button.
-        events.LatestMouseUpWidget = button;
+    }
+
+    private void InvokeNative(Action activation)
+    {
         try
         {
-            button.HandleClick();
+            activation();
         }
         catch (Exception exception)
         {

@@ -132,6 +132,9 @@ public sealed partial class RunOrchestratorTests : IDisposable
     [InlineData("slider")]
     [InlineData("scroll_vertical")]
     [InlineData("scroll_horizontal")]
+    [InlineData("drag_begin")]
+    [InlineData("drag_drop")]
+    [InlineData("drag_cancel")]
     public async Task GenericUiActionsPreserveReferencesArgumentsAndMutationClassification(string action)
     {
         var run = await runs.StartAsync("test", 1, default);
