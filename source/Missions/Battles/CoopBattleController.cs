@@ -160,7 +160,8 @@ public class CoopBattleController : CoopMissionController
             () => session.IsLocalHost);
         var casualties = new CasualtyAttributionMap();
 
-        var armyDeployment = new ArmyDeployment(network, messageBroker, session, coopMissionComponent.AgentRegistry, formationAssigner);
+        var armyDeployment = new ArmyDeployment(network, messageBroker, session, coopMissionComponent.AgentRegistry,
+            formationAssigner, playerManager, hostEpochPolicy);
         var deployment = new BattleDeploymentCoordinator(network, messageBroker, session, armyDeployment: armyDeployment);
         Deployment = deployment;
         var resultCommitter = new BattleResultCommitter(network, relayNetwork, session, messageBroker);
@@ -684,6 +685,7 @@ public class CoopBattleController : CoopMissionController
 
         GameThread.RunSafe(() =>
         {
+            Deployment.ArmyDeployment.OnHostAssigned();
             if (pendingResultSnapshot.HasValue)
                 TryAcceptResultSnapshot(pendingResultSnapshot.Value);
         }, context: nameof(Handle_BattleHostAssigned));

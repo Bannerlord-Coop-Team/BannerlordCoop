@@ -2,6 +2,7 @@
 using System;
 using Common.Commands;
 using GameInterface;
+using GameInterface.Services.MapEvents.TroopSupply;
 using Missions.Battles;
 using Missions.Services.Network;
 using Newtonsoft.Json;
@@ -98,6 +99,13 @@ internal static class MovementDebugCommands
                     info.MovementScopeId,
                     info.MovementId,
                     info.AuthorityRevision,
+                    party = (info.Agent?.Origin as CoopAgentOrigin)?.MapEventPartyId,
+                    seed = (info.Agent?.Origin as CoopAgentOrigin)?.UniqueSeed,
+                    character = info.Agent?.Character?.StringId,
+                    slot = (int?)info.Agent?.Formation?.FormationIndex,
+                    mountId = info.Agent?.MountAgent is Agent mount && registry.TryGetAgentInfo(mount, out var horse)
+                        ? horse.AgentId.ToString("D") : null,
+                    isLocalSimulator = registry.IsLocallyControlled(info.AgentId),
                     isHuman = info.Agent?.IsHuman ?? false,
                     isLocalMainAgent = info.Agent != null && ReferenceEquals(info.Agent, Mission.Current?.MainAgent),
                     teamSide = info.Agent?.Team?.Side.ToString(),

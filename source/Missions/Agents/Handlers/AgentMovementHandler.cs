@@ -806,12 +806,16 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         sampleSequence++;
         int activeLocallyControlledAgents = 0;
 
+        var deployment = Mission.Current?.GetMissionBehavior<CoopBattleController>()?.Deployment;
+        var army = deployment?.IsCommitted == false ? deployment.ArmyDeployment : null;
         foreach (CoopAgentInfo agentInfo in agentInfos)
         {
             Agent agent = agentInfo.Agent;
             // Skip agents whose native object is already gone (dead/removed but not yet deregistered):
             // building the snapshot calls into the agent, which can access-violate after native teardown.
             if (agent == null || agent.Mission == null || !agent.IsActive()) continue;
+            // During placement only the leader's layout can move an army preview.
+            if (army?.Contains(agent) == true) continue;
             if (samplePopulation)
                 activeLocallyControlledAgents++;
 

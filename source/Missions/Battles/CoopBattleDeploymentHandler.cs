@@ -1,4 +1,5 @@
 ﻿using HarmonyLib;
+using SandBox.ViewModelCollection;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using TaleWorlds.MountAndBlade.Missions.Handlers;
@@ -7,13 +8,77 @@ using TaleWorlds.MountAndBlade.ViewModelCollection.OrderOfBattle;
 namespace Missions.Battles;
 
 [HarmonyPatchCategory(MissionModule.ArmyPatchCategory)]
-[HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.Initialize))]
+[HarmonyPatch]
 internal static class ArmyDeploymentPatches
 {
-    private static void Postfix(OrderOfBattleVM __instance)
+    private static IArmyDeployment Active
     {
-        var deployment = Mission.Current?.GetMissionBehavior<CoopBattleController>()?.Deployment.ArmyDeployment;
-        if (deployment?.Army != null) deployment.Bind(__instance);
+        get
+        {
+            var deployment = Mission.Current?.GetMissionBehavior<CoopBattleController>()?.Deployment.ArmyDeployment;
+            return deployment?.Army == null ? null : deployment;
+        }
+    }
+
+    [HarmonyPostfix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.Initialize))]
+    private static void Bind(OrderOfBattleVM __instance) => Active?.Bind(__instance);
+
+    [HarmonyPrefix, HarmonyPatch(typeof(SPOrderOfBattleVM), nameof(SPOrderOfBattleVM.LoadConfiguration))]
+    private static bool LoadPreferences() => Active == null;
+
+    [HarmonyPrefix, HarmonyPatch(typeof(SPOrderOfBattleVM), nameof(SPOrderOfBattleVM.SaveConfiguration))]
+    private static bool SavePreferences() => Active == null;
+
+    [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.DistributeAllTroops))]
+    private static bool DistributeInitialTroops() => Active?.IsLeader != false;
+
+    // Select All Heroes and drag initiation both enter here, including for disabled portraits.
+    [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.SelectHeroItem))]
+    private static bool SelectHero(OrderOfBattleHeroItemVM heroItem) => Active == null || !heroItem.IsDisabled;
+
+    [HarmonyPostfix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.UpdateHeroItemSelection))]
+    private static void UpdateHeroTargets() => Active?.View?.UpdateHeroTargets();
+
+    [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.ExecuteAcceptHeroes))]
+    private static bool ReleaseHeroes()
+    {
+        var view = Active?.View;
+        if (view == null) return true;
+        view.ReleaseHeroes();
+        return false;
+    }
+
+    [HarmonyPostfix, HarmonyPatch(typeof(OrderOfBattleFormationItemVM), nameof(OrderOfBattleFormationItemVM.OnClassChanged))]
+    private static void RebuildSlot(OrderOfBattleFormationItemVM __instance)
+    {
+        var deployment = Active;
+        if (deployment?.CanEdit != true || __instance.Formation == null) return;
+        deployment.View.CancelSelection();
+        deployment.LayoutChanged(__instance.Formation.Index);
+    }
+
+    [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.ExecuteAutoDeploy))]
+    private static bool Reset()
+    {
+        var deployment = Active;
+        if (deployment == null) return true;
+        if (!deployment.CanEdit) return false;
+        deployment.View.CancelSelection();
+        deployment.LayoutChanged(reset: true);
+        return true;
+    }
+
+    [HarmonyPostfix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.OnOrderIssued))]
+    private static void PlacementChanged() => Active?.LayoutChanged();
+
+    [HarmonyPrefix, HarmonyPatch(typeof(OrderController), nameof(OrderController.IsFormationSelectable),
+        new[] { typeof(Formation), typeof(Agent) })]
+    private static bool AllowPlacement(OrderController __instance)
+    {
+        var mission = Mission.Current;
+        if (__instance != mission?.PlayerTeam?.PlayerOrderController) return true;
+        var deployment = mission.GetMissionBehavior<CoopBattleController>()?.Deployment;
+        return deployment?.ArmyDeployment.View == null || deployment.IsCommitted || deployment.ArmyDeployment.CanEdit;
     }
 }
 
