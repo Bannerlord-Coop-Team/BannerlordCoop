@@ -38,7 +38,7 @@ public class ArmyCommandTests : MissionTestEnvironment
             var client = clients[i];
             client.Call(() =>
             {
-                var (mock, controller) = EnterArmyBattle(fixture, client, battleId, army,
+                var (mock, controller) = EnterArmyBattle(fixture, client, battleId, new[] { army },
                     new BattleHostAssignment("A", new[] { "B", "C" }, 1));
                 controllers[i] = controller;
                 Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(troopId, out var troop));

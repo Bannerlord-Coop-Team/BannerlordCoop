@@ -138,14 +138,14 @@ public class MissionTestEnvironment : E2ETestEnvironment
 
     /// <summary>Enter on the acting client. A null assignment leaves the first host announcement in flight.</summary>
     protected (MockMission Mission, CoopBattleController Controller) EnterArmyBattle(
-        MissionEngineFixture fixture, EnvironmentInstance client, string battleId, BattleArmy army,
+        MissionEngineFixture fixture, EnvironmentInstance client, string battleId, BattleArmy[] armies,
         BattleHostAssignment? assignment, BattleSideEnum? side = null, bool openLayout = false)
     {
         var mission = CreateConnectedMission(fixture, client, battleId);
         if (side.HasValue) mission.PlayerTeam = side == BattleSideEnum.Attacker ? mission.AttackerTeam : mission.DefenderTeam;
         var controller = client.Resolve<CoopBattleController>();
         Assert.True(client.ObjectManager.TryGetObject<MapEvent>(battleId, out var battle));
-        client.Resolve<IMessageBroker>().Publish(this, new PlayerEnteredBattle(battle, new[] { army }));
+        client.Resolve<IMessageBroker>().Publish(this, new PlayerEnteredBattle(battle, armies));
         if (assignment != null) client.Resolve<IBattleHostRegistry>().Set(battleId, assignment);
         if (openLayout) controller.ArmyDeployment.OpenLayout();
         return (mission, controller);

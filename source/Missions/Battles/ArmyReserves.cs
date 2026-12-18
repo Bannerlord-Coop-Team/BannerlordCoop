@@ -190,6 +190,7 @@ public class ArmyReserves : IArmyReserves
         foreach (var split in byType.Values.Concat(byClass.Values)) Interleave(split);
 
         var result = new List<ArmyReserveSlots>();
+        // Each split has its own round-robin cursor shared across all contributing parties.
         var next = new Dictionary<List<int>, int>();
         foreach (var party in parties)
         {

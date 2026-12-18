@@ -14,7 +14,7 @@ public interface IArmyCombat : IDisposable
     IArmyCommand Command { get; }
     void Enter(BattleArmy[] armies);
     void Activate(NetworkArmyPlan plan);
-    ArmyTransfer[] Transfer(BattleArmy army, NetworkArmyTransfer request, out string rejection);
+    ArmyTransfer[] Transfer(BattleArmy army, NetworkArmyTransferRequest request, out string rejection);
     bool AssignReinforcement(CoopAgentInfo info);
     void OnPuppetRegistered(CoopAgentInfo info);
     void OnFallen(Agent agent);
@@ -28,7 +28,7 @@ public sealed class ArmyCombat : IArmyCombat
     private readonly IArmyMembers members;
     private readonly IArmyReserves reserves;
     private readonly Action<Action> enqueue;
-    private readonly Func<BattleArmy, Func<string, bool>, IArmyCommand> createCommand;
+    private readonly Func<BattleArmy, IArmyCommand> createCommand;
     private readonly Dictionary<string, IArmyCommand> commands = new();
     private readonly HashSet<Guid> transferRequests = new();
     private bool disposed;
@@ -36,7 +36,7 @@ public sealed class ArmyCombat : IArmyCombat
     public IArmyCommand Command => members.Army == null ? null : commands[members.Army.LeaderId];
 
     public ArmyCombat(IArmyMembers members, IArmyReserves reserves, Action<Action> enqueue,
-        Func<BattleArmy, Func<string, bool>, IArmyCommand> createCommand)
+        Func<BattleArmy, IArmyCommand> createCommand)
     {
         this.members = members;
         this.reserves = reserves;
@@ -47,7 +47,7 @@ public sealed class ArmyCombat : IArmyCombat
     public void Enter(BattleArmy[] armies)
     {
         foreach (var army in armies)
-            commands.Add(army.LeaderId, createCommand(army, members.IsUnavailable));
+            commands.Add(army.LeaderId, createCommand(army));
     }
 
     public void Dispose() => disposed = true;
@@ -56,8 +56,6 @@ public sealed class ArmyCombat : IArmyCombat
 
     public void Activate(NetworkArmyPlan plan)
     {
-        if (plan.Fallen != null)
-            foreach (var controller in plan.Fallen) members.RecordFallen(controller);
         var command = commands[plan.LeaderId];
         if (!command.IsActive) reserves.Commit(plan.Layout?.Reserves);
         command.Bind(plan);
@@ -91,7 +89,7 @@ public sealed class ArmyCombat : IArmyCombat
         });
     }
 
-    public ArmyTransfer[] Transfer(BattleArmy army, NetworkArmyTransfer request, out string rejection)
+    public ArmyTransfer[] Transfer(BattleArmy army, NetworkArmyTransferRequest request, out string rejection)
     {
         rejection = "duplicate request";
         if (!transferRequests.Add(request.RequestId)) return null;

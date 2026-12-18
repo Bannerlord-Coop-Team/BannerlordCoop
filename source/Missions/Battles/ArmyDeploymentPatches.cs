@@ -14,6 +14,7 @@ namespace Missions.Battles;
 [HarmonyPatch]
 internal static class ArmyDeploymentPatches
 {
+    // Outside a player-led army this is null and the patches leave native controls alone.
     private static IArmyDeploymentControls Active
     {
         get

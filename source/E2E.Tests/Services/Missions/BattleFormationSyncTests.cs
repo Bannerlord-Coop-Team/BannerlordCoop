@@ -48,7 +48,7 @@ public class BattleFormationSyncTests : MissionTestEnvironment
             Mock.Get(session).Setup(value => value.IsOwn(It.IsAny<string>())).Returns((string id) => id == "peer");
             using var spawner = new PuppetSpawner(broker, peer.ObjectManager, peer.Resolve<IPlayerManager>(),
                 peer.Resolve<ICoopMissionComponent>(), session, new CasualtyAttributionMap(),
-                Mock.Of<IArmyRoster>(r => r.Members == Mock.Of<IArmyMembers>()), _ => { },
+                Mock.Of<IArmyMembers>(), Mock.Of<IArmyRoster>(), _ => { },
                 Mock.Of<IBattleDeploymentCoordinator>(), new AgentFormationAssigner(), new BattleAgentBudget(),
                 peer.Resolve<IMissionWeaponDataMapper>());
             var id = Guid.NewGuid();
@@ -85,7 +85,7 @@ public class BattleFormationSyncTests : MissionTestEnvironment
             var session = Mock.Of<IBattleSession>(value => value.InstanceId == "battle" && value.OwnControllerId == "peer");
             using var spawner = new PuppetSpawner(broker, peer.ObjectManager, peer.Resolve<IPlayerManager>(),
                 peer.Resolve<ICoopMissionComponent>(), session, new CasualtyAttributionMap(),
-                Mock.Of<IArmyRoster>(r => r.Members == Mock.Of<IArmyMembers>()), _ => { },
+                Mock.Of<IArmyMembers>(), Mock.Of<IArmyRoster>(), _ => { },
                 Mock.Of<IBattleDeploymentCoordinator>(), new AgentFormationAssigner(),
                 Mock.Of<IBattleAgentBudget>(value => value.SlotsForEquipment(It.IsAny<Equipment>()) == 1),
                 peer.Resolve<IMissionWeaponDataMapper>());
@@ -166,7 +166,7 @@ public class BattleFormationSyncTests : MissionTestEnvironment
             Mock.Get(session).Setup(value => value.IsOwn(It.IsAny<string>())).Returns((string id) => id == "peer");
             using var spawner = new PuppetSpawner(broker, peer.ObjectManager, peer.Resolve<IPlayerManager>(),
                 peer.Resolve<ICoopMissionComponent>(), session, new CasualtyAttributionMap(),
-                Mock.Of<IArmyRoster>(r => r.Members == Mock.Of<IArmyMembers>()), _ => { },
+                Mock.Of<IArmyMembers>(), Mock.Of<IArmyRoster>(), _ => { },
                 Mock.Of<IBattleDeploymentCoordinator>(), new AgentFormationAssigner(), new BattleAgentBudget(),
                 peer.Resolve<IMissionWeaponDataMapper>());
             var id = Guid.NewGuid();
@@ -216,7 +216,7 @@ public class BattleFormationSyncTests : MissionTestEnvironment
             var session = Mock.Of<IBattleSession>(value => value.InstanceId == "battle" && value.OwnControllerId == "peer");
             using var spawner = new PuppetSpawner(broker, peer.ObjectManager, peer.Resolve<IPlayerManager>(),
                 component, session, new CasualtyAttributionMap(),
-                Mock.Of<IArmyRoster>(r => r.Members == Mock.Of<IArmyMembers>()), _ => { },
+                Mock.Of<IArmyMembers>(), Mock.Of<IArmyRoster>(), _ => { },
                 Mock.Of<IBattleDeploymentCoordinator>(), new AgentFormationAssigner(), new BattleAgentBudget(),
                 peer.Resolve<IMissionWeaponDataMapper>());
             var spawned = RegisterHull(ships, mission.DefenderTeam, FormationClass.Ranged);
@@ -259,7 +259,7 @@ public class BattleFormationSyncTests : MissionTestEnvironment
             var component = peer.Resolve<ICoopMissionComponent>();
             using var spawner = new PuppetSpawner(broker, peer.ObjectManager, peer.Resolve<IPlayerManager>(),
                 component, session, new CasualtyAttributionMap(),
-                Mock.Of<IArmyRoster>(r => r.Members == Mock.Of<IArmyMembers>()), _ => { },
+                Mock.Of<IArmyMembers>(), Mock.Of<IArmyRoster>(), _ => { },
                 Mock.Of<IBattleDeploymentCoordinator>(), new AgentFormationAssigner(), new BattleAgentBudget(),
                 peer.Resolve<IMissionWeaponDataMapper>());
             var shipId = RegisterHull(component.ShipRegistry, mission.DefenderTeam, FormationClass.Ranged);
@@ -336,7 +336,7 @@ public class BattleFormationSyncTests : MissionTestEnvironment
             var session = Mock.Of<IBattleSession>(value => value.InstanceId == "battle" && value.OwnControllerId == "peer");
             using var spawner = new PuppetSpawner(broker, peer.ObjectManager, peer.Resolve<IPlayerManager>(),
                 peer.Resolve<ICoopMissionComponent>(), session, new CasualtyAttributionMap(),
-                Mock.Of<IArmyRoster>(r => r.Members == Mock.Of<IArmyMembers>()), _ => { },
+                Mock.Of<IArmyMembers>(), Mock.Of<IArmyRoster>(), _ => { },
                 Mock.Of<IBattleDeploymentCoordinator>(), new AgentFormationAssigner(), new BattleAgentBudget(),
                 peer.Resolve<IMissionWeaponDataMapper>());
             var id = Guid.NewGuid();
@@ -382,7 +382,7 @@ public class BattleFormationSyncTests : MissionTestEnvironment
             budget.Setup(value => value.SlotsForEquipment(It.IsAny<Equipment>())).Returns(1);
             using var spawner = new PuppetSpawner(broker, peer.ObjectManager, peer.Resolve<IPlayerManager>(),
                 peer.Resolve<ICoopMissionComponent>(), session, new CasualtyAttributionMap(),
-                Mock.Of<IArmyRoster>(r => r.Members == Mock.Of<IArmyMembers>()), _ => { },
+                Mock.Of<IArmyMembers>(), Mock.Of<IArmyRoster>(), _ => { },
                 Mock.Of<IBattleDeploymentCoordinator>(), new AgentFormationAssigner(), budget.Object,
                 peer.Resolve<IMissionWeaponDataMapper>());
             var pending = (IDictionary)AccessTools.Field(typeof(PuppetSpawner), "pendingFormations").GetValue(spawner);

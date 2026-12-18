@@ -48,7 +48,7 @@ public class ArmyReserveSlots
     }
 }
 
-/// <summary>One deployment slot with its fielded agents, filters, NPC assignments and placement.</summary>
+/// <summary>One deployment slot with its fielded agents, filters, NPC assignments and placement. Slot -1 holds unassigned agents.</summary>
 [ProtoContract(SkipConstructor = true)]
 public class ArmyFormation
 {

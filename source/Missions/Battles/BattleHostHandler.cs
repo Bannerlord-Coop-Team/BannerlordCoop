@@ -406,7 +406,7 @@ internal class BattleHostHandler : IHandler
             {
                 foreach (var player in playerManager.Players)
                     if (player.ControllerId != requesterId && !playerManager.IsConnected(player)
-                        && IsArmyParticipant(mapEvent, player))
+                        && IsRequesterInBattle(mapEvent, player.ControllerId))
                         network.Send(requester, new NetworkArmyMemberAbsent(mapEventId, player.ControllerId));
             }
 
@@ -1343,7 +1343,7 @@ internal class BattleHostHandler : IHandler
         }
 
         bool newlyAbsent = MarkAbsent(mapEventId, controllerId);
-        if (newlyAbsent && playerManager.TryGetPlayer(controllerId, out var dropped) && IsArmyParticipant(mapEvent, dropped))
+        if (newlyAbsent)
         {
             foreach (var id in GetOrCreateRuntimeState(mapEventId).PresentControllers)
                 if (playerManager.TryGetPeer(id, out var peer))
@@ -1421,10 +1421,6 @@ internal class BattleHostHandler : IHandler
                 Logger.Information("[BattleHost] Became host of {MapEventId} via migration from {Old}", message.MapEventId, previousHost);
         }
     }
-
-    private bool IsArmyParticipant(MapEvent mapEvent, Player player) =>
-        objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party)
-        && mapEvent.IsFieldBattleArmyMember(party);
 
     // True if the requesting controller's player party is in this map event. Defends against a stale or
     // cross-battle request electing a non-participant. Server-authoritative.

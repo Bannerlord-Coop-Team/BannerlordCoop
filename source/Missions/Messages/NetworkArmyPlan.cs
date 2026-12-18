@@ -6,10 +6,10 @@ namespace Missions.Messages;
 
 public enum ArmyPlanPhase
 {
-    Initial = 3, // The recovery barrier was added after the three ordinary wire phases.
-    Editing = 0,
-    Frozen = 1,
-    Active = 2,
+    Initial,
+    Editing,
+    Frozen,
+    Active,
 }
 
 /// <summary>The host pairs each accepted layout with the claims still valid for its slots.</summary>

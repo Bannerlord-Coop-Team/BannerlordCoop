@@ -1,6 +1,5 @@
 ﻿using Common.Logging;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.Players;
 using Missions.Messages;
 using Serilog;
@@ -21,7 +20,7 @@ public interface IArmyCommand
     void Bind(NetworkArmyPlan plan);
     void Apply(NetworkArmyPlan plan);
     void RefreshOrders();
-    ArmyTransfer[] Transfer(NetworkArmyTransfer request, out string rejection);
+    ArmyTransfer[] Transfer(NetworkArmyTransferRequest request, out string rejection);
     void ApplyPending(CoopAgentInfo info);
     void RefreshAuthority();
     IEnumerable<CoopAgentInfo> FieldedAgents(string controller = null);
@@ -110,12 +109,18 @@ public class ArmyCommand : IArmyCommand
     // Native role assignment initially gives the local general every slot. Rebuild the selection after it finishes.
     public void RefreshOrders()
     {
+        var team = ApplySeats();
+        team?.PlayerOrderController.SelectAllFormations();
+    }
+
+    private Team ApplySeats()
+    {
         var team = Mission.Current?.PlayerTeam;
-        if (team?.FormationsIncludingEmpty == null || !army.Controllers.Contains(session.OwnControllerId)) return;
+        if (team?.FormationsIncludingEmpty == null || !army.Controllers.Contains(session.OwnControllerId)) return null;
         var leader = LeaderAgent();
         foreach (var formation in team.FormationsIncludingEmpty)
             ApplySeat(formation, leader);
-        team.PlayerOrderController.SelectAllFormations();
+        return team;
     }
 
     private Agent LeaderAgent() => registry.GetAgents(army.LeaderId)
@@ -159,19 +164,17 @@ public class ArmyCommand : IArmyCommand
         foreach (var info in FieldedAgents().ToArray())
             if (info.Agent.Formation != null)
                 Assign(info, (int)info.Agent.Formation.FormationIndex, active: true);
-        var team = Mission.Current?.PlayerTeam;
-        if (team?.FormationsIncludingEmpty == null || !army.Controllers.Contains(session.OwnControllerId)) return;
+        var team = ApplySeats();
+        if (team == null) return;
         var orders = team.PlayerOrderController;
-        var leader = LeaderAgent();
         foreach (var formation in team.FormationsIncludingEmpty)
         {
-            ApplySeat(formation, leader);
             if (!CanOrder((int)formation.FormationIndex) && orders.IsFormationListening(formation))
                 orders.DeselectFormation(formation);
         }
     }
 
-    public ArmyTransfer[] Transfer(NetworkArmyTransfer request, out string rejection)
+    public ArmyTransfer[] Transfer(NetworkArmyTransferRequest request, out string rejection)
     {
         int[] sources = request.Sources;
         int target = request.Destination;
@@ -265,11 +268,13 @@ public class ArmyCommand : IArmyCommand
     private void ApplyTransfer(CoopAgentInfo info, ArmyTransfer move)
     {
         long revision = TransferRevision(move);
-        if (info.AuthorityRevision >= revision || info.Agent == null || !info.Agent.IsActive()) return;
+        if (info.AuthorityRevision >= revision || !info.Agent.IsActive()) return;
         // Host adoption of an orphan follows the transfer and must beat its previous owner.
         if (Commander(move.Slot) == null) revision++;
-        if (info.AuthorityRevision >= move.Revision)
+        bool alreadyMoved = info.AuthorityRevision >= move.Revision;
+        if (alreadyMoved)
         {
+            // Preserve any dismount, panic or formation clear since the original transfer.
             ReassertCurrentSlot(info, revision);
             return;
         }
@@ -289,7 +294,6 @@ public class ArmyCommand : IArmyCommand
 
     private void ReassertCurrentSlot(CoopAgentInfo info, long revision)
     {
-        // The transfer already happened. Preserve any subsequent dismount, panic or formation clear.
         var mount = CurrentMount(info.Agent);
         if (!info.Agent.IsRunningAway && info.Agent.Formation != null)
         {
@@ -311,7 +315,7 @@ public class ArmyCommand : IArmyCommand
     private bool Assign(CoopAgentInfo info, int slot, bool active, long? authorityRevision, CoopAgentInfo mount)
     {
         var agent = info.Agent;
-        if (plan == null || agent == null || agent.IsMount || !agent.IsActive()
+        if (plan == null || agent.IsMount || !agent.IsActive()
             || (agent.IsRunningAway && !authorityRevision.HasValue) || IsPlayerHero(agent)) return false;
 
         string commander = Commander(slot);

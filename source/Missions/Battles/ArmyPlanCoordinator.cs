@@ -72,14 +72,14 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     public bool IsActive => Armies.Length != 0 && !WaitingForArmies;
 
     public ArmyPlanCoordinator(IBattleNetwork network, IMessageBroker broker, IBattleSession session,
-        IHostEpochPolicy epochs, IArmyRoster roster, IArmyRecovery recovery, IArmyCombat combat)
+        IHostEpochPolicy epochs, IArmyMembers members, IArmyRoster roster, IArmyRecovery recovery, IArmyCombat combat)
     {
         this.network = network;
         this.broker = broker;
         this.session = session;
         this.epochs = epochs;
         this.roster = roster;
-        members = roster.Members;
+        this.members = members;
         this.recovery = recovery;
         this.combat = combat;
         broker.Subscribe<PlayerEnteredBattle>(Handle_Entered);
@@ -103,7 +103,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         broker.Unsubscribe<NetworkArmyPlanSnapshot>(Handle_Snapshot);
         broker.Unsubscribe<NetworkArmyPlanApplied>(Handle_Applied);
         broker.Unsubscribe<NetworkInitialArmyLayout>(Handle_InitialLayout);
-        broker.Unsubscribe<NetworkArmyTransfer>(Handle_Transfer);
+        broker.Unsubscribe<NetworkArmyTransferRequest>(Handle_Transfer);
         broker.Unsubscribe<NetworkBattleTroopReserve>(Handle_Grant);
     }
 
@@ -127,7 +127,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         broker.Subscribe<NetworkArmyPlanSnapshot>(Handle_Snapshot);
         broker.Subscribe<NetworkArmyPlanApplied>(Handle_Applied);
         broker.Subscribe<NetworkInitialArmyLayout>(Handle_InitialLayout);
-        broker.Subscribe<NetworkArmyTransfer>(Handle_Transfer);
+        broker.Subscribe<NetworkArmyTransferRequest>(Handle_Transfer);
         broker.Subscribe<NetworkBattleTroopReserve>(Handle_Grant);
     }
 
@@ -167,7 +167,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     public void RequestTransfer(int[] sources, int destination, int count)
     {
         if (combat.Command?.IsActive != true || string.IsNullOrEmpty(session.HostControllerId)) return;
-        var request = new NetworkArmyTransfer(session.InstanceId, session.HostEpoch, session.OwnControllerId,
+        var request = new NetworkArmyTransferRequest(session.InstanceId, session.HostEpoch, session.OwnControllerId,
             sources, destination, count);
         SendToHost(request, AcceptTransfer);
     }
@@ -210,11 +210,11 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     {
         if (!IsCurrentHost(request.InstanceId, request.HostEpoch)) return;
         if (!plans.TryGetValue(request.LeaderId, out var current)) return;
-        var army = Armies.First(a => a.LeaderId == request.LeaderId);
+        var army = members.ArmyLedBy(request.LeaderId);
         var claim = request.Claim;
         string rejected = null;
         if (!HasCurrentLayout(army)) rejected = "layout unavailable";
-        else if (members.IsDeparted(claim.ControllerId) || !army.Controllers.Contains(claim.ControllerId)) rejected = "member unavailable";
+        else if (members.IsDeparted(claim.ControllerId)) rejected = "member unavailable";
         else if (claim.Slot >= 0 && !MatchesSlot(current.Layout, claim)) rejected = "slot rebuilt";
         if (rejected != null)
         {
@@ -348,6 +348,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         plans[leader] = plan;
         foreach (var id in plan.Departed ?? Array.Empty<string>())
             if (!session.IsOwn(id)) AcceptDeparture(session.InstanceId, id, ArmyDeparture.Replayed);
+        foreach (var id in plan.Fallen ?? Array.Empty<string>()) members.RecordFallen(id);
         Receive(plan, previous);
     }
 
@@ -583,10 +584,10 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
             Publish(army, report.InitialLayout, null, ArmyPlanPhase.Initial);
     }
 
-    private void Handle_Transfer(MessagePayload<NetworkArmyTransfer> payload) =>
+    private void Handle_Transfer(MessagePayload<NetworkArmyTransferRequest> payload) =>
         GameThread.RunSafe(() => AcceptTransfer(payload.What), context: nameof(Handle_Transfer));
 
-    private void AcceptTransfer(NetworkArmyTransfer request)
+    private void AcceptTransfer(NetworkArmyTransferRequest request)
     {
         if (!IsCurrentHost(request.InstanceId, request.HostEpoch) || IsRecovering) return;
         var army = members.ArmyOf(request.ControllerId);

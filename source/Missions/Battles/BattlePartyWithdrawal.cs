@@ -109,6 +109,7 @@ public class BattlePartyWithdrawal : IBattlePartyWithdrawal
     }
 
     // [Game thread] Remove withdrawn riders' horses and any loose horses still keyed to the departing non-host.
+    // A horse left under an absent controller has nobody to apply its damage.
     private void CleanUpDepartedMounts(string controllerId, HashSet<Agent> despawnedRiders, bool allMounts)
     {
         var registry = missionComponent.AgentRegistry;

@@ -182,11 +182,11 @@ public class CoopBattleController : CoopMissionController
             CoopTroopSupplierRegistry.GetSuppliers, AbortDeployment);
         armyRoster = new ArmyRoster(network, messageBroker, session, members, registry, spawnBatchCodec, armyReserves,
             recovery, AbortDeployment);
-        ArmyCombat = new ArmyCombat(members, armyReserves, EnqueueArmyAction, (army, unavailable) =>
-            new ArmyCommand(session, coopMissionComponent, formationAssigner, playerManager, army, unavailable));
-        ArmyPlans = new ArmyPlanCoordinator(network, messageBroker, session, hostEpochPolicy, armyRoster, recovery, ArmyCombat);
+        ArmyCombat = new ArmyCombat(members, armyReserves, EnqueueArmyAction, army =>
+            new ArmyCommand(session, coopMissionComponent, formationAssigner, playerManager, army, members.IsUnavailable));
+        ArmyPlans = new ArmyPlanCoordinator(network, messageBroker, session, hostEpochPolicy, members, armyRoster, recovery, ArmyCombat);
         ArmyDeployment = new ArmyDeployment(messageBroker, session, registry, formationAssigner,
-            recovery, armyRoster, armyReserves, ArmyPlans, new ArmyReadyInquiry(), () => ArmyCombat.Command,
+            recovery, members, armyRoster, armyReserves, ArmyPlans, new ArmyReadyInquiry(), () => ArmyCombat.Command,
             EnqueueArmyAction, () => Mission.Current?.GetMissionBehavior<DeploymentHandler>()?.FinishDeployment());
         var deployment = new BattleDeploymentCoordinator(network, messageBroker, session, ArmyDeployment);
         Deployment = deployment;
@@ -236,7 +236,7 @@ public class CoopBattleController : CoopMissionController
             coopMissionComponent,
             session,
             casualties,
-            armyRoster,
+            members, armyRoster,
             ArmyCombat.AssignReinforcement,
             deployment,
             spawnBatchCodec,
@@ -251,7 +251,7 @@ public class CoopBattleController : CoopMissionController
             coopMissionComponent,
             session,
             casualties,
-            armyRoster,
+            members, armyRoster,
             ApplyArmyPuppet,
             deployment,
             formationAssigner,

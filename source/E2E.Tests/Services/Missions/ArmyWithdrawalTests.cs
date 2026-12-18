@@ -146,7 +146,7 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
         host.Call(() =>
         {
             BattleSpawnGate.BeginBattle(battleId);
-            var (mock, battle) = EnterArmyBattle(fixture, host, battleId, army,
+            var (mock, battle) = EnterArmyBattle(fixture, host, battleId, new[] { army },
                 new BattleHostAssignment(hostId, army.Controllers, 1),
                 hostId == "ally" ? BattleSideEnum.Attacker : BattleSideEnum.Defender);
             controller = battle;
@@ -211,7 +211,7 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
         client.Call(() =>
         {
             BattleSpawnGate.BeginBattle(battleId);
-            var (mock, controller) = EnterArmyBattle(fixture, client, battleId, army,
+            var (mock, controller) = EnterArmyBattle(fixture, client, battleId, new[] { army },
                 new BattleHostAssignment("A", new[] { "B", "C" }, 1));
             var broker = client.Resolve<IMessageBroker>();
             var registry = client.Resolve<INetworkAgentRegistry>();

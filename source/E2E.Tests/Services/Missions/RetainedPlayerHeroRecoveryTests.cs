@@ -82,7 +82,7 @@ public class RetainedPlayerHeroRecoveryTests : MissionTestEnvironment
                 context.Object, Mock.Of<IReinforcementFielder>(),
                 Mock.Of<IBattlePartyWithdrawal>(), playerParties);
             using var replicator = new OwnedAgentReplicator(network, broker,
-                successor.ObjectManager, component, session, casualties, Mock.Of<IArmyRoster>(r => r.Members == members),
+                successor.ObjectManager, component, session, casualties, members, Mock.Of<IArmyRoster>(),
                 _ => false, deployment,
                 codec, successor.Resolve<IMissionWeaponDataMapper>(),
                 playerParties, migrator);

@@ -67,6 +67,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     private readonly ICoopMissionComponent coopMissionComponent;
     private readonly IBattleSession session;
     private readonly ICasualtyAttributionMap casualties;
+    private readonly IArmyMembership members;
     private readonly IArmyRoster roster;
     private readonly Func<string, List<BattleAgentSpawnData>> buildPreview;
     private readonly Func<CoopAgentInfo, bool> assignReinforcement;
@@ -96,7 +97,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         ICoopMissionComponent coopMissionComponent,
         IBattleSession session,
         ICasualtyAttributionMap casualties,
-        IArmyRoster roster,
+        IArmyMembership members, IArmyRoster roster,
         Func<CoopAgentInfo, bool> assignReinforcement,
         IBattleDeploymentCoordinator deployment,
         IBattleAgentSpawnBatchCodec spawnBatchCodec,
@@ -112,6 +113,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         this.coopMissionComponent = coopMissionComponent;
         this.session = session;
         this.casualties = casualties;
+        this.members = members;
         this.roster = roster;
         buildPreview = BuildPreview;
         this.assignReinforcement = assignReinforcement;
@@ -241,6 +243,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         foreach (var info in coopMissionComponent.AgentRegistry.GetAgents(holder ?? session.OwnControllerId))
         {
             var agent = info.Agent;
+            // A mount travels on its rider's record, never as a separate spawn.
             if (agent == null || !agent.IsActive() || agent.IsMount || !(agent.Character is CharacterObject character)) continue;
 
             switch (scope)
@@ -249,10 +252,11 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
                     if (!character.IsHero) continue;
                     break;
                 case RecordScope.Visible:
+                    // Uncommitted troops reach army members only through the private preview.
                     if (deployment.ShouldWithhold(agent, playerParties.IsLocalPartyAgent(agent))) continue;
                     break;
                 case RecordScope.DeployedParty:
-                    if (!playerParties.IsLocalPartyAgent(agent) && !roster.Members.IsOwnArmyAgent(agent)) continue;
+                    if (!playerParties.IsLocalPartyAgent(agent) && !members.IsOwnArmyAgent(agent)) continue;
                     break;
             }
 

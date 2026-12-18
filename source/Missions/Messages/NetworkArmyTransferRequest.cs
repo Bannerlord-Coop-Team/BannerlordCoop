@@ -6,7 +6,7 @@ namespace Missions.Messages;
 
 /// <summary>The source commander selects formations and a count. Only the host selects the surviving agents.</summary>
 [ProtoContract(SkipConstructor = true)]
-public class NetworkArmyTransfer : ICommand
+public class NetworkArmyTransferRequest : ICommand
 {
     [ProtoMember(1)] public readonly string InstanceId;
     [ProtoMember(2)] public readonly int HostEpoch;
@@ -16,7 +16,7 @@ public class NetworkArmyTransfer : ICommand
     [ProtoMember(6)] public readonly int Destination;
     [ProtoMember(7)] public readonly int Count;
 
-    public NetworkArmyTransfer(string instanceId, int hostEpoch, string controllerId, int[] sources, int destination, int count)
+    public NetworkArmyTransferRequest(string instanceId, int hostEpoch, string controllerId, int[] sources, int destination, int count)
     {
         InstanceId = instanceId;
         HostEpoch = hostEpoch;

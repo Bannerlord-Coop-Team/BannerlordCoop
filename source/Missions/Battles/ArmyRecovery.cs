@@ -148,7 +148,7 @@ public sealed class ArmyRecovery : IArmyRecovery
         var result = reserves.PrepareInitial(Army.MapEventPartyIds, recoveryRosters.Values, initialRequest.HostGrants, formations);
         if (result == ArmyRosterResult.WaitingForGrant)
         {
-            Logger.Debug("Waiting for regranted parties for army {Leader}", Army.LeaderId);
+            Logger.Information("Waiting for regranted parties for army {Leader}", Army.LeaderId);
             return null;
         }
         initialRequest = null;

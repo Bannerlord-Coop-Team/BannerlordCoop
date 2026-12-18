@@ -54,10 +54,10 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
     private readonly INetworkAgentRegistry registry;
     private readonly IAgentFormationAssigner assigner;
     private readonly IArmyRecovery recovery;
-    private readonly Func<ArmyFormation[]> capture;
     private readonly Action finishDeployment;
     private readonly IArmyReserves reserves;
     private readonly IArmyReadyInquiry inquiry;
+    private readonly IArmyMembers members;
     private readonly IArmyRoster roster;
     private readonly IArmyPlanCoordinator plans;
     private readonly Func<IArmyCommand> command;
@@ -70,7 +70,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
     private bool readyRequested;
     private bool disposed;
 
-    public BattleArmy Army => roster.Members.Army;
+    public BattleArmy Army => members.Army;
     public bool IsRosterReady => roster.IsReady;
     public bool WaitingForArmies => plans.WaitingForArmies;
     public NetworkArmyPlan LocalPlan => plans.LocalPlan;
@@ -89,7 +89,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
 
     public ArmyDeployment(IMessageBroker broker, IBattleSession session,
         INetworkAgentRegistry registry, IAgentFormationAssigner assigner, IArmyRecovery recovery,
-        IArmyRoster roster, IArmyReserves reserves, IArmyPlanCoordinator plans, IArmyReadyInquiry inquiry,
+        IArmyMembers members, IArmyRoster roster, IArmyReserves reserves, IArmyPlanCoordinator plans, IArmyReadyInquiry inquiry,
         Func<IArmyCommand> command, Action<Action> enqueue, Action finishDeployment)
     {
         this.broker = broker;
@@ -97,9 +97,9 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         this.registry = registry;
         this.assigner = assigner;
         this.recovery = recovery;
-        capture = CaptureFormations;
         this.finishDeployment = finishDeployment;
         this.reserves = reserves;
+        this.members = members;
         this.roster = roster;
         this.plans = plans;
         this.inquiry = inquiry;
@@ -122,7 +122,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         View = null;
     }
 
-    public bool IsOwnArmyAgent(Agent agent) => roster.Members.IsOwnArmyAgent(agent);
+    public bool IsOwnArmyAgent(Agent agent) => members.IsOwnArmyAgent(agent);
 
     public bool CanSelectFormation(int slot)
     {
@@ -149,7 +149,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
 
     private void Handle_FormationChanged(MessagePayload<BattleAgentFormationChanged> payload)
     {
-        if (CanEdit && roster.Members.IsOwnArmyAgent(payload.What.Agent)) dirty = true;
+        if (CanEdit && members.IsOwnArmyAgent(payload.What.Agent)) dirty = true;
     }
 
     public void LayoutChanged()
@@ -184,7 +184,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
             if (dirty) PublishLayout();
             else if (open && IsRosterReady && recovery.NeedsReplay)
             {
-                var initial = recovery.TryPrepareInitial(capture);
+                var initial = recovery.TryPrepareInitial(CaptureFormations);
                 if (initial != null) plans.Submit(initial);
             }
         }
@@ -341,18 +341,14 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
     private void ApplyDecision(NetworkArmyPlan plan)
     {
         if (!open) return;
-        switch (plan.Phase)
+        if (plan.Phase == ArmyPlanPhase.Active)
         {
-            case ArmyPlanPhase.Frozen:
-                if (plan.Layout != null) Command.Apply(plan);
-                goto case ArmyPlanPhase.Initial;
-            case ArmyPlanPhase.Initial:
-                plans.Submit(new NetworkArmyPlanApplied(session.InstanceId, session.OwnControllerId, plan.HostEpoch, plan.Revision));
-                break;
-            case ArmyPlanPhase.Active:
-                FinishDeployment();
-                break;
+            FinishDeployment();
+            return;
         }
+        if (plan.Phase == ArmyPlanPhase.Editing) return;
+        if (plan.Phase == ArmyPlanPhase.Frozen && plan.Layout != null) Command.Apply(plan);
+        plans.Submit(new NetworkArmyPlanApplied(session.InstanceId, session.OwnControllerId, plan.HostEpoch, plan.Revision));
     }
 
     private void FinishDeployment()
@@ -382,7 +378,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
             {
                 // Filters can redistribute unassigned heroes. A newer host assignment always takes priority.
                 if (claims.Any(c => c.AgentId == id)) continue;
-                if (!registry.TryGetAgentInfo(id, out var info) || info.Agent == null || !info.Agent.IsActive()) continue;
+                if (!registry.TryGetAgentInfo(id, out var info) || !info.Agent.IsActive()) continue;
                 if (formation.Slot == -1) info.Agent.Formation = null;
                 else if ((int?)info.Agent.Formation?.FormationIndex != formation.Slot) assigner.Assign(info.Agent, formation.Slot);
             }

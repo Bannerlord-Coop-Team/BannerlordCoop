@@ -14,7 +14,6 @@ namespace Missions.Battles;
 public interface IArmyRoster : IDisposable
 {
     bool RevealHostTroops { get; }
-    IArmyMembers Members { get; }
     bool IsReady { get; }
     bool InitialSent { get; }
     event Action InitialSpawnsSent;
@@ -37,6 +36,7 @@ public sealed class ArmyRoster : IArmyRoster
     private readonly IBattleNetwork network;
     private readonly IMessageBroker broker;
     private readonly IBattleSession session;
+    private readonly IArmyMembers members;
     private readonly INetworkAgentRegistry registry;
     private readonly IBattleAgentSpawnBatchCodec codec;
     private readonly IArmyReserves reserves;
@@ -46,14 +46,14 @@ public sealed class ArmyRoster : IArmyRoster
     private readonly Dictionary<Guid, string> pendingAgents = new();
     private float pendingSeconds;
     private bool disposed;
-    public IArmyMembers Members { get; }
-    private BattleArmy Army => Members.Army;
+
+    private BattleArmy Army => members.Army;
     public bool IsReady => waitingFor.Count == 0 && pendingAgents.Count == 0;
     public bool InitialSent { get; private set; }
     public event Action InitialSpawnsSent;
     // A host outside the army has no deployment puppets. One surviving member reveals its orphans.
     public bool RevealHostTroops => Army != null && !Army.Controllers.Contains(session.HostControllerId)
-        && session.IsOwn(Members.FirstSurvivor(Army));
+        && session.IsOwn(members.FirstSurvivor(Army));
 
     public ArmyRoster(IBattleNetwork network, IMessageBroker broker, IBattleSession session, IArmyMembers members,
         INetworkAgentRegistry registry, IBattleAgentSpawnBatchCodec codec, IArmyReserves reserves,
@@ -62,7 +62,7 @@ public sealed class ArmyRoster : IArmyRoster
         this.network = network;
         this.broker = broker;
         this.session = session;
-        Members = members;
+        this.members = members;
         this.registry = registry;
         this.codec = codec;
         this.reserves = reserves;
@@ -72,7 +72,7 @@ public sealed class ArmyRoster : IArmyRoster
 
     public void Enter(BattleArmy[] armies)
     {
-        Members.Enter(armies);
+        members.Enter(armies);
         if (Army == null) return;
         foreach (var id in Army.Controllers)
             if (!session.IsOwn(id)) waitingFor.Add(id);
@@ -92,7 +92,7 @@ public sealed class ArmyRoster : IArmyRoster
 
     public bool Depart(string controllerId, ArmyDeparture reason)
     {
-        if (!Members.Depart(controllerId, reason)) return false;
+        if (!members.Depart(controllerId, reason)) return false;
         waitingFor.Remove(controllerId);
         if (reason == ArmyDeparture.Withdrawn)
             foreach (var id in pendingAgents.Where(p => p.Value == controllerId).Select(p => p.Key).ToArray())
@@ -103,13 +103,13 @@ public sealed class ArmyRoster : IArmyRoster
 
     public void Return(string controllerId)
     {
-        Members.Return(controllerId);
+        members.Return(controllerId);
         if (Army?.Controllers.Contains(controllerId) == true) recovery.Invalidate(controllerId);
     }
 
     public void PublishInitial(Func<string, List<BattleAgentSpawnData>> buildRecords, bool committed)
     {
-        if (Members.Armies.Length == 0) return;
+        if (members.Armies.Length == 0) return;
         if (!InitialSent)
         {
             if (Army != null && !committed) SendRoster(buildRecords, Army.Controllers);
@@ -145,11 +145,12 @@ public sealed class ArmyRoster : IArmyRoster
         // A late loader may never have seen the departed leader's last batch. Replay adopted copies privately.
         foreach (var holder in registry.GetControllerIds())
         {
-            if (session.IsOwn(holder) || (!session.IsHostController(holder) && !Members.IsDeparted(holder))) continue;
-            records.AddRange(buildRecords(holder).Where(r => Members.IsDeparted(r.OriginalOwnerControllerId)
-                || !Army.Controllers.Contains(holder)));
+            bool mayHoldAdopted = session.IsHostController(holder) || members.IsDeparted(holder);
+            if (session.IsOwn(holder) || !mayHoldAdopted) continue;
+            bool outsideHolder = !Army.Controllers.Contains(holder);
+            records.AddRange(buildRecords(holder).Where(r => outsideHolder || members.IsDeparted(r.OriginalOwnerControllerId)));
         }
-        var survivors = Army.Controllers.Where(id => !Members.IsDeparted(id)).ToArray();
+        var survivors = Army.Controllers.Where(id => !members.IsDeparted(id)).ToArray();
         var replay = new NetworkArmyRecoveryRoster(session.InstanceId, session.OwnControllerId,
             records.Select(r => r.AgentId).ToArray(), recovery.GetGrants(Army), survivors);
         recovery.RecordRecovery(replay);
@@ -183,7 +184,7 @@ public sealed class ArmyRoster : IArmyRoster
         GameThread.RunSafe(() =>
         {
             var roster = payload.What;
-            if (disposed || recovery.Complete || roster.InstanceId != session.InstanceId || Members.IsDeparted(roster.ControllerId)) return;
+            if (disposed || recovery.Complete || roster.InstanceId != session.InstanceId || members.IsDeparted(roster.ControllerId)) return;
             recovery.RecordRecovery(roster);
             ExpectAgents(roster.Agents, roster.ControllerId);
         }, context: nameof(Handle_RecoveryRoster));
