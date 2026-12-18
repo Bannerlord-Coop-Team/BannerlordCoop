@@ -26,6 +26,17 @@ public class ArmyDeploymentTests : MissionTestEnvironment
 {
     public ArmyDeploymentTests(ITestOutputHelper output) : base(output, numClients: 5) { }
 
+    [Fact]
+    public void MissionRegistersTheOrderOfBattleControlsAndHealthObserverOnce()
+    {
+        // The game interface keeps its patches across test environments. Repatching this category
+        // under a temporary owner can remove the shared health observer when that owner unpatches.
+        var reset = AccessTools.Method(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.ExecuteAutoDeploy));
+        Assert.Single(Harmony.GetPatchInfo(reset).Prefixes, p => p.PatchMethod.DeclaringType == typeof(ArmyDeploymentPatches));
+        var health = AccessTools.PropertySetter(typeof(Agent), nameof(Agent.Health));
+        Assert.Single(Harmony.GetPatchInfo(health).Postfixes, p => p.PatchMethod.DeclaringType == typeof(ArmyHealthPatches));
+    }
+
     [Theory]
     [InlineData("B", "C")]
     [InlineData("C", "B")]
@@ -623,27 +634,5 @@ public class ArmyTransferTests : MissionTestEnvironment
             WithArmySupplier(battleId, supplier, () => battles[i].OnMissionTick(0f));
             Assert.Equal(2, supplier.NumTroopsNotSupplied);
         });
-    }
-}
-
-/// <summary>Verifies the deployed controls bind to the installed game methods.</summary>
-public class ArmyDeploymentPatchTests
-{
-    [Fact]
-    public void ArmyControlsPatchTheInstalledOrderOfBattleMethods()
-    {
-        var category = Assert.Single(MissionModule.CreatePatchCategoryRegistrations(),
-            registration => registration.Category == MissionModule.ArmyPatchCategory);
-        var harmony = new Harmony($"{nameof(ArmyDeploymentPatchTests)}.{Guid.NewGuid()}");
-        try
-        {
-            category.Apply(harmony);
-            var target = AccessTools.Method(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.ExecuteAutoDeploy));
-            Assert.Single(Harmony.GetPatchInfo(target).Prefixes, patch => patch.owner == harmony.Id);
-        }
-        finally
-        {
-            harmony.UnpatchAll(harmony.Id);
-        }
     }
 }
