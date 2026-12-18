@@ -195,10 +195,10 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
 
         // If WE are the host, that same native FinishDeployment also released our NPCs — record the battle as
         // live (ignoring later finishes) and tell everyone; no release needed.
-        if (activator.OnLocalDeploymentFinished(session.IsLocalHost))
+        if (ArmyDeployment?.WaitingForArmies != true && activator.OnLocalDeploymentFinished(session.IsLocalHost))
             network.SendAll(new NetworkBattleActivated(session.InstanceId));
 
-        if (Agent.Main == null)
+        if (Agent.Main == null && ArmyDeployment?.Army == null)
             ChargeLeaderlessOwnTroops();
 
         Logger.Information("[BattleSync] Local deployment finished (host={IsHost}, activated={Active})",
@@ -218,7 +218,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
 
     public void CatchUpJoiner(string controllerId)
     {
-        if (!committed) ArmyDeployment?.CatchUp(controllerId);
+        ArmyDeployment?.CatchUp(controllerId);
         if (!activator.IsActivated) return;
 
         network.Send(controllerId, new NetworkBattleActivated(session.InstanceId));
@@ -336,7 +336,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
         {
             Logger.Information("[BattleSync] Peer {Controller} finished deployment", controllerId);
 
-            if (activator.OnRemoteDeploymentFinished(session.IsLocalHost))
+            if (ArmyDeployment?.WaitingForArmies != true && activator.OnRemoteDeploymentFinished(session.IsLocalHost))
             {
                 network.SendAll(new NetworkBattleActivated(session.InstanceId));
                 ActivateNpcAi();
@@ -382,6 +382,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
         string mapEventId = payload.What.MapEventId;
         GameThread.RunSafe(() =>
         {
+            if (mapEventId != session.InstanceId) return;
             Logger.Information("[BattleSync] Battle-activated signal received for {Instance}", mapEventId);
             activator.OnBattleActivatedReceived();
         }, context: nameof(Handle_NetworkBattleActivated));

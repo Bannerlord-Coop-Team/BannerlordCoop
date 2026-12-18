@@ -473,8 +473,7 @@ public class PuppetSpawner : IPuppetSpawner
             return false;
         }
 
-        bool deployingTogether = !deployment.IsCommitted &&
-            deployment.ArmyDeployment?.Army?.MapEventPartyIds.Contains(data.MapEventPartyId) == true;
+        bool deployingTogether = deployment.ArmyDeployment?.Army?.MapEventPartyIds.Contains(data.MapEventPartyId) == true;
         var team = teamResolver.ResolveReplicatedTeam(data.Side, deployingTogether || session.IsOwn(data.OwnerControllerId));
         if (team == null) return false;                                 // teams not created yet — buffer
 

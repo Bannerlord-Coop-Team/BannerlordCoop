@@ -92,7 +92,141 @@ public class ArmyDeploymentTests : MissionTestEnvironment
         Claim(first, 0);
         Assert.Equal(revision, Latest().Revision);
         Assert.Equal(ids[last], Assert.Single(Latest().Claims).AgentId);
-        GC.KeepAlive(controllers);
+        clients[0].Call(controllers[0].Deployment.ArmyDeployment.OpenLayout);
+        clients[2].Call(controllers[1].Deployment.ArmyDeployment.OpenLayout);
+        var ready = new NetworkArmyDeployment(battleId, "A", 4, new[]
+        {
+            new ArmyFormation(0, Array.Empty<Guid>(), DeploymentFormationClass.Infantry, 1,
+                new[] { FormationFilterType.LowTier }),
+        }, ready: true);
+        Send("A", ready);
+        Assert.Equal(ArmyPlanPhase.Frozen, Latest().Phase);
+        Claim(first, 0, 1);
+        Send("A", ready);
+        Assert.Equal(ids[last], Assert.Single(Latest().Claims).AgentId);
+        clients[3].Call(controllers[2].Deployment.ArmyDeployment.OpenLayout);
+        var active = Assert.Single(clients[0].InternalMessages.GetMessages<NetworkArmyPlan>(),
+            plan => plan.Phase == ArmyPlanPhase.Active);
+        Assert.Equal(ids[last], Assert.Single(active.Claims).AgentId);
+        Assert.Equal(FormationFilterType.LowTier, Assert.Single(active.Layout.Formations[0].Filters));
+        foreach (var index in peers.Values) clients[index].PumpGameThread();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyConfirmedHostCanReplaceDepartedLeaderUntilLeaderReturns(bool leaderHosted)
+    {
+        using var fixture = new MissionEngineFixture();
+        var (battleId, _) = SetupCoopBattle("A", "enemy", "B", "C", "ally");
+        var clients = Clients.ToArray();
+        var army = new BattleArmy("A", new[] { "A", "B", "C" }, Array.Empty<string>());
+        var controllers = new Dictionary<int, CoopBattleController>();
+        foreach (int index in new[] { 0, 2, 3 })
+        {
+            var client = clients[index];
+            client.Call(() =>
+            {
+                CreateConnectedMission(fixture, client, battleId);
+                controllers[index] = client.Resolve<CoopBattleController>();
+                Assert.True(client.ObjectManager.TryGetObject<MapEvent>(battleId, out var battle));
+                client.Resolve<IMessageBroker>().Publish(this, new PlayerEnteredBattle(battle, new[] { army }));
+                client.Resolve<IBattleHostRegistry>().Set(battleId, new BattleHostAssignment(
+                    leaderHosted ? "A" : "B", new[] { leaderHosted ? "B" : "A", "C" }, 1));
+                controllers[index].Deployment.ArmyDeployment.OpenLayout();
+            });
+        }
+
+        var leader = controllers[0].Deployment.ArmyDeployment;
+        var host = controllers[2].Deployment.ArmyDeployment;
+        clients[0].Call(() =>
+        {
+            leader.Flush(0);
+            Assert.True(leader.CanReady);
+        });
+        var survivors = new[] { 3, 2 };
+        foreach (int index in survivors)
+            clients[index].Call(() =>
+            {
+                var deployment = controllers[index].Deployment;
+                deployment.OnMissionReady();
+                deployment.Tick(10000);
+                Assert.False(deployment.ArmyDeployment.CanReady);
+                Assert.False(deployment.IsCommitted);
+                clients[index].Resolve<IMessageBroker>().Publish(this, new MissionPeerDisconnected("A", battleId));
+                Assert.False(deployment.ArmyDeployment.CanEdit);
+                Assert.Equal(!leaderHosted && index == 2, deployment.ArmyDeployment.CanReady);
+            });
+
+        if (leaderHosted)
+            foreach (int index in survivors)
+                clients[index].Call(() => clients[index].Resolve<IMessageBroker>().Publish(this,
+                    new NetworkBattleHostAssigned(battleId, "B", new[] { "C" }, 2)));
+
+        clients[2].Call(() =>
+        {
+            Assert.True(host.CanReady);
+            var broker = clients[2].Resolve<IMessageBroker>();
+            broker.Publish(this, new NetworkMissionPeerEntered("A", battleId));
+            Assert.False(host.CanReady);
+            host.RequestReady();
+            Assert.True(host.WaitingForArmies);
+            broker.Publish(this, new MissionPeerDisconnected("A", battleId));
+            host.RequestReady();
+            host.RequestReady();
+            Assert.False(host.WaitingForArmies);
+            Assert.False(host.CanReady);
+        });
+        foreach (int index in controllers.Keys) clients[index].PumpGameThread();
+        Assert.Single(clients[3].InternalMessages.GetMessages<NetworkArmyPlan>(),
+            plan => plan.Phase == ArmyPlanPhase.Active);
+    }
+
+    [Fact]
+    public void SuccessorRecoversTheOnlyFrozenCopyBeforeTheLastPeerLearnsItsNewHost()
+    {
+        using var fixture = new MissionEngineFixture();
+        var (battleId, _) = SetupCoopBattle("A", "enemy", "B", "C", "ally");
+        var clients = Clients.ToArray();
+        var army = new BattleArmy("A", new[] { "A", "B", "C" }, Array.Empty<string>());
+        var controllers = new Dictionary<int, CoopBattleController>();
+        foreach (int index in new[] { 0, 2, 3 })
+        {
+            var client = clients[index];
+            client.Call(() =>
+            {
+                CreateConnectedMission(fixture, client, battleId);
+                controllers[index] = client.Resolve<CoopBattleController>();
+                Assert.True(client.ObjectManager.TryGetObject<MapEvent>(battleId, out var battle));
+                client.Resolve<IMessageBroker>().Publish(this, new PlayerEnteredBattle(battle, new[] { army }));
+                client.Resolve<IBattleHostRegistry>().Set(battleId, new BattleHostAssignment("B", new[] { "A", "C" }, 1));
+                controllers[index].Deployment.ArmyDeployment.OpenLayout();
+            });
+        }
+        var leader = controllers[0].Deployment.ArmyDeployment;
+        clients[0].Call(() => leader.Flush(0));
+        var network = clients[2].Resolve<MockBattleNetwork>();
+        network.RouteMessages = false;
+        clients[0].Call(leader.RequestReady);
+        var frozen = network.NetworkSentMessages.GetMessages<NetworkArmyPlan>().Last();
+        Assert.Equal(ArmyPlanPhase.Frozen, frozen.Phase);
+        clients[3].Call(() => clients[3].Resolve<IMessageBroker>().Publish(this, frozen));
+        foreach (var i in new[] { 0, 3 })
+            clients[i].Call(() => clients[i].Resolve<IMessageBroker>().Publish(this, new MissionPeerDisconnected("B", battleId)));
+
+        var election = new NetworkBattleHostAssigned(battleId, "A", new[] { "C" }, 2);
+        clients[0].Call(() =>
+        {
+            clients[0].Resolve<IMessageBroker>().Publish(this, election);
+            Assert.True(leader.WaitingForArmies);
+            Assert.False(leader.CanReady);
+        });
+        clients[3].Call(() => clients[3].Resolve<IMessageBroker>().Publish(this, election));
+        foreach (int index in controllers.Keys) clients[index].PumpGameThread();
+        var active = Assert.Single(clients[3].InternalMessages.GetMessages<NetworkArmyPlan>(),
+            plan => plan.Phase == ArmyPlanPhase.Active);
+        Assert.Equal(2, active.HostEpoch);
+        Assert.Equal(frozen.Layout.Revision, active.Layout.Revision);
     }
 
     [Fact]
@@ -145,16 +279,30 @@ public class ArmyDeploymentTests : MissionTestEnvironment
                 var supplier = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, client.ObjectManager, new BattleAgentBudget());
                 var entries = new List<TroopReserveEntry> { new(17, characterId, 0), new(18, characterId, 0) };
                 if (i == 2) entries.Add(new TroopReserveEntry(19, playerId, 0));
+                int initialCount = entries.Count;
+                entries.Add(new TroopReserveEntry(20, characterId, 0));
+                entries.Add(new TroopReserveEntry(21, characterId, 0));
                 supplier.SetReserve(new[] { new PartyReserve(partyKeys[i], 0, entries.ToArray(), isReceiverPlayerParty: true) },
-                    sideTotal: 7, playerOwnedParties: 3, authoritativeBattleSize: 1000);
-                foreach (var origin in supplier.SupplyTroops(entries.Count))
+                    sideTotal: 13, playerOwnedParties: 3, authoritativeBattleSize: 1000);
+                foreach (var origin in supplier.SupplyTroops(initialCount))
                 {
                     var agent = mission.SpawnAgent(new AgentBuildData(origin.Troop).TroopOrigin(origin)
                         .Team(mission.PlayerTeam.Shell).Controller(AgentControllerType.AI));
                     agent.Formation = mission.PlayerTeam.GetFormation(FormationClass.Infantry).Shell;
                     client.Resolve<IMessageBroker>().Publish(this, new AgentSpawnedInBattle(agent));
                 }
-                battles[i].OnMissionTick(0f);
+                // The fixture's campaign startup queued automatic reserves before we built its explicit roster.
+                CoopTroopSupplierRegistry.ClearBattle(battleId);
+                CoopTroopSupplierRegistry.Register(supplier);
+                try
+                {
+                    battles[i].OnMissionTick(0f);
+                }
+                finally
+                {
+                    CoopTroopSupplierRegistry.ClearBattle(battleId);
+                }
+                Assert.Equal(2, supplier.NumTroopsNotSupplied);
             });
         }
 
@@ -185,6 +333,13 @@ public class ArmyDeploymentTests : MissionTestEnvironment
             battles[0].OnMissionTick(0f);
         });
 
+        var reserves = clients[3].InternalMessages.GetMessages<NetworkArmyPlan>().Last().Layout.Reserves;
+        Assert.Equal(3, reserves.Length);
+        foreach (var party in reserves)
+        {
+            Assert.Equal(new[] { 20, 21 }, party.Seeds);
+            Assert.Equal(new byte[] { 0, 1 }, party.Slots);
+        }
         Assert.Equal(7, expected.Values.Distinct().Count());
         foreach (int i in members.Skip(1))
             clients[i].Call(() =>

@@ -57,6 +57,24 @@ internal static class ArmyDeploymentPatches
         deployment.LayoutChanged(__instance.Formation.Index);
     }
 
+    [HarmonyPostfix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.RefreshMissingFormations))]
+    private static void LimitReady(OrderOfBattleVM __instance)
+    {
+        if (Active?.CanReady == false) __instance.CanStartMission = false;
+    }
+
+    [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.ExecuteBeginMission))]
+    private static bool Ready(OrderOfBattleVM __instance)
+    {
+        var deployment = Active;
+        if (deployment == null || deployment.CanFinish) return true;
+        if (__instance.CanStartMission) deployment.RequestReady();
+        return false;
+    }
+
+    [HarmonyPrefix, HarmonyPatch(typeof(DeploymentMissionController), nameof(DeploymentMissionController.FinishDeployment))]
+    private static bool FinishDeployment() => Active?.CanFinish != false;
+
     [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.ExecuteAutoDeploy))]
     private static bool Reset()
     {
@@ -73,12 +91,15 @@ internal static class ArmyDeploymentPatches
 
     [HarmonyPrefix, HarmonyPatch(typeof(OrderController), nameof(OrderController.IsFormationSelectable),
         new[] { typeof(Formation), typeof(Agent) })]
-    private static bool AllowPlacement(OrderController __instance)
+    private static bool AllowPlacement(OrderController __instance, Formation formation)
     {
         var mission = Mission.Current;
         if (__instance != mission?.PlayerTeam?.PlayerOrderController) return true;
         var deployment = mission.GetMissionBehavior<CoopBattleController>()?.Deployment;
-        return deployment?.ArmyDeployment.View == null || deployment.IsCommitted || deployment.ArmyDeployment.CanEdit;
+        var army = deployment?.ArmyDeployment;
+        if (army?.Army == null) return true;
+        if (deployment.IsCommitted) return army.Command.CanOrder((int)formation.FormationIndex);
+        return army.View == null || army.CanEdit;
     }
 }
 
@@ -107,7 +128,7 @@ public class CoopBattleDeploymentHandler : BattleDeploymentHandler
 
         var army = pending;
         pending = null;
-        base.OnBattleSideSpawned(PlayerTeam.Side);
+        if (!army.IsActive) base.OnBattleSideSpawned(PlayerTeam.Side);
         army.OpenLayout();
     }
 }

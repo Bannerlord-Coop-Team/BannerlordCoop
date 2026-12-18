@@ -401,6 +401,14 @@ internal class BattleHostHandler : IHandler
             }
 
             MarkPresent(mapEventId, requesterId);
+            // A disconnect before either player entered has no mission membership departure to replay.
+            if (requester != null)
+            {
+                foreach (var player in playerManager.Players)
+                    if (player.ControllerId != requesterId && !playerManager.IsConnected(player)
+                        && IsArmyParticipant(mapEvent, player))
+                        network.Send(requester, new NetworkArmyMemberAbsent(mapEventId, player.ControllerId));
+            }
 
             var decision = preferredHostHold.Request(mapEventId, requesterId, requester,
                 payload.What.HideoutStateReady, player => IsLoadingPreferredHost(mapEventId, mapEvent, player));
@@ -1335,6 +1343,12 @@ internal class BattleHostHandler : IHandler
         }
 
         bool newlyAbsent = MarkAbsent(mapEventId, controllerId);
+        if (newlyAbsent && playerManager.TryGetPlayer(controllerId, out var dropped) && IsArmyParticipant(mapEvent, dropped))
+        {
+            foreach (var id in GetOrCreateRuntimeState(mapEventId).PresentControllers)
+                if (playerManager.TryGetPeer(id, out var peer))
+                    network.Send(peer, new NetworkArmyMemberAbsent(mapEventId, controllerId));
+        }
         // A hold only exists before any host, so an election it releases here already sees the absence above.
         DropHeldRequest(mapEventId, mapEvent, controllerId);
         if (!newlyAbsent || !hasAssignment) return;
@@ -1407,6 +1421,11 @@ internal class BattleHostHandler : IHandler
                 Logger.Information("[BattleHost] Became host of {MapEventId} via migration from {Old}", message.MapEventId, previousHost);
         }
     }
+
+    private bool IsArmyParticipant(MapEvent mapEvent, Player player) =>
+        objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party)
+        && mapEvent.IsFieldBattleArmyLeader(party.Army?.LeaderParty)
+        && mapEvent.FindMapEventParty(party.Party) != null;
 
     // True if the requesting controller's player party is in this map event. Defends against a stale or
     // cross-battle request electing a non-participant. Server-authoritative.

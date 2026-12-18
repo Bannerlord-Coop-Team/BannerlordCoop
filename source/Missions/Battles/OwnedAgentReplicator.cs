@@ -182,7 +182,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     {
         var records = BuildOwnedAgentRecords(ownPartyOnly: true, preview: true);
         var batches = spawnBatchCodec.Encode(records, SpawnBatchPurpose.Initial);
-        var roster = new NetworkArmyRoster(session.InstanceId, session.OwnControllerId, records.Select(r => r.AgentId).ToArray());
+        var roster = deployment.ArmyDeployment.CreateRoster(records.Select(r => r.AgentId).ToArray());
         foreach (var controllerId in recipients)
         {
             foreach (var batch in batches)
@@ -193,8 +193,16 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
 
     // The record at its agent's current spot, since native can move a spawn before the batch goes out (an AI crew is
     // teleported to its oars in its spawn frame); a gone agent keeps its captured spot.
-    private static BattleAgentSpawnData AtCurrentPosition(Agent agent, BattleAgentSpawnData record) =>
-        agent.IsActive() ? record.WithPosition(agent.Position) : record;
+    private BattleAgentSpawnData AtCurrentPosition(Agent agent, BattleAgentSpawnData record)
+    {
+        if (!agent.IsActive()) return record;
+        var spawn = record.WithPosition(agent.Position);
+        if (deployment.IsCommitted && deployment.ArmyDeployment != null
+            && coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)
+            && deployment.ArmyDeployment.AssignReinforcement(info))
+            spawn.SetAssignment(info, ResolveAgentInfo(record.MountAgentId));
+        return spawn;
+    }
 
     public void BroadcastOwnDeployedTroops()
     {
@@ -205,6 +213,8 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         FlushPendingSpawns();
 
         var records = BuildOwnedAgentRecords(ownPartyOnly: true);
+        if (deployment.ArmyDeployment?.RevealHostTroops == true)
+            records.AddRange(BuildOwnedAgentRecords(ownPartyOnly: true, holder: session.HostControllerId));
         if (records.Count == 0) return;
 
         IReadOnlyList<NetworkSpawnBattleAgents> batches =
@@ -234,10 +244,10 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     // commit, which withholds those until they are placed; the joiner catch-up passes false to replay all we own.
     // Registered MOUNTS get no record of their own — a horse spawns implicitly with its rider on the receiver,
     // so its id rides on the rider's record instead (MountAgentId).
-    private List<BattleAgentSpawnData> BuildOwnedAgentRecords(bool ownPartyOnly, bool retainedPlayerHeroesOnly = false, bool preview = false)
+    private List<BattleAgentSpawnData> BuildOwnedAgentRecords(bool ownPartyOnly, bool retainedPlayerHeroesOnly = false, bool preview = false, string holder = null)
     {
         var records = new List<BattleAgentSpawnData>();
-        foreach (var info in coopMissionComponent.AgentRegistry.GetAgents(session.OwnControllerId))
+        foreach (var info in coopMissionComponent.AgentRegistry.GetAgents(holder ?? session.OwnControllerId))
         {
             var agent = info.Agent;
             if (agent == null || !agent.IsActive() || agent.IsMount || !(agent.Character is CharacterObject character)) continue;
@@ -269,7 +279,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
 
             records.Add(new BattleAgentSpawnData(
                 info.AgentId, characterId, agent.Position, side, agent.Health,
-                session.OwnControllerId, attribution.MapEventPartyId, attribution.TroopSeed,
+                info.CurrentAuthority, attribution.MapEventPartyId, attribution.TroopSeed,
                 spawnEquipment, bodyProperties, missionEquipmentData,
                 mountAgentId, formationIndex, info.MovementId,
                 mountInfo?.MovementId ?? 0,

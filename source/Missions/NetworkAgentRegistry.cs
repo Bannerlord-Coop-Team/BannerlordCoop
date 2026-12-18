@@ -60,6 +60,7 @@ public interface INetworkAgentRegistry : IDisposable
     bool IsLocallyControlled(Agent agent);
     bool TryTransferAuthority(string controllerId, Guid agentId);
     bool TryTransferAuthority(string controllerId, Guid agentId, long authorityRevision);
+    bool TryTransferRiderAuthority(string controllerId, Guid agentId, long revision, Guid mountId, long mountRevision);
     bool TryReturnRetainedPlayer(string previousControllerId, string returningControllerId,
         Guid agentId, long previousRevision, Guid mountAgentId, long previousMountRevision);
 
@@ -539,39 +540,51 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
     public bool TryTransferAuthority(string controllerId, Guid agentId, long authorityRevision)
         => TryTransferAuthority(controllerId, agentId, (long?)authorityRevision);
 
-    // Validate rider and mount under the same lock before relinquishing either authority.
     public bool TryReturnRetainedPlayer(string previousControllerId, string returningControllerId,
         Guid agentId, long previousRevision, Guid mountAgentId, long previousMountRevision)
     {
-        if (string.IsNullOrEmpty(previousControllerId) || string.IsNullOrEmpty(returningControllerId)
-            || previousControllerId == returningControllerId || agentId == Guid.Empty
-            || mountAgentId == agentId || previousRevision < 0 || previousRevision == long.MaxValue
+        if (string.IsNullOrEmpty(previousControllerId) || previousControllerId == returningControllerId
+            || previousRevision < 0 || previousRevision == long.MaxValue
             || previousMountRevision < 0 || previousMountRevision == long.MaxValue) return false;
+
+        return TryTransferRiderAuthority(returningControllerId, agentId, previousRevision + 1,
+            mountAgentId, previousMountRevision + 1, previousControllerId);
+    }
+
+    public bool TryTransferRiderAuthority(string controllerId, Guid agentId, long revision, Guid mountId, long mountRevision)
+        => TryTransferRiderAuthority(controllerId, agentId, revision, mountId, mountRevision, null);
+
+    // Validate rider and mount under the same lock before relinquishing either authority.
+    private bool TryTransferRiderAuthority(string controllerId, Guid agentId, long revision,
+        Guid mountId, long mountRevision, string previousControllerId)
+    {
+        if (string.IsNullOrEmpty(controllerId) || agentId == Guid.Empty || mountId == agentId) return false;
 
         CoopAgentInfo changedRider;
         CoopAgentInfo changedMount = null;
         bool succeeded;
         lock (gate)
         {
-            if (!MatchesReturn(agentId, previousRevision)
-                || (mountAgentId != Guid.Empty && !MatchesReturn(mountAgentId, previousMountRevision))) return false;
-            succeeded = TryTransferAuthorityLocked(returningControllerId, agentId, previousRevision + 1, out changedRider);
-            if (succeeded && mountAgentId != Guid.Empty)
-                succeeded = TryTransferAuthorityLocked(returningControllerId,
-                    mountAgentId, previousMountRevision + 1, out changedMount);
+            if (!CanTransfer(agentId, revision)
+                || (mountId != Guid.Empty && !CanTransfer(mountId, mountRevision))) return false;
+            succeeded = TryTransferAuthorityLocked(controllerId, agentId, revision, out changedRider);
+            if (succeeded && mountId != Guid.Empty)
+                succeeded = TryTransferAuthorityLocked(controllerId, mountId, mountRevision, out changedMount);
         }
-        if (returningControllerId == controllerIdProvider.ControllerId)
+        if (controllerId == controllerIdProvider.ControllerId)
         {
             if (changedRider != null) AgentBecameLocallyControlled?.Invoke(changedRider);
             if (changedMount != null) AgentBecameLocallyControlled?.Invoke(changedMount);
         }
         return succeeded;
 
-        bool MatchesReturn(Guid id, long revision)
+        bool CanTransfer(Guid id, long targetRevision)
         {
             if (!IdToInfo.TryGetValue(id, out var info)) return false;
-            return (info.CurrentAuthority == previousControllerId && info.AuthorityRevision == revision)
-                || (info.CurrentAuthority == returningControllerId && info.AuthorityRevision == revision + 1);
+            if (targetRevision == info.AuthorityRevision) return info.CurrentAuthority == controllerId;
+            // Recovered army plans can skip revisions. A retained hero must still belong to its previous holder.
+            if (previousControllerId == null) return targetRevision > info.AuthorityRevision;
+            return info.CurrentAuthority == previousControllerId && info.AuthorityRevision == targetRevision - 1;
         }
     }
 

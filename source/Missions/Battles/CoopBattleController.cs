@@ -160,8 +160,8 @@ public class CoopBattleController : CoopMissionController
             () => session.IsLocalHost);
         var casualties = new CasualtyAttributionMap();
 
-        var armyDeployment = new ArmyDeployment(network, messageBroker, session, coopMissionComponent.AgentRegistry,
-            formationAssigner, playerManager, hostEpochPolicy);
+        var armyDeployment = new ArmyDeployment(network, messageBroker, session, coopMissionComponent,
+            formationAssigner, playerManager, hostEpochPolicy, casualties);
         var deployment = new BattleDeploymentCoordinator(network, messageBroker, session, armyDeployment: armyDeployment);
         Deployment = deployment;
         var resultCommitter = new BattleResultCommitter(network, relayNetwork, session, messageBroker);
@@ -484,6 +484,8 @@ public class CoopBattleController : CoopMissionController
         base.OnAgentRemoved(affectedAgent, affectorAgent, agentState, killingBlow);
 
         deathReporter.OnAgentRemoved(affectedAgent, affectorAgent, agentState, killingBlow);
+        if (agentState is AgentState.Killed or AgentState.Unconscious)
+            Deployment.ArmyDeployment.OnFallen(affectedAgent);
         puppetRoutApplier.ForgetRemovedAgent(affectedAgent);
     }
 
@@ -565,6 +567,14 @@ public class CoopBattleController : CoopMissionController
 
         ResultCommitter.ReportAcceptedResult();
         ConcludeFromAcceptedResult();
+    }
+
+    public override void OnAfterDeploymentFinished()
+    {
+        base.OnAfterDeploymentFinished();
+        // A separate host can finish its personal deployment while the army is still placing troops.
+        if (Session.IsLocalHost && Deployment.ArmyDeployment.WaitingForArmies)
+            Mission.AllowAiTicking = false;
     }
 
     // The live fixture only replays to a peer that this mission has actually mapped to a connected P2P link.

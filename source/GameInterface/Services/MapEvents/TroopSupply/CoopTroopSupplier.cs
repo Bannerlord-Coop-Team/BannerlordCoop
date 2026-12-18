@@ -341,6 +341,24 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         }
     }
 
+    /// <summary>Copy only unsupplied army entries, without advancing the supplier.</summary>
+    public IEnumerable<PartyReserve> GetArmyReserves(string[] partyIds)
+    {
+        var result = new List<PartyReserve>();
+        lock (gate)
+        {
+            foreach (var party in parties)
+            {
+                int count = party.Entries.Length - party.Supplied;
+                if (count <= 0 || Array.IndexOf(partyIds, party.PartyId) < 0) continue;
+                var waiting = new TroopReserveEntry[count];
+                Array.Copy(party.Entries, party.Supplied, waiting, 0, count);
+                result.Add(new PartyReserve(party.PartyId, 0, waiting));
+            }
+        }
+        return result;
+    }
+
     /// <summary>Remaining troop count for each party in the current authoritative reserve.</summary>
     public IReadOnlyList<(string partyId, int remaining)> GetRemainingByParty()
     {

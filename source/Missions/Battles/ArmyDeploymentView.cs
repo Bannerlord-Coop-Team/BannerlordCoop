@@ -21,6 +21,8 @@ public interface IArmyDeploymentView
     void CancelSelection();
     void UpdateHeroTargets();
     void RefreshPermissions();
+    void Finish();
+    void LockLayout();
 }
 
 /// <summary>Uses the native Order of Battle controls and hero pool for this mission's shared layout.</summary>
@@ -30,6 +32,7 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
     private readonly IArmyDeployment deployment;
     private readonly INetworkAgentRegistry registry;
     private readonly int[] generations;
+    private bool locked;
 
     public int SlotCount => view._allFormations.Count;
 
@@ -57,6 +60,14 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
             return;
         }
 
+        LockLayout();
+    }
+
+    public void LockLayout()
+    {
+        if (locked) return;
+        locked = true;
+        CancelSelection();
         view.IsPlayerGeneral = false;
 
         // Vanilla only restores the main hero to a sergeant's pool.
@@ -82,9 +93,13 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
 
     public void RefreshPermissions()
     {
+        view.CanStartMission = deployment.CanReady;
+        if (view.CanStartMission && deployment.IsLeader) view.RefreshMissingFormations();
         var ownHero = view._allHeroes.FirstOrDefault(hero => hero.IsMainHero);
         if (ownHero != null) ownHero.IsDisabled = !deployment.CanClaim;
     }
+
+    public void Finish() => view.ExecuteBeginMission();
 
     public void UpdateHeroTargets()
     {

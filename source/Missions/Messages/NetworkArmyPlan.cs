@@ -4,6 +4,13 @@ using System;
 
 namespace Missions.Messages;
 
+public enum ArmyPlanPhase
+{
+    Editing,
+    Frozen,
+    Active,
+}
+
 /// <summary>The host pairs each accepted layout with the claims still valid for its slots.</summary>
 [ProtoContract(SkipConstructor = true)]
 public class NetworkArmyPlan : IEvent
@@ -13,12 +20,21 @@ public class NetworkArmyPlan : IEvent
     [ProtoMember(3)] public readonly int Revision;
     [ProtoMember(4)] public readonly ArmyClaim[] Claims;
 
-    public NetworkArmyPlan(NetworkArmyDeployment layout, int hostEpoch, int revision, ArmyClaim[] claims)
+    [ProtoMember(5)] public readonly ArmyPlanPhase Phase;
+
+    [ProtoMember(6)] public readonly string[] Departed;
+    [ProtoMember(7)] public readonly string[] Fallen;
+
+    public NetworkArmyPlan(NetworkArmyDeployment layout, int hostEpoch, int revision, ArmyClaim[] claims,
+        ArmyPlanPhase phase = ArmyPlanPhase.Editing, string[] departed = null, string[] fallen = null)
     {
         Layout = layout;
         HostEpoch = hostEpoch;
         Revision = revision;
         Claims = claims;
+        Phase = phase;
+        Departed = departed;
+        Fallen = fallen;
     }
 }
 
@@ -55,5 +71,41 @@ public class ArmyClaim
         Slot = slot;
         Generation = generation;
         Captain = captain;
+    }
+}
+
+/// <summary>Members acknowledge the frozen revision. A successor asks them to attach their last host decision.</summary>
+[ProtoContract(SkipConstructor = true)]
+public class NetworkArmyReport : IEvent
+{
+    [ProtoMember(1)] public readonly string InstanceId;
+    [ProtoMember(2)] public readonly string ControllerId;
+    [ProtoMember(3)] public readonly int HostEpoch;
+    [ProtoMember(4)] public readonly int AppliedRevision;
+    [ProtoMember(5)] public readonly NetworkArmyPlan LastPlan;
+
+    public NetworkArmyReport(string instanceId, string controllerId, int hostEpoch, int appliedRevision,
+        NetworkArmyPlan lastPlan = null)
+    {
+        InstanceId = instanceId;
+        ControllerId = controllerId;
+        HostEpoch = hostEpoch;
+        AppliedRevision = appliedRevision;
+        LastPlan = lastPlan;
+    }
+}
+
+[ProtoContract(SkipConstructor = true)]
+public class NetworkRequestArmyPlan : ICommand
+{
+    [ProtoMember(1)] public readonly string InstanceId;
+    [ProtoMember(2)] public readonly string HostId;
+    [ProtoMember(3)] public readonly int HostEpoch;
+
+    public NetworkRequestArmyPlan(string instanceId, string hostId, int hostEpoch)
+    {
+        InstanceId = instanceId;
+        HostId = hostId;
+        HostEpoch = hostEpoch;
     }
 }

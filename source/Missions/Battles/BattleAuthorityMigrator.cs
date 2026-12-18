@@ -492,7 +492,8 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         }
 
         ConvertPuppetToHostAi(agent, activateAi);
-        if (!agent.IsRunningAway && agent.Formation != null && !IsShipCrew(agent.Formation) &&
+        if (deployment.ArmyDeployment?.Contains(agent) != true
+            && !agent.IsRunningAway && agent.Formation != null && !IsShipCrew(agent.Formation) &&
             hideout?.PreserveStealthPosture != true && hideout?.HoldsSurrenderedDefenders != true)
             agent.Formation.SetMovementOrder(MovementOrder.MovementOrderCharge);
 
@@ -587,7 +588,8 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
 
                     ConvertPuppetToHostAi(agent, activateAi);
                     if (agent.Controller == AgentControllerType.AI) aiCount++;
-                    if (agent.Formation != null) formations.Add(agent.Formation);
+                    if (agent.Formation != null && deployment.ArmyDeployment?.Contains(agent) != true)
+                        formations.Add(agent.Formation);
                 }
 
                 // The converted agents are AI-controlled now, but in a coop battle no general commands their
@@ -670,7 +672,8 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
 
         // Fall back to the troop-class default only if the puppet has no formation yet.
         var formation = agent.Formation ?? formationAssigner.Assign(agent);
-        formation?.SetControlledByAI(true);
+        // Adopting a disconnected support hero must not delegate its captain's entire formation.
+        if (deployment.ArmyDeployment?.Contains(agent) != true) formation?.SetControlledByAI(true);
         // Published once its formation is set, so a naval battle can enlist the agent as its hull's crew.
         messageBroker.Publish(this, new BattleAgentAdopted(agent));
 

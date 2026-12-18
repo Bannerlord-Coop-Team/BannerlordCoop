@@ -122,6 +122,8 @@ Enrolled competitors:
     <string id="str_coop_advanced_start_world_started" text="Disponible uniquement avant la première reprise de la campagne." /> <!-- Only available before the campaign is first resumed. -->
     <string id="str_coop_arena_coming_soon" text="BIENTÔT DISPONIBLE" /> <!-- COMING SOON -->
     <string id="str_coop_army_cannot_invite_player" text="Vous ne pouvez pas inviter un joueur dans votre armée." /> <!-- You cannot invite a player to your army. -->
+    <string id="str_coop_army_fallback" text="Le chef de l’armée s’est déconnecté" /> <!-- Army leader disconnected -->
+    <string id="str_coop_army_start" text="Commencer la bataille avec le dernier déploiement confirmé ?" /> <!-- Start the battle with the last confirmed deployment? -->
     <string id="str_coop_art_of_trade_purchase_refused" text="Vous n'aviez plus assez d'argent pour acheter les marchandises, l'affaire a donc été annulée." /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
     <string id="str_coop_barter_bandit_invalid_terms" text="En coop, les offres de droit de passage ne peuvent transférer aux bandits que de l'argent, des objets ou des prisonniers." /> <!-- Safe-passage offers in co-op can only transfer gold, items, or prisoners to the bandits. -->
     <string id="str_coop_barter_bandit_server_rejected" text="Le serveur a refusé le marchandage avec les bandits." /> <!-- The server rejected the bandit barter. -->

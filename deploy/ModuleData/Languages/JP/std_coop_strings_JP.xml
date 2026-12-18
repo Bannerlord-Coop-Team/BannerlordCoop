@@ -122,6 +122,8 @@ Enrolled competitors:
     <string id="str_coop_advanced_start_world_started" text="キャンペーンが初めて再開される前にのみ選択できます。" /> <!-- Only available before the campaign is first resumed. -->
     <string id="str_coop_arena_coming_soon" text="近日公開" /> <!-- COMING SOON -->
     <string id="str_coop_army_cannot_invite_player" text="プレイヤーを自分の軍隊に招待することはできません。" /> <!-- You cannot invite a player to your army. -->
+    <string id="str_coop_army_fallback" text="軍団長の接続が切れました" /> <!-- Army leader disconnected -->
+    <string id="str_coop_army_start" text="最後に確定した配置で戦闘を開始しますか？" /> <!-- Start the battle with the last confirmed deployment? -->
     <string id="str_coop_art_of_trade_purchase_refused" text="品物を買うゴールドがもうなかったため、取引は中止されました。" /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
     <string id="str_coop_barter_bandit_invalid_terms" text="協力プレイでは、安全な通行の申し出で盗賊に渡せるのはゴールド、アイテム、囚人のみです。" /> <!-- Safe-passage offers in co-op can only transfer gold, items, or prisoners to the bandits. -->
     <string id="str_coop_barter_bandit_server_rejected" text="サーバーが盗賊との物々交換を拒否しました。" /> <!-- The server rejected the bandit barter. -->

@@ -115,6 +115,8 @@
     <string id="str_coop_advanced_start_world_started" text="Only available before the campaign is first resumed." />
     <string id="str_coop_arena_coming_soon" text="COMING SOON" />
     <string id="str_coop_army_cannot_invite_player" text="You cannot invite a player to your army." />
+    <string id="str_coop_army_fallback" text="Army leader disconnected" />
+    <string id="str_coop_army_start" text="Start the battle with the last confirmed deployment?" />
     <string id="str_coop_art_of_trade_purchase_refused" text="You no longer had the gold to buy the goods, so the deal was called off." />
     <string id="str_coop_barter_bandit_invalid_terms" text="Safe-passage offers in co-op can only transfer gold, items, or prisoners to the bandits." />
     <string id="str_coop_barter_bandit_server_rejected" text="The server rejected the bandit barter." />
