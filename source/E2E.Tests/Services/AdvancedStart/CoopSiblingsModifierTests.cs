@@ -12,6 +12,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 using TaleWorlds.Localization;
 using Xunit.Abstractions;
 
@@ -34,12 +35,16 @@ public class CoopSiblingsModifierTests : IDisposable
     public void Dispose() => TestEnvironment.Dispose();
 
     [Fact]
-    public void Run_GivesDeadParentsAndAdultSiblingsInTheParty_OnEveryMachine()
+    public void Run_GivesDeadParentsAndAdultSiblingsEquippedBelowThePlayer_OnEveryMachine()
     {
         using var clock = new MapClockScope();
         using var nativeState = new NativeHeroStateScope();
         var server = TestEnvironment.Server;
         string partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        string playerBattleBodyId = TestEnvironment.CreateRegisteredObject<ItemObject>();
+        string playerCivilianBodyId = TestEnvironment.CreateRegisteredObject<ItemObject>();
+        string battleBodyId = TestEnvironment.CreateRegisteredObject<ItemObject>();
+        string civilianBodyId = TestEnvironment.CreateRegisteredObject<ItemObject>();
         string? heroId = null;
 
         server.Call(() =>
@@ -48,6 +53,15 @@ public class CoopSiblingsModifierTests : IDisposable
             var hero = party.LeaderHero;
             Assert.True(server.ObjectManager.TryGetId(hero, out heroId));
             hero.SetBirthDay(HeroHelper.GetRandomBirthDayForAge(HeroAge));
+
+            hero.BattleEquipment[EquipmentIndex.Body] = new EquipmentElement(SetUpBodyArmor(server, playerBattleBodyId, hero.Culture, 500));
+            hero.CivilianEquipment[EquipmentIndex.Body] = new EquipmentElement(SetUpBodyArmor(server, playerCivilianBodyId, hero.Culture, 1000));
+            // Only the cheaper battle armour suits the battle equipment, and only the civilian one the civilian equipment.
+            var cultureItems = new MBList<ItemObject>
+            {
+                SetUpBodyArmor(server, battleBodyId, hero.Culture, 100),
+                SetUpBodyArmor(server, civilianBodyId, hero.Culture, 600, ItemFlags.Civilian),
+            };
 
             var relativeCreator = server.Resolve<IRelativeCreator>();
             var templates = new Mock<IRelativeCreator>();
@@ -58,20 +72,33 @@ public class CoopSiblingsModifierTests : IDisposable
             templates.Setup(creator => creator.CreateRelative(It.IsAny<Hero>(), It.IsAny<List<CharacterObject>>(), It.IsAny<int>()))
                 .Returns<Hero, List<CharacterObject>, int>(relativeCreator.CreateRelative);
 
-            new CoopSiblingsModifier(templates.Object).Run(hero, AdvancedStartConfigData.SiblingsCap);
+            var previousItems = Campaign.Current.AllItems;
+            Campaign.Current.AllItems = cultureItems;
+            try
+            {
+                new CoopSiblingsModifier(templates.Object, server.Resolve<ISiblingEquipmentPicker>())
+                    .Run(hero, AdvancedStartConfigData.SiblingsCap);
+            }
+            finally
+            {
+                Campaign.Current.AllItems = previousItems;
+            }
         }, WithoutObituary);
         server.PumpGameThread();
         TestEnvironment.FlushCoalescer();
         foreach (var client in TestEnvironment.Clients) client.PumpGameThread();
 
         foreach (var instance in TestEnvironment.Clients.Append(server))
-            instance.Call(() => AssertSiblings(instance, heroId!, partyId));
+            instance.Call(() => AssertSiblings(instance, heroId!, partyId, battleBodyId, civilianBodyId));
     }
 
-    private static void AssertSiblings(EnvironmentInstance instance, string heroId, string partyId)
+    private static void AssertSiblings(EnvironmentInstance instance, string heroId, string partyId,
+        string battleBodyId, string civilianBodyId)
     {
         Assert.True(instance.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
         Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
+        Assert.True(instance.ObjectManager.TryGetObject<ItemObject>(battleBodyId, out var battleBody));
+        Assert.True(instance.ObjectManager.TryGetObject<ItemObject>(civilianBodyId, out var civilianBody));
 
         Assert.NotNull(hero.Father);
         Assert.NotNull(hero.Mother);
@@ -102,7 +129,22 @@ public class CoopSiblingsModifierTests : IDisposable
             Assert.Equal(Hero.CharacterStates.Active, sibling.HeroState);
             Assert.InRange(sibling.Age, adultAge, HeroAge + CoopSiblingsModifier.MaxSiblingAgeGap + FractionalAgeSlack);
             Assert.Same(party, sibling.PartyBelongedTo);
+            Assert.Same(battleBody, sibling.BattleEquipment[EquipmentIndex.Body].Item);
+            Assert.Same(civilianBody, sibling.CivilianEquipment[EquipmentIndex.Body].Item);
+            // The template's helmet is gone, since no item of the culture is cheaper than the player's.
+            Assert.True(sibling.BattleEquipment[EquipmentIndex.Head].IsEmpty);
         }
+    }
+
+    private static ItemObject SetUpBodyArmor(EnvironmentInstance server, string itemId, CultureObject culture, int value,
+        ItemFlags flags = 0)
+    {
+        Assert.True(server.ObjectManager.TryGetObject<ItemObject>(itemId, out var item));
+        item.Type = ItemObject.ItemTypeEnum.BodyArmor;
+        item.Culture = culture;
+        item.Value = value;
+        item.ItemFlags = flags;
+        return item;
     }
 
     private static CharacterObject CreateTemplate(CultureObject culture, bool isFemale)

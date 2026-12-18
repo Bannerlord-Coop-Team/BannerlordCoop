@@ -13,6 +13,7 @@ namespace GameInterface.Services.AdvancedStart;
 /// <summary>
 /// Gives a joining player a number of adult brothers and sisters in their party. Bannerlord only counts heroes as
 /// siblings when they share a parent, and a joining hero has none, so the player first gets a dead father and mother.
+/// Siblings are equipped below the player's start instead of with their lord template's equipment.
 /// </summary>
 internal sealed class CoopSiblingsModifier : IAdvancedStartModifier
 {
@@ -27,10 +28,12 @@ internal sealed class CoopSiblingsModifier : IAdvancedStartModifier
     internal const int MaxParentAgeGap = 36;
 
     private readonly IRelativeCreator relativeCreator;
+    private readonly ISiblingEquipmentPicker equipmentPicker;
 
-    public CoopSiblingsModifier(IRelativeCreator relativeCreator)
+    public CoopSiblingsModifier(IRelativeCreator relativeCreator, ISiblingEquipmentPicker equipmentPicker)
     {
         this.relativeCreator = relativeCreator;
+        this.equipmentPicker = equipmentPicker;
     }
 
     public string OptionId => SiblingsOptionId;
@@ -54,6 +57,7 @@ internal sealed class CoopSiblingsModifier : IAdvancedStartModifier
         {
             bool isFemale = MBRandom.RandomFloat < 0.5f;
             var sibling = CreateSibling(hero, isFemale ? femaleTemplates : maleTemplates);
+            equipmentPicker.Outfit(sibling, hero);
             AddHeroToPartyAction.Apply(sibling, hero.PartyBelongedTo);
         }
     }
