@@ -54,7 +54,7 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
     private readonly INetworkWorldItemRegistry worldItemRegistry;
     private readonly IBattleSession session;
     private readonly IMissionContext missionContext;
-    private readonly IArmyDeployment army;
+    private readonly IArmyMembership army;
     private bool healthReported;
     private readonly Dictionary<string, Dictionary<int, float>> healthByParty = new();
     private readonly Dictionary<string, Dictionary<int, float>> routedByParty = new();
@@ -69,7 +69,7 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
         INetworkWorldItemRegistry worldItemRegistry,
         IBattleSession session,
         IMissionContext missionContext,
-        IArmyDeployment army = null)
+        IArmyMembership army)
     {
         this.network = network;
         this.relayNetwork = relayNetwork;
@@ -174,9 +174,10 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
         if (ownsHealth) origin.OnMissionEnded(agent.Health, ownsHealth: true);
         if (!(agent.Health > 0f) || origin.MapEventPartyId == null) return;
         // A captain reports hero health, but the original supplier reports army roster health.
-        if (army?.IsArmyParty(origin.MapEventPartyId) == true
-            ? !CoopTroopSupplierRegistry.GetSuppliers(session.InstanceId).Any(s => s.ContainsParty(origin.MapEventPartyId))
-            : !ownsHealth) return;
+        bool reportsHealth = army.IsArmyParty(origin.MapEventPartyId)
+            ? CoopTroopSupplierRegistry.GetSuppliers(session.InstanceId).Any(s => s.ContainsParty(origin.MapEventPartyId))
+            : ownsHealth;
+        if (!reportsHealth) return;
         if (!healthByParty.TryGetValue(origin.MapEventPartyId, out var survivors))
             healthByParty[origin.MapEventPartyId] = survivors = new Dictionary<int, float>();
         survivors[origin.UniqueSeed] = agent.Health;
@@ -190,7 +191,7 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
         if (healthReported || agent?.Origin is not CoopAgentOrigin origin || origin.MapEventPartyId == null
             || !agent.IsActive() || !(agent.Health > 0f)
             || !coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)
-            || (info.CurrentAuthority != session.HostControllerId && army?.IsArmyParty(origin.MapEventPartyId) != true)) return;
+            || (info.CurrentAuthority != session.HostControllerId && !army.IsArmyParty(origin.MapEventPartyId))) return;
         // A successor needs its last observed holder health if that holder drops before replying.
         if (!withdrawnByParty.TryGetValue(origin.MapEventPartyId, out var survivors))
             withdrawnByParty[origin.MapEventPartyId] = survivors = new Dictionary<int, float>();
@@ -216,7 +217,7 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
                 var survivors = new Dictionary<int, float>(routed);
                 // After a disconnect the host can supply an army party another captain still commands.
                 var registry = coopMissionComponent.AgentRegistry;
-                var agents = army?.IsArmyParty(partyId) == true
+                var agents = army.IsArmyParty(partyId)
                     ? registry.GetControllerIds().SelectMany(registry.GetAgents)
                     : registry.GetAgents(session.OwnControllerId);
                 foreach (var info in agents)
@@ -285,7 +286,7 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
                 // Seal puppet callbacks too, before registry teardown removes the authority probe.
                 origin.OnMissionEnded(agent.Health, ownsHealth);
                 if (!agent.IsActive() || !(agent.Health > 0f) || origin.MapEventPartyId == null) continue;
-                if (army?.IsArmyParty(origin.MapEventPartyId) == true
+                if (army.IsArmyParty(origin.MapEventPartyId)
                     ? !suppliedByParty.ContainsKey(origin.MapEventPartyId) : !ownsHealth) continue;
                 if (!healthByParty.TryGetValue(origin.MapEventPartyId, out var survivors))
                     healthByParty[origin.MapEventPartyId] = survivors = new Dictionary<int, float>();

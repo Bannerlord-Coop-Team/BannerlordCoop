@@ -142,6 +142,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     // scanning every party's entries per agent. Entry seeds are server-unique, so one seed maps to one party.
     private readonly Dictionary<int, string> seedToPartyId = new Dictionary<int, string>();
     private string playerPartyId;
+    private bool supplyStarted;
     private string[] lostPreviews = Array.Empty<string>();
     private bool populated;
     private int sideTotalTroops;
@@ -209,7 +210,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                 foreach (var party in reserve)
                 {
                     var entries = party.Entries ?? Array.Empty<TroopReserveEntry>();
-                    int supplied = lostPreviews != null && Array.IndexOf(lostPreviews, party.PartyId) >= 0
+                    int supplied = !supplyStarted && Array.IndexOf(lostPreviews, party.PartyId) >= 0
                         ? 0 : Math.Min(Math.Max(0, party.SuppliedCount), entries.Length);
                     if (priorSupplied.TryGetValue(party.PartyId, out var local) && local > supplied)
                         supplied = Math.Min(local, entries.Length);
@@ -349,7 +350,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     {
         lock (gate)
         {
-            if (lostPreviews == null) return;
+            if (supplyStarted) return;
             lostPreviews = partyIds;
             foreach (var party in parties)
                 if (Array.IndexOf(partyIds, party.PartyId) >= 0) party.Supplied = 0;
@@ -633,7 +634,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                 // not fit now must remain unsupplied (wave-eligible) instead of being jumped over.
                 if (slots > slotBudget) break;
 
-                lostPreviews = null;
+                supplyStarted = true;
                 party.Supplied++;
                 supplied++;
                 slotBudget -= slots;

@@ -48,6 +48,7 @@ public class BattleDeploymentTimeLimitWiringTests
             network.Object,
             messageBroker.Object,
             session.Object,
+            Mock.Of<IArmyDeployment>(),
             new BattleDeploymentTimer(Limit),
             FakeNativeFinish,
             deferredActions.Enqueue);

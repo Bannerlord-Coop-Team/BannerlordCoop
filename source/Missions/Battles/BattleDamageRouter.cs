@@ -37,7 +37,7 @@ public class BattleDamageRouter : IBattleDamageRouter
     private static readonly ILogger Logger = LogManager.GetLogger<BattleDamageRouter>();
 
     private readonly IBattleNetwork network;
-    private readonly IArmyDeployment army;
+    private readonly IArmyMembership army;
     private readonly IMessageBroker messageBroker;
     private readonly ICoopMissionComponent coopMissionComponent;
     private readonly IBattleSession session;
@@ -146,7 +146,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         IPuppetMountStateRepairer puppetMountStateRepairer,
         IBattleDamageDataMapper battleDamageDataMapper,
         IPuppetVisibilityDiagnostics visibilityDiagnostics,
-        IArmyDeployment army = null)
+        IArmyMembership army)
     {
         this.network = network;
         this.army = army;
@@ -426,7 +426,7 @@ public class BattleDamageRouter : IBattleDamageRouter
     {
         var agent = victim.Agent;
         if ((agent.IsMount ? agent.RiderAgent : agent)?.Origin is CoopAgentOrigin origin
-            && army?.IsArmyParty(origin.MapEventPartyId) == true)
+            && army.IsArmyParty(origin.MapEventPartyId))
             damage = damage.ForAuthority(victim);
 
         string authorityControllerId = victim.CurrentAuthority;
@@ -712,7 +712,13 @@ public class BattleDamageRouter : IBattleDamageRouter
             }
             return;
         }
-        if (damage.VictimControllerId != null && info.AuthorityRevision < damage.VictimRevision) return;
+        if (damage.VictimControllerId != null && info.AuthorityRevision < damage.VictimRevision)
+        {
+            Logger.Warning("[BattleDamage] Dropping routed blow at apply: victimId={VictimId} attackerId={AttackerId} " +
+                "revision={Revision} expected={Expected} damage={Damage} reason=transfer-not-applied",
+                damage.VictimAgentId, damage.AttackerAgentId, info.AuthorityRevision, damage.VictimRevision, damage.Blow.InflictedDamage);
+            return;
+        }
         if (info.CurrentAuthority != session.OwnControllerId)
         {
             // Membership can change during presentation or while this reliable message is in flight.

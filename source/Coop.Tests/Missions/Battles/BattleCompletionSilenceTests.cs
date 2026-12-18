@@ -66,7 +66,7 @@ public class BattleCompletionSilenceTests
             Mock.Of<IBattleDeploymentCoordinator>(), relay.Object);
         using var lifecycle = new BattleInstanceLifecycle(Mock.Of<IBattleNetwork>(), relay.Object, broker,
             Mock.Of<IObjectManager>(), component.Object, Mock.Of<INetworkWorldItemRegistry>(),
-            session.Object, Mock.Of<IMissionContext>());
+            session.Object, Mock.Of<IMissionContext>(), Mock.Of<IArmyMembership>());
 
         logic.OnRetreatMission();
         lifecycle.Leave(wasRetreat);

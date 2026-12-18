@@ -67,22 +67,23 @@ public class RetainedPlayerHeroRecoveryTests : MissionTestEnvironment
             var component = successor.Resolve<ICoopMissionComponent>();
             var casualties = new CasualtyAttributionMap();
             var network = Mock.Of<IBattleNetwork>();
-            var army = new ArmyDeployment(network, broker, session, component, Mock.Of<IAgentFormationAssigner>(),
-                players, successor.Resolve<IHostEpochPolicy>(), casualties);
-            using var deployment = new BattleDeploymentCoordinator(network, broker, session, armyDeployment: army);
+            var codec = new BattleAgentSpawnBatchCodec();
+            using var roster = new ArmyRoster(network, broker, session, registry, codec,
+                new ArmyReserves(registry, casualties), CoopTroopSupplierRegistry.GetSuppliers, () => { });
+            using var deployment = new BattleDeploymentCoordinator(network, broker, session, Mock.Of<IArmyDeployment>());
             if (inArmy)
-                broker.Publish(this, new PlayerEnteredBattle(party.MapEvent, new[]
+                roster.Enter(new[]
                 {
                     new BattleArmy("returner", new[] { "returner", "successor" }, new[] { eventPartyId })
-                }));
+                });
             var playerParties = new BattlePlayerPartyResolver(players, successor.ObjectManager);
             using var migrator = new BattleAuthorityMigrator(relay.Object, broker, successor.ObjectManager,
-                players, component, session, deployment, Mock.Of<IAgentFormationAssigner>(),
+                players, component, session, roster, deployment, Mock.Of<IAgentFormationAssigner>(),
                 context.Object, Mock.Of<IReinforcementFielder>(),
                 Mock.Of<IBattlePartyWithdrawal>(), playerParties);
             using var replicator = new OwnedAgentReplicator(network, broker,
-                successor.ObjectManager, component, session, casualties, deployment,
-                new BattleAgentSpawnBatchCodec(), successor.Resolve<IMissionWeaponDataMapper>(),
+                successor.ObjectManager, component, session, casualties, roster, _ => false, deployment,
+                codec, successor.Resolve<IMissionWeaponDataMapper>(),
                 playerParties, migrator);
             var agentId = Guid.NewGuid();
             var agent = mission.SpawnAgent(new AgentBuildData(hero.CharacterObject)

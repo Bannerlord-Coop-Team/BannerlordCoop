@@ -54,6 +54,8 @@ public class PuppetSpawner : IPuppetSpawner
     private readonly ICoopMissionComponent coopMissionComponent;
     private readonly IBattleSession session;
     private readonly ICasualtyAttributionMap casualties;
+    private readonly IArmyRoster roster;
+    private readonly Action<CoopAgentInfo> onArmyPuppet;
     private readonly IBattleDeploymentCoordinator deployment;
     private readonly IAgentFormationAssigner formationAssigner;
     private readonly IBattleAgentBudget agentBudget;
@@ -88,6 +90,8 @@ public class PuppetSpawner : IPuppetSpawner
         ICoopMissionComponent coopMissionComponent,
         IBattleSession session,
         ICasualtyAttributionMap casualties,
+        IArmyRoster roster,
+        Action<CoopAgentInfo> onArmyPuppet,
         IBattleDeploymentCoordinator deployment,
         IAgentFormationAssigner formationAssigner,
         IBattleAgentBudget agentBudget,
@@ -103,6 +107,8 @@ public class PuppetSpawner : IPuppetSpawner
         this.coopMissionComponent = coopMissionComponent;
         this.session = session;
         this.casualties = casualties;
+        this.roster = roster;
+        this.onArmyPuppet = onArmyPuppet;
         this.deployment = deployment;
         this.formationAssigner = formationAssigner;
         this.agentBudget = agentBudget;
@@ -386,8 +392,8 @@ public class PuppetSpawner : IPuppetSpawner
                 if (!TrySpawnPuppetNow(data, ref slotsAvailable, refreshFormation: true, isFreshCatchUp: isFreshCatchUp))
                 {
                     // A disconnect can cut off the roster marker after a partial private preview.
-                    if (!deployment.IsCommitted && deployment.ArmyDeployment?.Army?.MapEventPartyIds.Contains(data.MapEventPartyId) == true)
-                        deployment.ArmyDeployment.WaitForPuppet(data.AgentId, data.OwnerControllerId);
+                    if (!deployment.IsCommitted && roster.IsOwnArmyParty(data.MapEventPartyId))
+                        roster.WaitForPuppet(data.AgentId, data.OwnerControllerId);
                     lock (pendingPuppetLock)
                     {
                         pendingPuppets.Add(data);
@@ -443,7 +449,7 @@ public class PuppetSpawner : IPuppetSpawner
         if (registry.TryGetAgentInfo(data.AgentId, out var existing))
         {
             // Only newly received snapshots refresh membership; buffered records may predate live transfers.
-            if (refreshFormation && (deployment.IsCommitted || deployment.ArmyDeployment?.Contains(existing.Agent) != true))
+            if (refreshFormation && (deployment.IsCommitted || !roster.IsOwnArmyAgent(existing.Agent)))
                 RefreshExistingPuppet(data, existing);
             return true;
         }
@@ -461,9 +467,9 @@ public class PuppetSpawner : IPuppetSpawner
 
         bool isOwnAgent = session.IsOwn(riderControllerId);
         bool retainedPlayerBootstrap = IsRetainedPlayerBootstrap(data);
-        bool deployingTogether = deployment.ArmyDeployment?.Army?.MapEventPartyIds.Contains(data.MapEventPartyId) == true;
+        bool deployingTogether = roster.IsOwnArmyParty(data.MapEventPartyId);
         // A survivor can be the only peer to have seen an orphan that is now ours to simulate.
-        bool adoptedPreview = deployingTogether && session.IsLocalHost && deployment.ArmyDeployment.IsDeparted(data.OriginalOwnerControllerId);
+        bool adoptedPreview = deployingTogether && session.IsLocalHost && roster.IsDeparted(data.OriginalOwnerControllerId);
         if (LocalDeploymentBlocksSpawn(isOwnAgent && !adoptedPreview) && !retainedPlayerBootstrap) return false;
 
         // BR-110: the engine renders at most a fixed number of agents. At capacity the puppet is deferred, not
@@ -481,7 +487,7 @@ public class PuppetSpawner : IPuppetSpawner
 
         // An allied host can simulate orphaned soldiers without gaining orders over their army.
         bool playerTeam = deployingTogether || (session.IsOwn(data.OwnerControllerId)
-            && deployment.ArmyDeployment?.IsArmyParty(data.MapEventPartyId) != true);
+            && !roster.IsArmyParty(data.MapEventPartyId));
         var team = teamResolver.ResolveReplicatedTeam(data.Side, playerTeam);
         if (team == null) return false;                                 // teams not created yet — buffer
 
@@ -622,7 +628,7 @@ public class PuppetSpawner : IPuppetSpawner
         if (agentRegistered)
         {
             discardedFormationAgentIds.Remove(data.AgentId);
-            if (deployingTogether) deployment.ArmyDeployment.RegisterPuppet(data.AgentId);
+            if (deployingTogether) roster.RegisterPuppet(data.AgentId);
         }
         if (agentRegistered && handoff != null
             && data.OwnerControllerId == handoff.ReturningControllerId
@@ -670,7 +676,7 @@ public class PuppetSpawner : IPuppetSpawner
                     mount,
                     pendingMountAuthority?.Revision ?? data.MountAuthorityRevision);
                 if (mountRegistered && registry.TryGetAgentInfo(data.MountAgentId, out var registeredMount))
-                    deployment.ArmyDeployment?.OnPuppetRegistered(registeredMount);
+                    onArmyPuppet(registeredMount);
                 if (!mountRegistered)
                 {
                     Logger.Error(
@@ -709,7 +715,7 @@ public class PuppetSpawner : IPuppetSpawner
         }
 
         if (agentRegistered && registry.TryGetAgentInfo(data.AgentId, out var registered))
-            deployment.ArmyDeployment?.OnPuppetRegistered(registered);
+            onArmyPuppet(registered);
 
         Logger.Debug("[BattleSync] Spawned puppet {Char} (agent {AgentId}, ownAgent={Own})", data.CharacterId, data.AgentId, isOwnAgent);
         slotsAvailable -= slotsNeeded;
@@ -953,7 +959,7 @@ public class PuppetSpawner : IPuppetSpawner
 
     // A host can field NPC parties and an army captain can command any member's troops.
     private bool RetainForeignTroop(BattleAgentSpawnData data, bool wasHost) =>
-        wasHost || deployment.ArmyDeployment?.IsArmyParty(data.MapEventPartyId) == true;
+        wasHost || roster.IsArmyParty(data.MapEventPartyId);
 
     // [Game thread] A withdrawn player's party stays withdrawn even after its agents changed holder.
     private bool IsWithdrawnPlayerParty(BattleAgentSpawnData data)

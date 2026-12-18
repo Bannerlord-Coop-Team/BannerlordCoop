@@ -26,7 +26,7 @@ public class BattleDeploymentCoordinatorTests
     {
         session.SetupGet(s => s.OwnControllerId).Returns("us");
         session.SetupGet(s => s.InstanceId).Returns("mapEvent1");
-        sut = new BattleDeploymentCoordinator(network.Object, messageBroker.Object, session.Object);
+        sut = new BattleDeploymentCoordinator(network.Object, messageBroker.Object, session.Object, Mock.Of<IArmyDeployment>());
     }
 
     private void AsHost() => session.SetupGet(s => s.IsLocalHost).Returns(true);

@@ -217,13 +217,15 @@ public class BattleAgentSpawnData
     }
 
     // Native reinforcement placement completes after spawn capture. Publish its final slot and authority together.
-    internal void SetAssignment(CoopAgentInfo rider, CoopAgentInfo mount)
+    internal BattleAgentSpawnData WithAssignment(CoopAgentInfo rider, CoopAgentInfo mount)
     {
-        FormationIndex = (int)rider.Agent.Formation.FormationIndex;
-        OwnerControllerId = rider.CurrentAuthority;
-        AuthorityRevision = rider.AuthorityRevision;
-        MountOwnerControllerId = mount?.CurrentAuthority ?? OwnerControllerId;
-        MountAuthorityRevision = mount?.AuthorityRevision ?? 0;
+        var assigned = (BattleAgentSpawnData)MemberwiseClone();
+        assigned.FormationIndex = (int)rider.Agent.Formation.FormationIndex;
+        assigned.OwnerControllerId = rider.CurrentAuthority;
+        assigned.AuthorityRevision = rider.AuthorityRevision;
+        assigned.MountOwnerControllerId = mount?.CurrentAuthority ?? assigned.OwnerControllerId;
+        assigned.MountAuthorityRevision = mount?.AuthorityRevision ?? 0;
+        return assigned;
     }
 
     /// <summary>This record with another spawn position and every other field kept.</summary>

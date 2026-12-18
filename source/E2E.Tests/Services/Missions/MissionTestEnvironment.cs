@@ -136,6 +136,46 @@ public class MissionTestEnvironment : E2ETestEnvironment
         return mission;
     }
 
+    /// <summary>Enter on the acting client. A null assignment leaves the first host announcement in flight.</summary>
+    protected (MockMission Mission, CoopBattleController Controller) EnterArmyBattle(
+        MissionEngineFixture fixture, EnvironmentInstance client, string battleId, BattleArmy army,
+        BattleHostAssignment? assignment, BattleSideEnum? side = null, bool openLayout = false)
+    {
+        var mission = CreateConnectedMission(fixture, client, battleId);
+        if (side.HasValue) mission.PlayerTeam = side == BattleSideEnum.Attacker ? mission.AttackerTeam : mission.DefenderTeam;
+        var controller = client.Resolve<CoopBattleController>();
+        Assert.True(client.ObjectManager.TryGetObject<MapEvent>(battleId, out var battle));
+        client.Resolve<IMessageBroker>().Publish(this, new PlayerEnteredBattle(battle, new[] { army }));
+        if (assignment != null) client.Resolve<IBattleHostRegistry>().Set(battleId, assignment);
+        if (openLayout) controller.ArmyDeployment.OpenLayout();
+        return (mission, controller);
+    }
+
+    /// <summary>Resolve the supply ledger keys for the attacking parties, in controller order.</summary>
+    protected string[] AttackerPartyIds(params string[] partyIds)
+    {
+        var keys = new string[partyIds.Length];
+        Server.Call(() =>
+        {
+            for (int i = 0; i < partyIds.Length; i++)
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyIds[i], out var party));
+                var entry = party.MapEvent.AttackerSide.Parties.Single(p => p.Party == party.Party);
+                Assert.True(Server.ObjectManager.TryGetId(entry, out keys[i]));
+            }
+        });
+        return keys;
+    }
+
+    // Each headless client shares the process registry, including automatic reserves queued at entry.
+    protected static void WithArmySupplier(string battleId, CoopTroopSupplier supplier, Action action)
+    {
+        CoopTroopSupplierRegistry.ClearBattle(battleId);
+        CoopTroopSupplierRegistry.Register(supplier);
+        try { action(); }
+        finally { CoopTroopSupplierRegistry.ClearBattle(battleId); }
+    }
+
     /// <summary>
     /// Builds an initialized co-op hideout raid in <paramref name="mock"/>, with the real native assault (direct) or
     /// ambush controller as its <see cref="CoopHideoutMissionLogic.Native"/>, starting in <paramref name="phase"/>.

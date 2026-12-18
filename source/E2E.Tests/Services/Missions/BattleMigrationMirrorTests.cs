@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using Common.Messaging;
 using Common.Network;
@@ -111,6 +111,7 @@ public class BattleMigrationMirrorTests : MissionTestEnvironment
             session.SetupGet(value => value.IsLocalHost).Returns(true);
             using var migrator = new BattleAuthorityMigrator(Mock.Of<INetwork>(), newHost.Resolve<IMessageBroker>(),
                 Mock.Of<IObjectManager>(), Mock.Of<IPlayerManager>(), missionComponent.Object, session.Object,
+                Mock.Of<IArmyMembership>(),
                 Mock.Of<IBattleDeploymentCoordinator>(), Mock.Of<IAgentFormationAssigner>(), Mock.Of<IMissionContext>(),
                 Mock.Of<IReinforcementFielder>(), Mock.Of<IBattlePartyWithdrawal>(),
                 Mock.Of<IBattlePlayerPartyResolver>());

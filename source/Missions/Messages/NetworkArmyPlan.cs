@@ -1,5 +1,4 @@
 ﻿using Common.Messaging;
-using GameInterface.Services.MapEvents.TroopSupply;
 using ProtoBuf;
 using System;
 
@@ -34,6 +33,9 @@ public class NetworkArmyPlan : IEvent
     [ProtoMember(10)] private readonly string leaderId;
     public string InstanceId => Layout?.InstanceId ?? instanceId;
     public string LeaderId => Layout?.LeaderId ?? leaderId;
+
+    public NetworkArmyPlan WithMembership(string[] departed, string[] fallen) =>
+        new(Layout, HostEpoch, Revision, Claims, Phase, departed, fallen, Transfers, InstanceId, LeaderId);
 
     public NetworkArmyPlan(NetworkArmyDeployment layout, int hostEpoch, int revision, ArmyClaim[] claims,
         ArmyPlanPhase phase = ArmyPlanPhase.Editing, string[] departed = null, string[] fallen = null,
@@ -93,45 +95,20 @@ public class ArmyClaim
     }
 }
 
-/// <summary>Members acknowledge initial and frozen revisions, report previous decisions or supply the initial layout.</summary>
+/// <summary>Confirms application of the host's initial or frozen revision.</summary>
 [ProtoContract(SkipConstructor = true)]
-public class NetworkArmyReport : IEvent
+public class NetworkArmyPlanApplied : IEvent
 {
     [ProtoMember(1)] public readonly string InstanceId;
     [ProtoMember(2)] public readonly string ControllerId;
     [ProtoMember(3)] public readonly int HostEpoch;
     [ProtoMember(4)] public readonly int AppliedRevision;
-    [ProtoMember(5)] public readonly NetworkArmyPlan LastPlan;
-    [ProtoMember(6)] public readonly NetworkArmyDeployment InitialLayout;
 
-    public NetworkArmyReport(string instanceId, string controllerId, int hostEpoch, int appliedRevision,
-        NetworkArmyPlan lastPlan = null, NetworkArmyDeployment initialLayout = null)
+    public NetworkArmyPlanApplied(string instanceId, string controllerId, int hostEpoch, int appliedRevision)
     {
         InstanceId = instanceId;
         ControllerId = controllerId;
         HostEpoch = hostEpoch;
         AppliedRevision = appliedRevision;
-        LastPlan = lastPlan;
-        InitialLayout = initialLayout;
-    }
-}
-
-/// <summary>Request the last decision, or supply the host's regranted parties to one fallback layout provider.</summary>
-[ProtoContract(SkipConstructor = true)]
-public class NetworkRequestArmyPlan : ICommand
-{
-    [ProtoMember(1)] public readonly string InstanceId;
-    [ProtoMember(2)] public readonly string HostId;
-    [ProtoMember(3)] public readonly int HostEpoch;
-    [ProtoMember(4)] public readonly PartyReserve[] HostGrants;
-    [ProtoMember(5)] public readonly string[] LostPreviews;
-
-    public NetworkRequestArmyPlan(string instanceId, string hostId, int hostEpoch, PartyReserve[] hostGrants = null, string[] lostPreviews = null)
-    {
-        InstanceId = instanceId;
-        HostId = hostId;
-        HostEpoch = hostEpoch;
-        HostGrants = hostGrants;
-        LostPreviews = lostPreviews;
     }
 }

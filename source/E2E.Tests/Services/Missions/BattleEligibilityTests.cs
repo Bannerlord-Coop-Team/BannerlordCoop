@@ -1,9 +1,11 @@
-﻿using Common.Network;
+﻿using Common.Messaging;
+using Common.Network;
 using Common.Network.Messages;
 using Common.Util;
 using E2E.Tests.Util;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using GameInterface.Services.MapEventSides.Messages;
@@ -32,9 +34,10 @@ public class BattleEligibilityTests : MissionTestEnvironment
     public BattleEligibilityTests(ITestOutputHelper output) : base(output, numClients: 3) { }
 
     [Theory]
-    [InlineData(0, 2)]
-    [InlineData(2, 0)]
-    public void RejoiningArmyMember_KeepsTheOriginalRosterWhenAnotherMemberIsOffline(int absent, int returning)
+    [InlineData(0, 2, false)]
+    [InlineData(2, 0, false)]
+    [InlineData(0, 2, true)]
+    public void RejoiningArmyMember_KeepsTheOriginalRosterWhenAnotherMemberIsOffline(int absent, int returning, bool stillLoading)
     {
         string[] controllers = { "leader", "opponent", "captain" };
         var (battleId, parties, heroes) = SetupCoopBattleWithHeroes(controllers);
@@ -58,12 +61,22 @@ public class BattleEligibilityTests : MissionTestEnvironment
         Assert.Equal("leader", original.LeaderId);
         Assert.Equal(new[] { "captain", "leader" }, original.Controllers.OrderBy(id => id));
         Assert.Equal(2, original.MapEventPartyIds.Length);
-        for (int i = 0; i < clients.Length; i++)
-            Server.SimulateMessage(clients[i].NetPeer, new NetworkMissionEntered(controllers[i], battleId, 0));
-
-        // The opposing player keeps the mission alive while both army members lose their connections.
-        Disconnect(absent);
-        Disconnect(returning);
+        // Only a ready peer has requested the host. A drop before mission entry instead reaches it
+        // through the campaign visibility handler, with no mission membership event.
+        if (stillLoading)
+        {
+            Server.SimulateMessage(clients[1].NetPeer, new NetworkMissionEntered(controllers[1], battleId, 0));
+            Server.SimulateMessage(clients[1].NetPeer, new NetworkRequestBattleHost(battleId, controllers[1]));
+            DisconnectWhileLoading(absent);
+            DisconnectWhileLoading(returning);
+        }
+        else
+        {
+            for (int i = 0; i < clients.Length; i++)
+                Server.SimulateMessage(clients[i].NetPeer, new NetworkMissionEntered(controllers[i], battleId, 0));
+            Disconnect(absent);
+            Disconnect(returning);
+        }
         Assert.True(ServerBattleModeArbiter.IsMissionClaimed(battleId));
         ConnectRegisteredPlayer(clients[returning], controllers[returning]);
         var rejoined = Assert.Single(Start(returning, 2).Armies);
@@ -71,6 +84,10 @@ public class BattleEligibilityTests : MissionTestEnvironment
         Assert.Equal(original.Controllers, rejoined.Controllers);
         Assert.Equal(original.MapEventPartyIds, rejoined.MapEventPartyIds);
 
+        clients[returning].InternalMessages.Clear();
+        Server.SimulateMessage(clients[returning].NetPeer, new NetworkRequestBattleHost(battleId, controllers[returning]));
+        var replay = Assert.Single(clients[returning].InternalMessages.GetMessages<NetworkArmyMemberAbsent>());
+        Assert.Equal((battleId, controllers[absent]), (replay.InstanceId, replay.ControllerId));
         Server.SimulateMessage(clients[returning].NetPeer, new NetworkMissionEntered(controllers[returning], battleId, 0));
         Disconnect(returning);
         Disconnect(1);
@@ -88,6 +105,19 @@ public class BattleEligibilityTests : MissionTestEnvironment
                     nameof(MBGameManager.UnitSpawnPrioritization))).ToArray());
             Assert.Equal(recipients, Server.NetworkSentMessages.GetMessageCount<NetworkStartAttackMission>());
             return Assert.Single(clients[index].InternalMessages.GetMessages<NetworkStartAttackMission>());
+        }
+
+        void DisconnectWhileLoading(int index)
+        {
+            clients[1].InternalMessages.Clear();
+            Server.Call(() =>
+            {
+                Server.Resolve<IPlayerManager>().ClearPeer(clients[index].NetPeer);
+                Server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnectedFromMapEvent(
+                    controllers[index], Server.GetRegisteredObject<MapEvent>(battleId)));
+            });
+            var notice = Assert.Single(clients[1].InternalMessages.GetMessages<NetworkArmyMemberAbsent>());
+            Assert.Equal((battleId, controllers[index]), (notice.InstanceId, notice.ControllerId));
         }
 
         void Disconnect(int index)

@@ -21,8 +21,6 @@ public interface IBattleDeploymentCoordinator : IDisposable
     /// <summary>True once the battle is live: the NPC AI was released, or the host's broadcast recorded it as released.</summary>
     bool IsActivated { get; }
 
-    IArmyDeployment ArmyDeployment { get; }
-
     /// <summary>True once the local player has committed deployment (the withheld own-party troops were revealed).</summary>
     bool IsCommitted { get; }
 
@@ -33,7 +31,7 @@ public interface IBattleDeploymentCoordinator : IDisposable
     bool IsTeamSetupOver { get; }
 
     /// <summary>Whether a freshly-captured owned spawn must be withheld from peers (own-party troop, pre-commit).</summary>
-    bool ShouldWithhold(bool isOwnPartyTroop);
+    bool ShouldWithhold(bool isOwnPartyTroop, Agent agent = null);
 
     /// <summary>
     /// The local player finished their own deployment (Start Battle): announce it to the mesh, mark the battle
@@ -106,18 +104,18 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
     // commit have happened.
     private bool deployerFinished;
 
-    public IArmyDeployment ArmyDeployment { get; }
+    private readonly IArmyDeployment armyDeployment;
 
     public BattleDeploymentCoordinator(
         IBattleNetwork network,
         IMessageBroker messageBroker,
         IBattleSession session,
+        IArmyDeployment armyDeployment,
         IBattleDeploymentTimer deploymentTimer = null,
         Func<DeploymentAutoFinishResult> finishNativeDeployment = null,
-        Action<Action> enqueueDeferred = null,
-        IArmyDeployment armyDeployment = null)
+        Action<Action> enqueueDeferred = null)
     {
-        ArmyDeployment = armyDeployment;
+        this.armyDeployment = armyDeployment;
         this.network = network;
         this.messageBroker = messageBroker;
         this.session = session;
@@ -135,7 +133,6 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
 
     public void Dispose()
     {
-        ArmyDeployment?.Dispose();
         autoFinishPending = false;
         messageBroker.Unsubscribe<NetworkBattleDeploymentFinished>(Handle_NetworkBattleDeploymentFinished);
         messageBroker.Unsubscribe<NetworkBattleActivated>(Handle_NetworkBattleActivated);
@@ -160,7 +157,8 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
 
     // Own-party troops are withheld until the local deployment commit (#4); everything else — the host's
     // NPC/AI — is replicated immediately so it shows frozen on every client during deployment (#1).
-    public bool ShouldWithhold(bool isOwnPartyTroop) => !committed && isOwnPartyTroop;
+    public bool ShouldWithhold(bool isOwnPartyTroop, Agent agent = null) =>
+        !committed && (isOwnPartyTroop || (agent != null && armyDeployment.IsOwnArmyAgent(agent)));
 
     // [All clients] The local player just finished their own deployment (Start Battle): the native
     // FinishDeployment un-paused our own troops and handed us our hero.
@@ -195,10 +193,10 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
 
         // If WE are the host, that same native FinishDeployment also released our NPCs — record the battle as
         // live (ignoring later finishes) and tell everyone; no release needed.
-        if (ArmyDeployment?.WaitingForArmies != true && activator.OnLocalDeploymentFinished(session.IsLocalHost))
+        if (!armyDeployment.WaitingForArmies && activator.OnLocalDeploymentFinished(session.IsLocalHost))
             network.SendAll(new NetworkBattleActivated(session.InstanceId));
 
-        if (Agent.Main == null && ArmyDeployment?.Army == null)
+        if (Agent.Main == null && armyDeployment.Army == null)
             ChargeLeaderlessOwnTroops();
 
         Logger.Information("[BattleSync] Local deployment finished (host={IsHost}, activated={Active})",
@@ -218,7 +216,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
 
     public void CatchUpJoiner(string controllerId)
     {
-        ArmyDeployment?.CatchUp(controllerId);
+        armyDeployment.CatchUp(controllerId);
         if (!activator.IsActivated) return;
 
         network.Send(controllerId, new NetworkBattleActivated(session.InstanceId));
@@ -236,11 +234,11 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
     public void Tick(float dt)
     {
         // A host that already deployed gets no remote finish from an entirely absent army.
-        if (committed && !activator.IsActivated && session.IsLocalHost && ArmyDeployment?.WaitingForArmies == false)
+        if (committed && !activator.IsActivated && session.IsLocalHost && !armyDeployment.WaitingForArmies)
             ActivateAfterDeployment();
-        if (ArmyDeployment?.Army != null)
+        if (armyDeployment.Army != null)
         {
-            if (!committed) ArmyDeployment.Flush(dt);
+            if (!committed) armyDeployment.Flush(dt);
             return;
         }
         if (autoFinishPending || !deploymentTimer.Tick(dt)) return;
@@ -339,7 +337,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
         {
             Logger.Information("[BattleSync] Peer {Controller} finished deployment", controllerId);
 
-            if (ArmyDeployment?.WaitingForArmies != true) ActivateAfterDeployment();
+            if (!armyDeployment.WaitingForArmies) ActivateAfterDeployment();
 
             if (session.IsHostController(controllerId) && !session.IsLocalHost)
             {

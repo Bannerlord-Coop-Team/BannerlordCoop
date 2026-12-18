@@ -90,7 +90,7 @@ internal static class MovementDebugCommands
 
             var battle = Mission.Current?.GetMissionBehavior<CoopBattleController>();
             var session = battle?.Session;
-            var deployment = battle?.Deployment?.ArmyDeployment;
+            var deployment = battle?.ArmyDeployment;
             var plan = deployment?.LocalPlan;
             var agents = registry.GetAgents(args[0])
                 .OrderBy(info => info.AgentId)
@@ -161,7 +161,7 @@ internal static class MovementDebugCommands
                         f.Slot, f.Generation, f.Class, f.Filters, f.Captain, f.Support,
                         x = f.Position.x, y = f.Position.y, facingX = f.Direction.x, facingY = f.Direction.y,
                         f.Width, f.Arrangement,
-                        commander = deployment.Command.Commander(f.Slot),
+                        commander = battle.ArmyPlans.Command.Commander(f.Slot),
                     }),
                 },
                 agents,

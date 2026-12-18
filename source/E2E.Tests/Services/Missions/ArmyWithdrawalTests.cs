@@ -8,8 +8,6 @@ using Missions;
 using Missions.Battles;
 using Missions.Messages;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.MapEvents;
-using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
@@ -34,8 +32,10 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
         var cRider = Guid.NewGuid();
         var bHorse = Guid.NewGuid();
         var cHorse = Guid.NewGuid();
-        string bParty = null!;
-        string cParty = null!;
+        var keys = AttackerPartyIds(parties[0], parties[2], parties[3]);
+        var army = new BattleArmy("A", new[] { "A", "B", "C" }, keys);
+        var bParty = keys[1];
+        var cParty = keys[2];
         CoopBattleController controller = null!;
 
         BattleAgentSpawnData Soldier(Guid id, string original, string holder, string party, int seed, int slot, Guid horse = default) =>
@@ -45,27 +45,15 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
 
         host.Call(() =>
         {
-            var mock = CreateConnectedMission(fixture, host, battleId);
-            mock.PlayerTeam = hostId == "ally" ? mock.AttackerTeam : mock.DefenderTeam;
+            BattleSpawnGate.BeginBattle(battleId);
+            var (mock, battle) = EnterArmyBattle(fixture, host, battleId, army,
+                new BattleHostAssignment(hostId, army.Controllers, 1),
+                hostId == "ally" ? BattleSideEnum.Attacker : BattleSideEnum.Defender);
+            controller = battle;
             mock.AddTeam(BattleSideEnum.Attacker);
             mock.AddTeam(BattleSideEnum.Attacker);
-            controller = host.Resolve<CoopBattleController>();
             var broker = host.Resolve<IMessageBroker>();
             var registry = host.Resolve<INetworkAgentRegistry>();
-            Assert.True(host.ObjectManager.TryGetObject<MapEvent>(battleId, out var battle));
-            string PartyId(int index)
-            {
-                Assert.True(host.ObjectManager.TryGetObject<MobileParty>(parties[index], out var party));
-                var entry = battle.AttackerSide.Parties.Single(p => p.Party == party.Party);
-                Assert.True(host.ObjectManager.TryGetId(entry, out var id));
-                return id;
-            }
-            bParty = PartyId(2);
-            cParty = PartyId(3);
-            var army = new BattleArmy("A", new[] { "A", "B", "C" }, new[] { PartyId(0), bParty, cParty });
-            BattleSpawnGate.BeginBattle(battleId);
-            broker.Publish(this, new PlayerEnteredBattle(battle, new[] { army }));
-            host.Resolve<IBattleHostRegistry>().Set(battleId, new BattleHostAssignment(hostId, army.Controllers, 1));
 
             mock.SpawnMounted = true;
             broker.Publish(this, new NetworkSpawnBattleAgents(new[]
@@ -86,7 +74,7 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
                 new ArmyFormation(1, new[] { cRider }, DeploymentFormationClass.Cavalry, 0),
             });
             const int revision = 5;
-            const long transferRevision = (1L << 32) + (revision << 8);
+            var transferRevision = ArmyCommand.AuthorityRevision(1, revision);
             broker.Publish(this, new NetworkArmyPlan(layout, 1, revision, new[]
             {
                 new ArmyClaim("B", Guid.NewGuid(), 0, 0, true),
@@ -176,39 +164,35 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
         var (battleId, parties) = SetupCoopBattle("A", "enemy", "B", "C", "ally");
         var client = Clients.ElementAt(3);
         var characterId = CreateRegisteredObject<CharacterObject>();
+        var partyId = Assert.Single(AttackerPartyIds(parties[3]));
+        var army = new BattleArmy("A", new[] { "A", "B", "C" }, new[] { partyId });
         client.Call(() =>
         {
-            var mock = CreateConnectedMission(fixture, client, battleId);
-            var controller = client.Resolve<CoopBattleController>();
+            BattleSpawnGate.BeginBattle(battleId);
+            var (mock, controller) = EnterArmyBattle(fixture, client, battleId, army,
+                new BattleHostAssignment("A", new[] { "B", "C" }, 1));
             var broker = client.Resolve<IMessageBroker>();
             var registry = client.Resolve<INetworkAgentRegistry>();
-            Assert.True(client.ObjectManager.TryGetObject<MapEvent>(battleId, out var battle));
-            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(parties[3], out var party));
-            var entry = battle.AttackerSide.Parties.Single(p => p.Party == party.Party);
-            Assert.True(client.ObjectManager.TryGetId(entry, out var partyId));
-            BattleSpawnGate.BeginBattle(battleId);
-            var army = new BattleArmy("A", new[] { "A", "B", "C" }, new[] { partyId });
-            broker.Publish(this, new PlayerEnteredBattle(battle, new[] { army }));
-            client.Resolve<IBattleHostRegistry>().Set(battleId, new BattleHostAssignment("A", new[] { "B", "C" }, 1));
 
             var supplier = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, client.ObjectManager, new BattleAgentBudget());
             supplier.SetReserve(new[]
             {
                 new PartyReserve(partyId, 0, new[] { new TroopReserveEntry(77, characterId, 0) }, isReceiverPlayerParty: true),
             }, sideTotal: 1, playerOwnedParties: 1, authoritativeBattleSize: 1000);
-            CoopTroopSupplierRegistry.ClearBattle(battleId);
-            CoopTroopSupplierRegistry.Register(supplier);
-            var origin = Assert.Single(supplier.SupplyTroops(1));
-            var troop = mock.SpawnAgent(new AgentBuildData(origin.Troop).TroopOrigin(origin)
-                .Team(mock.AttackerTeam.Shell).Controller(AgentControllerType.None));
-            troop.Health = 100f;
-            var id = Guid.NewGuid();
-            Assert.True(registry.TryRegisterAgent("C", id, troop));
-            Assert.True(registry.TryTransferAuthority("B", id));
-            broker.Publish(this, new NetworkArmyHealth(battleId, id, 37f, 63f, 1));
-            broker.Publish(this, new NetworkBattleAgentRouted(id));
-            Assert.False(registry.TryGetAgentInfo(id, out _));
-            controller.OnEndMissionInternal();
+            WithArmySupplier(battleId, supplier, () =>
+            {
+                var origin = Assert.Single(supplier.SupplyTroops(1));
+                var troop = mock.SpawnAgent(new AgentBuildData(origin.Troop).TroopOrigin(origin)
+                    .Team(mock.AttackerTeam.Shell).Controller(AgentControllerType.None));
+                troop.Health = 100f;
+                var id = Guid.NewGuid();
+                Assert.True(registry.TryRegisterAgent("C", id, troop));
+                Assert.True(registry.TryTransferAuthority("B", id));
+                broker.Publish(this, new NetworkArmyHealth(battleId, id, 37f, 63f, 1));
+                broker.Publish(this, new NetworkBattleAgentRouted(id));
+                Assert.False(registry.TryGetAgentInfo(id, out _));
+                controller.OnEndMissionInternal();
+            });
             var report = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBattleTroopHealth>());
             Assert.Equal(partyId, report.PartyId);
             Assert.Equal(37f, report.Survivors[77]);

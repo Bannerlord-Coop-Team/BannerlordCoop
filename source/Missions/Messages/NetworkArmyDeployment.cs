@@ -22,24 +22,41 @@ public class NetworkArmyMemberAbsent : IEvent
     }
 }
 
-/// <summary>Private preview barrier. Recovery includes the full grants for reconciling adopted troops.</summary>
+/// <summary>Ends one supplier's private preview batches with the unfielded reserves.</summary>
 [ProtoContract(SkipConstructor = true)]
 public class NetworkArmyRoster : IEvent
 {
     [ProtoMember(1)] public readonly string InstanceId;
     [ProtoMember(2)] public readonly string ControllerId;
     [ProtoMember(3)] public readonly Guid[] Agents;
-
     [ProtoMember(4)] public readonly PartyReserve[] Reserves;
-    [ProtoMember(5)] public readonly string[] Survivors;
 
-    public NetworkArmyRoster(string instanceId, string controllerId, Guid[] agents, PartyReserve[] reserves, string[] survivors = null)
+    public NetworkArmyRoster(string instanceId, string controllerId, Guid[] agents, PartyReserve[] reserves)
     {
         InstanceId = instanceId;
         ControllerId = controllerId;
+        Agents = agents;
+        Reserves = reserves;
+    }
+}
+
+/// <summary>Accounts for the full grant and adopted previews for one set of survivors.</summary>
+[ProtoContract(SkipConstructor = true)]
+public class NetworkArmyRecoveryRoster : IEvent
+{
+    [ProtoMember(1)] public readonly string InstanceId;
+    [ProtoMember(2)] public readonly string ControllerId;
+    [ProtoMember(3)] public readonly Guid[] Agents;
+    [ProtoMember(4)] public readonly PartyReserve[] Reserves;
+    [ProtoMember(5)] public readonly string[] Survivors;
+
+    public NetworkArmyRecoveryRoster(string instanceId, string controllerId, Guid[] agents, PartyReserve[] reserves, string[] survivors)
+    {
+        InstanceId = instanceId;
+        ControllerId = controllerId;
+        Agents = agents;
         Reserves = reserves;
         Survivors = survivors;
-        Agents = agents;
     }
 }
 
@@ -99,6 +116,9 @@ public class ArmyFormation
     [ProtoMember(9)] public readonly Vec2 Direction;
     [ProtoMember(10)] public readonly float Width;
     [ProtoMember(11)] public readonly ArrangementOrder.ArrangementOrderEnum Arrangement;
+
+    public ArmyFormation WithoutCaptain() =>
+        new(Slot, Agents, Class, Generation, Filters, Guid.Empty, Support, Position, Direction, Width, Arrangement);
 
     public ArmyFormation(int slot, Guid[] agents, DeploymentFormationClass formationClass, int generation,
         FormationFilterType[] filters = null, Guid captain = default, Guid[] support = null,

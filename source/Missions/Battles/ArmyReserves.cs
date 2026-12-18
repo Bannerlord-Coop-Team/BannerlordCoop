@@ -7,10 +7,11 @@ using TaleWorlds.Core;
 
 namespace Missions.Battles;
 
+/// <summary>Reconciles fielded identities with party supply and remembers slots for later waves.</summary>
 public interface IArmyReserves
 {
     void Register(PartyReserve[] parties);
-    bool PrepareInitial(string[] parties, IEnumerable<NetworkArmyRoster> survivors, PartyReserve[] hostGrants,
+    bool PrepareInitial(string[] parties, IEnumerable<NetworkArmyRecoveryRoster> survivors, PartyReserve[] hostGrants,
         ArmyFormation[] formations);
     ArmyReserveSlots[] Split(ArmyFormation[] formations);
     void Commit(ArmyReserveSlots[] assignments);
@@ -42,7 +43,7 @@ public class ArmyReserves : IArmyReserves
 
     // Every surviving supplier must account for its fielded prefix. The departed supplier's last
     // progress can be ahead of or behind the mesh. ReinforcementFielder recovers precisely its missing seeds.
-    public bool PrepareInitial(string[] parties, IEnumerable<NetworkArmyRoster> survivors, PartyReserve[] hostGrants,
+    public bool PrepareInitial(string[] parties, IEnumerable<NetworkArmyRecoveryRoster> survivors, PartyReserve[] hostGrants,
         ArmyFormation[] formations)
     {
         var fielded = new HashSet<(string Party, int Seed)>();

@@ -110,6 +110,7 @@ public class BattleAuthorityMigratorTests
             Mock.Of<IPlayerManager>(),
             mission.Object,
             session.Object,
+            Mock.Of<IArmyMembership>(),
             deployment ?? Mock.Of<IBattleDeploymentCoordinator>(),
             Mock.Of<IAgentFormationAssigner>(),
             missionContext.Object,

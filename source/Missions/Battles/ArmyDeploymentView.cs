@@ -10,6 +10,7 @@ using TaleWorlds.MountAndBlade.ViewModelCollection.OrderOfBattle;
 
 namespace Missions.Battles;
 
+/// <summary>Reads and applies native formation controls on the local army screen.</summary>
 public interface IArmyDeploymentView
 {
     int SlotCount { get; }
@@ -29,19 +30,17 @@ public interface IArmyDeploymentView
 internal sealed class ArmyDeploymentView : IArmyDeploymentView
 {
     private readonly OrderOfBattleVM view;
-    private readonly IArmyDeployment deployment;
+    private readonly ArmyDeployment deployment;
     private readonly INetworkAgentRegistry registry;
-    private readonly int[] generations;
     private bool locked;
 
     public int SlotCount => view._allFormations.Count;
 
-    public ArmyDeploymentView(OrderOfBattleVM view, IArmyDeployment deployment, INetworkAgentRegistry registry)
+    public ArmyDeploymentView(OrderOfBattleVM view, ArmyDeployment deployment, INetworkAgentRegistry registry)
     {
         this.view = view;
         this.deployment = deployment;
         this.registry = registry;
-        generations = new int[SlotCount];
 
         // The VM installs these callbacks in InitializeFormationCallbacks and clears them in OnFinalize.
         OrderOfBattleFormationItemVM.OnAcceptCaptain = item => AcceptHeroes(item, captain: true);
@@ -50,7 +49,7 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
         {
             hero.IsMainHero = hero.Agent == Mission.Current.InitialPlayerAgent;
             hero.IsDisabled = !hero.IsMainHero &&
-                (!deployment.IsLeader || !deployment.Contains(hero.Agent) || deployment.IsPlayerHero(hero.Agent));
+                (!deployment.IsLeader || !deployment.IsOwnArmyAgent(hero.Agent) || deployment.IsPlayerHero(hero.Agent));
         }
 
         RefreshPermissions();
@@ -119,20 +118,23 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
 
     private void AcceptHeroes(OrderOfBattleFormationItemVM target, bool captain)
     {
-        if (target?.HasFormation != false && (!captain || view._selectedHeroes.Count == 1))
+        if (target?.HasFormation == false || (captain && view._selectedHeroes.Count != 1))
         {
-            foreach (var hero in view._selectedHeroes)
+            CancelSelection();
+            return;
+        }
+
+        foreach (var hero in view._selectedHeroes)
+        {
+            if (hero.IsDisabled || (captain && !CanTakeCaptainSeat(hero, target))) continue;
+            if (hero.IsMainHero)
             {
-                if (hero.IsDisabled || (captain && !CanTakeCaptainSeat(hero, target))) continue;
-                if (hero.IsMainHero)
-                {
-                    deployment.RequestClaim(target?.Formation.Index ?? -1, captain);
-                }
-                else if (deployment.CanEdit)
-                {
-                    AssignHero(hero, target, captain);
-                    deployment.LayoutChanged();
-                }
+                deployment.RequestClaim(target?.Formation.Index ?? -1, captain);
+            }
+            else if (deployment.CanEdit)
+            {
+                AssignHero(hero, target, captain);
+                deployment.LayoutChanged();
             }
         }
         CancelSelection();
@@ -157,7 +159,7 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
     }
 
     private Guid NpcId(OrderOfBattleHeroItemVM hero) =>
-        hero.Agent != null && deployment.Contains(hero.Agent) && !deployment.IsPlayerHero(hero.Agent) && registry.TryGetAgentInfo(hero.Agent, out var info)
+        hero.Agent != null && deployment.IsOwnArmyAgent(hero.Agent) && !deployment.IsPlayerHero(hero.Agent) && registry.TryGetAgentInfo(hero.Agent, out var info)
             ? info.AgentId : Guid.Empty;
 
     public void ApplySlots(ArmyFormation[] formations)
@@ -165,11 +167,7 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
         foreach (var slot in formations)
         {
             if (slot.Slot < 0) continue;
-            if (generations[slot.Slot] != slot.Generation)
-            {
-                generations[slot.Slot] = slot.Generation;
-                if (view.HasSelectedHeroes) CancelSelection();
-            }
+            if (view.HasSelectedHeroes && deployment.Generation(slot.Slot) != slot.Generation) CancelSelection();
 
             var item = view._allFormations[slot.Slot];
             if (slot.Class == DeploymentFormationClass.Unset) item.FormationClassSelector.SelectedIndex = 0;
