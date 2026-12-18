@@ -3,8 +3,10 @@ using GameInterface.Services.Heroes;
 using SandBox.AdvancedStartOptions;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.Extensions;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 
@@ -13,7 +15,6 @@ namespace GameInterface.Services.AdvancedStart;
 /// <summary>
 /// Gives a joining player a number of adult brothers and sisters in their party. Bannerlord only counts heroes as
 /// siblings when they share a parent, and a joining hero has none, so the player first gets a dead father and mother.
-/// Siblings are equipped below the player's start instead of with their lord template's equipment.
 /// </summary>
 internal sealed class CoopSiblingsModifier : IAdvancedStartModifier
 {
@@ -26,6 +27,7 @@ internal sealed class CoopSiblingsModifier : IAdvancedStartModifier
     // Years older than the player.
     internal const int MinParentAgeGap = 28;
     internal const int MaxParentAgeGap = 36;
+    internal const float MinSkillShare = 0.5f;
 
     private readonly IRelativeCreator relativeCreator;
     private readonly ISiblingEquipmentPicker equipmentPicker;
@@ -57,6 +59,7 @@ internal sealed class CoopSiblingsModifier : IAdvancedStartModifier
         {
             bool isFemale = MBRandom.RandomFloat < 0.5f;
             var sibling = CreateSibling(hero, isFemale ? femaleTemplates : maleTemplates);
+            ScaleSkills(sibling, hero);
             equipmentPicker.Outfit(sibling, hero);
             AddHeroToPartyAction.Apply(sibling, hero.PartyBelongedTo);
         }
@@ -84,5 +87,26 @@ internal sealed class CoopSiblingsModifier : IAdvancedStartModifier
         sibling.Mother = hero.Mother;
         sibling.ChangeState(Hero.CharacterStates.Active);
         return sibling;
+    }
+
+    // A lord template's skills far outclass a new character's, so the sibling keeps their spread at a share of the player's total.
+    private static void ScaleSkills(Hero sibling, Hero player)
+    {
+        // Perks are cleared per skill the hero has, so before any skill drops to 0.
+        sibling.ClearPerks();
+
+        int playerTotal = Skills.All.Sum(player.GetSkillValue);
+        int templateTotal = Skills.All.Sum(sibling.GetSkillValue);
+        float share = MBRandom.RandomFloatRanged(MinSkillShare, 1f);
+        // Never above the template's own skills.
+        float scale = templateTotal == 0 ? 0 : Math.Min(1f, playerTotal * share / templateTotal);
+        foreach (var skill in Skills.All)
+            sibling.SetSkillValue(skill, (int)(sibling.GetSkillValue(skill) * scale));
+
+        var developer = sibling.HeroDeveloper;
+        developer.ClearFocuses();
+        sibling.ClearAttributes();
+        developer.ClearHeroLevel();
+        developer.InitializeHeroDeveloper();
     }
 }

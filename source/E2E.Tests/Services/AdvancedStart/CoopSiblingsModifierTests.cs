@@ -10,6 +10,7 @@ using Moq;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.Extensions;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
@@ -24,6 +25,11 @@ public class CoopSiblingsModifierTests : IDisposable
     private const int HeroAge = 20;
     // Ages run up to a year past the whole-year gap.
     private const int FractionalAgeSlack = 1;
+    // A lord's skills, far above the player's, make a hero about level 14.
+    private const int TemplateOneHanded = 200;
+    private const int TemplateBow = 100;
+    private const int PlayerOneHanded = 60;
+    private const int TemplateLevelBound = 10;
 
     private E2ETestEnvironment TestEnvironment { get; }
 
@@ -35,16 +41,16 @@ public class CoopSiblingsModifierTests : IDisposable
     public void Dispose() => TestEnvironment.Dispose();
 
     [Fact]
-    public void Run_GivesDeadParentsAndAdultSiblingsEquippedBelowThePlayer_OnEveryMachine()
+    public void Run_GivesDeadParentsAndAdultSiblingsInTownsfolkClothesWithAShareOfThePlayersSkillsAndBattleGearBelowThem_OnEveryMachine()
     {
         using var clock = new MapClockScope();
         using var nativeState = new NativeHeroStateScope();
         var server = TestEnvironment.Server;
         string partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         string playerBattleBodyId = TestEnvironment.CreateRegisteredObject<ItemObject>();
-        string playerCivilianBodyId = TestEnvironment.CreateRegisteredObject<ItemObject>();
         string battleBodyId = TestEnvironment.CreateRegisteredObject<ItemObject>();
-        string civilianBodyId = TestEnvironment.CreateRegisteredObject<ItemObject>();
+        string townsmanBodyId = TestEnvironment.CreateRegisteredObject<ItemObject>();
+        string townswomanBodyId = TestEnvironment.CreateRegisteredObject<ItemObject>();
         string? heroId = null;
 
         server.Call(() =>
@@ -53,15 +59,15 @@ public class CoopSiblingsModifierTests : IDisposable
             var hero = party.LeaderHero;
             Assert.True(server.ObjectManager.TryGetId(hero, out heroId));
             hero.SetBirthDay(HeroHelper.GetRandomBirthDayForAge(HeroAge));
+            foreach (var skill in Skills.All) hero.SetSkillValue(skill, 0);
+            hero.SetSkillValue(DefaultSkills.OneHanded, PlayerOneHanded);
 
             hero.BattleEquipment[EquipmentIndex.Body] = new EquipmentElement(SetUpBodyArmor(server, playerBattleBodyId, hero.Culture, 500));
-            hero.CivilianEquipment[EquipmentIndex.Body] = new EquipmentElement(SetUpBodyArmor(server, playerCivilianBodyId, hero.Culture, 1000));
-            // Only the cheaper battle armour suits the battle equipment, and only the civilian one the civilian equipment.
-            var cultureItems = new MBList<ItemObject>
-            {
-                SetUpBodyArmor(server, battleBodyId, hero.Culture, 100),
-                SetUpBodyArmor(server, civilianBodyId, hero.Culture, 600, ItemFlags.Civilian),
-            };
+            var cultureItems = new MBList<ItemObject> { SetUpBodyArmor(server, battleBodyId, hero.Culture, 100) };
+            var culture = hero.Culture;
+            var (previousTownsman, previousTownswoman) = (culture.Townsman, culture.Townswoman);
+            culture.Townsman = CreateTownsfolk(SetUpBodyArmor(server, townsmanBodyId, culture, 50));
+            culture.Townswoman = CreateTownsfolk(SetUpBodyArmor(server, townswomanBodyId, culture, 50));
 
             var relativeCreator = server.Resolve<IRelativeCreator>();
             var templates = new Mock<IRelativeCreator>();
@@ -82,6 +88,7 @@ public class CoopSiblingsModifierTests : IDisposable
             finally
             {
                 Campaign.Current.AllItems = previousItems;
+                (culture.Townsman, culture.Townswoman) = (previousTownsman, previousTownswoman);
             }
         }, WithoutObituary);
         server.PumpGameThread();
@@ -89,16 +96,17 @@ public class CoopSiblingsModifierTests : IDisposable
         foreach (var client in TestEnvironment.Clients) client.PumpGameThread();
 
         foreach (var instance in TestEnvironment.Clients.Append(server))
-            instance.Call(() => AssertSiblings(instance, heroId!, partyId, battleBodyId, civilianBodyId));
+            instance.Call(() => AssertSiblings(instance, instance == server, heroId!, partyId, battleBodyId, townsmanBodyId, townswomanBodyId));
     }
 
-    private static void AssertSiblings(EnvironmentInstance instance, string heroId, string partyId,
-        string battleBodyId, string civilianBodyId)
+    private static void AssertSiblings(EnvironmentInstance instance, bool isServer, string heroId, string partyId,
+        string battleBodyId, string townsmanBodyId, string townswomanBodyId)
     {
         Assert.True(instance.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
         Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
         Assert.True(instance.ObjectManager.TryGetObject<ItemObject>(battleBodyId, out var battleBody));
-        Assert.True(instance.ObjectManager.TryGetObject<ItemObject>(civilianBodyId, out var civilianBody));
+        Assert.True(instance.ObjectManager.TryGetObject<ItemObject>(townsmanBodyId, out var townsmanBody));
+        Assert.True(instance.ObjectManager.TryGetObject<ItemObject>(townswomanBodyId, out var townswomanBody));
 
         Assert.NotNull(hero.Father);
         Assert.NotNull(hero.Mother);
@@ -130,21 +138,39 @@ public class CoopSiblingsModifierTests : IDisposable
             Assert.InRange(sibling.Age, adultAge, HeroAge + CoopSiblingsModifier.MaxSiblingAgeGap + FractionalAgeSlack);
             Assert.Same(party, sibling.PartyBelongedTo);
             Assert.Same(battleBody, sibling.BattleEquipment[EquipmentIndex.Body].Item);
-            Assert.Same(civilianBody, sibling.CivilianEquipment[EquipmentIndex.Body].Item);
+            Assert.Same(sibling.IsFemale ? townswomanBody : townsmanBody, sibling.CivilianEquipment[EquipmentIndex.Body].Item);
             // The template's helmet is gone, since no item of the culture is cheaper than the player's.
             Assert.True(sibling.BattleEquipment[EquipmentIndex.Head].IsEmpty);
+            Assert.InRange(sibling.Level, 1, TemplateLevelBound);
+            // The E2E campaign leaves skills out of the object manager, so their values never reach the clients here.
+            if (!isServer) continue;
+
+            Assert.True(sibling.GetSkillValue(DefaultSkills.Bow) > hero.GetSkillValue(DefaultSkills.Bow));
+            int playerTotal = Skills.All.Sum(hero.GetSkillValue);
+            // Less a point a skill for rounding.
+            int minTotal = (int)(playerTotal * CoopSiblingsModifier.MinSkillShare) - Skills.All.Count;
+            Assert.InRange(Skills.All.Sum(sibling.GetSkillValue), Math.Max(1, minTotal), playerTotal);
         }
     }
 
-    private static ItemObject SetUpBodyArmor(EnvironmentInstance server, string itemId, CultureObject culture, int value,
-        ItemFlags flags = 0)
+    private static ItemObject SetUpBodyArmor(EnvironmentInstance server, string itemId, CultureObject culture, int value)
     {
         Assert.True(server.ObjectManager.TryGetObject<ItemObject>(itemId, out var item));
         item.Type = ItemObject.ItemTypeEnum.BodyArmor;
         item.Culture = culture;
         item.Value = value;
-        item.ItemFlags = flags;
         return item;
+    }
+
+    private static CharacterObject CreateTownsfolk(ItemObject body)
+    {
+        var outfit = new Equipment(Equipment.EquipmentType.Civilian);
+        outfit[EquipmentIndex.Body] = new EquipmentElement(body);
+        var roster = new MBEquipmentRoster();
+        roster._equipments.Add(outfit);
+        var townsfolk = GameObjectCreator.CreateInitializedObject<CharacterObject>();
+        townsfolk._equipmentRoster = roster;
+        return townsfolk;
     }
 
     private static CharacterObject CreateTemplate(CultureObject culture, bool isFemale)
@@ -153,6 +179,8 @@ public class CoopSiblingsModifierTests : IDisposable
         template.Culture = culture;
         template.IsFemale = isFemale;
         template.IsTemplate = true;
+        template.DefaultCharacterSkills.Skills.SetPropertyValue(DefaultSkills.OneHanded, TemplateOneHanded);
+        template.DefaultCharacterSkills.Skills.SetPropertyValue(DefaultSkills.Bow, TemplateBow);
         // Like the real picks, men from lord templates and women from wanderer templates titled after their trade.
         template._occupation = isFemale ? Occupation.Wanderer : Occupation.Lord;
         if (isFemale)
