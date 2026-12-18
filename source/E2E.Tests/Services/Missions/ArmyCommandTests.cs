@@ -25,8 +25,10 @@ public class ArmyCommandTests : MissionTestEnvironment
 
     public ArmyCommandTests(ITestOutputHelper output) : base(output, numClients: 4) { }
 
-    [Fact]
-    public void InFlightBlowFollowsTransferOnceEvenWhenItBeatsTheHostDecision()
+    [Theory]
+    [InlineData(1, 80f)]
+    [InlineData(50, 100f)]
+    public void ForwardedBlowAppliesOnceOnlyIfTheTransferArrivesBeforeTimeout(int ticksBeforePlan, float expectedHealth)
     {
         using var fixture = new MissionEngineFixture();
         var (battleId, _) = SetupCoopBattle("A", "enemy", "B", "C");
@@ -77,12 +79,14 @@ public class ArmyCommandTests : MissionTestEnvironment
         clients[B].Call(() => Assert.Equal(100f, victims[B].Health));
         clients[C].Call(() =>
         {
-            controllers[C].OnPreDisplayMissionTick(0.1f);
+            // Let mission time advance on the recipient while the host decision is in flight.
+            for (int tick = 0; tick < ticksBeforePlan; tick++)
+                controllers[C].OnPreDisplayMissionTick(0.1f);
             Assert.Equal(100f, victims[C].Health);
             clients[C].Resolve<IMessageBroker>().Publish(this, plan);
             controllers[C].OnPreDisplayMissionTick(0.1f);
             controllers[C].OnPreDisplayMissionTick(0.1f);
-            Assert.Equal(80f, victims[C].Health);
+            Assert.Equal(expectedHealth, victims[C].Health);
         });
     }
 
@@ -203,8 +207,9 @@ public class ArmyCommandTests : MissionTestEnvironment
                 Assert.Equal("C", playerInfo.CurrentAuthority);
 
                 // Both uncaptained slots belong to A. Only the first move changes authority.
-                Assert.True(command.Assign(info, 1, active: true));
-                Assert.True(command.Assign(info, 2, active: true));
+                command.Bind(new NetworkArmyPlan(layout, 1, 3, plan.Claims, ArmyPlanPhase.Active));
+                Assert.True(command.Assign(info, 1));
+                Assert.True(command.Assign(info, 2));
                 Assert.Equal(2, info.AuthorityRevision);
                 Assert.Equal(2, mount.AuthorityRevision);
                 AssertSimulatedBy("A");

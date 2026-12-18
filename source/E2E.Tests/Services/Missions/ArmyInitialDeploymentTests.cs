@@ -142,7 +142,7 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
         clients[B].Call(() =>
         {
             clients[B].Resolve<IMessageBroker>().Publish(this, new NetworkMissionPeerEntered("A", battleId));
-            MemberB.CatchUp("A");
+            battles[B].ArmyPlans.CatchUp("A");
         });
         clients[C].Call(() => clients[C].Resolve<IMessageBroker>().Publish(this, new NetworkMissionPeerEntered("A", battleId)));
         Tick(A, field: true);
@@ -228,7 +228,7 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
         enemy.Call(() =>
         {
             var broker = enemy.Resolve<IMessageBroker>();
-            broker.Publish(this, new NetworkArmyMemberAbsent(battleId, "A"));
+            broker.Publish(this, new NetworkBattleMemberAbsent(battleId, "A"));
             broker.Publish(this, new NetworkBattleTroopReserve(battleId, (int)BattleSideEnum.Attacker, adopted,
                 sideTotalTroops: 6, playerOwnedPartyCount: 2, allocationRevision: 2, battleSize: 1000));
             Assert.Empty(network.NetworkSentMessages.GetMessages<NetworkRequestInitialArmyLayout>());
@@ -254,7 +254,7 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
         {
             var observer = battles[Enemy].ArmyDeployment;
             Assert.Null(observer.LocalPlan);
-            Assert.False(observer.HasView);
+            Assert.Null(observer.View);
             Assert.False(observer.CanEdit);
             Assert.Single(inquiries.Shown).AffirmativeAction();
         });
@@ -426,7 +426,7 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
             mission.DeploymentInProgress = true;
             mission.DeploymentController.TeamSetupOver = false;
             var broker = host.Resolve<IMessageBroker>();
-            broker.Publish(this, new NetworkArmyMemberAbsent(battleId, "A"));
+            broker.Publish(this, new NetworkBattleMemberAbsent(battleId, "A"));
             broker.Publish(this, new MissionPeerDisconnected("B", battleId));
             battle.OnMissionTick(0f);
             Assert.Empty(inquiries.Shown);
@@ -449,7 +449,7 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
         {
             battle.OnMissionTick(0f);
             var broker = host.Resolve<IMessageBroker>();
-            broker.Publish(this, new NetworkArmyMemberAbsent(battleId, "A"));
+            broker.Publish(this, new NetworkBattleMemberAbsent(battleId, "A"));
             broker.Publish(this, new MissionPeerLeft("B", battleId));
             battle.OnMissionTick(0f);
             Assert.Empty(inquiries.Shown);
@@ -494,7 +494,7 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
                 var reply = Assert.Single(network.DirectMessageSends,
                     send => send.ControllerId == "A" && send.Message is NetworkRestoreArmySupply);
                 network.Send("A", reply.Message);
-                battle.Deployment.CatchUpJoiner("A");
+                battle.ArmyPlans.CatchUp("A");
             });
             if (!grantFirst) GrantReturningLeaderSupply(own, restored: true);
             leader.Call(() =>
@@ -549,7 +549,7 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
         {
             host.Resolve<MockBattleNetwork>().RouteMessages = true;
             host.Resolve<IMessageBroker>().Publish(this, new NetworkMissionPeerEntered("A", battleId));
-            battle.Deployment.CatchUpJoiner("A");
+            battle.ArmyPlans.CatchUp("A");
         });
         leader.Call(() =>
         {
@@ -582,11 +582,11 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
         {
             battle.OnMissionTick(0f);
             var broker = host.Resolve<IMessageBroker>();
-            broker.Publish(this, new NetworkArmyMemberAbsent(battleId, "A"));
+            broker.Publish(this, new NetworkBattleMemberAbsent(battleId, "A"));
             Assert.Empty(inquiries.Shown);
             broker.Publish(this, new MissionPeerDisconnected("B", battleId));
             Assert.Null(battle.ArmyDeployment.LocalPlan);
-            Assert.False(battle.ArmyDeployment.HasView);
+            Assert.Null(battle.ArmyDeployment.View);
             Assert.False(battle.ArmyDeployment.CanEdit);
             Assert.False(battle.Deployment.IsActivated);
         });

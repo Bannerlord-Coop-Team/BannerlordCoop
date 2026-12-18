@@ -224,7 +224,6 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
 
     public void CatchUpJoiner(string controllerId)
     {
-        armyDeployment.CatchUp(controllerId);
         if (!activator.IsActivated) return;
 
         network.Send(controllerId, new NetworkBattleActivated(session.InstanceId));

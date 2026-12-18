@@ -407,7 +407,7 @@ internal class BattleHostHandler : IHandler
                 foreach (var player in playerManager.Players)
                     if (player.ControllerId != requesterId && !playerManager.IsConnected(player)
                         && IsRequesterInBattle(mapEvent, player.ControllerId))
-                        network.Send(requester, new NetworkArmyMemberAbsent(mapEventId, player.ControllerId));
+                        network.Send(requester, new NetworkBattleMemberAbsent(mapEventId, player.ControllerId));
             }
 
             var decision = preferredHostHold.Request(mapEventId, requesterId, requester,
@@ -1347,7 +1347,7 @@ internal class BattleHostHandler : IHandler
         {
             foreach (var id in GetOrCreateRuntimeState(mapEventId).PresentControllers)
                 if (playerManager.TryGetPeer(id, out var peer))
-                    network.Send(peer, new NetworkArmyMemberAbsent(mapEventId, controllerId));
+                    network.Send(peer, new NetworkBattleMemberAbsent(mapEventId, controllerId));
         }
         // A hold only exists before any host, so an election it releases here already sees the absence above.
         DropHeldRequest(mapEventId, mapEvent, controllerId);

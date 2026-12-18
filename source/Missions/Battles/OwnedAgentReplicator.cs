@@ -41,8 +41,7 @@ public interface IOwnedAgentReplicator : IDisposable
 
     /// <summary>[Owner, game thread] Send newly captured agents, at their current positions, as bounded batches once per
     /// mission tick.</summary>
-    void FlushPendingSpawns();
-    void PublishArmyPreviews();
+    void FlushSpawnsAndPreviews();
 
     /// <summary>
     /// [Owner, game thread] Replicate our own-party troops at their DEPLOYED positions so peers spawn matching
@@ -167,8 +166,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
             authorityMigrator.TrySurrenderPlayerHero(data);
     }
 
-    /// <inheritdoc/>
-    public void FlushPendingSpawns()
+    private void FlushPendingSpawns()
     {
         if (pendingSpawns.Count == 0) return;
         var records = new List<BattleAgentSpawnData>(pendingSpawns.Count);
@@ -191,8 +189,10 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         LogBatchSend("Broadcast", records.Count, batches, null);
     }
 
-    public void PublishArmyPreviews()
+    public void FlushSpawnsAndPreviews()
     {
+        // Army recovery must see the host's public spawns before the private roster marker.
+        FlushPendingSpawns();
         if (deployment.IsTeamSetupOver) roster.PublishInitial(buildPreview, deployment.IsCommitted);
     }
 

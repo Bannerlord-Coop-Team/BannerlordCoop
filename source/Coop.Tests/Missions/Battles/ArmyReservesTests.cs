@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Coop.Tests.Missions.Battles;
 
-/// <summary>Checks that each party retains its own seeds across split waves and reentry.</summary>
+/// <summary>Checks how the deployed split projects onto the remaining seeds of each party.</summary>
 public class ArmyReservesTests
 {
     [Fact]

@@ -86,7 +86,7 @@ public class BattleEligibilityTests : MissionTestEnvironment
 
         clients[returning].InternalMessages.Clear();
         Server.SimulateMessage(clients[returning].NetPeer, new NetworkRequestBattleHost(battleId, controllers[returning]));
-        var replay = Assert.Single(clients[returning].InternalMessages.GetMessages<NetworkArmyMemberAbsent>());
+        var replay = Assert.Single(clients[returning].InternalMessages.GetMessages<NetworkBattleMemberAbsent>());
         Assert.Equal((battleId, controllers[absent]), (replay.InstanceId, replay.ControllerId));
         Server.SimulateMessage(clients[returning].NetPeer, new NetworkMissionEntered(controllers[returning], battleId, 0));
         Disconnect(returning);
@@ -116,7 +116,7 @@ public class BattleEligibilityTests : MissionTestEnvironment
                 Server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnectedFromMapEvent(
                     controllers[index], Server.GetRegisteredObject<MapEvent>(battleId)));
             });
-            var notice = Assert.Single(clients[1].InternalMessages.GetMessages<NetworkArmyMemberAbsent>());
+            var notice = Assert.Single(clients[1].InternalMessages.GetMessages<NetworkBattleMemberAbsent>());
             Assert.Equal((battleId, controllers[index]), (notice.InstanceId, notice.ControllerId));
         }
 

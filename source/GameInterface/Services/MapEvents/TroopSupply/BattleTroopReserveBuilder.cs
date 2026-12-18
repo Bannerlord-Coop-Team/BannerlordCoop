@@ -7,7 +7,6 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using GameInterface.Configuration;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Hideouts;
 using GameInterface.Services.MapEvents.Extensions;
@@ -438,7 +437,6 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         if (roster == null)
             return entries;
 
-        var armyLeader = mapEvent.IsFieldBattleArmyLeader(party.Party?.MobileParty) ? party.Party.LeaderHero : null;
         foreach (var element in roster)
         {
             if (element.IsRouted || element.IsKilled)
@@ -453,7 +451,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
 
             var isPlayer = character.HeroObject?.IsPlayerHero() == true;
 
-            bool mayEnterWounded = isPlayer && (ModConfigProvider.ModOptions.PlayerWoundedBattleEntry || character.HeroObject == armyLeader);
+            bool mayEnterWounded = isPlayer && mapEvent.CanPlayerEnterWounded(party.Party?.MobileParty, character.HeroObject);
             if (element.IsWounded && !mayEnterWounded)
             {
                 LogSkippedHero(party, character, isPlayer ? "wounded, PlayerWoundedBattleEntry off" : "wounded, not a player hero");

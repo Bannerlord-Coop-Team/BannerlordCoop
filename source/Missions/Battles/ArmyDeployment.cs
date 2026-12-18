@@ -10,13 +10,12 @@ using TaleWorlds.MountAndBlade;
 
 namespace Missions.Battles;
 
-/// <summary>The private army barrier used by normal deployment, activation and join replay.</summary>
+/// <summary>The private army barrier used by normal deployment and activation.</summary>
 public interface IArmyDeployment
 {
     BattleArmy Army { get; }
     bool WaitingForArmies { get; }
     bool IsOwnArmyAgent(Agent agent);
-    void CatchUp(string controllerId);
     void Flush(float dt);
 }
 
@@ -31,9 +30,7 @@ public interface IArmyDeploymentControls : IArmyDeployment, IDisposable
     bool CanEdit { get; }
     bool CanReady { get; }
     bool CanFinish { get; }
-    bool HasView { get; }
-    void UpdateHeroTargets();
-    void ReleaseHeroes();
+    IArmyDeploymentView View { get; }
     bool IsPlayerHero(Agent agent);
     bool CanSelectFormation(int slot);
     void Bind(IArmyDeploymentView view);
@@ -74,10 +71,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
     private IArmyCommand Command => command();
     public bool IsLeader => Army != null && session.IsOwn(Army.LeaderId);
     public bool IsActive => LocalPlan?.Phase == ArmyPlanPhase.Active;
-    private IArmyDeploymentView View { get; set; }
-    public bool HasView => View != null;
-    public void UpdateHeroTargets() => View?.UpdateHeroTargets();
-    public void ReleaseHeroes() => View?.ReleaseHeroes();
+    public IArmyDeploymentView View { get; private set; }
     public bool CanEdit => IsLeader && open && !disposed && !plans.IsLayoutLocked;
     public bool CanClaim => open && !disposed && !plans.IsLayoutLocked && plans.HasCurrentLayout(Army);
     public bool CanReady => CanClaim && (IsLeader || plans.CanTakeOver(Army));
@@ -258,8 +252,6 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
 
     private void RefreshPermissions() => View?.RefreshPermissions();
 
-    public void CatchUp(string controllerId) => plans.CatchUp(controllerId);
-
     private void Receive(NetworkArmyPlan plan, NetworkArmyPlan previous)
     {
         if (plan.Phase == ArmyPlanPhase.Initial)
@@ -294,6 +286,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         }
 
         var claims = plan.Claims ?? Array.Empty<ArmyClaim>();
+        // The leader may have rebuilt a slot locally since the host accepted this plan.
         if (IsLeader) claims = claims.Where(c => c.Generation == generations[c.Slot]).ToArray();
         View?.ApplyClaims(claims);
     }
@@ -369,6 +362,6 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
             }
         }
 
-        View?.Refresh(formations);
+        View?.ApplyAssignmentsAndPlacement(formations);
     }
 }

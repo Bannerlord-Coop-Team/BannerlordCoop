@@ -714,7 +714,10 @@ public class PuppetSpawner : IPuppetSpawner
         }
 
         if (agentRegistered && registry.TryGetAgentInfo(data.AgentId, out var registered))
+        {
+            if (members.IsOwnArmyAgent(registered.Agent)) roster.RegisterPuppet(registered.AgentId);
             onPuppetRegistered(registered);
+        }
 
         Logger.Debug("[BattleSync] Spawned puppet {Char} (agent {AgentId}, ownAgent={Own})", data.CharacterId, data.AgentId, isOwnAgent);
         slotsAvailable -= slotsNeeded;

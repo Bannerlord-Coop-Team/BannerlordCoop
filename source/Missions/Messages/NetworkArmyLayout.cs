@@ -1,6 +1,7 @@
 ﻿using Common.Messaging;
 using ProtoBuf;
 using System;
+using System.Linq;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
@@ -29,6 +30,25 @@ public class NetworkArmyLayout : IEvent
         Formations = formations;
         Ready = ready;
         Reserves = reserves;
+    }
+
+    public bool MatchesSlot(ArmyClaim claim) =>
+        Formations?.Any(f => f.Slot == claim.Slot && f.Generation == claim.Generation
+            && f.Class != DeploymentFormationClass.Unset) == true;
+
+    public NetworkArmyLayout WithoutDisplacedCaptains(ArmyClaim[] claims)
+    {
+        if (Formations == null || claims.Length == 0) return this;
+        ArmyFormation[] copy = null;
+        for (int i = 0; i < Formations.Length; i++)
+        {
+            var slot = Formations[i];
+            if (slot.Captain == Guid.Empty || !claims.Any(c => c.Captain && c.Slot == slot.Slot)) continue;
+            copy ??= (ArmyFormation[])Formations.Clone();
+            copy[i] = slot.WithoutCaptain();
+        }
+        if (copy == null) return this;
+        return new NetworkArmyLayout(InstanceId, LeaderId, Revision, copy, Ready, Reserves);
     }
 }
 

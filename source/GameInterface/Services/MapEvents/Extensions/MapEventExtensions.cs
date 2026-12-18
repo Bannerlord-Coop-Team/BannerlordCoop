@@ -1,6 +1,8 @@
-﻿using GameInterface.Services.PartyBases.Extensions;
+﻿using GameInterface.Configuration;
+using GameInterface.Services.PartyBases.Extensions;
 using System.Collections.Generic;
 using System.Linq;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -74,6 +76,10 @@ public static class MapEventExtensions
     public static bool IsFieldBattleArmyLeader(this MapEvent mapEvent, MobileParty party)
         => mapEvent?.IsFieldBattle == true && !mapEvent.IsNavalMapEvent &&
            party?.MapEvent == mapEvent && party.Army?.LeaderParty == party;
+
+    public static bool CanPlayerEnterWounded(this MapEvent mapEvent, MobileParty party, Hero player)
+        => ModConfigProvider.ModOptions.PlayerWoundedBattleEntry ||
+           (mapEvent.IsFieldBattleArmyLeader(party) && party.LeaderHero == player);
 
     /// <summary>Whether a player on either side waits for the server's results instead of applying its own: hideout and naval battles.</summary>
     public static bool WaitsForServerResults(this MapEvent mapEvent)

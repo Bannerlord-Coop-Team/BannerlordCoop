@@ -51,14 +51,14 @@ internal static class ArmyDeploymentPatches
     private static bool SelectHero(OrderOfBattleHeroItemVM heroItem) => Active == null || !heroItem.IsDisabled;
 
     [HarmonyPostfix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.UpdateHeroItemSelection))]
-    private static void UpdateHeroTargets() => Active?.UpdateHeroTargets();
+    private static void UpdateHeroTargets() => Active?.View?.UpdateHeroTargets();
 
     [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.ExecuteAcceptHeroes))]
     private static bool ReleaseHeroes()
     {
-        var deployment = Active;
-        if (deployment == null || !deployment.HasView) return true;
-        deployment.ReleaseHeroes();
+        var view = Active?.View;
+        if (view == null) return true;
+        view.ReleaseHeroes();
         return false;
     }
 

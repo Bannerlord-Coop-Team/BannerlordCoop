@@ -11,17 +11,15 @@ public class NetworkArmyTransferRequest : ICommand
     [ProtoMember(1)] public readonly string InstanceId;
     [ProtoMember(2)] public readonly int HostEpoch;
     [ProtoMember(3)] public readonly string ControllerId;
-    [ProtoMember(4)] public readonly Guid RequestId;
-    [ProtoMember(5)] public readonly int[] Sources;
-    [ProtoMember(6)] public readonly int Destination;
-    [ProtoMember(7)] public readonly int Count;
+    [ProtoMember(4)] public readonly int[] Sources;
+    [ProtoMember(5)] public readonly int Destination;
+    [ProtoMember(6)] public readonly int Count;
 
     public NetworkArmyTransferRequest(string instanceId, int hostEpoch, string controllerId, int[] sources, int destination, int count)
     {
         InstanceId = instanceId;
         HostEpoch = hostEpoch;
         ControllerId = controllerId;
-        RequestId = Guid.NewGuid();
         Sources = sources;
         Destination = destination;
         Count = count;

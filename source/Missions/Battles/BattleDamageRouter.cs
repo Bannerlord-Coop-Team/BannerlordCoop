@@ -96,16 +96,16 @@ public class BattleDamageRouter : IBattleDamageRouter
         public NetworkApplyBattleDamage Damage { get; }
         public bool NeedsPresentation { get; }
         public long EarliestEpoch { get; }
-        public float FallbackDeadline { get; }
+        public float EnqueuedTime { get; }
         public long EnqueuedTimestamp { get; }
 
         public DeferredDamage(NetworkApplyBattleDamage damage, bool needsPresentation,
-            long earliestEpoch, float fallbackDeadline)
+            long earliestEpoch, float enqueuedTime)
         {
             Damage = damage;
             NeedsPresentation = needsPresentation;
             EarliestEpoch = earliestEpoch;
-            FallbackDeadline = fallbackDeadline;
+            EnqueuedTime = enqueuedTime;
             EnqueuedTimestamp = Stopwatch.GetTimestamp();
         }
     }
@@ -524,7 +524,7 @@ public class BattleDamageRouter : IBattleDamageRouter
             {
                 deferredDamage.Enqueue(new DeferredDamage(damage, missile,
                     presentationEpoch + (missile ? MinimumPresentationEpochs : 0),
-                    presentationTime + (missile ? UnknownShotGraceSeconds : 0f)));
+                    presentationTime));
             }
             else
             {
@@ -562,7 +562,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         if (deferred.Damage.VictimControllerId != null
             && coopMissionComponent.AgentRegistry.TryGetAgentInfo(deferred.Damage.VictimAgentId, out var info)
             && Route(info, deferred.Damage) == DamageRoute.Defer)
-            return ElapsedSeconds(deferred.EnqueuedTimestamp) < DamageTimeoutSeconds;
+            return presentationTime - deferred.EnqueuedTime < DamageTimeoutSeconds;
         if (!deferred.NeedsPresentation)
             return false;
         if (presentationEpoch < deferred.EarliestEpoch)
@@ -588,7 +588,7 @@ public class BattleDamageRouter : IBattleDamageRouter
             }
         }
 
-        return presentationTime < deferred.FallbackDeadline;
+        return presentationTime < deferred.EnqueuedTime + UnknownShotGraceSeconds;
     }
 
     private static float EstimateFlightSeconds(NetworkApplyBattleDamage damage, ReconstructionInfo reconstruction)
@@ -725,6 +725,7 @@ public class BattleDamageRouter : IBattleDamageRouter
             return;
         }
         var route = Route(info, damage);
+        // IsWaiting already held this blow for the transfer until the deadline or the final flush.
         if (route == DamageRoute.Defer)
         {
             Logger.Warning("[BattleDamage] Dropping routed blow at apply: victimId={VictimId} attackerId={AttackerId} " +

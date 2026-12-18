@@ -300,7 +300,6 @@ public class CoopBattleController : CoopMissionController
 
     private void ApplyArmyPuppet(CoopAgentInfo info)
     {
-        if (members.IsOwnArmyAgent(info.Agent)) armyRoster.RegisterPuppet(info.AgentId);
         ArmyHealth.OnPuppetRegistered(info);
         ArmyCombat.OnPuppetRegistered(info);
     }
@@ -375,8 +374,7 @@ public class CoopBattleController : CoopMissionController
     public override void OnMissionTick(float dt)
     {
         // Reliable spawn work is queued before this frame's unreliable movement traffic.
-        replicator.FlushPendingSpawns();
-        replicator.PublishArmyPreviews();
+        replicator.FlushSpawnsAndPreviews();
         formationReplicator.FlushPendingFormations();
         base.OnMissionTick(dt);
 
@@ -678,6 +676,7 @@ public class CoopBattleController : CoopMissionController
             replicator.ReplicateCurrentAgentsTo(controllerId);
             siegeEngineDeployment.CatchUpJoiner(controllerId);
             siegeMachineState.CatchUpJoiner(controllerId);
+            ArmyPlans.CatchUp(controllerId);
             Deployment.CatchUpJoiner(controllerId);
             Mission?.GetMissionBehavior<CoopHideoutMissionLogic>()?.CatchUpJoiner(controllerId);
             if (Session.IsLocalHost)

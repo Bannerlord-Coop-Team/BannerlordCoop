@@ -16,7 +16,7 @@ public interface IArmyDeploymentView
     int SlotCount { get; }
     ArmyFormation Capture(int slot, Guid[] agents, int generation);
     void ApplySlots(ArmyFormation[] formations);
-    void Refresh(ArmyFormation[] formations);
+    void ApplyAssignmentsAndPlacement(ArmyFormation[] formations);
     void ApplyClaims(ArmyClaim[] claims);
     void ReleaseHeroes();
     void CancelSelection();
@@ -196,7 +196,7 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
         }
     }
 
-    public void Refresh(ArmyFormation[] formations)
+    public void ApplyAssignmentsAndPlacement(ArmyFormation[] formations)
     {
         foreach (var slot in formations)
         {

@@ -283,7 +283,7 @@ public class ArmyDeploymentTests : MissionTestEnvironment
             Assert.True(leader.WaitingForArmies);
             Assert.False(leader.CanReady);
             successor.RouteMessages = true;
-            leader.CatchUp("C");
+            controllers["A"].ArmyPlans.CatchUp("C");
             Assert.Equal(2, successor.NetworkSentMessages.GetMessages<NetworkRequestArmyPlan>().Count());
         });
         clients["C"].Call(() => clients["C"].Resolve<IMessageBroker>().Publish(this, election));
@@ -636,9 +636,7 @@ public class ArmyTransferTests : MissionTestEnvironment
         sender.RouteMessages = true;
         var hostNetwork = clients[hostIndex].Resolve<MockBattleNetwork>();
         hostNetwork.RouteMessages = false;
-        var request = new NetworkArmyTransferRequest(battleId, 1, "B", new[] { 0 }, 1, 5);
-        SendToHost(B, request);
-        SendToHost(B, request);
+        Move(B, new[] { 0 }, 1, 5);
         var decision = Assert.Single(hostNetwork.NetworkSentMessages.GetMessages<NetworkArmyPlan>(),
             plan => plan.Transfers?.Length > 0);
         var moved = decision.Transfers;
@@ -745,7 +743,14 @@ public class ArmyTransferTests : MissionTestEnvironment
     {
         SplitRecruits(fixture, host);
         SelectInfantrySlots();
-        SendToHost(B, new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("B", heroId, 0, 0, true)));
+        clients[A].Call(() =>
+        {
+            battles[A].ArmyDeployment.SlotRebuilt(0);
+            battles[A].ArmyDeployment.Flush(0);
+        });
+        clients[B].Call(() => battles[B].ArmyDeployment.RequestClaim(0, captain: true));
+        var captain = Assert.Single(battles[A].ArmyDeployment.LocalPlan.Claims);
+        Assert.Equal((heroId, 1), (captain.AgentId, captain.Generation));
         SendToHost(C, new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("C", Guid.NewGuid(), 1, 0, true)));
         clients[A].Call(battles[A].ArmyDeployment.RequestReady);
         foreach (var client in clients) client.PumpGameThread();

@@ -14,7 +14,7 @@ public interface IArmyCombat : IDisposable
     IArmyCommand Command { get; }
     void Enter(BattleArmy[] armies);
     void Activate(NetworkArmyPlan plan);
-    ArmyTransfer[] Transfer(BattleArmy army, NetworkArmyTransferRequest request, long revision);
+    ArmyTransfer[] Transfer(BattleArmy army, NetworkArmyTransferRequest request, int planRevision);
     bool AssignReinforcement(CoopAgentInfo info);
     void OnPuppetRegistered(CoopAgentInfo info);
     void OnFallen(Agent agent);
@@ -30,7 +30,6 @@ public sealed class ArmyCombat : IArmyCombat
     private readonly Action<Action> enqueue;
     private readonly Func<BattleArmy, IArmyCommand> createCommand;
     private readonly Dictionary<string, IArmyCommand> commands = new();
-    private readonly HashSet<Guid> transferRequests = new();
     private bool disposed;
 
     public IArmyCommand Command => members.Army == null ? null : commands[members.Army.LeaderId];
@@ -66,7 +65,7 @@ public sealed class ArmyCombat : IArmyCombat
         var army = members.FindArmy(info.Agent);
         if (army == null || !commands[army.LeaderId].IsActive) return false;
         var slot = reserves.GetSlot((CoopAgentOrigin)info.Agent.Origin);
-        return commands[army.LeaderId].Assign(info, slot, active: true);
+        return commands[army.LeaderId].Assign(info, slot);
     }
 
     public void OnFallen(Agent agent)
@@ -89,11 +88,8 @@ public sealed class ArmyCombat : IArmyCombat
         });
     }
 
-    public ArmyTransfer[] Transfer(BattleArmy army, NetworkArmyTransferRequest request, long revision)
-    {
-        if (!transferRequests.Add(request.RequestId)) return null;
-        return commands[army.LeaderId].Transfer(request, revision);
-    }
+    public ArmyTransfer[] Transfer(BattleArmy army, NetworkArmyTransferRequest request, int planRevision) =>
+        commands[army.LeaderId].Transfer(request, planRevision);
 
     public void OnPuppetRegistered(CoopAgentInfo info)
     {

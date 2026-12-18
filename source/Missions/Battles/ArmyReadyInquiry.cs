@@ -31,7 +31,7 @@ internal sealed class ArmyReadyInquiry : IDisposable
         Hide();
         current = army;
         if (army == null) return;
-        var question = plans.HasLayout(army)
+        var question = plans.HasPlan(army)
             ? new TextObject("{=str_coop_army_start}Start the battle with the last confirmed deployment?")
             : new TextObject("{=str_coop_army_start_ai}Start the battle with the army under AI control?");
         InformationManager.ShowInquiry(new InquiryData(
