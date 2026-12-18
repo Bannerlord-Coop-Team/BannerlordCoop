@@ -413,10 +413,12 @@ internal class BattleHostHandler : IHandler
         });
     }
 
-    // [Server, game thread] Elects or joins the requester and serves its election-time reserves.
+    // [Server, game thread] Elects or joins the requester, finalizes an empty field battle, and serves its election-time reserves.
     private void ProcessHostRequest(string mapEventId, MapEvent mapEvent, string requesterId, NetPeer requester,
         bool hideoutStateReady)
     {
+        if (mapEvent.IsFinalized) return;
+
         if (hostRegistry.TryGet(mapEventId, out var existing))
         {
             // Host already elected. Record this player in the successor line, preferred hosts first, then join order
@@ -446,6 +448,16 @@ internal class BattleHostHandler : IHandler
         }
         else
         {
+            // Only pre-host field battles can be finalized here because later requests belong to an elected host,
+            // and other battle types have their own empty-side rules.
+            if (mapEvent.IsFieldBattle && reserveBuilder.HasEmptySide(mapEvent))
+            {
+                Logger.Warning("[BattleHost] Finalizing field battle {MapEventId}: the authoritative reserve has an empty side",
+                    mapEventId);
+                messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
+                return;
+            }
+
             // A leader's peer clears a frame before its departure runs, so a connected player already waiting still hosts
             // first. A connected leader asking takes over from the waiting players, unless it is still marked absent.
             var waiting = battleRuntimeStates.TryGetValue(mapEventId, out var runtimeState) ? runtimeState.HideoutHostCandidates : null;

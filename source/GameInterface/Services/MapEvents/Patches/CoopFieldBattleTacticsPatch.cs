@@ -1,4 +1,6 @@
 ﻿using HarmonyLib;
+using Common.Logging;
+using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -14,6 +16,8 @@ namespace GameInterface.Services.MapEvents.Patches;
 [HarmonyPatch(typeof(MissionCombatantsLogic), nameof(MissionCombatantsLogic.EarlyStart))]
 internal static class CoopFieldBattleTacticsPatch
 {
+    private static readonly ILogger Logger = LogManager.GetLogger(typeof(CoopFieldBattleTacticsPatch));
+
     [HarmonyTranspiler]
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
@@ -32,6 +36,11 @@ internal static class CoopFieldBattleTacticsPatch
         if (!BattleSpawnConfig.Enabled || !BattleSpawnGate.IsCoopBattleActive)
             return combatants.Max(getSkill);
 
-        return combatants.Select(getSkill).DefaultIfEmpty(0).Max();
+        // EarlyStart adds better tactics from skill 20 up, so 0 leaves the team with only the charge tactic.
+        var skills = combatants.Select(getSkill).ToList();
+        if (skills.Count > 0) return skills.Max();
+
+        Logger.Warning("[BattleSync] A side has no combatant while the field battle loads; its team only gets the charge tactic");
+        return 0;
     }
 }

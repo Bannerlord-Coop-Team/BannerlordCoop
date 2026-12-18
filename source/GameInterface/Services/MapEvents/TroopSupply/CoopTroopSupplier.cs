@@ -33,14 +33,13 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     {
         private readonly int[] partyOffsets;
         private readonly int[] partyCounts;
-        private readonly int playerOwnedPartyCount;
         private readonly bool ownsReceiverPlayerParty;
         private readonly int receiverPlayerRank;
         private readonly bool hasPlayerOwnedPartiesBefore;
         private readonly int[] supplyOrders;
 
         public bool IsPopulated { get; }
-        public int PlayerOwnedPartyCount => playerOwnedPartyCount;
+        public int PlayerOwnedPartyCount { get; }
         public long Revision { get; }
         public int BattleSize { get; }
         public int SideTotalTroops { get; }
@@ -59,7 +58,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             SideTotalTroops = sideTotalTroops;
             TotalTroops = totalTroops;
             SuppliedTroops = suppliedTroops;
-            this.playerOwnedPartyCount = playerOwnedPartyCount;
+            PlayerOwnedPartyCount = playerOwnedPartyCount;
             this.ownsReceiverPlayerParty = ownsReceiverPlayerParty;
             this.receiverPlayerRank = receiverPlayerRank;
             this.hasPlayerOwnedPartiesBefore = hasPlayerOwnedPartiesBefore;
@@ -85,15 +84,15 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             }
             if (TotalTroops >= total) return sideAllocation;
 
-            if (playerOwnedPartyCount > 0)
+            if (PlayerOwnedPartyCount > 0)
             {
-                if (sideAllocation < playerOwnedPartyCount)
+                if (sideAllocation < PlayerOwnedPartyCount)
                     return receiverPlayerRank >= 0 && receiverPlayerRank < sideAllocation ? 1 : 0;
 
                 int apportionmentTotal = hasPlayerOwnedPartiesBefore
-                    ? Math.Max(0, total - playerOwnedPartyCount)
+                    ? Math.Max(0, total - PlayerOwnedPartyCount)
                     : total;
-                int share = ApportionByInterval(sideAllocation - playerOwnedPartyCount, apportionmentTotal);
+                int share = ApportionByInterval(sideAllocation - PlayerOwnedPartyCount, apportionmentTotal);
                 if (ownsReceiverPlayerParty) share += 1;
                 return hasPlayerOwnedPartiesBefore
                     ? Math.Min(share, Math.Min(sideAllocation, TotalTroops))
@@ -509,8 +508,6 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     /// contributes only its <see cref="OwnedShareOf"/> that allocation.
     /// </summary>
     public int SideTotalTroops { get { lock (gate) { return sideTotalTroops; } } }
-
-    public int PlayerOwnedPartyCount { get { lock (gate) { return playerOwnedPartyCount; } } }
 
     public int BattleSize { get { lock (gate) { return battleSize; } } }
 

@@ -7,11 +7,8 @@ public readonly struct MapEventFinalizeAttempted : IEvent
 {
     public readonly MapEvent MapEvent;
 
-    public readonly bool OnlyIfSideEmpty;
-
-    public MapEventFinalizeAttempted(MapEvent mapEvent, bool onlyIfSideEmpty = false)
+    public MapEventFinalizeAttempted(MapEvent mapEvent)
     {
         MapEvent = mapEvent;
-        OnlyIfSideEmpty = onlyIfSideEmpty;
     }
 }
