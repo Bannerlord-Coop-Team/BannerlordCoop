@@ -41,7 +41,7 @@ public class CoopSiblingsModifierTests : IDisposable
     public void Dispose() => TestEnvironment.Dispose();
 
     [Fact]
-    public void Run_GivesDeadParentsAndAdultSiblingsInTownsfolkClothesWithAShareOfThePlayersSkillsAndBattleGearBelowThem_OnEveryMachine()
+    public void Run_GivesDeadParentsAndOutfittedAdultSiblings_OnEveryMachine()
     {
         using var clock = new MapClockScope();
         using var nativeState = new NativeHeroStateScope();
@@ -63,7 +63,11 @@ public class CoopSiblingsModifierTests : IDisposable
             hero.SetSkillValue(DefaultSkills.OneHanded, PlayerOneHanded);
 
             hero.BattleEquipment[EquipmentIndex.Body] = new EquipmentElement(SetUpBodyArmor(server, playerBattleBodyId, hero.Culture, 500));
-            var cultureItems = new MBList<ItemObject> { SetUpBodyArmor(server, battleBodyId, hero.Culture, 100) };
+            hero.BattleEquipment[EquipmentIndex.Horse] = new EquipmentElement(CreateHorse(hero.Culture, 500));
+            var cultureItems = new MBList<ItemObject>
+            {
+                SetUpBodyArmor(server, battleBodyId, hero.Culture, 100), CreateHorse(hero.Culture, 100),
+            };
             var culture = hero.Culture;
             var (previousTownsman, previousTownswoman) = (culture.Townsman, culture.Townswoman);
             culture.Townsman = CreateTownsfolk(SetUpBodyArmor(server, townsmanBodyId, culture, 50));
@@ -138,16 +142,20 @@ public class CoopSiblingsModifierTests : IDisposable
             Assert.InRange(sibling.Age, adultAge, HeroAge + CoopSiblingsModifier.MaxSiblingAgeGap + FractionalAgeSlack);
             Assert.Same(party, sibling.PartyBelongedTo);
             Assert.Same(battleBody, sibling.BattleEquipment[EquipmentIndex.Body].Item);
+            // The templates have no riding skill.
+            Assert.True(sibling.BattleEquipment[EquipmentIndex.Horse].IsEmpty);
             Assert.Same(sibling.IsFemale ? townswomanBody : townsmanBody, sibling.CivilianEquipment[EquipmentIndex.Body].Item);
             Assert.InRange(sibling.Level, 1, TemplateLevelBound);
             // The E2E campaign leaves skills out of the object manager, so their values never reach the clients here.
             if (!isServer) continue;
 
             Assert.True(sibling.GetSkillValue(DefaultSkills.Bow) > hero.GetSkillValue(DefaultSkills.Bow));
+            // Spread like the template's, which is better with a sword than a bow.
+            Assert.True(sibling.GetSkillValue(DefaultSkills.OneHanded) > sibling.GetSkillValue(DefaultSkills.Bow));
             int playerTotal = Skills.All.Sum(hero.GetSkillValue);
-            // Less a point a skill for rounding.
-            int minTotal = (int)(playerTotal * CoopSiblingsModifier.MinSkillShare) - Skills.All.Count;
-            Assert.InRange(Skills.All.Sum(sibling.GetSkillValue), Math.Max(1, minTotal), playerTotal);
+            // Rounding down takes up to a point from each of the template's two skills.
+            int minTotal = (int)(playerTotal * CoopSiblingsModifier.MinSkillShare) - 2;
+            Assert.InRange(Skills.All.Sum(sibling.GetSkillValue), minTotal, playerTotal);
         }
     }
 
@@ -159,6 +167,14 @@ public class CoopSiblingsModifierTests : IDisposable
         item.Value = value;
         return item;
     }
+
+    private static ItemObject CreateHorse(CultureObject culture, int value) => new ItemObject($"horse_{value}")
+    {
+        Type = ItemObject.ItemTypeEnum.Horse,
+        Culture = culture,
+        Value = value,
+        ItemComponent = new HorseComponent { IsRideable = true },
+    };
 
     private static CharacterObject CreateTownsfolk(ItemObject body)
     {

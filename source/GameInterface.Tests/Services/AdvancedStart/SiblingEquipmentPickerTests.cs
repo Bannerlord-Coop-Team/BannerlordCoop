@@ -48,12 +48,17 @@ public class SiblingEquipmentPickerTests
     }
 
     [Fact]
-    public void PickEquipment_GivesEachArmourSlotACheaperItemOfThePlayersTypeOrNothing()
+    public void PickEquipment_GivesEachArmourSlotACheaperEligibleItemOfThePlayersTypeOrNothing()
     {
         var genericBoots = CreateItem(ItemTypeEnum.LegArmor, 20);
         genericBoots.Culture = null;
         var neutralCape = CreateItem(ItemTypeEnum.Cape, 20);
         neutralCape.Culture = new BasicCultureObject { StringId = SiblingEquipmentPicker.NeutralCultureId };
+        var otherCulture = CreateItem(ItemTypeEnum.HeadArmor, 50);
+        otherCulture.Culture = new BasicCultureObject();
+        var unsellable = CreateItem(ItemTypeEnum.HeadArmor, 50);
+        unsellable.NotMerchandise = true;
+        var unusable = CreateItem(ItemTypeEnum.HeadArmor, 50);
         var player = CreateEquipment(
             (EquipmentIndex.Head, CreateItem(ItemTypeEnum.HeadArmor, 100)),
             (EquipmentIndex.Leg, CreateItem(ItemTypeEnum.LegArmor, 30)),
@@ -63,9 +68,10 @@ public class SiblingEquipmentPickerTests
             genericBoots, CreateItem(ItemTypeEnum.LegArmor, 40), neutralCape,
             // Worth the same as the player's helmet, which isn't less.
             CreateItem(ItemTypeEnum.HeadArmor, 100), CreateItem(ItemTypeEnum.HandArmor, 1),
+            otherCulture, unsellable, unusable,
         };
 
-        var picks = Pick(player, items);
+        var picks = Pick(player, items, canUse: item => item != unusable);
 
         Assert.Same(genericBoots, picks[(int)EquipmentIndex.Leg].Item);
         Assert.Same(neutralCape, picks[(int)EquipmentIndex.Cape].Item);
@@ -144,72 +150,56 @@ public class SiblingEquipmentPickerTests
     }
 
     [Theory]
-    // The player's sword can be copied.
-    [InlineData(false)]
-    // A sister can't use the player's sword, so she gets the cheapest melee weapon.
+    // The player's sword and armour can be copied.
     [InlineData(true)]
-    public void PickEquipment_GivesThePlayersOrTheCheapestMeleeWeapon_WhenNoneIsCheaper(bool isFemale)
+    // The sibling can't use them, so they get the cheapest they can.
+    [InlineData(false)]
+    public void PickEquipment_GivesThePlayersOrTheCheapestMeleeWeaponAndBodyArmour_WhenNoneIsCheaper(bool canUsePlayers)
     {
         var playerSword = CreateItem(ItemTypeEnum.OneHandedWeapon, 10);
-        playerSword.ItemFlags = isFemale ? ItemFlags.NotUsableByFemale : 0;
+        var playerBody = CreateItem(ItemTypeEnum.BodyArmor, 10);
         var cheapestMelee = CreateItem(ItemTypeEnum.Polearm, 20);
+        var cheapestBody = CreateItem(ItemTypeEnum.BodyArmor, 20);
         var player = CreateEquipment(
             (EquipmentIndex.Weapon0, playerSword),
             // The player's cheapest weapon, but not one to fight with up close.
-            (EquipmentIndex.Weapon1, CreateItem(ItemTypeEnum.Thrown, 1)));
-        var items = new List<ItemObject> { cheapestMelee, CreateItem(ItemTypeEnum.OneHandedWeapon, 30) };
+            (EquipmentIndex.Weapon1, CreateItem(ItemTypeEnum.Thrown, 1)),
+            (EquipmentIndex.Body, playerBody));
+        var items = new List<ItemObject>
+        {
+            CreateItem(ItemTypeEnum.OneHandedWeapon, 30), cheapestMelee, CreateItem(ItemTypeEnum.BodyArmor, 30), cheapestBody,
+        };
 
         for (int i = 0; i < 20; i++)
         {
-            var picks = SiblingEquipmentPicker.PickEquipment(player, items, culture, isFemale, canRide: true, AnyWeaponSkill);
+            var picks = Pick(player, items, canUse: item => canUsePlayers || (item != playerSword && item != playerBody));
 
             var weapons = WeaponSlots.Select(slot => picks[(int)slot].Item).Where(item => item != null);
-            Assert.Equal(new[] { isFemale ? cheapestMelee : playerSword }, weapons);
+            Assert.Equal(new[] { canUsePlayers ? playerSword : cheapestMelee }, weapons);
+            Assert.Same(canUsePlayers ? playerBody : cheapestBody, picks[(int)EquipmentIndex.Body].Item);
         }
     }
 
     [Theory]
     // A cheaper horse, with a cheaper harness for it.
-    [InlineData(HorseFamily, true)]
+    [InlineData(HorseFamily, true, true)]
     // A cheaper camel, which the only cheaper harness doesn't suit.
-    [InlineData(CamelFamily, false)]
-    public void PickEquipment_GivesAHarnessOnlyForAMountItSuits(int mountFamily, bool getsHarness)
+    [InlineData(CamelFamily, true, false)]
+    // A cheaper horse the sibling can't ride.
+    [InlineData(HorseFamily, false, false)]
+    public void PickEquipment_GivesAMountTheSiblingCanRide_AndAHarnessOnlyIfItSuits(int mountFamily, bool canRide, bool getsHarness)
     {
         var player = CreateEquipment(
             (EquipmentIndex.Horse, CreateMount(1000, HorseFamily)),
             (EquipmentIndex.HorseHarness, CreateHarness(500, HorseFamily)));
         var harness = CreateHarness(300, HorseFamily);
-        var items = new List<ItemObject> { CreateMount(800, mountFamily), harness };
+        var mount = CreateMount(800, mountFamily);
 
-        var picks = Pick(player, items);
+        var picks = Pick(player, new List<ItemObject> { mount, harness }, canUse: item => canRide || item != mount);
 
+        Assert.Equal(canRide ? mount : null, picks[(int)EquipmentIndex.Horse].Item);
         Assert.Equal(getsHarness ? harness : null, picks[(int)EquipmentIndex.HorseHarness].Item);
     }
-
-    [Fact]
-    public void WomensItems_AreCivilianItemsWomenWearFarMoreOftenThanMen()
-    {
-        var ladysShoe = CreateCivilianItem(ItemTypeEnum.LegArmor, 1);
-        var boots = CreateCivilianItem(ItemTypeEnum.LegArmor, 2);
-        var dress = CreateCivilianItem(ItemTypeEnum.BodyArmor, 3);
-        // Worn only by women, but battle gear.
-        var ladysArmour = CreateItem(ItemTypeEnum.BodyArmor, 4);
-        var characters = new List<(bool IsFemale, IEnumerable<ItemObject> Items)>();
-        // One woman in two wears the shoe, against one man in eight: four times as often.
-        characters.AddRange(Characters(isFemale: true, 1, ladysShoe, boots));
-        characters.AddRange(Characters(isFemale: true, 1, boots, dress, ladysArmour));
-        characters.AddRange(Characters(isFemale: false, 1, ladysShoe));
-        // Every woman wears the boots, against seven men in eight: not three times as often.
-        characters.AddRange(Characters(isFemale: false, 7, boots));
-
-        var womensItems = SiblingEquipmentPicker.WomensItems(characters);
-
-        Assert.Equal(new[] { ladysShoe, dress }, womensItems.OrderBy(item => item.Value));
-    }
-
-    private static IEnumerable<(bool IsFemale, IEnumerable<ItemObject> Items)> Characters(bool isFemale, int count,
-        params ItemObject[] items) =>
-        Enumerable.Repeat((isFemale, (IEnumerable<ItemObject>)items), count);
 
     private static Equipment CreateEquipment(params (EquipmentIndex Slot, ItemObject Item)[] slots)
     {
@@ -219,10 +209,9 @@ public class SiblingEquipmentPickerTests
         return equipment;
     }
 
-    private EquipmentElement[] Pick(Equipment player, List<ItemObject> items, Func<ItemObject, int>? weaponSkill = null) =>
-        SiblingEquipmentPicker.PickEquipment(player, items, culture, isFemale: false, canRide: true, weaponSkill ?? AnyWeaponSkill);
-
-    private static int AnyWeaponSkill(ItemObject item) => 1;
+    private EquipmentElement[] Pick(Equipment player, List<ItemObject> items, Func<ItemObject, bool>? canUse = null,
+        Func<ItemObject, int>? weaponSkill = null) =>
+        SiblingEquipmentPicker.PickEquipment(player, items, culture, canUse ?? (_ => true), weaponSkill ?? (_ => 1));
 
     private ItemObject CreateItem(ItemTypeEnum type, int value) =>
         new ItemObject($"{type}_{value}") { Type = type, Value = value, Culture = culture };

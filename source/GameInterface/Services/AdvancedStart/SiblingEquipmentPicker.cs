@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Helpers;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -12,8 +13,9 @@ namespace GameInterface.Services.AdvancedStart;
 /// <summary>Swaps a sibling's lord template gear, which outclasses most starts, for gear below the player's.</summary>
 public interface ISiblingEquipmentPicker : IGameAbstraction
 {
-    /// <summary>Server: townsfolk clothes, and battle gear of the sibling's culture cheaper than the player's.</summary>
-    void Outfit(Hero sibling, Hero player);
+    /// <summary>Server: townsfolk clothes, and battle gear of the sibling's culture cheaper than the player's.
+    /// Set the sibling's skills first, since they decide the weapons and horse.</summary>
+    void Outfit(Hero sibling, Hero player, CharacterObject townsfolk);
 }
 
 /// <inheritdoc cref="ISiblingEquipmentPicker"/>
@@ -49,84 +51,50 @@ internal class SiblingEquipmentPicker : ISiblingEquipmentPicker
         ItemTypeEnum.HeadArmor, ItemTypeEnum.BodyArmor, ItemTypeEnum.Cape,
     };
 
-    // How many times more often women wear an item than men before it counts as women's.
-    private const double WomensItemRatio = 3;
+    private readonly IWomensItemFinder womensItemFinder;
 
-    public void Outfit(Hero sibling, Hero player)
+    public SiblingEquipmentPicker(IWomensItemFinder womensItemFinder)
     {
-        IEnumerable<ItemObject> items = sibling.IsFemale ? Items.All : Items.All.Except(WomensItems(WornItems()));
-        bool canRide = sibling.GetSkillValue(DefaultSkills.Riding) > 0;
+        this.womensItemFinder = womensItemFinder;
+    }
+
+    public void Outfit(Hero sibling, Hero player, CharacterObject townsfolk)
+    {
+        bool CanUse(ItemObject item) =>
+            CharacterHelper.CanUseItem(sibling.CharacterObject, new EquipmentElement(item)) &&
+            (!item.HasHorseComponent || sibling.GetSkillValue(DefaultSkills.Riding) > 0);
         int WeaponSkill(ItemObject item) => item.RelevantSkill == null ? 0 : sibling.GetSkillValue(item.RelevantSkill);
-        var battlePicks = PickEquipment(player.BattleEquipment, items, sibling.Culture, sibling.IsFemale, canRide, WeaponSkill);
-        Replace(sibling.BattleEquipment, slot => battlePicks[slot]);
 
-        var townsfolk = sibling.IsFemale ? sibling.Culture.Townswoman : sibling.Culture.Townsman;
-        var outfit = townsfolk.RandomCivilianEquipment;
-        Replace(sibling.CivilianEquipment, slot => outfit[slot]);
-    }
+        IEnumerable<ItemObject> items = sibling.IsFemale ? Items.All : Items.All.Except(womensItemFinder.FindAll());
+        var battlePicks = PickEquipment(player.BattleEquipment, items, sibling.Culture, CanUse, WeaponSkill);
+        for (int slot = 0; slot < battlePicks.Length; slot++)
+            sibling.BattleEquipment[slot] = battlePicks[slot];
 
-    private static void Replace(Equipment equipment, Func<int, EquipmentElement> pickFor)
-    {
-        for (int slot = 0; slot < Equipment.EquipmentSlotLength; slot++)
-            equipment[slot] = pickFor(slot);
-    }
-
-    // Heroes are left out, so siblings already given an item can't make it look unisex.
-    private static IEnumerable<(bool IsFemale, IEnumerable<ItemObject> Items)> WornItems() =>
-        CharacterObject.All
-            .Where(character => !character.IsHero)
-            .Select(character => (character.IsFemale, character.AllEquipments
-                .SelectMany(equipment => Enumerable.Range(0, Equipment.EquipmentSlotLength).Select(slot => equipment[slot].Item))
-                .Where(item => item != null)));
-
-    // Few items are flagged NotUsableByMale, so it goes by who wears them. Only civilian ones, as the data's women skew noble.
-    internal static HashSet<ItemObject> WomensItems(IEnumerable<(bool IsFemale, IEnumerable<ItemObject> Items)> characters)
-    {
-        int women = 0, men = 0;
-        var wornByWomen = new Dictionary<ItemObject, int>();
-        var wornByMen = new Dictionary<ItemObject, int>();
-        foreach (var (isFemale, items) in characters)
-        {
-            if (isFemale) women++;
-            else men++;
-
-            var wornBy = isFemale ? wornByWomen : wornByMen;
-            foreach (var item in items.Distinct())
-                wornBy[item] = wornBy.TryGetValue(item, out var count) ? count + 1 : 1;
-        }
-
-        return new HashSet<ItemObject>(wornByWomen
-            .Where(pair => pair.Key.IsCivilian)
-            .Where(pair =>
-            {
-                double womenShare = (double)pair.Value / women;
-                double menShare = wornByMen.TryGetValue(pair.Key, out var byMen) ? (double)byMen / men : 0;
-                return womenShare >= WomensItemRatio * menShare;
-            })
-            .Select(pair => pair.Key));
+        sibling.CivilianEquipment.FillFrom(townsfolk.RandomCivilianEquipment, useSourceEquipmentType: false);
     }
 
     internal static EquipmentElement[] PickEquipment(Equipment playerEquipment, IEnumerable<ItemObject> allItems,
-        BasicCultureObject culture, bool isFemale, bool canRide, Func<ItemObject, int> weaponSkill)
+        BasicCultureObject culture, Func<ItemObject, bool> canUse, Func<ItemObject, int> weaponSkill)
     {
-        var unusable = isFemale ? ItemFlags.NotUsableByFemale : ItemFlags.NotUsableByMale;
-        var items = EligibleItems(allItems, culture, unusable);
-        var picks = PickCheaperItems(playerEquipment, items, canRide);
-        FillBody(picks, playerEquipment, items, unusable);
-        PickWeapons(picks, playerEquipment, items, unusable, weaponSkill);
+        var items = EligibleItems(allItems, culture, canUse);
+        var picks = PickCheaperItems(playerEquipment, items);
+        var body = (int)EquipmentIndex.Body;
+        if (picks[body].IsEmpty) picks[body] = PickFallbackBody(playerEquipment, items, canUse);
+        PickWeapons(picks, playerEquipment, items, canUse, weaponSkill);
         return picks;
     }
 
-    private static List<ItemObject> EligibleItems(IEnumerable<ItemObject> allItems, BasicCultureObject culture, ItemFlags unusable)
+    private static List<ItemObject> EligibleItems(IEnumerable<ItemObject> allItems, BasicCultureObject culture,
+        Func<ItemObject, bool> canUse)
     {
         return allItems
             .Where(item => item.Culture == null || item.Culture == culture || item.Culture.StringId == NeutralCultureId)
             .Where(item => !item.NotMerchandise)
-            .Where(item => !item.ItemFlags.HasAnyFlag(unusable))
+            .Where(canUse)
             .ToList();
     }
 
-    private static EquipmentElement[] PickCheaperItems(Equipment playerEquipment, List<ItemObject> items, bool canRide)
+    private static EquipmentElement[] PickCheaperItems(Equipment playerEquipment, List<ItemObject> items)
     {
         var picks = new EquipmentElement[Equipment.EquipmentSlotLength];
         for (int i = 0; i < picks.Length; i++)
@@ -134,7 +102,6 @@ internal class SiblingEquipmentPicker : ISiblingEquipmentPicker
             var slot = (EquipmentIndex)i;
             var playerElement = playerEquipment[slot];
             if (playerElement.IsEmpty || PrimaryWeaponSlots.Contains(slot)) continue;
-            if (slot == EquipmentIndex.Horse && !canRide) continue;
 
             var cheaper = CheaperOfType(items, playerElement.Item.ItemType, slot, playerEquipment)
                 .Where(item => MatchesPlayersClothing(item, playerElement) && FitsMount(slot, item, picks))
@@ -145,8 +112,13 @@ internal class SiblingEquipmentPicker : ISiblingEquipmentPicker
         return picks;
     }
 
-    private static bool MatchesPlayersClothing(ItemObject item, EquipmentElement playerElement) =>
-        !item.IsCivilian || !ClothingTypes.Contains(item.ItemType) || playerElement.IsEmpty || playerElement.Item.IsCivilian;
+    private static bool MatchesPlayersClothing(ItemObject item, EquipmentElement playerElement)
+    {
+        bool isTownClothing = item.IsCivilian && ClothingTypes.Contains(item.ItemType);
+        if (!isTownClothing) return true;
+
+        return playerElement.IsEmpty || playerElement.Item.IsCivilian;
+    }
 
     // The slot loop has already picked the horse, since Horse comes before HorseHarness.
     private static bool FitsMount(EquipmentIndex slot, ItemObject item, EquipmentElement[] picks)
@@ -157,56 +129,63 @@ internal class SiblingEquipmentPicker : ISiblingEquipmentPicker
         return !horse.IsEmpty && item.ArmorComponent.FamilyType == horse.Item.HorseComponent.Monster.FamilyType;
     }
 
-    private static void FillBody(EquipmentElement[] picks, Equipment playerEquipment, List<ItemObject> items, ItemFlags unusable)
+    // Nobody goes without body armour, so it can cost as much as the player's or more.
+    private static EquipmentElement PickFallbackBody(Equipment playerEquipment, List<ItemObject> items,
+        Func<ItemObject, bool> canUse)
     {
-        var body = EquipmentIndex.Body;
-        if (!picks[(int)body].IsEmpty) return;
+        var playerBody = playerEquipment[EquipmentIndex.Body];
+        if (!playerBody.IsEmpty && canUse(playerBody.Item)) return playerBody;
 
-        var playerBody = playerEquipment[body];
-        picks[(int)body] = CanUse(playerBody, unusable)
-            ? playerBody
-            : Cheapest(items, item => Equipment.IsItemFitsToSlot(body, item) && MatchesPlayersClothing(item, playerBody));
+        return Cheapest(items, item => Equipment.IsItemFitsToSlot(EquipmentIndex.Body, item) && MatchesPlayersClothing(item, playerBody));
     }
 
     private static void PickWeapons(EquipmentElement[] picks, Equipment playerEquipment, List<ItemObject> items,
-        ItemFlags unusable, Func<ItemObject, int> weaponSkill)
+        Func<ItemObject, bool> canUse, Func<ItemObject, int> weaponSkill)
     {
-        var playerSlots = PrimaryWeaponSlots
-            .Where(slot => !playerEquipment[slot].IsEmpty)
-            .DefaultIfEmpty(EquipmentIndex.Weapon0)
-            .ToList();
-        var slots = new Queue<EquipmentIndex>(playerSlots
-            .OrderBy(_ => MBRandom.RandomFloat)
-            .Take(MBRandom.RandomInt(1, playerSlots.Count + 1))
-            .OrderBy(slot => slot));
+        List<ItemObject> AmmoFor(ItemTypeEnum rangedType, EquipmentIndex ammoSlot) =>
+            CheaperOfType(items, GetAmmoTypeForItemType(rangedType), ammoSlot, playerEquipment);
 
-        var meleeSlot = slots.Dequeue();
-        picks[(int)meleeSlot] = PickMeleeWeapon(meleeSlot, playerEquipment, items, unusable, weaponSkill);
+        var slots = ChooseWeaponSlots(playerEquipment);
+        picks[(int)slots[0]] = PickMeleeWeapon(slots[0], playerEquipment, items, canUse, weaponSkill);
 
-        while (slots.Count > 0)
+        for (int i = 1; i < slots.Count; i++)
         {
-            var slot = slots.Dequeue();
-            List<ItemObject> AmmoFor(ItemTypeEnum type) =>
-                CheaperOfType(items, GetAmmoTypeForItemType(type), slots.Peek(), playerEquipment);
-
+            var slot = slots[i];
+            int next = i + 1;
             bool hasShield = picks.Any(pick => pick.Item?.ItemType == ItemTypeEnum.Shield);
             var types = WeaponTypes
                 .Where(type => type != ItemTypeEnum.Shield || !hasShield)
                 // A ranged weapon only when the next slot can take its ammo.
-                .Where(type => !RangedWeaponTypes.Contains(type) || (slots.Count > 0 && AmmoFor(type).Count > 0));
+                .Where(type => !RangedWeaponTypes.Contains(type) || (next < slots.Count && AmmoFor(type, slots[next]).Count > 0));
             var weapon = PickBySkill(types, type => CheaperOfType(items, type, slot, playerEquipment), weaponSkill);
             if (weapon == null) continue;
 
             picks[(int)slot] = new EquipmentElement(weapon);
             if (!RangedWeaponTypes.Contains(weapon.ItemType)) continue;
 
-            picks[(int)slots.Peek()] = new EquipmentElement(AmmoFor(weapon.ItemType).GetRandomElement());
-            slots.Dequeue();
+            picks[(int)slots[next]] = new EquipmentElement(AmmoFor(weapon.ItemType, slots[next]).GetRandomElement());
+            // The ammo took the next slot.
+            i++;
         }
     }
 
+    // A random number of the slots the player has filled, in order.
+    private static List<EquipmentIndex> ChooseWeaponSlots(Equipment playerEquipment)
+    {
+        var playerSlots = PrimaryWeaponSlots
+            .Where(slot => !playerEquipment[slot].IsEmpty)
+            .DefaultIfEmpty(EquipmentIndex.Weapon0)
+            .ToList();
+        return playerSlots
+            .OrderBy(_ => MBRandom.RandomFloat)
+            .Take(MBRandom.RandomInt(1, playerSlots.Count + 1))
+            .OrderBy(slot => slot)
+            .ToList();
+    }
+
+    // Nobody goes without a melee weapon, so it can cost as much as the player's or more.
     private static EquipmentElement PickMeleeWeapon(EquipmentIndex slot, Equipment playerEquipment, List<ItemObject> items,
-        ItemFlags unusable, Func<ItemObject, int> weaponSkill)
+        Func<ItemObject, bool> canUse, Func<ItemObject, int> weaponSkill)
     {
         List<ItemObject> CandidatesOf(ItemTypeEnum type) => CheaperOfType(items, type, slot, playerEquipment);
 
@@ -217,7 +196,7 @@ internal class SiblingEquipmentPicker : ISiblingEquipmentPicker
 
         var playersMelee = PrimaryWeaponSlots
             .Select(playerSlot => playerEquipment[playerSlot])
-            .Where(element => CanUse(element, unusable) && MeleeWeaponTypes.Contains(element.Item.ItemType))
+            .Where(element => !element.IsEmpty && canUse(element.Item) && MeleeWeaponTypes.Contains(element.Item.ItemType))
             .OrderBy(element => element.ItemValue)
             .ToList();
         if (playersMelee.Count > 0) return playersMelee[0];
@@ -246,9 +225,6 @@ internal class SiblingEquipmentPicker : ISiblingEquipmentPicker
                            Equipment.IsItemFitsToSlot(slot, item))
             .ToList();
     }
-
-    private static bool CanUse(EquipmentElement playerElement, ItemFlags unusable) =>
-        !playerElement.IsEmpty && !playerElement.Item.ItemFlags.HasAnyFlag(unusable);
 
     private static EquipmentElement Cheapest(List<ItemObject> items, Func<ItemObject, bool> fits) =>
         new EquipmentElement(items.Where(fits).OrderBy(item => item.Value).FirstOrDefault());

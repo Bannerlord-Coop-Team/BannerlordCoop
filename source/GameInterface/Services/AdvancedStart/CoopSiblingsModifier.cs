@@ -3,7 +3,6 @@ using GameInterface.Services.Heroes;
 using SandBox.AdvancedStartOptions;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Extensions;
@@ -48,9 +47,11 @@ internal sealed class CoopSiblingsModifier : IAdvancedStartModifier
 
     public void Run(Hero hero, int value)
     {
-        // Both looked up before anything is created, so a culture missing either leaves the hero untouched.
+        // Looked up before anything is created, so a culture missing any leaves the hero untouched.
         var maleTemplates = relativeCreator.GetLordTemplates(hero.Culture);
         var femaleTemplates = relativeCreator.GetFemaleWandererTemplates(hero.Culture);
+        var townsman = GetTownsfolk(hero.Culture, isFemale: false);
+        var townswoman = GetTownsfolk(hero.Culture, isFemale: true);
 
         if (hero.Father == null) hero.Father = CreateDeadParent(hero, maleTemplates);
         if (hero.Mother == null) hero.Mother = CreateDeadParent(hero, femaleTemplates);
@@ -60,9 +61,18 @@ internal sealed class CoopSiblingsModifier : IAdvancedStartModifier
             bool isFemale = MBRandom.RandomFloat < 0.5f;
             var sibling = CreateSibling(hero, isFemale ? femaleTemplates : maleTemplates);
             ScaleSkills(sibling, hero);
-            equipmentPicker.Outfit(sibling, hero);
+            equipmentPicker.Outfit(sibling, hero, isFemale ? townswoman : townsman);
             AddHeroToPartyAction.Apply(sibling, hero.PartyBelongedTo);
         }
+    }
+
+    private static CharacterObject GetTownsfolk(CultureObject culture, bool isFemale)
+    {
+        var townsfolk = isFemale ? culture.Townswoman : culture.Townsman;
+        if (townsfolk?.RandomCivilianEquipment == null)
+            throw new InvalidOperationException($"Culture {culture.StringId} has no {(isFemale ? "townswoman" : "townsman")} with a civilian outfit to dress a sibling in");
+
+        return townsfolk;
     }
 
     private Hero CreateDeadParent(Hero hero, List<CharacterObject> templates)
@@ -95,18 +105,20 @@ internal sealed class CoopSiblingsModifier : IAdvancedStartModifier
         // Perks are cleared per skill the hero has, so before any skill drops to 0.
         sibling.ClearPerks();
 
-        int playerTotal = Skills.All.Sum(player.GetSkillValue);
-        int templateTotal = Skills.All.Sum(sibling.GetSkillValue);
         float share = MBRandom.RandomFloatRanged(MinSkillShare, 1f);
-        // Never above the template's own skills.
-        float scale = templateTotal == 0 ? 0 : Math.Min(1f, playerTotal * share / templateTotal);
+        float scale = SkillScale(player.HeroDeveloper.GetTotalSkillPoints(), sibling.HeroDeveloper.GetTotalSkillPoints(), share);
         foreach (var skill in Skills.All)
             sibling.SetSkillValue(skill, (int)(sibling.GetSkillValue(skill) * scale));
 
+        // Level, attributes and focus still match the template's skills, so rebuild them from the scaled ones.
         var developer = sibling.HeroDeveloper;
         developer.ClearFocuses();
         sibling.ClearAttributes();
         developer.ClearHeroLevel();
         developer.InitializeHeroDeveloper();
     }
+
+    // Never above the template's own skills.
+    internal static float SkillScale(int playerTotal, int templateTotal, float share) =>
+        templateTotal == 0 ? 0 : Math.Min(1f, playerTotal * share / templateTotal);
 }
