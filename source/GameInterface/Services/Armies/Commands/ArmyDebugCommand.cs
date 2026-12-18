@@ -1,7 +1,10 @@
 ﻿using Common.Commands;
 using Common;
 using Common.Extensions;
+using Common.Messaging;
+using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Party.Commands;
 using GameInterface.Utils.Commands;
 using System;
 using System.Collections.Generic;
@@ -291,7 +294,7 @@ public class ArmyDebugCommand
 
         public string Name => "mobile_party_add";
 
-        public string Description => "Adds a mobile party to an army.";
+        public string Description => "Adds a mobile party to an army. Add attach to fully join the army, as the Join Army menu does, so the party fights in its battles.";
 
         public CoopCommandSide Side => CoopCommandSide.Both;
 
@@ -299,6 +302,7 @@ public class ArmyDebugCommand
         {
             new ExpectedArgs("army_id", "Army name or id; quote names with spaces."),
             new ExpectedArgs("mobile_party_id", "Mobile party name or id; quote names with spaces."),
+            new ExpectedArgs("attach", "attach, on the server only: also moves the party to the army leader and attaches it.", isRequired: false),
         };
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
@@ -317,12 +321,52 @@ public class ArmyDebugCommand
 
             var armyId = resolver.DisplayId(army);
 
+            if (args.Count == 3)
+            {
+                return string.Equals(args[2], "attach", StringComparison.OrdinalIgnoreCase)
+                    ? JoinArmy(mobileParty, army)
+                    : Failed("The optional argument must be 'attach'.");
+            }
+
             mobileParty.Army = army;
 
             stringBuilder.AppendLine($"Added {mobileParty.Name} to {armyId}");
 
             return Succeeded(stringBuilder.ToString());
         }
+
+        // Joins with patches live on the server, so membership and the attachment replicate to every client.
+        private CoopCommandResult JoinArmy(MobileParty party, Army army)
+        {
+            if (ModInformation.IsClient)
+                return Failed("Run attach on the server.");
+
+            var leader = army.LeaderParty;
+            string partyId = resolver.DisplayId(party);
+            string leaderId = resolver.DisplayId(leader);
+            if (party == leader)
+                return Failed($"Party {partyId} leads this army.");
+            if (party.AttachedTo == leader)
+                return Failed($"Party {partyId} is already attached to {leaderId}.");
+            if (party.Army != null && party.Army != army)
+                return Failed($"Party {partyId} is in another army, {resolver.DisplayId(party.Army)}.");
+            if (party.MapFaction != leader.MapFaction)
+                return Failed($"Party {partyId} must be in the army's faction, {leader.MapFaction?.StringId}.");
+            if (!IsFreeOnTheMap(party) || !IsFreeOnTheMap(leader) || party.IsCurrentlyAtSea != leader.IsCurrentlyAtSea)
+                return Failed($"Party {partyId} and leader {leaderId} must both be active, outside battles, sieges and settlements, and both on land or both at sea.");
+
+            PartyCommands.MovePartyToPosition(party, leader.Position.X, leader.Position.Y, leader.Position.IsOnLand);
+            party.Army = army;
+            // Clients attach from this message because only that path refreshes the owner's army view.
+            MessageBroker.Instance.Publish(party, new MobilePartyInArmyAdded(army, party, true));
+            army.AddPartyToMergedParties(party);
+
+            return Succeeded($"Joined {partyId} to {resolver.DisplayId(army)}; attachedTo={leaderId}; " +
+                $"attachedParties={string.Join(",", leader.AttachedParties.Select(resolver.DisplayId))}");
+        }
+
+        private static bool IsFreeOnTheMap(MobileParty party) =>
+            party.IsActive && party.MapEvent == null && party.CurrentSettlement == null && party.BesiegerCamp == null;
     }
 
     // coop.debug.army.mobile_party_remove Army_Created_1 lord_1_3_party_1

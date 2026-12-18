@@ -256,7 +256,7 @@ internal class PartyCommands
     }
 
     // Moves a party to an exact map position in Hold mode and announces the forced position change.
-    private static CoopCommandResult MovePartyToPosition(MobileParty party, float positionX, float positionY, bool isOnLand)
+    internal static CoopCommandResult MovePartyToPosition(MobileParty party, float positionX, float positionY, bool isOnLand)
     {
         party.Position = new CampaignVec2(new TaleWorlds.Library.Vec2(positionX, positionY), isOnLand);
         party.SetMoveModeHold();

@@ -1,0 +1,49 @@
+﻿#if DEBUG
+using Common.Commands;
+using E2E.Tests.Services.MapEvents;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
+using Xunit.Abstractions;
+
+namespace E2E.Tests.Services.Armies;
+
+public class ArmyJoinCommandTests : MapEventTestBase
+{
+    public ArmyJoinCommandTests(ITestOutputHelper output) : base(output) { }
+
+    [Fact]
+    public void Attach_AttachesAPlayerPartyOnceToTheLeaderOnEveryPeer()
+    {
+        string armyId = TestEnvironment.CreateRegisteredObject<Army>();
+        string partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        string heroId = TestEnvironment.CreateRegisteredObject<Hero>();
+        RegisterAsPlayerParty("member", heroId, partyId);
+        var owner = Clients.First();
+        owner.Call(() => Campaign.Current.MainParty = owner.GetRegisteredObject<MobileParty>(partyId));
+
+        CoopCommandResult? result = null;
+        Server.Call(() =>
+        {
+            var leader = Server.GetRegisteredObject<Army>(armyId).LeaderParty;
+            var party = Server.GetRegisteredObject<MobileParty>(partyId);
+            party.ActualClan = leader.ActualClan;
+            result = Server.Resolve<ICoopCommandRegistry>().ProcessCommand("coop.debug.army.mobile_party_add",
+                new CoopCommandArgsFactory().FromValues(new[] { armyId, partyId, "attach" }));
+        });
+
+        Assert.True(result!.Succeeded, result.Output);
+        foreach (var instance in Clients.Append(Server))
+        {
+            instance.Call(() =>
+            {
+                var army = instance.GetRegisteredObject<Army>(armyId);
+                var party = instance.GetRegisteredObject<MobileParty>(partyId);
+                Assert.Same(army, party.Army);
+                Assert.Single(army.Parties, member => member == party);
+                Assert.Same(army.LeaderParty, party.AttachedTo);
+                Assert.Same(party, Assert.Single(army.LeaderParty.AttachedParties));
+            });
+        }
+    }
+}
+#endif
