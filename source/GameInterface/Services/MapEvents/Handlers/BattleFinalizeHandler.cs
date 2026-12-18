@@ -36,12 +36,23 @@ using TaleWorlds.Core;
 
 namespace GameInterface.Services.MapEvents.Handlers;
 
+/// <summary>[Server] Finalizes a map event right away and says whether it worked.</summary>
+public interface IServerMapEventFinalizer
+{
+    /// <summary>
+    /// Finalizes <paramref name="mapEvent"/> on the game thread and closes every involved player's encounter, as a
+    /// server-local finalize request does. Returns whether the map event is finalized afterwards.
+    /// </summary>
+    bool TryFinalize(MapEvent mapEvent);
+}
+
 /// <summary>
 /// Owns finalizing a map event and tearing its encounter down (split out of <see cref="BattleHandler"/>). The
 /// server finalizes on an explicit leave (<see cref="NetworkMapEventFinalizeAttempted"/>) and automatically on a
 /// concluded victory (<see cref="MapEventConcluded"/>), deduping so <c>FinalizeEventAux</c> never runs twice, and
 /// tells every involved player to close its encounter (<see cref="NetworkClosePvpEncounter"/>). The requester-only
-/// <see cref="NetworkMapEventFinalized"/> reply remains as the no-player-party fallback.
+/// <see cref="NetworkMapEventFinalized"/> reply remains as the no-player-party fallback. It is also the server's
+/// <see cref="IServerMapEventFinalizer"/>, for callers that need to know whether the finalize worked.
 /// </summary>
 internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
 {
@@ -202,7 +213,7 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
     private bool FinalizeAndCloseEncounters(MapEvent mapEvent, string mapEventId)
     {
         if (MapEventConfig.Debug)
-            mapEventLogger.DebugMapEvent(mapEvent, "Handling network map event finalize attempted. Finalizing map event.");
+            mapEventLogger.DebugMapEvent(mapEvent, "Finalizing map event.");
 
         var playerPartyIds = FinalizeAndCollectPlayers(mapEvent);
 

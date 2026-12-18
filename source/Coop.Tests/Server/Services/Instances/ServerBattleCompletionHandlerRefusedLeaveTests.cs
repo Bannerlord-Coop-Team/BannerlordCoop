@@ -6,6 +6,7 @@ using Coop.Core.Server.Services.Instances.Handlers;
 using Coop.Tests.Mocks;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -40,8 +41,8 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     private readonly Mock<IBattleHostRegistry> hostRegistry = new();
     private readonly Mock<IServerMapEventFinalizer> finalizer = new();
     private int finalizeAttempts;
-    // Which finalize attempt succeeds; none by default, as this fixture's map event can't finalize.
-    private int finalizesOnAttempt = int.MaxValue;
+    // The finalizer mock reports a failed finalize unless a test changes this.
+    private bool finalizeSucceeds;
     private readonly BattleCompletionTracker tracker = new();
     private readonly TestNetwork network = new();
     private readonly PlayerManager playerManager;
@@ -65,7 +66,9 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         var mapEvent = this.mapEvent;
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(MapEventId, out mapEvent)).Returns(true);
         objectManager.Setup(manager => manager.TryGetObject(MapEventId, out mapEvent)).Returns(true);
-        finalizer.Setup(f => f.TryFinalize(It.IsAny<MapEvent>())).Returns(() => ++finalizeAttempts >= finalizesOnAttempt);
+        finalizer.Setup(f => f.TryFinalize(It.IsAny<MapEvent>()))
+            .Callback(() => finalizeAttempts++)
+            .Returns(() => finalizeSucceeds);
 
         handler = new ServerBattleCompletionHandler(
             broker,
@@ -121,7 +124,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Retreats(leaderPeer, LeaderControllerId);
         Retreats(hostPeer, HostControllerId);
         Assert.Equal(1, finalizeAttempts);
-        finalizesOnAttempt = 2;
+        finalizeSucceeds = true;
 
         Publish(this, new CampaignTick());
 
