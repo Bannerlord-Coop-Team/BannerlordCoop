@@ -22,7 +22,7 @@ internal class CoopAllowPlayerDeploymentPatch
 
         var mission = Mission.Current;
         // A sally-out defender never gets an initialized Order of Battle.
-        if (mission == null || (mission.IsSallyOutBattle && mission.PlayerTeam.Side != BattleSideEnum.Attacker))
+        if (mission.IsSallyOutBattle && mission.PlayerTeam.Side != BattleSideEnum.Attacker)
         {
             __result = false;
             return;
@@ -34,7 +34,8 @@ internal class CoopAllowPlayerDeploymentPatch
         __result = planning || LocalPlayerHeroOnField(mission);
     }
 
-    private static bool LocalPlayerHeroOnField(Mission mission)
+    // A wounded or downed player can enter a battle without a live hero to command the formations.
+    internal static bool LocalPlayerHeroOnField(Mission mission)
     {
         var heroCharacter = Hero.MainHero?.CharacterObject;
         if (heroCharacter == null)
