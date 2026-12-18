@@ -160,8 +160,8 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
     [InlineData(false, 0L, true, false)]
     [InlineData(true, 0L, false, false)]
     [InlineData(true, 1234L, false, true)]
-    public void PuppetHit_SendsOnlyImpactHintsToEveryPeer_AndOtherBlowsToTheVictimOwner(
-        bool missile, long shotSequence, bool riderKeyedMount, bool expectBroadcast)
+    public void PuppetHit_SendsTheBlowToTheVictimOwner_AndMissileHintsToTheOtherPeers(
+        bool missile, long shotSequence, bool riderKeyedMount, bool expectHint)
     {
         using var fixture = new MissionEngineFixture();
         var attacker = Clients.First();
@@ -191,16 +191,15 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
             var network = Assert.IsType<MockBattleNetwork>(attacker.Resolve<IBattleNetwork>());
             var routed = Assert.Single(network.NetworkSentMessages.OfType<NetworkApplyBattleDamage>());
             Assert.Equal(riderKeyedMount, routed.IsMount);
-            if (expectBroadcast)
-            {
-                Assert.Empty(network.DirectMessageSends);
-            }
+            var direct = Assert.Single(network.DirectMessageSends);
+            Assert.Equal("owner", direct.ControllerId);
+            Assert.Same(routed, direct.Message);
+
+            var hints = network.NetworkSentMessages.OfType<NetworkMissileImpactHint>().ToArray();
+            if (expectHint)
+                Assert.Equal(shotSequence, Assert.Single(hints).MissileShotSequence);
             else
-            {
-                var direct = Assert.Single(network.DirectMessageSends);
-                Assert.Equal("owner", direct.ControllerId);
-                Assert.Same(routed, direct.Message);
-            }
+                Assert.Empty(hints);
 
             GC.KeepAlive(controller);
         });
