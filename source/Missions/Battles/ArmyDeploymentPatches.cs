@@ -113,9 +113,10 @@ internal static class ArmyDeploymentPatches
     [HarmonyPrefix, HarmonyPatch(typeof(OrderController), nameof(OrderController.SetOrderWithFormationAndNumber))]
     private static bool Transfer(OrderController __instance, OrderType orderType, Formation orderFormation, int number)
     {
-        if (orderType != OrderType.Transfer || __instance != Mission.Current?.PlayerTeam?.PlayerOrderController) return true;
-        var battle = Mission.Current.GetMissionBehavior<CoopBattleController>();
+        if (orderType != OrderType.Transfer) return true;
+        var battle = Mission.Current?.GetMissionBehavior<CoopBattleController>();
         if (battle == null || !battle.ArmyDeployment.IsActive) return true;
+        if (__instance != Mission.Current.PlayerTeam?.PlayerOrderController) return true;
         var sources = __instance.SelectedFormations.Select(f => (int)f.FormationIndex).ToArray();
         battle.ArmyPlans.RequestTransfer(sources, (int)orderFormation.FormationIndex, number);
         return false;
@@ -128,9 +129,8 @@ internal static class ArmyDeploymentPatches
         new[] { typeof(Formation), typeof(Agent) })]
     private static bool AllowPlacement(OrderController __instance, Formation formation)
     {
-        var mission = Mission.Current;
-        if (__instance != mission?.PlayerTeam?.PlayerOrderController) return true;
         var deployment = LocalArmyControls;
-        return deployment == null || deployment.CanSelectFormation((int)formation.FormationIndex);
+        if (deployment == null || __instance != Mission.Current.PlayerTeam?.PlayerOrderController) return true;
+        return deployment.CanSelectFormation((int)formation.FormationIndex);
     }
 }
