@@ -57,7 +57,7 @@ public class ArmyReserves : IArmyReserves
     {
         foreach (var formation in formations)
         {
-            if (formation.Slot < 0) continue;
+            if (formation.IsUnassigned) continue;
             foreach (var id in formation.Agents ?? Array.Empty<Guid>())
             {
                 if (!registry.TryGetAgentInfo(id, out var info) || info.Agent.Character.IsHero) continue;

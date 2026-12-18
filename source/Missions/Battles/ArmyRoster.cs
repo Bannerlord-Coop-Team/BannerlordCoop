@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using GameInterface.Services.MapEvents;
 using Missions.Messages;
+using Missions.Services.Network;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -42,6 +43,8 @@ public sealed class ArmyRoster : IArmyRoster
     private readonly IArmyReserves reserves;
     private readonly Action endMission;
     private readonly IArmyRecovery recovery;
+    private readonly IArmySupply supply;
+    private readonly IMissionContext missionContext;
     private readonly HashSet<string> waitingFor = new();
     private readonly Dictionary<Guid, string> pendingAgents = new();
     private float pendingSeconds;
@@ -57,7 +60,7 @@ public sealed class ArmyRoster : IArmyRoster
 
     public ArmyRoster(IBattleNetwork network, IMessageBroker broker, IBattleSession session, IArmyRosterMembers members,
         INetworkAgentRegistry registry, IBattleAgentSpawnBatchCodec codec, IArmyReserves reserves,
-        IArmyRecovery recovery, Action endMission)
+        IArmyRecovery recovery, IArmySupply supply, IMissionContext missionContext, Action endMission)
     {
         this.network = network;
         this.broker = broker;
@@ -67,6 +70,8 @@ public sealed class ArmyRoster : IArmyRoster
         this.codec = codec;
         this.reserves = reserves;
         this.recovery = recovery;
+        this.supply = supply;
+        this.missionContext = missionContext;
         this.endMission = endMission;
     }
 
@@ -90,6 +95,8 @@ public sealed class ArmyRoster : IArmyRoster
 
     public bool Depart(string controllerId, ArmyDeparture reason)
     {
+        // The campaign may already have announced a return since the host sent this snapshot.
+        if (reason == ArmyDeparture.Replayed && missionContext.ControllersInMission.Contains(controllerId)) return false;
         if (!members.Depart(controllerId, reason)) return false;
         waitingFor.Remove(controllerId);
         if (reason == ArmyDeparture.Withdrawn)
@@ -130,7 +137,7 @@ public sealed class ArmyRoster : IArmyRoster
     private void SendRoster(Func<string, List<BattleAgentSpawnData>> buildRecords, string[] recipients)
     {
         var records = buildRecords(session.OwnControllerId);
-        var parties = recovery.GetGrants(Army).Select(p => p.Remaining()).ToArray();
+        var parties = supply.GetGrants(Army).Select(p => p.Remaining()).ToArray();
         reserves.Register(parties);
         var preview = new NetworkArmyRoster(session.InstanceId, session.OwnControllerId,
             records.Select(r => r.AgentId).ToArray(), parties);
@@ -150,7 +157,7 @@ public sealed class ArmyRoster : IArmyRoster
         }
         var survivors = members.Survivors(Army);
         var replay = new NetworkArmyRecoveryRoster(session.InstanceId, session.OwnControllerId,
-            records.Select(r => r.AgentId).ToArray(), recovery.GetGrants(Army), survivors);
+            records.Select(r => r.AgentId).ToArray(), supply.GetGrants(Army), survivors);
         recovery.RecordRecovery(replay);
         SendBatches(records, recipients, replay);
     }
@@ -191,7 +198,7 @@ public sealed class ArmyRoster : IArmyRoster
     public void ReceivePlan(NetworkArmyPlan plan)
     {
         recovery.Finish();
-        if (plan.Phase == ArmyPlanPhase.Initial)
+        if (plan.Phase == ArmyPlanPhase.Recovering)
         {
             foreach (var slot in plan.Layout.Formations ?? Array.Empty<ArmyFormation>())
                 ExpectAgents(slot.Agents, plan.LeaderId);

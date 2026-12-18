@@ -175,17 +175,18 @@ public class CoopBattleController : CoopMissionController
         var armyReserves = new ArmyReserves(registry, casualties);
         var rosterMembers = new ArmyMembership(session);
         members = rosterMembers;
-        var recovery = new ArmyRecovery(network, session, members, registry, armyReserves, hostEpochPolicy,
-            CoopTroopSupplierRegistry.GetSuppliers, AbortDeployment);
+        var supply = new ArmySupply(network, session, armyReserves, CoopTroopSupplierRegistry.GetSuppliers);
+        var recovery = new ArmyRecovery(network, session, members, registry, armyReserves, hostEpochPolicy, AbortDeployment);
         armyRoster = new ArmyRoster(network, messageBroker, session, rosterMembers, registry, spawnBatchCodec, armyReserves,
-            recovery, AbortDeployment);
+            recovery, supply, missionContext, AbortDeployment);
         ArmyCombat = new ArmyCombat(members, armyReserves, EnqueueArmyAction, army =>
             new ArmyCommand(session, coopMissionComponent, formationAssigner, playerManager, army, members.IsUnavailable));
-        ArmyPlans = new ArmyPlanCoordinator(network, messageBroker, session, hostEpochPolicy, members, armyRoster, recovery, ArmyCombat);
+        ArmyPlans = new ArmyPlanCoordinator(network, messageBroker, session, hostEpochPolicy, members, armyRoster,
+            recovery, supply, ArmyCombat);
         armyReadyInquiry = new ArmyReadyInquiry(ArmyPlans);
         ArmyDeployment = new ArmyDeployment(messageBroker, session, registry, formationAssigner,
             recovery, members, armyRoster, armyReserves, ArmyPlans, () => ArmyCombat.Command,
-            EnqueueArmyAction, () => Mission.Current?.GetMissionBehavior<DeploymentHandler>()?.FinishDeployment());
+            EnqueueArmyAction, FinishArmyDeployment);
         var deployment = new BattleDeploymentCoordinator(network, messageBroker, session, ArmyDeployment);
         Deployment = deployment;
         coopMissionComponent.AgentMovementHandler.ConfigurePlacement(agent => !deployment.IsCommitted && members.IsOwnArmyAgent(agent));
@@ -292,6 +293,17 @@ public class CoopBattleController : CoopMissionController
     }
 
     private static void EnqueueArmyAction(Action action) => GameThread.EnqueueSafe(action, context: nameof(CoopBattleController));
+
+    private void FinishArmyDeployment()
+    {
+        var handler = Mission.Current?.GetMissionBehavior<DeploymentHandler>();
+        if (handler == null)
+        {
+            Logger.Error("[BattleSync] Missing deployment handler while finishing army deployment for {Instance}", Session.InstanceId);
+            return;
+        }
+        handler.FinishDeployment();
+    }
 
     private void AbortDeployment()
     {

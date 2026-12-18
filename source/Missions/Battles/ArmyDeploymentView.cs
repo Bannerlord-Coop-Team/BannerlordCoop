@@ -48,8 +48,7 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
         foreach (var hero in view._allHeroes)
         {
             hero.IsMainHero = hero.Agent == Mission.Current.InitialPlayerAgent;
-            bool leaderMayMove = deployment.IsLeader && deployment.IsOwnArmyAgent(hero.Agent) && !deployment.IsPlayerHero(hero.Agent);
-            hero.IsDisabled = !hero.IsMainHero && !leaderMayMove;
+            hero.IsDisabled = !hero.IsMainHero && !deployment.CanMoveNpc(hero.Agent);
         }
 
         RefreshPermissions();
@@ -105,14 +104,12 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
         var hero = view.LastSelectedHeroItem;
         foreach (var item in view._allFormations)
         {
-            item.IsAcceptingCaptain = view.SelectedHeroCount == 1 && item.HasFormation && CanTakeCaptainSeat(hero, item);
+            item.IsAcceptingCaptain = view.SelectedHeroCount == 1 && item.HasFormation
+                && deployment.CanTakeCaptainSeat(hero.IsMainHero, item.Captain?.Agent);
             if (!deployment.IsLeader)
                 item.IsAcceptingHeroTroops = item.IsAcceptingCaptain && !item.HeroTroops.Contains(hero);
         }
     }
-
-    private bool CanTakeCaptainSeat(OrderOfBattleHeroItemVM hero, OrderOfBattleFormationItemVM target) =>
-        hero.IsMainHero || (deployment.CanEdit && !deployment.IsPlayerHero(target.Captain.Agent));
 
     public void ReleaseHeroes() => AcceptHeroes(null, captain: false);
 
@@ -126,10 +123,10 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
 
         foreach (var hero in view._selectedHeroes)
         {
-            if (hero.IsDisabled || (captain && !CanTakeCaptainSeat(hero, target))) continue;
+            if (hero.IsDisabled || (captain && !deployment.CanTakeCaptainSeat(hero.IsMainHero, target.Captain?.Agent))) continue;
             if (hero.IsMainHero)
             {
-                deployment.RequestClaim(target?.Formation.Index ?? -1, captain);
+                deployment.RequestClaim(target?.Formation.Index ?? ArmyFormation.UnassignedSlot, captain);
             }
             else if (deployment.CanEdit)
             {
@@ -176,7 +173,7 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
     {
         foreach (var slot in formations)
         {
-            if (slot.Slot < 0) continue;
+            if (slot.IsUnassigned) continue;
 
             var item = view._allFormations[slot.Slot];
             if (slot.Class == DeploymentFormationClass.Unset) item.FormationClassSelector.SelectedIndex = 0;
@@ -200,7 +197,7 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
     {
         foreach (var slot in formations)
         {
-            if (slot.Slot < 0) continue;
+            if (slot.IsUnassigned) continue;
             var item = view._allFormations[slot.Slot];
             if (slot.Captain != Guid.Empty)
                 AssignNpc(slot.Captain, item, captain: true);

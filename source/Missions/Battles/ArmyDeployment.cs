@@ -32,6 +32,8 @@ public interface IArmyDeploymentControls : IArmyDeployment, IDisposable
     bool CanFinish { get; }
     IArmyDeploymentView View { get; }
     bool IsPlayerHero(Agent agent);
+    bool CanMoveNpc(Agent hero);
+    bool CanTakeCaptainSeat(bool isMainHero, Agent incumbent);
     bool CanSelectFormation(int slot);
     void Bind(IArmyDeploymentView view);
     void OpenLayout();
@@ -161,6 +163,11 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
 
     public bool IsPlayerHero(Agent agent) => Command.IsPlayerHero(agent);
 
+    public bool CanMoveNpc(Agent hero) => IsLeader && IsOwnArmyAgent(hero) && !IsPlayerHero(hero);
+
+    public bool CanTakeCaptainSeat(bool isMainHero, Agent incumbent) =>
+        isMainHero ? CanClaim : CanEdit && !IsPlayerHero(incumbent);
+
     public void Flush(float dt)
     {
         if (disposed) return;
@@ -171,7 +178,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
             ApplyInitial();
             return;
         }
-        if (LocalPlan?.Phase == ArmyPlanPhase.Initial) return;
+        if (LocalPlan?.Phase == ArmyPlanPhase.Recovering) return;
         if (dirty)
         {
             PublishLayout(ready: false);
@@ -196,7 +203,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         var slots = new Dictionary<int, List<Guid>>();
         foreach (var info in Command.FieldedAgents())
         {
-            int slot = (int?)info.Agent.Formation?.FormationIndex ?? -1;
+            int slot = (int?)info.Agent.Formation?.FormationIndex ?? ArmyFormation.UnassignedSlot;
             if (slot >= generations.Length) continue;
             if (!slots.TryGetValue(slot, out var ids))
                 slots.Add(slot, ids = new());
@@ -214,7 +221,9 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         {
             int slot = pair.Key;
             var agents = pair.Value.ToArray();
-            if (slot < 0 || View == null)
+            if (slot == ArmyFormation.UnassignedSlot)
+                formations.Add(new ArmyFormation(slot, agents, DeploymentFormationClass.Unset, 0));
+            else if (View == null)
                 formations.Add(new ArmyFormation(slot, agents, ((FormationClass)slot).GetOrderOfBattleFormationClass(), 0));
             else formations.Add(View.Capture(slot, agents, generations[slot]));
         }
@@ -254,7 +263,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
 
     private void Receive(NetworkArmyPlan plan, NetworkArmyPlan previous)
     {
-        if (plan.Phase == ArmyPlanPhase.Initial)
+        if (plan.Phase == ArmyPlanPhase.Recovering)
         {
             pendingInitial = plan;
             ApplyInitial();
@@ -310,7 +319,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         ApplyLayout(plan);
         // RefreshFormation can fire class selection callbacks on a returning leader.
         foreach (var slot in layout.Formations ?? Array.Empty<ArmyFormation>())
-            if (slot.Slot >= 0) generations[slot.Slot] = slot.Generation;
+            if (!slot.IsUnassigned) generations[slot.Slot] = slot.Generation;
         dirty = false;
     }
 
@@ -346,7 +355,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
     {
         var formations = plan.Layout.Formations ?? Array.Empty<ArmyFormation>();
         var claims = plan.Claims ?? Array.Empty<ArmyClaim>();
-        if (formations.Any(slot => slot.Slot >= 0 && generations[slot.Slot] != slot.Generation))
+        if (formations.Any(slot => !slot.IsUnassigned && generations[slot.Slot] != slot.Generation))
             View?.CancelSelection();
         View?.ApplySlots(formations);
         View?.ApplyClaims(claims);
@@ -357,7 +366,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
                 // Filters can redistribute unassigned heroes. A newer host assignment always takes priority.
                 if (claims.Any(c => c.AgentId == id)) continue;
                 if (!registry.TryGetAgentInfo(id, out var info) || !info.Agent.IsActive()) continue;
-                if (formation.Slot == -1) info.Agent.Formation = null;
+                if (formation.IsUnassigned) info.Agent.Formation = null;
                 else if ((int?)info.Agent.Formation?.FormationIndex != formation.Slot) assigner.Assign(info.Agent, formation.Slot);
             }
         }

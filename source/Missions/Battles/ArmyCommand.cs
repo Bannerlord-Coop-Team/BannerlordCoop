@@ -81,7 +81,7 @@ public class ArmyCommand : IArmyCommand
         List<Guid> missing = null;
         foreach (var formation in plan.Layout?.Formations ?? Array.Empty<ArmyFormation>())
         {
-            if (formation.Slot < 0) continue;
+            if (formation.IsUnassigned) continue;
             foreach (var id in formation.Agents ?? Array.Empty<Guid>())
             {
                 if (registry.TryGetAgentInfo(id, out var info))

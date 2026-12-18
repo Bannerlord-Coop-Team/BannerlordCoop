@@ -173,7 +173,7 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
             });
             const int revision = 5;
             var transferRevision = ArmyCommand.AuthorityRevision(1, revision);
-            broker.Publish(this, new NetworkArmyPlan(layout, 1, revision, new[]
+            broker.Publish(this, new NetworkArmyPlan(layout.InstanceId, layout.LeaderId, layout, 1, revision, new[]
             {
                 new ArmyClaim("B", Guid.NewGuid(), 0, 0, true),
                 new ArmyClaim("C", Guid.NewGuid(), 1, 0, true),

@@ -11,10 +11,8 @@ using TaleWorlds.MountAndBlade;
 namespace Missions.Battles;
 
 /// <summary>
-/// The deployment face of a coop battle, composed by <see cref="CoopBattleController"/>. Holds the pure
-/// activation gate (<see cref="BattleDeploymentActivator"/> — release the host's NPC AI on the FIRST
-/// deployment-finish from ANY client) and the commit latch for the reveal rule (own-party troops hidden
-/// everywhere until the local deployment commit), and performs their mission/mesh side effects inline.
+/// Releases NPC AI after the first deployment finish and any required army plans are active.
+/// Own-party and army troops stay out of public spawn batches until the local commit.
 /// </summary>
 public interface IBattleDeploymentCoordinator : IDisposable
 {
@@ -30,7 +28,7 @@ public interface IBattleDeploymentCoordinator : IDisposable
     /// </summary>
     bool IsTeamSetupOver { get; }
 
-    /// <summary>Whether a freshly-captured owned spawn must be withheld from peers (own-party troop, pre-commit).</summary>
+    /// <summary>Withhold own-party and own-army spawns from public replication until commit.</summary>
     bool ShouldWithhold(Agent agent, bool isOwnPartyTroop);
 
     /// <summary>
@@ -62,10 +60,8 @@ public interface IBattleDeploymentCoordinator : IDisposable
     void OnMissionReady();
 
     /// <summary>
-    /// Game-thread mission tick. Expires the deployment time limit (BR-025): when the limit elapses with the
-    /// local player still deploying, their deployment is finished automatically through the SAME native path
-    /// the Start Battle button uses, so the announce/activation (BR-024) and reveal (BR-023) follow exactly
-    /// as a manual finish. Fires at most once; a no-op after a manual finish or without a deployment phase.
+    /// Flushes private army deployment on the game thread. Army members wait for Ready regardless of
+    /// the local timer. Other players use the native finish path when the BR-025 time limit expires.
     /// </summary>
     void Tick(float dt);
 }
@@ -156,8 +152,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
         }
     }
 
-    // Own-party troops are withheld until the local deployment commit (#4); everything else — the host's
-    // NPC/AI — is replicated immediately so it shows frozen on every client during deployment (#1).
+    // Army members receive private previews while other peers see only the committed deployment.
     public bool ShouldWithhold(Agent agent, bool isOwnPartyTroop) =>
         !committed && (isOwnPartyTroop || armyDeployment.IsOwnArmyAgent(agent));
 

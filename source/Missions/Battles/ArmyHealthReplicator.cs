@@ -21,20 +21,20 @@ public sealed class ArmyHealthReplicator : IArmyHealthReplicator
     private readonly IMessageBroker broker;
     private readonly IBattleSession session;
     private readonly INetworkAgentRegistry registry;
-    private readonly IArmyMembership membership;
+    private readonly IArmyAgentLookup armyMembership;
     private readonly Func<bool> isActive;
     private readonly Dictionary<Guid, float> pendingHealth = new();
     private bool applyingHealth;
     private bool disposed;
 
     public ArmyHealthReplicator(IBattleNetwork network, IMessageBroker broker, IBattleSession session,
-        INetworkAgentRegistry registry, IArmyMembership membership, Func<bool> isActive)
+        INetworkAgentRegistry registry, IArmyAgentLookup armyMembership, Func<bool> isActive)
     {
         this.network = network;
         this.broker = broker;
         this.session = session;
         this.registry = registry;
-        this.membership = membership;
+        this.armyMembership = armyMembership;
         this.isActive = isActive;
         broker.Subscribe<NetworkArmyHealth>(Handle_Health);
     }
@@ -56,7 +56,7 @@ public sealed class ArmyHealthReplicator : IArmyHealthReplicator
     {
         if (disposed || applyingHealth || !isActive()
             || !registry.TryGetAgentInfo(agent, out var info) || !session.IsOwn(info.CurrentAuthority)) return;
-        if (!membership.IsArmyAgent(agent)) return;
+        if (!armyMembership.IsArmyAgent(agent)) return;
         network.SendAll(new NetworkArmyHealth(session.InstanceId, info.AgentId, agent.Health, damage, info.AuthorityRevision));
     }
 

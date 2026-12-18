@@ -23,8 +23,8 @@ public class ArmyRecoveryTests
         var reserves = new ArmyReserves(registry, Mock.Of<ICasualtyAttributionMap>());
         int failures = 0;
         var members = new ArmyMembership(session);
-        var recovery = new ArmyRecovery(Mock.Of<IBattleNetwork>(), session, members, registry, reserves, Mock.Of<IHostEpochPolicy>(),
-            _ => Array.Empty<CoopTroopSupplier>(), () => failures++);
+        var recovery = new ArmyRecovery(Mock.Of<IBattleNetwork>(), session, members, registry, reserves,
+            Mock.Of<IHostEpochPolicy>(), () => failures++);
         members.Enter(new[] { new BattleArmy("A", new[] { "A", "B" }, new[] { "a", "b" }) });
         members.Depart("A", ArmyDeparture.Disconnected);
         recovery.RecordRecovery(new NetworkArmyRecoveryRoster("battle", "B", null, null, new[] { "B" }));

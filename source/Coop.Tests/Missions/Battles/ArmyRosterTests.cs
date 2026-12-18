@@ -2,6 +2,7 @@
 using GameInterface.Services.MapEvents;
 using Missions;
 using Missions.Battles;
+using Missions.Services.Network;
 using Moq;
 using System;
 using Xunit;
@@ -18,7 +19,7 @@ public class ArmyRosterTests
         int failures = 0;
         using var roster = new ArmyRoster(Mock.Of<IBattleNetwork>(), Mock.Of<IMessageBroker>(), session, new ArmyMembership(session),
             Mock.Of<INetworkAgentRegistry>(), new BattleAgentSpawnBatchCodec(), Mock.Of<IArmyReserves>(),
-            Mock.Of<IArmyRecovery>(), () => failures++);
+            Mock.Of<IArmyRecovery>(), Mock.Of<IArmySupply>(), Mock.Of<IMissionContext>(), () => failures++);
         roster.Enter(new[] { new BattleArmy("A", new[] { "A", "B" }, new[] { "party" }) });
 
         var first = Guid.NewGuid();

@@ -71,7 +71,7 @@ public class ArmyCommandTests : MissionTestEnvironment
         var hit = Assert.Single(sender.NetworkSentMessages.GetMessages<NetworkApplyBattleDamage>());
         Assert.Equal("B", hit.VictimControllerId);
         var layout = new NetworkArmyLayout(battleId, "A", 1, Array.Empty<ArmyFormation>());
-        var plan = new NetworkArmyPlan(layout, 1, 4, new[] { new ArmyClaim("C", Guid.NewGuid(), 1, 0, true) },
+        var plan = new NetworkArmyPlan(layout.InstanceId, layout.LeaderId, layout, 1, 4, new[] { new ArmyClaim("C", Guid.NewGuid(), 1, 0, true) },
             ArmyPlanPhase.Active, transfers: new[] { new ArmyTransfer(victimId, 1, ArmyCommand.AuthorityRevision(1, 4), Guid.Empty) });
         clients[B].Call(() => clients[B].Resolve<IMessageBroker>().Publish(this, plan));
         sender.RouteMessages = true;
@@ -120,7 +120,7 @@ public class ArmyCommandTests : MissionTestEnvironment
             Assert.True(registry.TryGetAgentInfo(riderId, out var info));
             var layout = new NetworkArmyLayout(battleId, "A", 1, Array.Empty<ArmyFormation>());
             var claims = new[] { new ArmyClaim("B", Guid.NewGuid(), 0, 0, true), new ArmyClaim("C", Guid.NewGuid(), 1, 0, true) };
-            command.Bind(new NetworkArmyPlan(layout, 1, 1, claims, ArmyPlanPhase.Active));
+            command.Bind(new NetworkArmyPlan(layout.InstanceId, layout.LeaderId, layout, 1, 1, claims, ArmyPlanPhase.Active));
 
             // B disconnected after A accepted the move. Only C heard the disconnect before the decision.
             unavailable.Add("B");
@@ -129,7 +129,7 @@ public class ArmyCommandTests : MissionTestEnvironment
             rider.IsRunningAway = true;
             var revision = ArmyCommand.AuthorityRevision(1, 2);
             var move = new ArmyTransfer(riderId, 1, revision, mountId);
-            command.Bind(new NetworkArmyPlan(layout, 1, 2, claims, ArmyPlanPhase.Active, transfers: new[] { move }));
+            command.Bind(new NetworkArmyPlan(layout.InstanceId, layout.LeaderId, layout, 1, 2, claims, ArmyPlanPhase.Active, transfers: new[] { move }));
             Assert.Equal("A", info.CurrentAuthority);
             Assert.True(registry.TryRegisterAgent("A", mountId, horse));
             Assert.True(registry.TryGetAgentInfo(mountId, out var mount));
@@ -142,14 +142,14 @@ public class ArmyCommandTests : MissionTestEnvironment
             // The next decision explicitly moves only the rider, even on a still-mounted peer.
             rider.MountAgent = horse;
             var dismounted = new ArmyTransfer(riderId, 2, ArmyCommand.AuthorityRevision(1, 3), Guid.Empty);
-            command.Bind(new NetworkArmyPlan(layout, 1, 3, claims, ArmyPlanPhase.Active, transfers: new[] { dismounted }));
+            command.Bind(new NetworkArmyPlan(layout.InstanceId, layout.LeaderId, layout, 1, 3, claims, ArmyPlanPhase.Active, transfers: new[] { dismounted }));
             Assert.Equal("A", info.CurrentAuthority);
             Assert.Equal(("C", revision), (mount.CurrentAuthority, mount.AuthorityRevision));
 
             // Recovery advances movement authority without undoing a panic after that transfer.
             rider.Formation = null;
             rider.IsRunningAway = true;
-            command.Bind(new NetworkArmyPlan(layout, 2, 4, claims, ArmyPlanPhase.Active, transfers: new[] { dismounted }));
+            command.Bind(new NetworkArmyPlan(layout.InstanceId, layout.LeaderId, layout, 2, 4, claims, ArmyPlanPhase.Active, transfers: new[] { dismounted }));
             Assert.Equal(ArmyCommand.AuthorityRevision(2), info.AuthorityRevision);
             Assert.True(rider.IsRunningAway);
             Assert.Null(rider.Formation);
@@ -172,7 +172,7 @@ public class ArmyCommandTests : MissionTestEnvironment
         {
             new ArmyFormation(0, new[] { riderId, heroId }, DeploymentFormationClass.Cavalry, 0),
         });
-        var plan = new NetworkArmyPlan(layout, 1, 2, new[]
+        var plan = new NetworkArmyPlan(layout.InstanceId, layout.LeaderId, layout, 1, 2, new[]
         {
             new ArmyClaim("B", Guid.NewGuid(), 0, 0, true),
             new ArmyClaim("C", heroId, 0, 0, false),
@@ -207,7 +207,7 @@ public class ArmyCommandTests : MissionTestEnvironment
                 Assert.Equal("C", playerInfo.CurrentAuthority);
 
                 // Both uncaptained slots belong to A. Only the first move changes authority.
-                command.Bind(new NetworkArmyPlan(layout, 1, 3, plan.Claims, ArmyPlanPhase.Active));
+                command.Bind(new NetworkArmyPlan(layout.InstanceId, layout.LeaderId, layout, 1, 3, plan.Claims, ArmyPlanPhase.Active));
                 Assert.True(command.Assign(info, 1));
                 Assert.True(command.Assign(info, 2));
                 Assert.Equal(2, info.AuthorityRevision);

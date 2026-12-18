@@ -68,7 +68,7 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
                 new[] { FormationFilterType.HighTier }),
         });
         clients[C].Call(() => clients[C].Resolve<IMessageBroker>().Publish(this,
-            new NetworkArmyPlan(layout, 1, 7, Array.Empty<ArmyClaim>())));
+            new NetworkArmyPlan(layout.InstanceId, layout.LeaderId, layout, 1, 7, Array.Empty<ArmyClaim>())));
         foreach (int i in survivors)
             clients[i].Call(() => clients[i].Resolve<IMessageBroker>().Publish(this, new MissionPeerDisconnected("A", battleId)));
         foreach (int i in survivors)
@@ -104,7 +104,7 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
         Assert.Empty(clients[C].InternalMessages.GetMessages<NetworkArmyPlan>());
 
         var initial = RegrantLeaderParty(suppliedCount: 0);
-        Assert.Equal(ArmyPlanPhase.Initial, initial.Phase);
+        Assert.Equal(ArmyPlanPhase.Recovering, initial.Phase);
         Assert.False(MemberB.CanReady);
         Assert.False(MemberB.CanClaim);
         clients[B].Call(MemberB.RequestReady);
@@ -239,7 +239,7 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
         Assert.Single(network.NetworkSentMessages.GetMessages<NetworkRequestInitialArmyLayout>());
         Tick(C);
         Tick(B);
-        Assert.Equal(ArmyPlanPhase.Initial, MemberB.LocalPlan.Phase);
+        Assert.Equal(ArmyPlanPhase.Recovering, MemberB.LocalPlan.Phase);
         Assert.Empty(inquiries.Items);
         clients[C].Call(MemberC.OpenLayout);
         clients[B].Call(() =>
@@ -533,6 +533,9 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
         {
             battle.OnMissionTick(0f);
             battle.Deployment.OnLocalDeploymentFinished();
+            mission.Shell.AllowAiTicking = true;
+            battle.OnAfterDeploymentFinished();
+            Assert.False(mission.Shell.AllowAiTicking);
         });
         var ready = DisconnectArmy();
         host.Call(() =>

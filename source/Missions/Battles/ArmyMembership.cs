@@ -7,7 +7,7 @@ using TaleWorlds.MountAndBlade;
 namespace Missions.Battles;
 
 /// <summary>Distinguishes any participating army from the local player's own deployment group.</summary>
-public interface IArmyMembership
+public interface IArmyAgentLookup
 {
     bool IsArmyAgent(Agent agent);
     bool IsArmyParty(string partyId);
@@ -18,7 +18,7 @@ public interface IArmyMembership
 public enum ArmyDeparture { Replayed, Withdrawn, Disconnected }
 
 /// <summary>Mission participants and the current availability of their commanders.</summary>
-public interface IArmyMembers : IArmyMembership
+public interface IArmyMembers : IArmyAgentLookup
 {
     BattleArmy[] Armies { get; }
     BattleArmy Army { get; }

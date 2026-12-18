@@ -30,10 +30,7 @@ public interface IArmyRecovery
     void Invalidate(string controller);
     void RecordRecovery(NetworkArmyRecoveryRoster roster);
     void RequestInitial(NetworkRequestInitialArmyLayout request);
-    void RequestFromSurvivor(BattleArmy army, PartyReserve[] grants);
-    void SendRemainingSupply(BattleArmy army, string controller, IEnumerable<CoopAgentInfo> fielded);
-    void RestoreSupply(NetworkRestoreArmySupply supply, bool initialSent);
-    PartyReserve[] GetGrants(BattleArmy army);
+    void RequestFromSurvivor(BattleArmy army, PartyReserve[] parties);
     NetworkInitialArmyLayout TryPrepareInitial(Func<ArmyFormation[]> capture);
     bool AcceptInitialLayout(NetworkArmyLayout layout, IEnumerable<CoopAgentInfo> fielded);
     void Finish();
@@ -49,7 +46,6 @@ public sealed class ArmyRecovery : IArmyRecovery
     private readonly INetworkAgentRegistry registry;
     private readonly IArmyReserves reserves;
     private readonly IHostEpochPolicy epochs;
-    private readonly Func<string, IReadOnlyList<CoopTroopSupplier>> suppliers;
     private readonly Action endMission;
     private readonly Dictionary<string, NetworkArmyRecoveryRoster> recoveryRosters = new();
     private bool recoveryChanged;
@@ -62,7 +58,7 @@ public sealed class ArmyRecovery : IArmyRecovery
 
     public ArmyRecovery(IBattleNetwork network, IBattleSession session, IArmyMembers members,
         INetworkAgentRegistry registry, IArmyReserves reserves,
-        IHostEpochPolicy epochs, Func<string, IReadOnlyList<CoopTroopSupplier>> suppliers, Action endMission)
+        IHostEpochPolicy epochs, Action endMission)
     {
         this.network = network;
         this.session = session;
@@ -70,49 +66,13 @@ public sealed class ArmyRecovery : IArmyRecovery
         this.registry = registry;
         this.reserves = reserves;
         this.epochs = epochs;
-        this.suppliers = suppliers;
         this.endMission = endMission;
     }
 
-    public PartyReserve[] GetGrants(BattleArmy army) =>
-        suppliers(session.InstanceId).SelectMany(s => s.GetArmyGrants(army.MapEventPartyIds)).ToArray();
-
-    public void RestoreSupply(NetworkRestoreArmySupply supply, bool initialSent)
-    {
-        reserves.Register(supply.Remaining);
-        if (initialSent) reserves.Register(GetGrants(Army).Select(p => p.Remaining()).ToArray());
-        else
-            foreach (var supplier in suppliers(session.InstanceId))
-                supplier.RestoreLostPreviews(supply.LostPreviews ?? Array.Empty<string>());
-    }
-
-    // The outside host saw no private previews. Keep its actual fielded parties on the retained
-    // handoff path, but let the first returning supplier field parties whose only copies disappeared.
-    public void SendRemainingSupply(BattleArmy army, string controller, IEnumerable<CoopAgentInfo> fielded)
-    {
-        var missing = new HashSet<string>(army.MapEventPartyIds);
-        foreach (var info in fielded)
-            missing.Remove(((CoopAgentOrigin)info.Agent.Origin).MapEventPartyId);
-
-        var remaining = new List<PartyReserve>();
-        foreach (var party in GetGrants(army))
-        {
-            remaining.Add(missing.Contains(party.PartyId)
-                ? new PartyReserve(party.PartyId, 0, party.Entries)
-                : party.Remaining());
-        }
-        if (remaining.Count != 0 || missing.Count != 0)
-            network.Send(controller, new NetworkRestoreArmySupply(session.InstanceId, session.HostEpoch,
-                remaining.ToArray(), missing.ToArray()));
-    }
-
-    public void RequestFromSurvivor(BattleArmy army, PartyReserve[] grants)
+    public void RequestFromSurvivor(BattleArmy army, PartyReserve[] parties)
     {
         var survivor = members.FirstSurvivor(army);
         if (survivor == null) return;
-        PartyReserve[] parties;
-        if (grants == null) parties = GetGrants(army);
-        else parties = grants.Where(p => army.MapEventPartyIds.Contains(p.PartyId)).ToArray();
         // The leader's party belongs to the host on disconnect, even if its roster is empty.
         if (parties.Length == 0) return;
         var request = new NetworkRequestInitialArmyLayout(session.InstanceId, session.HostEpoch, parties);

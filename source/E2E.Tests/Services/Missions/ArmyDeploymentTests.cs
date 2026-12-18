@@ -400,18 +400,52 @@ public class ArmyTransferTests : MissionTestEnvironment
             });
         }
 
-        clients[C].Call(() =>
-        {
-            battles[C].OnEndMissionInternal();
-            var roles = new BattleHostAssignment("A", new[] { "B", "C" }, 1);
-            battles[C] = EnterArmyBattle(fixture, clients[C], battleId, new[] { army }, roles).Controller;
-        });
+        clients[C].Call(battles[C].OnEndMissionInternal);
+        RejoinC(fixture);
         clients[A].Call(() => battles[A].ArmyPlans.CatchUp("C"));
         clients[C].PumpGameThread();
         Assert.True(battles[C].ArmyDeployment.IsActive);
         Assert.Equal("B", Assert.Single(battles[C].ArmyDeployment.LocalPlan.Fallen));
         Assert.Null(battles[C].ArmyCombat.Command.Commander(0));
         Assert.Equal("C", battles[C].ArmyCombat.Command.Commander(1));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RejoiningPeerLearnsEarlierWithdrawalUnlessCaptainAlreadyReturned(bool captainReturned)
+    {
+        using var fixture = new MissionEngineFixture();
+        StartBattle(fixture, "A");
+        clients[C].Call(battles[C].OnEndMissionInternal);
+        clients[A].Call(() => clients[A].Resolve<IMessageBroker>().Publish(this, new MissionPeerLeft("B", battleId)));
+        clients[A].PumpGameThread();
+        RejoinC(fixture);
+
+        // B's campaign re-entry can reach C before the earlier snapshot from A's mission connection.
+        var network = clients[A].Resolve<MockBattleNetwork>();
+        network.RouteMessages = false;
+        clients[A].Call(() => battles[A].ArmyPlans.CatchUp("C"));
+        var snapshot = Assert.Single(network.NetworkSentMessages.GetMessages<NetworkArmyPlan>(), p => p.Departed?.Length > 0);
+        Assert.Equal("B", Assert.Single(snapshot.Departed));
+        if (captainReturned)
+            clients[C].Call(() => clients[C].Resolve<IMessageBroker>().Publish(this, new NetworkMissionPeerEntered("B", battleId)));
+        network.RouteMessages = true;
+        clients[A].Call(() => network.Send("C", snapshot));
+        clients[C].PumpGameThread();
+
+        Assert.True(battles[C].ArmyDeployment.IsActive);
+        Assert.Equal(captainReturned ? "B" : null, battles[C].ArmyCombat.Command.Commander(0));
+        Assert.Equal("C", battles[C].ArmyCombat.Command.Commander(1));
+    }
+
+    private void RejoinC(MissionEngineFixture fixture)
+    {
+        clients[C].Call(() =>
+        {
+            var roles = new BattleHostAssignment("A", new[] { "B", "C" }, 1);
+            battles[C] = EnterArmyBattle(fixture, clients[C], battleId, new[] { army }, roles).Controller;
+        });
     }
 
     [Theory]
@@ -656,6 +690,75 @@ public class ArmyTransferTests : MissionTestEnvironment
         return moved;
     }
 
+    private Guid SplitWithCompanion(MissionEngineFixture fixture)
+    {
+        var companion = CreateRegisteredObject<CharacterObject>();
+        var npc = CreateRegisteredObject<Hero>();
+        foreach (int i in members)
+            clients[i].Call(() =>
+            {
+                Assert.True(clients[i].ObjectManager.TryGetObject<CharacterObject>(companion, out var character));
+                Assert.True(clients[i].ObjectManager.TryGetObject<Hero>(npc, out var hero));
+                character.HeroObject = hero;
+            });
+        SplitRecruits(fixture, "B", companion);
+        // The companion comes from B's party, but only A leads the army.
+        return expected.Single(pair => pair.Value.Party == army.MapEventPartyIds[1] && pair.Value.Seed == 15).Key;
+    }
+
+    [Fact]
+    public void OnlyTheLeaderMayMoveAnotherPartysCompanionAndCannotDisplaceAPlayerWithIt()
+    {
+        using var fixture = new MissionEngineFixture();
+        var captain = SplitWithCompanion(fixture);
+        SelectInfantrySlots();
+        foreach (int i in members)
+            clients[i].Call(() =>
+            {
+                var controls = battles[i].ArmyDeployment;
+                var registry = clients[i].Resolve<INetworkAgentRegistry>();
+                Assert.True(registry.TryGetAgentInfo(captain, out var npcCaptain));
+                Assert.True(registry.TryGetAgentInfo(heroId, out var player));
+                Assert.True(npcCaptain.Agent.Character.IsHero);
+                Assert.Equal(i == A, controls.CanMoveNpc(npcCaptain.Agent));
+                Assert.False(controls.CanMoveNpc(player.Agent));
+                Assert.Equal(i == A, controls.CanTakeCaptainSeat(isMainHero: false, incumbent: null));
+                Assert.False(controls.CanTakeCaptainSeat(isMainHero: false, player.Agent));
+                Assert.True(controls.CanTakeCaptainSeat(isMainHero: true, npcCaptain.Agent));
+            });
+    }
+
+    [Fact]
+    public void TransferLeavesTheNpcCaptainInTheEmptiedSourceSlot()
+    {
+        using var fixture = new MissionEngineFixture();
+        var captain = SplitWithCompanion(fixture);
+        var view = SelectInfantrySlots();
+        view.Setup(v => v.Capture(0, It.IsAny<Guid[]>(), It.IsAny<int>()))
+            .Returns((int slot, Guid[] agents, int generation) =>
+                new ArmyFormation(slot, agents, DeploymentFormationClass.Infantry, generation, captain: captain));
+        clients[A].Call(() =>
+        {
+            battles[A].ArmyDeployment.LayoutChanged();
+            battles[A].ArmyDeployment.RequestReady();
+        });
+        foreach (var client in clients) client.PumpGameThread();
+        Move(A, new[] { 0 }, 1, 6);
+
+        foreach (int i in members)
+        {
+            var plan = battles[i].ArmyDeployment.LocalPlan;
+            Assert.Equal(5, plan.Transfers.Length);
+            Assert.DoesNotContain(plan.Transfers, transfer => transfer.AgentId == captain);
+            clients[i].Call(() =>
+            {
+                var registry = clients[i].Resolve<INetworkAgentRegistry>();
+                Assert.True(registry.TryGetAgentInfo(captain, out var info));
+                Assert.Equal(0, (int)info.Agent.Formation.FormationIndex);
+            });
+        }
+    }
+
     [Fact]
     public void MultiSourceMoveRefillsTheCaptainsEmptyFormationWithoutChangingTheLeaderOfUnusedSlots()
     {
@@ -771,7 +874,7 @@ public class ArmyTransferTests : MissionTestEnvironment
         return view;
     }
 
-    private void SplitRecruits(MissionEngineFixture fixture, string host)
+    private void SplitRecruits(MissionEngineFixture fixture, string host, string? companion = null)
     {
         hostIndex = host == "A" ? A : B;
         (battleId, var partyIds, var heroIds) = SetupCoopBattleWithHeroes("A", "enemy", "B", "C", "ally");
@@ -800,7 +903,7 @@ public class ArmyTransferTests : MissionTestEnvironment
         }
 
         for (int i = 0; i < members.Length; i++)
-            FieldRecruits(members[i], partyKeys[i], characterId, playerId);
+            FieldRecruits(members[i], partyKeys[i], characterId, playerId, companion);
 
         foreach (int i in members)
             clients[i].Call(battles[i].ArmyDeployment.OpenLayout);
@@ -824,13 +927,14 @@ public class ArmyTransferTests : MissionTestEnvironment
         heroId = expected.Single(pair => pair.Value.Seed == 19).Key;
     }
 
-    private void FieldRecruits(int i, string partyId, string characterId, string playerId)
+    private void FieldRecruits(int i, string partyId, string characterId, string playerId, string? companion)
     {
         var client = clients[i];
         client.Call(() =>
         {
             var supplier = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, client.ObjectManager, new BattleAgentBudget());
             var entries = Enumerable.Range(15, 4).Select(seed => new TroopReserveEntry(seed, characterId, 0)).ToList();
+            if (i == B && companion != null) entries[0] = new TroopReserveEntry(15, companion, 0);
             if (i == B) entries.Add(new TroopReserveEntry(19, playerId, 0));
             int initialCount = entries.Count;
             entries.Add(new TroopReserveEntry(20, characterId, 0));

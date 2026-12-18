@@ -28,7 +28,7 @@ public sealed class BattleHealthReporter : IBattleHealthReporter
     private readonly IMessageBroker messageBroker;
     private readonly IBattleSession session;
     private readonly INetworkAgentRegistry registry;
-    private readonly IArmyMembership armyMembership;
+    private readonly IArmyAgentLookup armyMembership;
     private readonly Func<string, IReadOnlyList<CoopTroopSupplier>> suppliers;
     private bool healthReported;
     private readonly Dictionary<string, Dictionary<int, float>> healthByParty = new();
@@ -36,7 +36,7 @@ public sealed class BattleHealthReporter : IBattleHealthReporter
     private readonly Dictionary<string, Dictionary<int, float>> withdrawnByParty = new();
 
     public BattleHealthReporter(INetwork relayNetwork, IMessageBroker messageBroker, IBattleSession session,
-        INetworkAgentRegistry registry, IArmyMembership armyMembership, Func<string, IReadOnlyList<CoopTroopSupplier>> suppliers)
+        INetworkAgentRegistry registry, IArmyAgentLookup armyMembership, Func<string, IReadOnlyList<CoopTroopSupplier>> suppliers)
     {
         this.relayNetwork = relayNetwork;
         this.messageBroker = messageBroker;
@@ -81,24 +81,26 @@ public sealed class BattleHealthReporter : IBattleHealthReporter
     {
         if (!(health > 0f) || origin.MapEventPartyId == null) return;
         if (!ReportsHealth(origin.MapEventPartyId, ownsHealth, suppliers(session.InstanceId))) return;
-        if (!healthByParty.TryGetValue(origin.MapEventPartyId, out var survivors))
-            healthByParty[origin.MapEventPartyId] = survivors = new Dictionary<int, float>();
-        survivors[origin.UniqueSeed] = health;
-        if (!routedByParty.TryGetValue(origin.MapEventPartyId, out var routed))
-            routedByParty[origin.MapEventPartyId] = routed = new Dictionary<int, float>();
-        routed[origin.UniqueSeed] = health;
+        HealthFor(healthByParty, origin.MapEventPartyId)[origin.UniqueSeed] = health;
+        HealthFor(routedByParty, origin.MapEventPartyId)[origin.UniqueSeed] = health;
+    }
+
+    private static Dictionary<int, float> HealthFor(Dictionary<string, Dictionary<int, float>> store, string partyId)
+    {
+        if (!store.TryGetValue(partyId, out var health))
+            store[partyId] = health = new Dictionary<int, float>();
+        return health;
     }
 
     public void RecordWithdrawnHealth(Agent agent)
     {
-        if (healthReported || agent?.Origin is not CoopAgentOrigin origin || origin.MapEventPartyId == null
-            || !agent.IsActive() || !(agent.Health > 0f)
-            || !registry.TryGetAgentInfo(agent, out var info)
-            || (info.CurrentAuthority != session.HostControllerId && !armyMembership.IsArmyParty(origin.MapEventPartyId))) return;
+        if (healthReported || agent?.Origin is not CoopAgentOrigin origin || origin.MapEventPartyId == null) return;
+        if (!agent.IsActive() || !(agent.Health > 0f) || !registry.TryGetAgentInfo(agent, out var info)) return;
+        bool needsRecord = info.CurrentAuthority == session.HostControllerId || armyMembership.IsArmyParty(origin.MapEventPartyId);
+        if (!needsRecord) return;
+
         // A successor needs its last observed holder health if that holder drops before replying.
-        if (!withdrawnByParty.TryGetValue(origin.MapEventPartyId, out var survivors))
-            withdrawnByParty[origin.MapEventPartyId] = survivors = new Dictionary<int, float>();
-        survivors[origin.UniqueSeed] = agent.Health;
+        HealthFor(withdrawnByParty, origin.MapEventPartyId)[origin.UniqueSeed] = agent.Health;
         if (session.IsOwn(info.CurrentAuthority)) RecordOwnedRout(agent);
     }
 
@@ -161,25 +163,39 @@ public sealed class BattleHealthReporter : IBattleHealthReporter
         var suppliedByParty = new Dictionary<string, int>();
         var currentSuppliers = suppliers(session.InstanceId);
         foreach (var supplier in currentSuppliers)
+        {
             foreach (var (partyId, supplied) in supplier.GetSuppliedByParty())
             {
-                if (!healthByParty.ContainsKey(partyId))
-                    healthByParty[partyId] = new Dictionary<int, float>();
+                // Even parties with no survivors must report their supplied count.
+                HealthFor(healthByParty, partyId);
                 suppliedByParty[partyId] = supplied;
             }
+        }
 
-        if (session.IsLocalHost)
-            foreach (var party in withdrawnByParty)
-            {
-                if (!healthByParty.TryGetValue(party.Key, out var survivors))
-                    healthByParty[party.Key] = survivors = new Dictionary<int, float>();
-                if (!routedByParty.TryGetValue(party.Key, out var routed))
-                    routedByParty[party.Key] = routed = new Dictionary<int, float>();
-                foreach (var value in party.Value)
-                    survivors[value.Key] = routed[value.Key] = value.Value;
-            }
+        if (session.IsLocalHost) MergeWithdrawnHealth();
+        RecordLiveAgents(currentSuppliers);
 
+        foreach (var party in healthByParty)
+            relayNetwork.SendAll(new NetworkBattleTroopHealth(session.InstanceId, party.Key, party.Value,
+                suppliedByParty.TryGetValue(party.Key, out var supplied) ? supplied : 0,
+                routedByParty.TryGetValue(party.Key, out var routed) ? routed : null));
+    }
+
+    private void MergeWithdrawnHealth()
+    {
+        foreach (var party in withdrawnByParty)
+        {
+            var survivors = HealthFor(healthByParty, party.Key);
+            var routed = HealthFor(routedByParty, party.Key);
+            foreach (var value in party.Value)
+                survivors[value.Key] = routed[value.Key] = value.Value;
+        }
+    }
+
+    private void RecordLiveAgents(IReadOnlyList<CoopTroopSupplier> currentSuppliers)
+    {
         foreach (var controllerId in registry.GetControllerIds())
+        {
             foreach (var info in registry.GetAgents(controllerId))
             {
                 var agent = info.Agent;
@@ -189,14 +205,8 @@ public sealed class BattleHealthReporter : IBattleHealthReporter
                 origin.OnMissionEnded(agent.Health, ownsHealth);
                 if (!agent.IsActive() || !(agent.Health > 0f) || origin.MapEventPartyId == null) continue;
                 if (!ReportsHealth(origin.MapEventPartyId, ownsHealth, currentSuppliers)) continue;
-                if (!healthByParty.TryGetValue(origin.MapEventPartyId, out var survivors))
-                    healthByParty[origin.MapEventPartyId] = survivors = new Dictionary<int, float>();
-                survivors[origin.UniqueSeed] = agent.Health;
+                HealthFor(healthByParty, origin.MapEventPartyId)[origin.UniqueSeed] = agent.Health;
             }
-
-        foreach (var party in healthByParty)
-            relayNetwork.SendAll(new NetworkBattleTroopHealth(session.InstanceId, party.Key, party.Value,
-                suppliedByParty.TryGetValue(party.Key, out var supplied) ? supplied : 0,
-                routedByParty.TryGetValue(party.Key, out var routed) ? routed : null));
+        }
     }
 }

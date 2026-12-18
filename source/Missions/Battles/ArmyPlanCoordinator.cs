@@ -49,6 +49,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     private readonly IArmyRoster roster;
     private readonly IArmyMembers members;
     private readonly IArmyRecovery recovery;
+    private readonly IArmySupply supply;
     private readonly IArmyCombat combat;
     private readonly HashSet<string> awaitingSnapshots = new();
     private readonly HashSet<string> awaitingApplication = new();
@@ -74,7 +75,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     public bool IsActive => Armies.Length != 0 && !WaitingForArmies;
 
     public ArmyPlanCoordinator(IBattleNetwork network, IMessageBroker broker, IBattleSession session,
-        IHostEpochPolicy epochs, IArmyMembers members, IArmyRoster roster, IArmyRecovery recovery, IArmyCombat combat)
+        IHostEpochPolicy epochs, IArmyMembers members, IArmyRoster roster, IArmyRecovery recovery, IArmySupply supply, IArmyCombat combat)
     {
         this.network = network;
         this.broker = broker;
@@ -83,6 +84,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         this.roster = roster;
         this.members = members;
         this.recovery = recovery;
+        this.supply = supply;
         this.combat = combat;
         broker.Subscribe<PlayerEnteredBattle>(Handle_Entered);
     }
@@ -236,13 +238,6 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         Publish(army, current.Layout, MergeClaim(current.Claims, claim));
     }
 
-    private static ArmyTransfer[] MergeTransfers(ArmyTransfer[] previous, ArmyTransfer[] moves)
-    {
-        var assignments = (previous ?? Array.Empty<ArmyTransfer>()).ToDictionary(move => move.AgentId);
-        foreach (var move in moves) assignments[move.AgentId] = move;
-        return assignments.Values.ToArray();
-    }
-
     internal static ArmyClaim[] MergeClaim(ArmyClaim[] current, ArmyClaim claim)
     {
         var claims = new List<ArmyClaim>(current ?? Array.Empty<ArmyClaim>());
@@ -274,9 +269,9 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         plans.TryGetValue(army.LeaderId, out var previous);
         claims ??= Array.Empty<ArmyClaim>();
         accepted = accepted?.WithoutDisplacedCaptains(claims);
-        var plan = new NetworkArmyPlan(accepted, session.HostEpoch, NextRevision(previous), claims, phase,
-            transfers: transfers ?? previous?.Transfers, instanceId: session.InstanceId, leaderId: army.LeaderId);
-        if (phase is ArmyPlanPhase.Frozen or ArmyPlanPhase.Initial)
+        var plan = new NetworkArmyPlan(session.InstanceId, army.LeaderId, accepted, session.HostEpoch,
+            NextRevision(previous), claims, phase, transfers: transfers ?? previous?.Transfers);
+        if (phase is ArmyPlanPhase.Frozen or ArmyPlanPhase.Recovering)
         {
             foreach (var id in army.Controllers)
                 if (!members.IsDeparted(id)) awaitingApplication.Add(id);
@@ -305,7 +300,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     {
         foreach (var army in Armies)
         {
-            if (!plans.TryGetValue(army.LeaderId, out var plan) || plan.Phase != ArmyPlanPhase.Initial) continue;
+            if (!plans.TryGetValue(army.LeaderId, out var plan) || plan.Phase != ArmyPlanPhase.Recovering) continue;
             if (army.Controllers.Any(awaitingApplication.Contains)) continue;
             Broadcast(army, plan.Layout, plan.Claims, ArmyPlanPhase.Editing);
         }
@@ -317,7 +312,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         foreach (var army in Armies)
         {
             if (!plans.TryGetValue(army.LeaderId, out var plan)) return;
-            if (plan.Phase is ArmyPlanPhase.Editing or ArmyPlanPhase.Initial) return;
+            if (plan.Phase is ArmyPlanPhase.Editing or ArmyPlanPhase.Recovering) return;
         }
         foreach (var army in Armies)
         {
@@ -419,7 +414,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         if (disposed || peer.InstanceId != session.InstanceId || !members.IsDeparted(peer.ControllerId)) return;
         var returningArmy = members.ArmyOf(peer.ControllerId);
         if (CanTakeOver(returningArmy) && !plans.ContainsKey(returningArmy.LeaderId))
-            recovery.SendRemainingSupply(returningArmy, peer.ControllerId, combat.FieldedAgents(returningArmy));
+            supply.SendRemainingSupply(returningArmy, peer.ControllerId, combat.FieldedAgents(returningArmy));
         roster.Return(peer.ControllerId);
         RequestInitial(returningArmy);
         PermissionsChanged?.Invoke();
@@ -445,10 +440,10 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     {
         GameThread.RunSafe(() =>
         {
-            var supply = payload.What;
-            if (!CanReceive(supply.InstanceId, supply.HostEpoch)) return;
+            var restore = payload.What;
+            if (!CanReceive(restore.InstanceId, restore.HostEpoch)) return;
             if (IsLayoutLocked) return;
-            recovery.RestoreSupply(supply, roster.InitialSent);
+            supply.RestoreSupply(members.Army, restore, roster.InitialSent);
             SupplyRestored?.Invoke();
         }, context: nameof(Handle_RestoreSupply));
     }
@@ -578,7 +573,9 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         if (!session.IsLocalHost || AwaitingSnapshots) return;
         if (!members.IsDeparted(army.LeaderId) || HasPlan(army)) return;
         if (army != members.Army && !roster.InitialSent) return;
-        recovery.RequestFromSurvivor(army, grants);
+        var parties = grants == null ? supply.GetGrants(army)
+            : grants.Where(p => army.MapEventPartyIds.Contains(p.PartyId)).ToArray();
+        recovery.RequestFromSurvivor(army, parties);
     }
 
     private void Handle_RequestInitial(MessagePayload<NetworkRequestInitialArmyLayout> payload)
@@ -598,7 +595,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         var army = members.ArmyLedBy(report.InitialLayout.LeaderId);
         if (army == null || HasPlan(army) || !members.IsDeparted(army.LeaderId)) return;
         if (report.ControllerId == members.FirstSurvivor(army))
-            Publish(army, report.InitialLayout, null, ArmyPlanPhase.Initial);
+            Publish(army, report.InitialLayout, null, ArmyPlanPhase.Recovering);
     }
 
     private void Handle_Transfer(MessagePayload<NetworkArmyTransferRequest> payload) =>
@@ -623,5 +620,12 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         var moves = combat.Transfer(army, request, NextRevision(plan));
         if (moves == null) return;
         Publish(army, plan.Layout, plan.Claims, ArmyPlanPhase.Active, MergeTransfers(plan.Transfers, moves));
+    }
+
+    private static ArmyTransfer[] MergeTransfers(ArmyTransfer[] previous, ArmyTransfer[] moves)
+    {
+        var assignments = (previous ?? Array.Empty<ArmyTransfer>()).ToDictionary(move => move.AgentId);
+        foreach (var move in moves) assignments[move.AgentId] = move;
+        return assignments.Values.ToArray();
     }
 }

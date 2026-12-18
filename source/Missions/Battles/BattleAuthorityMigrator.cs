@@ -52,7 +52,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
     private readonly IPlayerManager playerManager;
     private readonly ICoopMissionComponent coopMissionComponent;
     private readonly IBattleSession session;
-    private readonly IArmyMembership armyMembership;
+    private readonly IArmyAgentLookup armyMembership;
     private readonly IBattleDeploymentCoordinator deployment;
     private readonly IAgentFormationAssigner formationAssigner;
     private readonly IMissionContext missionContext;
@@ -76,7 +76,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         IPlayerManager playerManager,
         ICoopMissionComponent coopMissionComponent,
         IBattleSession session,
-        IArmyMembership armyMembership,
+        IArmyAgentLookup armyMembership,
         IBattleDeploymentCoordinator deployment,
         IAgentFormationAssigner formationAssigner,
         IMissionContext missionContext,

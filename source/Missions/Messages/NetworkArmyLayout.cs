@@ -72,6 +72,9 @@ public class ArmyReserveSlots
 [ProtoContract(SkipConstructor = true)]
 public class ArmyFormation
 {
+    public const int UnassignedSlot = -1;
+    public bool IsUnassigned => Slot == UnassignedSlot;
+
     [ProtoMember(1)] public readonly int Slot;
     [ProtoMember(2)] public readonly Guid[] Agents;
     [ProtoMember(3)] public readonly DeploymentFormationClass Class;

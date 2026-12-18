@@ -6,7 +6,7 @@ namespace Missions.Messages;
 
 public enum ArmyPlanPhase
 {
-    Initial,
+    Recovering, // A survivor proposed an initial layout after the leader left without sharing one.
     Editing,
     Frozen,
     Active,
@@ -36,14 +36,15 @@ public class NetworkArmyPlan : IEvent
         other == null || HostEpoch > other.HostEpoch || (HostEpoch == other.HostEpoch && Revision > other.Revision);
 
     public NetworkArmyPlan WithMembership(string[] departed, string[] fallen) =>
-        new(Layout, HostEpoch, Revision, Claims, Phase, departed, fallen, Transfers, InstanceId, LeaderId);
+        new(InstanceId, LeaderId, Layout, HostEpoch, Revision, Claims, Phase, departed, fallen, Transfers);
 
-    public NetworkArmyPlan(NetworkArmyLayout layout, int hostEpoch, int revision, ArmyClaim[] claims,
+    public NetworkArmyPlan(string instanceId, string leaderId, NetworkArmyLayout layout,
+        int hostEpoch, int revision, ArmyClaim[] claims,
         ArmyPlanPhase phase = ArmyPlanPhase.Editing, string[] departed = null, string[] fallen = null,
-        ArmyTransfer[] transfers = null, string instanceId = null, string leaderId = null)
+        ArmyTransfer[] transfers = null)
     {
-        InstanceId = instanceId ?? layout.InstanceId;
-        LeaderId = leaderId ?? layout.LeaderId;
+        InstanceId = instanceId;
+        LeaderId = leaderId;
         Layout = layout;
         HostEpoch = hostEpoch;
         Revision = revision;

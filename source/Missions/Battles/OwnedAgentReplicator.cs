@@ -39,8 +39,7 @@ public interface IOwnedAgentReplicator : IDisposable
     void ReplicateCurrentAgentsTo(string controllerId);
     void RecoverRetainedPlayerHandoffs(float dt);
 
-    /// <summary>[Owner, game thread] Send newly captured agents, at their current positions, as bounded batches once per
-    /// mission tick.</summary>
+    /// <summary>[Owner, game thread] Batch public spawns at current positions before sending private army previews.</summary>
     void FlushSpawnsAndPreviews();
 
     /// <summary>
@@ -66,7 +65,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     private readonly ICoopMissionComponent coopMissionComponent;
     private readonly IBattleSession session;
     private readonly ICasualtyAttributionMap casualties;
-    private readonly IArmyMembership members;
+    private readonly IArmyAgentLookup armyMembership;
     private readonly IArmyRoster roster;
     private readonly Func<string, List<BattleAgentSpawnData>> buildPreview;
     private readonly Func<CoopAgentInfo, bool> assignReinforcement;
@@ -96,7 +95,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         ICoopMissionComponent coopMissionComponent,
         IBattleSession session,
         ICasualtyAttributionMap casualties,
-        IArmyMembership members, IArmyRoster roster,
+        IArmyAgentLookup armyMembership, IArmyRoster roster,
         Func<CoopAgentInfo, bool> assignReinforcement,
         IBattleDeploymentCoordinator deployment,
         IBattleAgentSpawnBatchCodec spawnBatchCodec,
@@ -112,7 +111,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         this.coopMissionComponent = coopMissionComponent;
         this.session = session;
         this.casualties = casualties;
-        this.members = members;
+        this.armyMembership = armyMembership;
         this.roster = roster;
         buildPreview = BuildPreview;
         this.assignReinforcement = assignReinforcement;
@@ -256,7 +255,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
                     if (deployment.ShouldWithhold(agent, playerParties.IsLocalPartyAgent(agent))) continue;
                     break;
                 case RecordScope.DeployedParty:
-                    if (!playerParties.IsLocalPartyAgent(agent) && !members.IsOwnArmyAgent(agent)) continue;
+                    if (!playerParties.IsLocalPartyAgent(agent) && !armyMembership.IsOwnArmyAgent(agent)) continue;
                     break;
             }
 
