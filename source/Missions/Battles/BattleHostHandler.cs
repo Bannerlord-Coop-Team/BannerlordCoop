@@ -413,7 +413,7 @@ internal class BattleHostHandler : IHandler
         });
     }
 
-    // [Server, game thread] Elects or joins the requester, finalizes an empty field battle, and serves its election-time reserves.
+    // [Server, game thread] Elects or joins the requester and serves its election-time reserves.
     private void ProcessHostRequest(string mapEventId, MapEvent mapEvent, string requesterId, NetPeer requester,
         bool hideoutStateReady)
     {
@@ -446,18 +446,12 @@ internal class BattleHostHandler : IHandler
             Logger.Information("[BattleHost] {Requester} is ready for hideout battle {MapEventId}; waiting for its assault leader to host",
                 requesterId, mapEventId);
         }
+        else if (TryFinalizeEmptyFieldBattle(mapEventId, mapEvent))
+        {
+            return;
+        }
         else
         {
-            // Only pre-host field battles can be finalized here because later requests belong to an elected host,
-            // and other battle types have their own empty-side rules.
-            if (mapEvent.IsFieldBattle && reserveBuilder.HasEmptySide(mapEvent))
-            {
-                Logger.Warning("[BattleHost] Finalizing field battle {MapEventId}: the authoritative reserve has an empty side",
-                    mapEventId);
-                messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
-                return;
-            }
-
             // A leader's peer clears a frame before its departure runs, so a connected player already waiting still hosts
             // first. A connected leader asking takes over from the waiting players, unless it is still marked absent.
             var waiting = battleRuntimeStates.TryGetValue(mapEventId, out var runtimeState) ? runtimeState.HideoutHostCandidates : null;
@@ -546,6 +540,7 @@ internal class BattleHostHandler : IHandler
         Logger.Information("[BattleHost] Releasing the held election for {MapEventId} ({Reason}); host {Host}",
             mapEventId, reason, host.ControllerId);
 
+        // A held election replays several requests, and an earlier one may have finalized the battle.
         ProcessHostRequest(mapEventId, mapEvent, host.ControllerId, host.Peer, host.HideoutStateReady);
         foreach (var held in requests)
         {
@@ -1531,6 +1526,17 @@ internal class BattleHostHandler : IHandler
         battleRuntimeStates.Remove(mapEventId);
         preferredHostHold.Clear(mapEventId);
         succession.ForgetResult(mapEventId);
+    }
+
+    private bool TryFinalizeEmptyFieldBattle(string mapEventId, MapEvent mapEvent)
+    {
+        if (!mapEvent.IsFieldBattle || !reserveBuilder.HasEmptySide(mapEvent))
+            return false;
+
+        Logger.Warning("[BattleHost] Finalizing field battle {MapEventId}: the authoritative reserve has an empty side",
+            mapEventId);
+        messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
+        return true;
     }
 
     private bool TryFinalizeAbandonedHideout(string mapEventId, MapEvent mapEvent)

@@ -308,7 +308,8 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
             captured.Revision);
     }
 
-    // Apply a complete pair together. Each side keeps its initial quota only until its first spawn.
+    // A refresh arrives one side at a time, and Revision stays 0 until both suppliers hold the same one, so a
+    // half-arrived refresh is skipped. Each side keeps its initial quota only until its first spawn.
     private void ReconcileRefreshedAllocation()
     {
         var captured = ReadSizing();
@@ -454,7 +455,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     }
 
     // Retained agents already consumed supply; only the unspent owner share needs new native origins.
-    private void ClampPhasesToOwnedShare(BattleSideEnum side, CoopTroopSupplier.AllocationSnapshot allocation)
+    internal void ClampPhasesToOwnedShare(BattleSideEnum side, CoopTroopSupplier.AllocationSnapshot allocation)
     {
         foreach (var phase in _missionAgentSpawnLogic._phases[(int)side])
         {

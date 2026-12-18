@@ -82,7 +82,28 @@ public class CoopFieldBattleReserveTests : MissionTestEnvironment
         var hostMission = EnterFieldMission(fixture, host, "host", partyIds[0], battleId);
         try
         {
-            RunHostSpawn(host, hostMission, battleId);
+            using var engine = new HeadlessSpawnEngine();
+            var (handler, defender) = CreateHostSpawnHandler(host, hostMission, battleId);
+            host.Call(() =>
+            {
+                handler.AfterStart();
+                handler.OnMissionTick(0.1f);
+                Assert.False(handler.IsSized);
+                Assert.False(hostMission.EndMissionCalled);
+            });
+
+            MakeMissionReady(host, battleId);
+            AssertHost(Server, battleId, "host");
+            Assert.True(defender.IsPopulated);
+            Assert.Equal(DefenderRosterSize, defender.SideTotalTroops);
+            Assert.Equal(0, defender.TotalTroops);
+            host.Call(() =>
+            {
+                handler.OnMissionTick(0.1f);
+                Assert.True(handler.IsSized);
+                Assert.Equal(0, handler._missionAgentSpawnLogic.DefenderActivePhase.TotalSpawnNumber);
+                Assert.True(handler._missionAgentSpawnLogic.AttackerActivePhase.InitialSpawnNumber > 0);
+            }, MapEventDisabledMethods);
             Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(battleId, out _)));
             Assert.False(hostMission.EndMissionCalled);
             Assert.False(peerMission.EndMissionCalled);
@@ -102,7 +123,7 @@ public class CoopFieldBattleReserveTests : MissionTestEnvironment
         var (host, ally) = (Clients.First(), Clients.Last());
         SetControllerId(ally, "returning-ally");
         using var fixture = new MissionEngineFixture();
-        using var engine = new BattleMissionSpawnTestHelpers.HeadlessSpawnEngine();
+        using var engine = new HeadlessSpawnEngine();
         CoopTroopSupplierRegistry.ClearBattle(battleId);
         var mission = EnterFieldMission(fixture, host, "host", partyIds[0], battleId);
         var router = host.Resolve<TestNetworkRouter>();
@@ -183,34 +204,10 @@ public class CoopFieldBattleReserveTests : MissionTestEnvironment
             host.Resolve<IMessageBroker>(), BattleSideEnum.Attacker)
         {
             Mission = mission.Shell,
-            _missionAgentSpawnLogic = BattleMissionSpawnTestHelpers.CreateSpawnLogic(mission.Shell),
+            _missionAgentSpawnLogic = HeadlessSpawnEngine.CreateSpawnLogic(mission.Shell),
         };
         host.Call(() => handler._mapEvent = host.GetRegisteredObject<MapEvent>(battleId));
         return (handler, defender);
-    }
-
-    private void RunHostSpawn(EnvironmentInstance host, MockMission mission, string battleId)
-    {
-        using var engine = new BattleMissionSpawnTestHelpers.HeadlessSpawnEngine();
-        var (handler, defender) = CreateHostSpawnHandler(host, mission, battleId);
-        host.Call(() =>
-        {
-            handler.AfterStart();
-            handler.OnMissionTick(0.1f);
-            Assert.False(handler.IsSized);
-            Assert.False(mission.EndMissionCalled);
-        });
-
-        MakeMissionReady(host, battleId);
-        AssertHost(Server, battleId, "host");
-        Assert.True(defender.IsPopulated);
-        Assert.Equal(DefenderRosterSize, defender.SideTotalTroops);
-        Assert.Equal(0, defender.TotalTroops);
-        host.Call(() =>
-        {
-            handler.OnMissionTick(0.1f);
-            Assert.True(handler.IsSized);
-        }, MapEventDisabledMethods);
     }
 
     private MockMission EnterFieldMission(MissionEngineFixture fixture, EnvironmentInstance client,

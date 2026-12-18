@@ -163,20 +163,14 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         int attackerPlayerParties = 0;
         int defenderPlayerParties = 0;
 
-        foreach (var partyReserve in EnumeratePartyReserves(mapEvent, mapEventId))
+        foreach (var (party, partySide, partyId, entries, supplied) in EnumeratePartyReserves(mapEvent, mapEventId))
         {
-            var party = partyReserve.Party;
-            var partyId = partyReserve.PartyId;
-            var entries = partyReserve.Entries;
-            var supplied = partyReserve.Supplied;
-
             // Counted before ownership is considered: the totals describe the SIDE, and every client must
             // receive the same pair or their battle-size splits disagree.
             //
             // The running total before this party is added is also its OFFSET within the side. Because this
             // loop runs over every party in a fixed order on the server, those offsets partition the side
             // exactly once, which is what lets each owner take a slice that adds up (see PartyReserve).
-            var partySide = partyReserve.Side;
             var partyOffset = partySide == BattleSideEnum.Attacker ? attackerTotal : defenderTotal;
             if (partySide == BattleSideEnum.Attacker) attackerTotal += entries.Count;
             else defenderTotal += entries.Count;

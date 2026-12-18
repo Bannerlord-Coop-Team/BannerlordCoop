@@ -70,7 +70,7 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
         client.Call(() =>
         {
             using var fixture = new MissionEngineFixture();
-            using var engine = new BattleMissionSpawnTestHelpers.HeadlessSpawnEngine();
+            using var engine = new HeadlessSpawnEngine();
             var mission = fixture.CreateMission(client);
             int previousOption = BannerlordConfig.ReinforcementWaveCount;
             try
@@ -103,7 +103,7 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
         defender.SetReserve(Array.Empty<PartyReserve>(), sideTotal: DefenderSideTotal, playerOwnedParties: 1,
             authoritativeBattleSize: ServerBattleSize, snapshotRevision: 1);
 
-        var spawnLogic = BattleMissionSpawnTestHelpers.CreateSpawnLogic(mission);
+        var spawnLogic = HeadlessSpawnEngine.CreateSpawnLogic(mission);
         var handler = new CoopBattleMissionSpawnHandler(defender, attacker, null, BattleSideEnum.Attacker);
         AccessTools.Field(typeof(CoopBattleMissionSpawnHandler), "_missionAgentSpawnLogic").SetValue(handler, spawnLogic);
 
