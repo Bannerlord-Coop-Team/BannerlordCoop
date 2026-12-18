@@ -308,6 +308,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         pendingInitial = null;
         if (!recovery.AcceptInitialLayout(plan.Layout, Command.FieldedAgents())) return;
         Restore(plan);
+        // A returning leader may have fielded troops this layout still lists as reserves. Share its own count.
         dirty = IsLeader;
         ApplyDecision(plan);
     }

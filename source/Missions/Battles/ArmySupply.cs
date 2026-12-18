@@ -60,9 +60,8 @@ public sealed class ArmySupply : IArmySupply
         var remaining = new List<PartyReserve>();
         foreach (var party in GetGrants(army))
         {
-            remaining.Add(missing.Contains(party.PartyId)
-                ? new PartyReserve(party.PartyId, 0, party.Entries)
-                : party.Remaining());
+            if (missing.Contains(party.PartyId)) remaining.Add(new PartyReserve(party.PartyId, 0, party.Entries));
+            else remaining.Add(party.Remaining());
         }
         if (remaining.Count != 0 || missing.Count != 0)
             network.Send(controller, new NetworkRestoreArmySupply(session.InstanceId, session.HostEpoch,

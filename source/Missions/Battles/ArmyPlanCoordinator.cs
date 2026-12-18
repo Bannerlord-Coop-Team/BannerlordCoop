@@ -572,8 +572,9 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         if (!session.IsLocalHost || AwaitingSnapshots) return;
         if (!members.IsDeparted(army.LeaderId) || HasPlan(army)) return;
         if (army != members.Army && !roster.InitialSent) return;
-        var parties = grants == null ? supply.GetGrants(army)
-            : grants.Where(p => army.MapEventPartyIds.Contains(p.PartyId)).ToArray();
+        PartyReserve[] parties;
+        if (grants == null) parties = supply.GetGrants(army);
+        else parties = grants.Where(p => army.MapEventPartyIds.Contains(p.PartyId)).ToArray();
         recovery.RequestFromSurvivor(army, parties);
     }
 

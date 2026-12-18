@@ -201,9 +201,9 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
     public void OriginalSupplierReportsTheHealthOfItsRoutedTroopAfterAChangeOfCaptain()
     {
         using var fixture = new MissionEngineFixture();
-        var (battleId, parties) = SetupCoopBattle("A", "enemy", "B", "C", "ally");
+        (battleId, var parties) = SetupCoopBattle("A", "enemy", "B", "C", "ally");
         var client = Clients.ElementAt(3);
-        var characterId = CreateRegisteredObject<CharacterObject>();
+        characterId = CreateRegisteredObject<CharacterObject>();
         var partyId = Assert.Single(AttackerPartyIds(parties[3]));
         var army = new BattleArmy("A", new[] { "A", "B", "C" }, new[] { partyId });
         client.Call(() =>
