@@ -1117,11 +1117,36 @@ namespace GameInterface.Services.Kingdoms
             return false;
         }
 
-        // With no votes both outcomes tie at zero and the first one, calling or joining the war, would win.
-        private static bool IsUnvotedCallToWar(KingdomDecisionVoteState state)
+        // A round can outlive a succession, so the current ruler becomes the chooser and their final vote
+        // the king's pick, superseding the chooser fixed when the round opened.
+        private void RefreshChooser(KingdomDecisionVoteState state)
         {
-            return (state.Decision is ProposeCallToWarAgreementDecision || state.Decision is AcceptCallToWarAgreementDecision)
-                && !state.FinalVotes.Values.Any(vote => !vote.VoteData.IsAbstain);
+            Clan currentRuler = state.Decision.DetermineChooser();
+            if (currentRuler == null || currentRuler == state.Election._chooser) return;
+
+            state.Election._chooser = currentRuler;
+            state.Election._chosenOutcome = null;
+            if (!state.Decision.IsKingsVoteAllowed) return;
+            if (!TryGetClanId(currentRuler, out string rulerClanId)) return;
+            if (!state.FinalVotes.TryGetValue(rulerClanId, out AppliedKingdomDecisionVote rulerVote) || rulerVote.VoteData.IsAbstain) return;
+            if (!outcomeResolver.TryGetOutcome(rulerVote.VoteData, state.Election, objectManager, out DecisionOutcome rulerOutcome)) return;
+
+            state.Election._chosenOutcome = rulerOutcome;
+        }
+
+        // Vanilla only resolves a decision without the player when an AI rules (NeedsPlayerResolution), so an
+        // unvoted decision under a player ruler (current, as the round can outlive a succession) keeps the status quo.
+        private DecisionOutcome ChooseRoundOutcome(KingdomDecisionVoteState state)
+        {
+            bool isUnvotedPlayerRuledDecision = playerManager.Contains(state.Election._chooser)
+                && state.FinalVotes.Values.All(vote => vote.VoteData.IsAbstain);
+            if (isUnvotedPlayerRuledDecision
+                && outcomeResolver.TryGetStatusQuoOutcome(state.Election, out DecisionOutcome statusQuoOutcome))
+            {
+                return state.Election.ChooseOutcome(statusQuoOutcome);
+            }
+
+            return state.Election.ChooseOutcomeWithCurrentVotes();
         }
 
         private void ResolveDecision(KingdomDecisionVoteState state)
@@ -1129,9 +1154,8 @@ namespace GameInterface.Services.Kingdoms
             if (state.IsResolved) return;
 
             state.IsResolved = true;
-            DecisionOutcome chosenOutcome = IsUnvotedCallToWar(state)
-                ? state.Election.ChooseCallToWarRefusal()
-                : state.Election.ChooseOutcomeWithCurrentVotes();
+            RefreshChooser(state);
+            DecisionOutcome chosenOutcome = ChooseRoundOutcome(state);
             int outcomeIndex = GetOutcomeIndex(chosenOutcome, state.Election);
             outcomeResolver.TryGetOutcomeKey(chosenOutcome, objectManager, out string outcomeKey);
             KingdomDecision.SupportStatus supportStatus = GetSupportStatusOfDecisionOutcome(chosenOutcome);
