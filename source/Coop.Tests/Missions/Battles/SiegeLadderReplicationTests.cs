@@ -201,10 +201,8 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         Assert.False(ladderObject.SynchronizeCompleted);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CatchUp_UsesOneExactPoseBeforeReplayingTheNextTransition(bool registeredWhileLoading)
+    [Fact]
+    public void CatchUp_UsesOneExactPoseBeforeReplayingTheNextTransition()
     {
         BecomeHost();
         StubLadder();
@@ -221,8 +219,6 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         Assert.Equal(localMotion, pose.Motion);
 
         Objects().Remove(ladder);
-        if (registeredWhileLoading) mission.SetState(Mission.State.Initializing);
-        var replica = registeredWhileLoading ? AddLadder(LadderState.OnLand) : null;
         SiegeMissionAuthorityGate.IsLocalAuthority = false;
         using var joinerBroker = new TestMessageBroker();
         using var joiner = CreateReplicator(Mock.Of<IBattleNetwork>(), joinerBroker, CreateSession("joiner").Object);
@@ -241,7 +237,7 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         Assert.Empty(writes);
         Assert.Empty(transitions);
 
-        replica ??= AddLadder(LadderState.OnLand);
+        var replica = AddLadder(LadderState.OnLand);
         mission.SetState(Mission.State.Continuing);
         joiner.Tick(0.25f);
 

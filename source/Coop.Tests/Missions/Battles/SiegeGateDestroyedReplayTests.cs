@@ -5,7 +5,6 @@ using HarmonyLib;
 using Missions;
 using Missions.Battles;
 using Missions.Messages;
-using Moq;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -153,25 +152,15 @@ public class SiegeGateDestroyedReplayTests : IDisposable
     }
 
     [Fact]
-    public void TowerSnapshotsWhileLoading_OpenWithTheDestroyedBattlementVisible()
+    public void TowerSnapshot_SkippingTheWallFall_ShowsTheDestroyedBattlement()
     {
-        using var mission = new MissionCurrentScope().AsSiegeBattle();
-        mission.SetState(Mission.State.Initializing);
-        using var broker = new TestMessageBroker();
-        var session = new Mock<IBattleSession>();
-        session.SetupGet(s => s.HostEpoch).Returns(1);
-        session.Setup(s => s.IsHostController("host")).Returns(true);
-        using var replicator = new SiegeMachineStateReplicator(Mock.Of<IBattleNetwork>(), broker, session.Object,
-            Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(), Mock.Of<IRangedSiegeWeaponPresentation>(),
-            Mock.Of<ISiegeLadderPresentation>());
         Stub(AccessTools.Method(typeof(SiegeTower), "OnSiegeTowerGateStateChange"), nameof(Skip));
         Stub(AccessTools.Method(typeof(GameEntity), nameof(GameEntity.SetVisibilityExcludeParents)), nameof(RecordWallVisibility));
 
 #pragma warning disable SYSLIB0050
         var tower = (SiegeTower)FormatterServices.GetUninitializedObject(typeof(SiegeTower));
 #pragma warning restore SYSLIB0050
-        const int towerId = 72;
-        AccessTools.Property(typeof(MissionObject), nameof(MissionObject.Id)).SetValue(tower, new MissionObjectId(towerId, false));
+        AccessTools.Property(typeof(MissionObject), nameof(MissionObject.Id)).SetValue(tower, new MissionObjectId(GateId, false));
         var intactWall = CreateNativeObject<GameEntity>();
         var destroyedWall = CreateNativeObject<GameEntity>();
         var pointer = AccessTools.Property(typeof(NativeObject), nameof(NativeObject.Pointer));
@@ -179,32 +168,11 @@ public class SiegeGateDestroyedReplayTests : IDisposable
         pointer.SetValue(destroyedWall, new UIntPtr(2u));
         AccessTools.Field(typeof(SiegeTower), "_nonDestroyedWallEntity").SetValue(tower, intactWall);
         AccessTools.Field(typeof(SiegeTower), "_destroyedWallEntity").SetValue(tower, destroyedWall);
-        AddToMission(mission, tower);
 
-        bool previousKnown = SiegeMissionAuthorityGate.IsAuthorityKnown;
-        SiegeMissionAuthorityGate.IsAuthorityKnown = false;
-        try
-        {
-            broker.Publish(this, Snapshot(SiegeTower.GateState.GateFallingWallDestroyed));
-            broker.Publish(this, Snapshot(SiegeTower.GateState.Open));
-            GameThread.Run(() => { }, blocking: true);
-            Assert.Equal(SiegeTower.GateState.Closed, tower.State);
-            Assert.Empty(WallVisibility);
+        ApplySnapshot(tower, -1f, -1, (int)SiegeTower.GateState.Open);
 
-            mission.SetState(Mission.State.Continuing);
-            GameThread.Run(() => replicator.Tick(0.25f), blocking: true);
-
-            Assert.Equal(SiegeTower.GateState.Open, tower.State);
-            Assert.Equal(new[] { (intactWall, false), (destroyedWall, true) }, WallVisibility);
-        }
-        finally
-        {
-            SiegeMissionAuthorityGate.IsAuthorityKnown = previousKnown;
-            SiegeMissionAuthorityGate.ResetClaimedMachines();
-        }
-
-        NetworkSiegeMachineState Snapshot(SiegeTower.GateState state) => new(towerId, -1f, -1, (int)state,
-            -1, -1f, false, -1, -1000f, -1000f, hostEpoch: 1, senderControllerId: "host");
+        Assert.Equal(SiegeTower.GateState.Open, tower.State);
+        Assert.Equal(new[] { (intactWall, false), (destroyedWall, true) }, WallVisibility);
     }
 
     private static bool RecordWallVisibility(GameEntity __instance, bool visible)
@@ -257,11 +225,11 @@ public class SiegeGateDestroyedReplayTests : IDisposable
         }
     }
 
-    private static void ApplySnapshot(CastleGate gate, float hitPoints, int destructionState, int gateState = -1)
+    private static void ApplySnapshot(UsableMachine machine, float hitPoints, int destructionState, int gateState = -1)
     {
-        var state = new NetworkSiegeMachineState(GateId, hitPoints, destructionState, gateState, -1, -1f,
+        var state = new NetworkSiegeMachineState(machine.Id.Id, hitPoints, destructionState, gateState, -1, -1f,
             false, -1, -1000f, -1000f, hostEpoch: 1, senderControllerId: "host");
-        ApplySnapshotMethod.Invoke(null, new object[] { gate, state });
+        ApplySnapshotMethod.Invoke(null, new object[] { machine, state });
     }
 
     private static NetworkGateHit CosmeticHit() => new NetworkGateHit(GateId, 15, 350, "ram-owner", 1, 0);

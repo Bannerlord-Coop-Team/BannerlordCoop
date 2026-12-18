@@ -214,39 +214,10 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
 
         if (trackedMission != mission)
         {
-            ClearMangonelLoads();
-            ClearMangonelPickups();
-            lastSent.Clear();
-            deactivated.Clear();
-            pendingByMachineId.Clear();
-            pendingMachineHandoffs.Clear();
-            releasingLadders.Clear();
-            ResetLadderReplication();
-            peerWeaponState.Clear();
-            claimedMachines.Clear();
-            authorityEpochs.Clear();
-            authorityRevisions.Clear();
-            authorityHostControllers.Clear();
-            pendingClaimSeconds.Clear();
-            unusedOwnedSeconds.Clear();
-            aiDisabledMachines.Clear();
-            locallySimulatedPrimaryMachines.Clear();
-            proximityGrants.Clear();
-#if DEBUG
-            mountedInheritedClaims.Clear();
-#endif
-            grantWinner.Clear();
-            grantStreak.Clear();
-            regrantCooldown.Clear();
-            grantGrace.Clear();
-            SiegeMissionAuthorityGate.ResetClaimedMachines();
-            machines.Clear();
-            machinesById.Clear();
-            trackedMission = mission;
-            trackedObjectCount = -1;
+            ResetForMission(mission);
         }
 
-        // Registration can precede native initialization. Keep incoming states buffered until AfterStart finishes.
+        // Machines register before their native setup finishes. Leave the cache empty until then so lookups miss and handlers buffer.
         if (mission.CurrentState is Mission.State.NewlyCreated or Mission.State.Initializing) return;
 
         var missionObjects = mission.MissionObjects;
@@ -264,6 +235,40 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             }
         }
         trackedObjectCount = objectCount;
+    }
+
+    private void ResetForMission(Mission mission)
+    {
+        ClearMangonelLoads();
+        ClearMangonelPickups();
+        lastSent.Clear();
+        deactivated.Clear();
+        pendingByMachineId.Clear();
+        pendingMachineHandoffs.Clear();
+        releasingLadders.Clear();
+        ResetLadderReplication();
+        peerWeaponState.Clear();
+        claimedMachines.Clear();
+        authorityEpochs.Clear();
+        authorityRevisions.Clear();
+        authorityHostControllers.Clear();
+        pendingClaimSeconds.Clear();
+        unusedOwnedSeconds.Clear();
+        aiDisabledMachines.Clear();
+        locallySimulatedPrimaryMachines.Clear();
+        proximityGrants.Clear();
+#if DEBUG
+        mountedInheritedClaims.Clear();
+#endif
+        grantWinner.Clear();
+        grantStreak.Clear();
+        regrantCooldown.Clear();
+        grantGrace.Clear();
+        SiegeMissionAuthorityGate.ResetClaimedMachines();
+        machines.Clear();
+        machinesById.Clear();
+        trackedMission = mission;
+        trackedObjectCount = -1;
     }
 
     // Reset inherited revisions before the promoted host sends any authority or state.
@@ -1665,21 +1670,8 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             }
         }
 
-        // The tower ramp: assigning State is vanilla's own client apply (its network handler does
-        // exactly this); the setter runs the fall animation, sound and navmesh flip.
-        if (state.GateState >= 0 && machine is SiegeTower gateTower && (int)gateTower.State != state.GateState)
-        {
-            var gateState = (SiegeTower.GateState)state.GateState;
-            // Like vanilla join replay, restore the wall meshes if the snapshot skips the falling transition.
-            if (gateState == SiegeTower.GateState.Open
-                && gateTower.State != SiegeTower.GateState.GateFallingWallDestroyed
-                && gateTower._nonDestroyedWallEntity != null && gateTower._destroyedWallEntity != null)
-            {
-                gateTower._nonDestroyedWallEntity.SetVisibilityExcludeParents(visible: false);
-                gateTower._destroyedWallEntity.SetVisibilityExcludeParents(visible: true);
-            }
-            gateTower.State = gateState;
-        }
+        if (state.GateState >= 0 && machine is SiegeTower gateTower)
+            ApplyTowerGateState(gateTower, (SiegeTower.GateState)state.GateState);
 
         if (state.LadderState >= 0 && !isMachineSimulatedLocally && machine is SiegeLadder ladder)
             ApplyLadderState(ladder, (SiegeLadder.LadderState)state.LadderState);
@@ -1719,6 +1711,22 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 destruction.SetDestructionLevel(state.DestructionState, -1, 0f, TaleWorlds.Library.Vec3.Zero, TaleWorlds.Library.Vec3.Zero);
             }
         }
+    }
+
+    private static void ApplyTowerGateState(SiegeTower tower, SiegeTower.GateState targetState)
+    {
+        if (tower.State == targetState) return;
+
+        // Like vanilla join replay, show the destroyed battlement in case the snapshot skipped the falling transition.
+        if (targetState == SiegeTower.GateState.Open
+            && tower._nonDestroyedWallEntity != null && tower._destroyedWallEntity != null)
+        {
+            tower._nonDestroyedWallEntity.SetVisibilityExcludeParents(visible: false);
+            tower._destroyedWallEntity.SetVisibilityExcludeParents(visible: true);
+        }
+
+        // Vanilla's own client apply. The setter runs the fall animation, sound and navmesh flip.
+        tower.State = targetState;
     }
 
     private static void StopMovementAtDestruction(SiegeWeaponMovementComponent movement, float moveDistance)

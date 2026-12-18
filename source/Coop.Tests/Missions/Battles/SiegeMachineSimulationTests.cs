@@ -349,7 +349,7 @@ public class SiegeMachineSimulationTests : IDisposable
     }
 
     [Fact]
-    public void DeferredAnimationFailure_DoesNotInterruptOrRepeatOtherMachineUpdates()
+    public void SnapshotsReceivedWhileLoading_ApplyOnceAfterStartup_EvenWhenOneMachineFails()
     {
         using var mission = new MissionCurrentScope().AsSiegeBattle();
         mission.SetState(Mission.State.Initializing);
