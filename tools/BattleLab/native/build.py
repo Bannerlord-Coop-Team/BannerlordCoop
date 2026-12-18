@@ -24,12 +24,13 @@ def server_root():
 
 
 def build_hook(server):
-    context = ROOT / "build/container"
+    """Build the dedicated checkout's startup hook and return its assembly."""
+    output = ROOT / "build/hook"
     # Use the dedicated launcher's resolver before the engine enumerates mission types.
     hook = server / "source/DedicatedServer.StartupHook/DedicatedServer.StartupHook.csproj"
     subprocess.run(["dotnet", "build", hook, "-c", "Release", "-p:Shipping=true", "--nologo",
-                    "--artifacts-path", ROOT / "build/startup-hook", "-o", context / "hook"], check=True)
-    return context / "hook/DedicatedServer.StartupHook.dll"
+                    "--artifacts-path", ROOT / "build/startup-hook", "-o", output], check=True)
+    return output / "DedicatedServer.StartupHook.dll"
 
 
 def select_source(revision, binaries):

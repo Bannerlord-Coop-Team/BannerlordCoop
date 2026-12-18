@@ -7,31 +7,45 @@ from native.build import ROOT, mirror, build_module, install_module
 
 
 PLATFORM = "Linux64_Shipping_Server"
+ASSETS = Path(".stage-win/engine")
 
 
-def stage(server: Path, destination: Path, scene: str, coop: Path) -> None:
-    """Mirror the dedicated checkout's inputs into the sandbox's private build context."""
-    linux = server / PLATFORM
-    assets = server / ".stage-win/engine"
-    native = assets / "Modules/Native"
-    scene_dir = native / "SceneObj" / scene
+def select(server: Path, scenes) -> dict[Path, Path]:
+    """Map each dedicated checkout input of a Docker run, by checkout path, to its engine path."""
+    linux = Path(PLATFORM)
+    native = ASSETS / "Modules/Native"
     # The Linux depot does not include the platform-independent campaign assembly.
-    campaign = assets / "bin/Win64_Shipping_Server/TaleWorlds.CampaignSystem.dll"
+    campaign = ASSETS / "bin/Win64_Shipping_Server/TaleWorlds.CampaignSystem.dll"
     for path in (linux / "TaleWorlds.Starter.DotNetCore.Linux.dll", linux / "libGame.so",
-                 campaign, native / "SubModule.xml", scene_dir / "scene.xscene",
-                 assets / "Modules/SandBoxCore/SubModule.xml", assets / "XmlSchemas"):
-        if not path.exists():
-            raise FileNotFoundError(f"Missing dedicated server input: {path}")
+                 campaign, native / "SubModule.xml", ASSETS / "Modules/SandBoxCore/SubModule.xml",
+                 ASSETS / "XmlSchemas", Path("EULA.txt"), Path("LICENSE.txt"),
+                 *(native / "SceneObj" / scene / "scene.xscene" for scene in scenes)):
+        if not (server / path).exists():
+            raise FileNotFoundError(f"Missing dedicated server input: {server / path}")
 
-    files = {
-        Path("bin") / PLATFORM / campaign.name: campaign,
-        Path("EULA.md"): server / "EULA.txt",
-        Path("LICENSE.txt"): server / "LICENSE.txt",
+    inputs = {
+        campaign: Path("bin") / PLATFORM / campaign.name,
+        Path("EULA.txt"): Path("EULA.md"),
+        Path("LICENSE.txt"): Path("LICENSE.txt"),
     }
     # No watchdog, web panel frontend, or desktop runtime is needed for a headless mission.
     for pattern in ("*.dll", "*.so", "*.runtimeconfig.json"):
-        for path in linux.glob(pattern):
-            files[Path("bin") / PLATFORM / path.name] = path
+        for path in (server / linux).glob(pattern):
+            inputs[linux / path.name] = Path("bin") / PLATFORM / path.name
+
+    for folder in ("Parameters", "XmlSchemas", "Modules/SandBoxCore", "Modules/Native"):
+        for directory, children, names in (server / ASSETS / folder).walk():
+            if directory == server / native / "SceneObj":
+                children[:] = [scene for scene in children if scene in scenes]
+            for name in names:
+                relative = (directory / name).relative_to(server)
+                inputs[relative] = relative.relative_to(ASSETS)
+    return inputs
+
+
+def stage(server: Path, destination: Path, scene: str, coop: Path) -> None:
+    """Mirror the dedicated inputs and the build's framework assemblies into the private build context."""
+    files = {target: server / source for source, target in select(server, [scene]).items()}
 
     # The .NET host otherwise prefers its .NET 6 framework assemblies, including
     # an Immutable too old for protobuf-net. Use the selected build's SDK metadata.
@@ -44,14 +58,6 @@ def stage(server: Path, destination: Path, scene: str, coop: Path) -> None:
             if name.startswith(("System.", "Microsoft.Bcl.")) and name.endswith(".dll"):
                 files[Path("bin") / PLATFORM / name] = coop / name
                 assemblies[name] = metadata
-
-    for folder in ("Parameters", "XmlSchemas", "Modules/SandBoxCore", "Modules/Native"):
-        for directory, children, names in (assets / folder).walk():
-            if directory == native / "SceneObj":
-                children[:] = [scene]
-            for name in names:
-                path = directory / name
-                files[path.relative_to(assets)] = path
 
     mirror(destination, files)
 
@@ -68,9 +74,11 @@ def stage(server: Path, destination: Path, scene: str, coop: Path) -> None:
     (engine / (starter + ".deps.json")).write_text(json.dumps(manifest))
 
 
-def build(server, coop, run):
+def build(server, hook, coop, run):
+    """Build the local run image from the dedicated inputs, startup hook and co-op build."""
     context = ROOT / "build/container"
     stage(server, context / "engine", run.scene, coop)
+    mirror(context / "hook", {Path(hook.name): hook}, refresh=True)
     build_module(context / "engine/bin" / PLATFORM, coop, run.directory / "build.log")
     install_module(context / "module", PLATFORM)
     image_id = run.directory / "image.id"
