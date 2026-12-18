@@ -141,7 +141,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
             // A joiner catches up on everything we own (our own party AND, on the host, the AI it drives).
             authorityMigrator?.ReplayPlayerHandoff(controllerId);
             if (!deployment.IsCommitted) roster.PublishToJoiner(buildPreview, controllerId);
-            var records = BuildOwnedAgentRecords(RecordScope.Visible);
+            var records = BuildAgentRecords(RecordScope.Visible);
             records.RemoveAll(data => authorityMigrator?.TrySurrenderPlayerHero(controllerId, data) == true);
             if (records.Count == 0) return;
 
@@ -161,7 +161,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         retainedHeroRecoverySeconds += dt;
         if (retainedHeroRecoverySeconds < 0.5f) return;
         retainedHeroRecoverySeconds = 0;
-        foreach (var data in BuildOwnedAgentRecords(RecordScope.RetainedHeroes))
+        foreach (var data in BuildAgentRecords(RecordScope.RetainedHeroes))
             authorityMigrator.TrySurrenderPlayerHero(data);
     }
 
@@ -196,7 +196,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     }
 
     private List<BattleAgentSpawnData> BuildPreview(string holder) =>
-        BuildOwnedAgentRecords(RecordScope.DeployedParty, holder);
+        BuildAgentRecords(RecordScope.DeployedParty, holder);
 
     public void BroadcastOwnDeployedTroops()
     {
@@ -206,9 +206,9 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         // marker. All of these sends use ReliableOrdered, so the receiver observes the same barrier.
         FlushPendingSpawns();
 
-        var records = BuildOwnedAgentRecords(RecordScope.DeployedParty);
+        var records = BuildAgentRecords(RecordScope.DeployedParty);
         if (roster.RevealHostTroops)
-            records.AddRange(BuildOwnedAgentRecords(RecordScope.DeployedParty, holder: session.HostControllerId));
+            records.AddRange(BuildAgentRecords(RecordScope.DeployedParty, holder: session.HostControllerId));
         if (records.Count == 0) return;
 
         IReadOnlyList<NetworkSpawnBattleAgents> batches =
@@ -223,7 +223,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     {
         if (Mission.Current == null || changedAgentIds.Count == 0) return;
         var changedIds = new HashSet<Guid>(changedAgentIds);
-        var records = BuildOwnedAgentRecords(RecordScope.Visible);
+        var records = BuildAgentRecords(RecordScope.Visible);
         records.RemoveAll(record => !changedIds.Contains(record.AgentId) && !changedIds.Contains(record.MountAgentId));
         if (records.Count == 0) return;
 
@@ -236,7 +236,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     private enum RecordScope { Visible, DeployedParty, RetainedHeroes }
 
     // [Game thread] Preview and commit use the same set of private troops, at their current positions.
-    private List<BattleAgentSpawnData> BuildOwnedAgentRecords(RecordScope scope, string holder = null)
+    private List<BattleAgentSpawnData> BuildAgentRecords(RecordScope scope, string holder = null)
     {
         var records = new List<BattleAgentSpawnData>();
         foreach (var info in coopMissionComponent.AgentRegistry.GetAgents(holder ?? session.OwnControllerId))

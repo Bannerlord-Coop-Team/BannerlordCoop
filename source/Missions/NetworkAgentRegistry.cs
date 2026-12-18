@@ -43,6 +43,8 @@ public interface INetworkAgentRegistry : IDisposable
     bool RemoveController(string controllerId);
     bool RemoveAgent(Guid agentId);
     bool RemoveAgent(Agent agent);
+    /// <summary>Distinguishes a removed identity from a spawn still in flight, even after native deletion.</summary>
+    bool WasRemoved(Guid agentId);
     bool TryGetAgentInfo(Agent agent, out CoopAgentInfo agentInfo);
     bool TryGetAgentInfo(Guid agentId, out CoopAgentInfo agentInfo);
     // Cosmetic identities survive deregistration, but never native deletion or a mission reset.
@@ -89,6 +91,7 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
     private readonly object gate = new();
     private readonly Dictionary<Agent, CoopAgentInfo> AgentToInfo = new();
     private readonly Dictionary<Guid, CoopAgentInfo> IdToInfo = new();
+    private readonly HashSet<Guid> removedAgentIds = new();
     private readonly Dictionary<Agent, CoopAgentInfo> cosmeticAgentInfo = new();
     private readonly Dictionary<Guid, Agent> cosmeticAgents = new();
     private readonly Dictionary<(string Scope, ushort MovementId), CoopAgentInfo> MovementIdToInfo = new();
@@ -114,6 +117,7 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
         {
             AgentToInfo.Clear();
             IdToInfo.Clear();
+            removedAgentIds.Clear();
             cosmeticAgentInfo.Clear();
             cosmeticAgents.Clear();
             MovementIdToInfo.Clear();
@@ -258,6 +262,7 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
 
             AgentToInfo[agent] = agentInfo;
             IdToInfo[agentId] = agentInfo;
+            removedAgentIds.Remove(agentId);
             if (cosmeticAgents.TryGetValue(agentId, out previousAgent))
                 cosmeticAgentInfo.Remove(previousAgent);
             if (cosmeticAgentInfo.TryGetValue(agent, out previousInfo))
@@ -316,14 +321,19 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
             return false;
         }
 
-        var succeeded = true;
-
-        succeeded &= controlledAgents.Remove(agentInfo);
+        bool succeeded = controlledAgents.Remove(agentInfo);
         // Drop the controller key with its last agent, the same pruning TryTransferAuthority does, because
         // GetControllerIds promises only controllers that still hold an agent.
         if (controlledAgents.Count == 0)
             ControllerAgentMap.Remove(agentInfo.CurrentAuthority);
-        succeeded &= IdToInfo.Remove(agentInfo.AgentId);
+        succeeded &= RemoveRegistration(agentInfo);
+        return succeeded;
+    }
+
+    private bool RemoveRegistration(CoopAgentInfo agentInfo)
+    {
+        bool succeeded = IdToInfo.Remove(agentInfo.AgentId);
+        removedAgentIds.Add(agentInfo.AgentId);
         succeeded &= AgentToInfo.Remove(agentInfo.Agent);
         if (agentInfo.MovementId != 0)
             succeeded &= MovementIdToInfo.Remove((agentInfo.MovementScopeId, agentInfo.MovementId));
@@ -349,6 +359,12 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
         {
             return IdToInfo.TryGetValue(agentId, out agentInfo);
         }
+    }
+
+    public bool WasRemoved(Guid agentId)
+    {
+        lock (gate)
+            return removedAgentIds.Contains(agentId);
     }
 
     public bool TryGetCosmeticAgent(Guid agentId, out Agent agent)
@@ -472,12 +488,7 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
                 return false;
 
             foreach (var agentInfo in controlledAgents)
-            {
-                IdToInfo.Remove(agentInfo.AgentId);
-                AgentToInfo.Remove(agentInfo.Agent);
-                if (agentInfo.MovementId != 0)
-                    MovementIdToInfo.Remove((agentInfo.MovementScopeId, agentInfo.MovementId));
-            }
+                RemoveRegistration(agentInfo);
 
             ControllerAgentMap.Remove(controllerId);
         }

@@ -301,8 +301,14 @@ public class ArmyCommand : IArmyCommand
         CoopAgentInfo assignedMount = null;
         if (move.MountId != Guid.Empty && !registry.TryGetAgentInfo(move.MountId, out assignedMount))
         {
-            waitingForMount[move.MountId] = info.AgentId;
-            return;
+            if (!registry.WasRemoved(move.MountId))
+            {
+                waitingForMount[move.MountId] = info.AgentId;
+                return;
+            }
+
+            // The mount died while the transfer decision was in flight. The rider still moves.
+            Logger.Debug("Transferring rider {AgentId} without removed mount {MountId}", info.AgentId, move.MountId);
         }
         if (Assign(info, move.Slot, revision, assignedMount) && info.Agent.IsRunningAway)
         {

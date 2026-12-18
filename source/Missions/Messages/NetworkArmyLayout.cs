@@ -80,15 +80,19 @@ public class ArmyFormation
     [ProtoMember(3)] public readonly DeploymentFormationClass Class;
     [ProtoMember(4)] public readonly int Generation;
     [ProtoMember(5)] public readonly FormationFilterType[] Filters;
-    [ProtoMember(6)] public readonly Guid Captain;
+    [ProtoMember(6)] public Guid Captain { get; private set; }
     [ProtoMember(7)] public readonly Guid[] Support;
     [ProtoMember(8)] public readonly Vec2 Position;
     [ProtoMember(9)] public readonly Vec2 Direction;
     [ProtoMember(10)] public readonly float Width;
     [ProtoMember(11)] public readonly ArrangementOrder.ArrangementOrderEnum Arrangement;
 
-    public ArmyFormation WithoutCaptain() =>
-        new(Slot, Agents, Class, Generation, Filters, Guid.Empty, Support, Position, Direction, Width, Arrangement);
+    public ArmyFormation WithoutCaptain()
+    {
+        var copy = (ArmyFormation)MemberwiseClone();
+        copy.Captain = Guid.Empty;
+        return copy;
+    }
 
     public ArmyFormation(int slot, Guid[] agents, DeploymentFormationClass formationClass, int generation,
         FormationFilterType[] filters = null, Guid captain = default, Guid[] support = null,

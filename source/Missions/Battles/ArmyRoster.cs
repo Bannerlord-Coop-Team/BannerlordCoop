@@ -197,7 +197,6 @@ public sealed class ArmyRoster : IArmyRoster
 
     public void ReceivePlan(NetworkArmyPlan plan)
     {
-        recovery.Finish();
         if (plan.Phase == ArmyPlanPhase.Recovering)
         {
             foreach (var slot in plan.Layout.Formations ?? Array.Empty<ArmyFormation>())

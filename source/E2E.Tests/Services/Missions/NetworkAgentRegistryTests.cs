@@ -43,6 +43,9 @@ public class NetworkAgentRegistryTests
         else registry.ForgetCosmeticAgent(agent);
         Assert.False(registry.TryGetCosmeticAgent(id, out _));
         Assert.False(registry.TryGetCosmeticAgentId(agent, out _));
+        Assert.Equal(!reset, registry.WasRemoved(id));
+        Assert.True(registry.TryRegisterAgent("owner", id, agent));
+        Assert.False(registry.WasRemoved(id));
     }
 
     private static NetworkAgentRegistry NewRegistry(string localControllerId)

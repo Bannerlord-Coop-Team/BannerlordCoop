@@ -71,6 +71,7 @@ public class CoopBattleController : CoopMissionController
     public IArmyHealthReplicator ArmyHealth { get; }
     private readonly IArmyMembers members;
     private readonly IArmyRoster armyRoster;
+    private readonly IArmyRecovery armyRecovery;
     private readonly ArmyReadyInquiry armyReadyInquiry;
 
     /// <summary>Reports a concluded battle's result to the campaign server.</summary>
@@ -176,16 +177,17 @@ public class CoopBattleController : CoopMissionController
         var rosterMembers = new ArmyMembership(session);
         members = rosterMembers;
         var supply = new ArmySupply(network, session, armyReserves, CoopTroopSupplierRegistry.GetSuppliers);
-        var recovery = new ArmyRecovery(network, session, members, registry, armyReserves, hostEpochPolicy, AbortDeployment);
+        armyRecovery = new ArmyRecovery(network, messageBroker, session, members, registry, armyReserves,
+            hostEpochPolicy, AbortDeployment);
         armyRoster = new ArmyRoster(network, messageBroker, session, rosterMembers, registry, spawnBatchCodec, armyReserves,
-            recovery, supply, missionContext, AbortDeployment);
+            armyRecovery, supply, missionContext, AbortDeployment);
         ArmyCombat = new ArmyCombat(members, armyReserves, EnqueueArmyAction, army =>
             new ArmyCommand(session, coopMissionComponent, formationAssigner, playerManager, army, members.IsUnavailable));
         ArmyPlans = new ArmyPlanCoordinator(network, messageBroker, session, hostEpochPolicy, members, armyRoster,
-            recovery, supply, ArmyCombat);
+            armyRecovery, supply, ArmyCombat);
         armyReadyInquiry = new ArmyReadyInquiry(ArmyPlans);
         ArmyDeployment = new ArmyDeployment(messageBroker, session, registry, formationAssigner,
-            recovery, members, armyRoster, armyReserves, ArmyPlans, () => ArmyCombat.Command,
+            armyRecovery, members, armyRoster, armyReserves, ArmyPlans, () => ArmyCombat.Command,
             EnqueueArmyAction, FinishArmyDeployment);
         var deployment = new BattleDeploymentCoordinator(network, messageBroker, session, ArmyDeployment);
         Deployment = deployment;
@@ -345,6 +347,7 @@ public class CoopBattleController : CoopMissionController
             ArmyCombat.Dispose,
             ArmyHealth.Dispose,
             armyRoster.Dispose,
+            armyRecovery.Dispose,
             () => messageBroker.Unsubscribe<NetworkBattleResultSnapshot>(Handle_BattleResultSnapshot),
             () => messageBroker.Unsubscribe<BattleHostAssignmentApplied>(Handle_BattleHostAssigned),
             () =>

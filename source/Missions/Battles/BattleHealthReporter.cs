@@ -113,29 +113,34 @@ public sealed class BattleHealthReporter : IBattleHealthReporter
             if (healthReported || !session.HasInstance || request.MapEventId != session.InstanceId
                 || !session.IsLocalHost || request.SnapshotId == Guid.Empty || request.PartyIds == null) return;
             foreach (var partyId in request.PartyIds)
-            {
-                if (string.IsNullOrEmpty(partyId)) continue;
-                var routed = routedByParty.TryGetValue(partyId, out var saved)
-                    ? new Dictionary<int, float>(saved) : new Dictionary<int, float>();
-                if (withdrawnByParty.TryGetValue(partyId, out var withdrawn))
-                    foreach (var value in withdrawn) routed[value.Key] = value.Value;
-                var survivors = new Dictionary<int, float>(routed);
-                // After a disconnect the host can supply an army party another captain still commands.
-                var agents = armyMembership.IsArmyParty(partyId)
-                    ? registry.GetControllerIds().SelectMany(registry.GetAgents)
-                    : registry.GetAgents(session.OwnControllerId);
-                foreach (var info in agents)
-                {
-                    var agent = info.Agent;
-                    if (agent?.Origin is CoopAgentOrigin origin && origin.MapEventPartyId == partyId
-                        && agent.IsActive() && agent.Health > 0f)
-                        survivors[origin.UniqueSeed] = agent.Health;
-                }
-                relayNetwork.SendAll(new NetworkBattleTroopHealth(session.InstanceId, partyId,
-                    survivors, 0, routed, request.SnapshotId));
-                ForgetWithdrawnHealth(partyId);
-            }
+                if (!string.IsNullOrEmpty(partyId)) SendHealthSnapshot(partyId, request.SnapshotId);
         }, context: nameof(Handle_HealthRequest));
+    }
+
+    private void SendHealthSnapshot(string partyId, Guid snapshotId)
+    {
+        var routed = routedByParty.TryGetValue(partyId, out var saved)
+            ? new Dictionary<int, float>(saved) : new Dictionary<int, float>();
+        if (withdrawnByParty.TryGetValue(partyId, out var withdrawn))
+            foreach (var value in withdrawn) routed[value.Key] = value.Value;
+
+        // After a disconnect the host can supply an army party another captain still commands.
+        IEnumerable<CoopAgentInfo> agents;
+        if (armyMembership.IsArmyParty(partyId))
+            agents = registry.GetControllerIds().SelectMany(registry.GetAgents);
+        else
+            agents = registry.GetAgents(session.OwnControllerId);
+
+        var survivors = new Dictionary<int, float>(routed);
+        foreach (var info in agents)
+        {
+            var agent = info.Agent;
+            if (agent?.Origin is CoopAgentOrigin origin && origin.MapEventPartyId == partyId
+                && agent.IsActive() && agent.Health > 0f)
+                survivors[origin.UniqueSeed] = agent.Health;
+        }
+        relayNetwork.SendAll(new NetworkBattleTroopHealth(session.InstanceId, partyId, survivors, 0, routed, snapshotId));
+        ForgetWithdrawnHealth(partyId);
     }
 
     private void Handle_HealthCollected(MessagePayload<NetworkBattleTroopHealthCollected> payload)

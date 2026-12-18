@@ -106,7 +106,6 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         broker.Unsubscribe<NetworkArmyPlan>(Handle_Plan);
         broker.Unsubscribe<NetworkArmyPlanSnapshot>(Handle_Snapshot);
         broker.Unsubscribe<NetworkArmyPlanApplied>(Handle_Applied);
-        broker.Unsubscribe<NetworkRequestInitialArmyLayout>(Handle_RequestInitial);
         broker.Unsubscribe<NetworkInitialArmyLayout>(Handle_InitialLayout);
         broker.Unsubscribe<NetworkArmyTransferRequest>(Handle_Transfer);
         broker.Unsubscribe<NetworkBattleTroopReserve>(Handle_Grant);
@@ -131,7 +130,6 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         broker.Subscribe<NetworkArmyPlan>(Handle_Plan);
         broker.Subscribe<NetworkArmyPlanSnapshot>(Handle_Snapshot);
         broker.Subscribe<NetworkArmyPlanApplied>(Handle_Applied);
-        broker.Subscribe<NetworkRequestInitialArmyLayout>(Handle_RequestInitial);
         broker.Subscribe<NetworkInitialArmyLayout>(Handle_InitialLayout);
         broker.Subscribe<NetworkArmyTransferRequest>(Handle_Transfer);
         broker.Subscribe<NetworkBattleTroopReserve>(Handle_Grant);
@@ -340,6 +338,8 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         plans.TryGetValue(leader, out var previous);
         if (!plan.IsNewerThan(previous)) return;
         plans[leader] = plan;
+        // The server confirms disconnects, but an earlier withdrawal can predate its battle record.
+        // A replay removes command without granting the outside host a layout-free start.
         foreach (var id in plan.Departed ?? Array.Empty<string>())
             if (!session.IsOwn(id)) AcceptDeparture(session.InstanceId, id, ArmyDeparture.Replayed);
         foreach (var id in plan.Fallen ?? Array.Empty<string>()) members.RecordFallen(id);
@@ -354,6 +354,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
             bool confirmed = unconfirmedLayout != null && plan.Layout != null
                 && plan.Layout.Revision >= unconfirmedLayout.Revision;
             if (confirmed || plan.Phase == ArmyPlanPhase.Active) unconfirmedLayout = null;
+            recovery.Finish();
             roster.ReceivePlan(plan);
 
             // A successor may replay an older edit while our last change or Ready is still in flight.
@@ -576,14 +577,6 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         var parties = grants == null ? supply.GetGrants(army)
             : grants.Where(p => army.MapEventPartyIds.Contains(p.PartyId)).ToArray();
         recovery.RequestFromSurvivor(army, parties);
-    }
-
-    private void Handle_RequestInitial(MessagePayload<NetworkRequestInitialArmyLayout> payload)
-    {
-        GameThread.RunSafe(() =>
-        {
-            if (!disposed) recovery.RequestInitial(payload.What);
-        }, context: nameof(Handle_RequestInitial));
     }
 
     private void Handle_InitialLayout(MessagePayload<NetworkInitialArmyLayout> payload) =>

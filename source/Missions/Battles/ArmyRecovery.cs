@@ -1,4 +1,6 @@
-﻿using Common.Logging;
+﻿using Common;
+using Common.Logging;
+using Common.Messaging;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.TroopSupply;
 using Missions.Messages;
@@ -22,14 +24,13 @@ internal enum ArmyRosterResult
 }
 
 /// <summary>Reconciles the party grants and private previews after loss of the leader.</summary>
-public interface IArmyRecovery
+public interface IArmyRecovery : IDisposable
 {
     bool Complete { get; }
     bool NeedsReplay { get; }
     bool OwnReplaySent { get; }
     void Invalidate(string controller);
     void RecordRecovery(NetworkArmyRecoveryRoster roster);
-    void RequestInitial(NetworkRequestInitialArmyLayout request);
     void RequestFromSurvivor(BattleArmy army, PartyReserve[] parties);
     NetworkInitialArmyLayout TryPrepareInitial(Func<ArmyFormation[]> capture);
     bool AcceptInitialLayout(NetworkArmyLayout layout, IEnumerable<CoopAgentInfo> fielded);
@@ -41,6 +42,7 @@ public sealed class ArmyRecovery : IArmyRecovery
 {
     private static readonly ILogger Logger = LogManager.GetLogger<ArmyRecovery>();
     private readonly IBattleNetwork network;
+    private readonly IMessageBroker broker;
     private readonly IBattleSession session;
     private readonly IArmyMembers members;
     private readonly INetworkAgentRegistry registry;
@@ -56,17 +58,25 @@ public sealed class ArmyRecovery : IArmyRecovery
     public bool NeedsReplay => Army != null && members.IsDeparted(Army.LeaderId) && !Complete;
     public bool OwnReplaySent => recoveryRosters.ContainsKey(session.OwnControllerId);
 
-    public ArmyRecovery(IBattleNetwork network, IBattleSession session, IArmyMembers members,
+    public ArmyRecovery(IBattleNetwork network, IMessageBroker broker, IBattleSession session, IArmyMembers members,
         INetworkAgentRegistry registry, IArmyReserves reserves,
         IHostEpochPolicy epochs, Action endMission)
     {
         this.network = network;
+        this.broker = broker;
         this.session = session;
         this.members = members;
         this.registry = registry;
         this.reserves = reserves;
         this.epochs = epochs;
         this.endMission = endMission;
+        broker.Subscribe<NetworkRequestInitialArmyLayout>(Handle_RequestInitial);
+    }
+
+    public void Dispose()
+    {
+        broker.Unsubscribe<NetworkRequestInitialArmyLayout>(Handle_RequestInitial);
+        Finish();
     }
 
     public void RequestFromSurvivor(BattleArmy army, PartyReserve[] parties)
@@ -94,9 +104,12 @@ public sealed class ArmyRecovery : IArmyRecovery
         recoveryChanged = true;
     }
 
-    public void RequestInitial(NetworkRequestInitialArmyLayout request)
+    private void Handle_RequestInitial(MessagePayload<NetworkRequestInitialArmyLayout> payload) =>
+        GameThread.RunSafe(() => RequestInitial(payload.What), context: nameof(Handle_RequestInitial));
+
+    internal void RequestInitial(NetworkRequestInitialArmyLayout request)
     {
-        if (Complete || request.InstanceId != session.InstanceId) return;
+        if (Complete || Army == null || request.InstanceId != session.InstanceId) return;
         if (epochs.IsStale(request.HostEpoch, session.HostEpoch)) return;
         initialRequest = request;
         recoveryChanged = true;
@@ -149,21 +162,18 @@ public sealed class ArmyRecovery : IArmyRecovery
         string[] parties, IEnumerable<NetworkArmyRecoveryRoster> survivors, PartyReserve[] hostGrants,
         ArmyFormation[] formations)
     {
-        var ids = formations.SelectMany(f => f.Agents ?? Array.Empty<Guid>());
-        var fielded = new Dictionary<Guid, (string Party, int Seed)>();
-        foreach (var id in ids)
-        {
-            if (fielded.ContainsKey(id) || !registry.TryGetAgentInfo(id, out var info))
-                return (ArmyRosterResult.DuplicateOrUnknownAgent, null);
-            if (info.Agent.Origin is not CoopAgentOrigin origin) return (ArmyRosterResult.DuplicateOrUnknownAgent, null);
-            fielded.Add(id, (origin.MapEventPartyId, origin.UniqueSeed));
-        }
-
         var expected = new HashSet<Guid>(survivors.SelectMany(r => r.Agents ?? Array.Empty<Guid>()));
-        if (fielded.Keys.Any(id => !expected.Contains(id))) return (ArmyRosterResult.DuplicateOrUnknownAgent, null);
-        if (expected.Count != fielded.Count) return (ArmyRosterResult.MissingSurvivor, null);
+        var fielded = new List<(string Party, int Seed)>(expected.Count);
+        foreach (var id in formations.SelectMany(f => f.Agents ?? Array.Empty<Guid>()))
+        {
+            if (!expected.Remove(id)) return (ArmyRosterResult.DuplicateOrUnknownAgent, null);
+            if (!registry.TryGetAgentInfo(id, out var info)) return (ArmyRosterResult.InactiveAgent, null);
+            var origin = (CoopAgentOrigin)info.Agent.Origin;
+            fielded.Add((origin.MapEventPartyId, origin.UniqueSeed));
+        }
+        if (expected.Count != 0) return (ArmyRosterResult.MissingSurvivor, null);
 
-        return Reconcile(parties, MergeGrants(hostGrants, survivors), fielded.Values);
+        return Reconcile(parties, MergeGrants(hostGrants, survivors), fielded);
     }
 
     private static Dictionary<string, PartyReserve> MergeGrants(PartyReserve[] hostGrants,

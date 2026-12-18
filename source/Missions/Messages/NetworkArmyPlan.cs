@@ -23,8 +23,8 @@ public class NetworkArmyPlan : IEvent
 
     [ProtoMember(5)] public readonly ArmyPlanPhase Phase;
 
-    [ProtoMember(6)] public readonly string[] Departed;
-    [ProtoMember(7)] public readonly string[] Fallen;
+    [ProtoMember(6)] public string[] Departed { get; private set; }
+    [ProtoMember(7)] public string[] Fallen { get; private set; }
 
     [ProtoMember(8)] public readonly ArmyTransfer[] Transfers;
 
@@ -35,8 +35,13 @@ public class NetworkArmyPlan : IEvent
     public bool IsNewerThan(NetworkArmyPlan other) =>
         other == null || HostEpoch > other.HostEpoch || (HostEpoch == other.HostEpoch && Revision > other.Revision);
 
-    public NetworkArmyPlan WithMembership(string[] departed, string[] fallen) =>
-        new(InstanceId, LeaderId, Layout, HostEpoch, Revision, Claims, Phase, departed, fallen, Transfers);
+    public NetworkArmyPlan WithMembership(string[] departed, string[] fallen)
+    {
+        var copy = (NetworkArmyPlan)MemberwiseClone();
+        copy.Departed = departed;
+        copy.Fallen = fallen;
+        return copy;
+    }
 
     public NetworkArmyPlan(string instanceId, string leaderId, NetworkArmyLayout layout,
         int hostEpoch, int revision, ArmyClaim[] claims,
