@@ -44,11 +44,13 @@ public class BattleInstanceLifecycleTests : MissionTestEnvironment
             var component = new Mock<ICoopMissionComponent>();
             component.SetupGet(value => value.AgentRegistry).Returns(registry);
             var broker = client.Resolve<IMessageBroker>();
+            using var health = new BattleHealthReporter(client.Resolve<INetwork>(), broker, session, registry,
+                Mock.Of<IArmyMembership>(), CoopTroopSupplierRegistry.GetSuppliers);
             using var lifecycle = new BattleInstanceLifecycle(client.Resolve<IBattleNetwork>(), client.Resolve<INetwork>(),
-                broker, client.ObjectManager, component.Object, new RecordingWorldItemRegistry(), session,
-                client.Resolve<IMissionContext>(), Mock.Of<IArmyMembership>(), CoopTroopSupplierRegistry.GetSuppliers);
+                broker, client.ObjectManager, registry, new RecordingWorldItemRegistry(), session,
+                client.Resolve<IMissionContext>(), health);
             using var reporter = new AgentRoutReporter(client.Resolve<IBattleNetwork>(), broker, component.Object,
-                session, new CasualtyAttributionMap(), lifecycle);
+                session, new CasualtyAttributionMap(), health);
             var character = (CharacterObject)Game.Current.PlayerTroop;
             var origin = new CoopAgentOrigin(character, null, 0, null, new UniqueTroopDescriptor(77), "routed-party");
             var agent = Mission.Current.SpawnAgent(new AgentBuildData(character)
@@ -84,12 +86,9 @@ public class BattleInstanceLifecycleTests : MissionTestEnvironment
             var session = new BattleSession(client.Resolve<IControllerIdProvider>(), hosts);
             Assert.True(session.TryBegin(mapEventId));
             var registry = client.Resolve<INetworkAgentRegistry>();
-            var component = new Mock<ICoopMissionComponent>();
-            component.SetupGet(value => value.AgentRegistry).Returns(registry);
             var broker = client.Resolve<IMessageBroker>();
-            using var lifecycle = new BattleInstanceLifecycle(client.Resolve<IBattleNetwork>(), client.Resolve<INetwork>(),
-                broker, client.ObjectManager, component.Object, new RecordingWorldItemRegistry(), session,
-                client.Resolve<IMissionContext>(), Mock.Of<IArmyMembership>(), CoopTroopSupplierRegistry.GetSuppliers);
+            using var health = new BattleHealthReporter(client.Resolve<INetwork>(), broker, session, registry,
+                Mock.Of<IArmyMembership>(), CoopTroopSupplierRegistry.GetSuppliers);
             var character = (CharacterObject)Game.Current.PlayerTroop;
             var origin = new CoopAgentOrigin(character, null, 0, null, new UniqueTroopDescriptor(77), "withdrawn-party");
             var agent = Mission.Current.SpawnAgent(new AgentBuildData(character)
@@ -98,7 +97,7 @@ public class BattleInstanceLifecycleTests : MissionTestEnvironment
             var agentId = Guid.NewGuid();
             Assert.True(registry.TryRegisterAgent("B", agentId, agent));
             if (!promoted) Assert.True(registry.TryTransferAuthority("A", agentId));
-            lifecycle.RecordWithdrawnHealth(agent);
+            health.RecordWithdrawnHealth(agent);
             registry.RemoveAgent(agentId);
             if (collected) broker.Publish(this, new NetworkBattleTroopHealthCollected(mapEventId, new[] { "withdrawn-party" }));
             if (promoted) hosts.Set(mapEventId, new BattleHostAssignment("A", Array.Empty<string>(), 2));
@@ -143,19 +142,17 @@ public class BattleInstanceLifecycleTests : MissionTestEnvironment
             session.TryBegin(mapEventId);
             var worldItemRegistry = new RecordingWorldItemRegistry();
             var agentRegistry = new Mock<INetworkAgentRegistry>();
-            agentRegistry.Setup(registry => registry.GetControllerIds()).Returns(Array.Empty<string>());
-            var missionComponent = new Mock<ICoopMissionComponent>();
-            missionComponent.SetupGet(component => component.AgentRegistry).Returns(agentRegistry.Object);
 
             using var lifecycle = new BattleInstanceLifecycle(
                 client.Resolve<IBattleNetwork>(),
                 client.Resolve<INetwork>(),
                 broker,
                 objectManager: null,
-                coopMissionComponent: missionComponent.Object,
+                registry: agentRegistry.Object,
                 worldItemRegistry: worldItemRegistry,
                 session: session,
-                missionContext: context, Mock.Of<IArmyMembership>(), CoopTroopSupplierRegistry.GetSuppliers);
+                missionContext: context,
+                healthReporter: Mock.Of<IBattleHealthReporter>());
 
             lifecycle.Leave(wasRetreat: false);
 
@@ -180,19 +177,17 @@ public class BattleInstanceLifecycleTests : MissionTestEnvironment
                 client.Resolve<IBattleHostRegistry>());
             Assert.True(session.TryBegin(mapEventId));
             var agentRegistry = new Mock<INetworkAgentRegistry>();
-            agentRegistry.Setup(registry => registry.GetControllerIds()).Returns(Array.Empty<string>());
-            var missionComponent = new Mock<ICoopMissionComponent>();
-            missionComponent.SetupGet(component => component.AgentRegistry).Returns(agentRegistry.Object);
 
             using var lifecycle = new BattleInstanceLifecycle(
                 client.Resolve<IBattleNetwork>(),
                 client.Resolve<INetwork>(),
                 client.Resolve<IMessageBroker>(),
                 objectManager: null,
-                coopMissionComponent: missionComponent.Object,
+                registry: agentRegistry.Object,
                 worldItemRegistry: new RecordingWorldItemRegistry(),
                 session: session,
-                missionContext: client.Resolve<IMissionContext>(), Mock.Of<IArmyMembership>(), CoopTroopSupplierRegistry.GetSuppliers);
+                missionContext: client.Resolve<IMissionContext>(),
+                healthReporter: Mock.Of<IBattleHealthReporter>());
 
             lifecycle.Leave(wasRetreat);
 

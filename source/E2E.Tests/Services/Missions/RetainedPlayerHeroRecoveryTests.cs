@@ -70,7 +70,9 @@ public class RetainedPlayerHeroRecoveryTests : MissionTestEnvironment
             var network = Mock.Of<IBattleNetwork>();
             var codec = new BattleAgentSpawnBatchCodec();
             var members = new ArmyMembership(session);
-            using var deployment = new BattleDeploymentCoordinator(network, broker, session, Mock.Of<IArmyDeployment>());
+            var armyDeployment = new Mock<IArmyDeployment>();
+            armyDeployment.Setup(value => value.IsOwnArmyAgent(It.IsAny<Agent>())).Returns<Agent>(members.IsOwnArmyAgent);
+            using var deployment = new BattleDeploymentCoordinator(network, broker, session, armyDeployment.Object);
             if (inArmy)
                 members.Enter(new[]
                 {
@@ -95,6 +97,7 @@ public class RetainedPlayerHeroRecoveryTests : MissionTestEnvironment
                 Assert.True(registry.TryRegisterAgent("former", "returner", "returner:first-mission", agentId, 7, agent, 1));
             casualties.Record(agentId, eventPartyId, 1141, characterId);
 
+            Assert.Equal(inArmy, deployment.ShouldWithhold(agent, isOwnPartyTroop: false));
             replicator.RecoverRetainedPlayerHandoffs(0.5f);
             Assert.DoesNotContain(relay.Invocations, call => call.Arguments[0] is NetworkRequestRetainedPlayerHero);
             hosts.Set(battleId, new BattleHostAssignment("successor", new[] { "returner" }, 2));

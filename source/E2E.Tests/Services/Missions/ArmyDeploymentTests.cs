@@ -189,12 +189,8 @@ public class ArmyDeploymentTests : MissionTestEnvironment
         foreach (var id in survivors)
             clients[id].Call(() =>
             {
-                var deployment = controllers[id].Deployment;
                 var armyDeployment = controllers[id].ArmyDeployment;
-                deployment.OnMissionReady();
-                deployment.Tick(10000);
                 Assert.False(armyDeployment.CanReady);
-                Assert.False(deployment.IsCommitted);
                 clients[id].Resolve<IMessageBroker>().Publish(this, new MissionPeerDisconnected("A", battleId));
                 Assert.False(armyDeployment.CanEdit);
                 Assert.Equal(!leaderHosted && id == "B", armyDeployment.CanReady);

@@ -457,11 +457,11 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     {
         if (!session.IsLocalHost)
         {
+            if (!session.IsHostController(controllerId) || LocalPlan?.Phase == ArmyPlanPhase.Active) return;
             var layout = unconfirmedLayout ?? LocalPlan?.Layout;
+            if (layout == null || !session.IsOwn(layout.LeaderId)) return;
             // A new host link may have missed the leader's latest edit.
-            bool leaderRejoiningHost = layout != null && session.IsOwn(layout.LeaderId)
-                && session.IsHostController(controllerId) && LocalPlan?.Phase != ArmyPlanPhase.Active;
-            if (leaderRejoiningHost) network.Send(controllerId, layout);
+            network.Send(controllerId, layout);
             return;
         }
 

@@ -19,14 +19,14 @@ public interface IBattleTroopWithdrawal
 public class BattleTroopWithdrawal : IBattleTroopWithdrawal
 {
     private readonly ICoopMissionComponent missionComponent;
-    private readonly IBattleInstanceLifecycle lifecycle;
+    private readonly IBattleHealthReporter healthReporter;
     private readonly ICasualtyAttributionMap casualties;
 
-    public BattleTroopWithdrawal(ICoopMissionComponent missionComponent, IBattleInstanceLifecycle lifecycle,
+    public BattleTroopWithdrawal(ICoopMissionComponent missionComponent, IBattleHealthReporter healthReporter,
         ICasualtyAttributionMap casualties)
     {
         this.missionComponent = missionComponent;
-        this.lifecycle = lifecycle;
+        this.healthReporter = healthReporter;
         this.casualties = casualties;
     }
 
@@ -35,7 +35,7 @@ public class BattleTroopWithdrawal : IBattleTroopWithdrawal
         var registry = missionComponent.AgentRegistry;
         if (agent == null || !registry.TryGetAgentInfo(agent, out var info)) return false;
 
-        lifecycle.RecordWithdrawnHealth(agent);
+        healthReporter.RecordWithdrawnHealth(agent);
         registry.RemoveAgent(info.AgentId);
         casualties.Forget(info.AgentId);
         return true;

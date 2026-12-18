@@ -2,6 +2,7 @@
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
+using E2E.Tests.Util;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.TroopSupply;
@@ -217,7 +218,7 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
     public void OpposingHostSharesOnlyItsRegrantedSupplyAfterFieldingTheFirstSoldier()
     {
         using var fixture = new MissionEngineFixture();
-        using var inquiries = new InquiryCapture();
+        using var inquiries = new InquiryRecorder();
         DisconnectLeaderDuringSetup(fixture, outsideHost: true);
         Tick(C, field: true);
         OpenMemberBLayout();
@@ -239,7 +240,7 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
         Tick(C);
         Tick(B);
         Assert.Equal(ArmyPlanPhase.Initial, MemberB.LocalPlan.Phase);
-        Assert.Empty(inquiries.Shown);
+        Assert.Empty(inquiries.Items);
         clients[C].Call(MemberC.OpenLayout);
         clients[B].Call(() =>
         {
@@ -256,7 +257,7 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
             Assert.Null(observer.LocalPlan);
             Assert.Null(observer.View);
             Assert.False(observer.CanEdit);
-            Assert.Single(inquiries.Shown).AffirmativeAction();
+            Assert.Single(inquiries.Items).AffirmativeAction();
         });
 
         foreach (int i in new[] { B, C })
@@ -420,7 +421,7 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
     {
         using var fixture = new MissionEngineFixture();
         EnterOutsideHost(fixture);
-        using var inquiries = new InquiryCapture();
+        using var inquiries = new InquiryRecorder();
         host.Call(() =>
         {
             mission.DeploymentInProgress = true;
@@ -429,12 +430,12 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
             broker.Publish(this, new NetworkBattleMemberAbsent(battleId, "A"));
             broker.Publish(this, new MissionPeerDisconnected("B", battleId));
             battle.OnMissionTick(0f);
-            Assert.Empty(inquiries.Shown);
+            Assert.Empty(inquiries.Items);
             Assert.True(battle.ArmyDeployment.WaitingForArmies);
 
             mission.DeploymentController.TeamSetupOver = true;
             battle.OnMissionTick(0f);
-            Assert.Single(inquiries.Shown);
+            Assert.Single(inquiries.Items);
             Assert.False(battle.Deployment.IsActivated);
         });
     }
@@ -444,7 +445,7 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
     {
         using var fixture = new MissionEngineFixture();
         EnterOutsideHost(fixture);
-        using var inquiries = new InquiryCapture();
+        using var inquiries = new InquiryRecorder();
         host.Call(() =>
         {
             battle.OnMissionTick(0f);
@@ -452,7 +453,7 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
             broker.Publish(this, new NetworkBattleMemberAbsent(battleId, "A"));
             broker.Publish(this, new MissionPeerLeft("B", battleId));
             battle.OnMissionTick(0f);
-            Assert.Empty(inquiries.Shown);
+            Assert.Empty(inquiries.Items);
             Assert.False(battle.Deployment.IsActivated);
         });
     }
@@ -577,20 +578,20 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
 
     private InquiryData DisconnectArmy()
     {
-        using var inquiries = new InquiryCapture();
+        using var inquiries = new InquiryRecorder();
         host.Call(() =>
         {
             battle.OnMissionTick(0f);
             var broker = host.Resolve<IMessageBroker>();
             broker.Publish(this, new NetworkBattleMemberAbsent(battleId, "A"));
-            Assert.Empty(inquiries.Shown);
+            Assert.Empty(inquiries.Items);
             broker.Publish(this, new MissionPeerDisconnected("B", battleId));
             Assert.Null(battle.ArmyDeployment.LocalPlan);
             Assert.Null(battle.ArmyDeployment.View);
             Assert.False(battle.ArmyDeployment.CanEdit);
             Assert.False(battle.Deployment.IsActivated);
         });
-        return Assert.Single(inquiries.Shown);
+        return Assert.Single(inquiries.Items);
     }
 
     private void GrantReturningLeaderSupply(CoopTroopSupplier supplier, bool restored)
@@ -608,18 +609,4 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
             Assert.Equal(!restored, supplier.WasPlayerHeroSupplied());
         });
     }
-}
-
-/// <summary>Observes the native prompt and retains its callback to exercise stale clicks.</summary>
-internal sealed class InquiryCapture : IDisposable
-{
-    // Publicizer exposes the backing field with the event's name (CS0229).
-    private readonly System.Reflection.EventInfo show = typeof(InformationManager).GetEvent("OnShowInquiry")!;
-    public List<InquiryData> Shown { get; } = new();
-
-    public InquiryCapture() => show.AddEventHandler(null, (Action<InquiryData, bool, bool>)Capture);
-
-    private void Capture(InquiryData inquiry, bool pause, bool prioritize) => Shown.Add(inquiry);
-
-    public void Dispose() => show.RemoveEventHandler(null, (Action<InquiryData, bool, bool>)Capture);
 }

@@ -31,7 +31,7 @@ public class AgentRoutReporter : IAgentRoutReporter
     private readonly ICoopMissionComponent coopMissionComponent;
     private readonly IBattleSession session;
     private readonly ICasualtyAttributionMap casualties;
-    private readonly IBattleInstanceLifecycle lifecycle;
+    private readonly IBattleHealthReporter healthReporter;
 
     public AgentRoutReporter(
         IBattleNetwork network,
@@ -39,14 +39,14 @@ public class AgentRoutReporter : IAgentRoutReporter
         ICoopMissionComponent coopMissionComponent,
         IBattleSession session,
         ICasualtyAttributionMap casualties,
-        IBattleInstanceLifecycle lifecycle)
+        IBattleHealthReporter healthReporter)
     {
         this.network = network;
         this.messageBroker = messageBroker;
         this.coopMissionComponent = coopMissionComponent;
         this.session = session;
         this.casualties = casualties;
-        this.lifecycle = lifecycle;
+        this.healthReporter = healthReporter;
 
         messageBroker.Subscribe<BattleAgentRouted>(Handle_BattleAgentRouted);
         messageBroker.Subscribe<BattleAgentRetreatChanged>(Handle_BattleAgentRetreatChanged);
@@ -102,7 +102,7 @@ public class AgentRoutReporter : IAgentRoutReporter
             Logger.Debug("[DeathDiag] Broadcasting rout of agent {AgentId} to the battle mesh", info.AgentId);
             network.SendAll(new NetworkBattleAgentRouted(info.AgentId));
 
-            lifecycle.RecordOwnedRout(payload.What.Agent);
+            healthReporter.RecordOwnedRout(payload.What.Agent);
             casualties.Forget(info.AgentId);
             registry.RemoveAgent(info.AgentId);
         });

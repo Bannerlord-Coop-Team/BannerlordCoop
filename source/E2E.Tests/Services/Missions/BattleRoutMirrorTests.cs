@@ -47,7 +47,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
                 broker,
                 peer.Resolve<ICoopMissionComponent>(),
                 new CasualtyAttributionMap(),
-                new BattleAgentFader(), Mock.Of<IBattleInstanceLifecycle>());
+                new BattleAgentFader(), Mock.Of<IBattleHealthReporter>());
 
             broker.Publish(this, new NetworkBattleAgentRouted(agentId));
             applier.DrainPendingRouts();
@@ -84,7 +84,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
                 broker,
                 peer.Resolve<ICoopMissionComponent>(),
                 new CasualtyAttributionMap(),
-                new BattleAgentFader(), Mock.Of<IBattleInstanceLifecycle>());
+                new BattleAgentFader(), Mock.Of<IBattleHealthReporter>());
 
             broker.Publish(this, new NetworkBattleAgentFleeing(agentId, 0));
             applier.DrainPendingRouts();
@@ -129,7 +129,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
                 broker,
                 peer.Resolve<ICoopMissionComponent>(),
                 new CasualtyAttributionMap(),
-                new BattleAgentFader(), Mock.Of<IBattleInstanceLifecycle>());
+                new BattleAgentFader(), Mock.Of<IBattleHealthReporter>());
 
             peerAgent = mock.SpawnAgent(
                 new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
@@ -561,7 +561,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
                 broker,
                 peer.Resolve<ICoopMissionComponent>(),
                 new CasualtyAttributionMap(),
-                new BattleAgentFader(), Mock.Of<IBattleInstanceLifecycle>());
+                new BattleAgentFader(), Mock.Of<IBattleHealthReporter>());
 
             var agentId = Guid.NewGuid();
             broker.Publish(this, new NetworkBattleAgentRetreatState(agentId, false, 0));
@@ -594,7 +594,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
                 broker,
                 peer.Resolve<ICoopMissionComponent>(),
                 new CasualtyAttributionMap(),
-                new BattleAgentFader(), Mock.Of<IBattleInstanceLifecycle>());
+                new BattleAgentFader(), Mock.Of<IBattleHealthReporter>());
 
             var agentId = Guid.NewGuid();
             broker.Publish(this, new NetworkBattleAgentRetreatState(agentId, false, 0));
@@ -626,7 +626,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
                 broker,
                 peer.Resolve<ICoopMissionComponent>(),
                 new CasualtyAttributionMap(),
-                new BattleAgentFader(), Mock.Of<IBattleInstanceLifecycle>());
+                new BattleAgentFader(), Mock.Of<IBattleHealthReporter>());
 
             var agentId = Guid.NewGuid();
             var puppet = mock.SpawnAgent(
@@ -670,7 +670,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
                 broker,
                 peer.Resolve<ICoopMissionComponent>(),
                 new CasualtyAttributionMap(),
-                new BattleAgentFader(), Mock.Of<IBattleInstanceLifecycle>());
+                new BattleAgentFader(), Mock.Of<IBattleHealthReporter>());
 
             var runningAwayId = Guid.NewGuid();
             var ralliedId = Guid.NewGuid();

@@ -83,6 +83,7 @@ public class CoopBattleController : CoopMissionController
     public BattleContext Context { get; }
 
     private readonly IBattleInstanceLifecycle lifecycle;
+    private readonly IBattleHealthReporter healthReporter;
     private readonly IOwnedAgentReplicator replicator;
     private readonly IOwnedFormationReplicator formationReplicator;
     private readonly IAgentDeathReporter deathReporter;
@@ -192,20 +193,21 @@ public class CoopBattleController : CoopMissionController
 
         var resultCommitter = new BattleResultCommitter(network, relayNetwork, session, messageBroker);
 
+        healthReporter = new BattleHealthReporter(relayNetwork, messageBroker, session, registry, members,
+            CoopTroopSupplierRegistry.GetSuppliers);
         lifecycle = new BattleInstanceLifecycle(
             network,
             relayNetwork,
             messageBroker,
             objectManager,
-            coopMissionComponent,
+            registry,
             worldItemRegistry,
             session,
             missionContext,
-            members,
-            CoopTroopSupplierRegistry.GetSuppliers);
+            healthReporter);
         deathReporter = new AgentDeathReporter(network, relayNetwork, messageBroker, coopMissionComponent, session, casualties);
-        routReporter = new AgentRoutReporter(network, messageBroker, coopMissionComponent, session, casualties, lifecycle);
-        puppetRoutApplier = new PuppetRoutApplier(messageBroker, coopMissionComponent, casualties, agentFader, lifecycle);
+        routReporter = new AgentRoutReporter(network, messageBroker, coopMissionComponent, session, casualties, healthReporter);
+        puppetRoutApplier = new PuppetRoutApplier(messageBroker, coopMissionComponent, casualties, agentFader, healthReporter);
         puppetDeathApplier = new PuppetDeathApplier(
             messageBroker,
             coopMissionComponent,
@@ -214,7 +216,7 @@ public class CoopBattleController : CoopMissionController
         reinforcementFielder = new ReinforcementFielder(messageBroker, objectManager, coopMissionComponent, session, deployment, formationAssigner, casualties, agentBudget, teamResolver);
         OwnedAgentReplicator ownedAgentReplicator = null;
         Action<IReadOnlyCollection<Guid>> authorityChanged = changedAgentIds => ownedAgentReplicator.BroadcastAuthorityRefresh(changedAgentIds);
-        var troopWithdrawal = new BattleTroopWithdrawal(coopMissionComponent, lifecycle, casualties);
+        var troopWithdrawal = new BattleTroopWithdrawal(coopMissionComponent, healthReporter, casualties);
         var partyWithdrawal = new BattlePartyWithdrawal(coopMissionComponent, session, troopWithdrawal, agentFader, playerParties,
             authorityChanged);
         authorityMigrator = new BattleAuthorityMigrator(relayNetwork, messageBroker, objectManager, playerManager, coopMissionComponent, session, members, deployment, formationAssigner, missionContext, reinforcementFielder,
@@ -309,6 +311,7 @@ public class CoopBattleController : CoopMissionController
         Cleanup(
             () => messageBroker.Publish(this, new BattleMissionEnded(Session.InstanceId)),
             lifecycle.Dispose,
+            healthReporter.Dispose,
             replicator.Dispose,
             formationReplicator.Dispose,
             deathReporter.Dispose,

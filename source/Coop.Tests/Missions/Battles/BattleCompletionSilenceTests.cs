@@ -1,5 +1,4 @@
-﻿using GameInterface.Services.MapEvents.TroopSupply;
-#if DEBUG
+﻿#if DEBUG
 using Common.Messaging;
 using Common.Network;
 using GameInterface.Services.MapEvents;
@@ -61,13 +60,12 @@ public class BattleCompletionSilenceTests
         session.SetupGet(value => value.InstanceId).Returns("battle");
         var relay = new Mock<INetwork>(MockBehavior.Strict);
         var broker = new MessageBroker();
-        var component = new Mock<ICoopMissionComponent> { DefaultValue = DefaultValue.Mock };
         var logic = new BattleResultReadyLogic(Mock.Of<IBattleResultCommitter>(),
             Mock.Of<ISiegeEngineStateReporter>(), broker, session.Object,
             Mock.Of<IBattleDeploymentCoordinator>(), relay.Object);
         using var lifecycle = new BattleInstanceLifecycle(Mock.Of<IBattleNetwork>(), relay.Object, broker,
-            Mock.Of<IObjectManager>(), component.Object, Mock.Of<INetworkWorldItemRegistry>(),
-            session.Object, Mock.Of<IMissionContext>(), Mock.Of<IArmyMembership>(), CoopTroopSupplierRegistry.GetSuppliers);
+            Mock.Of<IObjectManager>(), Mock.Of<INetworkAgentRegistry>(), Mock.Of<INetworkWorldItemRegistry>(),
+            session.Object, Mock.Of<IMissionContext>(), Mock.Of<IBattleHealthReporter>());
 
         logic.OnRetreatMission();
         lifecycle.Leave(wasRetreat);

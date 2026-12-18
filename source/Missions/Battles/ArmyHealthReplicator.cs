@@ -61,15 +61,20 @@ public sealed class ArmyHealthReplicator : IArmyHealthReplicator
     }
 
     // The outgoing owner's last damage can cross the host decision and the next owner's first hit.
-    // Ordered delivery applies each loss once. A spawn already includes damage before its snapshot.
     private void Handle_Health(MessagePayload<NetworkArmyHealth> payload)
     {
         GameThread.RunSafe(() =>
         {
             var update = payload.What;
             if (disposed || update.InstanceId != session.InstanceId) return;
-            if (registry.TryGetAgentInfo(update.AgentId, out var info)) ApplyHealth(info, info.Agent.Health - update.Damage, update.Revision);
-            else if (!pendingHealth.TryGetValue(update.AgentId, out var hp) || update.Health < hp)
+            if (registry.TryGetAgentInfo(update.AgentId, out var info))
+            {
+                ApplyHealth(info, info.Agent.Health - update.Damage, update.Revision);
+                return;
+            }
+
+            // The spawn snapshot may already include this damage. Keep the lowest absolute health until registration.
+            if (!pendingHealth.TryGetValue(update.AgentId, out var hp) || update.Health < hp)
                 pendingHealth[update.AgentId] = update.Health;
         }, context: nameof(Handle_Health));
     }
