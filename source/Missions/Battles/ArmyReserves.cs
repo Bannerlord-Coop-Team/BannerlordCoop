@@ -33,7 +33,11 @@ public class ArmyReserves : IArmyReserves
 
     public void Register(PartyReserve[] parties)
     {
-        foreach (var party in parties ?? Array.Empty<PartyReserve>()) reserves[party.PartyId] = party;
+        foreach (var party in parties ?? Array.Empty<PartyReserve>())
+        {
+            if (party.Entries?.Length > 0) reserves[party.PartyId] = party;
+            else reserves.Remove(party.PartyId);
+        }
     }
 
     // Every surviving supplier must account for its fielded prefix. The departed supplier's last

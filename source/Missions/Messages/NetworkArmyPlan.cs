@@ -124,12 +124,14 @@ public class NetworkRequestArmyPlan : ICommand
     [ProtoMember(2)] public readonly string HostId;
     [ProtoMember(3)] public readonly int HostEpoch;
     [ProtoMember(4)] public readonly PartyReserve[] HostGrants;
+    [ProtoMember(5)] public readonly string[] LostPreviews;
 
-    public NetworkRequestArmyPlan(string instanceId, string hostId, int hostEpoch, PartyReserve[] hostGrants = null)
+    public NetworkRequestArmyPlan(string instanceId, string hostId, int hostEpoch, PartyReserve[] hostGrants = null, string[] lostPreviews = null)
     {
         InstanceId = instanceId;
         HostId = hostId;
         HostEpoch = hostEpoch;
         HostGrants = hostGrants;
+        LostPreviews = lostPreviews;
     }
 }

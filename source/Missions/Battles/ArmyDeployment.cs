@@ -516,15 +516,37 @@ public class ArmyDeployment : IArmyDeployment
         GameThread.RunSafe(() =>
         {
             var peer = payload.What;
-            if (disposed || peer.InstanceId != session.InstanceId || !departed.Remove(peer.ControllerId)) return;
+            if (disposed || peer.InstanceId != session.InstanceId || !departed.ContainsKey(peer.ControllerId)) return;
+            var returningArmy = armies.First(a => a.Controllers.Contains(peer.ControllerId));
+            if (CanTakeOver(returningArmy) && !plans.ContainsKey(returningArmy.LeaderId))
+                SendRemainingSupply(returningArmy, peer.ControllerId);
+            departed.Remove(peer.ControllerId);
             if (!fallen.Contains(peer.ControllerId)) unavailable.Remove(peer.ControllerId);
             if (Army?.LeaderId == peer.ControllerId) initialRequest = null;
             if (Army?.Controllers.Contains(peer.ControllerId) == true) recoveryRosters.Remove(session.OwnControllerId);
-            foreach (var army in armies)
-                if (army.Controllers.Contains(peer.ControllerId)) RequestInitial(army);
+            RequestInitial(returningArmy);
             RefreshPermissions();
             RefreshLiveAuthority();
         }, context: nameof(Handle_Returned));
+    }
+
+    // The outside host saw no private previews. Keep its actual fielded parties on the retained
+    // handoff path, but let the first returning supplier field parties whose only copies disappeared.
+    private void SendRemainingSupply(BattleArmy army, string controller)
+    {
+        var missing = new HashSet<string>(army.MapEventPartyIds);
+        foreach (var id in registry.GetControllerIds())
+            foreach (var info in registry.GetAgents(id))
+                if (info.Agent.IsActive() && info.Agent.Origin is CoopAgentOrigin origin)
+                    missing.Remove(origin.MapEventPartyId);
+
+        var remaining = CoopTroopSupplierRegistry.GetSuppliers(session.InstanceId)
+            .SelectMany(s => s.GetArmyReserves(army.MapEventPartyIds, includeSupplied: true))
+            .Select(p => new PartyReserve(p.PartyId, 0, missing.Contains(p.PartyId)
+                ? p.Entries : p.Entries.Skip(p.SuppliedCount).ToArray())).ToArray();
+        if (remaining.Length != 0 || missing.Count != 0)
+            network.Send(controller, new NetworkRequestArmyPlan(session.InstanceId, session.OwnControllerId,
+                session.HostEpoch, remaining, missing.ToArray()));
     }
 
     public void SendHealth(Agent agent, float damage)
@@ -628,6 +650,19 @@ public class ArmyDeployment : IArmyDeployment
             var request = payload.What;
             if (disposed || Army == null || request.InstanceId != session.InstanceId
                 || epochs.IsStale(request.HostEpoch, session.HostEpoch)) return;
+            if (request.LostPreviews != null || (IsLeader && request.HostGrants != null))
+            {
+                if (starting || LocalPlan?.Phase is ArmyPlanPhase.Active or ArmyPlanPhase.Frozen) return;
+                reserves.Register(request.HostGrants);
+                foreach (var supplier in CoopTroopSupplierRegistry.GetSuppliers(session.InstanceId))
+                {
+                    if (request.LostPreviews != null && !HasSentInitialSpawns)
+                        supplier.RestoreLostPreviews(request.LostPreviews);
+                    if (HasSentInitialSpawns) reserves.Register(supplier.GetArmyReserves(Army.MapEventPartyIds).ToArray());
+                }
+                if (CanEdit) dirty = true;
+                return;
+            }
             if (request.HostGrants != null)
             {
                 initialRequest = request;

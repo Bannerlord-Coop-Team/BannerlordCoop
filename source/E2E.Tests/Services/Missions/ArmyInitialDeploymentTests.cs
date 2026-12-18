@@ -76,10 +76,20 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
     public void OutsideHostCanStartWithoutALayoutOnlyAfterTheLastArmyPlayerDisconnects(bool returnBeforeReady)
     {
         using var fixture = new MissionEngineFixture();
-        var (battleId, _) = SetupCoopBattle("A", "enemy", "B", "C");
+        var (battleId, parties, heroes) = SetupCoopBattleWithHeroes("A", "enemy", "B", "C");
         var clients = Clients.ToArray();
         var host = clients[1];
-        var army = new BattleArmy("A", new[] { "A", "B" }, new[] { "leaderParty" });
+        string PartyId(int i)
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(parties[i], out var party));
+            var member = party.MapEvent.AttackerSide.Parties.Single(p => p.Party == party.Party);
+            Assert.True(Server.ObjectManager.TryGetId(member, out var id));
+            return id;
+        }
+        var keys = new string[2];
+        Server.Call(() => { keys[0] = PartyId(0); keys[1] = PartyId(2); });
+        var army = new BattleArmy("A", new[] { "A", "B" }, keys);
+        var characterId = CreateRegisteredObject<CharacterObject>();
         var roles = new BattleHostAssignment("enemy", new[] { "A", "B" }, 1);
         IBattleDeploymentCoordinator hostDeployment = null!;
         IArmyDeployment leaderDeployment = null!;
@@ -102,7 +112,7 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
                 host.Resolve<IBattleHostRegistry>().Set(battleId, roles);
                 host.Resolve<MockBattleNetwork>().RouteMessages = false;
                 deployment.ArmyDeployment.InitialSpawnsSent();
-                deployment.OnLocalDeploymentFinished();
+                if (!returnBeforeReady) deployment.OnLocalDeploymentFinished();
                 broker.Publish(this, new NetworkArmyMemberAbsent(battleId, "A"));
                 Assert.Empty(inquiries);
                 broker.Publish(this, new MissionPeerDisconnected("B", battleId));
@@ -110,7 +120,14 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
                 Assert.Null(deployment.ArmyDeployment.LocalPlan);
                 Assert.False(deployment.ArmyDeployment.CanEdit);
                 Assert.False(deployment.IsActivated);
-                if (returnBeforeReady) broker.Publish(this, new NetworkMissionPeerEntered("A", battleId));
+                if (returnBeforeReady)
+                {
+                    var supplier = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, host.ObjectManager, new BattleAgentBudget());
+                    supplier.SetReserve(new[] { new PartyReserve(keys[1], 1, new[] { new TroopReserveEntry(16, characterId, 0) }) }, 2, 1, 1000);
+                    CoopTroopSupplierRegistry.Register(supplier);
+                    try { broker.Publish(this, new NetworkMissionPeerEntered("A", battleId)); }
+                    finally { CoopTroopSupplierRegistry.ClearBattle(battleId); }
+                }
                 ready.AffirmativeAction();
                 deployment.Tick(0);
                 Assert.Equal(!returnBeforeReady, deployment.IsActivated);
@@ -131,9 +148,33 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
             leader.Resolve<IMessageBroker>().Publish(this, new PlayerEnteredBattle(battle, new[] { army }));
             leader.Resolve<IBattleHostRegistry>().Set(battleId, roles);
         });
+        // Let the environment deliver the initial reserve before staging the server's advanced pointer.
+        leader.Call(() =>
+        {
+            if (returnBeforeReady)
+            {
+                Assert.True(leader.ObjectManager.TryGetObject<Hero>(heroes[0], out var hero));
+                Game.Current.PlayerTroop = hero.CharacterObject;
+                Assert.True(leader.ObjectManager.TryGetObject<MobileParty>(parties[0], out var party));
+                party.Party.SetCustomName(new TaleWorlds.Localization.TextObject("A"));
+                Assert.True(leader.ObjectManager.TryGetId(hero.CharacterObject, out var id));
+                var supplier = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, leader.ObjectManager, new BattleAgentBudget());
+                supplier.SetReserve(new[] { new PartyReserve(keys[0], 1, new[] { new TroopReserveEntry(15, id, 0) },
+                    isReceiverPlayerParty: true) }, 2, 1, 1000);
+                Assert.True(supplier.WasPlayerHeroSupplied());
+                CoopTroopSupplierRegistry.ClearBattle(battleId);
+                CoopTroopSupplierRegistry.Register(supplier);
+            }
+        });
         host.Call(() =>
         {
-            host.Resolve<MockBattleNetwork>().RouteMessages = true;
+            var network = host.Resolve<MockBattleNetwork>();
+            network.RouteMessages = true;
+            if (returnBeforeReady)
+            {
+                var reply = Assert.Single(network.DirectMessageSends, x => x.ControllerId == "A" && x.Message is NetworkRequestArmyPlan);
+                network.Send("A", reply.Message);
+            }
             if (!returnBeforeReady)
                 host.Resolve<IMessageBroker>().Publish(this, new NetworkMissionPeerEntered("A", battleId));
             hostDeployment.CatchUpJoiner("A");
@@ -141,12 +182,32 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
         leader.Call(() =>
         {
             var deployment = leaderDeployment;
+            if (returnBeforeReady)
+            {
+                try
+                {
+                    var supplier = Assert.Single(CoopTroopSupplierRegistry.GetSuppliers(battleId));
+                    Assert.True(leader.ObjectManager.TryGetObject<Hero>(heroes[0], out var hero));
+                    Game.Current.PlayerTroop = hero.CharacterObject;
+                    Assert.False(supplier.WasPlayerHeroSupplied());
+                    Assert.Same(Hero.MainHero.CharacterObject, Assert.Single(supplier.SupplyTroops(1)).Troop);
+                    deployment.CreateRoster(Array.Empty<Guid>());
+                }
+                finally { CoopTroopSupplierRegistry.ClearBattle(battleId); }
+            }
             deployment.OpenLayout();
             deployment.Flush(0);
             Assert.Equal(returnBeforeReady, deployment.CanEdit);
             Assert.Equal(returnBeforeReady, deployment.CanReady);
             Assert.Equal(!returnBeforeReady, deployment.IsActive);
             if (!returnBeforeReady) Assert.Null(deployment.LocalPlan.Layout);
+            else
+            {
+                deployment.RequestReady();
+                var reserve = Assert.Single(deployment.LocalPlan.Layout.Reserves);
+                Assert.Equal(keys[1], reserve.PartyId);
+                Assert.Equal(16, Assert.Single(reserve.Seeds));
+            }
         });
         leader.PumpGameThread();
         host.PumpGameThread();

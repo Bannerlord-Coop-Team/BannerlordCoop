@@ -142,6 +142,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     // scanning every party's entries per agent. Entry seeds are server-unique, so one seed maps to one party.
     private readonly Dictionary<int, string> seedToPartyId = new Dictionary<int, string>();
     private string playerPartyId;
+    private string[] lostPreviews = Array.Empty<string>();
     private bool populated;
     private int sideTotalTroops;
     private int playerOwnedPartyCount;
@@ -208,7 +209,8 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                 foreach (var party in reserve)
                 {
                     var entries = party.Entries ?? Array.Empty<TroopReserveEntry>();
-                    int supplied = Math.Min(Math.Max(0, party.SuppliedCount), entries.Length);
+                    int supplied = lostPreviews != null && Array.IndexOf(lostPreviews, party.PartyId) >= 0
+                        ? 0 : Math.Min(Math.Max(0, party.SuppliedCount), entries.Length);
                     if (priorSupplied.TryGetValue(party.PartyId, out var local) && local > supplied)
                         supplied = Math.Min(local, entries.Length);
                     priorSupplied.Remove(party.PartyId); // kept — not part of the dropped set
@@ -341,6 +343,19 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         }
     }
 
+    // Only the first returning member can lose every private preview. The outside host verified
+    // these parties have no live copy. The campaign grant may reach the supplier before or after that reply.
+    public void RestoreLostPreviews(string[] partyIds)
+    {
+        lock (gate)
+        {
+            if (lostPreviews == null) return;
+            lostPreviews = partyIds;
+            foreach (var party in parties)
+                if (Array.IndexOf(partyIds, party.PartyId) >= 0) party.Supplied = 0;
+        }
+    }
+
     /// <summary>Copy the remaining supply. Recovery also needs the fielded prefix to reconcile adopted troops.</summary>
     public IEnumerable<PartyReserve> GetArmyReserves(string[] partyIds, bool includeSupplied = false)
     {
@@ -356,7 +371,6 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                     continue;
                 }
                 int count = party.Entries.Length - party.Supplied;
-                if (count <= 0) continue;
                 var waiting = new TroopReserveEntry[count];
                 Array.Copy(party.Entries, party.Supplied, waiting, 0, count);
                 result.Add(new PartyReserve(party.PartyId, 0, waiting));
@@ -619,6 +633,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                 // not fit now must remain unsupplied (wave-eligible) instead of being jumped over.
                 if (slots > slotBudget) break;
 
+                lostPreviews = null;
                 party.Supplied++;
                 supplied++;
                 slotBudget -= slots;
