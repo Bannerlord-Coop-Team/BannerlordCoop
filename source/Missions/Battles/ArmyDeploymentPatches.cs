@@ -46,14 +46,14 @@ internal static class ArmyDeploymentPatches
     private static bool SelectHero(OrderOfBattleHeroItemVM heroItem) => Active == null || !heroItem.IsDisabled;
 
     [HarmonyPostfix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.UpdateHeroItemSelection))]
-    private static void UpdateHeroTargets() => Active?.View?.UpdateHeroTargets();
+    private static void UpdateHeroTargets() => Active?.UpdateHeroTargets();
 
     [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.ExecuteAcceptHeroes))]
     private static bool ReleaseHeroes()
     {
-        var view = Active?.View;
-        if (view == null) return true;
-        view.ReleaseHeroes();
+        var deployment = Active;
+        if (deployment?.HasView != true) return true;
+        deployment.ReleaseHeroes();
         return false;
     }
 
@@ -62,7 +62,7 @@ internal static class ArmyDeploymentPatches
     {
         var deployment = Active;
         if (deployment?.CanEdit != true || __instance.Formation == null) return;
-        deployment.LayoutChanged(__instance.Formation.Index);
+        deployment.SlotRebuilt(__instance.Formation.Index);
     }
 
     [HarmonyPostfix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.RefreshMissingFormations))]
@@ -89,7 +89,7 @@ internal static class ArmyDeploymentPatches
         var deployment = Active;
         if (deployment == null) return true;
         if (!deployment.CanEdit) return false;
-        deployment.LayoutChanged(reset: true);
+        deployment.LayoutReset();
         return true;
     }
 
@@ -104,7 +104,7 @@ internal static class ArmyDeploymentPatches
         var battle = Mission.Current.GetMissionBehavior<CoopBattleController>();
         if (battle?.ArmyDeployment.IsActive != true) return true;
         var sources = __instance.SelectedFormations.Select(f => (int)f.FormationIndex).ToArray();
-        battle.ArmyCombat.RequestTransfer(sources, (int)orderFormation.FormationIndex, number);
+        battle.ArmyPlans.RequestTransfer(sources, (int)orderFormation.FormationIndex, number);
         return false;
     }
 

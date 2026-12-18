@@ -22,25 +22,23 @@ public class ArmyRosterTests
         using var registry = new NetworkAgentRegistry(Mock.Of<IControllerIdProvider>());
         var reserves = new ArmyReserves(registry, Mock.Of<ICasualtyAttributionMap>());
         int failures = 0;
-        using var roster = new ArmyRoster(Mock.Of<IBattleNetwork>(), Mock.Of<IMessageBroker>(), session,
-            registry, new BattleAgentSpawnBatchCodec(), reserves, Mock.Of<IHostEpochPolicy>(),
+        var members = new ArmyMembership(session);
+        var recovery = new ArmyRecovery(Mock.Of<IBattleNetwork>(), session, members, reserves, Mock.Of<IHostEpochPolicy>(),
             _ => Array.Empty<CoopTroopSupplier>(), () => failures++);
-        roster.Enter(new[] { new BattleArmy("A", new[] { "A", "B" }, new[] { "a", "b" }) });
-        roster.Depart("A", ArmyRoster.Departure.Disconnected);
-        roster.PublishInitial(_ => new(), committed: false);
+        members.Enter(new[] { new BattleArmy("A", new[] { "A", "B" }, new[] { "a", "b" }) });
+        members.Depart("A", ArmyDeparture.Disconnected);
+        recovery.RecordRecovery(new NetworkArmyRecoveryRoster("battle", "B", null, null, new[] { "B" }));
 
         var own = new PartyReserve("b", 0, Array.Empty<TroopReserveEntry>());
-        roster.RequestInitial(new NetworkRequestInitialArmyLayout("battle", "B", 1, new[] { own }));
-        Assert.NotNull(roster.TakeReadyRequest());
-        Assert.False(roster.PrepareInitial(Array.Empty<ArmyFormation>()));
-        Assert.Null(roster.TakeReadyRequest());
+        recovery.RequestInitial(new NetworkRequestInitialArmyLayout("battle", "B", 1, new[] { own }));
+        Assert.Null(recovery.TryPrepareInitial(Array.Empty<ArmyFormation>));
+        Assert.Null(recovery.TryPrepareInitial(() => throw new InvalidOperationException("No new grant")));
         Assert.Equal(0, failures);
 
         var seed = new TroopReserveEntry(11, "imperial_recruit", 0);
         var regrant = new PartyReserve("a", 0, new[] { seed, seed });
-        roster.RequestInitial(new NetworkRequestInitialArmyLayout("battle", "B", 1, new[] { own, regrant }));
-        Assert.NotNull(roster.TakeReadyRequest());
-        Assert.False(roster.PrepareInitial(Array.Empty<ArmyFormation>()));
+        recovery.RequestInitial(new NetworkRequestInitialArmyLayout("battle", "B", 1, new[] { own, regrant }));
+        Assert.Null(recovery.TryPrepareInitial(Array.Empty<ArmyFormation>));
         Assert.Equal(1, failures);
     }
 
@@ -49,15 +47,15 @@ public class ArmyRosterTests
     {
         var session = Mock.Of<IBattleSession>(s => s.OwnControllerId == "B" && s.IsOwn("B"));
         int failures = 0;
-        using var roster = new ArmyRoster(Mock.Of<IBattleNetwork>(), Mock.Of<IMessageBroker>(), session,
-            Mock.Of<INetworkAgentRegistry>(), new BattleAgentSpawnBatchCodec(), Mock.Of<IArmyReserves>(), Mock.Of<IHostEpochPolicy>(),
-            _ => Array.Empty<CoopTroopSupplier>(), () => failures++);
+        using var roster = new ArmyRoster(Mock.Of<IBattleNetwork>(), Mock.Of<IMessageBroker>(), session, new ArmyMembership(session),
+            Mock.Of<INetworkAgentRegistry>(), new BattleAgentSpawnBatchCodec(), Mock.Of<IArmyReserves>(),
+            Mock.Of<IArmyRecovery>(), () => failures++);
         roster.Enter(new[] { new BattleArmy("A", new[] { "A", "B" }, new[] { "party" }) });
 
         var first = Guid.NewGuid();
         roster.WaitForPuppet(first, "A");
         Assert.False(roster.CheckPuppetTimeout(60f)); // A is still loading.
-        roster.Depart("A", ArmyRoster.Departure.Disconnected);
+        roster.Depart("A", ArmyDeparture.Disconnected);
         Assert.False(roster.CheckPuppetTimeout(12f));
         roster.RegisterPuppet(first);
         roster.WaitForPuppet(Guid.NewGuid(), "B");

@@ -1,7 +1,9 @@
-﻿using GameInterface.Services.MapEvents;
+﻿using Common.Logging;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.Players;
 using Missions.Messages;
+using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -19,32 +21,35 @@ public interface IArmyCommand
     void Bind(NetworkArmyPlan plan);
     void Apply(NetworkArmyPlan plan);
     void RefreshOrders();
-    ArmyTransfer[] Transfer(NetworkArmyTransfer request);
+    ArmyTransfer[] Transfer(NetworkArmyTransfer request, out string rejection);
     void ApplyPending(CoopAgentInfo info);
     void RefreshAuthority();
     IEnumerable<CoopAgentInfo> FieldedAgents(string controller = null);
     string Commander(int slot);
     bool CanOrder(int slot);
     bool IsPlayerHero(Agent agent);
+    string PlayerController(Agent agent);
     bool Assign(CoopAgentInfo info, int slot, bool active);
 }
 
 /// <summary>Applies a single army's committed commands and simulation ownership on the game thread.</summary>
 public class ArmyCommand : IArmyCommand
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<ArmyCommand>();
     private readonly IBattleSession session;
     private readonly ICoopMissionComponent mission;
     private readonly INetworkAgentRegistry registry;
     private readonly IAgentFormationAssigner assigner;
     private readonly IPlayerManager players;
     private readonly BattleArmy army;
+    private readonly Dictionary<Guid, Guid> waitingForMount = new();
+    private readonly Func<string, bool> isUnavailable;
+
     private NetworkArmyPlan plan;
     public bool IsActive => plan?.Phase == ArmyPlanPhase.Active;
 
     public CoopAgentInfo LocalHero() => registry.GetAgents(session.OwnControllerId)
         .FirstOrDefault(info => PlayerController(info.Agent) == session.OwnControllerId);
-    private readonly Dictionary<Guid, Guid> waitingForMount = new();
-    private readonly Func<string, bool> isUnavailable;
 
     public ArmyCommand(IBattleSession session, ICoopMissionComponent mission, IAgentFormationAssigner assigner,
         IPlayerManager players, BattleArmy army, Func<string, bool> isUnavailable)
@@ -73,7 +78,7 @@ public class ArmyCommand : IArmyCommand
         Bind(plan);
         // A partial freeze and a host adoption can advance different copies by different amounts.
         // Fence recovered assignments above both paths in the new host's epoch.
-        long? revision = plan.HostEpoch > 1 ? NetworkAgentRegistry.ArmyAuthorityRevision(plan.HostEpoch) : null;
+        long? revision = plan.HostEpoch > 1 ? AuthorityRevision(plan.HostEpoch) : null;
         foreach (var formation in plan.Layout?.Formations ?? Array.Empty<ArmyFormation>())
         {
             if (formation.Slot < 0) continue;
@@ -95,7 +100,7 @@ public class ArmyCommand : IArmyCommand
 
     public bool IsPlayerHero(Agent agent) => PlayerController(agent) != null;
 
-    private string PlayerController(Agent agent)
+    public string PlayerController(Agent agent)
     {
         if (agent?.Character is not CharacterObject character || !character.IsHero) return null;
         if (!players.TryGetPlayer(character.HeroObject, out var player)) return null;
@@ -103,32 +108,31 @@ public class ArmyCommand : IArmyCommand
     }
 
     // Native role assignment initially gives the local general every slot. Rebuild the selection after it finishes.
-    public void RefreshOrders() => RefreshOrders(afterDeployment: true);
-
-    private void RefreshOrders(bool afterDeployment)
+    public void RefreshOrders()
     {
         var team = Mission.Current?.PlayerTeam;
         if (team?.FormationsIncludingEmpty == null || !army.Controllers.Contains(session.OwnControllerId)) return;
-
-        var leader = registry.GetAgents(army.LeaderId).FirstOrDefault(i => PlayerController(i.Agent) == army.LeaderId)?.Agent;
-        var orders = team.PlayerOrderController;
+        var leader = LeaderAgent();
         foreach (var formation in team.FormationsIncludingEmpty)
-        {
-            int slot = (int)formation.FormationIndex;
-            var commander = Commander(slot);
-            var claim = plan.Claims?.FirstOrDefault(c => c.Captain && c.Slot == slot);
-            var captain = ResolveCaptain(slot, claim, commander);
-            Agent owner = null;
-            if (commander != null) owner = claim == null ? leader : captain;
-            formation.Captain = captain;
-            if (!afterDeployment && formation.PlayerOwner == owner) continue;
-            formation.PlayerOwner = owner;
-            if (!afterDeployment && !CanOrder(slot) && orders.IsFormationListening(formation))
-                orders.DeselectFormation(formation);
-            if (commander == null && session.IsLocalHost && formation.CountOfUnits > 0)
-                formation.SetMovementOrder(MovementOrder.MovementOrderCharge);
-        }
-        if (afterDeployment) orders.SelectAllFormations();
+            ApplySeat(formation, leader);
+        team.PlayerOrderController.SelectAllFormations();
+    }
+
+    private Agent LeaderAgent() => registry.GetAgents(army.LeaderId)
+        .FirstOrDefault(i => PlayerController(i.Agent) == army.LeaderId)?.Agent;
+
+    private void ApplySeat(Formation formation, Agent leader)
+    {
+        int slot = (int)formation.FormationIndex;
+        string commander = Commander(slot);
+        var claim = plan.Claims?.FirstOrDefault(c => c.Captain && c.Slot == slot);
+        var captain = ResolveCaptain(slot, claim, commander);
+        formation.Captain = captain;
+        Agent owner = null;
+        if (commander != null) owner = claim == null ? leader : captain;
+        if (formation.PlayerOwner != owner) formation.PlayerOwner = owner;
+        if (commander == null && session.IsLocalHost && formation.CountOfUnits > 0)
+            formation.SetMovementOrder(MovementOrder.MovementOrderCharge);
     }
 
     private Agent ResolveCaptain(int slot, ArmyClaim claim, string commander)
@@ -155,16 +159,28 @@ public class ArmyCommand : IArmyCommand
         foreach (var info in FieldedAgents().ToArray())
             if (info.Agent.Formation != null)
                 Assign(info, (int)info.Agent.Formation.FormationIndex, active: true);
-        RefreshOrders(afterDeployment: false);
+        var team = Mission.Current?.PlayerTeam;
+        if (team?.FormationsIncludingEmpty == null || !army.Controllers.Contains(session.OwnControllerId)) return;
+        var orders = team.PlayerOrderController;
+        var leader = LeaderAgent();
+        foreach (var formation in team.FormationsIncludingEmpty)
+        {
+            ApplySeat(formation, leader);
+            if (!CanOrder((int)formation.FormationIndex) && orders.IsFormationListening(formation))
+                orders.DeselectFormation(formation);
+        }
     }
 
-    public ArmyTransfer[] Transfer(NetworkArmyTransfer request)
+    public ArmyTransfer[] Transfer(NetworkArmyTransfer request, out string rejection)
     {
         int[] sources = request.Sources;
         int target = request.Destination;
-        if (sources == null || sources.Length == 0) return null;
-        if (target < 0 || target >= (int)FormationClass.NumberOfRegularFormations || sources.Contains(target)) return null;
-        if (sources.Any(slot => Commander(slot) != request.ControllerId)) return null;
+        rejection = null;
+        if (sources == null || sources.Length == 0) rejection = "no source";
+        else if (target < 0 || target >= (int)FormationClass.NumberOfRegularFormations || sources.Contains(target))
+            rejection = "invalid destination";
+        else if (sources.Any(slot => Commander(slot) != request.ControllerId)) rejection = "source command changed";
+        if (rejection != null) return null;
 
         // A host outside the army has no local deployment VM or Formation.Captain for this side.
         var npcCaptains = new HashSet<Guid>((plan.Layout?.Formations ?? Array.Empty<ArmyFormation>()).Select(f => f.Captain));
@@ -174,10 +190,14 @@ public class ArmyCommand : IArmyCommand
             .ToLookup(info => (int)info.Agent.Formation.FormationIndex);
         var counts = sources.Select(source => candidates[source].Count()).ToArray();
         var allocation = AllocateTransfer(counts, request.Count);
-        if (!allocation.Any(count => count > 0)) return null;
+        if (!allocation.Any(count => count > 0))
+        {
+            rejection = "no eligible survivors";
+            return null;
+        }
 
         var assignments = (plan.Transfers ?? Array.Empty<ArmyTransfer>()).ToDictionary(move => move.AgentId);
-        long revision = NetworkAgentRegistry.ArmyAuthorityRevision(session.HostEpoch, plan.Revision + 1);
+        long revision = AuthorityRevision(session.HostEpoch, plan.Revision + 1);
         for (int i = 0; i < sources.Length; i++)
         {
             foreach (var info in candidates[sources[i]].Take(allocation[i]))
@@ -231,25 +251,26 @@ public class ArmyCommand : IArmyCommand
         else if (info.Agent.Formation != null) Assign(info, (int)info.Agent.Formation.FormationIndex, active: true);
     }
 
+    // Each new host supersedes its predecessor. Leave the low byte for adoptions between army decisions.
+    internal static long AuthorityRevision(int hostEpoch, int planRevision = 0)
+    {
+        const int epochShift = 32;
+        const int planShift = 8;
+        return ((long)hostEpoch << epochShift) + ((long)planRevision << planShift);
+    }
+
     // Recovery must supersede adoption in the old host's epoch, even for a buffered spawn.
-    private long TransferRevision(ArmyTransfer move) => Math.Max(NetworkAgentRegistry.ArmyAuthorityRevision(plan.HostEpoch), move.Revision);
+    private long TransferRevision(ArmyTransfer move) => Math.Max(AuthorityRevision(plan.HostEpoch), move.Revision);
 
     private void ApplyTransfer(CoopAgentInfo info, ArmyTransfer move)
     {
         long revision = TransferRevision(move);
         if (info.AuthorityRevision >= revision || info.Agent == null || !info.Agent.IsActive()) return;
+        // Host adoption of an orphan follows the transfer and must beat its previous owner.
         if (Commander(move.Slot) == null) revision++;
         if (info.AuthorityRevision >= move.Revision)
         {
-            // The transfer already happened. Preserve any subsequent dismount, panic or formation clear.
-            if (!info.Agent.IsRunningAway && info.Agent.Formation != null)
-                Assign(info, (int)info.Agent.Formation.FormationIndex, active: true, revision, CurrentMount(info.Agent));
-            else
-            {
-                registry.TryGetAgentInfo(info.Agent.MountAgent, out var mount);
-                registry.TryTransferRiderAuthority(info.CurrentAuthority, info.AgentId, revision,
-                    mount?.CurrentAuthority == info.CurrentAuthority ? mount.AgentId : Guid.Empty, revision);
-            }
+            ReassertCurrentSlot(info, revision);
             return;
         }
         CoopAgentInfo assignedMount = null;
@@ -264,6 +285,21 @@ public class ArmyCommand : IArmyCommand
             info.Agent.IsRunningAway = false;
             info.PanicNotified = false;
         }
+    }
+
+    private void ReassertCurrentSlot(CoopAgentInfo info, long revision)
+    {
+        // The transfer already happened. Preserve any subsequent dismount, panic or formation clear.
+        var mount = CurrentMount(info.Agent);
+        if (!info.Agent.IsRunningAway && info.Agent.Formation != null)
+        {
+            Assign(info, (int)info.Agent.Formation.FormationIndex, active: true, revision, mount);
+            return;
+        }
+
+        var mountId = mount?.CurrentAuthority == info.CurrentAuthority ? mount.AgentId : Guid.Empty;
+        if (!registry.TryTransferRiderAuthority(info.CurrentAuthority, info.AgentId, revision, mountId, revision))
+            Logger.Debug("Skipped superseded rider {AgentId} revision {Revision}", info.AgentId, revision);
     }
 
     public bool Assign(CoopAgentInfo info, int slot, bool active) =>
@@ -284,8 +320,11 @@ public class ArmyCommand : IArmyCommand
 
         bool riderChanged = info.CurrentAuthority != owner;
         bool mountChanged = mount != null && mount.CurrentAuthority != owner;
-        long revision = authorityRevision ?? (info.AuthorityRevision + (riderChanged ? 1 : 0));
-        long mountRevision = authorityRevision ?? ((mount?.AuthorityRevision ?? 0) + (mountChanged ? 1 : 0));
+        long revision = info.AuthorityRevision;
+        long mountRevision = mount?.AuthorityRevision ?? 0;
+        if (riderChanged) revision++;
+        if (mountChanged) mountRevision++;
+        if (authorityRevision.HasValue) revision = mountRevision = authorityRevision.Value;
         if (!registry.TryTransferRiderAuthority(owner, info.AgentId, revision, mount?.AgentId ?? Guid.Empty, mountRevision))
             return false;
 

@@ -10,9 +10,9 @@ public class NetworkInitialArmyLayout : IEvent
     [ProtoMember(1)] public readonly string InstanceId;
     [ProtoMember(2)] public readonly string ControllerId;
     [ProtoMember(3)] public readonly int HostEpoch;
-    [ProtoMember(4)] public readonly NetworkArmyDeployment InitialLayout;
+    [ProtoMember(4)] public readonly NetworkArmyLayout InitialLayout;
 
-    public NetworkInitialArmyLayout(string instanceId, string controllerId, int hostEpoch, NetworkArmyDeployment initialLayout)
+    public NetworkInitialArmyLayout(string instanceId, string controllerId, int hostEpoch, NetworkArmyLayout initialLayout)
     {
         InstanceId = instanceId;
         ControllerId = controllerId;

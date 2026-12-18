@@ -210,8 +210,8 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                 foreach (var party in reserve)
                 {
                     var entries = party.Entries ?? Array.Empty<TroopReserveEntry>();
-                    int supplied = !supplyStarted && Array.IndexOf(lostPreviews, party.PartyId) >= 0
-                        ? 0 : Math.Min(Math.Max(0, party.SuppliedCount), entries.Length);
+                    int supplied = Math.Min(Math.Max(0, party.SuppliedCount), entries.Length);
+                    if (!supplyStarted && Array.IndexOf(lostPreviews, party.PartyId) >= 0) supplied = 0;
                     if (priorSupplied.TryGetValue(party.PartyId, out var local) && local > supplied)
                         supplied = Math.Min(local, entries.Length);
                     priorSupplied.Remove(party.PartyId); // kept — not part of the dropped set
@@ -358,24 +358,14 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     }
 
     /// <summary>Copy the remaining supply. Recovery also needs the fielded prefix to reconcile adopted troops.</summary>
-    public IEnumerable<PartyReserve> GetArmyReserves(string[] partyIds, bool includeSupplied = false)
+    public IEnumerable<PartyReserve> GetArmyGrants(string[] partyIds)
     {
         var result = new List<PartyReserve>();
         lock (gate)
         {
             foreach (var party in parties)
-            {
-                if (Array.IndexOf(partyIds, party.PartyId) < 0) continue;
-                if (includeSupplied)
-                {
+                if (Array.IndexOf(partyIds, party.PartyId) >= 0)
                     result.Add(new PartyReserve(party.PartyId, party.Supplied, party.Entries, party.PartyId == playerPartyId));
-                    continue;
-                }
-                int count = party.Entries.Length - party.Supplied;
-                var waiting = new TroopReserveEntry[count];
-                Array.Copy(party.Entries, party.Supplied, waiting, 0, count);
-                result.Add(new PartyReserve(party.PartyId, 0, waiting));
-            }
         }
         return result;
     }

@@ -2,40 +2,36 @@
 using Common.Logging;
 using Common.Messaging;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MapEvents.TroopSupply;
 using Missions.Messages;
 using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using TaleWorlds.MountAndBlade;
 
 namespace Missions.Battles;
 
-/// <summary>Distinguishes any participating army from the local player's own deployment group.</summary>
-public interface IArmyMembership
-{
-    bool IsArmyAgent(Agent agent);
-    bool IsArmyParty(string partyId);
-    bool IsOwnArmyParty(string partyId);
-    bool IsOwnArmyAgent(Agent agent);
-}
-
 /// <summary>Publishes private previews and tracks their deferred registrations.</summary>
-public interface IArmyRoster : IArmyMembership
+public interface IArmyRoster : IDisposable
 {
     bool RevealHostTroops { get; }
-    bool IsDeparted(string controllerId);
+    IArmyMembers Members { get; }
+    bool IsReady { get; }
+    bool InitialSent { get; }
+    event Action InitialSpawnsSent;
+    void Enter(BattleArmy[] armies);
+    bool Depart(string controllerId, ArmyDeparture reason);
+    void Return(string controllerId);
+    void ReceivePlan(NetworkArmyPlan plan);
+    void RegisterPuppet(Guid id);
+    bool CheckPuppetTimeout(float dt);
     void WaitForPuppet(Guid id, string controllerId);
     void PublishInitial(Func<string, List<BattleAgentSpawnData>> buildRecords, bool committed);
     void PublishToJoiner(Func<string, List<BattleAgentSpawnData>> buildRecords, string joining);
 }
 
 /// <summary>The private spawn barrier and the party grants used to verify a survivor's initial layout.</summary>
-public sealed class ArmyRoster : IArmyRoster, IDisposable
+public sealed class ArmyRoster : IArmyRoster
 {
-    internal enum Departure { Replayed, Withdrawn, Disconnected }
-
     private const float SpawnTimeoutSeconds = 15f;
     private static readonly ILogger Logger = LogManager.GetLogger<ArmyRoster>();
     private readonly IBattleNetwork network;
@@ -44,50 +40,39 @@ public sealed class ArmyRoster : IArmyRoster, IDisposable
     private readonly INetworkAgentRegistry registry;
     private readonly IBattleAgentSpawnBatchCodec codec;
     private readonly IArmyReserves reserves;
-    private readonly Func<string, IReadOnlyList<CoopTroopSupplier>> suppliers;
     private readonly Action endMission;
-    private readonly IHostEpochPolicy epochs;
+    private readonly IArmyRecovery recovery;
     private readonly HashSet<string> waitingFor = new();
     private readonly Dictionary<Guid, string> pendingAgents = new();
-    private readonly Dictionary<string, NetworkArmyRecoveryRoster> recoveryRosters = new();
-    private readonly Dictionary<string, Departure> departed = new();
     private float pendingSeconds;
     private bool disposed;
-    private bool recoveryChanged;
-    private NetworkRequestInitialArmyLayout initialRequest;
-    private bool previewsComplete;
-
-    public BattleArmy[] Armies { get; private set; } = Array.Empty<BattleArmy>();
-    public BattleArmy Army { get; private set; }
+    public IArmyMembers Members { get; }
+    private BattleArmy Army => Members.Army;
     public bool IsReady => waitingFor.Count == 0 && pendingAgents.Count == 0;
     public bool InitialSent { get; private set; }
     public event Action InitialSpawnsSent;
-    private bool RecoveringInitial => Army != null && IsDeparted(Army.LeaderId) && !previewsComplete;
-    public IEnumerable<string> Departed => departed.Keys;
-
     // A host outside the army has no deployment puppets. One surviving member reveals its orphans.
     public bool RevealHostTroops => Army != null && !Army.Controllers.Contains(session.HostControllerId)
-        && session.IsOwn(FirstSurvivor(Army));
+        && session.IsOwn(Members.FirstSurvivor(Army));
 
-    public ArmyRoster(IBattleNetwork network, IMessageBroker broker, IBattleSession session,
+    public ArmyRoster(IBattleNetwork network, IMessageBroker broker, IBattleSession session, IArmyMembers members,
         INetworkAgentRegistry registry, IBattleAgentSpawnBatchCodec codec, IArmyReserves reserves,
-        IHostEpochPolicy epochs, Func<string, IReadOnlyList<CoopTroopSupplier>> suppliers, Action endMission)
+        IArmyRecovery recovery, Action endMission)
     {
         this.network = network;
         this.broker = broker;
         this.session = session;
+        Members = members;
         this.registry = registry;
         this.codec = codec;
         this.reserves = reserves;
-        this.suppliers = suppliers;
+        this.recovery = recovery;
         this.endMission = endMission;
-        this.epochs = epochs;
     }
 
     public void Enter(BattleArmy[] armies)
     {
-        Armies = armies;
-        Army = armies.FirstOrDefault(a => a.Controllers.Contains(session.OwnControllerId));
+        Members.Enter(armies);
         if (Army == null) return;
         foreach (var id in Army.Controllers)
             if (!session.IsOwn(id)) waitingFor.Add(id);
@@ -105,61 +90,26 @@ public sealed class ArmyRoster : IArmyRoster, IDisposable
         broker.Unsubscribe<NetworkArmyRecoveryRoster>(Handle_RecoveryRoster);
     }
 
-    public bool IsArmyParty(string partyId) => Armies.Any(a => a.MapEventPartyIds.Contains(partyId));
-
-    public bool IsOwnArmyParty(string partyId) => Army != null && Army.MapEventPartyIds.Contains(partyId);
-
-    public bool IsOwnArmyAgent(Agent agent) => Army != null && Army.Contains(agent);
-
-    public BattleArmy FindArmy(Agent agent)
+    public bool Depart(string controllerId, ArmyDeparture reason)
     {
-        foreach (var army in Armies)
-            if (army.Contains(agent)) return army;
-        return null;
-    }
-
-    public bool IsArmyAgent(Agent agent) => FindArmy(agent.IsMount ? agent.RiderAgent : agent) != null;
-
-    public bool IsDeparted(string controllerId) => departed.ContainsKey(controllerId);
-
-    public bool IsDisconnected(string controllerId) =>
-        departed.TryGetValue(controllerId, out var reason) && reason == Departure.Disconnected;
-
-    public string FirstSurvivor(BattleArmy army) => army.Controllers.FirstOrDefault(id => !IsDeparted(id));
-
-    internal bool Depart(string controllerId, Departure reason)
-    {
-        if (!Armies.Any(a => a.Controllers.Contains(controllerId))) return false;
-        if (departed.TryGetValue(controllerId, out var previous))
-        {
-            // A plan can report an absence before the server confirms the disconnect.
-            if (previous != Departure.Replayed || reason != Departure.Disconnected) return false;
-            departed[controllerId] = reason;
-            return true;
-        }
-        departed.Add(controllerId, reason);
+        if (!Members.Depart(controllerId, reason)) return false;
         waitingFor.Remove(controllerId);
-        if (reason == Departure.Withdrawn)
+        if (reason == ArmyDeparture.Withdrawn)
             foreach (var id in pendingAgents.Where(p => p.Value == controllerId).Select(p => p.Key).ToArray())
                 pendingAgents.Remove(id);
-        if (Army?.Controllers.Contains(controllerId) == true)
-        {
-            recoveryRosters.Remove(controllerId);
-            recoveryRosters.Remove(session.OwnControllerId);
-        }
+        if (Army?.Controllers.Contains(controllerId) == true) recovery.Invalidate(controllerId);
         return true;
     }
 
-    internal void Return(string controllerId)
+    public void Return(string controllerId)
     {
-        departed.Remove(controllerId);
-        if (Army?.LeaderId == controllerId) initialRequest = null;
-        if (Army?.Controllers.Contains(controllerId) == true) recoveryRosters.Remove(session.OwnControllerId);
+        Members.Return(controllerId);
+        if (Army?.Controllers.Contains(controllerId) == true) recovery.Invalidate(controllerId);
     }
 
     public void PublishInitial(Func<string, List<BattleAgentSpawnData>> buildRecords, bool committed)
     {
-        if (Armies.Length == 0) return;
+        if (Members.Armies.Length == 0) return;
         if (!InitialSent)
         {
             if (Army != null && !committed) SendRoster(buildRecords, Army.Controllers);
@@ -167,7 +117,7 @@ public sealed class ArmyRoster : IArmyRoster, IDisposable
             InitialSent = true;
             InitialSpawnsSent?.Invoke();
         }
-        if (!committed && RecoveringInitial && IsReady && !recoveryRosters.ContainsKey(session.OwnControllerId))
+        if (!committed && recovery.NeedsReplay && IsReady && !recovery.OwnReplaySent)
             SendRecoveryRoster(buildRecords, Army.Controllers);
     }
 
@@ -176,13 +126,13 @@ public sealed class ArmyRoster : IArmyRoster, IDisposable
         if (!InitialSent || Army == null || !Army.Controllers.Contains(joining)) return;
         var recipients = new[] { joining };
         SendRoster(buildRecords, recipients);
-        if (RecoveringInitial && IsReady) SendRecoveryRoster(buildRecords, recipients);
+        if (recovery.NeedsReplay && IsReady) SendRecoveryRoster(buildRecords, recipients);
     }
 
     private void SendRoster(Func<string, List<BattleAgentSpawnData>> buildRecords, string[] recipients)
     {
         var records = buildRecords(session.OwnControllerId);
-        var parties = GetGrants(Army, includeSupplied: false);
+        var parties = recovery.GetGrants(Army).Select(p => p.Remaining()).ToArray();
         reserves.Register(parties);
         var preview = new NetworkArmyRoster(session.InstanceId, session.OwnControllerId,
             records.Select(r => r.AgentId).ToArray(), parties);
@@ -195,14 +145,14 @@ public sealed class ArmyRoster : IArmyRoster, IDisposable
         // A late loader may never have seen the departed leader's last batch. Replay adopted copies privately.
         foreach (var holder in registry.GetControllerIds())
         {
-            if (session.IsOwn(holder) || (!session.IsHostController(holder) && !IsDeparted(holder))) continue;
-            records.AddRange(buildRecords(holder).Where(r => IsDeparted(r.OriginalOwnerControllerId)
+            if (session.IsOwn(holder) || (!session.IsHostController(holder) && !Members.IsDeparted(holder))) continue;
+            records.AddRange(buildRecords(holder).Where(r => Members.IsDeparted(r.OriginalOwnerControllerId)
                 || !Army.Controllers.Contains(holder)));
         }
-        var survivors = Army.Controllers.Where(id => !IsDeparted(id)).ToArray();
+        var survivors = Army.Controllers.Where(id => !Members.IsDeparted(id)).ToArray();
         var replay = new NetworkArmyRecoveryRoster(session.InstanceId, session.OwnControllerId,
-            records.Select(r => r.AgentId).ToArray(), GetGrants(Army, includeSupplied: true), survivors);
-        RecordRecovery(replay);
+            records.Select(r => r.AgentId).ToArray(), recovery.GetGrants(Army), survivors);
+        recovery.RecordRecovery(replay);
         SendBatches(records, recipients, replay);
     }
 
@@ -214,19 +164,6 @@ public sealed class ArmyRoster : IArmyRoster, IDisposable
             if (session.IsOwn(id)) continue;
             foreach (var batch in batches) network.Send(id, batch);
             network.Send(id, marker);
-        }
-    }
-
-    public PartyReserve[] GetGrants(BattleArmy army, bool includeSupplied) =>
-        suppliers(session.InstanceId).SelectMany(s => s.GetArmyReserves(army.MapEventPartyIds, includeSupplied)).ToArray();
-
-    public void RestoreSupply(NetworkRestoreArmySupply supply)
-    {
-        reserves.Register(supply.HostGrants);
-        foreach (var supplier in suppliers(session.InstanceId))
-        {
-            if (!InitialSent) supplier.RestoreLostPreviews(supply.LostPreviews ?? Array.Empty<string>());
-            else reserves.Register(supplier.GetArmyReserves(Army.MapEventPartyIds).ToArray());
         }
     }
 
@@ -246,65 +183,23 @@ public sealed class ArmyRoster : IArmyRoster, IDisposable
         GameThread.RunSafe(() =>
         {
             var roster = payload.What;
-            if (disposed || previewsComplete || roster.InstanceId != session.InstanceId || IsDeparted(roster.ControllerId)) return;
-            RecordRecovery(roster);
+            if (disposed || recovery.Complete || roster.InstanceId != session.InstanceId || Members.IsDeparted(roster.ControllerId)) return;
+            recovery.RecordRecovery(roster);
             ExpectAgents(roster.Agents, roster.ControllerId);
         }, context: nameof(Handle_RecoveryRoster));
     }
 
-    private void RecordRecovery(NetworkArmyRecoveryRoster roster)
+    private void Handle_RequestInitial(MessagePayload<NetworkRequestInitialArmyLayout> payload)
     {
-        recoveryRosters[roster.ControllerId] = roster;
-        recoveryChanged = true;
-    }
-
-    private void Handle_RequestInitial(MessagePayload<NetworkRequestInitialArmyLayout> payload) =>
-        GameThread.RunSafe(() => RequestInitial(payload.What), context: nameof(Handle_RequestInitial));
-
-    public void RequestInitial(NetworkRequestInitialArmyLayout request)
-    {
-        if (disposed || previewsComplete || request.InstanceId != session.InstanceId) return;
-        if (epochs.IsStale(request.HostEpoch, session.HostEpoch)) return;
-        initialRequest = request;
-        recoveryChanged = true;
-    }
-
-    public NetworkRequestInitialArmyLayout TakeReadyRequest()
-    {
-        if (!recoveryChanged || initialRequest?.HostEpoch != session.HostEpoch) return null;
-        if (!RecoveringInitial || !IsReady) return null;
-        recoveryChanged = false;
-        var survivors = Army.Controllers.Where(id => !IsDeparted(id)).ToArray();
-        if (survivors.Any(id => !recoveryRosters.TryGetValue(id, out var roster)
-            || roster.Survivors == null || !survivors.SequenceEqual(roster.Survivors))) return null;
-        return initialRequest;
-    }
-
-    public bool PrepareInitial(ArmyFormation[] formations)
-    {
-        var result = reserves.PrepareInitial(Army.MapEventPartyIds, recoveryRosters.Values, initialRequest.HostGrants, formations);
-        if (result == ArmyRosterResult.WaitingForGrant)
+        GameThread.RunSafe(() =>
         {
-            Logger.Debug("Waiting for regranted parties for army {Leader}", Army.LeaderId);
-            return false;
-        }
-        initialRequest = null;
-        return CheckInitial(result);
-    }
-
-    public bool CheckInitial(ArmyRosterResult result)
-    {
-        if (result == ArmyRosterResult.Valid) return true;
-        Logger.Error("Invalid initial deployment for army {Leader}: {Failure}", Army.LeaderId, result);
-        FailDeployment();
-        return false;
+            if (!disposed) recovery.RequestInitial(payload.What);
+        }, context: nameof(Handle_RequestInitial));
     }
 
     public void ReceivePlan(NetworkArmyPlan plan)
     {
-        previewsComplete = true;
-        initialRequest = null;
-        recoveryRosters.Clear();
+        recovery.Finish();
         if (plan.Phase == ArmyPlanPhase.Initial)
         {
             foreach (var slot in plan.Layout.Formations ?? Array.Empty<ArmyFormation>())
@@ -334,10 +229,9 @@ public sealed class ArmyRoster : IArmyRoster, IDisposable
     public void RegisterPuppet(Guid id)
     {
         pendingAgents.Remove(id);
-        recoveryChanged = true;
-        if (RecoveringInitial && registry.TryGetAgentInfo(id, out var info)
+        if (recovery.NeedsReplay && registry.TryGetAgentInfo(id, out var info)
             && !Army.Controllers.Contains(info.OriginalOwner))
-            recoveryRosters.Remove(session.OwnControllerId);
+            recovery.Invalidate(session.OwnControllerId);
     }
 
     public bool CheckPuppetTimeout(float dt)
@@ -351,13 +245,8 @@ public sealed class ArmyRoster : IArmyRoster, IDisposable
         pendingSeconds += dt;
         if (pendingSeconds < SpawnTimeoutSeconds) return false;
         Logger.Error("Could not field army agents {Agents}", pendingAgents.Keys);
-        FailDeployment();
-        return true;
-    }
-
-    public void FailDeployment()
-    {
         pendingAgents.Clear();
         endMission();
+        return true;
     }
 }

@@ -168,25 +168,25 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     /// <inheritdoc/>
     public void FlushPendingSpawns()
     {
-        if (pendingSpawns.Count > 0)
+        if (pendingSpawns.Count == 0) return;
+        var records = new List<BattleAgentSpawnData>(pendingSpawns.Count);
+        foreach (var (agent, record) in pendingSpawns)
         {
-            var records = new List<BattleAgentSpawnData>(pendingSpawns.Count);
-            foreach (var (agent, record) in pendingSpawns)
+            // Native can move a spawn before the batch goes out. A gone agent keeps its captured spot.
+            var spawn = agent.IsActive() ? record.WithPosition(agent.Position) : record;
+            if (deployment.IsCommitted && agent.IsActive()
+                && coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info))
             {
-                // Native can move a spawn before the batch goes out. A gone agent keeps its captured spot.
-                var spawn = agent.IsActive() ? record.WithPosition(agent.Position) : record;
-                if (deployment.IsCommitted && agent.IsActive()
-                    && coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)
-                    && assignReinforcement(info))
-                    spawn = spawn.WithAssignment(info, ResolveAgentInfo(record.MountAgentId));
-                records.Add(spawn);
+                bool assigned = assignReinforcement(info);
+                if (assigned) spawn = spawn.WithAssignment(info, ResolveAgentInfo(record.MountAgentId));
             }
-            pendingSpawns.Clear();
-            IReadOnlyList<NetworkSpawnBattleAgents> batches = spawnBatchCodec.Encode(records, SpawnBatchPurpose.Initial);
-            foreach (NetworkSpawnBattleAgents batch in batches)
-                network.SendAll(batch);
-            LogBatchSend("Broadcast", records.Count, batches, null);
+            records.Add(spawn);
         }
+        pendingSpawns.Clear();
+        IReadOnlyList<NetworkSpawnBattleAgents> batches = spawnBatchCodec.Encode(records, SpawnBatchPurpose.Initial);
+        foreach (NetworkSpawnBattleAgents batch in batches)
+            network.SendAll(batch);
+        LogBatchSend("Broadcast", records.Count, batches, null);
     }
 
     public void PublishArmyPreviews()
@@ -252,7 +252,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
                     if (deployment.ShouldWithhold(agent, playerParties.IsLocalPartyAgent(agent))) continue;
                     break;
                 case RecordScope.DeployedParty:
-                    if (!playerParties.IsLocalPartyAgent(agent) && !roster.IsOwnArmyAgent(agent)) continue;
+                    if (!playerParties.IsLocalPartyAgent(agent) && !roster.Members.IsOwnArmyAgent(agent)) continue;
                     break;
             }
 

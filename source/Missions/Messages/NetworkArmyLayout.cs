@@ -9,7 +9,7 @@ namespace Missions.Messages;
 
 /// <summary>The leader's exact troop distribution, placement and reserve split for one layout revision.</summary>
 [ProtoContract(SkipConstructor = true)]
-public class NetworkArmyDeployment : IEvent
+public class NetworkArmyLayout : IEvent
 {
     [ProtoMember(1)] public readonly string InstanceId;
     [ProtoMember(2)] public readonly string LeaderId;
@@ -20,7 +20,7 @@ public class NetworkArmyDeployment : IEvent
 
     [ProtoMember(6)] public readonly ArmyReserveSlots[] Reserves;
 
-    public NetworkArmyDeployment(string instanceId, string leaderId, int revision, ArmyFormation[] formations,
+    public NetworkArmyLayout(string instanceId, string leaderId, int revision, ArmyFormation[] formations,
         bool ready = false, ArmyReserveSlots[] reserves = null)
     {
         InstanceId = instanceId;

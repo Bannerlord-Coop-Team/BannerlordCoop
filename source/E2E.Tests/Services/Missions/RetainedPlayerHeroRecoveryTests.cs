@@ -35,6 +35,7 @@ public class RetainedPlayerHeroRecoveryTests : MissionTestEnvironment
     [InlineData(false, false)]
     [InlineData(true, true)]
     [InlineData(false, true)]
+    // Private army previews withhold troops, but must still let a returning player reclaim their hero.
     [InlineData(true, false, true)]
     public void SuccessorReconstructsHandoffOnlyForStillPresentReturner(bool returnerPresent, bool spawnedByHost, bool inArmy = false)
     {
@@ -68,21 +69,21 @@ public class RetainedPlayerHeroRecoveryTests : MissionTestEnvironment
             var casualties = new CasualtyAttributionMap();
             var network = Mock.Of<IBattleNetwork>();
             var codec = new BattleAgentSpawnBatchCodec();
-            using var roster = new ArmyRoster(network, broker, session, registry, codec,
-                new ArmyReserves(registry, casualties), successor.Resolve<IHostEpochPolicy>(), CoopTroopSupplierRegistry.GetSuppliers, () => { });
+            var members = new ArmyMembership(session);
             using var deployment = new BattleDeploymentCoordinator(network, broker, session, Mock.Of<IArmyDeployment>());
             if (inArmy)
-                roster.Enter(new[]
+                members.Enter(new[]
                 {
                     new BattleArmy("returner", new[] { "returner", "successor" }, new[] { eventPartyId })
                 });
             var playerParties = new BattlePlayerPartyResolver(players, successor.ObjectManager);
             using var migrator = new BattleAuthorityMigrator(relay.Object, broker, successor.ObjectManager,
-                players, component, session, roster, deployment, Mock.Of<IAgentFormationAssigner>(),
+                players, component, session, members, deployment, Mock.Of<IAgentFormationAssigner>(),
                 context.Object, Mock.Of<IReinforcementFielder>(),
                 Mock.Of<IBattlePartyWithdrawal>(), playerParties);
             using var replicator = new OwnedAgentReplicator(network, broker,
-                successor.ObjectManager, component, session, casualties, roster, _ => false, deployment,
+                successor.ObjectManager, component, session, casualties, Mock.Of<IArmyRoster>(r => r.Members == members),
+                _ => false, deployment,
                 codec, successor.Resolve<IMissionWeaponDataMapper>(),
                 playerParties, migrator);
             var agentId = Guid.NewGuid();

@@ -516,11 +516,11 @@ public class BattleDamageRouter : IBattleDamageRouter
     {
         while (inboundDamage.TryDequeue(out NetworkApplyBattleDamage damage))
         {
-            if (!CanHandleDamage(damage))
+            if (!CanHandleDamage(damage, out var route))
                 continue;
 
             bool missile = IsMissileDamage(damage);
-            if (missile || WaitingForTransfer(damage) || HasDeferredDamageFor(damage.VictimAgentId))
+            if (missile || route == DamageRoute.Defer || HasDeferredDamageFor(damage.VictimAgentId))
             {
                 deferredDamage.Enqueue(new DeferredDamage(damage, missile,
                     presentationEpoch + (missile ? MinimumPresentationEpochs : 0),
@@ -543,13 +543,25 @@ public class BattleDamageRouter : IBattleDamageRouter
         return false;
     }
 
-    private bool WaitingForTransfer(NetworkApplyBattleDamage damage) =>
-        damage.VictimControllerId != null && coopMissionComponent.AgentRegistry.TryGetAgentInfo(damage.VictimAgentId, out var info)
-        && info.AuthorityRevision < damage.VictimRevision;
+    internal enum DamageRoute { Apply, Defer, Forward, Drop }
+
+    internal static DamageRoute DecideRoute(long localRevision, bool ownsVictim, long? targetRevision)
+    {
+        if (localRevision < targetRevision) return DamageRoute.Defer;
+        if (ownsVictim) return DamageRoute.Apply;
+        return localRevision > targetRevision ? DamageRoute.Forward : DamageRoute.Drop;
+    }
+
+    private DamageRoute Route(CoopAgentInfo info, NetworkApplyBattleDamage damage) =>
+        DecideRoute(info.AuthorityRevision, info.CurrentAuthority == session.OwnControllerId,
+            damage.VictimControllerId == null ? null : damage.VictimRevision);
 
     private bool IsWaiting(DeferredDamage deferred)
     {
-        if (WaitingForTransfer(deferred.Damage)) return ElapsedSeconds(deferred.EnqueuedTimestamp) < DamageTimeoutSeconds;
+        if (deferred.Damage.VictimControllerId != null
+            && coopMissionComponent.AgentRegistry.TryGetAgentInfo(deferred.Damage.VictimAgentId, out var info)
+            && Route(info, deferred.Damage) == DamageRoute.Defer)
+            return ElapsedSeconds(deferred.EnqueuedTimestamp) < DamageTimeoutSeconds;
         if (!deferred.NeedsPresentation)
             return false;
         if (presentationEpoch < deferred.EarliestEpoch)
@@ -603,8 +615,9 @@ public class BattleDamageRouter : IBattleDamageRouter
         return Math.Max(MinimumFlightSeconds, Math.Min(MaximumFlightSeconds, flight));
     }
 
-    private bool CanHandleDamage(NetworkApplyBattleDamage damage)
+    private bool CanHandleDamage(NetworkApplyBattleDamage damage, out DamageRoute route)
     {
+        route = DamageRoute.Drop;
         if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(damage.VictimAgentId, out var info))
         {
             // A dead victim means the sender hit the puppet before this owner's death broadcast reached it.
@@ -624,8 +637,8 @@ public class BattleDamageRouter : IBattleDamageRouter
             return false;
         }
 
-        if (info.CurrentAuthority == session.OwnControllerId || damage.VictimControllerId != null)
-            return true;
+        route = Route(info, damage);
+        if (route != DamageRoute.Drop) return true;
 
         // Only a handoff race sends a non-hint blow to a non-owner.
         if (!IsImpactHint(damage) && Logger.IsEnabled(LogEventLevel.Debug))
@@ -711,18 +724,19 @@ public class BattleDamageRouter : IBattleDamageRouter
             }
             return;
         }
-        if (damage.VictimControllerId != null && info.AuthorityRevision < damage.VictimRevision)
+        var route = Route(info, damage);
+        if (route == DamageRoute.Defer)
         {
             Logger.Warning("[BattleDamage] Dropping routed blow at apply: victimId={VictimId} attackerId={AttackerId} " +
                 "revision={Revision} expected={Expected} damage={Damage} reason=transfer-not-applied",
                 damage.VictimAgentId, damage.AttackerAgentId, info.AuthorityRevision, damage.VictimRevision, damage.Blow.InflictedDamage);
             return;
         }
-        if (info.CurrentAuthority != session.OwnControllerId)
+        if (route != DamageRoute.Apply)
         {
             // Membership can change during presentation or while this reliable message is in flight.
             // Forward only to a strictly newer decision, never rebroadcast an impact hint.
-            if (damage.VictimControllerId != null && info.AuthorityRevision > damage.VictimRevision)
+            if (route == DamageRoute.Forward)
             {
                 network.Send(info.CurrentAuthority, damage.ForAuthority(info));
                 return;

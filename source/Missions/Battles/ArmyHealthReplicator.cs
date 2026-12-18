@@ -1,29 +1,11 @@
 ﻿using Common;
 using Common.Messaging;
-using GameInterface.Services.MapEvents.TroopSupply;
-using HarmonyLib;
 using Missions.Messages;
 using System;
 using System.Collections.Generic;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Battles;
-
-/// <summary>Observes actual nonlethal losses, including damage outside the routed blow path.</summary>
-[HarmonyPatchCategory(MissionModule.ArmyPatchCategory)]
-[HarmonyPatch]
-internal static class ArmyHealthPatches
-{
-    [HarmonyPrefix, HarmonyPatch(typeof(Agent), nameof(Agent.Health), MethodType.Setter)]
-    private static void BeforeHealthChange(Agent __instance, out float __state) => __state = __instance.Health;
-
-    [HarmonyPostfix, HarmonyPatch(typeof(Agent), nameof(Agent.Health), MethodType.Setter)]
-    private static void HealthChanged(Agent __instance, float __state)
-    {
-        if (__instance.Health > 0 && __instance.Health < __state)
-            Mission.Current?.GetMissionBehavior<CoopBattleController>()?.ArmyHealth.SendHealth(__instance, __state - __instance.Health);
-    }
-}
 
 /// <summary>Reconciles health across a change of simulator and late puppet registration.</summary>
 public interface IArmyHealthReplicator : IDisposable
@@ -85,6 +67,7 @@ public sealed class ArmyHealthReplicator : IArmyHealthReplicator
         GameThread.RunSafe(() =>
         {
             var update = payload.What;
+            // The positive test also rejects NaN.
             if (disposed || update.InstanceId != session.InstanceId || !(update.Health > 0)) return;
             if (registry.TryGetAgentInfo(update.AgentId, out var info)) ApplyHealth(info, info.Agent.Health - update.Damage, update.Revision);
             else if (!pendingHealth.TryGetValue(update.AgentId, out var hp) || update.Health < hp)
@@ -99,6 +82,7 @@ public sealed class ArmyHealthReplicator : IArmyHealthReplicator
         // report the death once, using native last-hit attribution, while puppets await its death message.
         if (health < 1)
         {
+            // A combined loss has no new attacker to assign to the finishing blow.
             if (info.AuthorityRevision >= revision && session.IsOwn(info.CurrentAuthority)) info.Agent.Die(new Blow(-1));
             return;
         }

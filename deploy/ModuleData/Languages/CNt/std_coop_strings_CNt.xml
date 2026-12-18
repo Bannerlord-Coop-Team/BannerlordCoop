@@ -125,6 +125,7 @@ Enrolled competitors:
     <string id="str_coop_army_fallback" text="軍團領袖已中斷連線" /> <!-- Army leader disconnected -->
     <string id="str_coop_army_start" text="使用上次確認的部署開始戰鬥嗎？" /> <!-- Start the battle with the last confirmed deployment? -->
     <string id="str_coop_army_start_ai" text="讓 AI 控制軍團並開始戰鬥嗎？" /> <!-- Start the battle with the army under AI control? -->
+    <string id="str_coop_army_sync_failed" text="軍團部署同步失敗。正在返回地圖。" /> <!-- Army deployment could not be synchronized. Returning to the map. -->
     <string id="str_coop_art_of_trade_purchase_refused" text="您已沒有足夠的金幣購買貨物，因此交易取消了。" /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
     <string id="str_coop_barter_bandit_invalid_terms" text="在合作模式中，買路錢提案只能向強盜轉交金幣、物品或俘虜。" /> <!-- Safe-passage offers in co-op can only transfer gold, items, or prisoners to the bandits. -->
     <string id="str_coop_barter_bandit_server_rejected" text="伺服器拒絕了與強盜的談判。" /> <!-- The server rejected the bandit barter. -->

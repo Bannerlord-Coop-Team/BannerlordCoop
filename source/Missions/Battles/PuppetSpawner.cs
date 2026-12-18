@@ -392,7 +392,7 @@ public class PuppetSpawner : IPuppetSpawner
                 if (!TrySpawnPuppetNow(data, ref slotsAvailable, refreshFormation: true, isFreshCatchUp: isFreshCatchUp))
                 {
                     // A disconnect can cut off the roster marker after a partial private preview.
-                    if (!deployment.IsCommitted && roster.IsOwnArmyParty(data.MapEventPartyId))
+                    if (!deployment.IsCommitted && roster.Members.IsOwnArmyParty(data.MapEventPartyId))
                         roster.WaitForPuppet(data.AgentId, data.OwnerControllerId);
                     lock (pendingPuppetLock)
                     {
@@ -449,7 +449,7 @@ public class PuppetSpawner : IPuppetSpawner
         if (registry.TryGetAgentInfo(data.AgentId, out var existing))
         {
             // Only newly received snapshots refresh membership; buffered records may predate live transfers.
-            if (refreshFormation && (deployment.IsCommitted || !roster.IsOwnArmyAgent(existing.Agent)))
+            if (refreshFormation && (deployment.IsCommitted || !roster.Members.IsOwnArmyAgent(existing.Agent)))
                 RefreshExistingPuppet(data, existing);
             return true;
         }
@@ -461,15 +461,15 @@ public class PuppetSpawner : IPuppetSpawner
             pendingMountAuthority = GetPendingAuthority(data.MountAgentId, data.MountAuthorityRevision);
         }
         string riderControllerId = pendingAuthority?.ControllerId ?? data.OwnerControllerId;
-        bool requiresAdoption = RequiresAdoption(data.AgentId, riderControllerId)
+        bool requiresAdoption = MarkRetainedIfHolderLeft(data.AgentId, riderControllerId)
             || (riderControllerId != data.OwnerControllerId && session.IsHostController(riderControllerId));
         string mountControllerId = pendingMountAuthority?.ControllerId ?? data.MountOwnerControllerId ?? data.OwnerControllerId;
 
         bool isOwnAgent = session.IsOwn(riderControllerId);
         bool retainedPlayerBootstrap = IsRetainedPlayerBootstrap(data);
-        bool deployingTogether = roster.IsOwnArmyParty(data.MapEventPartyId);
+        bool deployingTogether = roster.Members.IsOwnArmyParty(data.MapEventPartyId);
         // A survivor can be the only peer to have seen an orphan that is now ours to simulate.
-        bool adoptedPreview = deployingTogether && session.IsLocalHost && roster.IsDeparted(data.OriginalOwnerControllerId);
+        bool adoptedPreview = deployingTogether && session.IsLocalHost && roster.Members.IsDeparted(data.OriginalOwnerControllerId);
         if (LocalDeploymentBlocksSpawn(isOwnAgent && !adoptedPreview) && !retainedPlayerBootstrap) return false;
 
         // BR-110: the engine renders at most a fixed number of agents. At capacity the puppet is deferred, not
@@ -487,7 +487,7 @@ public class PuppetSpawner : IPuppetSpawner
 
         // An allied host can simulate orphaned soldiers without gaining orders over their army.
         bool playerTeam = deployingTogether || (session.IsOwn(data.OwnerControllerId)
-            && !roster.IsArmyParty(data.MapEventPartyId));
+            && !roster.Members.IsArmyParty(data.MapEventPartyId));
         var team = teamResolver.ResolveReplicatedTeam(data.Side, playerTeam);
         if (team == null) return false;                                 // teams not created yet — buffer
 
@@ -955,7 +955,7 @@ public class PuppetSpawner : IPuppetSpawner
 
     // A host can field NPC parties and an army captain can command any member's troops.
     private bool RetainForeignTroop(BattleAgentSpawnData data, bool wasHost) =>
-        wasHost || roster.IsArmyParty(data.MapEventPartyId);
+        wasHost || roster.Members.IsArmyParty(data.MapEventPartyId);
 
     // [Game thread] A withdrawn player's party stays withdrawn even after its agents changed holder.
     private bool IsWithdrawnPlayerParty(BattleAgentSpawnData data)
@@ -979,7 +979,7 @@ public class PuppetSpawner : IPuppetSpawner
 
     // IsWithdrawnPlayerParty already discarded all departing troops. The remaining records need
     // adoption if their latest holder left, even when a render slot opens only after re-entry.
-    private bool RequiresAdoption(Guid agentId, string holder)
+    private bool MarkRetainedIfHolderLeft(Guid agentId, string holder)
     {
         lock (withdrawnControllerLock)
         {

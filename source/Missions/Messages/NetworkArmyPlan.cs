@@ -6,7 +6,7 @@ namespace Missions.Messages;
 
 public enum ArmyPlanPhase
 {
-    Initial = 3,
+    Initial = 3, // The recovery barrier was added after the three ordinary wire phases.
     Editing = 0,
     Frozen = 1,
     Active = 2,
@@ -16,7 +16,7 @@ public enum ArmyPlanPhase
 [ProtoContract(SkipConstructor = true)]
 public class NetworkArmyPlan : IEvent
 {
-    [ProtoMember(1)] public readonly NetworkArmyDeployment Layout;
+    [ProtoMember(1)] public readonly NetworkArmyLayout Layout;
     [ProtoMember(2)] public readonly int HostEpoch;
     [ProtoMember(3)] public readonly int Revision;
     [ProtoMember(4)] public readonly ArmyClaim[] Claims;
@@ -29,10 +29,8 @@ public class NetworkArmyPlan : IEvent
     [ProtoMember(8)] public readonly ArmyTransfer[] Transfers;
 
     // A fully disconnected army can commit to AI without anyone having created a layout.
-    [ProtoMember(9)] private readonly string instanceId;
-    [ProtoMember(10)] private readonly string leaderId;
-    public string InstanceId => Layout?.InstanceId ?? instanceId;
-    public string LeaderId => Layout?.LeaderId ?? leaderId;
+    [ProtoMember(9)] public readonly string InstanceId;
+    [ProtoMember(10)] public readonly string LeaderId;
 
     public bool IsNewerThan(NetworkArmyPlan other) =>
         other == null || HostEpoch > other.HostEpoch || (HostEpoch == other.HostEpoch && Revision > other.Revision);
@@ -40,15 +38,12 @@ public class NetworkArmyPlan : IEvent
     public NetworkArmyPlan WithMembership(string[] departed, string[] fallen) =>
         new(Layout, HostEpoch, Revision, Claims, Phase, departed, fallen, Transfers, InstanceId, LeaderId);
 
-    public NetworkArmyPlan(NetworkArmyDeployment layout, int hostEpoch, int revision, ArmyClaim[] claims,
+    public NetworkArmyPlan(NetworkArmyLayout layout, int hostEpoch, int revision, ArmyClaim[] claims,
         ArmyPlanPhase phase = ArmyPlanPhase.Editing, string[] departed = null, string[] fallen = null,
         ArmyTransfer[] transfers = null, string instanceId = null, string leaderId = null)
     {
-        if (layout == null)
-        {
-            this.instanceId = instanceId;
-            this.leaderId = leaderId;
-        }
+        InstanceId = instanceId ?? layout.InstanceId;
+        LeaderId = leaderId ?? layout.LeaderId;
         Layout = layout;
         HostEpoch = hostEpoch;
         Revision = revision;

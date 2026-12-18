@@ -125,6 +125,7 @@ Enrolled competitors:
     <string id="str_coop_army_fallback" text="Dowódca armii rozłączył się" /> <!-- Army leader disconnected -->
     <string id="str_coop_army_start" text="Rozpocząć bitwę z ostatnim zatwierdzonym ustawieniem wojsk?" /> <!-- Start the battle with the last confirmed deployment? -->
     <string id="str_coop_army_start_ai" text="Rozpocząć bitwę z armią pod kontrolą SI?" /> <!-- Start the battle with the army under AI control? -->
+    <string id="str_coop_army_sync_failed" text="Nie udało się zsynchronizować rozmieszczenia armii. Powrót na mapę." /> <!-- Army deployment could not be synchronized. Returning to the map. -->
     <string id="str_coop_art_of_trade_purchase_refused" text="Zabrakło ci złota na zakup towarów, więc transakcję odwołano." /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
     <string id="str_coop_barter_bandit_invalid_terms" text="W trybie co-op oferty bezpiecznego przejścia mogą przekazywać bandytom tylko złoto, przedmioty lub jeńców." /> <!-- Safe-passage offers in co-op can only transfer gold, items, or prisoners to the bandits. -->
     <string id="str_coop_barter_bandit_server_rejected" text="Serwer odrzucił wymianę z bandytami." /> <!-- The server rejected the bandit barter. -->

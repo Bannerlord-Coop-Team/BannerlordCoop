@@ -25,6 +25,7 @@ public interface IArmyReserves
     void Register(PartyReserve[] parties);
     ArmyRosterResult PrepareInitial(string[] parties, IEnumerable<NetworkArmyRecoveryRoster> survivors, PartyReserve[] hostGrants,
         ArmyFormation[] formations);
+    ArmyRosterResult ValidateInitial(NetworkArmyLayout layout, IEnumerable<CoopAgentInfo> fielded, bool leaderPresent);
     ArmyReserveSlots[] Split(ArmyFormation[] formations);
     void Commit(ArmyReserveSlots[] assignments);
     int GetSlot(CoopAgentOrigin origin);
@@ -58,25 +59,47 @@ public class ArmyReserves : IArmyReserves
     public ArmyRosterResult PrepareInitial(string[] parties, IEnumerable<NetworkArmyRecoveryRoster> survivors, PartyReserve[] hostGrants,
         ArmyFormation[] formations)
     {
-        var fielded = new HashSet<(string Party, int Seed)>();
-        var agents = new HashSet<Guid>(survivors.SelectMany(r => r.Agents ?? Array.Empty<Guid>()));
-        foreach (var formation in formations)
+        var ids = formations.SelectMany(f => f.Agents ?? Array.Empty<Guid>());
+        var fielded = new Dictionary<Guid, (string Party, int Seed)>();
+        foreach (var id in ids)
         {
-            foreach (var id in formation.Agents ?? Array.Empty<Guid>())
-            {
-                if (!agents.Remove(id) || !registry.TryGetAgentInfo(id, out var info)
-                    || info.Agent.Origin is not CoopAgentOrigin origin
-                    || !fielded.Add((origin.MapEventPartyId, origin.UniqueSeed))) return ArmyRosterResult.DuplicateOrUnknownAgent;
-            }
+            if (fielded.ContainsKey(id) || !registry.TryGetAgentInfo(id, out var info))
+                return ArmyRosterResult.DuplicateOrUnknownAgent;
+            if (info.Agent.Origin is not CoopAgentOrigin origin) return ArmyRosterResult.DuplicateOrUnknownAgent;
+            fielded.Add(id, (origin.MapEventPartyId, origin.UniqueSeed));
         }
-        if (agents.Count != 0) return ArmyRosterResult.MissingSurvivor;
 
+        var expected = new HashSet<Guid>(survivors.SelectMany(r => r.Agents ?? Array.Empty<Guid>()));
+        if (fielded.Keys.Any(id => !expected.Contains(id))) return ArmyRosterResult.DuplicateOrUnknownAgent;
+        if (expected.Count != fielded.Count) return ArmyRosterResult.MissingSurvivor;
+
+        var grants = MergeGrants(hostGrants, survivors);
+        var remaining = new List<PartyReserve>();
+        var result = Reconcile(parties, grants, fielded.Values, remaining);
+        if (result != ArmyRosterResult.Valid) return result;
+        reserves.Clear();
+        Register(remaining.ToArray());
+        return ArmyRosterResult.Valid;
+    }
+
+    private static Dictionary<string, PartyReserve> MergeGrants(PartyReserve[] hostGrants,
+        IEnumerable<NetworkArmyRecoveryRoster> survivors)
+    {
         var grants = (hostGrants ?? Array.Empty<PartyReserve>()).ToDictionary(p => p.PartyId);
         foreach (var roster in survivors)
             foreach (var party in roster.Reserves ?? Array.Empty<PartyReserve>())
                 grants[party.PartyId] = party;
 
-        var remaining = new List<PartyReserve>();
+        return grants;
+    }
+
+    internal static ArmyRosterResult Reconcile(string[] parties, Dictionary<string, PartyReserve> grants,
+        IEnumerable<(string Party, int Seed)> liveSeeds, List<PartyReserve> remaining)
+    {
+        var fielded = new HashSet<(string Party, int Seed)>();
+        foreach (var seed in liveSeeds)
+            if (!fielded.Add(seed)) return ArmyRosterResult.DuplicateSeed;
+
         var eligible = new HashSet<(string Party, int Seed)>();
         foreach (var id in parties)
         {
@@ -93,14 +116,21 @@ public class ArmyReserves : IArmyReserves
             }
             if (waiting.Count > 0) remaining.Add(new PartyReserve(id, 0, waiting.ToArray()));
         }
-        if (fielded.Count != 0) return ArmyRosterResult.UnlistedTroop;
-        reserves.Clear();
-        Register(remaining.ToArray());
-        return ArmyRosterResult.Valid;
+        return fielded.Count == 0 ? ArmyRosterResult.Valid : ArmyRosterResult.UnlistedTroop;
     }
 
     // A returning leader can field a soldier the survivors counted in reserves. Match it exactly once.
-    internal static ArmyRosterResult ValidateInitial(NetworkArmyDeployment layout, IEnumerable<CoopAgentInfo> fielded,
+    public ArmyRosterResult ValidateInitial(NetworkArmyLayout layout, IEnumerable<CoopAgentInfo> fielded, bool leaderPresent)
+    {
+        var rows = fielded.Select(info =>
+        {
+            var origin = (CoopAgentOrigin)info.Agent.Origin;
+            return (info.AgentId, origin.MapEventPartyId, origin.UniqueSeed);
+        });
+        return ValidateCoverage(layout, rows, leaderPresent);
+    }
+
+    internal static ArmyRosterResult ValidateCoverage(NetworkArmyLayout layout, IEnumerable<(Guid AgentId, string Party, int Seed)> fielded,
         bool leaderPresent)
     {
         var expected = new HashSet<Guid>();
@@ -117,8 +147,7 @@ public class ArmyReserves : IArmyReserves
         foreach (var info in fielded)
         {
             if (expected.Remove(info.AgentId)) continue;
-            var origin = (CoopAgentOrigin)info.Agent.Origin;
-            if (!unfielded.Remove((origin.MapEventPartyId, origin.UniqueSeed))) return ArmyRosterResult.UnlistedTroop;
+            if (!unfielded.Remove((info.Party, info.Seed))) return ArmyRosterResult.UnlistedTroop;
         }
         return expected.Count == 0 ? ArmyRosterResult.Valid : ArmyRosterResult.InactiveAgent;
     }
@@ -127,9 +156,11 @@ public class ArmyReserves : IArmyReserves
     // An unseen type follows its class. Only the supplier later consumes these seeds.
     public ArmyReserveSlots[] Split(ArmyFormation[] formations)
     {
-        if (reserves.Count == 0) return null;
-        var byType = new Dictionary<string, List<int>>();
-        var byClass = new Dictionary<int, List<int>>();
+        return reserves.Count == 0 ? null : Project(reserves.Values, DeployedTroops(formations));
+    }
+
+    private IEnumerable<(int Slot, string Character, int Class)> DeployedTroops(ArmyFormation[] formations)
+    {
         foreach (var formation in formations)
         {
             if (formation.Slot < 0) continue;
@@ -137,13 +168,22 @@ public class ArmyReserves : IArmyReserves
             {
                 if (!registry.TryGetAgentInfo(id, out var info) || info.Agent.Character.IsHero) continue;
                 var character = casualties.GetOrDefault(id).TroopCharacterId;
-                if (character == null) continue;
-                int troopClass = (int)info.Agent.Character.GetFormationClass();
-                if (!byType.TryGetValue(character, out var type)) byType.Add(character, type = new());
-                if (!byClass.TryGetValue(troopClass, out var group)) byClass.Add(troopClass, group = new());
-                type.Add(formation.Slot);
-                group.Add(formation.Slot);
+                if (character != null) yield return (formation.Slot, character, (int)info.Agent.Character.GetFormationClass());
             }
+        }
+    }
+
+    internal static ArmyReserveSlots[] Project(IEnumerable<PartyReserve> parties,
+        IEnumerable<(int Slot, string Character, int Class)> deployed)
+    {
+        var byType = new Dictionary<string, List<int>>();
+        var byClass = new Dictionary<int, List<int>>();
+        foreach (var (slot, character, troopClass) in deployed)
+        {
+            if (!byType.TryGetValue(character, out var type)) byType.Add(character, type = new());
+            if (!byClass.TryGetValue(troopClass, out var group)) byClass.Add(troopClass, group = new());
+            type.Add(slot);
+            group.Add(slot);
         }
 
         // Space each slot's share through the whole wave, including waves smaller than the fielded army.
@@ -151,7 +191,7 @@ public class ArmyReserves : IArmyReserves
 
         var result = new List<ArmyReserveSlots>();
         var next = new Dictionary<List<int>, int>();
-        foreach (var party in reserves.Values)
+        foreach (var party in parties)
         {
             var slots = new byte[party.Entries.Length];
             for (int i = 0; i < slots.Length; i++)
