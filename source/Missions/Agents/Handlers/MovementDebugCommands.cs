@@ -88,7 +88,10 @@ internal static class MovementDebugCommands
             if (!ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry))
                 return Failed("Network agent registry is unavailable.");
 
-            IBattleSession session = Mission.Current?.GetMissionBehavior<CoopBattleController>()?.Session;
+            var battle = Mission.Current?.GetMissionBehavior<CoopBattleController>();
+            var session = battle?.Session;
+            var deployment = battle?.Deployment?.ArmyDeployment;
+            var plan = deployment?.LocalPlan;
             var agents = registry.GetAgents(args[0])
                 .OrderBy(info => info.AgentId)
                 .Select(info => new
@@ -103,6 +106,9 @@ internal static class MovementDebugCommands
                     seed = (info.Agent?.Origin as CoopAgentOrigin)?.UniqueSeed,
                     character = info.Agent?.Character?.StringId,
                     slot = (int?)info.Agent?.Formation?.FormationIndex,
+                    health = info.Agent?.Health,
+                    commandOwner = info.Agent?.Formation?.PlayerOwner is Agent owner && registry.TryGetAgentInfo(owner, out var player)
+                        ? player.CurrentAuthority : null,
                     mountId = info.Agent?.MountAgent is Agent mount && registry.TryGetAgentInfo(mount, out var horse)
                         ? horse.AgentId.ToString("D") : null,
                     isLocalSimulator = registry.IsLocallyControlled(info.AgentId),
@@ -136,6 +142,28 @@ internal static class MovementDebugCommands
                 hostEpoch = session?.HostEpoch,
                 expectedLocalActionEpoch = session == null ? (int?)null : session.IsLocalHost ? session.HostEpoch : 0,
                 agentCount = agents.Length,
+                army = deployment?.Army == null ? null : new
+                {
+                    deployment.Army.LeaderId,
+                    deployment.CanEdit,
+                    deployment.CanReady,
+                    deployment.CanClaim,
+                    deployment.IsRosterReady,
+                    battle.Deployment.IsCommitted,
+                    battle.Deployment.IsActivated,
+                    phase = plan?.Phase.ToString(),
+                    revision = plan?.Revision,
+                    layout = plan?.Layout?.Revision,
+                    claims = plan?.Claims,
+                    reserves = plan?.Layout?.Reserves?.Select(r => new { r.PartyId, r.Seeds, slots = r.Slots?.Select(slot => (int)slot) }),
+                    formations = plan?.Layout?.Formations?.Select(f => new
+                    {
+                        f.Slot, f.Generation, f.Class, f.Filters, f.Captain, f.Support,
+                        x = f.Position.x, y = f.Position.y, facingX = f.Direction.x, facingY = f.Direction.y,
+                        f.Width, f.Arrangement,
+                        commander = deployment.Command.Commander(f.Slot),
+                    }),
+                },
                 agents,
             });
 
