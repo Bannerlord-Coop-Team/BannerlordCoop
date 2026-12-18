@@ -417,6 +417,7 @@ internal class BattleHostHandler : IHandler
     private void ProcessHostRequest(string mapEventId, MapEvent mapEvent, string requesterId, NetPeer requester,
         bool hideoutStateReady)
     {
+        // A held election replays several requests, and an earlier one may have finalized the battle.
         if (mapEvent.IsFinalized) return;
 
         if (hostRegistry.TryGet(mapEventId, out var existing))
@@ -540,7 +541,6 @@ internal class BattleHostHandler : IHandler
         Logger.Information("[BattleHost] Releasing the held election for {MapEventId} ({Reason}); host {Host}",
             mapEventId, reason, host.ControllerId);
 
-        // A held election replays several requests, and an earlier one may have finalized the battle.
         ProcessHostRequest(mapEventId, mapEvent, host.ControllerId, host.Peer, host.HideoutStateReady);
         foreach (var held in requests)
         {
