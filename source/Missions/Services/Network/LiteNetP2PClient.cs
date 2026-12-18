@@ -1073,11 +1073,11 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             if (instanceId == null) return;
 
             receivedDirectStreams.TryGetValue(barrier.Id, out var direct);
-            receivedRelayBarriers.TryGetValue(barrier.Id, out string receivedControllerId);
+            Guid? receivedRelayMarkerId = receivedRelayBarriers.ContainsKey(barrier.Id) ? barrier.Id : null;
             DirectStreamResult result = EvaluateDirectStream(
                 barrier,
                 direct,
-                receivedControllerId != null);
+                receivedRelayMarkerId);
             if (result == DirectStreamResult.Complete)
             {
                 receivedDirectStreams.Remove(barrier.Id);
@@ -1097,7 +1097,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             bool relayPrefixReceived = direct?.RelayPrefixReceived == true;
             failedPeers = FailUpdateStream(
                 barrier.ControllerId,
-                $"fallback barrier {barrier.Id} expected {expected} payload(s), published {published}, relay prefix received {relayPrefixReceived}");
+                $"direct stream end {barrier.Id} expected {expected} payload(s), published {published}, relay prefix received {relayPrefixReceived}");
         }
 
         foreach (var (peer, _) in failedPeers) netManager.DisconnectPeer(peer);
@@ -1113,13 +1113,13 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     internal static DirectStreamResult EvaluateDirectStream(
         NetworkMissionDirectStreamEnded barrier,
         ReceivedDirectStream direct,
-        bool relayMarkerReceived)
+        Guid? receivedRelayMarkerId)
     {
         if (direct != null && direct.Id == barrier.Id && direct.RelayPrefixReceived &&
             Interlocked.Read(ref direct.Published) == barrier.PayloadCount)
             return DirectStreamResult.Complete;
 
-        if (barrier.PayloadCount == 0 && relayMarkerReceived)
+        if (barrier.PayloadCount == 0 && receivedRelayMarkerId == barrier.Id)
             return DirectStreamResult.NothingSent;
 
         return DirectStreamResult.Incomplete;
