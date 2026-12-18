@@ -17,9 +17,28 @@ namespace GameInterface.Tests.Services.MapEvents;
 public class CoopAllowPlayerDeploymentPatchTests
 {
     [Fact]
+    public void FieldBattleAllowsCameraFramingBeforeSpawnButSkipsLeaderlessDeploymentAfterSpawn()
+    {
+        RunInDeployment(Mission.MissionTeamAITypeEnum.FieldBattle, BattleSideEnum.Attacker, model =>
+        {
+            var mission = Mission.Current;
+            mission._spawnedBattleSides = new bool[2];
+            // A small field party needs the co-op override even when the native model cached false.
+            model._isCanPlayerSideDeployWithOOBCached = true;
+
+            // MissionScreen asks on the first plan, before either side has spawned.
+            Assert.True(model.CanPlayerSideDeployWithOrderOfBattle());
+
+            mission.OnBattleSideSpawned(BattleSideEnum.Defender);
+            mission.OnBattleSideSpawned(BattleSideEnum.Attacker);
+            Assert.False(model.CanPlayerSideDeployWithOrderOfBattle());
+        }, heroOnField: false);
+    }
+
+    [Fact]
     public void SallyOutDefenderFinishesDeploymentWithoutTheOrderOfBattleItNeverOpened()
     {
-        RunInSallyOut(BattleSideEnum.Defender, model =>
+        RunInDeployment(Mission.MissionTeamAITypeEnum.SallyOut, BattleSideEnum.Defender, model =>
         {
             // Native deployment never deploys a sally-out defender's formations, so its Order of Battle is never
             // initialized. Deployment finish hands it the gate exactly as MissionGauntletOrderOfBattleUIHandler does.
@@ -34,10 +53,12 @@ public class CoopAllowPlayerDeploymentPatchTests
     [Fact]
     public void SallyOutAttackerKeepsItsOwnOrderOfBattle()
     {
-        RunInSallyOut(BattleSideEnum.Attacker, model => Assert.True(model.CanPlayerSideDeployWithOrderOfBattle()));
+        RunInDeployment(Mission.MissionTeamAITypeEnum.SallyOut, BattleSideEnum.Attacker,
+            model => Assert.True(model.CanPlayerSideDeployWithOrderOfBattle()));
     }
 
-    private static void RunInSallyOut(BattleSideEnum playerSide, Action<SandboxBattleInitializationModel> act)
+    private static void RunInDeployment(Mission.MissionTeamAITypeEnum missionType, BattleSideEnum playerSide,
+        Action<SandboxBattleInitializationModel> act, bool heroOnField = true)
     {
         var harmony = new Harmony("tests.coop-allow-player-deployment");
         var previousMission = Mission._current;
@@ -47,24 +68,26 @@ public class CoopAllowPlayerDeploymentPatchTests
         {
             var mission = ObjectHelper.SkipConstructor<Mission>();
             AccessTools.Field(typeof(Mission), "<MissionTeamAIType>k__BackingField")
-                .SetValue(mission, Mission.MissionTeamAITypeEnum.SallyOut);
+                .SetValue(mission, missionType);
+            mission._missionMode = MissionMode.Deployment;
+            mission._spawnedBattleSides = new[] { true, true };
             mission.Teams = new Mission.TeamCollection(mission);
             var playerTeam = ObjectHelper.SkipConstructor<Team>();
             AccessTools.Field(typeof(Team), "<Side>k__BackingField").SetValue(playerTeam, playerSide);
             mission.Teams._playerTeam = playerTeam;
             Mission._current = mission;
-            BattleSpawnGate.BeginBattle("sally-out-deployment");
+            BattleSpawnGate.BeginBattle("player-deployment");
 
-            // The native model answers false for every sally-out; the coop gate decides on top of it.
             var model = new SandboxBattleInitializationModel();
             var models = ObjectHelper.SkipConstructor<MissionGameModels>();
             AccessTools.Field(typeof(MissionGameModels), "<BattleInitializationModel>k__BackingField").SetValue(models, model);
             modelsField.SetValue(null, models);
 
             Assert.NotEmpty(harmony.CreateClassProcessor(typeof(CoopAllowPlayerDeploymentPatch)).Patch());
-            // A healthy local hero is on the field; the real lookup needs a live campaign and native agents.
+            // The real lookup needs a live campaign and native agents.
             harmony.Patch(AccessTools.Method(typeof(CoopAllowPlayerDeploymentPatch), "LocalPlayerHeroOnField"),
-                prefix: new HarmonyMethod(AccessTools.Method(typeof(CoopAllowPlayerDeploymentPatchTests), nameof(HeroOnField))));
+                prefix: new HarmonyMethod(typeof(CoopAllowPlayerDeploymentPatchTests),
+                    heroOnField ? nameof(HeroOnField) : nameof(HeroAbsent)));
 
             act(model);
         }
@@ -76,6 +99,8 @@ public class CoopAllowPlayerDeploymentPatchTests
             Mission._current = previousMission;
         }
     }
+
+    private static bool HeroAbsent() => false;
 
     private static bool HeroOnField(ref bool __result)
     {
