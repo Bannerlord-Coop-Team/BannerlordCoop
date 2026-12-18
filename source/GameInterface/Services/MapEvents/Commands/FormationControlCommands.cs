@@ -1,12 +1,15 @@
 ﻿#if DEBUG
 using Common.Commands;
 using System;
+using System.Globalization;
+using System.Linq;
 using System.Text;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.MountAndBlade.GauntletUI.Mission.Singleplayer;
 
 namespace GameInterface.Services.MapEvents.Commands;
 
-/// <summary>Reports who commands each battle formation, for the reinforcement Delegate Command checks in #3462.</summary>
+/// <summary>Reports who commands each battle formation, and gives player orders through the game's own order UI.</summary>
 internal class FormationControlCommands
 {
     private static CoopCommandResult Succeeded(string output) =>
@@ -101,6 +104,81 @@ internal class FormationControlCommands
             if (team == mission.PlayerAllyTeam) return "ally";
             if (mission.PlayerTeam != null && team.IsEnemyOf(mission.PlayerTeam)) return "enemy";
             return "other";
+        }
+    }
+
+    // coop.debug.battle.order_menu <all|slot[,slot...]> [order_id]
+    /// <summary>Opens the battle order menu on the given slots, then optionally gives one of its orders.
+    /// The bar layout has no click bindings, so these are the menu's own handlers for the formation and order keys.</summary>
+    public sealed class OrderMenuCoopCommand : ICoopCommand
+    {
+        private const int SelectAllIndex = 100;
+
+        public string Prefix => "coop.debug.battle";
+
+        public string Name => "order_menu";
+
+        public string Description => "Selects formations in the battle order menu and optionally gives a menu order, such as order_toggle_transfer.";
+
+        public CoopCommandSide Side => CoopCommandSide.Client;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("slots", "all, or comma separated formation indexes from 0 to 7."),
+            new ExpectedArgs("order_id", "A menu order id, such as order_movement_charge. Omit it to leave the menu open.", false),
+        };
+
+        // Selects the slots, and gives the order only when vanilla selected exactly those slots.
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            var orderUi = Mission.Current?.GetMissionBehavior<MissionGauntletSingleplayerOrderUIHandler>();
+            var menu = orderUi?._dataSource;
+            if (menu == null)
+                return Failed("No battle order menu is available.");
+            if (orderUi.IsDeployment)
+                return Failed("The order menu opens after deployment; use ui_action on the Order of Battle screen.");
+
+            bool all = string.Equals(args[0], "all", StringComparison.OrdinalIgnoreCase);
+            int[] slots = all ? Array.Empty<int>() : ParseSlots(args[0]);
+            if (!all && slots.Length == 0)
+                return Failed("Slots must be 'all' or comma separated formation indexes from 0 to 7.");
+
+            orderUi.SelectFormationAtIndex(all ? SelectAllIndex : slots[0]);
+            if (!menu.IsToggleOrderShown)
+                return Failed("Vanilla did not open the order menu: the main agent is dead or not controlled, or commands no troops.");
+            foreach (int slot in slots.Skip(1))
+            {
+                var item = menu.TroopController.TroopList.FirstOrDefault(troop => troop.Formation.Index == slot);
+                if (item != null) menu.TroopController.AddSelectedFormation(item);
+            }
+
+            int[] selected = menu.OrderController.SelectedFormations.Select(formation => formation.Index).OrderBy(index => index).ToArray();
+            string selection = $"selected={string.Join(",", selected)}";
+            // Vanilla selects every formation when the pressed slot can't be selected.
+            if (!all && !selected.SequenceEqual(slots))
+                return Failed($"Not every requested slot can be selected, so no order was given. The menu is open. {selection}");
+            if (args.Count == 1)
+                return Succeeded($"ORDER_MENU {selection} order=none menuOpen=True");
+
+            var orders = menu.OrderSets.SelectMany(set => set.Orders).ToArray();
+            var order = orders.FirstOrDefault(candidate => candidate.Order.StringId == args[1]);
+            if (order == null)
+                return Failed($"The open menu has no order '{args[1]}'. {selection} " +
+                    $"orders={string.Join(",", orders.Select(candidate => candidate.Order.StringId).Distinct())}");
+
+            order.ExecuteAction(orderUi.GetVisualOrderExecutionParameters());
+            menu.TryCloseToggleOrder();
+            return Succeeded($"ORDER_MENU {selection} order={args[1]} menuOpen={menu.IsToggleOrderShown} " +
+                $"transferOpen={menu.TroopController.IsTransferActive}");
+        }
+
+        // Returns the distinct slots in order, or nothing when any of them is not a slot.
+        private static int[] ParseSlots(string value)
+        {
+            int[] slots = value.Split(',')
+                .Select(part => int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out int slot) ? slot : -1)
+                .Distinct().OrderBy(slot => slot).ToArray();
+            return slots.All(slot => slot >= 0 && slot < 8) ? slots : Array.Empty<int>();
         }
     }
 }
