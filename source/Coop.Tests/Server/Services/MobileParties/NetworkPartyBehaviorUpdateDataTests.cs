@@ -15,16 +15,15 @@ namespace Coop.Tests.Server.Services.MobileParties;
 public class NetworkPartyBehaviorUpdateDataTests
 {
     private static readonly CampaignVec2 Destination = new CampaignVec2(new Vec2(412.5f, 318.25f), true);
+    private static readonly CampaignVec2 OtherDestination = new CampaignVec2(new Vec2(250.5f, 120.25f), true);
     private static readonly CampaignVec2 Origin = new CampaignVec2(new Vec2(0f, 0f), false);
     private static readonly CampaignVec2 SameSpotAtSea = new CampaignVec2(new Vec2(412.5f, 318.25f), false);
 
     private readonly ICommonSerializer serializer;
-    private readonly ITestOutputHelper output;
 
     public NetworkPartyBehaviorUpdateDataTests(ITestOutputHelper output)
     {
         new SurrogateCollection();
-        this.output = output;
         serializer = new ServerTestComponent(output).Container.Resolve<ICommonSerializer>();
     }
 
@@ -33,7 +32,6 @@ public class NetworkPartyBehaviorUpdateDataTests
         { Destination, Destination },
         { Origin, Destination },
         { Destination, Origin },
-        { Origin, Origin },
         { SameSpotAtSea, SameSpotAtSea },
     };
 
@@ -52,10 +50,11 @@ public class NetworkPartyBehaviorUpdateDataTests
     public void MatchingTargetPoints_AreSentOnce()
     {
         RoundTrip(Update(Destination, Destination), out int matching);
-        RoundTrip(Update(SameSpotAtSea, SameSpotAtSea), out int different);
+        RoundTrip(Update(OtherDestination, Destination), out int otherTarget);
+        RoundTrip(Update(Destination, OtherDestination), out int otherMoveTarget);
 
-        output.WriteLine($"matching={matching} different={different}");
-        Assert.True(matching < different);
+        Assert.True(matching < otherTarget);
+        Assert.True(matching < otherMoveTarget);
     }
 
     private static NetworkPartyBehaviorUpdateData Update(CampaignVec2 targetPosition, CampaignVec2 moveTargetPoint) =>

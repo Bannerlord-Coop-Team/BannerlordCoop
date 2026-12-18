@@ -27,6 +27,9 @@ public class PartyBehaviorSendTrackerTests
             PartyMoveMode = mode,
             MoveTargetPartyId = 2,
             PartyPosition = new CampaignVec2(new Vec2(position, 1), onLand),
+            // Unset, these follow BestTargetPoint, so a test changing it would change all three
+            TargetPosition = default,
+            MoveTargetPoint = default,
         };
 
     private static NetworkPartyBehaviorUpdateData With(NetworkPartyBehaviorUpdateData data, string property, object value)
