@@ -1,13 +1,15 @@
 ﻿using Common.Messaging;
+using Missions.Messages;
 using ProtoBuf;
 using System;
 using TaleWorlds.Library;
 
-namespace Missions.Messages;
+namespace Missions.Missiles.Message;
 
 /// <summary>
-/// Attacker's node to every peer that doesn't own the victim: where a replayed missile landed, so its
-/// projectile ends at the hit. The victim's owner reads the same from <see cref="NetworkApplyBattleDamage"/>.
+/// Attacker's node to every peer that doesn't own the victim: which agent a missile hit and how fast it was
+/// going, so a replay still pending there is aimed at that agent. The victim's owner derives the same from
+/// <see cref="NetworkApplyBattleDamage"/>.
 /// </summary>
 [ProtoContract(SkipConstructor = true)]
 public class NetworkMissileImpactHint : IEvent

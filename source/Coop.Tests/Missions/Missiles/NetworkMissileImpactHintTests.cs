@@ -2,12 +2,12 @@
 using Common.PacketHandlers;
 using Common.Serialization;
 using GameInterface.Surrogates;
-using Missions.Messages;
+using Missions.Missiles.Message;
 using System;
 using TaleWorlds.Library;
 using Xunit;
 
-namespace Coop.Tests.Missions.Battles;
+namespace Coop.Tests.Missions.Missiles;
 
 /// <summary>Wire checks for <see cref="NetworkMissileImpactHint"/>.</summary>
 public class NetworkMissileImpactHintTests

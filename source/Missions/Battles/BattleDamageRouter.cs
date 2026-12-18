@@ -157,7 +157,6 @@ public class BattleDamageRouter : IBattleDamageRouter
 
         messageBroker.Subscribe<BattlePuppetHit>(Handle_BattlePuppetHit);
         messageBroker.Subscribe<NetworkApplyBattleDamage>(Handle_NetworkApplyBattleDamage);
-        messageBroker.Subscribe<NetworkMissileImpactHint>(Handle_NetworkMissileImpactHint);
         messageBroker.Subscribe<MissileReconstructed>(Handle_MissileReconstructed);
         mountAuthorityProbe = ProbeMountAuthority;
         BattleSpawnGate.MountAuthorityProbe = mountAuthorityProbe;
@@ -175,7 +174,6 @@ public class BattleDamageRouter : IBattleDamageRouter
 
         messageBroker.Unsubscribe<BattlePuppetHit>(Handle_BattlePuppetHit);
         messageBroker.Unsubscribe<NetworkApplyBattleDamage>(Handle_NetworkApplyBattleDamage);
-        messageBroker.Unsubscribe<NetworkMissileImpactHint>(Handle_NetworkMissileImpactHint);
         messageBroker.Unsubscribe<MissileReconstructed>(Handle_MissileReconstructed);
         deferredDamage.Clear();
         pendingLocalDamage.Clear();
@@ -476,7 +474,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         }
         damage.AttachDecodedData(blow, collisionData);
         if (CarriesImpactHint(damage))
-            RecordImpactHint(CreateImpactHint(damage));
+            coopMissionComponent.MissileHandler.RecordImpactHint(CreateImpactHint(damage));
 
         bool enqueued = false;
         lock (inboundDamageGate)
@@ -491,13 +489,6 @@ public class BattleDamageRouter : IBattleDamageRouter
         if (enqueued)
             GameThread.RunSafe(DrainInboundDamage);
     }
-
-    private void Handle_NetworkMissileImpactHint(MessagePayload<NetworkMissileImpactHint> payload) =>
-        RecordImpactHint(payload.What);
-
-    private void RecordImpactHint(NetworkMissileImpactHint hint) =>
-        coopMissionComponent.MissileHandler.RecordImpactHint(hint.AttackerAgentId,
-            hint.MissileShotSequence, hint.VictimAgentId, hint.IsMount, hint.ImpactVelocity);
 
     private static NetworkMissileImpactHint CreateImpactHint(NetworkApplyBattleDamage damage)
     {

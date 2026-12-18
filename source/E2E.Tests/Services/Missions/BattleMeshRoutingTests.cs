@@ -13,6 +13,7 @@ using Missions;
 using Missions.Battles;
 using Missions.Messages;
 using Missions.Missiles.Handlers;
+using Missions.Missiles.Message;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Xunit;
@@ -167,6 +168,12 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
         var attacker = Clients.First();
         SetControllerId(attacker, "attacker");
 
+        int blowsAtOwner = 0;
+        int hintsAtOwner = 0;
+        var ownerBroker = Clients.Skip(1).First().Resolve<IMessageBroker>();
+        ownerBroker.Subscribe<NetworkApplyBattleDamage>(_ => blowsAtOwner++);
+        ownerBroker.Subscribe<NetworkMissileImpactHint>(_ => hintsAtOwner++);
+
         attacker.Call(() =>
         {
             var mock = fixture.CreateMission(attacker);
@@ -197,12 +204,22 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
 
             var hints = network.NetworkSentMessages.OfType<NetworkMissileImpactHint>().ToArray();
             if (expectHint)
-                Assert.Equal(shotSequence, Assert.Single(hints).MissileShotSequence);
+            {
+                var hint = Assert.Single(hints);
+                Assert.Equal(shotSequence, hint.MissileShotSequence);
+                Assert.Equal(routed.AttackerAgentId, hint.AttackerAgentId);
+                Assert.Equal(routed.VictimAgentId, hint.VictimAgentId);
+            }
             else
+            {
                 Assert.Empty(hints);
+            }
 
             GC.KeepAlive(controller);
         });
+
+        Assert.Equal(1, blowsAtOwner);
+        Assert.Equal(0, hintsAtOwner);
     }
 
     [Theory]
