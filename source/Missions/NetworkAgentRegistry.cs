@@ -551,6 +551,14 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
             mountAgentId, previousMountRevision + 1, previousControllerId);
     }
 
+    // Each new host supersedes its predecessor. Leave the low byte for adoptions between army decisions.
+    public static long ArmyAuthorityRevision(int hostEpoch, int planRevision = 0)
+    {
+        const int epochShift = 32;
+        const int planShift = 8;
+        return ((long)hostEpoch << epochShift) + ((long)planRevision << planShift);
+    }
+
     public bool TryTransferRiderAuthority(string controllerId, Guid agentId, long revision, Guid mountId, long mountRevision)
         => TryTransferRiderAuthority(controllerId, agentId, revision, mountId, mountRevision, null);
 

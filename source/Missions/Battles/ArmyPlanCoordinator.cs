@@ -5,26 +5,23 @@ using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
-using GameInterface.Services.Players;
 using Missions.Messages;
 using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
-using TaleWorlds.MountAndBlade;
 using Departure = Missions.Battles.ArmyRoster.Departure;
 
 namespace Missions.Battles;
 
 /// <summary>Host decisions consumed by the local deployment UI.</summary>
-public interface IArmyPlanCoordinator
+public interface IArmyPlanCoordinator : IDisposable
 {
+    bool IsActive { get; }
+    void OnHostAssigned();
     event Action<NetworkArmyPlan, NetworkArmyPlan> PlanReceived;
-    event Action<NetworkRequestInitialArmyLayout> InitialRequested;
     event Action PermissionsChanged;
-    IArmyCommand Command { get; }
     NetworkArmyPlan LocalPlan { get; }
     bool WaitingForArmies { get; }
     BattleArmy OutsideFallback { get; }
@@ -40,51 +37,42 @@ public interface IArmyPlanCoordinator
 }
 
 /// <summary>Orders host decisions and recovers the latest acknowledged state on succession.</summary>
-public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator, IDisposable
+public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
 {
     private static readonly ILogger Logger = LogManager.GetLogger<ArmyPlanCoordinator>();
     private readonly IBattleNetwork network;
     private readonly IMessageBroker broker;
     private readonly IBattleSession session;
-    private readonly IPlayerManager players;
     private readonly IHostEpochPolicy epochs;
     private readonly ArmyRoster roster;
-    private readonly IArmyReserves reserves;
-    private readonly Func<BattleArmy, Func<string, bool>, IArmyCommand> createCommand;
-    private readonly Dictionary<string, IArmyCommand> commands = new();
-    private readonly HashSet<string> fallen = new();
-    private readonly HashSet<Guid> transferRequests = new();
+    private readonly IArmyCombat combat;
     private readonly HashSet<string> recovering = new();
     private readonly HashSet<string> awaitingApplication = new();
     private readonly Dictionary<string, NetworkArmyPlan> plans = new();
     private readonly Dictionary<string, NetworkArmyPlan> futurePlans = new();
     private readonly Dictionary<string, NetworkArmyDeployment> pendingLayouts = new();
     private int recoveryEpoch;
+    private int publicationsInProgress;
     private bool disposed;
 
     public event Action<NetworkArmyPlan, NetworkArmyPlan> PlanReceived;
-    public event Action<NetworkRequestInitialArmyLayout> InitialRequested;
     public event Action PermissionsChanged;
 
     private BattleArmy[] Armies => roster.Armies;
-    public IArmyCommand Command => roster.Army == null ? null : commands[roster.Army.LeaderId];
     public NetworkArmyPlan LocalPlan => roster.Army != null && plans.TryGetValue(roster.Army.LeaderId, out var plan) ? plan : null;
     public bool WaitingForArmies => Armies.Any(a => !plans.TryGetValue(a.LeaderId, out var plan)
         || plan.Phase != ArmyPlanPhase.Active);
     public bool IsActive => Armies.Length != 0 && !WaitingForArmies;
 
     public ArmyPlanCoordinator(IBattleNetwork network, IMessageBroker broker, IBattleSession session,
-        IPlayerManager players, IHostEpochPolicy epochs,
-        ArmyRoster roster, IArmyReserves reserves, Func<BattleArmy, Func<string, bool>, IArmyCommand> createCommand)
+        IHostEpochPolicy epochs, ArmyRoster roster, IArmyCombat combat)
     {
         this.network = network;
         this.broker = broker;
         this.session = session;
-        this.players = players;
         this.epochs = epochs;
         this.roster = roster;
-        this.reserves = reserves;
-        this.createCommand = createCommand;
+        this.combat = combat;
         broker.Subscribe<PlayerEnteredBattle>(Handle_Entered);
     }
 
@@ -108,12 +96,13 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator, IDisposable
         broker.Unsubscribe<NetworkBattleTroopReserve>(Handle_Grant);
     }
 
-    private void Handle_Entered(MessagePayload<PlayerEnteredBattle> payload)
+    private void Handle_Entered(MessagePayload<PlayerEnteredBattle> payload) => Enter(payload.What.Armies);
+
+    internal void Enter(BattleArmy[] armies)
     {
-        if (Armies.Length != 0 || payload.What.Armies == null || payload.What.Armies.Length == 0) return;
-        roster.Enter(payload.What.Armies);
-        foreach (var army in Armies)
-            commands.Add(army.LeaderId, createCommand(army, IsUnavailable));
+        if (disposed || Armies.Length != 0 || armies == null || armies.Length == 0) return;
+        roster.Enter(armies);
+        combat.Enter();
         roster.InitialSpawnsSent += InitialSpawnsSent;
         broker.Subscribe<MissionPeerLeft>(Handle_Left);
         broker.Subscribe<MissionPeerDisconnected>(Handle_Disconnected);
@@ -128,8 +117,6 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator, IDisposable
         broker.Subscribe<NetworkArmyTransfer>(Handle_Transfer);
         broker.Subscribe<NetworkBattleTroopReserve>(Handle_Grant);
     }
-
-    private bool IsUnavailable(string id) => roster.IsDeparted(id) || fallen.Contains(id);
 
     public bool HasCurrentLayout(BattleArmy army) => recovering.Count == 0
         && plans.TryGetValue(army.LeaderId, out var plan) && plan.HostEpoch == session.HostEpoch
@@ -170,7 +157,8 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator, IDisposable
         var army = Armies.FirstOrDefault(a => a.LeaderId == next.LeaderId);
         if (army == null) return;
         plans.TryGetValue(next.LeaderId, out var current);
-        if (next.Revision <= (current?.Layout?.Revision ?? 0) || (current != null && current.Phase != ArmyPlanPhase.Editing)) return;
+        if (current != null && current.Phase != ArmyPlanPhase.Editing) return;
+        if (next.Revision <= (current?.Layout?.Revision ?? 0)) return;
 
         var claims = current?.Claims ?? Array.Empty<ArmyClaim>();
         Publish(army, next, claims.Where(c => MatchesSlot(next, c)).ToArray(),
@@ -182,12 +170,19 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator, IDisposable
 
     public void AcceptClaim(NetworkArmyClaimRequest request)
     {
-        if (!IsCurrentHost(request.InstanceId, request.HostEpoch) || !plans.TryGetValue(request.LeaderId, out var current)) return;
+        if (!IsCurrentHost(request.InstanceId, request.HostEpoch)) return;
+        if (!plans.TryGetValue(request.LeaderId, out var current)) return;
         var army = Armies.First(a => a.LeaderId == request.LeaderId);
-        if (!HasCurrentLayout(army)) return;
         var claim = request.Claim;
-        if (roster.IsDeparted(claim.ControllerId) || !army.Controllers.Contains(claim.ControllerId)) return;
-        if (claim.Slot >= 0 && !MatchesSlot(current.Layout, claim)) return;
+        string rejected = null;
+        if (!HasCurrentLayout(army)) rejected = "layout unavailable";
+        else if (roster.IsDeparted(claim.ControllerId) || !army.Controllers.Contains(claim.ControllerId)) rejected = "member unavailable";
+        else if (claim.Slot >= 0 && !MatchesSlot(current.Layout, claim)) rejected = "slot rebuilt";
+        if (rejected != null)
+        {
+            Logger.Debug("Ignored army claim from {Controller} for slot {Slot}: {Reason}", claim.ControllerId, claim.Slot, rejected);
+            return;
+        }
 
         Logger.Debug("[BattleSync] Accepted army claim from {Controller} for slot {Slot} (captain={Captain}, host epoch {Epoch}, plan {Revision})",
             claim.ControllerId, claim.Slot, claim.Captain, session.HostEpoch, current.Revision + 1);
@@ -224,6 +219,22 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator, IDisposable
     private void Publish(BattleArmy army, NetworkArmyDeployment accepted, ArmyClaim[] claims,
         ArmyPlanPhase phase = ArmyPlanPhase.Editing, ArmyTransfer[] transfers = null)
     {
+        // Local and mesh acknowledgements can arrive synchronously. Finish the entire broadcast first.
+        publicationsInProgress++;
+        try
+        {
+            Broadcast(army, accepted, claims, phase, transfers);
+        }
+        finally
+        {
+            publicationsInProgress--;
+        }
+        if (phase is ArmyPlanPhase.Frozen or ArmyPlanPhase.Initial) AdvanceAppliedPlans();
+    }
+
+    private void Broadcast(BattleArmy army, NetworkArmyDeployment accepted, ArmyClaim[] claims,
+        ArmyPlanPhase phase, ArmyTransfer[] transfers = null)
+    {
         plans.TryGetValue(army.LeaderId, out var previous);
         claims ??= Array.Empty<ArmyClaim>();
         accepted = WithoutDisplacedCaptains(accepted, claims);
@@ -233,29 +244,44 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator, IDisposable
             foreach (var id in army.Controllers)
                 if (!roster.IsDeparted(id)) awaitingApplication.Add(id);
         plans[army.LeaderId] = plan;
-        if (phase == ArmyPlanPhase.Active || accepted == null) network.SendAll(plan);
+        bool publicDecision = phase == ArmyPlanPhase.Active || accepted == null;
+        if (publicDecision) network.SendAll(plan);
         else
             foreach (var id in army.Controllers)
                 if (!session.IsOwn(id) && !roster.IsDeparted(id)) network.Send(id, plan);
-        // A synchronous last acknowledgement can already have advanced Initial or Frozen.
-        if (plans[army.LeaderId] == plan) Receive(plan, previous);
-        if (phase is ArmyPlanPhase.Frozen or ArmyPlanPhase.Initial) TryActivate();
+        Receive(plan, previous);
     }
 
-    private void TryActivate()
+    private void AdvanceAppliedPlans()
     {
-        if (!session.IsLocalHost || recovering.Count != 0) return;
+        if (!session.IsLocalHost || recovering.Count != 0 || publicationsInProgress != 0) return;
+        PromoteAppliedInitialLayouts();
+        ActivateWhenAllFrozenApplied();
+    }
+
+    private void PromoteAppliedInitialLayouts()
+    {
         foreach (var army in Armies)
-            if (plans.TryGetValue(army.LeaderId, out var initial) && initial.Phase == ArmyPlanPhase.Initial
-                && !army.Controllers.Any(awaitingApplication.Contains))
-                Publish(army, initial.Layout, initial.Claims);
-        if (awaitingApplication.Count != 0 || Armies.Any(a => !plans.TryGetValue(a.LeaderId, out var plan)
-            || plan.Phase is ArmyPlanPhase.Editing or ArmyPlanPhase.Initial)) return;
+        {
+            if (!plans.TryGetValue(army.LeaderId, out var plan) || plan.Phase != ArmyPlanPhase.Initial) continue;
+            if (army.Controllers.Any(awaitingApplication.Contains)) continue;
+            Broadcast(army, plan.Layout, plan.Claims, ArmyPlanPhase.Editing);
+        }
+    }
+
+    private void ActivateWhenAllFrozenApplied()
+    {
+        if (awaitingApplication.Count != 0) return;
+        foreach (var army in Armies)
+        {
+            if (!plans.TryGetValue(army.LeaderId, out var plan)) return;
+            if (plan.Phase is ArmyPlanPhase.Editing or ArmyPlanPhase.Initial) return;
+        }
         foreach (var army in Armies)
         {
             var plan = plans[army.LeaderId];
             if (plan.Phase == ArmyPlanPhase.Frozen)
-                Publish(army, plan.Layout, plan.Claims, ArmyPlanPhase.Active);
+                Broadcast(army, plan.Layout, plan.Claims, ArmyPlanPhase.Active);
         }
     }
 
@@ -265,8 +291,9 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator, IDisposable
     private void AcceptPlan(NetworkArmyPlan plan)
     {
         string leader = plan.LeaderId;
-        if (disposed || plan.InstanceId != session.InstanceId || epochs.IsStale(plan.HostEpoch, session.HostEpoch)
-            || !commands.ContainsKey(leader)) return;
+        if (disposed || plan.InstanceId != session.InstanceId) return;
+        if (epochs.IsStale(plan.HostEpoch, session.HostEpoch)) return;
+        if (!Armies.Any(army => army.LeaderId == leader)) return;
         if (plan.HostEpoch > session.HostEpoch)
         {
             // Acknowledgments must target the server-confirmed successor, never the previous host.
@@ -274,22 +301,21 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator, IDisposable
             return;
         }
         plans.TryGetValue(leader, out var previous);
-        if (previous != null && previous.HostEpoch == plan.HostEpoch && previous.Revision >= plan.Revision) return;
+        if (!plan.IsNewerThan(previous)) return;
         plans[leader] = plan;
-        if (plan.Fallen != null) fallen.UnionWith(plan.Fallen);
         foreach (var id in plan.Departed ?? Array.Empty<string>())
-            if (!session.IsOwn(id)) Depart(session.InstanceId, id, Departure.Replayed);
+            if (!session.IsOwn(id)) AcceptDeparture(session.InstanceId, id, Departure.Replayed);
         Receive(plan, previous);
     }
 
     private void Receive(NetworkArmyPlan plan, NetworkArmyPlan previous)
     {
-        if (plan.Phase == ArmyPlanPhase.Active)
+        if (plan.Phase == ArmyPlanPhase.Active) combat.Activate(plan);
+        if (roster.Army?.LeaderId == plan.LeaderId)
         {
-            commands[plan.LeaderId].Bind(plan);
-            if (previous?.Phase != ArmyPlanPhase.Active) reserves.Commit(plan.Layout?.Reserves);
+            roster.ReceivePlan(plan);
+            PlanReceived?.Invoke(plan, previous);
         }
-        if (roster.Army?.LeaderId == plan.LeaderId) PlanReceived?.Invoke(plan, previous);
         else PermissionsChanged?.Invoke();
     }
 
@@ -305,7 +331,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator, IDisposable
         var army = Armies.FirstOrDefault(a => a.Controllers.Contains(report.ControllerId));
         if (army != null && plans.TryGetValue(army.LeaderId, out var current)
             && current.Revision == report.AppliedRevision && awaitingApplication.Remove(report.ControllerId))
-            TryActivate();
+            AdvanceAppliedPlans();
     }
 
     private void Handle_Absent(MessagePayload<NetworkArmyMemberAbsent> payload) =>
@@ -317,35 +343,34 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator, IDisposable
     private void Handle_Disconnected(MessagePayload<MissionPeerDisconnected> payload) =>
         Depart(payload.What.InstanceId, payload.What.ControllerId, Departure.Disconnected);
 
-    private void Depart(string instanceId, string controllerId, Departure reason)
+    private void Depart(string instanceId, string controllerId, Departure reason) =>
+        GameThread.RunSafe(() => AcceptDeparture(instanceId, controllerId, reason), context: nameof(Depart));
+
+    internal void AcceptDeparture(string instanceId, string controllerId, Departure reason)
     {
-        GameThread.RunSafe(() =>
-        {
-            if (disposed || instanceId != session.InstanceId || !roster.Depart(controllerId, reason)) return;
-            awaitingApplication.Remove(controllerId);
-            if (recovering.Remove(controllerId) && recovering.Count == 0) CompleteRecovery();
-            foreach (var army in Armies)
-                if (army.Controllers.Contains(controllerId)) RequestInitial(army);
-            TryActivate();
-            PermissionsChanged?.Invoke();
-            RefreshLiveAuthority();
-        }, context: nameof(Depart));
+        if (disposed || instanceId != session.InstanceId || !roster.Depart(controllerId, reason)) return;
+        awaitingApplication.Remove(controllerId);
+        if (recovering.Remove(controllerId) && recovering.Count == 0) CompleteRecovery();
+        foreach (var army in Armies)
+            if (army.Controllers.Contains(controllerId)) RequestInitial(army);
+        AdvanceAppliedPlans();
+        PermissionsChanged?.Invoke();
+        combat.RefreshLiveAuthority();
     }
 
-    private void Handle_Returned(MessagePayload<NetworkMissionPeerEntered> payload)
+    private void Handle_Returned(MessagePayload<NetworkMissionPeerEntered> payload) =>
+        GameThread.RunSafe(() => AcceptReturn(payload.What), context: nameof(Handle_Returned));
+
+    internal void AcceptReturn(NetworkMissionPeerEntered peer)
     {
-        GameThread.RunSafe(() =>
-        {
-            var peer = payload.What;
-            if (disposed || peer.InstanceId != session.InstanceId || !roster.IsDeparted(peer.ControllerId)) return;
-            var returningArmy = Armies.First(a => a.Controllers.Contains(peer.ControllerId));
-            if (CanTakeOver(returningArmy) && !plans.ContainsKey(returningArmy.LeaderId))
-                SendRemainingSupply(returningArmy, peer.ControllerId);
-            roster.Return(peer.ControllerId);
-            RequestInitial(returningArmy);
-            PermissionsChanged?.Invoke();
-            RefreshLiveAuthority();
-        }, context: nameof(Handle_Returned));
+        if (disposed || peer.InstanceId != session.InstanceId || !roster.IsDeparted(peer.ControllerId)) return;
+        var returningArmy = Armies.First(a => a.Controllers.Contains(peer.ControllerId));
+        if (CanTakeOver(returningArmy) && !plans.ContainsKey(returningArmy.LeaderId))
+            SendRemainingSupply(returningArmy, peer.ControllerId);
+        roster.Return(peer.ControllerId);
+        RequestInitial(returningArmy);
+        PermissionsChanged?.Invoke();
+        combat.RefreshLiveAuthority();
     }
 
     // The outside host saw no private previews. Keep its actual fielded parties on the retained
@@ -353,7 +378,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator, IDisposable
     private void SendRemainingSupply(BattleArmy army, string controller)
     {
         var missing = new HashSet<string>(army.MapEventPartyIds);
-        foreach (var info in commands[army.LeaderId].FieldedAgents())
+        foreach (var info in combat.FieldedAgents(army))
             missing.Remove(((CoopAgentOrigin)info.Agent.Origin).MapEventPartyId);
 
         var remaining = new List<PartyReserve>();
@@ -381,7 +406,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator, IDisposable
         {
             if (plans.TryGetValue(army.LeaderId, out var plan)
                 && (plan.Phase == ArmyPlanPhase.Active || army.Controllers.Contains(controllerId)))
-                network.Send(controllerId, plan.WithMembership(roster.Departed.ToArray(), fallen.ToArray()));
+                network.Send(controllerId, plan.WithMembership(roster.Departed.ToArray(), combat.Fallen.ToArray()));
             else if (army.Controllers.Contains(controllerId)) RequestInitial(army);
         }
     }
@@ -421,31 +446,39 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator, IDisposable
         pendingLayouts.Clear();
     }
 
-    private void Handle_Snapshot(MessagePayload<NetworkArmyPlanSnapshot> payload)
+    private void Handle_Snapshot(MessagePayload<NetworkArmyPlanSnapshot> payload) =>
+        GameThread.RunSafe(() => AcceptSnapshot(payload.What), context: nameof(Handle_Snapshot));
+
+    internal void AcceptSnapshot(NetworkArmyPlanSnapshot report)
     {
-        GameThread.RunSafe(() =>
-        {
-            var report = payload.What;
-            if (!IsCurrentHost(report.InstanceId, report.HostEpoch) || !recovering.Remove(report.ControllerId)) return;
-            var army = Armies.First(a => a.Controllers.Contains(report.ControllerId));
-            plans.TryGetValue(army.LeaderId, out var current);
-            var copy = report.LastPlan;
-            if (copy != null && (current == null || copy.HostEpoch > current.HostEpoch
-                || (copy.HostEpoch == current.HostEpoch && copy.Revision > current.Revision)))
-                plans[army.LeaderId] = copy;
-            if (recovering.Count == 0) CompleteRecovery();
-        }, context: nameof(Handle_Snapshot));
+        if (!IsCurrentHost(report.InstanceId, report.HostEpoch) || !recovering.Remove(report.ControllerId)) return;
+        var army = Armies.First(a => a.Controllers.Contains(report.ControllerId));
+        plans.TryGetValue(army.LeaderId, out var current);
+        var copy = report.LastPlan;
+        if (copy != null && copy.IsNewerThan(current))
+            plans[army.LeaderId] = copy;
+        if (recovering.Count == 0) CompleteRecovery();
     }
 
     private void CompleteRecovery()
     {
-        foreach (var army in Armies)
-            if (plans.TryGetValue(army.LeaderId, out var copy))
-                Publish(army, copy.Layout, copy.Claims, copy.Phase);
+        // Rebuild every army's acknowledgement set before releasing any frozen plan.
+        publicationsInProgress++;
+        try
+        {
+            foreach (var army in Armies)
+                if (plans.TryGetValue(army.LeaderId, out var copy))
+                    Broadcast(army, copy.Layout, copy.Claims, copy.Phase);
+        }
+        finally
+        {
+            publicationsInProgress--;
+        }
+        AdvanceAppliedPlans();
         ReplayPendingLayouts();
         foreach (var army in Armies) RequestInitial(army);
         PermissionsChanged?.Invoke();
-        RefreshLiveAuthority();
+        combat.RefreshLiveAuthority();
     }
 
     // The campaign server can regrant the absent leader's supply after the mesh announces departure.
@@ -466,8 +499,9 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator, IDisposable
 
     private void RequestInitial(BattleArmy army, PartyReserve[] grants = null)
     {
-        if (!session.IsLocalHost || recovering.Count != 0 || !roster.IsDeparted(army.LeaderId)
-            || plans.ContainsKey(army.LeaderId) || (army != roster.Army && !roster.InitialSent)) return;
+        if (!session.IsLocalHost || recovering.Count != 0) return;
+        if (!roster.IsDeparted(army.LeaderId) || HasLayout(army)) return;
+        if (army != roster.Army && !roster.InitialSent) return;
         var survivor = roster.FirstSurvivor(army);
         if (survivor == null) return;
         PartyReserve[] parties;
@@ -476,7 +510,7 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator, IDisposable
         // The leader's party belongs to the host on disconnect, even if its roster is empty.
         if (parties.Length == 0) return;
         var request = new NetworkRequestInitialArmyLayout(session.InstanceId, session.OwnControllerId, session.HostEpoch, parties);
-        if (session.IsOwn(survivor)) InitialRequested?.Invoke(request);
+        if (session.IsOwn(survivor)) roster.RequestInitial(request);
         else network.Send(survivor, request);
     }
 
@@ -492,62 +526,20 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator, IDisposable
             Publish(army, report.InitialLayout, null, ArmyPlanPhase.Initial);
     }
 
-    public bool AssignReinforcement(CoopAgentInfo info)
-    {
-        if (Armies.Length == 0 || info.Agent.Origin is not CoopAgentOrigin origin) return false;
-        foreach (var army in Armies)
-        {
-            if (!army.MapEventPartyIds.Contains(origin.MapEventPartyId)
-                || !plans.TryGetValue(army.LeaderId, out var plan) || plan.Phase != ArmyPlanPhase.Active) continue;
-            int slot = reserves.GetSlot(origin);
-            return commands[army.LeaderId].Assign(info, slot, active: true);
-        }
-        return false;
-    }
-
-    public void OnFallen(Agent agent)
-    {
-        if (Armies.Length == 0 || agent?.Character is not CharacterObject character || !character.IsHero
-            || !players.TryGetPlayer(character.HeroObject, out var player) || !fallen.Add(player.ControllerId)) return;
-        RefreshLiveAuthority();
-    }
-
-    private void RefreshLiveAuthority()
-    {
-        if (!plans.Values.Any(p => p.Phase == ArmyPlanPhase.Active)) return;
-        // Let the existing departure handlers finish adoption or withdrawal first.
-        GameThread.EnqueueSafe(() =>
-        {
-            if (disposed) return;
-            foreach (var pair in plans)
-                if (pair.Value.Phase == ArmyPlanPhase.Active) commands[pair.Key].RefreshAuthority();
-        }, context: nameof(RefreshLiveAuthority));
-    }
-
-    public void RequestTransfer(int[] sources, int destination, int count)
-    {
-        if (disposed || LocalPlan?.Phase != ArmyPlanPhase.Active || string.IsNullOrEmpty(session.HostControllerId)) return;
-        var request = new NetworkArmyTransfer(session.InstanceId, session.HostEpoch, session.OwnControllerId,
-            sources, destination, count);
-        if (session.IsLocalHost) AcceptTransfer(request);
-        else network.Send(session.HostControllerId, request);
-    }
-
     private void Handle_Transfer(MessagePayload<NetworkArmyTransfer> payload) =>
         GameThread.RunSafe(() => AcceptTransfer(payload.What), context: nameof(Handle_Transfer));
 
     private void AcceptTransfer(NetworkArmyTransfer request)
     {
-        if (!IsCurrentHost(request.InstanceId, request.HostEpoch) || recovering.Count != 0
-            || !transferRequests.Add(request.RequestId)) return;
+        if (!IsCurrentHost(request.InstanceId, request.HostEpoch) || recovering.Count != 0) return;
         var army = Armies.FirstOrDefault(a => a.Controllers.Contains(request.ControllerId));
         if (army == null || !plans.TryGetValue(army.LeaderId, out var plan) || plan.Phase != ArmyPlanPhase.Active) return;
-        var moves = commands[army.LeaderId].Transfer(request);
-        if (moves != null) Publish(army, plan.Layout, plan.Claims, ArmyPlanPhase.Active, moves);
-    }
-
-    public void OnPuppetRegistered(CoopAgentInfo info)
-    {
-        foreach (var command in commands.Values) command.ApplyPending(info);
+        var moves = combat.Transfer(army, request);
+        if (moves == null)
+        {
+            Logger.Debug("Skipping duplicate or no longer eligible army transfer {RequestId}", request.RequestId);
+            return;
+        }
+        Publish(army, plan.Layout, plan.Claims, ArmyPlanPhase.Active, moves);
     }
 }

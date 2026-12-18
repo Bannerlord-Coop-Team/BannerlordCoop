@@ -63,8 +63,9 @@ public class CoopBattleController : CoopMissionController
 
     /// <summary>Deployment activation + reveal state (exposed for the join catch-up and tests).</summary>
     public IBattleDeploymentCoordinator Deployment { get; }
-    public ArmyDeployment ArmyDeployment { get; }
-    public ArmyPlanCoordinator ArmyPlans { get; }
+    public IArmyDeploymentControls ArmyDeployment { get; }
+    private readonly IArmyPlanCoordinator armyPlans;
+    public IArmyCombat ArmyCombat { get; }
     public IArmyHealthReplicator ArmyHealth { get; }
     private readonly ArmyRoster armyRoster;
 
@@ -165,23 +166,26 @@ public class CoopBattleController : CoopMissionController
             () => session.IsLocalHost);
         var casualties = new CasualtyAttributionMap();
 
+        void EnqueueArmyAction(Action action) => GameThread.EnqueueSafe(action, context: nameof(CoopBattleController));
         var registry = coopMissionComponent.AgentRegistry;
         var armyReserves = new ArmyReserves(registry, casualties);
-        armyRoster = new ArmyRoster(network, messageBroker, session, registry, spawnBatchCodec, armyReserves,
+        armyRoster = new ArmyRoster(network, messageBroker, session, registry, spawnBatchCodec, armyReserves, hostEpochPolicy,
             CoopTroopSupplierRegistry.GetSuppliers, () => Mission.Current.EndMission());
-        ArmyPlans = new ArmyPlanCoordinator(network, messageBroker, session, playerManager, hostEpochPolicy,
-            armyRoster, armyReserves, (army, unavailable) =>
+        ArmyCombat = new ArmyCombat(network, messageBroker, session, playerManager, armyRoster, armyReserves,
+            EnqueueArmyAction, (army, unavailable) =>
                 new ArmyCommand(session, coopMissionComponent, formationAssigner, playerManager, army, unavailable));
+        armyPlans = new ArmyPlanCoordinator(network, messageBroker, session, hostEpochPolicy, armyRoster, ArmyCombat);
         ArmyDeployment = new ArmyDeployment(network, messageBroker, session, registry, formationAssigner,
-            hostEpochPolicy, armyRoster, armyReserves, ArmyPlans, new ArmyReadyInquiry());
+            hostEpochPolicy, armyRoster, armyReserves, armyPlans, new ArmyReadyInquiry(), ArmyCombat, EnqueueArmyAction);
         var deployment = new BattleDeploymentCoordinator(network, messageBroker, session, ArmyDeployment);
         Deployment = deployment;
-        coopMissionComponent.AgentMovementHandler.ConfigurePlacement(agent => !deployment.IsCommitted && armyRoster.IsOwnArmyAgent(agent));
-        ArmyHealth = new ArmyHealthReplicator(network, messageBroker, session, registry, armyRoster, () => ArmyPlans.IsActive);
+        coopMissionComponent.AgentMovementHandler.ConfigurePlacement(agent => deployment.ShouldWithhold(agent, isOwnPartyTroop: false));
+        ArmyHealth = new ArmyHealthReplicator(network, messageBroker, session, registry, armyRoster, () => armyPlans.IsActive);
         void ApplyArmyPuppet(CoopAgentInfo info)
         {
+            if (armyRoster.IsOwnArmyAgent(info.Agent)) armyRoster.RegisterPuppet(info.AgentId);
             ArmyHealth.OnPuppetRegistered(info);
-            ArmyPlans.OnPuppetRegistered(info);
+            ArmyCombat.OnPuppetRegistered(info);
         }
 
         var resultCommitter = new BattleResultCommitter(network, relayNetwork, session, messageBroker);
@@ -195,7 +199,8 @@ public class CoopBattleController : CoopMissionController
             worldItemRegistry,
             session,
             missionContext,
-            armyRoster);
+            armyRoster,
+            CoopTroopSupplierRegistry.GetSuppliers);
         deathReporter = new AgentDeathReporter(network, relayNetwork, messageBroker, coopMissionComponent, session, casualties);
         routReporter = new AgentRoutReporter(network, messageBroker, coopMissionComponent, session, casualties, lifecycle);
         puppetRoutApplier = new PuppetRoutApplier(messageBroker, coopMissionComponent, casualties, agentFader, lifecycle);
@@ -221,7 +226,7 @@ public class CoopBattleController : CoopMissionController
             session,
             casualties,
             armyRoster,
-            ArmyPlans.AssignReinforcement,
+            ArmyCombat.AssignReinforcement,
             deployment,
             spawnBatchCodec,
             missionWeaponDataMapper,
@@ -303,7 +308,8 @@ public class CoopBattleController : CoopMissionController
             siegeWeaponFire.Dispose,
             Deployment.Dispose,
             ArmyDeployment.Dispose,
-            ArmyPlans.Dispose,
+            armyPlans.Dispose,
+            ArmyCombat.Dispose,
             ArmyHealth.Dispose,
             armyRoster.Dispose,
             () => messageBroker.Unsubscribe<NetworkBattleResultSnapshot>(Handle_BattleResultSnapshot),
@@ -351,6 +357,7 @@ public class CoopBattleController : CoopMissionController
     {
         // Reliable spawn work is queued before this frame's unreliable movement traffic.
         replicator.FlushPendingSpawns();
+        replicator.PublishArmyPreviews();
         formationReplicator.FlushPendingFormations();
         base.OnMissionTick(dt);
 
@@ -515,7 +522,7 @@ public class CoopBattleController : CoopMissionController
 
         deathReporter.OnAgentRemoved(affectedAgent, affectorAgent, agentState, killingBlow);
         if (agentState is AgentState.Killed or AgentState.Unconscious)
-            ArmyPlans.OnFallen(affectedAgent);
+            ArmyCombat.OnFallen(affectedAgent);
         puppetRoutApplier.ForgetRemovedAgent(affectedAgent);
     }
 
@@ -602,9 +609,7 @@ public class CoopBattleController : CoopMissionController
     public override void OnAfterDeploymentFinished()
     {
         base.OnAfterDeploymentFinished();
-        // A separate host can finish its personal deployment while the army is still placing troops.
-        if (Session.IsLocalHost && ArmyPlans.WaitingForArmies)
-            Mission.AllowAiTicking = false;
+        Deployment.OnAfterDeploymentFinished();
     }
 
     // The live fixture only replays to a peer that this mission has actually mapped to a connected P2P link.
@@ -725,7 +730,7 @@ public class CoopBattleController : CoopMissionController
 
         GameThread.RunSafe(() =>
         {
-            ArmyPlans.OnHostAssigned();
+            armyPlans.OnHostAssigned();
             if (pendingResultSnapshot.HasValue)
                 TryAcceptResultSnapshot(pendingResultSnapshot.Value);
         }, context: nameof(Handle_BattleHostAssigned));

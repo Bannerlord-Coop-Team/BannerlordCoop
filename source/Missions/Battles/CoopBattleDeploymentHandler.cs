@@ -7,7 +7,7 @@ namespace Missions.Battles;
 /// <summary>Order of Battle reads agents once on opening. Let native team setup finish before waiting for peers.</summary>
 public class CoopBattleDeploymentHandler : BattleDeploymentHandler
 {
-    private ArmyDeployment pending;
+    private IArmyDeploymentControls pending;
 
     public CoopBattleDeploymentHandler(bool isPlayerAttacker) : base(isPlayerAttacker) { }
 

@@ -161,7 +161,7 @@ internal static class MovementDebugCommands
                         f.Slot, f.Generation, f.Class, f.Filters, f.Captain, f.Support,
                         x = f.Position.x, y = f.Position.y, facingX = f.Direction.x, facingY = f.Direction.y,
                         f.Width, f.Arrangement,
-                        commander = battle.ArmyPlans.Command.Commander(f.Slot),
+                        commander = battle.ArmyCombat.Command.Commander(f.Slot),
                     }),
                 },
                 agents,

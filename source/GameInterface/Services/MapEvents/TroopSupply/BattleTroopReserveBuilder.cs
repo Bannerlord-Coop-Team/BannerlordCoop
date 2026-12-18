@@ -453,8 +453,8 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
 
             var isPlayer = character.HeroObject?.IsPlayerHero() == true;
 
-            if (element.IsWounded && (!isPlayer ||
-                (!ModConfigProvider.ModOptions.PlayerWoundedBattleEntry && character.HeroObject != armyLeader)))
+            bool mayEnterWounded = isPlayer && (ModConfigProvider.ModOptions.PlayerWoundedBattleEntry || character.HeroObject == armyLeader);
+            if (element.IsWounded && !mayEnterWounded)
             {
                 LogSkippedHero(party, character, isPlayer ? "wounded, PlayerWoundedBattleEntry off" : "wounded, not a player hero");
                 continue;

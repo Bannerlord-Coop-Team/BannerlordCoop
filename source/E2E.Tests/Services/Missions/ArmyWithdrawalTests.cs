@@ -74,7 +74,7 @@ public class ArmyWithdrawalTests : MissionTestEnvironment
                 new ArmyFormation(1, new[] { cRider }, DeploymentFormationClass.Cavalry, 0),
             });
             const int revision = 5;
-            var transferRevision = ArmyCommand.AuthorityRevision(1, revision);
+            var transferRevision = NetworkAgentRegistry.ArmyAuthorityRevision(1, revision);
             broker.Publish(this, new NetworkArmyPlan(layout, 1, revision, new[]
             {
                 new ArmyClaim("B", Guid.NewGuid(), 0, 0, true),

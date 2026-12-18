@@ -65,7 +65,7 @@ public class ArmyCommandTests : MissionTestEnvironment
         Assert.Equal("B", hit.VictimControllerId);
         var layout = new NetworkArmyDeployment(battleId, "A", 1, Array.Empty<ArmyFormation>());
         var plan = new NetworkArmyPlan(layout, 1, 4, new[] { new ArmyClaim("C", Guid.NewGuid(), 1, 0, true) },
-            ArmyPlanPhase.Active, transfers: new[] { new ArmyTransfer(victimId, 1, ArmyCommand.AuthorityRevision(1, 4), Guid.Empty) });
+            ArmyPlanPhase.Active, transfers: new[] { new ArmyTransfer(victimId, 1, NetworkAgentRegistry.ArmyAuthorityRevision(1, 4), Guid.Empty) });
         clients[2].Call(() => clients[2].Resolve<IMessageBroker>().Publish(this, plan));
         sender.RouteMessages = true;
         clients[1].Call(() => sender.Send("B", hit));
@@ -82,7 +82,7 @@ public class ArmyCommandTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void HostMoveSupersedesAdoptionAndWaitsForTheConfirmedHorseDespiteLocalDismount()
+    public void HostTransfersTheConfirmedHorseThenOnlyTheRiderAndRecoveryPreservesPanic()
     {
         using var fixture = new MissionEngineFixture();
         var (battleId, _) = SetupCoopBattle("A", "enemy", "B", "C");
@@ -118,7 +118,7 @@ public class ArmyCommandTests : MissionTestEnvironment
             Assert.True(registry.TryTransferAuthority("A", riderId));
             rider.MountAgent = null;
             rider.IsRunningAway = true;
-            var revision = ArmyCommand.AuthorityRevision(1, 2);
+            var revision = NetworkAgentRegistry.ArmyAuthorityRevision(1, 2);
             var move = new ArmyTransfer(riderId, 1, revision, mountId);
             command.Bind(new NetworkArmyPlan(layout, 1, 2, claims, ArmyPlanPhase.Active, transfers: new[] { move }));
             Assert.Equal("A", info.CurrentAuthority);
@@ -132,7 +132,7 @@ public class ArmyCommandTests : MissionTestEnvironment
 
             // The next decision explicitly moves only the rider, even on a still-mounted peer.
             rider.MountAgent = horse;
-            var dismounted = new ArmyTransfer(riderId, 2, ArmyCommand.AuthorityRevision(1, 3), Guid.Empty);
+            var dismounted = new ArmyTransfer(riderId, 2, NetworkAgentRegistry.ArmyAuthorityRevision(1, 3), Guid.Empty);
             command.Bind(new NetworkArmyPlan(layout, 1, 3, claims, ArmyPlanPhase.Active, transfers: new[] { dismounted }));
             Assert.Equal("A", info.CurrentAuthority);
             Assert.Equal(("C", revision), (mount.CurrentAuthority, mount.AuthorityRevision));
@@ -141,7 +141,7 @@ public class ArmyCommandTests : MissionTestEnvironment
             rider.Formation = null;
             rider.IsRunningAway = true;
             command.Bind(new NetworkArmyPlan(layout, 2, 4, claims, ArmyPlanPhase.Active, transfers: new[] { dismounted }));
-            Assert.Equal(ArmyCommand.AuthorityRevision(2), info.AuthorityRevision);
+            Assert.Equal(NetworkAgentRegistry.ArmyAuthorityRevision(2), info.AuthorityRevision);
             Assert.True(rider.IsRunningAway);
             Assert.Null(rider.Formation);
         });

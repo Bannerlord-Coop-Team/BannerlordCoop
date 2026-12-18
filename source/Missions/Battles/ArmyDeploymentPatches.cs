@@ -14,7 +14,7 @@ namespace Missions.Battles;
 [HarmonyPatch]
 internal static class ArmyDeploymentPatches
 {
-    private static ArmyDeployment Active
+    private static IArmyDeploymentControls Active
     {
         get
         {
@@ -24,7 +24,13 @@ internal static class ArmyDeploymentPatches
     }
 
     [HarmonyPostfix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.Initialize))]
-    private static void Bind(OrderOfBattleVM __instance) => Active?.Bind(__instance);
+    private static void Bind(OrderOfBattleVM __instance)
+    {
+        var battle = Mission.Current?.GetMissionBehavior<CoopBattleController>();
+        if (battle?.ArmyDeployment.Army == null) return;
+        var controls = battle.ArmyDeployment;
+        controls.Bind(new ArmyDeploymentView(__instance, controls, battle.MissionComponent.AgentRegistry));
+    }
 
     [HarmonyPrefix, HarmonyPatch(typeof(SPOrderOfBattleVM), nameof(SPOrderOfBattleVM.LoadConfiguration))]
     private static bool LoadPreferences() => Active == null;
@@ -56,7 +62,6 @@ internal static class ArmyDeploymentPatches
     {
         var deployment = Active;
         if (deployment?.CanEdit != true || __instance.Formation == null) return;
-        deployment.View.CancelSelection();
         deployment.LayoutChanged(__instance.Formation.Index);
     }
 
@@ -84,7 +89,6 @@ internal static class ArmyDeploymentPatches
         var deployment = Active;
         if (deployment == null) return true;
         if (!deployment.CanEdit) return false;
-        deployment.View.CancelSelection();
         deployment.LayoutChanged(reset: true);
         return true;
     }
@@ -100,7 +104,7 @@ internal static class ArmyDeploymentPatches
         var battle = Mission.Current.GetMissionBehavior<CoopBattleController>();
         if (battle?.ArmyDeployment.IsActive != true) return true;
         var sources = __instance.SelectedFormations.Select(f => (int)f.FormationIndex).ToArray();
-        battle.ArmyPlans.RequestTransfer(sources, (int)orderFormation.FormationIndex, number);
+        battle.ArmyCombat.RequestTransfer(sources, (int)orderFormation.FormationIndex, number);
         return false;
     }
 

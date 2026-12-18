@@ -125,7 +125,7 @@ public class OwnedFormationReplicator : IOwnedFormationReplicator
         if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)
             || info.CurrentAuthority != session.OwnControllerId || !agent.IsActive()
             || agent.IsMount || !(agent.Character is CharacterObject)
-            || deployment.ShouldWithhold(playerParties.IsLocalPartyAgent(agent), agent)) return null;
+            || deployment.ShouldWithhold(agent, playerParties.IsLocalPartyAgent(agent))) return null;
 
         var formation = agent.Formation;
         var shipId = coopMissionComponent.ShipRegistry?.GetShipIdOf(formation) ?? Guid.Empty;

@@ -37,7 +37,7 @@ public class BattleEligibilityTests : MissionTestEnvironment
     [InlineData(0, 2, false)]
     [InlineData(2, 0, false)]
     [InlineData(0, 2, true)]
-    public void RejoiningArmyMember_KeepsTheOriginalRosterWhenAnotherMemberIsOffline(int absent, int returning, bool stillLoading)
+    public void ArmyAbsenceReplaysToRejoiningMemberUntilTheLastPlayerLeaves(int absent, int returning, bool stillLoading)
     {
         string[] controllers = { "leader", "opponent", "captain" };
         var (battleId, parties, heroes) = SetupCoopBattleWithHeroes(controllers);

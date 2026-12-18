@@ -74,8 +74,7 @@ public sealed class ArmyHealthReplicator : IArmyHealthReplicator
     {
         if (disposed || applyingHealth || !isActive()
             || !registry.TryGetAgentInfo(agent, out var info) || !session.IsOwn(info.CurrentAuthority)) return;
-        var rider = agent.IsMount ? agent.RiderAgent : agent;
-        if (rider?.Origin is not CoopAgentOrigin origin || !membership.IsArmyParty(origin.MapEventPartyId)) return;
+        if (!membership.IsArmyAgent(agent)) return;
         network.SendAll(new NetworkArmyHealth(session.InstanceId, info.AgentId, agent.Health, damage, info.AuthorityRevision));
     }
 

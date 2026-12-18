@@ -69,7 +69,7 @@ public class RetainedPlayerHeroRecoveryTests : MissionTestEnvironment
             var network = Mock.Of<IBattleNetwork>();
             var codec = new BattleAgentSpawnBatchCodec();
             using var roster = new ArmyRoster(network, broker, session, registry, codec,
-                new ArmyReserves(registry, casualties), CoopTroopSupplierRegistry.GetSuppliers, () => { });
+                new ArmyReserves(registry, casualties), successor.Resolve<IHostEpochPolicy>(), CoopTroopSupplierRegistry.GetSuppliers, () => { });
             using var deployment = new BattleDeploymentCoordinator(network, broker, session, Mock.Of<IArmyDeployment>());
             if (inArmy)
                 roster.Enter(new[]

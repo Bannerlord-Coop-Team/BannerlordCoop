@@ -425,8 +425,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         NetworkApplyBattleDamage damage)
     {
         var agent = victim.Agent;
-        if ((agent.IsMount ? agent.RiderAgent : agent)?.Origin is CoopAgentOrigin origin
-            && army.IsArmyParty(origin.MapEventPartyId))
+        if (army.IsArmyAgent(agent))
             damage = damage.ForAuthority(victim);
 
         string authorityControllerId = victim.CurrentAuthority;

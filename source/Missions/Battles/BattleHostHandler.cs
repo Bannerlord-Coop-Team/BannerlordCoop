@@ -1424,8 +1424,7 @@ internal class BattleHostHandler : IHandler
 
     private bool IsArmyParticipant(MapEvent mapEvent, Player player) =>
         objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party)
-        && mapEvent.IsFieldBattleArmyLeader(party.Army?.LeaderParty)
-        && mapEvent.FindMapEventParty(party.Party) != null;
+        && mapEvent.IsFieldBattleArmyMember(party);
 
     // True if the requesting controller's player party is in this map event. Defends against a stale or
     // cross-battle request electing a non-participant. Server-authoritative.

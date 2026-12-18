@@ -625,11 +625,7 @@ public class PuppetSpawner : IPuppetSpawner
             data.MovementId,
             agent,
             pendingAuthority?.Revision ?? data.AuthorityRevision);
-        if (agentRegistered)
-        {
-            discardedFormationAgentIds.Remove(data.AgentId);
-            if (deployingTogether) roster.RegisterPuppet(data.AgentId);
-        }
+        if (agentRegistered) discardedFormationAgentIds.Remove(data.AgentId);
         if (agentRegistered && handoff != null
             && data.OwnerControllerId == handoff.ReturningControllerId
             && data.AuthorityRevision == handoff.Previous.AuthorityRevision + 1)

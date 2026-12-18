@@ -14,6 +14,8 @@ namespace Missions.Battles;
 /// <summary>Applies one army's slot assignments to living agents and their mounts.</summary>
 public interface IArmyCommand
 {
+    bool IsActive { get; }
+    CoopAgentInfo LocalHero();
     void Bind(NetworkArmyPlan plan);
     void Apply(NetworkArmyPlan plan);
     void RefreshOrders();
@@ -37,6 +39,10 @@ public class ArmyCommand : IArmyCommand
     private readonly IPlayerManager players;
     private readonly BattleArmy army;
     private NetworkArmyPlan plan;
+    public bool IsActive => plan?.Phase == ArmyPlanPhase.Active;
+
+    public CoopAgentInfo LocalHero() => registry.GetAgents(session.OwnControllerId)
+        .FirstOrDefault(info => PlayerController(info.Agent) == session.OwnControllerId);
     private readonly Dictionary<Guid, Guid> waitingForMount = new();
     private readonly Func<string, bool> isUnavailable;
 
@@ -67,7 +73,7 @@ public class ArmyCommand : IArmyCommand
         Bind(plan);
         // A partial freeze and a host adoption can advance different copies by different amounts.
         // Fence recovered assignments above both paths in the new host's epoch.
-        long? revision = plan.HostEpoch > 1 ? AuthorityRevision(plan.HostEpoch) : null;
+        long? revision = plan.HostEpoch > 1 ? NetworkAgentRegistry.ArmyAuthorityRevision(plan.HostEpoch) : null;
         foreach (var formation in plan.Layout?.Formations ?? Array.Empty<ArmyFormation>())
         {
             if (formation.Slot < 0) continue;
@@ -89,10 +95,12 @@ public class ArmyCommand : IArmyCommand
 
     public bool IsPlayerHero(Agent agent) => PlayerController(agent) != null;
 
-    private string PlayerController(Agent agent) =>
-        agent?.Character is CharacterObject character && character.IsHero
-        && players.TryGetPlayer(character.HeroObject, out var player) && army.Controllers.Contains(player.ControllerId)
-            ? player.ControllerId : null;
+    private string PlayerController(Agent agent)
+    {
+        if (agent?.Character is not CharacterObject character || !character.IsHero) return null;
+        if (!players.TryGetPlayer(character.HeroObject, out var player)) return null;
+        return army.Controllers.Contains(player.ControllerId) ? player.ControllerId : null;
+    }
 
     // Native role assignment initially gives the local general every slot. Rebuild the selection after it finishes.
     public void RefreshOrders() => RefreshOrders(afterDeployment: true);
@@ -137,8 +145,7 @@ public class ArmyCommand : IArmyCommand
             ? registry.GetControllerIds().SelectMany(registry.GetAgents)
             : registry.GetAgents(controller);
         foreach (var info in agents)
-            if (info.Agent is { IsMount: false } agent && agent.IsActive() && agent.Origin is CoopAgentOrigin origin
-                && army.MapEventPartyIds.Contains(origin.MapEventPartyId))
+            if (info.Agent is { IsMount: false } agent && agent.IsActive() && army.Contains(agent))
                 yield return info;
     }
 
@@ -155,8 +162,9 @@ public class ArmyCommand : IArmyCommand
     {
         int[] sources = request.Sources;
         int target = request.Destination;
-        if (sources == null || sources.Length == 0 || target < 0 || target >= (int)FormationClass.NumberOfRegularFormations || sources.Contains(target)
-            || sources.Any(slot => Commander(slot) != request.ControllerId)) return null;
+        if (sources == null || sources.Length == 0) return null;
+        if (target < 0 || target >= (int)FormationClass.NumberOfRegularFormations || sources.Contains(target)) return null;
+        if (sources.Any(slot => Commander(slot) != request.ControllerId)) return null;
 
         // A host outside the army has no local deployment VM or Formation.Captain for this side.
         var npcCaptains = new HashSet<Guid>((plan.Layout?.Formations ?? Array.Empty<ArmyFormation>()).Select(f => f.Captain));
@@ -169,7 +177,7 @@ public class ArmyCommand : IArmyCommand
         if (!allocation.Any(count => count > 0)) return null;
 
         var assignments = (plan.Transfers ?? Array.Empty<ArmyTransfer>()).ToDictionary(move => move.AgentId);
-        long revision = AuthorityRevision(session.HostEpoch, plan.Revision + 1);
+        long revision = NetworkAgentRegistry.ArmyAuthorityRevision(session.HostEpoch, plan.Revision + 1);
         for (int i = 0; i < sources.Length; i++)
         {
             foreach (var info in candidates[sources[i]].Take(allocation[i]))
@@ -180,10 +188,6 @@ public class ArmyCommand : IArmyCommand
         }
         return assignments.Values.ToArray();
     }
-
-    // Leave room between host decisions for disconnect adoption and rejoin on the campaign link.
-    public static long AuthorityRevision(int hostEpoch, int planRevision = 0) =>
-        ((long)hostEpoch << 32) + ((long)planRevision << 8);
 
     // Match native proportional allocation. Assign the rounding remainder to the last nonempty source.
     internal static int[] AllocateTransfer(int[] counts, int requested)
@@ -221,14 +225,14 @@ public class ArmyCommand : IArmyCommand
             if (registry.TryGetAgentInfo(rider, out var registered)) ApplyPending(registered);
             return;
         }
-        if (info.Agent?.Origin is not CoopAgentOrigin origin || !army.MapEventPartyIds.Contains(origin.MapEventPartyId)) return;
+        if (!army.Contains(info.Agent)) return;
         var move = plan.Transfers?.FirstOrDefault(m => m.AgentId == info.AgentId);
         if (move != null && info.AuthorityRevision < TransferRevision(move)) ApplyTransfer(info, move);
         else if (info.Agent.Formation != null) Assign(info, (int)info.Agent.Formation.FormationIndex, active: true);
     }
 
     // Recovery must supersede adoption in the old host's epoch, even for a buffered spawn.
-    private long TransferRevision(ArmyTransfer move) => Math.Max(AuthorityRevision(plan.HostEpoch), move.Revision);
+    private long TransferRevision(ArmyTransfer move) => Math.Max(NetworkAgentRegistry.ArmyAuthorityRevision(plan.HostEpoch), move.Revision);
 
     private void ApplyTransfer(CoopAgentInfo info, ArmyTransfer move)
     {

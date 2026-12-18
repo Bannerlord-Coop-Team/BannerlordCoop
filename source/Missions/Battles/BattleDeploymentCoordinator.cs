@@ -31,7 +31,7 @@ public interface IBattleDeploymentCoordinator : IDisposable
     bool IsTeamSetupOver { get; }
 
     /// <summary>Whether a freshly-captured owned spawn must be withheld from peers (own-party troop, pre-commit).</summary>
-    bool ShouldWithhold(bool isOwnPartyTroop, Agent agent = null);
+    bool ShouldWithhold(Agent agent, bool isOwnPartyTroop);
 
     /// <summary>
     /// The local player finished their own deployment (Start Battle): announce it to the mesh, mark the battle
@@ -40,6 +40,7 @@ public interface IBattleDeploymentCoordinator : IDisposable
     /// that first commit.
     /// </summary>
     bool OnLocalDeploymentFinished(Action replicateCommittedTroops = null);
+    void OnAfterDeploymentFinished();
 
     /// <summary>This client was just promoted to host (migration): release the adopted NPCs if the battle is live.</summary>
     void OnPromotedToHost();
@@ -157,7 +158,7 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
 
     // Own-party troops are withheld until the local deployment commit (#4); everything else — the host's
     // NPC/AI — is replicated immediately so it shows frozen on every client during deployment (#1).
-    public bool ShouldWithhold(bool isOwnPartyTroop, Agent agent = null) =>
+    public bool ShouldWithhold(Agent agent, bool isOwnPartyTroop) =>
         !committed && (isOwnPartyTroop || (agent != null && armyDeployment.IsOwnArmyAgent(agent)));
 
     // [All clients] The local player just finished their own deployment (Start Battle): the native
@@ -203,6 +204,13 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
             session.IsLocalHost, activator.IsActivated);
 
         return firstCommit;
+    }
+
+    public void OnAfterDeploymentFinished()
+    {
+        // Native completion can release AI while a different army is still placing troops.
+        if (session.IsLocalHost && armyDeployment.WaitingForArmies)
+            Mission.Current.AllowAiTicking = false;
     }
 
     public void OnPromotedToHost()

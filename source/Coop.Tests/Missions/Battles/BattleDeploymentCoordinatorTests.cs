@@ -36,7 +36,7 @@ public class BattleDeploymentCoordinatorTests
     [Fact]
     public void OwnPartyTroop_BeforeCommit_IsWithheld()
     {
-        Assert.True(sut.ShouldWithhold(isOwnPartyTroop: true));
+        Assert.True(sut.ShouldWithhold(null!, isOwnPartyTroop: true));
         Assert.False(sut.IsCommitted);
     }
 
@@ -44,17 +44,17 @@ public class BattleDeploymentCoordinatorTests
     public void NpcTroop_BeforeCommit_IsNotWithheld()
     {
         // Requirement #1: the host's NPC/AI replicates immediately so it shows frozen during deployment.
-        Assert.False(sut.ShouldWithhold(isOwnPartyTroop: false));
+        Assert.False(sut.ShouldWithhold(null!, isOwnPartyTroop: false));
     }
 
     [Fact]
     public void ShouldWithhold_IsASideEffectFreeQuery()
     {
-        sut.ShouldWithhold(isOwnPartyTroop: true);
-        sut.ShouldWithhold(isOwnPartyTroop: true);
+        sut.ShouldWithhold(null!, isOwnPartyTroop: true);
+        sut.ShouldWithhold(null!, isOwnPartyTroop: true);
 
         Assert.False(sut.IsCommitted);
-        Assert.True(sut.ShouldWithhold(isOwnPartyTroop: true));
+        Assert.True(sut.ShouldWithhold(null!, isOwnPartyTroop: true));
     }
 
     [Fact]
@@ -73,8 +73,8 @@ public class BattleDeploymentCoordinatorTests
         sut.OnLocalDeploymentFinished();
 
         // Own-party reinforcements after commit replicate at once like any other owned spawn.
-        Assert.False(sut.ShouldWithhold(isOwnPartyTroop: true));
-        Assert.False(sut.ShouldWithhold(isOwnPartyTroop: false));
+        Assert.False(sut.ShouldWithhold(null!, isOwnPartyTroop: true));
+        Assert.False(sut.ShouldWithhold(null!, isOwnPartyTroop: false));
     }
 
     // --- Mesh effects around the activator's verdicts ---

@@ -29,8 +29,8 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
     private readonly PartyReserve[] grants;
     private string battleId = null!;
     private TroopReserveEntry[] entries = null!;
-    private ArmyDeployment MemberB => battles[2].ArmyDeployment;
-    private ArmyDeployment MemberC => battles[3].ArmyDeployment;
+    private IArmyDeploymentControls MemberB => battles[2].ArmyDeployment;
+    private IArmyDeploymentControls MemberC => battles[3].ArmyDeployment;
 
     public ArmyInitialDeploymentTests(ITestOutputHelper output) : base(output, numClients: 4)
     {
@@ -48,7 +48,7 @@ public class ArmyInitialDeploymentTests : MissionTestEnvironment
         var (battleId, _) = SetupCoopBattle("A", "enemy", "B", "C");
         var army = new BattleArmy("A", new[] { "A", "C", "B" }, new[] { "leaderParty" });
         var survivors = new[] { 2, 3 };
-        var deployments = new ArmyDeployment[clients.Length];
+        var deployments = new IArmyDeploymentControls[clients.Length];
         foreach (int i in survivors)
         {
             var client = clients[i];
@@ -409,8 +409,10 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
         });
     }
 
-    [Fact]
-    public void ReturningLeaderRevokesStaleHostReadyAndRestoresLostSupplyBeforeCommit()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReturningLeaderRevokesStaleHostReadyAndRestoresLostSupplyBeforeCommit(bool grantFirst)
     {
         using var fixture = new MissionEngineFixture();
         EnterOutsideHost(fixture);
@@ -431,10 +433,11 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
 
         CoopBattleController returning = null!;
         leader.Call(() => returning = EnterArmyBattle(fixture, leader, battleId, army, roles).Controller);
-        // Wait for entry's initial reserve before staging the server's advanced pointer.
-        var own = CreateReturningLeaderSupply();
+        // The campaign grant and the host's restore reply travel on independent links.
+        var own = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, leader.ObjectManager, new BattleAgentBudget());
         WithArmySupplier(battleId, own, () =>
         {
+            if (grantFirst) GrantReturningLeaderSupply(own, restored: false);
             host.Call(() =>
             {
                 var network = host.Resolve<MockBattleNetwork>();
@@ -444,6 +447,7 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
                 network.Send("A", reply.Message);
                 battle.Deployment.CatchUpJoiner("A");
             });
+            if (!grantFirst) GrantReturningLeaderSupply(own, restored: true);
             leader.Call(() =>
             {
                 Assert.True(leader.ObjectManager.TryGetObject<Hero>(heroes[0], out var hero));
@@ -490,7 +494,7 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
             Assert.Single(host.Resolve<MockBattleNetwork>().NetworkSentMessages.GetMessages<NetworkBattleActivated>());
         });
 
-        ArmyDeployment returning = null!;
+        IArmyDeploymentControls returning = null!;
         leader.Call(() => returning = EnterArmyBattle(fixture, leader, battleId, army, roles).Controller.ArmyDeployment);
         host.Call(() =>
         {
@@ -540,9 +544,8 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
         return Assert.Single(inquiries.Shown);
     }
 
-    private CoopTroopSupplier CreateReturningLeaderSupply()
+    private void GrantReturningLeaderSupply(CoopTroopSupplier supplier, bool restored)
     {
-        CoopTroopSupplier supplier = null!;
         leader.Call(() =>
         {
             Assert.True(leader.ObjectManager.TryGetObject<Hero>(heroes[0], out var hero));
@@ -550,12 +553,10 @@ public class ArmyFallbackReadyTests : MissionTestEnvironment
             Assert.True(leader.ObjectManager.TryGetObject<MobileParty>(parties[0], out var party));
             party.Party.SetCustomName(new TaleWorlds.Localization.TextObject("A"));
             Assert.True(leader.ObjectManager.TryGetId(hero.CharacterObject, out var id));
-            supplier = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, leader.ObjectManager, new BattleAgentBudget());
             supplier.SetReserve(new[] { new PartyReserve(army.MapEventPartyIds[0], 1,
                 new[] { new TroopReserveEntry(15, id, 0) }, isReceiverPlayerParty: true) }, 2, 1, 1000);
-            Assert.True(supplier.WasPlayerHeroSupplied());
+            Assert.Equal(!restored, supplier.WasPlayerHeroSupplied());
         });
-        return supplier;
     }
 
     /// <summary>Observes the native prompt and retains its callback to exercise stale clicks.</summary>

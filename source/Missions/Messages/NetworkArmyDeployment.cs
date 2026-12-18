@@ -1,5 +1,4 @@
 ﻿using Common.Messaging;
-using GameInterface.Services.MapEvents.TroopSupply;
 using ProtoBuf;
 using System;
 using TaleWorlds.Core;
@@ -7,58 +6,6 @@ using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Messages;
-
-/// <summary>A campaign disconnect while loading can precede membership in the mission mesh.</summary>
-[ProtoContract(SkipConstructor = true)]
-public class NetworkArmyMemberAbsent : IEvent
-{
-    [ProtoMember(1)] public readonly string InstanceId;
-    [ProtoMember(2)] public readonly string ControllerId;
-
-    public NetworkArmyMemberAbsent(string instanceId, string controllerId)
-    {
-        InstanceId = instanceId;
-        ControllerId = controllerId;
-    }
-}
-
-/// <summary>Ends one supplier's private preview batches with the unfielded reserves.</summary>
-[ProtoContract(SkipConstructor = true)]
-public class NetworkArmyRoster : IEvent
-{
-    [ProtoMember(1)] public readonly string InstanceId;
-    [ProtoMember(2)] public readonly string ControllerId;
-    [ProtoMember(3)] public readonly Guid[] Agents;
-    [ProtoMember(4)] public readonly PartyReserve[] Reserves;
-
-    public NetworkArmyRoster(string instanceId, string controllerId, Guid[] agents, PartyReserve[] reserves)
-    {
-        InstanceId = instanceId;
-        ControllerId = controllerId;
-        Agents = agents;
-        Reserves = reserves;
-    }
-}
-
-/// <summary>Accounts for the full grant and adopted previews for one set of survivors.</summary>
-[ProtoContract(SkipConstructor = true)]
-public class NetworkArmyRecoveryRoster : IEvent
-{
-    [ProtoMember(1)] public readonly string InstanceId;
-    [ProtoMember(2)] public readonly string ControllerId;
-    [ProtoMember(3)] public readonly Guid[] Agents;
-    [ProtoMember(4)] public readonly PartyReserve[] Reserves;
-    [ProtoMember(5)] public readonly string[] Survivors;
-
-    public NetworkArmyRecoveryRoster(string instanceId, string controllerId, Guid[] agents, PartyReserve[] reserves, string[] survivors)
-    {
-        InstanceId = instanceId;
-        ControllerId = controllerId;
-        Agents = agents;
-        Reserves = reserves;
-        Survivors = survivors;
-    }
-}
 
 /// <summary>The leader's exact troop distribution, placement and reserve split for one layout revision.</summary>
 [ProtoContract(SkipConstructor = true)]
@@ -110,7 +57,7 @@ public class ArmyFormation
     [ProtoMember(3)] public readonly DeploymentFormationClass Class;
     [ProtoMember(4)] public readonly int Generation;
     [ProtoMember(5)] public readonly FormationFilterType[] Filters;
-    [ProtoMember(6)] public Guid Captain;
+    [ProtoMember(6)] public readonly Guid Captain;
     [ProtoMember(7)] public readonly Guid[] Support;
     [ProtoMember(8)] public readonly Vec2 Position;
     [ProtoMember(9)] public readonly Vec2 Direction;

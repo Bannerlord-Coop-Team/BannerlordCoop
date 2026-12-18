@@ -9,9 +9,11 @@ using GameInterface.Services.MapEvents.TroopSupply;
 using Missions;
 using Missions.Battles;
 using Missions.Messages;
+using Moq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
+using Vec2 = TaleWorlds.Library.Vec2;
 using TaleWorlds.MountAndBlade;
 using TaleWorlds.MountAndBlade.ViewModelCollection.OrderOfBattle;
 using Xunit.Abstractions;
@@ -34,13 +36,11 @@ public class ArmyDeploymentTests : MissionTestEnvironment
         var peers = new Dictionary<string, int> { ["A"] = 0, ["B"] = 2, ["C"] = 3 };
         var army = new BattleArmy("A", peers.Keys.ToArray(), Array.Empty<string>());
         var ids = peers.Keys.ToDictionary(id => id, _ => Guid.NewGuid());
-        var controllers = new CoopBattleController[clients.Length];
         var assignment = new BattleHostAssignment("B", new[] { "A", "C" }, 1);
         foreach (var index in peers.Values)
         {
             var client = clients[index];
-            client.Call(() => controllers[index] = EnterArmyBattle(fixture, client, battleId, army,
-                index == 2 ? null : assignment).Controller);
+            client.Call(() => EnterArmyBattle(fixture, client, battleId, army, index == 2 ? null : assignment));
         }
 
         void Send<T>(string sender, T message) where T : IMessage
@@ -66,20 +66,27 @@ public class ArmyDeploymentTests : MissionTestEnvironment
 
         NetworkArmyPlan Latest() => clients[0].InternalMessages.GetMessages<NetworkArmyPlan>().Last();
 
+        // The first leader edit reaches B before the server confirms B as host.
         Layout(1, 0);
         clients[2].Call(() => clients[2].Resolve<IMessageBroker>().Publish(this,
             new NetworkBattleHostAssigned(battleId, "B", new[] { "A", "C" }, 1)));
         Assert.Equal(1, Latest().Layout.Revision);
+
+        // A filter change leaves the slot intact and must preserve its player captain.
         Claim(first, 0);
+        Assert.Equal(Guid.Empty, Latest().Layout.Formations[0].Captain);
         Layout(2, 0, FormationFilterType.HighTier);
         Assert.Equal(ids[first], Assert.Single(Latest().Claims).AgentId);
         Assert.Equal(FormationFilterType.HighTier, Assert.Single(Latest().Layout.Formations[0].Filters));
+
+        // The winner keeps the slot even when the displaced player releases it late.
         Claim(last, 0);
-        Assert.Equal(Guid.Empty, Latest().Layout.Formations[0].Captain);
         Claim(first, -1);
         Assert.Equal(ids[last], Assert.Single(Latest().Claims).AgentId);
         Claim(first, 1);
         Assert.Equal(2, Latest().Claims.Length);
+
+        // Reset clears both claims. A drag begun before Reset cannot displace the new captain.
         Layout(3, 1);
         Assert.Empty(Latest().Claims ?? Array.Empty<ArmyClaim>());
         Claim(last, 0, 1);
@@ -87,24 +94,47 @@ public class ArmyDeploymentTests : MissionTestEnvironment
         Claim(first, 0);
         Assert.Equal(revision, Latest().Revision);
         Assert.Equal(ids[last], Assert.Single(Latest().Claims).AgentId);
-        clients[0].Call(controllers[0].ArmyDeployment.OpenLayout);
-        clients[2].Call(controllers[2].ArmyDeployment.OpenLayout);
-        var ready = new NetworkArmyDeployment(battleId, "A", 4, new[]
-        {
-            new ArmyFormation(0, Array.Empty<Guid>(), DeploymentFormationClass.Infantry, 1,
-                new[] { FormationFilterType.LowTier }),
-        }, ready: true);
-        Send("A", ready);
-        Assert.Equal(ArmyPlanPhase.Frozen, Latest().Phase);
-        Claim(first, 0, 1);
-        Send("A", ready);
-        Assert.Equal(ids[last], Assert.Single(Latest().Claims).AgentId);
-        clients[3].Call(controllers[3].ArmyDeployment.OpenLayout);
+        foreach (var index in peers.Values) clients[index].PumpGameThread();
+    }
+
+    [Fact]
+    public void HostFreezesTheAcceptedClaimAndStartsOnceAfterTheLastMemberAppliesReady()
+    {
+        using var fixture = new MissionEngineFixture();
+        var (battleId, _) = SetupCoopBattle("A", "enemy", "B", "C", "ally");
+        var clients = Clients.ToArray();
+        var army = new BattleArmy("A", new[] { "A", "B", "C" }, Array.Empty<string>());
+        var assignment = new BattleHostAssignment("B", new[] { "A", "C" }, 1);
+        var controllers = OpenArmyLayouts(fixture, battleId, army, assignment);
+        var leader = clients[0].Resolve<MockBattleNetwork>();
+        var captain = new ArmyClaim("B", Guid.NewGuid(), 0, 0, true);
+        var slots = new[] { new ArmyFormation(0, Array.Empty<Guid>(), DeploymentFormationClass.Infantry, 0) };
+        clients[0].Call(() => leader.Send("B", new NetworkArmyDeployment(battleId, "A", 1, slots)));
+        clients[2].Call(() => clients[2].Resolve<IMessageBroker>().Publish(this,
+            new NetworkArmyClaimRequest(battleId, "A", 1, captain)));
+
+        // C's competing claim crosses Ready. Hold its acknowledgment on the same link behind the claim.
+        var follower = clients[3].Resolve<MockBattleNetwork>();
+        var lateClaim = new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("C", Guid.NewGuid(), 0, 0, true));
+        follower.RouteMessages = false;
+        clients[3].Call(() => follower.Send("B", lateClaim));
+        var ready = new NetworkArmyDeployment(battleId, "A", 2, slots, ready: true);
+        clients[0].Call(() => leader.Send("B", ready));
+        var applied = Assert.Single(follower.NetworkSentMessages.GetMessages<NetworkArmyPlanApplied>());
+        follower.RouteMessages = true;
+        clients[3].Call(() => follower.Send("B", lateClaim));
+        clients[0].Call(() => leader.Send("B", ready));
+        var frozen = Assert.Single(clients[0].InternalMessages.GetMessages<NetworkArmyPlan>(),
+            plan => plan.Phase == ArmyPlanPhase.Frozen);
+        Assert.Equal(captain.AgentId, Assert.Single(frozen.Claims).AgentId);
+        Assert.Equal(ArmyPlanPhase.Frozen, controllers[2].ArmyDeployment.LocalPlan.Phase);
+
+        clients[3].Call(() => follower.Send("B", applied));
         var active = Assert.Single(clients[0].InternalMessages.GetMessages<NetworkArmyPlan>(),
             plan => plan.Phase == ArmyPlanPhase.Active);
-        Assert.Equal(ids[last], Assert.Single(active.Claims).AgentId);
-        Assert.Equal(FormationFilterType.LowTier, Assert.Single(active.Layout.Formations[0].Filters));
-        foreach (var index in peers.Values) clients[index].PumpGameThread();
+        Assert.Equal(captain.AgentId, Assert.Single(active.Claims).AgentId);
+        Assert.Equal(ready.Revision, active.Layout.Revision);
+        foreach (int index in controllers.Keys) clients[index].PumpGameThread();
     }
 
     [Theory]
@@ -273,6 +303,58 @@ public class ArmyTransferTests : MissionTestEnvironment
         }
     }
 
+    [Fact]
+    public void LeaderReadyCapturesTheFinalPlacementAndNpcAssignmentsWithoutReapplyingAStaleClaim()
+    {
+        using var fixture = new MissionEngineFixture();
+        SplitRecruits(fixture, "B");
+        var leader = battles[0].ArmyDeployment;
+        var captain = Guid.NewGuid();
+        var support = Guid.NewGuid();
+        var position = new Vec2(31f, 48f);
+        var direction = new Vec2(0f, 1f);
+        var view = SelectInfantrySlots();
+        view.Setup(v => v.Capture(1, It.IsAny<Guid[]>(), It.IsAny<int>()))
+            .Returns((int slot, Guid[] agents, int generation) =>
+                new ArmyFormation(slot, agents, DeploymentFormationClass.Infantry, generation,
+                    new[] { FormationFilterType.LowTier }, captain, new[] { support }, position, direction,
+                    12f, ArrangementOrder.ArrangementOrderEnum.ShieldWall));
+        clients[0].Call(() => leader.LayoutChanged(rebuiltSlot: 1));
+
+        // Only C's claim is stale at A. B's claim on the unchanged slot must still reach the view.
+        SendToHost(2, new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("B", heroId, 0, 0, true)));
+        ArmyClaim[] displayed = Array.Empty<ArmyClaim>();
+        view.Setup(v => v.ApplyClaims(It.IsAny<ArmyClaim[]>())).Callback<ArmyClaim[]>(claims => displayed = claims);
+        SendToHost(3, new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("C", Guid.NewGuid(), 1, 0, true)));
+        Assert.Equal(2, leader.LocalPlan.Claims.Length);
+        Assert.Equal(heroId, Assert.Single(displayed).AgentId);
+
+        clients[0].Call(() =>
+        {
+            leader.RequestReady();
+            leader.RequestReady();
+        });
+        view.Verify(v => v.LockLayout(), Times.AtLeastOnce);
+        Assert.Single(clients[0].Resolve<MockBattleNetwork>().NetworkSentMessages.GetMessages<NetworkArmyDeployment>(),
+            layout => layout.Ready);
+        var active = Assert.Single(clients[3].InternalMessages.GetMessages<NetworkArmyPlan>(),
+            plan => plan.Phase == ArmyPlanPhase.Active);
+        Assert.Equal(heroId, Assert.Single(active.Claims).AgentId);
+        var final = Assert.Single(active.Layout.Formations, slot => slot.Slot == 1);
+        Assert.Equal(1, final.Generation);
+        Assert.Equal(FormationFilterType.LowTier, Assert.Single(final.Filters));
+        Assert.Equal(captain, final.Captain);
+        Assert.Equal(support, Assert.Single(final.Support));
+        Assert.Equal(position, final.Position);
+        Assert.Equal(direction, final.Direction);
+        Assert.Equal(12f, final.Width);
+        Assert.Equal(ArrangementOrder.ArrangementOrderEnum.ShieldWall, final.Arrangement);
+        Assert.Equal(expected.Where(pair => pair.Value.Slot == 1).Select(pair => pair.Key).OrderBy(id => id),
+            final.Agents.OrderBy(id => id));
+        foreach (int i in members) clients[i].PumpGameThread();
+        view.Verify(v => v.Finish(), Times.Once);
+    }
+
     [Theory]
     [InlineData("A")]
     [InlineData("B")]
@@ -365,7 +447,7 @@ public class ArmyTransferTests : MissionTestEnvironment
             clients[i].Call(() =>
             {
                 var registry = clients[i].Resolve<INetworkAgentRegistry>();
-                var command = battles[i].ArmyPlans.Command;
+                var command = battles[i].ArmyCombat.Command;
                 Assert.Equal("B", command.Commander(0));
                 Assert.Equal(3, registry.GetAgents("B").Count(info => info.AgentId != heroId));
                 Assert.Equal(7, registry.GetAgents("C").Count());
@@ -409,7 +491,7 @@ public class ArmyTransferTests : MissionTestEnvironment
                     string commander = move.Slot == 1 ? "C" : move.Slot == 0 ? "B" : "A";
                     Assert.Equal(commander == host ? successor : commander, info.CurrentAuthority);
                     Assert.Equal(move.Slot, (int)info.Agent.Formation.FormationIndex);
-                    Assert.Equal(ArmyCommand.AuthorityRevision(2) + (commander == host ? 1 : 0), info.AuthorityRevision);
+                    Assert.Equal(NetworkAgentRegistry.ArmyAuthorityRevision(2) + (commander == host ? 1 : 0), info.AuthorityRevision);
                 }
             });
     }
@@ -425,7 +507,7 @@ public class ArmyTransferTests : MissionTestEnvironment
     }
 
     private void Move(int index, int[] sources, int destination, int count) =>
-        clients[index].Call(() => battles[index].ArmyPlans.RequestTransfer(sources, destination, count));
+        clients[index].Call(() => battles[index].ArmyCombat.RequestTransfer(sources, destination, count));
 
     private void SendToHost(int index, IMessage message) => clients[index].Call(() =>
     {
@@ -435,17 +517,31 @@ public class ArmyTransferTests : MissionTestEnvironment
 
     private void StartBattle(MissionEngineFixture fixture, string host)
     {
-        var reserves = SplitRecruits(fixture, host);
-        // Supply the native selector classes that the headless fixture has no Order of Battle VM to capture.
-        var slots = expected.GroupBy(pair => pair.Value.Slot).Select(group =>
-            new ArmyFormation(group.Key, group.Select(pair => pair.Key).ToArray(), DeploymentFormationClass.Infantry, 0)).ToArray();
-        SendToHost(0, new NetworkArmyDeployment(battleId, "A", 3, slots));
-        heroId = expected.Single(pair => pair.Value.Seed == 19).Key;
+        SplitRecruits(fixture, host);
+        SelectInfantrySlots();
         SendToHost(2, new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("B", heroId, 0, 0, true)));
         SendToHost(3, new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("C", Guid.NewGuid(), 1, 0, true)));
-        SendToHost(0, new NetworkArmyDeployment(battleId, "A", 4, slots, ready: true, reserves));
+        clients[0].Call(battles[0].ArmyDeployment.RequestReady);
         foreach (var client in clients) client.PumpGameThread();
         Assert.All(members, i => Assert.True(battles[i].ArmyDeployment.IsActive));
+    }
+
+    // Only the native slot selectors are absent. Capture membership from A's fielded agents.
+    private Mock<IArmyDeploymentView> SelectInfantrySlots()
+    {
+        var view = new Mock<IArmyDeploymentView>();
+        view.SetupGet(v => v.SlotCount).Returns(2);
+        view.Setup(v => v.Capture(It.IsAny<int>(), It.IsAny<Guid[]>(), It.IsAny<int>()))
+            .Returns((int slot, Guid[] agents, int generation) =>
+                new ArmyFormation(slot, agents, DeploymentFormationClass.Infantry, generation));
+        clients[0].Call(() =>
+        {
+            var leader = battles[0].ArmyDeployment;
+            leader.Bind(view.Object);
+            leader.LayoutChanged();
+            leader.Flush(0);
+        });
+        return view;
     }
 
     private ArmyReserveSlots[] SplitRecruits(MissionEngineFixture fixture, string host)
@@ -504,6 +600,7 @@ public class ArmyTransferTests : MissionTestEnvironment
             battles[0].OnMissionTick(0f);
         });
 
+        heroId = expected.Single(pair => pair.Value.Seed == 19).Key;
         return clients[3].InternalMessages.GetMessages<NetworkArmyPlan>().Last().Layout.Reserves;
     }
 

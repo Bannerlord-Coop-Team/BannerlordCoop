@@ -30,13 +30,13 @@ public interface IArmyDeploymentView
 internal sealed class ArmyDeploymentView : IArmyDeploymentView
 {
     private readonly OrderOfBattleVM view;
-    private readonly ArmyDeployment deployment;
+    private readonly IArmyDeploymentControls deployment;
     private readonly INetworkAgentRegistry registry;
     private bool locked;
 
     public int SlotCount => view._allFormations.Count;
 
-    public ArmyDeploymentView(OrderOfBattleVM view, ArmyDeployment deployment, INetworkAgentRegistry registry)
+    public ArmyDeploymentView(OrderOfBattleVM view, IArmyDeploymentControls deployment, INetworkAgentRegistry registry)
     {
         this.view = view;
         this.deployment = deployment;
@@ -48,8 +48,8 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
         foreach (var hero in view._allHeroes)
         {
             hero.IsMainHero = hero.Agent == Mission.Current.InitialPlayerAgent;
-            hero.IsDisabled = !hero.IsMainHero &&
-                (!deployment.IsLeader || !deployment.IsOwnArmyAgent(hero.Agent) || deployment.IsPlayerHero(hero.Agent));
+            bool leaderMayMove = deployment.IsLeader && deployment.IsOwnArmyAgent(hero.Agent) && !deployment.IsPlayerHero(hero.Agent);
+            hero.IsDisabled = !hero.IsMainHero && !leaderMayMove;
         }
 
         RefreshPermissions();
@@ -152,15 +152,24 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
         var formation = item.Formation;
         var filters = item.FilterItems.Where(f => f.IsActive).Select(f => f.FilterType).ToArray();
         var support = item.HeroTroops.Select(NpcId).Where(id => id != Guid.Empty).ToArray();
-        bool placed = formation.CountOfUnits > 0 && formation.OrderPositionIsValid;
+        Vec2 position = default;
+        Vec2 direction = default;
+        float width = 0;
+        if (formation.CountOfUnits > 0 && formation.OrderPositionIsValid)
+        {
+            position = formation.OrderPosition;
+            direction = formation.Direction;
+            width = formation.Width;
+        }
         return new ArmyFormation(slot, agents, item.GetOrderOfBattleClass(), generation, filters,
-            NpcId(item.Captain), support, placed ? formation.OrderPosition : default,
-            placed ? formation.Direction : default, placed ? formation.Width : 0, formation.ArrangementOrder.OrderEnum);
+            NpcId(item.Captain), support, position, direction, width, formation.ArrangementOrder.OrderEnum);
     }
 
-    private Guid NpcId(OrderOfBattleHeroItemVM hero) =>
-        hero.Agent != null && deployment.IsOwnArmyAgent(hero.Agent) && !deployment.IsPlayerHero(hero.Agent) && registry.TryGetAgentInfo(hero.Agent, out var info)
-            ? info.AgentId : Guid.Empty;
+    private Guid NpcId(OrderOfBattleHeroItemVM hero)
+    {
+        if (hero.Agent == null || !deployment.IsOwnArmyAgent(hero.Agent) || deployment.IsPlayerHero(hero.Agent)) return Guid.Empty;
+        return registry.TryGetAgentInfo(hero.Agent, out var info) ? info.AgentId : Guid.Empty;
+    }
 
     public void ApplySlots(ArmyFormation[] formations)
     {

@@ -1,18 +1,13 @@
 ﻿using Common;
-using Common.Logging;
 using Common.Messaging;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
-using GameInterface.Services.MapEvents.TroopSupply;
 using Missions.Messages;
-using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
-using TaleWorlds.MountAndBlade.ViewModelCollection.OrderOfBattle;
 
 namespace Missions.Battles;
 
@@ -26,10 +21,31 @@ public interface IArmyDeployment
     void Flush(float dt);
 }
 
-/// <summary>Local Order of Battle state. Only the leader publishes edits, even when a different player hosts.</summary>
-public sealed class ArmyDeployment : IArmyDeployment, IDisposable
+/// <summary>Local actions and permission checks shared by native bindings and shortcuts.</summary>
+public interface IArmyDeploymentControls : IArmyDeployment, IDisposable
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<ArmyDeployment>();
+    NetworkArmyPlan LocalPlan { get; }
+    bool IsRosterReady { get; }
+    bool IsLeader { get; }
+    bool IsActive { get; }
+    bool CanClaim { get; }
+    bool CanEdit { get; }
+    bool CanReady { get; }
+    bool CanFinish { get; }
+    IArmyDeploymentView View { get; }
+    bool IsPlayerHero(Agent agent);
+    bool CanSelectFormation(int slot);
+    int Generation(int slot);
+    void Bind(IArmyDeploymentView view);
+    void OpenLayout();
+    void LayoutChanged(int rebuiltSlot = -1, bool reset = false);
+    void RequestClaim(int slot, bool captain);
+    void RequestReady();
+}
+
+/// <summary>Local Order of Battle state. Only the leader publishes edits, even when a different player hosts.</summary>
+public sealed class ArmyDeployment : IArmyDeploymentControls
+{
     private readonly IBattleNetwork network;
     private readonly IMessageBroker broker;
     private readonly IBattleSession session;
@@ -40,7 +56,8 @@ public sealed class ArmyDeployment : IArmyDeployment, IDisposable
     private readonly IArmyReadyInquiry inquiry;
     private readonly ArmyRoster roster;
     private readonly IArmyPlanCoordinator plans;
-    private readonly Func<ArmyFormation[]> captureFormations;
+    private readonly IArmyCombat combat;
+    private readonly Action<Action> enqueue;
     private readonly int[] generations = new int[(int)FormationClass.NumberOfRegularFormations];
     private NetworkArmyPlan pendingInitial;
     private NetworkArmyDeployment layout;
@@ -53,7 +70,7 @@ public sealed class ArmyDeployment : IArmyDeployment, IDisposable
     public bool IsRosterReady => roster.IsReady;
     public bool WaitingForArmies => plans.WaitingForArmies;
     public NetworkArmyPlan LocalPlan => plans.LocalPlan;
-    private IArmyCommand Command => plans.Command;
+    private IArmyCommand Command => combat.Command;
     public bool IsLeader => Army != null && session.IsOwn(Army.LeaderId);
     public bool IsActive => LocalPlan?.Phase == ArmyPlanPhase.Active;
     public IArmyDeploymentView View { get; private set; }
@@ -65,7 +82,8 @@ public sealed class ArmyDeployment : IArmyDeployment, IDisposable
 
     public ArmyDeployment(IBattleNetwork network, IMessageBroker broker, IBattleSession session,
         INetworkAgentRegistry registry, IAgentFormationAssigner assigner, IHostEpochPolicy epochs,
-        ArmyRoster roster, IArmyReserves reserves, IArmyPlanCoordinator plans, IArmyReadyInquiry inquiry)
+        ArmyRoster roster, IArmyReserves reserves, IArmyPlanCoordinator plans, IArmyReadyInquiry inquiry,
+        IArmyCombat combat, Action<Action> enqueue)
     {
         this.network = network;
         this.broker = broker;
@@ -77,13 +95,12 @@ public sealed class ArmyDeployment : IArmyDeployment, IDisposable
         this.roster = roster;
         this.plans = plans;
         this.inquiry = inquiry;
-        captureFormations = CaptureFormations;
+        this.combat = combat;
+        this.enqueue = enqueue;
         plans.PlanReceived += Receive;
-        plans.InitialRequested += RequestInitial;
         plans.PermissionsChanged += RefreshPermissions;
         broker.Subscribe<BattleAgentFormationChanged>(Handle_FormationChanged);
         broker.Subscribe<NetworkRequestArmyPlan>(Handle_RequestPlan);
-        broker.Subscribe<NetworkRequestInitialArmyLayout>(Handle_RequestInitial);
         broker.Subscribe<NetworkRestoreArmySupply>(Handle_RestoreSupply);
     }
 
@@ -91,11 +108,9 @@ public sealed class ArmyDeployment : IArmyDeployment, IDisposable
     {
         disposed = true;
         plans.PlanReceived -= Receive;
-        plans.InitialRequested -= RequestInitial;
         plans.PermissionsChanged -= RefreshPermissions;
         broker.Unsubscribe<BattleAgentFormationChanged>(Handle_FormationChanged);
         broker.Unsubscribe<NetworkRequestArmyPlan>(Handle_RequestPlan);
-        broker.Unsubscribe<NetworkRequestInitialArmyLayout>(Handle_RequestInitial);
         broker.Unsubscribe<NetworkRestoreArmySupply>(Handle_RestoreSupply);
         inquiry.Dispose();
         View = null;
@@ -103,14 +118,15 @@ public sealed class ArmyDeployment : IArmyDeployment, IDisposable
 
     public bool IsOwnArmyAgent(Agent agent) => roster.IsOwnArmyAgent(agent);
 
-    public bool CanSelectFormation(int slot) => CanFinish ? Command.CanOrder(slot) : View == null || CanEdit;
+    public bool CanSelectFormation(int slot)
+    {
+        if (CanFinish) return Command.CanOrder(slot);
+        return View == null || CanEdit;
+    }
 
     public int Generation(int slot) => generations[slot];
 
-    public void Bind(OrderOfBattleVM view)
-    {
-        View = new ArmyDeploymentView(view, this, registry);
-    }
+    public void Bind(IArmyDeploymentView view) => View = view;
 
     public void OpenLayout()
     {
@@ -133,6 +149,7 @@ public sealed class ArmyDeployment : IArmyDeployment, IDisposable
     public void LayoutChanged(int rebuiltSlot = -1, bool reset = false)
     {
         if (!CanEdit) return;
+        if (reset || rebuiltSlot >= 0) View?.CancelSelection();
         if (reset)
         {
             for (int i = 0; i < generations.Length; i++) generations[i]++;
@@ -196,7 +213,9 @@ public sealed class ArmyDeployment : IArmyDeployment, IDisposable
 
     public void RequestClaim(int slot, bool captain)
     {
-        if (!CanClaim || !registry.TryGetHeroAgentInfo(Hero.MainHero, out var hero)) return;
+        if (!CanClaim) return;
+        var hero = Command.LocalHero();
+        if (hero == null) return;
         if (dirty) PublishLayout();
         var target = layout?.Formations?.FirstOrDefault(f => f.Slot == slot);
         if (slot >= 0 && target == null) return;
@@ -265,18 +284,13 @@ public sealed class ArmyDeployment : IArmyDeployment, IDisposable
         }, context: nameof(Handle_RestoreSupply));
     }
 
-    private void Handle_RequestInitial(MessagePayload<NetworkRequestInitialArmyLayout> payload) =>
-        GameThread.RunSafe(() => RequestInitial(payload.What), context: nameof(Handle_RequestInitial));
-
-    private void RequestInitial(NetworkRequestInitialArmyLayout request)
-    {
-        if (!CanReceive(request.InstanceId, request.HostEpoch)) return;
-        roster.RequestInitial(request);
-    }
-
     private void TrySendRecoveryLayout()
     {
-        if (!open || !roster.TryPrepareInitial(captureFormations, out var request, out var formations)) return;
+        if (!open) return;
+        var request = roster.TakeReadyRequest();
+        if (request == null) return;
+        var formations = CaptureFormations();
+        if (!roster.PrepareInitial(formations)) return;
         var initial = new NetworkArmyDeployment(session.InstanceId, Army.LeaderId, 1, formations,
             reserves: reserves.Split(formations));
         var report = new NetworkInitialArmyLayout(session.InstanceId, session.OwnControllerId, request.HostEpoch, initial);
@@ -286,7 +300,6 @@ public sealed class ArmyDeployment : IArmyDeployment, IDisposable
 
     private void Receive(NetworkArmyPlan plan, NetworkArmyPlan previous)
     {
-        roster.ReceivePlan(plan);
         pendingInitial = null;
         if (plan.Phase == ArmyPlanPhase.Initial)
         {
@@ -300,34 +313,37 @@ public sealed class ArmyDeployment : IArmyDeployment, IDisposable
             dirty = false;
         }
         if (!open) return;
-        var next = plan.Layout;
-        if (next == null)
+        if (plan.Layout != null && plan.Phase != ArmyPlanPhase.Active)
         {
-            ApplyDecision(plan);
-            return;
-        }
-
-        bool newHost = plan.HostEpoch != previous?.HostEpoch;
-        bool leaderHasNewerLayout = IsLeader && newHost && layout != null && layout.Revision > next.Revision;
-        if (leaderHasNewerLayout && plan.Phase == ArmyPlanPhase.Editing)
-        {
-            if (session.IsLocalHost) plans.AcceptLayout(layout);
-            else network.Send(session.HostControllerId, layout);
-            return;
-        }
-        if (plan.Phase != ArmyPlanPhase.Active)
-        {
-            bool mustRestore = layout == null || (next.Revision != layout.Revision && (!IsLeader || newHost));
-            if (mustRestore) Restore(plan);
-            else
-            {
-                var claims = plan.Claims ?? Array.Empty<ArmyClaim>();
-                if (IsLeader) claims = claims.Where(c => c.Generation == generations[c.Slot]).ToArray();
-                View?.ApplyClaims(claims);
-            }
+            bool newHost = plan.HostEpoch != previous?.HostEpoch;
+            if (newHost && ResendLeaderLayout(plan)) return;
+            ApplySynchronizedLayout(plan, newHost);
         }
         RefreshPermissions();
         ApplyDecision(plan);
+    }
+
+    private bool ResendLeaderLayout(NetworkArmyPlan plan)
+    {
+        if (!IsLeader || plan.Phase != ArmyPlanPhase.Editing || layout == null) return false;
+        if (layout.Revision <= plan.Layout.Revision) return false;
+        if (session.IsLocalHost) plans.AcceptLayout(layout);
+        else network.Send(session.HostControllerId, layout);
+        return true;
+    }
+
+    private void ApplySynchronizedLayout(NetworkArmyPlan plan, bool newHost)
+    {
+        bool useHostLayout = !IsLeader || newHost;
+        if (layout == null || (useHostLayout && plan.Layout.Revision != layout.Revision))
+        {
+            Restore(plan);
+            return;
+        }
+
+        var claims = plan.Claims ?? Array.Empty<ArmyClaim>();
+        if (IsLeader) claims = claims.Where(c => c.Generation == generations[c.Slot]).ToArray();
+        View?.ApplyClaims(claims);
     }
 
     // A host decision can overtake another survivor's private replay on a separate link.
@@ -335,44 +351,12 @@ public sealed class ArmyDeployment : IArmyDeployment, IDisposable
     {
         if (!open || !IsRosterReady || pendingInitial.HostEpoch != session.HostEpoch) return;
         var plan = pendingInitial;
-        var ids = (plan.Layout.Formations ?? Array.Empty<ArmyFormation>()).SelectMany(f => f.Agents ?? Array.Empty<Guid>()).ToArray();
-        var expected = new HashSet<Guid>(ids);
-        if (ids.Length != expected.Count)
-        {
-            FailInitial("duplicate agents", ids);
-            return;
-        }
-        // A returning leader may have just fielded troops that the survivors counted in reserves.
-        // Only accept those additional agents once, against their original party and seed.
-        var unfielded = new HashSet<(string Party, int Seed)>();
-        if (!roster.IsDeparted(Army.LeaderId))
-            foreach (var party in plan.Layout.Reserves ?? Array.Empty<ArmyReserveSlots>())
-                foreach (var seed in party.Seeds) unfielded.Add((party.PartyId, seed));
-        foreach (var info in Command.FieldedAgents())
-        {
-            if (expected.Remove(info.AgentId)) continue;
-            var origin = (CoopAgentOrigin)info.Agent.Origin;
-            if (unfielded.Remove((origin.MapEventPartyId, origin.UniqueSeed))) continue;
-            FailInitial("unexpected agents", new[] { info.AgentId });
-            return;
-        }
-        if (expected.Count != 0)
-        {
-            FailInitial("inactive agents", expected);
-            return;
-        }
         pendingInitial = null;
+        var result = ArmyReserves.ValidateInitial(plan.Layout, Command.FieldedAgents(), !roster.IsDeparted(Army.LeaderId));
+        if (!roster.CheckInitial(result)) return;
         Restore(plan);
         dirty = IsLeader;
         ApplyDecision(plan);
-    }
-
-    // All owner barriers and registrations have completed, so another spawn cannot fix this snapshot.
-    private void FailInitial(string reason, IEnumerable<Guid> agents)
-    {
-        pendingInitial = null;
-        Logger.Error("Invalid initial army deployment: {Reason} {Agents}", reason, agents);
-        roster.FailDeployment();
     }
 
     private void Restore(NetworkArmyPlan plan)
@@ -400,7 +384,7 @@ public sealed class ArmyDeployment : IArmyDeployment, IDisposable
 
         // Native completion removes mission behaviors. Never invoke it while iterating them.
         open = false;
-        GameThread.EnqueueSafe(() =>
+        enqueue(() =>
         {
             if (disposed) return;
             CanFinish = true;
@@ -408,7 +392,7 @@ public sealed class ArmyDeployment : IArmyDeployment, IDisposable
             else Mission.Current?.GetMissionBehavior<DeploymentHandler>()?.FinishDeployment();
             View = null;
             Command.RefreshOrders();
-        }, context: nameof(ApplyDecision));
+        });
     }
 
     private void ApplyLayout(NetworkArmyPlan plan)
