@@ -4,6 +4,7 @@ using Common.Util;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Patches;
 using HarmonyLib;
+using Moq;
 using SandBox.GameComponents;
 using SandBox.ViewModelCollection;
 using TaleWorlds.Core;
@@ -21,16 +22,11 @@ public class CoopAllowPlayerDeploymentPatchTests
     {
         RunInDeployment(Mission.MissionTeamAITypeEnum.FieldBattle, BattleSideEnum.Attacker, model =>
         {
-            var mission = Mission.Current;
-            mission._spawnedBattleSides = new bool[2];
-            // A small field party needs the co-op override even when the native model cached false.
-            model._isCanPlayerSideDeployWithOOBCached = true;
-
             // MissionScreen asks on the first plan, before either side has spawned.
             Assert.True(model.CanPlayerSideDeployWithOrderOfBattle());
 
-            mission.OnBattleSideSpawned(BattleSideEnum.Defender);
-            mission.OnBattleSideSpawned(BattleSideEnum.Attacker);
+            Mission.Current.OnBattleSideSpawned(BattleSideEnum.Defender);
+            Mission.Current.OnBattleSideSpawned(BattleSideEnum.Attacker);
             Assert.False(model.CanPlayerSideDeployWithOrderOfBattle());
         }, heroOnField: false);
     }
@@ -40,6 +36,10 @@ public class CoopAllowPlayerDeploymentPatchTests
     {
         RunInDeployment(Mission.MissionTeamAITypeEnum.SallyOut, BattleSideEnum.Defender, model =>
         {
+            Assert.False(model.CanPlayerSideDeployWithOrderOfBattle());
+            Mission.Current.OnBattleSideSpawned(BattleSideEnum.Attacker);
+            Mission.Current.OnBattleSideSpawned(BattleSideEnum.Defender);
+
             // Native deployment never deploys a sally-out defender's formations, so its Order of Battle is never
             // initialized. Deployment finish hands it the gate exactly as MissionGauntletOrderOfBattleUIHandler does.
             var orderOfBattle = ObjectHelper.SkipConstructor<SPOrderOfBattleVM>();
@@ -53,8 +53,12 @@ public class CoopAllowPlayerDeploymentPatchTests
     [Fact]
     public void SallyOutAttackerKeepsItsOwnOrderOfBattle()
     {
-        RunInDeployment(Mission.MissionTeamAITypeEnum.SallyOut, BattleSideEnum.Attacker,
-            model => Assert.True(model.CanPlayerSideDeployWithOrderOfBattle()));
+        RunInDeployment(Mission.MissionTeamAITypeEnum.SallyOut, BattleSideEnum.Attacker, model =>
+        {
+            Mission.Current.OnBattleSideSpawned(BattleSideEnum.Defender);
+            Mission.Current.OnBattleSideSpawned(BattleSideEnum.Attacker);
+            Assert.True(model.CanPlayerSideDeployWithOrderOfBattle());
+        });
     }
 
     private static void RunInDeployment(Mission.MissionTeamAITypeEnum missionType, BattleSideEnum playerSide,
@@ -70,7 +74,7 @@ public class CoopAllowPlayerDeploymentPatchTests
             AccessTools.Field(typeof(Mission), "<MissionTeamAIType>k__BackingField")
                 .SetValue(mission, missionType);
             mission._missionMode = MissionMode.Deployment;
-            mission._spawnedBattleSides = new[] { true, true };
+            mission._spawnedBattleSides = new bool[2];
             mission.Teams = new Mission.TeamCollection(mission);
             var playerTeam = ObjectHelper.SkipConstructor<Team>();
             AccessTools.Field(typeof(Team), "<Side>k__BackingField").SetValue(playerTeam, playerSide);
@@ -78,7 +82,10 @@ public class CoopAllowPlayerDeploymentPatchTests
             Mission._current = mission;
             BattleSpawnGate.BeginBattle("player-deployment");
 
-            var model = new SandboxBattleInitializationModel();
+            // Simulate a small party's false native answer without loading a campaign.
+            var model = missionType == Mission.MissionTeamAITypeEnum.FieldBattle
+                ? new Mock<SandboxBattleInitializationModel>().Object
+                : new SandboxBattleInitializationModel();
             var models = ObjectHelper.SkipConstructor<MissionGameModels>();
             AccessTools.Field(typeof(MissionGameModels), "<BattleInitializationModel>k__BackingField").SetValue(models, model);
             modelsField.SetValue(null, models);
