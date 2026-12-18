@@ -151,6 +151,8 @@ public class BattleAgentSpawnData
     // The naval hull this agent crews (Guid.Empty off ships); peers hold the puppet until that hull exists.
     [ProtoMember(29)]
     public readonly Guid ShipId;
+    [ProtoMember(30)]
+    public readonly float MountHealth;
 
     public BattleAgentSpawnData(
         Guid agentId,
@@ -179,7 +181,8 @@ public class BattleAgentSpawnData
         string mountOwnerControllerId = null,
         Guid siegeEquipmentGrant = default,
         long siegeEquipmentGrantRevision = 0,
-        Guid shipId = default)
+        Guid shipId = default,
+        float mountHealth = 0)
     {
         AgentId = agentId;
         CharacterId = characterId;
@@ -210,6 +213,7 @@ public class BattleAgentSpawnData
         SiegeEquipmentGrant = siegeEquipmentGrant;
         SiegeEquipmentGrantRevision = siegeEquipmentGrantRevision;
         ShipId = shipId;
+        MountHealth = mountHealth;
     }
 
     // Native reinforcement placement completes after spawn capture. Publish its final slot and authority together.

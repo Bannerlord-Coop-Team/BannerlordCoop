@@ -13,6 +13,7 @@ using Missions.Services.Network;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Battles;
@@ -33,8 +34,8 @@ public interface IBattleInstanceLifecycle : IDisposable
     /// </summary>
     void Leave(bool wasRetreat);
 
-    /// <summary>Retain an owned routed survivor before it leaves the agent registry.</summary>
-    void RecordRoutedHealth(Agent agent);
+    /// <summary>Retain a routed survivor on its supplier before it leaves the agent registry.</summary>
+    void RecordRoutedHealth(Agent agent, bool ownsHealth);
 
     /// <summary>Retain holder health before withdrawal, including the successor's observed copy.</summary>
     void RecordWithdrawnHealth(Agent agent);
@@ -53,6 +54,7 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
     private readonly INetworkWorldItemRegistry worldItemRegistry;
     private readonly IBattleSession session;
     private readonly IMissionContext missionContext;
+    private readonly IArmyDeployment army;
     private bool healthReported;
     private readonly Dictionary<string, Dictionary<int, float>> healthByParty = new();
     private readonly Dictionary<string, Dictionary<int, float>> routedByParty = new();
@@ -66,7 +68,8 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
         ICoopMissionComponent coopMissionComponent,
         INetworkWorldItemRegistry worldItemRegistry,
         IBattleSession session,
-        IMissionContext missionContext)
+        IMissionContext missionContext,
+        IArmyDeployment army = null)
     {
         this.network = network;
         this.relayNetwork = relayNetwork;
@@ -76,6 +79,7 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
         this.worldItemRegistry = worldItemRegistry;
         this.session = session;
         this.missionContext = missionContext;
+        this.army = army;
 
         messageBroker.Subscribe<PlayerEnteredBattle>(Handle_PlayerEnteredBattle);
         messageBroker.Subscribe<NetworkMissionLeft>(Handle_LeaveMission);
@@ -164,11 +168,15 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
         missionContext.EndInstance();
     }
 
-    public void RecordRoutedHealth(Agent agent)
+    public void RecordRoutedHealth(Agent agent, bool ownsHealth)
     {
         if (healthReported || agent?.Origin is not CoopAgentOrigin origin) return;
-        origin.OnMissionEnded(agent.Health, ownsHealth: true);
+        if (ownsHealth) origin.OnMissionEnded(agent.Health, ownsHealth: true);
         if (!(agent.Health > 0f) || origin.MapEventPartyId == null) return;
+        // A captain reports hero health, but the original supplier reports army roster health.
+        if (army?.IsArmyParty(origin.MapEventPartyId) == true
+            ? !CoopTroopSupplierRegistry.GetSuppliers(session.InstanceId).Any(s => s.ContainsParty(origin.MapEventPartyId))
+            : !ownsHealth) return;
         if (!healthByParty.TryGetValue(origin.MapEventPartyId, out var survivors))
             healthByParty[origin.MapEventPartyId] = survivors = new Dictionary<int, float>();
         survivors[origin.UniqueSeed] = agent.Health;
@@ -182,12 +190,12 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
         if (healthReported || agent?.Origin is not CoopAgentOrigin origin || origin.MapEventPartyId == null
             || !agent.IsActive() || !(agent.Health > 0f)
             || !coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)
-            || info.CurrentAuthority != session.HostControllerId) return;
+            || (info.CurrentAuthority != session.HostControllerId && army?.IsArmyParty(origin.MapEventPartyId) != true)) return;
         // A successor needs its last observed holder health if that holder drops before replying.
         if (!withdrawnByParty.TryGetValue(origin.MapEventPartyId, out var survivors))
             withdrawnByParty[origin.MapEventPartyId] = survivors = new Dictionary<int, float>();
         survivors[origin.UniqueSeed] = agent.Health;
-        if (session.IsOwn(info.CurrentAuthority)) RecordRoutedHealth(agent);
+        if (session.IsOwn(info.CurrentAuthority)) RecordRoutedHealth(agent, ownsHealth: true);
     }
 
     private void Handle_HealthRequest(MessagePayload<NetworkRequestBattleTroopHealth> payload)
@@ -206,7 +214,12 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
                 if (withdrawnByParty.TryGetValue(partyId, out var withdrawn))
                     foreach (var value in withdrawn) routed[value.Key] = value.Value;
                 var survivors = new Dictionary<int, float>(routed);
-                foreach (var info in coopMissionComponent.AgentRegistry.GetAgents(session.OwnControllerId))
+                // After a disconnect the host can supply an army party another captain still commands.
+                var registry = coopMissionComponent.AgentRegistry;
+                var agents = army?.IsArmyParty(partyId) == true
+                    ? registry.GetControllerIds().SelectMany(registry.GetAgents)
+                    : registry.GetAgents(session.OwnControllerId);
+                foreach (var info in agents)
                 {
                     var agent = info.Agent;
                     if (agent?.Origin is CoopAgentOrigin origin && origin.MapEventPartyId == partyId
@@ -271,7 +284,9 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
                 bool ownsHealth = info.CurrentAuthority == session.OwnControllerId;
                 // Seal puppet callbacks too, before registry teardown removes the authority probe.
                 origin.OnMissionEnded(agent.Health, ownsHealth);
-                if (!ownsHealth || !agent.IsActive() || !(agent.Health > 0f) || origin.MapEventPartyId == null) continue;
+                if (!agent.IsActive() || !(agent.Health > 0f) || origin.MapEventPartyId == null) continue;
+                if (army?.IsArmyParty(origin.MapEventPartyId) == true
+                    ? !suppliedByParty.ContainsKey(origin.MapEventPartyId) : !ownsHealth) continue;
                 if (!healthByParty.TryGetValue(origin.MapEventPartyId, out var survivors))
                     healthByParty[origin.MapEventPartyId] = survivors = new Dictionary<int, float>();
                 survivors[origin.UniqueSeed] = agent.Health;

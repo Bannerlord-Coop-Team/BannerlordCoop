@@ -1,4 +1,6 @@
 ﻿using HarmonyLib;
+using System.Linq;
+using TaleWorlds.MountAndBlade.ViewModelCollection.Order;
 using SandBox.ViewModelCollection;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
@@ -7,6 +9,7 @@ using TaleWorlds.MountAndBlade.ViewModelCollection.OrderOfBattle;
 
 namespace Missions.Battles;
 
+/// <summary>Routes native deployment and transfer actions through the active army mission.</summary>
 [HarmonyPatchCategory(MissionModule.ArmyPatchCategory)]
 [HarmonyPatch]
 internal static class ArmyDeploymentPatches
@@ -18,6 +21,17 @@ internal static class ArmyDeploymentPatches
             var deployment = Mission.Current?.GetMissionBehavior<CoopBattleController>()?.Deployment.ArmyDeployment;
             return deployment?.Army == null ? null : deployment;
         }
+    }
+
+    [HarmonyPrefix, HarmonyPatch(typeof(Agent), nameof(Agent.Health), MethodType.Setter)]
+    private static void BeforeHealthChange(Agent __instance, out float __state) => __state = __instance.Health;
+
+    [HarmonyPostfix, HarmonyPatch(typeof(Agent), nameof(Agent.Health), MethodType.Setter)]
+    private static void HealthChanged(Agent __instance, float __state)
+    {
+        if (__instance.Health > 0 && __instance.Health < __state)
+            Mission.Current?.GetMissionBehavior<CoopBattleController>()?.Deployment.ArmyDeployment
+                .SendHealth(__instance, __state - __instance.Health);
     }
 
     [HarmonyPostfix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.Initialize))]
@@ -84,6 +98,21 @@ internal static class ArmyDeploymentPatches
         deployment.View.CancelSelection();
         deployment.LayoutChanged(reset: true);
         return true;
+    }
+
+    [HarmonyPrefix, HarmonyPatch(typeof(MissionOrderTroopControllerVM), nameof(MissionOrderTroopControllerVM.ExecuteConfirmTransfer))]
+    private static bool ConfirmTransfer(MissionOrderTroopControllerVM __instance) =>
+        Active?.IsActive != true || (__instance.IsTransferActive && __instance.IsTransferValid);
+
+    [HarmonyPrefix, HarmonyPatch(typeof(OrderController), nameof(OrderController.SetOrderWithFormationAndNumber))]
+    private static bool Transfer(OrderController __instance, OrderType orderType, Formation orderFormation, int number)
+    {
+        if (orderType != OrderType.Transfer || __instance != Mission.Current?.PlayerTeam?.PlayerOrderController) return true;
+        var deployment = Active;
+        if (deployment?.IsActive != true) return true;
+        var sources = __instance.SelectedFormations.Select(f => (int)f.FormationIndex).ToArray();
+        deployment.RequestTransfer(sources, (int)orderFormation.FormationIndex, number);
+        return false;
     }
 
     [HarmonyPostfix, HarmonyPatch(typeof(OrderOfBattleVM), nameof(OrderOfBattleVM.OnOrderIssued))]

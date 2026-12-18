@@ -74,7 +74,7 @@ public class PuppetSpawner : IPuppetSpawner
     private readonly HashSet<string> withdrawnControllers = new HashSet<string>();
     private readonly HashSet<string> disconnectedControllers = new HashSet<string>();
     private readonly HashSet<string> withdrawnHostControllers = new HashSet<string>();
-    private readonly HashSet<Guid> retainedFormerHostAgentIds = new HashSet<Guid>();
+    private readonly HashSet<Guid> retainedAfterDeparture = new HashSet<Guid>();
     // [Game thread] Buffered records last held back for want of a free render slot (BR-110), an expected wait.
     private readonly HashSet<Guid> waitingForRenderSlot = new HashSet<Guid>();
     private readonly Dictionary<Guid, (string Controller, BattleAgentFormationData Data)> pendingFormations = new();
@@ -452,7 +452,7 @@ public class PuppetSpawner : IPuppetSpawner
             pendingMountAuthority = GetPendingAuthority(data.MountAgentId, data.MountAuthorityRevision);
         }
         string riderControllerId = pendingAuthority?.ControllerId ?? data.OwnerControllerId;
-        bool isRetainedFormerHostRecord = IsRetainedFormerHostRecord(data)
+        bool requiresAdoption = RequiresAdoption(data.AgentId, riderControllerId)
             || (riderControllerId != data.OwnerControllerId && session.IsHostController(riderControllerId));
         string mountControllerId = pendingMountAuthority?.ControllerId ?? data.MountOwnerControllerId ?? data.OwnerControllerId;
 
@@ -652,6 +652,7 @@ public class PuppetSpawner : IPuppetSpawner
         {
             if (agent.MountAgent is Agent mount)
             {
+                if (data.MountHealth > 0) mount.Health = data.MountHealth;
                 bool mountRegistered = registry.TryRegisterAgent(
                     mountControllerId,
                     data.MountOriginalOwnerControllerId,
@@ -660,6 +661,8 @@ public class PuppetSpawner : IPuppetSpawner
                     data.MountMovementId,
                     mount,
                     pendingMountAuthority?.Revision ?? data.MountAuthorityRevision);
+                if (mountRegistered && registry.TryGetAgentInfo(data.MountAgentId, out var registeredMount))
+                    deployment.ArmyDeployment?.OnPuppetRegistered(registeredMount);
                 if (!mountRegistered)
                 {
                     Logger.Error(
@@ -684,9 +687,9 @@ public class PuppetSpawner : IPuppetSpawner
         objectManager.TryGetId(character, out var troopCharacterId);
         casualties.Record(data.AgentId, data.MapEventPartyId, data.TroopSeed, troopCharacterId);
 
-        // A retained record of a departed host can drain after the migration sweep. Every peer moves
+        // A retained record of a departed host or captain can drain after the migration sweep. Every peer moves
         // the late registry entries to the current host; only that host revives the rider as battle AI.
-        if (isRetainedFormerHostRecord && agentRegistered && handoff == null)
+        if (requiresAdoption && agentRegistered && handoff == null)
         {
             // A retained rider may be using a horse whose separate authority is still present.
             bool adoptMount = mountControllerId == riderControllerId;
@@ -696,6 +699,9 @@ public class PuppetSpawner : IPuppetSpawner
                 adoptMount ? agent.MountAgent : null,
                 adoptMount ? data.MountAgentId : Guid.Empty);
         }
+
+        if (agentRegistered && registry.TryGetAgentInfo(data.AgentId, out var registered))
+            deployment.ArmyDeployment?.OnPuppetRegistered(registered);
 
         Logger.Debug("[BattleSync] Spawned puppet {Char} (agent {AgentId}, ownAgent={Own})", data.CharacterId, data.AgentId, isOwnAgent);
         slotsAvailable -= slotsNeeded;
@@ -799,8 +805,7 @@ public class PuppetSpawner : IPuppetSpawner
         {
             lock (withdrawnControllerLock)
             {
-                // Re-entry clears current withdrawal, but former-host lineage stays for retained records
-                // that can still drain after the controller returns.
+                // Retained records can still drain after the controller returns.
                 withdrawnControllers.Remove(payload.What.ControllerId);
                 disconnectedControllers.Remove(payload.What.ControllerId);
             }
@@ -922,7 +927,7 @@ public class PuppetSpawner : IPuppetSpawner
                                 data.MountAuthorityRevision, withdrawnMountOwners, riderController);
                         return false;
                     }
-                    bool remove = !disconnected && (!wasHost || IsPlayerPartyRecord(data, controllerId));
+                    bool remove = !disconnected && !RetainForeignTroop(data, wasHost);
                     if (remove) DiscardPendingFormations(data.AgentId);
                     else retainedAgentIds.Add(data.AgentId);
                     return remove;
@@ -932,11 +937,15 @@ public class PuppetSpawner : IPuppetSpawner
             if (retainedAgentIds.Count > 0)
             {
                 lock (withdrawnControllerLock)
-                    retainedFormerHostAgentIds.UnionWith(retainedAgentIds);
+                    retainedAfterDeparture.UnionWith(retainedAgentIds);
             }
             PrunePendingAuthorities();
         });
     }
+
+    // A host can field NPC parties and an army captain can command any member's troops.
+    private bool RetainForeignTroop(BattleAgentSpawnData data, bool wasHost) =>
+        wasHost || deployment.ArmyDeployment?.IsArmyParty(data.MapEventPartyId) == true;
 
     // [Game thread] A withdrawn player's party stays withdrawn even after its agents changed holder.
     private bool IsWithdrawnPlayerParty(BattleAgentSpawnData data)
@@ -955,27 +964,18 @@ public class PuppetSpawner : IPuppetSpawner
             wasHost = withdrawnHostControllers.Contains(controllerId);
         }
 
-        return !wasHost || IsPlayerPartyRecord(data, controllerId);
+        return !RetainForeignTroop(data, wasHost);
     }
 
-    private bool IsRetainedFormerHostRecord(BattleAgentSpawnData data)
+    // IsWithdrawnPlayerParty already discarded all departing troops. The remaining records need
+    // adoption if their latest holder left, even when a render slot opens only after re-entry.
+    private bool RequiresAdoption(Guid agentId, string holder)
     {
-        bool isDepartedHost;
         lock (withdrawnControllerLock)
         {
-            if (retainedFormerHostAgentIds.Contains(data.AgentId)) return true;
-            isDepartedHost = withdrawnControllers.Contains(data.OwnerControllerId)
-                && (withdrawnHostControllers.Contains(data.OwnerControllerId)
-                    || disconnectedControllers.Contains(data.OwnerControllerId));
+            if (withdrawnControllers.Contains(holder)) retainedAfterDeparture.Add(agentId);
+            return retainedAfterDeparture.Contains(agentId);
         }
-
-        bool disconnected;
-        lock (withdrawnControllerLock) disconnected = disconnectedControllers.Contains(data.OwnerControllerId);
-        if (!isDepartedHost || (!disconnected && IsPlayerPartyRecord(data, data.OwnerControllerId))) return false;
-
-        lock (withdrawnControllerLock)
-            retainedFormerHostAgentIds.Add(data.AgentId);
-        return true;
     }
 
     // [Game thread] Match a spawn record to the controller's player party. The hero check covers a record

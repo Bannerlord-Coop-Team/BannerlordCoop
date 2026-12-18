@@ -174,10 +174,11 @@ public class CoopBattleController : CoopMissionController
             coopMissionComponent,
             worldItemRegistry,
             session,
-            missionContext);
+            missionContext,
+            armyDeployment);
         deathReporter = new AgentDeathReporter(network, relayNetwork, messageBroker, coopMissionComponent, session, casualties);
         routReporter = new AgentRoutReporter(network, messageBroker, coopMissionComponent, session, casualties, lifecycle);
-        puppetRoutApplier = new PuppetRoutApplier(messageBroker, coopMissionComponent, casualties, agentFader);
+        puppetRoutApplier = new PuppetRoutApplier(messageBroker, coopMissionComponent, casualties, agentFader, lifecycle);
         puppetDeathApplier = new PuppetDeathApplier(
             messageBroker,
             coopMissionComponent,
@@ -230,7 +231,8 @@ public class CoopBattleController : CoopMissionController
             agentNativeMountState,
             puppetMountStateRepairer,
             battleDamageDataMapper,
-            visibilityDiagnostics);
+            visibilityDiagnostics,
+            armyDeployment);
         // BR-102: ONE host-epoch policy shared by both siege replicators, so its accepted-epoch
         // watermark spans every host-authority message type (engine placement + machine state/authority)
         // — a superseded hosting generation is dropped consistently across both. The policy is a

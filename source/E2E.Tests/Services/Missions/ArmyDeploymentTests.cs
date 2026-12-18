@@ -18,6 +18,7 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Missions;
 
+/// <summary>Exercises private rosters, deployment decisions and combat transfers over the mission mesh.</summary>
 public class ArmyDeploymentTests : MissionTestEnvironment
 {
     public ArmyDeploymentTests(ITestOutputHelper output) : base(output, numClients: 5) { }
@@ -217,9 +218,15 @@ public class ArmyDeploymentTests : MissionTestEnvironment
         var election = new NetworkBattleHostAssigned(battleId, "A", new[] { "C" }, 2);
         clients[0].Call(() =>
         {
+            // C's peer link is not ready for the successor's first recovery request.
+            var successor = clients[0].Resolve<MockBattleNetwork>();
+            successor.RouteMessages = false;
             clients[0].Resolve<IMessageBroker>().Publish(this, election);
             Assert.True(leader.WaitingForArmies);
             Assert.False(leader.CanReady);
+            successor.RouteMessages = true;
+            leader.CatchUp("C");
+            Assert.Equal(2, successor.NetworkSentMessages.GetMessages<NetworkRequestArmyPlan>().Count());
         });
         clients[3].Call(() => clients[3].Resolve<IMessageBroker>().Publish(this, election));
         foreach (int index in controllers.Keys) clients[index].PumpGameThread();
@@ -229,9 +236,12 @@ public class ArmyDeploymentTests : MissionTestEnvironment
         Assert.Equal(frozen.Layout.Revision, active.Layout.Revision);
     }
 
-    [Fact]
-    public void LeaderSplitsIdenticalRecruitsAcrossPartiesWithoutRevealingThemToOpponent()
+    [Theory]
+    [InlineData("A")]
+    [InlineData("B")]
+    public void LeaderSplitsIdenticalRecruitsPrivatelyThenHostTransfersSurvivorsAcrossCommands(string host)
     {
+        int hostIndex = host == "A" ? 0 : 2;
         using var fixture = new MissionEngineFixture();
         var (battleId, partyIds, heroIds) = SetupCoopBattleWithHeroes("A", "enemy", "B", "C", "ally");
         var clients = Clients.ToArray();
@@ -266,7 +276,11 @@ public class ArmyDeploymentTests : MissionTestEnvironment
                 battles[i] = client.Resolve<CoopBattleController>();
                 Assert.True(client.ObjectManager.TryGetObject<MapEvent>(battleId, out var battle));
                 client.Resolve<IMessageBroker>().Publish(this, new PlayerEnteredBattle(battle, new[] { army }));
-                client.Resolve<IBattleHostRegistry>().Set(battleId, new BattleHostAssignment("B", new[] { "A", "C" }, 1));
+                client.Resolve<IBattleHostRegistry>().Set(battleId, new BattleHostAssignment(host, army.Controllers.Where(id => id != host).ToArray(), 1));
+                BattleSpawnGate.BeginBattle(battleId);
+                foreach (string id in army.Controllers)
+                    if (!battles[i].Session.IsOwn(id))
+                        client.Resolve<IMessageBroker>().Publish(this, new NetworkMissionPeerEntered(id, battleId));
             });
         }
 
@@ -277,13 +291,13 @@ public class ArmyDeploymentTests : MissionTestEnvironment
             {
                 var mission = missions[i];
                 var supplier = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, client.ObjectManager, new BattleAgentBudget());
-                var entries = new List<TroopReserveEntry> { new(17, characterId, 0), new(18, characterId, 0) };
+                var entries = Enumerable.Range(15, 4).Select(seed => new TroopReserveEntry(seed, characterId, 0)).ToList();
                 if (i == 2) entries.Add(new TroopReserveEntry(19, playerId, 0));
                 int initialCount = entries.Count;
                 entries.Add(new TroopReserveEntry(20, characterId, 0));
                 entries.Add(new TroopReserveEntry(21, characterId, 0));
                 supplier.SetReserve(new[] { new PartyReserve(partyKeys[i], 0, entries.ToArray(), isReceiverPlayerParty: true) },
-                    sideTotal: 13, playerOwnedParties: 3, authoritativeBattleSize: 1000);
+                    sideTotal: 19, playerOwnedParties: 3, authoritativeBattleSize: 1000);
                 foreach (var origin in supplier.SupplyTroops(initialCount))
                 {
                     var agent = mission.SpawnAgent(new AgentBuildData(origin.Troop).TroopOrigin(origin)
@@ -311,21 +325,20 @@ public class ArmyDeploymentTests : MissionTestEnvironment
             clients[i].Call(() =>
             {
                 Assert.True(battles[i].Deployment.ArmyDeployment.IsRosterReady);
-                Assert.Equal(7, missions[i].Agents.Count);
+                Assert.Equal(13, missions[i].Agents.Count);
                 battles[i].Deployment.ArmyDeployment.OpenLayout();
             });
 
         clients[0].Call(() =>
         {
             battles[0].OnMissionTick(0f);
-            Assert.Equal(1, Assert.Single(clients[0].Resolve<MockBattleNetwork>().NetworkSentMessages
-                .GetMessages<NetworkArmyDeployment>()).Revision);
+            Assert.Equal(1, Assert.Single(clients[3].InternalMessages.GetMessages<NetworkArmyPlan>()).Layout.Revision);
             var registry = clients[0].Resolve<INetworkAgentRegistry>();
             foreach (var agent in missions[0].Agents)
             {
                 Assert.True(registry.TryGetAgentInfo(agent, out var info));
                 var origin = Assert.IsType<CoopAgentOrigin>(agent.Origin);
-                int slot = origin.UniqueSeed == 17 ? 0 : 1;
+                int slot = origin.UniqueSeed < 17 ? 0 : 1;
                 expected.Add(info.AgentId, (origin.MapEventPartyId, origin.UniqueSeed, slot));
                 agent.Formation = missions[0].PlayerTeam.GetFormation((FormationClass)slot).Shell;
                 clients[0].Resolve<IMessageBroker>().Publish(this, new BattleAgentFormationChanged(agent));
@@ -340,7 +353,7 @@ public class ArmyDeploymentTests : MissionTestEnvironment
             Assert.Equal(new[] { 20, 21 }, party.Seeds);
             Assert.Equal(new byte[] { 0, 1 }, party.Slots);
         }
-        Assert.Equal(7, expected.Values.Distinct().Count());
+        Assert.Equal(13, expected.Values.Distinct().Count());
         foreach (int i in members.Skip(1))
             clients[i].Call(() =>
             {
@@ -360,9 +373,146 @@ public class ArmyDeploymentTests : MissionTestEnvironment
             Assert.Empty(clients[i].InternalMessages.GetMessages<NetworkArmyDeployment>());
             Assert.Empty(clients[i].InternalMessages.GetMessages<NetworkArmyPlan>());
         }
+
+        // Supply the native selector classes that the headless fixture has no Order of Battle VM to capture.
+        var slots = expected.GroupBy(pair => pair.Value.Slot).Select(group =>
+            new ArmyFormation(group.Key, group.Select(pair => pair.Key).ToArray(), DeploymentFormationClass.Infantry, 0)).ToArray();
+        void SendToHost(int index, IMessage message) => clients[index].Call(() =>
+        {
+            if (index == hostIndex) clients[index].Resolve<IMessageBroker>().Publish(this, message);
+            else clients[index].Resolve<MockBattleNetwork>().Send(host, message);
+        });
+        SendToHost(0, new NetworkArmyDeployment(battleId, "A", 3, slots));
+        var heroId = expected.Single(pair => pair.Value.Seed == 19).Key;
+        SendToHost(2, new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("B", heroId, 0, 0, true)));
+        SendToHost(3, new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("C", Guid.NewGuid(), 1, 0, true)));
+        SendToHost(0, new NetworkArmyDeployment(battleId, "A", 4, slots, ready: true, reserves));
+        foreach (var client in clients) client.PumpGameThread();
+
+        // Hold B's last damage on its own link until after A has accepted B's transfer.
+        var sender = clients[2].Resolve<MockBattleNetwork>();
+        sender.RouteMessages = false;
+        clients[2].Call(() =>
+        {
+            var source = battles[2].Deployment.ArmyDeployment;
+            var registry = clients[2].Resolve<INetworkAgentRegistry>();
+            foreach (var agent in registry.GetAgents("B").Where(a => a.AgentId != heroId))
+            {
+                agent.Agent.Health -= 58;
+                source.SendHealth(agent.Agent, 58);
+            }
+        });
+        var damage = sender.NetworkSentMessages.GetMessages<NetworkArmyHealth>().ToArray();
+        Assert.Equal(6, damage.Length);
+        sender.RouteMessages = true;
+        var hostNetwork = clients[hostIndex].Resolve<MockBattleNetwork>();
+        hostNetwork.RouteMessages = false;
+        var request = new NetworkArmyTransfer(battleId, 1, "B", new[] { 0 }, 1, 5);
+        SendToHost(2, request);
+        SendToHost(2, request);
+        var decision = Assert.Single(hostNetwork.NetworkSentMessages.GetMessages<NetworkArmyPlan>(),
+            plan => plan.Transfers?.Length > 0);
+        var moved = decision.Transfers;
+        Assert.Equal(5, moved.Length);
+        hostNetwork.RouteMessages = true;
+        clients[hostIndex].Call(() => hostNetwork.Send("C", decision));
+        // C's first hit reaches the other survivor before the decision. The late B hit must not heal it.
+        clients[3].Call(() =>
+        {
+            Assert.True(clients[3].Resolve<INetworkAgentRegistry>().TryGetAgentInfo(moved[0].AgentId, out var first));
+            first.Agent.Health -= 19;
+            battles[3].Deployment.ArmyDeployment.SendHealth(first.Agent, 19);
+        });
+        clients[hostIndex].Call(() => hostNetwork.Send(host == "A" ? "B" : "A", decision));
+        clients[2].Call(() =>
+        {
+            foreach (var hit in damage) sender.SendAll(hit);
+        });
+        var transferred = moved.Select(move => move.AgentId).ToHashSet();
+        Assert.Equal(5, transferred.Count);
+        Assert.All(transferred, id => Assert.Equal(0, expected[id].Slot));
+        foreach (var i in members)
+            clients[i].Call(() =>
+            {
+                var registry = clients[i].Resolve<INetworkAgentRegistry>();
+                foreach (var pair in expected)
+                {
+                    Assert.True(registry.TryGetAgentInfo(pair.Key, out var info));
+                    var origin = Assert.IsType<CoopAgentOrigin>(info.Agent.Origin);
+                    Assert.Equal(pair.Value.Party, origin.MapEventPartyId);
+                    Assert.Equal(pair.Value.Seed, origin.UniqueSeed);
+                    if (pair.Key == heroId)
+                    {
+                        Assert.Equal("B", info.CurrentAuthority);
+                        continue;
+                    }
+                    int slot = transferred.Contains(pair.Key) ? 1 : pair.Value.Slot;
+                    Assert.Equal(slot, (int)info.Agent.Formation.FormationIndex);
+                    Assert.Equal(slot == 0 ? "B" : "C", info.CurrentAuthority);
+                    if (transferred.Contains(pair.Key))
+                        Assert.Equal(pair.Key == moved[0].AgentId ? 23f : 42f, info.Agent.Health);
+                }
+            });
+        clients[3].Call(() => battles[3].Deployment.ArmyDeployment.RequestTransfer(new[] { 1 }, 0, 1));
+        foreach (var i in members)
+            clients[i].Call(() =>
+            {
+                var registry = clients[i].Resolve<INetworkAgentRegistry>();
+                Assert.Equal(2, registry.GetAgents("B").Count(info => info.AgentId != heroId));
+                Assert.Equal(10, registry.GetAgents("C").Count());
+            });
+
+        void Move(int index, int[] sources, int destination, int count) =>
+            clients[index].Call(() => battles[index].Deployment.ArmyDeployment.RequestTransfer(sources, destination, count));
+
+        Move(2, new[] { 0 }, 2, 2);
+        Move(3, new[] { 1 }, 2, 3);
+        Move(0, new[] { 2 }, 3, 3);
+        Move(0, new[] { 2, 3 }, 0, 3);
+        foreach (var i in members)
+            clients[i].Call(() =>
+            {
+                var registry = clients[i].Resolve<INetworkAgentRegistry>();
+                var command = battles[i].Deployment.ArmyDeployment.Command;
+                Assert.Equal("B", command.Commander(0));
+                Assert.Equal(3, registry.GetAgents("B").Count(info => info.AgentId != heroId));
+                Assert.Equal(7, registry.GetAgents("C").Count());
+                Assert.Equal(new[] { 2, 3 }, registry.GetAgents("A")
+                    .Select(info => (int)info.Agent.Formation.FormationIndex).OrderBy(slot => slot));
+            });
+
+        // Only the recipient learns the last transfer before the host drops.
+        hostNetwork.RouteMessages = false;
+        Move(2, new[] { 0 }, 1, 2);
+        var interrupted = hostNetwork.NetworkSentMessages.GetMessages<NetworkArmyPlan>().Last();
+        hostNetwork.RouteMessages = true;
+        clients[hostIndex].Call(() => hostNetwork.Send("C", interrupted));
+        var survivors = members.Where(i => i != hostIndex).ToArray();
+        foreach (var i in survivors)
+            clients[i].Call(() => clients[i].Resolve<IMessageBroker>().Publish(this, new MissionPeerDisconnected(host, battleId)));
+        var successor = host == "A" ? "B" : "A";
+        foreach (var i in survivors)
+            clients[i].Call(() => clients[i].Resolve<IMessageBroker>().Publish(this,
+                new NetworkBattleHostAssigned(battleId, successor, new[] { "C" }, 2)));
+        foreach (var i in survivors) clients[i].PumpGameThread();
+        foreach (var i in survivors)
+            clients[i].Call(() =>
+            {
+                var registry = clients[i].Resolve<INetworkAgentRegistry>();
+                Assert.Equal(9, registry.GetAgents("C").Count());
+                foreach (var move in interrupted.Transfers)
+                {
+                    Assert.True(registry.TryGetAgentInfo(move.AgentId, out var info));
+                    string commander = move.Slot == 1 ? "C" : move.Slot == 0 ? "B" : "A";
+                    Assert.Equal(commander == host ? successor : commander, info.CurrentAuthority);
+                    Assert.Equal(move.Slot, (int)info.Agent.Formation.FormationIndex);
+                    Assert.Equal((2L << 32) + (commander == host ? 1 : 0), info.AuthorityRevision);
+                }
+            });
     }
 }
 
+/// <summary>Verifies the deployed controls bind to the installed game methods.</summary>
 public class ArmyDeploymentPatchTests
 {
     [Fact]

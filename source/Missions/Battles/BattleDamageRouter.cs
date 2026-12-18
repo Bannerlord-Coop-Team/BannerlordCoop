@@ -5,6 +5,7 @@ using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.MapEvents.TroopSupply;
 using Missions.Agents;
 using Missions.Agents.Handlers;
 using Missions.Messages;
@@ -36,6 +37,7 @@ public class BattleDamageRouter : IBattleDamageRouter
     private static readonly ILogger Logger = LogManager.GetLogger<BattleDamageRouter>();
 
     private readonly IBattleNetwork network;
+    private readonly IArmyDeployment army;
     private readonly IMessageBroker messageBroker;
     private readonly ICoopMissionComponent coopMissionComponent;
     private readonly IBattleSession session;
@@ -143,9 +145,11 @@ public class BattleDamageRouter : IBattleDamageRouter
         IAgentNativeMountState agentNativeMountState,
         IPuppetMountStateRepairer puppetMountStateRepairer,
         IBattleDamageDataMapper battleDamageDataMapper,
-        IPuppetVisibilityDiagnostics visibilityDiagnostics)
+        IPuppetVisibilityDiagnostics visibilityDiagnostics,
+        IArmyDeployment army = null)
     {
         this.network = network;
+        this.army = army;
         this.messageBroker = messageBroker;
         this.coopMissionComponent = coopMissionComponent;
         this.session = session;
@@ -366,7 +370,7 @@ public class BattleDamageRouter : IBattleDamageRouter
                     hit.Blow.IsMissile,
                     pending.ShotSequence);
             }
-            RouteNetworkDamage(victimInfo.CurrentAuthority, CreateNetworkDamage(
+            RouteNetworkDamage(victimInfo, CreateNetworkDamage(
                 victimInfo.AgentId,
                 pending,
                 isMount: false));
@@ -395,7 +399,7 @@ public class BattleDamageRouter : IBattleDamageRouter
                     hit.Blow.IsMissile,
                     pending.ShotSequence);
             }
-            RouteNetworkDamage(riderInfo.CurrentAuthority, CreateNetworkDamage(
+            RouteNetworkDamage(riderInfo, CreateNetworkDamage(
                 riderInfo.AgentId,
                 pending,
                 isMount: true));
@@ -417,9 +421,15 @@ public class BattleDamageRouter : IBattleDamageRouter
 
     // Hints go to every peer but us; a victim that became ours during the guard epoch is queued locally.
     private void RouteNetworkDamage(
-        string authorityControllerId,
+        CoopAgentInfo victim,
         NetworkApplyBattleDamage damage)
     {
+        var agent = victim.Agent;
+        if ((agent.IsMount ? agent.RiderAgent : agent)?.Origin is CoopAgentOrigin origin
+            && army?.IsArmyParty(origin.MapEventPartyId) == true)
+            damage = damage.ForAuthority(victim);
+
+        string authorityControllerId = victim.CurrentAuthority;
         bool victimIsOurs = authorityControllerId == session.OwnControllerId;
         if (IsImpactHint(damage))
             network.SendAll(damage);
@@ -474,6 +484,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         }
         damage.AttachDecodedData(blow, collisionData);
         RecordImpactHintIfAny(damage);
+        if (damage.VictimControllerId != null && !session.IsOwn(damage.VictimControllerId)) return;
 
         bool enqueued = false;
         lock (inboundDamageGate)
@@ -506,11 +517,11 @@ public class BattleDamageRouter : IBattleDamageRouter
     {
         while (inboundDamage.TryDequeue(out NetworkApplyBattleDamage damage))
         {
-            if (!IsLocallyAuthoritativeFor(damage))
+            if (!CanHandleDamage(damage))
                 continue;
 
             bool missile = IsMissileDamage(damage);
-            if (missile || HasDeferredDamageFor(damage.VictimAgentId))
+            if (missile || WaitingForTransfer(damage) || HasDeferredDamageFor(damage.VictimAgentId))
             {
                 deferredDamage.Enqueue(new DeferredDamage(damage, missile,
                     presentationEpoch + (missile ? MinimumPresentationEpochs : 0),
@@ -533,8 +544,13 @@ public class BattleDamageRouter : IBattleDamageRouter
         return false;
     }
 
+    private bool WaitingForTransfer(NetworkApplyBattleDamage damage) =>
+        damage.VictimControllerId != null && coopMissionComponent.AgentRegistry.TryGetAgentInfo(damage.VictimAgentId, out var info)
+        && info.AuthorityRevision < damage.VictimRevision;
+
     private bool IsWaiting(DeferredDamage deferred)
     {
+        if (WaitingForTransfer(deferred.Damage)) return ElapsedSeconds(deferred.EnqueuedTimestamp) < DamageTimeoutSeconds;
         if (!deferred.NeedsPresentation)
             return false;
         if (presentationEpoch < deferred.EarliestEpoch)
@@ -588,7 +604,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         return Math.Max(MinimumFlightSeconds, Math.Min(MaximumFlightSeconds, flight));
     }
 
-    private bool IsLocallyAuthoritativeFor(NetworkApplyBattleDamage damage)
+    private bool CanHandleDamage(NetworkApplyBattleDamage damage)
     {
         if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(damage.VictimAgentId, out var info))
         {
@@ -609,7 +625,7 @@ public class BattleDamageRouter : IBattleDamageRouter
             return false;
         }
 
-        if (info.CurrentAuthority == session.OwnControllerId)
+        if (info.CurrentAuthority == session.OwnControllerId || damage.VictimControllerId != null)
             return true;
 
         // Only a handoff race sends a non-hint blow to a non-owner.
@@ -696,8 +712,16 @@ public class BattleDamageRouter : IBattleDamageRouter
             }
             return;
         }
+        if (damage.VictimControllerId != null && info.AuthorityRevision < damage.VictimRevision) return;
         if (info.CurrentAuthority != session.OwnControllerId)
         {
+            // Membership can change during presentation or while this reliable message is in flight.
+            // Forward only to a strictly newer decision, never rebroadcast an impact hint.
+            if (damage.VictimControllerId != null && info.AuthorityRevision > damage.VictimRevision)
+            {
+                network.Send(info.CurrentAuthority, damage.ForAuthority(info));
+                return;
+            }
             if (authorityWasVerified)
             {
                 Logger.Warning(

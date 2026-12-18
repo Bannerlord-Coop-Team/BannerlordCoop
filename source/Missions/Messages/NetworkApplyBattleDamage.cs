@@ -37,6 +37,20 @@ public class NetworkApplyBattleDamage : IEvent
     [ProtoMember(11)]
     public int MissileUsageIndex { get; }
 
+    // An army transfer may cross this blow. Only the addressed simulator may apply or forward it.
+    [ProtoMember(12)]
+    public string VictimControllerId { get; private set; }
+    [ProtoMember(13)]
+    public long VictimRevision { get; private set; }
+
+    internal NetworkApplyBattleDamage ForAuthority(CoopAgentInfo victim)
+    {
+        var routed = (NetworkApplyBattleDamage)MemberwiseClone();
+        routed.VictimControllerId = victim.CurrentAuthority;
+        routed.VictimRevision = victim.AuthorityRevision;
+        return routed;
+    }
+
     [ProtoIgnore]
     public Blow Blow { get; private set; }
     [ProtoIgnore]

@@ -31,12 +31,16 @@ public interface IArmyDeployment : IDisposable
     IArmyCommand Command { get; }
     void RequestReady();
     void OnFallen(Agent agent);
+    void SendHealth(Agent agent, float damage);
     IArmyDeploymentView View { get; }
     void LayoutChanged(int rebuiltSlot = -1, bool reset = false);
     void RequestClaim(int slot, bool captain);
     bool IsPlayerHero(Agent agent);
     bool IsRosterReady { get; }
     bool Contains(Agent agent);
+    bool IsArmyParty(string mapEventPartyId);
+    void RequestTransfer(int[] sources, int destination, int count);
+    void OnPuppetRegistered(CoopAgentInfo info);
     void Bind(OrderOfBattleVM view);
     void RegisterPuppet(Guid id);
     NetworkArmyRoster CreateRoster(Guid[] agents);
@@ -63,6 +67,8 @@ public class ArmyDeployment : IArmyDeployment
     private readonly HashSet<string> departed = new();
     private readonly HashSet<string> unavailable = new();
     private readonly HashSet<string> fallen = new();
+    private readonly Dictionary<Guid, float> pendingHealth = new();
+    private readonly HashSet<Guid> transferRequests = new();
     private readonly HashSet<string> recovering = new();
     private readonly HashSet<string> awaitingApplication = new();
     private readonly Dictionary<string, IArmyCommand> commands = new();
@@ -82,6 +88,7 @@ public class ArmyDeployment : IArmyDeployment
     private bool open;
     private bool dirty;
     private bool disposed;
+    private bool applyingHealth;
 
     public BattleArmy Army { get; private set; }
     public IArmyDeploymentView View { get; private set; }
@@ -129,6 +136,8 @@ public class ArmyDeployment : IArmyDeployment
         broker.Subscribe<NetworkRequestArmyPlan>(Handle_RequestPlan);
         broker.Subscribe<NetworkMissionPeerEntered>(Handle_Returned);
         broker.Subscribe<NetworkArmyMemberAbsent>(Handle_Absent);
+        broker.Subscribe<NetworkArmyHealth>(Handle_Health);
+        broker.Subscribe<NetworkArmyTransfer>(Handle_Transfer);
     }
 
     public void Dispose()
@@ -146,6 +155,8 @@ public class ArmyDeployment : IArmyDeployment
         broker.Unsubscribe<NetworkRequestArmyPlan>(Handle_RequestPlan);
         broker.Unsubscribe<NetworkMissionPeerEntered>(Handle_Returned);
         broker.Unsubscribe<NetworkArmyMemberAbsent>(Handle_Absent);
+        broker.Unsubscribe<NetworkArmyHealth>(Handle_Health);
+        broker.Unsubscribe<NetworkArmyTransfer>(Handle_Transfer);
         if (fallbackInquiry != null) InformationManager.HideInquiry();
         View = null;
     }
@@ -162,6 +173,8 @@ public class ArmyDeployment : IArmyDeployment
         foreach (var id in Army.Controllers)
             if (!session.IsOwn(id)) waitingFor.Add(id);
     }
+
+    public bool IsArmyParty(string mapEventPartyId) => armies.Any(a => a.MapEventPartyIds.Contains(mapEventPartyId));
 
     public bool Contains(Agent agent) => Army != null && agent.Origin is CoopAgentOrigin origin
         && Army.MapEventPartyIds.Contains(origin.MapEventPartyId);
@@ -330,11 +343,18 @@ public class ArmyDeployment : IArmyDeployment
     {
         if (session.IsLocalHost)
         {
+            // A peer still loading during succession may have missed the request. Collect its
+            // last plan before sending a potentially older copy from this host.
+            if (recovering.Contains(controllerId))
+            {
+                network.Send(controllerId, new NetworkRequestArmyPlan(session.InstanceId, session.OwnControllerId, recoveryEpoch));
+                return;
+            }
             foreach (var army in armies)
                 if (plans.TryGetValue(army.LeaderId, out var plan)
                     && (plan.Phase == ArmyPlanPhase.Active || army.Controllers.Contains(controllerId)))
                     network.Send(controllerId, new NetworkArmyPlan(plan.Layout, plan.HostEpoch, plan.Revision,
-                        plan.Claims, plan.Phase, departed.ToArray(), fallen.ToArray()));
+                        plan.Claims, plan.Phase, departed.ToArray(), fallen.ToArray(), plan.Transfers));
         }
         else if (IsLeader && !finished && layout != null && session.IsHostController(controllerId))
             network.Send(controllerId, layout);
@@ -393,6 +413,45 @@ public class ArmyDeployment : IArmyDeployment
             RefreshPermissions();
             RefreshLiveAuthority();
         }, context: nameof(Handle_Returned));
+    }
+
+    public void SendHealth(Agent agent, float damage)
+    {
+        if (disposed || applyingHealth || armies.Length == 0 || WaitingForArmies
+            || !registry.TryGetAgentInfo(agent, out var info) || !session.IsOwn(info.CurrentAuthority)) return;
+        var rider = agent.IsMount ? agent.RiderAgent : agent;
+        if (rider?.Origin is not CoopAgentOrigin origin || !IsArmyParty(origin.MapEventPartyId)) return;
+        network.SendAll(new NetworkArmyHealth(session.InstanceId, info.AgentId, agent.Health, damage, info.AuthorityRevision));
+    }
+
+    // The outgoing owner's last damage can cross the host decision and the next owner's first hit.
+    // Ordered delivery applies each loss once. A spawn already includes damage before its snapshot.
+    private void Handle_Health(MessagePayload<NetworkArmyHealth> payload)
+    {
+        GameThread.RunSafe(() =>
+        {
+            var update = payload.What;
+            if (disposed || update.InstanceId != session.InstanceId || !(update.Health > 0)) return;
+            if (registry.TryGetAgentInfo(update.AgentId, out var info)) ApplyHealth(info, info.Agent.Health - update.Damage, update.Revision);
+            else if (!pendingHealth.TryGetValue(update.AgentId, out var hp) || update.Health < hp)
+                pendingHealth[update.AgentId] = update.Health;
+        }, context: nameof(Handle_Health));
+    }
+
+    private void ApplyHealth(CoopAgentInfo info, float health, long revision = 0)
+    {
+        if (!info.Agent.IsActive() || info.Agent.Health <= health) return;
+        // The two individually nonlethal hits can be lethal together. Let the current simulator
+        // report the death once, using native last-hit attribution, while puppets await its death message.
+        if (health < 1)
+        {
+            if (info.AuthorityRevision >= revision && session.IsOwn(info.CurrentAuthority)) info.Agent.Die(new Blow(-1));
+            return;
+        }
+
+        applyingHealth = true;
+        try { info.Agent.Health = health; }
+        finally { applyingHealth = false; }
     }
 
     public void OnFallen(Agent agent)
@@ -541,8 +600,41 @@ public class ArmyDeployment : IArmyDeployment
         layout.Formations?.Any(f => f.Slot == claim.Slot && f.Generation == claim.Generation
             && f.Class != DeploymentFormationClass.Unset) == true;
 
+    public void RequestTransfer(int[] sources, int destination, int count)
+    {
+        if (disposed || !IsActive || !finished || string.IsNullOrEmpty(session.HostControllerId)) return;
+        var request = new NetworkArmyTransfer(session.InstanceId, session.HostEpoch, session.OwnControllerId,
+            sources, destination, count);
+        if (session.IsLocalHost) AcceptTransfer(request);
+        else network.Send(session.HostControllerId, request);
+    }
+
+    private void Handle_Transfer(MessagePayload<NetworkArmyTransfer> payload) =>
+        GameThread.RunSafe(() => AcceptTransfer(payload.What), context: nameof(Handle_Transfer));
+
+    private void AcceptTransfer(NetworkArmyTransfer request)
+    {
+        if (disposed || !session.IsLocalHost || request.InstanceId != session.InstanceId
+            || request.HostEpoch != session.HostEpoch || recovering.Count != 0
+            || !transferRequests.Add(request.RequestId)) return;
+        var army = armies.FirstOrDefault(a => a.Controllers.Contains(request.ControllerId));
+        if (army == null || !plans.TryGetValue(army.LeaderId, out var plan) || plan.Phase != ArmyPlanPhase.Active) return;
+        var moves = commands[army.LeaderId].Transfer(request);
+        if (moves != null) Publish(army, plan.Layout, plan.Claims, ArmyPlanPhase.Active, moves);
+    }
+
+    public void OnPuppetRegistered(CoopAgentInfo info)
+    {
+        if (pendingHealth.TryGetValue(info.AgentId, out var health))
+        {
+            pendingHealth.Remove(info.AgentId);
+            ApplyHealth(info, health);
+        }
+        foreach (var command in commands.Values) command.ApplyPending(info);
+    }
+
     private void Publish(BattleArmy army, NetworkArmyDeployment accepted, ArmyClaim[] claims,
-        ArmyPlanPhase phase = ArmyPlanPhase.Editing)
+        ArmyPlanPhase phase = ArmyPlanPhase.Editing, ArmyTransfer[] transfers = null)
     {
         plans.TryGetValue(army.LeaderId, out var previous);
         claims ??= Array.Empty<ArmyClaim>();
@@ -550,7 +642,8 @@ public class ArmyDeployment : IArmyDeployment
         foreach (var slot in accepted.Formations ?? Array.Empty<ArmyFormation>())
             if (slot.Captain != Guid.Empty && claims.Any(c => c.Captain && c.Slot == slot.Slot))
                 slot.Captain = Guid.Empty;
-        var plan = new NetworkArmyPlan(accepted, session.HostEpoch, (previous?.Revision ?? 0) + 1, claims, phase);
+        var plan = new NetworkArmyPlan(accepted, session.HostEpoch, (previous?.Revision ?? 0) + 1, claims, phase,
+            transfers: transfers ?? previous?.Transfers);
         if (phase == ArmyPlanPhase.Frozen)
             foreach (var id in army.Controllers)
                 if (!departed.Contains(id)) awaitingApplication.Add(id);
@@ -608,7 +701,7 @@ public class ArmyDeployment : IArmyDeployment
         if (plan.Phase == ArmyPlanPhase.Active)
         {
             commands[next.LeaderId].Bind(plan, unavailable);
-            reserves.Commit(next.Reserves);
+            if (previous?.Phase != ArmyPlanPhase.Active) reserves.Commit(next.Reserves);
         }
         if (Army?.LeaderId != next.LeaderId)
         {

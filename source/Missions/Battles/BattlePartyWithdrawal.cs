@@ -89,8 +89,7 @@ public class BattlePartyWithdrawal : IBattlePartyWithdrawal
             despawnedRiders.Add(agent);
         }
 
-        // Include adopted riders' mounts. A departed non-host's remaining horses go with it; a host's other cavalry horses
-        // stay registered so the promoted successor adopts them with their riders.
+        // Include withdrawn riders' mounts under every holder. Keep surviving cavalry together for adoption.
         foreach (var holderId in controllers)
             CleanUpDepartedMounts(holderId, despawnedRiders, allMounts: !wasHost && holderId == controllerId);
 
@@ -109,8 +108,7 @@ public class BattlePartyWithdrawal : IBattlePartyWithdrawal
             Logger.Warning("[BattleSync] Withdrawal of {Controller} matched 0 of its {Count} registered troop(s) — selection found no own-party agents; anything left is keyed to a controller that no longer answers", controllerId, stillKeyed);
     }
 
-    // [Game thread] A horse keyed to a controller that no longer answers would be unkillable everywhere (hits route to its
-    // authority), so the withdrawn riders' horses (or, with allMounts, every one of its horses) leave the registry with it.
+    // [Game thread] Remove withdrawn riders' horses and any loose horses still keyed to the departing non-host.
     private void CleanUpDepartedMounts(string controllerId, HashSet<Agent> despawnedRiders, bool allMounts)
     {
         var registry = missionComponent.AgentRegistry;
@@ -127,17 +125,18 @@ public class BattlePartyWithdrawal : IBattlePartyWithdrawal
             bool riderWithdrew = rider != null && despawnedRiders.Contains(rider);
             if (!allMounts && !riderWithdrew) continue;
 
-            // A live rider of another owner keeps the horse registered under that owner: every client resolves the same
-            // rider, so they converge on one authority, and the horse's damage routing and death broadcast keep answering.
             bool ridden = rider != null && rider.IsActive() && !riderWithdrew;
-            if (ridden
-                && registry.TryGetAgentInfo(rider, out var riderInfo)
-                && riderInfo.CurrentAuthority != controllerId
-                && registry.TryTransferAuthority(riderInfo.CurrentAuthority, info.AgentId))
+            if (ridden && registry.TryGetAgentInfo(rider, out var riderInfo))
             {
-                transferred++;
-                changedIds.Add(info.AgentId);
-                continue;
+                // An army captain can leave while still holding another party's rider and horse.
+                // The army moves both to the host together after this sweep.
+                if (riderInfo.CurrentAuthority == controllerId) continue;
+                if (registry.TryTransferAuthority(riderInfo.CurrentAuthority, info.AgentId))
+                {
+                    transferred++;
+                    changedIds.Add(info.AgentId);
+                    continue;
+                }
             }
 
             if (!ridden)

@@ -1,4 +1,8 @@
-﻿using E2E.Tests.Environment.MockEngine;
+﻿using Common.Messaging;
+using E2E.Tests.Environment.Mock;
+using E2E.Tests.Environment.MockEngine;
+using GameInterface.Services.MapEvents.Messages;
+using TaleWorlds.CampaignSystem.MapEvents;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.Players;
@@ -12,9 +16,139 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Missions;
 
+/// <summary>Exercises mounted command, damage routing and ownership changes on mission agents.</summary>
 public class ArmyCommandTests : MissionTestEnvironment
 {
     public ArmyCommandTests(ITestOutputHelper output) : base(output, numClients: 4) { }
+
+    [Fact]
+    public void InFlightBlowFollowsTransferOnceEvenWhenItBeatsTheHostDecision()
+    {
+        using var fixture = new MissionEngineFixture();
+        var (battleId, _) = SetupCoopBattle("A", "enemy", "B", "C");
+        var clients = Clients.ToArray();
+        var troopId = CreateRegisteredObject<CharacterObject>();
+        var army = new BattleArmy("A", new[] { "A", "B", "C" }, new[] { "party-B" });
+        var attackerId = Guid.NewGuid();
+        var victimId = Guid.NewGuid();
+        var controllers = new CoopBattleController[clients.Length];
+        var victims = new Agent[clients.Length];
+        var attackers = new Agent[clients.Length];
+        foreach (var i in new[] { 1, 2, 3 })
+        {
+            var client = clients[i];
+            client.Call(() =>
+            {
+                var mock = CreateConnectedMission(fixture, client, battleId);
+                controllers[i] = client.Resolve<CoopBattleController>();
+                Assert.True(client.ObjectManager.TryGetObject<MapEvent>(battleId, out var battle));
+                client.Resolve<IMessageBroker>().Publish(this, new PlayerEnteredBattle(battle, new[] { army }));
+                client.Resolve<IBattleHostRegistry>().Set(battleId, new BattleHostAssignment("A", new[] { "B", "C" }, 1));
+                Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(troopId, out var troop));
+                var origin = new CoopAgentOrigin(troop, null, -1, null, new UniqueTroopDescriptor(17), "party-B");
+                victims[i] = mock.SpawnAgent(new AgentBuildData(troop).Team(mock.AttackerTeam.Shell).TroopOrigin(origin)
+                    .Controller(i == 2 ? AgentControllerType.AI : AgentControllerType.None));
+                attackers[i] = mock.SpawnAgent(new AgentBuildData(troop).Team(mock.DefenderTeam.Shell)
+                    .Controller(i == 1 ? AgentControllerType.AI : AgentControllerType.None));
+                var registry = client.Resolve<INetworkAgentRegistry>();
+                Assert.True(registry.TryRegisterAgent("B", victimId, victims[i]));
+                Assert.True(registry.TryRegisterAgent("enemy", attackerId, attackers[i]));
+            });
+        }
+        var sender = clients[1].Resolve<MockBattleNetwork>();
+        sender.RouteMessages = false;
+        clients[1].Call(() =>
+        {
+            var blow = new Blow(attackers[1].Index) { InflictedDamage = 20, DamageType = DamageTypes.Pierce };
+            clients[1].Resolve<IMessageBroker>().Publish(this, new BattlePuppetHit(victims[1], attackers[1], blow,
+                new AttackCollisionData { InflictedDamage = 20 }));
+            controllers[1].OnPreDisplayMissionTick(0.1f);
+        });
+        var hit = Assert.Single(sender.NetworkSentMessages.GetMessages<NetworkApplyBattleDamage>());
+        Assert.Equal("B", hit.VictimControllerId);
+        var layout = new NetworkArmyDeployment(battleId, "A", 1, Array.Empty<ArmyFormation>());
+        var plan = new NetworkArmyPlan(layout, 1, 4, new[] { new ArmyClaim("C", Guid.NewGuid(), 1, 0, true) },
+            ArmyPlanPhase.Active, transfers: new[] { new ArmyTransfer(victimId, 1, (1L << 32) + (4 << 8), Guid.Empty) });
+        clients[2].Call(() => clients[2].Resolve<IMessageBroker>().Publish(this, plan));
+        sender.RouteMessages = true;
+        clients[1].Call(() => sender.Send("B", hit));
+        clients[2].Call(() => Assert.Equal(100f, victims[2].Health));
+        clients[3].Call(() =>
+        {
+            controllers[3].OnPreDisplayMissionTick(0.1f);
+            Assert.Equal(100f, victims[3].Health);
+            clients[3].Resolve<IMessageBroker>().Publish(this, plan);
+            controllers[3].OnPreDisplayMissionTick(0.1f);
+            controllers[3].OnPreDisplayMissionTick(0.1f);
+            Assert.Equal(80f, victims[3].Health);
+        });
+    }
+
+    [Fact]
+    public void HostMoveSupersedesAdoptionAndWaitsForTheConfirmedHorseDespiteLocalDismount()
+    {
+        using var fixture = new MissionEngineFixture();
+        var (battleId, _) = SetupCoopBattle("A", "enemy", "B", "C");
+        var client = Clients.Last();
+        var characterId = CreateRegisteredObject<CharacterObject>();
+        client.Call(() =>
+        {
+            var mock = fixture.CreateMission(client);
+            var battle = client.Resolve<CoopBattleController>();
+            battle.Session.TryBegin(battleId);
+            client.Resolve<IBattleHostRegistry>().Set(battleId, new BattleHostAssignment("A", new[] { "B", "C" }, 1));
+            var registry = client.Resolve<INetworkAgentRegistry>();
+            var army = new BattleArmy("A", new[] { "A", "B", "C" }, new[] { "party-B" });
+            var command = new ArmyCommand(battle.Session, client.Resolve<ICoopMissionComponent>(),
+                client.Resolve<IAgentFormationAssigner>(), client.Resolve<IPlayerManager>(), army);
+            Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(characterId, out var troop));
+            var origin = new CoopAgentOrigin(troop, null, -1, null, new UniqueTroopDescriptor(17), "party-B");
+            var rider = mock.SpawnAgent(new AgentBuildData(troop).Team(mock.AttackerTeam.Shell).TroopOrigin(origin)
+                .Controller(AgentControllerType.None));
+            var horse = mock.SpawnMount(rider);
+            rider.Formation = mock.AttackerTeam.GetFormation(FormationClass.Infantry).Shell;
+            var riderId = Guid.NewGuid();
+            var mountId = Guid.NewGuid();
+            Assert.True(registry.TryRegisterAgent("B", riderId, rider));
+            Assert.True(registry.TryGetAgentInfo(riderId, out var info));
+            var layout = new NetworkArmyDeployment(battleId, "A", 1, Array.Empty<ArmyFormation>());
+            var claims = new[] { new ArmyClaim("B", Guid.NewGuid(), 0, 0, true), new ArmyClaim("C", Guid.NewGuid(), 1, 0, true) };
+            var unavailable = new HashSet<string>();
+            command.Bind(new NetworkArmyPlan(layout, 1, 1, claims, ArmyPlanPhase.Active), unavailable);
+
+            // B disconnected after A accepted the move. Only C heard the disconnect before the decision.
+            unavailable.Add("B");
+            Assert.True(registry.TryTransferAuthority("A", riderId));
+            rider.MountAgent = null;
+            rider.IsRunningAway = true;
+            const long revision = (1L << 32) + (2 << 8);
+            var move = new ArmyTransfer(riderId, 1, revision, mountId);
+            command.Bind(new NetworkArmyPlan(layout, 1, 2, claims, ArmyPlanPhase.Active, transfers: new[] { move }), unavailable);
+            Assert.Equal("A", info.CurrentAuthority);
+            Assert.True(registry.TryRegisterAgent("A", mountId, horse));
+            Assert.True(registry.TryGetAgentInfo(mountId, out var mount));
+            command.ApplyPending(mount);
+            Assert.Equal(("C", revision), (info.CurrentAuthority, info.AuthorityRevision));
+            Assert.Equal(("C", revision), (mount.CurrentAuthority, mount.AuthorityRevision));
+            Assert.Equal(1, (int)rider.Formation.FormationIndex);
+            Assert.False(rider.IsRunningAway);
+
+            // The next decision explicitly moves only the rider, even on a still-mounted peer.
+            rider.MountAgent = horse;
+            var dismounted = new ArmyTransfer(riderId, 2, revision + 256, Guid.Empty);
+            command.Bind(new NetworkArmyPlan(layout, 1, 3, claims, ArmyPlanPhase.Active, transfers: new[] { dismounted }), unavailable);
+            Assert.Equal("A", info.CurrentAuthority);
+            Assert.Equal(("C", revision), (mount.CurrentAuthority, mount.AuthorityRevision));
+
+            // Recovery advances movement authority without undoing a panic after that transfer.
+            rider.Formation = null;
+            rider.IsRunningAway = true;
+            command.Bind(new NetworkArmyPlan(layout, 2, 4, claims, ArmyPlanPhase.Active, transfers: new[] { dismounted }), unavailable);
+            Assert.Equal(2L << 32, info.AuthorityRevision);
+            Assert.True(rider.IsRunningAway);
+            Assert.Null(rider.Formation);
+        });
+    }
 
     [Fact]
     public void MountedTroopFollowsCaptainThenLeaderAndHostWithoutMovingItsPlayerOrChangingItsParty()

@@ -25,8 +25,11 @@ public class NetworkArmyPlan : IEvent
     [ProtoMember(6)] public readonly string[] Departed;
     [ProtoMember(7)] public readonly string[] Fallen;
 
+    [ProtoMember(8)] public readonly ArmyTransfer[] Transfers;
+
     public NetworkArmyPlan(NetworkArmyDeployment layout, int hostEpoch, int revision, ArmyClaim[] claims,
-        ArmyPlanPhase phase = ArmyPlanPhase.Editing, string[] departed = null, string[] fallen = null)
+        ArmyPlanPhase phase = ArmyPlanPhase.Editing, string[] departed = null, string[] fallen = null,
+        ArmyTransfer[] transfers = null)
     {
         Layout = layout;
         HostEpoch = hostEpoch;
@@ -35,6 +38,7 @@ public class NetworkArmyPlan : IEvent
         Phase = phase;
         Departed = departed;
         Fallen = fallen;
+        Transfers = transfers;
     }
 }
 

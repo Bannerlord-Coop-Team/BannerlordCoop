@@ -297,7 +297,8 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
                 siegeEquipmentGrant: agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty
                     ? Guid.Empty : info.SiegeEquipmentGrant,
                 siegeEquipmentGrantRevision: info.SiegeEquipmentGrantRevision,
-                shipId: coopMissionComponent.ShipRegistry?.GetShipIdOf(agent.Formation) ?? Guid.Empty));
+                shipId: coopMissionComponent.ShipRegistry?.GetShipIdOf(agent.Formation) ?? Guid.Empty,
+                mountHealth: mountInfo?.Agent?.Health ?? 0));
         }
         return records;
     }

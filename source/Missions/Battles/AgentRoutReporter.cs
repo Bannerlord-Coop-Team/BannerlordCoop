@@ -102,7 +102,7 @@ public class AgentRoutReporter : IAgentRoutReporter
             Logger.Debug("[DeathDiag] Broadcasting rout of agent {AgentId} to the battle mesh", info.AgentId);
             network.SendAll(new NetworkBattleAgentRouted(info.AgentId));
 
-            lifecycle.RecordRoutedHealth(payload.What.Agent);
+            lifecycle.RecordRoutedHealth(payload.What.Agent, ownsHealth: true);
             casualties.Forget(info.AgentId);
             registry.RemoveAgent(info.AgentId);
         });

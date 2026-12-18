@@ -40,6 +40,7 @@ public class PuppetRoutApplier : IPuppetRoutApplier
     private readonly ICoopMissionComponent coopMissionComponent;
     private readonly ICasualtyAttributionMap casualties;
     private readonly IBattleAgentFader fader;
+    private readonly IBattleInstanceLifecycle lifecycle;
     private readonly HashSet<Guid> pendingRouts = new HashSet<Guid>();
     // One record per agent across every retreat source: the highest authority revision wins, then the last one received.
     private readonly Dictionary<Guid, (bool Panicked, bool IsRunningAway, long AuthorityRevision)> pendingRetreats =
@@ -49,12 +50,14 @@ public class PuppetRoutApplier : IPuppetRoutApplier
         IMessageBroker messageBroker,
         ICoopMissionComponent coopMissionComponent,
         ICasualtyAttributionMap casualties,
-        IBattleAgentFader fader)
+        IBattleAgentFader fader,
+        IBattleInstanceLifecycle lifecycle = null)
     {
         this.messageBroker = messageBroker;
         this.coopMissionComponent = coopMissionComponent;
         this.casualties = casualties;
         this.fader = fader;
+        this.lifecycle = lifecycle;
 
         messageBroker.Subscribe<NetworkBattleAgentFleeing>(Handle_NetworkBattleAgentFleeing);
         messageBroker.Subscribe<NetworkBattleAgentRetreatState>(Handle_NetworkBattleAgentRetreatState);
@@ -183,6 +186,7 @@ public class PuppetRoutApplier : IPuppetRoutApplier
         // FadeOut AVEs on a torn-down horse); a leftover riderless horse is handled by the mount sync.
         if (agent != null && agent.IsActive() && agent.Health > 0)
         {
+            lifecycle?.RecordRoutedHealth(agent, ownsHealth: false);
             bool hideMount = agent.HasMount && agent.MountAgent != null && agent.MountAgent.IsActive();
             fader.FadeOut(agent, hideInstantly: true, hideMount);
         }
