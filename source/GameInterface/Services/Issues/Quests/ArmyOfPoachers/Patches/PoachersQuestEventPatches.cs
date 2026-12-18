@@ -92,31 +92,34 @@ internal class PoachersQuestEventPatches
 
     [HarmonyPatch(typeof(MapEvent), nameof(MapEvent.FinalizeEventAux))]
     [HarmonyPrefix]
-    private static void BattleFinalizingPrefix(MapEvent __instance, bool __runOriginal, out Dictionary<Quest, bool?> __state)
+    private static void BattleFinalizingPrefix(MapEvent __instance, bool __runOriginal, out Dictionary<Quest, ArmyOfPoachersBattleEnd> __state)
     {
         __state = null;
         if (ModInformation.IsClient || !__runOriginal || __instance.IsFinalized) return;
 
-        var outcomes = new Dictionary<Quest, bool?>();
+        var outcomes = new Dictionary<Quest, ArmyOfPoachersBattleEnd>();
         RunAsOwners(quest =>
         {
             var poachers = quest._poachersParty?.Party;
             if (poachers == null || !__instance.InvolvedParties.Contains(poachers)) return;
 
             var ownerParty = MobileParty.MainParty?.Party;
-            if (ownerParty != null && __instance.InvolvedParties.Contains(ownerParty))
-                outcomes[quest] = __instance.HasWinner && ownerParty.Side == __instance.WinningSide;
-            else if (quest._isReadyToBeFinalized)
-                outcomes[quest] = false;
-            else if (__instance.HasWinner && poachers.Side != __instance.WinningSide)
-                outcomes[quest] = null;
+            var ownerInvolved = ownerParty != null && __instance.InvolvedParties.Contains(ownerParty);
+            var ownerWon = ownerInvolved && __instance.HasWinner && ownerParty.Side == __instance.WinningSide;
+            var outcome = ArmyOfPoachersBattleService.ClassifyBattleEnd(
+                ownerInvolved: ownerInvolved,
+                ownerWon: ownerWon,
+                readyToBeFinalized: quest._isReadyToBeFinalized,
+                poachersLost: __instance.HasWinner && poachers.Side != __instance.WinningSide);
+            if (outcome != ArmyOfPoachersBattleEnd.Ignored)
+                outcomes[quest] = outcome;
         });
         __state = outcomes;
     }
 
     [HarmonyPatch(typeof(MapEvent), nameof(MapEvent.FinalizeEventAux))]
     [HarmonyPostfix]
-    private static void BattleFinalizedPostfix(MapEvent __instance, bool __runOriginal, Dictionary<Quest, bool?> __state)
+    private static void BattleFinalizedPostfix(MapEvent __instance, bool __runOriginal, Dictionary<Quest, ArmyOfPoachersBattleEnd> __state)
     {
         if (!__runOriginal || !__instance.IsFinalized || __state == null || __state.Count == 0) return;
 
@@ -124,20 +127,26 @@ internal class PoachersQuestEventPatches
         foreach (var outcome in __state)
         {
             var quest = outcome.Key;
-            if (outcome.Value == false && TryGetOwner(quest, out var owner) && owner.IsPrisoner &&
+            if (outcome.Value == ArmyOfPoachersBattleEnd.Lost && TryGetOwner(quest, out var owner) && owner.IsPrisoner &&
                 owner.PartyBelongedToAsPrisoner == quest._poachersParty?.Party)
                 EndCaptivityAction.ApplyByPeace(owner);
         }
 
         RunAsOwners(quest =>
         {
-            if (!__state.TryGetValue(quest, out var won)) return;
-            if (!won.HasValue)
-                quest.CompleteQuestWithCancel();
-            else if (won.Value)
-                quest.QuestSuccessWithPlayerDefeatedPoachers();
-            else
-                quest.QuestFailWithPlayerDefeatedAgainstPoachers();
+            if (!__state.TryGetValue(quest, out var end)) return;
+            switch (end)
+            {
+                case ArmyOfPoachersBattleEnd.Cancelled:
+                    quest.CompleteQuestWithCancel();
+                    break;
+                case ArmyOfPoachersBattleEnd.Won:
+                    quest.QuestSuccessWithPlayerDefeatedPoachers();
+                    break;
+                case ArmyOfPoachersBattleEnd.Lost:
+                    quest.QuestFailWithPlayerDefeatedAgainstPoachers();
+                    break;
+            }
         });
     }
 

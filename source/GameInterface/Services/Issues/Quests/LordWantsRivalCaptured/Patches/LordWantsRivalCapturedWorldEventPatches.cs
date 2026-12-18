@@ -1,11 +1,11 @@
 ﻿using Common;
+using GameInterface.Services.Issues.Framework;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -88,30 +88,6 @@ internal class LordWantsRivalCapturedClientListenerPatches
 [HarmonyPatch(typeof(Quest))]
 internal static class LordWantsRivalCapturedCaptureLifecyclePatches
 {
-    // PartyBase.MainParty dereferences the owner's party before vanilla checks whether the giver captured the rival.
-    [HarmonyPatch(nameof(Quest.OnPrisonerTaken))]
-    [HarmonyTranspiler]
-    private static IEnumerable<CodeInstruction> OnPrisonerTakenTranspiler(IEnumerable<CodeInstruction> instructions)
-    {
-        var code = instructions.ToList();
-        var getter = AccessTools.PropertyGetter(typeof(PartyBase), nameof(PartyBase.MainParty));
-        var count = code.Count(instruction => instruction.Calls(getter));
-        if (count != 1) throw new InvalidOperationException($"Expected one rival capture check against PartyBase.MainParty, found {count}.");
-        return code.MethodReplacer(getter, AccessTools.Method(typeof(LordWantsRivalCapturedCaptureLifecyclePatches), nameof(OwnerParty)));
-    }
-
-    private static PartyBase OwnerParty() => MobileParty.MainParty?.Party;
-
-    [HarmonyPatch(nameof(Quest.OnHeroPrisonerReleased))]
-    [HarmonyPrefix]
-    private static void OnHeroPrisonerReleasedPrefix(Hero prisoner)
-    {
-        if (ModInformation.IsServer && ContainerProvider.TryResolve<LordWantsRivalCapturedFinalizationProofStrategy>(out var strategy))
-        {
-            strategy.ClearTargetPendingCaptures(prisoner);
-        }
-    }
-
     [HarmonyPatch(nameof(Quest.OnPrisonerTaken))]
     [HarmonyPrefix]
     private static void OnPrisonerTakenPrefix(Hero prisoner)
@@ -121,6 +97,30 @@ internal static class LordWantsRivalCapturedCaptureLifecyclePatches
             strategy.ClearTargetPendingCaptures(prisoner);
         }
     }
+
+    // PartyBase.MainParty dereferences the owner's party before vanilla checks whether the giver captured the rival, so it reads a null-safe owner party instead.
+    [HarmonyPatch(nameof(Quest.OnPrisonerTaken))]
+    [HarmonyTranspiler]
+    private static IEnumerable<CodeInstruction> OnPrisonerTakenTranspiler(IEnumerable<CodeInstruction> instructions) =>
+        IssueTranspilerHelper.ReplaceSingleCall(instructions,
+            AccessTools.PropertyGetter(typeof(PartyBase), nameof(PartyBase.MainParty)),
+            AccessTools.Method(typeof(LordWantsRivalCapturedCaptureLifecyclePatches), nameof(OwnerParty)));
+
+    private static PartyBase OwnerParty() => MobileParty.MainParty?.Party;
+
+    [HarmonyPatch(nameof(Quest.OnHeroPrisonerReleased))]
+    [HarmonyPrefix]
+    private static bool OnHeroPrisonerReleasedPrefix(Hero prisoner)
+    {
+        if (ModInformation.IsServer && ContainerProvider.TryResolve<LordWantsRivalCapturedFinalizationProofStrategy>(out var strategy))
+        {
+            strategy.ClearTargetPendingCaptures(prisoner);
+        }
+
+        // Vanilla reads the owner's prison roster before it checks who was released.
+        return MobileParty.MainParty != null;
+    }
+
 }
 
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]

@@ -29,8 +29,8 @@ internal class CapturedByBountyHuntersOutcomePatches
         {
             var owner = Hero.MainHero;
 
-            // An owner without a party would be checked against the party of whoever ended the battle, so their two
-            // vanilla branches are decided here. Losing the hideout battle removes the owner's party before it ends.
+            // Vanilla can't tie the battle to an owner who has left their party, so their two vanilla branches are
+            // decided here. Losing the hideout battle removes the owner's party before it ends.
             if (owner?.PartyBelongedTo == null)
             {
                 if (mapEvent.MapEventSettlement == quest._questHideout && WasCapturedLosingThisAssault(owner, mapEvent))
