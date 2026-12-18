@@ -909,14 +909,12 @@ public class GauntletWidgetAdapterTests
 
     [Theory]
     [InlineData("text")]
-    [InlineData("slider")]
     [InlineData("scroll_vertical")]
     [InlineData("scroll_horizontal")]
     public void SelectedScopeDoesNotAdvertiseOrDispatchUnprovenNonButtonActions(string action)
     {
         var context = Context();
-        Widget widget = action == "text" ? (Widget)new EditableTextWidget(context) :
-            action == "slider" ? new SliderWidget(context) : new ScrollablePanel(context)
+        Widget widget = action == "text" ? (Widget)new EditableTextWidget(context) : new ScrollablePanel(context)
             {
                 VerticalScrollbar = new ScrollbarWidget(context), HorizontalScrollbar = new ScrollbarWidget(context),
             };
@@ -929,6 +927,37 @@ public class GauntletWidgetAdapterTests
         Assert.Equal("unsupported_action", Assert.Throws<UiAutomationException>(() =>
             adapter.Act(new UiWidget { Native = widget, Layer = screen.Layer }, action, "new", 0.5, scoped: true)).Code);
         Assert.Null(context.EventManager.FocusedWidget);
+    }
+
+    [Fact]
+    public void ScopedSliderUnderBlockingSceneLayerKeepsNotifyingItsBindingWithTheHandleOverItsCenter()
+    {
+        var context = Context();
+        var slider = new SliderWidget(context) { Size = new Vector2(200, 40), MaxValueFloat = 100, IsDiscrete = true };
+        var handle = new ImageWidget(context) { Size = new Vector2(20, 40), Left = 90 };
+        slider.AddChild(handle);
+        context.Root.AddChild(slider);
+        context.Root.UpdatePosition();
+        using var screen = new TestScreenScope(context);
+        var scene = new UnknownLayer();
+        scene.IsActive = true;
+        scene.InputRestrictions.SetInputRestrictions(true, TaleWorlds.Library.InputUsageMask.Mouse);
+        scene.InputRestrictions.Order = -1;
+        ScreenManager.TopScreen._layers.Insert(0, scene);
+        ScreenManager._isSortedActiveLayersDirty = true;
+        Assert.False(adapter.Read().ScopeComplete);
+        var ui = new LiveTestUi(adapter);
+        var bound = new List<int>();
+        slider.intPropertyChanged += (_, name, value) => { if (name == "ValueInt") bound.Add(value); };
+
+        foreach (int value in new[] { 50, 75 })
+        {
+            var snapshot = ui.Inspect(null, 0, ui.Discover().Layers.Single(l => l.Selectable).Layer);
+            Assert.Same(handle, context.EventManager.GetWidgetAtPositionForEvent(GauntletEvent.MousePressed, new Vector2(100, 20)));
+            ui.Act(snapshot.Snapshot, snapshot.Elements.Single(e => e.Widget.Native == slider).Reference, "slider", null, value);
+        }
+
+        Assert.Equal(new[] { 50, 75 }, bound);
     }
 
     private sealed class UnknownButton : ButtonWidget

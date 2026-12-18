@@ -193,9 +193,9 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
     {
         if (IsSupportedButton(widget))
             return ((ButtonWidget)widget).IsToggle ? new[] { "click", "toggle" } : new[] { "click" };
+        if (widget is SliderWidget slider && !slider.Locked) return new[] { "slider" };
         if (scoped) return Array.Empty<string>();
         if (widget.GetType() == typeof(EditableTextWidget)) return new[] { "text" };
-        if (widget is SliderWidget slider && !slider.Locked) return new[] { "slider" };
         if (widget is ScrollablePanel panel)
         {
             var actions = new List<string>();
@@ -317,7 +317,8 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
         }
         var kind = widget is ScrollablePanel ? GauntletEvent.MouseScroll : GauntletEvent.MousePressed;
         var hit = widget.EventManager.GetWidgetAtPositionForEvent(kind, point);
-        if (widget is ScrollablePanel)
+        // Pressing a slider's own handle moves it, and the handle covers the centre at half value.
+        if (widget is ScrollablePanel || widget is SliderWidget)
         {
             for (int i = 0; hit != null && i <= MaximumDepth; i++, hit = hit.ParentWidget)
                 if (hit == widget) return true;
