@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.Locations;
 using E2E.Tests.Util;

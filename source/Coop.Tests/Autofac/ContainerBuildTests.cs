@@ -1,6 +1,7 @@
 ﻿using Common;
 using Autofac;
 using Common.Commands;
+using Coop.Api.Commands;
 using Common.LogicStates;
 using Common.Network;
 using Common.Network.Session;

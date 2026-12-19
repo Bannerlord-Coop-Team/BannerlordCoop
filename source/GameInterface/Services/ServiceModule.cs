@@ -1,7 +1,7 @@
 ﻿using Autofac;
 using Common.Audit;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.Alleys.Handlers;
 using GameInterface.Services.Locations.Conversations;

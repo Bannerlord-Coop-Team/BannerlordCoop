@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using Coop.Core.Server.Services.MobileParties;
 using GameInterface.Services.MobileParties.Messages;

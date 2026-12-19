@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Missions.Messages;
 using TaleWorlds.CampaignSystem;
 using Xunit.Abstractions;

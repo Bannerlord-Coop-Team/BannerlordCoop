@@ -1,8 +1,8 @@
 ﻿using Autofac;
 using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.LogicStates;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Network.Session;
@@ -150,7 +150,6 @@ public class ServerModule : CommonModule
 
         // Pauses time while a peer's packet queue is overloaded (slow client catching up). Constructed
         // as a CoopServer dependency, so it registers its unpause policy when the server is built.
-        builder.RegisterType<PeerTerminator>().As<IPeerTerminator>().InstancePerDependency();
         builder.RegisterType<OverloadedPeerManager>().As<IOverloadedPeerManager>().InstancePerLifetimeScope().AutoActivate();
 
         // Drops a silent battle host with a successor waiting; CoopServer runs it each Update.

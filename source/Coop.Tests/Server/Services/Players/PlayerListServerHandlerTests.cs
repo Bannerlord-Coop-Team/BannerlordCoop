@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Tests.Mocks;
 using Common.Network;

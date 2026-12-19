@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Text;
+using Coop.Api.Commands;
 
 namespace Common.Commands;
 
