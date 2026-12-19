@@ -26,8 +26,8 @@ internal class FieldBattleMissionInitializer : IBattleMissionInitializer
         IMapScene mapSceneWrapper = Campaign.Current.MapSceneWrapper;
         MapPatchData mapPatchAtPosition = mapSceneWrapper.GetMapPatchAtPosition(position);
 
-        // The dedicated server's map scene has no battle terrain index map, so its lookup is always default and every
-        // field battle would get the same scene. Use the requester's patch instead, as a host with the real map would.
+        // The dedicated server's map scene has no battle terrain index map, so its lookup returns the default patch
+        // wherever the battle is. Use the requester's patch instead, as a host with the real map would.
         if (mapPatchAtPosition.Equals(default(MapPatchData)))
         {
             if (requesterMapPatch is MapPatchData requested)
