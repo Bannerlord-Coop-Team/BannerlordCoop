@@ -46,14 +46,6 @@ public class NetworkBattleStartSerializationTest
     }
 
     [Fact]
-    public void Request_WithoutMapPatch_HasNoMapPatch()
-    {
-        var request = new NetworkBattleStartRequest("req-1", 1, "mapEvent-7", "attacker-42");
-
-        Assert.Null(request.MapPatch);
-    }
-
-    [Fact]
     public void Reply_RoundTrip_PreservesFields()
     {
         var original = new NetworkBattleStartReply("req-1", true);

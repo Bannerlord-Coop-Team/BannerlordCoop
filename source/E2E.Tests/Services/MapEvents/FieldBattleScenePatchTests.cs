@@ -81,7 +81,7 @@ public class FieldBattleScenePatchTests : MapEventTestBase
             .RequestBlocking(BattleStartMode.Mission, battle.MapEventId, battle.AttackerPartyId));
 
         Assert.False(accepted);
-        // The server sent a refusal for this request, so it did not just time out.
+        // The server refused this request.
         Assert.False(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
         var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBattleStartRequest>());
         Assert.Equal(RequesterPatch.sceneIndex, request.MapPatchSceneIndex);
