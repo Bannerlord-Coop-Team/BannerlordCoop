@@ -194,6 +194,21 @@ internal class LocationCharacterGuardPatches
         return locationCharacter?.AgentOrigin is PartyAgentOrigin origin && origin.Party == PartyBase.MainParty;
     }
 
+    // An entry is bound when a live mission agent carries its origin — the same reference-identity
+    // rule native bookkeeping uses (MissionAgentHandler.IsAlreadySpawned).
+    internal static bool IsBoundToLiveAgent(LocationCharacter locationCharacter)
+    {
+        var mission = Mission.Current;
+        if (mission == null) return false;
+
+        foreach (var agent in mission.Agents)
+        {
+            if (agent.Origin == locationCharacter.AgentOrigin)
+                return true;
+        }
+        return false;
+    }
+
     // On clients an ambient NPC's origin isn't always in the location's character list, so vanilla's
     // GetLocationCharacter returns null and the door-picking AI NREs on locationCharacter.FixedLocation.
     // Report the passage as unavailable so the agent just skips the door this tick.

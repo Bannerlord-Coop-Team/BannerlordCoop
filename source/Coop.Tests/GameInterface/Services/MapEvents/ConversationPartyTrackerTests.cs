@@ -1,4 +1,4 @@
-using GameInterface.Services.MapEvents;
+﻿using GameInterface.Services.MapEvents;
 using Xunit;
 
 namespace Coop.Tests.GameInterface.Services.MapEvents;
