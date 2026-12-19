@@ -1,5 +1,6 @@
 ﻿using Common.Logging;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Serilog;
 
 namespace Common.Tests.Utils;

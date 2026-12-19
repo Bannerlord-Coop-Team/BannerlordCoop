@@ -1,7 +1,7 @@
 ﻿using Common;
 using GameInterface.Services.Inventory.Interfaces;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.ItemRosters.Messages;
 using GameInterface.Services.ItemRosters.Patches;
 using GameInterface.Services.ObjectManager;

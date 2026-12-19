@@ -1,5 +1,5 @@
 ﻿#if DEBUG
-using Common.Commands;
+using Coop.Api.Commands;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Naval;

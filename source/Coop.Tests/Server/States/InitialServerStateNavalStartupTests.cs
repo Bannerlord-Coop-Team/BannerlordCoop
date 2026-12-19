@@ -1,6 +1,7 @@
 ﻿#if DEBUG
 using Common;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Core.Common.Session;
 using Coop.Core.Server;
 using Coop.Core.Server.Services.Save;

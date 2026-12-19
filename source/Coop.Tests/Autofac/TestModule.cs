@@ -1,5 +1,5 @@
 ﻿using Autofac;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Tests.Utils;
 using Coop.Core.Common.Configuration;

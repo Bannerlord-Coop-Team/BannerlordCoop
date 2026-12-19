@@ -1,5 +1,5 @@
 ﻿#if COOP_NAVAL && DEBUG
-using Common.Commands;
+using Coop.Api.Commands;
 using HarmonyLib;
 using Missions.Naval;
 using Moq;

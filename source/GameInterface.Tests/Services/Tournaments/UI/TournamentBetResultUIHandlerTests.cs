@@ -1,5 +1,5 @@
 using GameInterface.Services.Tournaments.Messages;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Tournaments.UI;
 using Moq;
 using Xunit;

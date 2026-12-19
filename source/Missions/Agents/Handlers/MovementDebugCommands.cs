@@ -1,6 +1,6 @@
 ﻿#if DEBUG
 using System;
-using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface;
 using GameInterface.Services.MapEvents.TroopSupply;
 using Missions.Battles;
