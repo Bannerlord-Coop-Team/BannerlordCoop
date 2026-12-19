@@ -107,17 +107,15 @@ public class IdempotentCleanupTests : MapEventTestBase
             Server.Call(() =>
             {
                 Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventContext.MapEventId, out var mapEvent));
-                var handler = Server.Resolve<BattleFinalizeHandler>();
-                var finalize = AccessTools.Method(typeof(BattleFinalizeHandler), "FinalizeAndCollectPlayers");
+                var finalizer = Server.Resolve<IServerMapEventFinalizer>();
 
                 failNextFinalizeEventAux = true;
                 finalizeEventAuxAttempts = 0;
-                finalize.Invoke(handler, new object?[] { mapEvent, null });
 
+                Assert.False(finalizer.TryFinalize(mapEvent));
                 Assert.False(mapEvent.IsFinalized);
 
-                finalize.Invoke(handler, new object?[] { mapEvent, null });
-
+                Assert.True(finalizer.TryFinalize(mapEvent));
                 Assert.True(mapEvent.IsFinalized);
                 Assert.Equal(2, finalizeEventAuxAttempts);
             }, MapEventDisabledMethods);

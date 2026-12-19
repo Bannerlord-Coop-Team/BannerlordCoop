@@ -31,6 +31,7 @@ using GameInterface.Services.Education.Interfaces;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.Locations.Hosting;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Participation;
@@ -177,6 +178,7 @@ internal abstract class TestComponentBase
         RegisterMock<INavalNpcFleetAttemptTracker>(builder);
         // ServerBattleCompletionHandler holds a refused finalize back while the battle mode is busy.
         RegisterMock<IStalledMapEventResolver>(builder);
+        RegisterMock<IServerMapEventFinalizer>(builder);
         // LocationHostHandler (MissionModule, auto-activated) needs its registry the same way.
         RegisterMock<ILocationHostRegistry>(builder);
         // AgentHitSoundFixtureHandler (MissionModule, auto-activated in DEBUG) needs the args factory,

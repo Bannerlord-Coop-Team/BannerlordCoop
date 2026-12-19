@@ -534,10 +534,9 @@ public class BattleAbandonmentTests : MissionTestEnvironment
             });
         }
 
-        // Nothing resolved or finalized the event server-side: no conclusion, no finalize attempt, and
-        // FinalizeEventAux never ran (its server postfix would have published MapEventFinalized).
+        // Nothing resolved or finalized the event server-side: no conclusion, and FinalizeEventAux never ran (its
+        // server postfix would have published MapEventFinalized).
         Assert.Empty(Server.InternalMessages.GetMessages<MapEventConcluded>());
-        Assert.Empty(Server.InternalMessages.GetMessages<MapEventFinalizeAttempted>());
         Assert.Empty(Server.InternalMessages.GetMessages<MapEventFinalized>());
     }
 

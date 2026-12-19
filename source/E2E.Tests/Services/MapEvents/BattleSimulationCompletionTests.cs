@@ -152,14 +152,12 @@ public class BattleSimulationCompletionTests : MapEventTestBase
                 // This thread is the game thread here, so the tick's expiry ran inline and left nothing queued.
                 Assert.Equal(0, Server.PendingGameThreadActionCount);
                 Assert.Single(expiries);
-                Assert.Empty(Server.InternalMessages.GetMessages<MapEventFinalizeAttempted>());
                 Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _),
                     "the expired join applied the refusal under the simulation");
 
                 broker.Publish(client.NetPeer, new NetworkCancelBattleSimulation(context.MapEventId));
 
                 Assert.Single(Server.InternalMessages.GetMessages<PlayerLeaveBattleAttempted>());
-                Assert.Single(Server.InternalMessages.GetMessages<MapEventFinalizeAttempted>());
                 Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _),
                     "the cancelled simulation left the refused battle open");
             }, MapEventDisabledMethods);
@@ -197,13 +195,13 @@ public class BattleSimulationCompletionTests : MapEventTestBase
         }, undecidedRounds);
         // Other handlers queue their own disconnect cleanup; none of it applies the refusal.
         Server.PumpGameThread();
-        Assert.Empty(Server.InternalMessages.GetMessages<MapEventFinalizeAttempted>());
+        Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _),
+            "a disconnect cleanup applied the refusal");
 
         Server.Call(() =>
         {
             Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick());
 
-            Assert.Single(Server.InternalMessages.GetMessages<MapEventFinalizeAttempted>());
             Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _),
                 "the disconnect's cancelled simulation left the refused battle open");
         }, undecidedRounds);

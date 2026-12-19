@@ -341,7 +341,8 @@ internal class CraftingCampaignBehaviorCraftingHandler : IHandler
                 craftingOrder,
                 craftedItem,
                 craftingHero,
-                playerHero));
+                playerHero,
+                weaponModifier));
 
             gainedXp = craftingOrder.GetOrderExperience(craftedItem, weaponModifier) + Campaign.Current.Models.SmithingModel.GetSkillXpForSmithingInCraftingOrderMode(craftedItem);
         }

@@ -6,6 +6,7 @@ using Coop.Core.Server.Services.Instances.Handlers;
 using Coop.Tests.Mocks;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -20,7 +21,6 @@ using Moq;
 using Serilog;
 using System;
 using System.Diagnostics;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
@@ -39,6 +39,10 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
 
     private readonly TestMessageBroker broker = new();
     private readonly Mock<IBattleHostRegistry> hostRegistry = new();
+    private readonly Mock<IServerMapEventFinalizer> finalizer = new();
+    private int finalizeAttempts;
+    // The finalizer mock reports a failed finalize unless a test changes this.
+    private bool finalizeSucceeds;
     private readonly BattleCompletionTracker tracker = new();
     private readonly TestNetwork network = new();
     private readonly PlayerManager playerManager;
@@ -62,6 +66,9 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         var mapEvent = this.mapEvent;
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(MapEventId, out mapEvent)).Returns(true);
         objectManager.Setup(manager => manager.TryGetObject(MapEventId, out mapEvent)).Returns(true);
+        finalizer.Setup(f => f.TryFinalize(It.IsAny<MapEvent>()))
+            .Callback(() => finalizeAttempts++)
+            .Returns(() => finalizeSucceeds);
 
         handler = new ServerBattleCompletionHandler(
             broker,
@@ -72,7 +79,8 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
             hostRegistry.Object,
             tracker,
             Mock.Of<IBattleTroopReserveBuilder>(),
-            Mock.Of<IStalledMapEventResolver>());
+            Mock.Of<IStalledMapEventResolver>(),
+            finalizer.Object);
 
         hostPeer = RegisterPlayer(HostControllerId, "127.0.0.2");
         leaderPeer = RegisterPlayer(LeaderControllerId, "127.0.0.3");
@@ -94,11 +102,11 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         SetAssignment(keptAfterResult: false);
         Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
         Retreats(leaderPeer, LeaderControllerId);
-        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+        Assert.Equal(0, finalizeAttempts);
 
         Retreats(hostPeer, HostControllerId);
 
-        Assert.Single(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+        Assert.Equal(1, finalizeAttempts);
         // This fixture's finalize does not run, so the battle stays open and its fence rolls back.
         var diagnostics = missionManager.GetDiagnostics();
         Assert.Equal(0, diagnostics.ConcludingInstances);
@@ -115,12 +123,12 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
         Retreats(leaderPeer, LeaderControllerId);
         Retreats(hostPeer, HostControllerId);
-        Assert.Single(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
-        broker.Subscribe<MapEventFinalizeAttempted>(FinalizeOnTheSecondAttempt);
+        Assert.Equal(1, finalizeAttempts);
+        finalizeSucceeds = true;
 
         Publish(this, new CampaignTick());
 
-        Assert.Equal(2, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
+        Assert.Equal(2, finalizeAttempts);
         Assert.Equal(1, missionManager.GetDiagnostics().ConclusionTombstones);
         Assert.False(tracker.CanApplyRefusedFinalize(MapEventId));
     }
@@ -142,21 +150,21 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         var reservationId = Guid.NewGuid();
         Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, reservationId));
         Publish(this, new BattleJoinCancelled(MapEventId, JoinerControllerId, reservationId));
-        Assert.Equal(5, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
+        Assert.Equal(5, finalizeAttempts);
 
         for (int tick = 0; tick < 10; tick++)
             Publish(this, new CampaignTick());
 
-        Assert.Equal(5, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
+        Assert.Equal(5, finalizeAttempts);
         // A battle event past the cap still tries once, but nothing queues another retry.
         var lateReservationId = Guid.NewGuid();
         Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, lateReservationId));
         Publish(this, new BattleJoinCancelled(MapEventId, JoinerControllerId, lateReservationId));
-        Assert.Equal(6, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
+        Assert.Equal(6, finalizeAttempts);
         for (int tick = 0; tick < 10; tick++)
             Publish(this, new CampaignTick());
 
-        Assert.Equal(6, broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count());
+        Assert.Equal(6, finalizeAttempts);
         Assert.True(tracker.CanApplyRefusedFinalize(MapEventId));
     }
 
@@ -172,12 +180,12 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Retreats(hostPeer, HostControllerId);
         Assert.True(missionManager.TryBeginEmptyInstanceConclusion(MapEventId));
         Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
-        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+        Assert.Equal(0, finalizeAttempts);
 
         Publish(this, new BattleStateChangeProcessed(MapEventId, BattleState.None, applied: false));
         Publish(this, new CampaignTick());
 
-        Assert.Single(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+        Assert.Equal(1, finalizeAttempts);
     }
 
     // A refusal recorded for an already empty mission gets no later departure to apply it, so recording applies it.
@@ -188,11 +196,11 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         SetAssignment(keptAfterResult: false);
         Retreats(hostPeer, HostControllerId);
         Retreats(leaderPeer, LeaderControllerId);
-        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+        Assert.Equal(0, finalizeAttempts);
 
         Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
 
-        Assert.Single(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+        Assert.Equal(1, finalizeAttempts);
     }
 
     // A kept host's result that the leader contradicts is not settled when the mission empties: Q7 concludes it later.
@@ -211,14 +219,14 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Publish(this, new BattleHostAssignmentChanged(MapEventId));
 
         Retreats(leaderPeer, LeaderControllerId);
-        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+        Assert.Equal(0, finalizeAttempts);
         Assert.Empty(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
 
         Publish(this, new CampaignTick());
 
         var conclusion = Assert.Single(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
         Assert.Equal(BattleState.DefenderVictory, conclusion.BattleState);
-        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+        Assert.Equal(0, finalizeAttempts);
     }
 
     // A join held the first abandonment, so the joiner's mission is a new one that needs its own Leave (BR-104).
@@ -232,7 +240,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Publish(this, new MissionMemberEntered(JoinerControllerId, MapEventId, isFirstMember: true));
         Retreats(joinerPeer, JoinerControllerId);
 
-        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+        Assert.Equal(0, finalizeAttempts);
     }
 
     // Records the leader's refusal and empties the mission while a join is pending, so only that join holds the battle.
@@ -263,13 +271,6 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
             controllerId, MapEventId, wasRetreat: true, departure.IsInstanceEmpty, withdraws: true));
     }
 
-    // The State setter reaches for the main party, which this fixture has none of.
-    private void FinalizeOnTheSecondAttempt(MessagePayload<MapEventFinalizeAttempted> payload)
-    {
-        if (broker.Messages.GetMessages<MapEventFinalizeAttempted>().Count() == 2)
-            mapEvent._state = MapEventState.WaitingRemoval;
-    }
-
     // Publishes a message and waits for the handler's game-thread work to run.
     private void Publish<T>(object source, T message) where T : IMessage
     {
@@ -277,7 +278,8 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         GameThread.Run(() => { }, blocking: true);
     }
 
-    // Registers a connected player for the controller and returns its peer.
+    // Registers a connected player for the controller and returns its peer. Each peer needs its own address, because
+    // NetPeer compares by endpoint and TestNetwork gives every peer the same port.
     private NetPeer RegisterPlayer(string controllerId, string ipAddress)
     {
         var peer = network.CreatePeer(ipAddress);
