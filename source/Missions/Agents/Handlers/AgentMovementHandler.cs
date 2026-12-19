@@ -967,7 +967,9 @@ public partial class AgentMovementHandler : IAgentMovementHandler
             }
             if (sendResult.PrioritySentCount > 0)
                 lastPrioritySendingRecipient = routedRecipientIndex;
-            if (!sendResult.BlockedBySharedBudget)
+
+            // A partial bulk send took its turn. Reserving its unsent tail can starve every other peer.
+            if (!sendResult.BlockedBySharedBudget || sendResult.BulkSentCount > 0)
             {
                 if (reservedRoute)
                     ClearSharedBudgetReservation();

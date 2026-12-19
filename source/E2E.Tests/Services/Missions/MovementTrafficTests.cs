@@ -552,6 +552,77 @@ public partial class MovementTrafficTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void PollMovement_PartialBulkSendsRefreshEveryPeerWithinOneSecond()
+    {
+        using var fixture = new MissionEngineFixture();
+        var peer = Clients.First();
+        SetControllerId(peer, "owner");
+
+        peer.Call(() =>
+        {
+            var mock = fixture.CreateMission(peer);
+            var broker = peer.Resolve<IMessageBroker>();
+            string[] recipients = { "first", "second" };
+            foreach (string recipient in recipients)
+                broker.Publish(this, new NetworkMissionPeerEntered(recipient, "battle"));
+
+            peer.Resolve<ICoopMissionComponent>().AgentMovementHandler.Dispose();
+            var registry = peer.Resolve<INetworkAgentRegistry>();
+            var network = Assert.IsType<MockBattleNetwork>(peer.Resolve<IBattleNetwork>());
+            var scheduler = peer.Resolve<IMovementPriorityScheduler>();
+            // At 40 Hz each refill covers 16 snapshots with a byte left over, so the next snapshot hits the shared limit.
+            var sender = new MovementBatchSender(
+                network,
+                new FixedSizeMovementPacketCompressor(64),
+                new MovementTrafficBudgetFactory(),
+                scheduler,
+                new MovementNetworkSettings(41_000d / MovementNetworkSettings.BytesPerMiB, 1d));
+            using var handler = new AgentMovementHandler(
+                network,
+                peer.Resolve<IPacketManager>(),
+                broker,
+                registry,
+                peer.Resolve<IControllerIdProvider>(),
+                sender,
+                peer.Resolve<IPuppetMountStateRepairer>(),
+                peer.Resolve<IAgentVisualActionAccessor>(),
+                peer.Resolve<IMovementRateController>(),
+                scheduler,
+                peer.Resolve<IMovementDistanceBands>(),
+                peer.Resolve<IMissionContext>(),
+                peer.Resolve<INavalDeckMovementProbe>(),
+                peer.Resolve<ILocationNpcAuthorityState>());
+            handler.Configure(MovementCadenceProfile.Battle);
+            Assert.True(handler.TrySetForcedBulkHz(40, out _));
+
+            var mirrors = new List<MirrorAgent>();
+            for (ushort id = 1; id <= 249; id++)
+            {
+                Agent agent = SpawnRider(mock);
+                if (id == 1) mock.MainAgent = agent;
+                Assert.True(registry.TryRegisterAgent("owner", Guid.NewGuid(), id, agent));
+                Assert.True(AgentMirror.TryGet(agent, out var mirror));
+                mirrors.Add(mirror);
+            }
+
+            for (int frame = 1; frame <= 40; frame++)
+            {
+                foreach (var mirror in mirrors)
+                    mirror.Position = new Vec3(frame, 0f, 0f);
+                handler.PollMovement(0.025f);
+            }
+
+            foreach (string recipient in recipients)
+            {
+                var sentIds = network.SerializedPacketSends
+                    .Where(send => send.ControllerId == recipient)
+                    .SelectMany(send => Assert.IsType<MovementPacket>(send.Packet).AgentIds);
+                Assert.Equal(mirrors.Count, sentIds.Distinct().Count());
+            }
+        });
+    }
+
+    [Fact]
     public void PollMovement_BulkRotationIgnoresPriorityOnlyRouteSends()
     {
         using var fixture = new MissionEngineFixture();
