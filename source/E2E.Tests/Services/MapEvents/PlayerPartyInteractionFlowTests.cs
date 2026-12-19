@@ -3647,6 +3647,39 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
     }
 
     [Fact]
+    public void SallyOutConsequence_ReplicatedToBesieger_BindsItsEncounter()
+    {
+        var (defenderClient, besiegerClient, defenderPartyId, besiegerPartyId) = CreateTwoPlayerParties();
+        TestEnvironment.ConnectRegisteredPlayer(defenderClient, "PlayerOne");
+        TestEnvironment.ConnectRegisteredPlayer(besiegerClient, "PlayerTwo");
+        SetMainParty(besiegerClient, besiegerPartyId);
+
+        var siege = CreateSyncedSiege(GetMobilePartyId(Server, besiegerPartyId));
+        PrepareBreakInDefenderEligibility(defenderPartyId, siege.SettlementId, besiegerPartyId);
+        var approval = ApproveSallyOut(defenderClient, defenderPartyId, siege.SettlementId);
+
+        DeliverConversationApproval(
+            defenderClient,
+            approval.AttackerId,
+            approval.DefenderId,
+            approval.RequestId,
+            approval.Source,
+            approval.ForcePlayerOutFromSettlement,
+            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) }));
+
+        var created = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMapEventCreated>());
+        Assert.Equal(MapEventCreationOutcome.Created, created.Outcome);
+        besiegerClient.Call(() =>
+        {
+            Assert.True(besiegerClient.ObjectManager.TryGetObject<MapEvent>(created.MapEventId, out var mapEvent));
+            Assert.True(mapEvent.IsSallyOut);
+            Assert.Same(mapEvent, MobileParty.MainParty.MapEvent);
+            Assert.NotNull(PlayerEncounter.Current);
+            Assert.Same(mapEvent, PlayerEncounter.Current!._mapEvent);
+        });
+    }
+
+    [Fact]
     public void SallyOutConsequence_CampLeaderLeavesAfterApproval_RejectsBattleCreation()
     {
         var (client, besiegerClient, defenderPartyId, besiegerPartyId) = CreateTwoPlayerParties();

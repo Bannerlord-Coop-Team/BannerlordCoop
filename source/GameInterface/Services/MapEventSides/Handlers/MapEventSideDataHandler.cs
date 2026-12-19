@@ -191,8 +191,36 @@ internal class MapEventSideDataHandler : IHandler
         if (ModInformation.IsServer)
             return;
 
+        SwitchSallyOutParticipantToEncounterIfNeeded(mapEvent);
         SwitchRaiderToEncounterIfNeeded(mapEvent);
         encounterMenuConditionRefresher.RefreshForMapEvent(mapEvent);
+    }
+
+    private static void SwitchSallyOutParticipantToEncounterIfNeeded(MapEvent mapEvent)
+    {
+        if (!mapEvent.IsSallyOut || MobileParty.MainParty?.MapEvent != mapEvent)
+            return;
+
+        if (PlayerEncounter.Current?._mapEvent != mapEvent)
+        {
+            using (new AllowedThread())
+            {
+                if (PlayerEncounter.Current != null)
+                    PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
+
+                PlayerEncounter.Start();
+                PlayerEncounter.Init();
+            }
+
+            if (PlayerEncounter.Current?._mapEvent != mapEvent)
+                return;
+        }
+
+        var currentMenu = Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId;
+        if (currentMenu == null)
+            GameMenu.ActivateGameMenu("encounter");
+        else if (currentMenu != "encounter")
+            GameMenu.SwitchToMenu("encounter");
     }
 
     private static void SwitchRaiderToEncounterIfNeeded(MapEvent mapEvent)
