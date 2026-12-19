@@ -1,5 +1,5 @@
 ﻿using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.BattleWreckages.Data;
 using GameInterface.Services.BattleWreckages.Messages;
 using GameInterface.Services.Players;

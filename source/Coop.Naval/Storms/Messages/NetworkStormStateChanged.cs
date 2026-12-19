@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Coop.Naval.Storms.Data;
 using ProtoBuf;
 

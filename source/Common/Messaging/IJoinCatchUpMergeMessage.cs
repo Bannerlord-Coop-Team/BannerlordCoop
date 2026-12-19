@@ -1,4 +1,6 @@
-﻿namespace Common.Messaging;
+﻿using Coop.Api.Messaging;
+
+namespace Common.Messaging;
 
 /// <summary>Opt-in combination of adjacent replay messages before the final join baseline.</summary>
 public interface IJoinCatchUpMergeMessage : IMessage

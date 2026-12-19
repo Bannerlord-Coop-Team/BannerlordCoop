@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Naval.PortScreen.Messages;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.NavalDLC;

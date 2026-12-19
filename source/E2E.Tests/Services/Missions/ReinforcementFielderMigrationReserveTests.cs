@@ -201,7 +201,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             var session = Mock.Of<IBattleSession>(value => value.InstanceId == mapEventId
                 && value.OwnControllerId == "host" && value.IsLocalHost);
             var budget = new BattleAgentBudget();
-            using var fielder = new ReinforcementFielder(client.Resolve<Common.Messaging.IMessageBroker>(), client.ObjectManager,
+            using var fielder = new ReinforcementFielder(client.Resolve<Coop.Api.Messaging.IMessageBroker>(), client.ObjectManager,
                 component, session, Mock.Of<IBattleDeploymentCoordinator>(value => value.IsCommitted),
                 Mock.Of<IAgentFormationAssigner>(), new CasualtyAttributionMap(), budget, client.Resolve<IBattleTeamResolver>());
             var character = (CharacterObject)Game.Current.PlayerTroop;
@@ -316,7 +316,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     {
         var registry = client.Resolve<INetworkAgentRegistry>();
         var component = Mock.Of<ICoopMissionComponent>(value => value.AgentRegistry == registry);
-        return new ReinforcementFielder(client.Resolve<Common.Messaging.IMessageBroker>(), client.ObjectManager,
+        return new ReinforcementFielder(client.Resolve<Coop.Api.Messaging.IMessageBroker>(), client.ObjectManager,
             component, Mock.Of<IBattleSession>(), Mock.Of<IBattleDeploymentCoordinator>(),
             formationAssigner, casualties, budget, teamResolver ?? client.Resolve<IBattleTeamResolver>());
     }

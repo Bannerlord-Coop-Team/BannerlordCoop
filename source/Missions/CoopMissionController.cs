@@ -1,7 +1,7 @@
 ﻿using Autofac;
 using Common.BattleBenchmark;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.ObjectManager;
 using LiteNetLib;
 using Missions.Agents.Handlers;

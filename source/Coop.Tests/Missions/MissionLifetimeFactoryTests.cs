@@ -1,6 +1,6 @@
 ﻿using Autofac;
 using Autofac.Core;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.ObjectManager;
 using LiteNetLib;
 using Missions;

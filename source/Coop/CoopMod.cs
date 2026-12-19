@@ -18,6 +18,7 @@ using Coop.LiveTesting;
 using Coop.UI.LoadGameUI;
 using GameInterface.Localization;
 using GameInterface;
+using GameInterface.Services.Addons;
 using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Handlers;
 using GameInterface.Services.Modules.Validators;
@@ -617,6 +618,13 @@ namespace Coop
 
             if (ContainerProvider.TryResolve<IGameInterface>(out var gameInterface))
                 gameInterface.PatchGameStarted();
+
+            // Names the mods whose coop addons run, so a crash report points at the right author.
+            if (ContainerProvider.TryResolve<ILoadedCoopAddons>(out var loadedAddons) &&
+                loadedAddons.Names.Count > 0)
+            {
+                CrashDiagnostics.SetAddons(string.Join(", ", loadedAddons.Names));
+            }
 
             if (ModInformation.IsClient && ContainerProvider.TryResolve<IChatService>(out var chatService))
                 chatService.Initialize();

@@ -2,7 +2,7 @@
 using System.Diagnostics;
 using System.Linq;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using Common.Util;
