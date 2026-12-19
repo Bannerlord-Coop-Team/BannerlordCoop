@@ -73,21 +73,12 @@ public class FieldBattleScenePatchTests : MapEventTestBase
     {
         var client = Clients.First();
         var battle = CreateServerMapEvent();
-        // A claimed simulation makes the server reject the mission start, so no mission loads.
-        Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimSimulation(battle.MapEventId)));
         client.NetworkSentMessages.Clear();
         Server.NetworkSentMessages.Clear();
 
-        bool accepted;
-        try
-        {
-            accepted = WithClientPatchAtBattle(client, battle.MapEventId, () => client.Resolve<BattleStartCoordinator>()
-                .RequestBlocking(BattleStartMode.Mission, battle.MapEventId, battle.AttackerPartyId));
-        }
-        finally
-        {
-            Server.Call(() => ServerBattleModeArbiter.Release(battle.MapEventId));
-        }
+        // The client is no registered player of the battle, so the server refuses the mission start and none loads.
+        bool accepted = WithClientPatchAtBattle(client, battle.MapEventId, () => client.Resolve<BattleStartCoordinator>()
+            .RequestBlocking(BattleStartMode.Mission, battle.MapEventId, battle.AttackerPartyId));
 
         Assert.False(accepted);
         // The server's refusal came back, so the request did not just time out.
