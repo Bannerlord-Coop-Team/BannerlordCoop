@@ -22,7 +22,6 @@ public class FieldBattleScenePatchTests : MapEventTestBase
 {
     private const string IndexZeroScene = "e2e_index_0_scene";
     private const string IndexFiveScene = "e2e_index_5_scene";
-    private const string NavalIndexNineScene = "e2e_naval_index_9_scene";
     private static readonly MapPatchData RequesterPatch = new() { sceneIndex = 5, normalizedCoordinates = new Vec2(0.4f, 0.6f) };
 
     public FieldBattleScenePatchTests(ITestOutputHelper output) : base(output)
@@ -131,7 +130,7 @@ public class FieldBattleScenePatchTests : MapEventTestBase
 
     /// <summary>
     /// Runs <paramref name="action"/> with a server map scene whose patch lookup returns <paramref name="serverPatch"/>
-    /// and a scene list of a land index 0 scene, a land index 5 scene and a naval index 9 scene.
+    /// and a scene list of a land index 0 scene and a land index 5 scene.
     /// </summary>
     private T WithServerScenes<T>(MapPatchData serverPatch, Func<T> action)
     {
@@ -157,7 +156,6 @@ public class FieldBattleScenePatchTests : MapEventTestBase
         var manager = new GameSceneDataManager();
         manager._singleplayerBattleScenes.Add(Scene(IndexZeroScene, 0, isNaval: false));
         manager._singleplayerBattleScenes.Add(Scene(IndexFiveScene, 5, isNaval: false));
-        manager._singleplayerBattleScenes.Add(Scene(NavalIndexNineScene, 9, isNaval: true));
         GameSceneDataManager.Instance = manager;
 
         try
