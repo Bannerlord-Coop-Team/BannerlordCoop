@@ -185,7 +185,7 @@
     // "Family": The player's hero, spouse and children.
     // "Party": The player's hero and every hero in their party.
     // "Clan": The player's hero and every hero of their clan.
-    // A hero an online player's choice also covers keeps aging. Has no effect while birth and death are off.
+    // A hero also covered by an online player's choice keeps aging. Has no effect while birth and death are off.
     "offlineAging": "Off",
 
     // Set grace period (hours) for AI parties to be able to join battles involving players.

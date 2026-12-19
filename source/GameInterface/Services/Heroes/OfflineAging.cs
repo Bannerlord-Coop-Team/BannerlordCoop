@@ -24,15 +24,14 @@ public interface IOfflineAging
     void OnHourlyTick();
 
     /// <summary>
-    /// The living heroes in the chosen scope of an offline player, less those an online player's scope also covers.
+    /// Moves every owed hour onto its hero's birthday now, so a save holds them and a restart loses none.
     /// </summary>
-    ISet<Hero> GetHeldHeroes(OfflineAgingScope scope);
+    void SettleOwedHours();
 }
 
 /// <inheritdoc cref="IOfflineAging"/>
 public class OfflineAging : IOfflineAging
 {
-    private const int HoursPerDay = 24;
     private static readonly ILogger Logger = LogManager.GetLogger<OfflineAging>();
 
     private readonly IPlayerManager playerManager;
@@ -51,13 +50,19 @@ public class OfflineAging : IOfflineAging
     {
         if (ModInformation.IsClient) return;
 
-        OfflineAgingScope scope = modConfig.Data.ModOptions?.OfflineAging ?? OfflineAgingScope.Off;
-        ISet<Hero> held = scope == OfflineAgingScope.Off || CampaignOptions.IsLifeDeathCycleDisabled
-            ? new HashSet<Hero>()
-            : GetHeldHeroes(scope);
+        // With the cycle off ages are frozen anyway, and turning it back on keeps every hero's age.
+        if (CampaignOptions.IsLifeDeathCycleDisabled)
+        {
+            owedHours.Clear();
+            return;
+        }
 
-        // A returning player gets every hour back at once, not at the next full day.
-        foreach (Hero hero in owedHours.Keys.Where(hero => !held.Contains(hero)).ToList())
+        OfflineAgingScope scope = modConfig.Data.ModOptions?.OfflineAging ?? OfflineAgingScope.Off;
+        ISet<Hero> held = scope == OfflineAgingScope.Off ? new HashSet<Hero>() : GetHeldHeroes(scope);
+
+        // A hero no longer held, such as one whose player is back, gets the part-day owed now, not at the next full day.
+        List<Hero> released = owedHours.Keys.Where(hero => !held.Contains(hero)).ToList();
+        foreach (Hero hero in released)
         {
             MoveBirthDay(hero, owedHours[hero]);
             owedHours.Remove(hero);
@@ -67,7 +72,7 @@ public class OfflineAging : IOfflineAging
         {
             owedHours.TryGetValue(hero, out int hours);
             hours++;
-            if (hours >= HoursPerDay)
+            if (hours >= CampaignTime.HoursInDay)
             {
                 MoveBirthDay(hero, hours);
                 hours = 0;
@@ -76,7 +81,14 @@ public class OfflineAging : IOfflineAging
         }
     }
 
-    public ISet<Hero> GetHeldHeroes(OfflineAgingScope scope)
+    public void SettleOwedHours()
+    {
+        foreach (KeyValuePair<Hero, int> owed in owedHours) MoveBirthDay(owed.Key, owed.Value);
+        owedHours.Clear();
+    }
+
+    // The living heroes in an offline player's scope, less those an online player's scope also covers.
+    private ISet<Hero> GetHeldHeroes(OfflineAgingScope scope)
     {
         var offline = new HashSet<Hero>();
         var online = new HashSet<Hero>();
@@ -103,9 +115,9 @@ public class OfflineAging : IOfflineAging
                 heroes.UnionWith(hero.Children);
                 break;
             case OfflineAgingScope.Party:
-                if (hero.PartyBelongedTo?.MemberRoster != null)
+                if (hero.PartyBelongedTo != null)
                     heroes.UnionWith(hero.PartyBelongedTo.MemberRoster.GetTroopRoster()
-                        .Select(element => element.Character?.HeroObject)
+                        .Select(element => element.Character.HeroObject)
                         .Where(member => member != null));
                 break;
             case OfflineAgingScope.Clan:
@@ -123,7 +135,7 @@ public class OfflineAging : IOfflineAging
     // Hero.SetBirthDay runs with patches live, so the new birthday replicates to every client.
     private static void MoveBirthDay(Hero hero, int hours)
     {
-        if (hours <= 0 || !hero.IsAlive || CampaignOptions.IsLifeDeathCycleDisabled) return;
+        if (hours == 0 || !hero.IsAlive) return;
 
         hero.SetBirthDay(hero.BirthDay + CampaignTime.Hours(hours));
         Logger.Verbose("Held the age of {hero} for {hours} offline hours", hero.StringId, hours);
