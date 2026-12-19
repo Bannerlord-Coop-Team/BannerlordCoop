@@ -107,7 +107,8 @@ public class LocationHandler : IHandler
             obj.BehaviorsMethodName,
             obj.CharacterRelation,
             obj.FixedLocation,
-            obj.UseCivilianEquipment);
+            obj.UseCivilianEquipment,
+            entryId: obj.EntryId);
 
         network.SendAll(new NetworkAddLocationCharacter(data));
     }
@@ -153,13 +154,14 @@ public class LocationHandler : IHandler
     {
         var data = payload.What.Data;
 
-        GameThread.Run(() =>
+        // Safe so a failed add cannot cancel the other receives queued in the same drain.
+        GameThread.RunSafe(() =>
         {
             using (new AllowedThread())
             {
                 if (TryCreateFromData(data, out var location, out var locationCharacter) == false) return;
 
-                LocationCharacterListPatches.AddLocationCharacter(location, locationCharacter);
+                LocationCharacterListPatches.AddLocationCharacter(location, locationCharacter, data.EntryId);
             }
         });
     }
@@ -267,46 +269,115 @@ public class LocationHandler : IHandler
 
         foreach (var location in locationComplex.GetListOfLocations())
         {
-            if (objectManager.TryGetId(location, out var locationId) == false) continue;
+            if (objectManager.TryGetId(location, out var locationId) == false)
+            {
+                Logger.Warning("Skipping roster snapshot for unregistered location {Location}", location.StringId);
+                continue;
+            }
 
             entriesByLocation.TryGetValue(locationId, out var desiredEntries);
 
-            var desiredByCharacter = new Dictionary<string, Queue<LocationCharacterData>>();
-            foreach (var desired in desiredEntries ?? Enumerable.Empty<LocationCharacterData>())
+            var (toRemove, toAdd, toConfirm) = PairWithSnapshot(
+                CollectSyncedEntries(location), desiredEntries ?? Enumerable.Empty<LocationCharacterData>());
+
+            // Confirms first, since a removal's mission notify can throw.
+            foreach (var entry in toConfirm)
             {
-                if (desiredByCharacter.TryGetValue(desired.CharacterId, out var queue) == false)
-                {
-                    queue = new Queue<LocationCharacterData>();
-                    desiredByCharacter[desired.CharacterId] = queue;
-                }
-                queue.Enqueue(desired);
+                SyncedLocationCharacters.Confirm(entry);
             }
 
-            var currentSynced = location.GetCharacterList()?.Where(SyncedLocationCharacters.IsSynced).ToList()
-                ?? new List<LocationCharacter>();
-
-            foreach (var current in currentSynced)
+            foreach (var removed in toRemove)
             {
-                if (current.Character != null &&
-                    objectManager.TryGetId(current.Character, out var characterId) &&
-                    desiredByCharacter.TryGetValue(characterId, out var queue) &&
-                    queue.Count > 0)
+                if (removed.CharacterId == null)
                 {
-                    // Entry already present; consume the matching snapshot entry.
-                    queue.Dequeue();
-                    continue;
+                    Logger.Warning(
+                        "Removing synced entry {EntryId} from {Location}: character {Character} is unregistered",
+                        removed.EntryId, locationId, removed.Entry.Character?.StringId);
                 }
-
-                LocationCharacterListPatches.RemoveEntry(location, current);
+                LocationCharacterListPatches.RemoveEntry(location, removed.Entry);
             }
 
-            foreach (var missing in desiredByCharacter.Values.SelectMany(queue => queue))
+            foreach (var missing in toAdd)
             {
                 if (TryCreateFromData(missing, out var entryLocation, out var locationCharacter) == false) continue;
 
-                LocationCharacterListPatches.AddEntry(entryLocation, locationCharacter);
+                LocationCharacterListPatches.AddEntry(entryLocation, locationCharacter, missing.EntryId);
             }
         }
+    }
+
+    private List<SyncedRosterEntry> CollectSyncedEntries(Location location)
+    {
+        var syncedEntries = new List<SyncedRosterEntry>();
+        foreach (var entry in location.GetCharacterList().Where(SyncedLocationCharacters.IsSynced))
+        {
+            // A character with no registered id keeps a null key, which no snapshot row has.
+            string characterId = null;
+            if (entry.Character != null && objectManager.TryGetId(entry.Character, out var id))
+            {
+                characterId = id;
+            }
+
+            syncedEntries.Add(new SyncedRosterEntry(entry, characterId,
+                SyncedLocationCharacters.GetEntryId(entry), SyncedLocationCharacters.IsUnconfirmed(entry)));
+        }
+        return syncedEntries;
+    }
+
+    /// <summary>A synced entry a client holds, with the key <see cref="PairWithSnapshot"/> matches on.</summary>
+    internal readonly struct SyncedRosterEntry
+    {
+        public SyncedRosterEntry(LocationCharacter entry, string characterId, string entryId, bool unconfirmed)
+        {
+            Entry = entry;
+            CharacterId = characterId;
+            EntryId = entryId;
+            Unconfirmed = unconfirmed;
+        }
+
+        public LocationCharacter Entry { get; }
+        public string CharacterId { get; }
+        public string EntryId { get; }
+        public bool Unconfirmed { get; }
+    }
+
+    /// <summary>Pairs by character and entry id so NPCs sharing a template keep their own entries. An
+    /// unconfirmed (rebuilt puppet) entry is confirmed by a matching row and is never removed without one.</summary>
+    internal static (
+        List<SyncedRosterEntry> ToRemove, List<LocationCharacterData> ToAdd, List<LocationCharacter> ToConfirm)
+        PairWithSnapshot(
+            IEnumerable<SyncedRosterEntry> current,
+            IEnumerable<LocationCharacterData> desired)
+    {
+        var desiredByEntry = new Dictionary<(string CharacterId, string EntryId), Queue<LocationCharacterData>>();
+        foreach (var row in desired)
+        {
+            var key = (row.CharacterId, row.EntryId);
+            if (desiredByEntry.TryGetValue(key, out var queue) == false)
+            {
+                queue = new Queue<LocationCharacterData>();
+                desiredByEntry[key] = queue;
+            }
+            queue.Enqueue(row);
+        }
+
+        var toRemove = new List<SyncedRosterEntry>();
+        var toConfirm = new List<LocationCharacter>();
+        foreach (var synced in current)
+        {
+            if (desiredByEntry.TryGetValue((synced.CharacterId, synced.EntryId), out var queue) && queue.Count > 0)
+            {
+                // Entry already present; consume its snapshot row.
+                queue.Dequeue();
+                if (synced.Unconfirmed) toConfirm.Add(synced.Entry);
+                continue;
+            }
+
+            // A puppet rebuilt before its server add can meet an older snapshot that lacks it.
+            if (!synced.Unconfirmed) toRemove.Add(synced);
+        }
+
+        return (toRemove, desiredByEntry.Values.SelectMany(queue => queue).ToList(), toConfirm);
     }
 
     private bool TryCreateFromData(LocationCharacterData data, out Location location, out LocationCharacter locationCharacter)
