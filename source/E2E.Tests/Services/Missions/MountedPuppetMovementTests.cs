@@ -1617,11 +1617,13 @@ public class MountedPuppetMovementTests : MissionTestEnvironment
             Assert.True(AgentMirror.TryGet(puppet, out var puppetMirror));
             var interpolator = new AgentPositionInterpolator(Mock.Of<ILocationNpcAuthorityState>());
 
-            AgentMovementLockedState FollowAt(float ownerSpeed)
+            // The owner can be holding full forward input while running below top speed.
+            puppetMirror.MaximumForwardUnlimitedSpeed = 7f;
+            AgentMovementLockedState FollowAt(float ownerSpeed, float x = 1f)
             {
                 interpolator.SetRiderTarget(
                     puppet,
-                    CreateAgentData(new Vec3(1f, 0f, 0f), Vec2.Forward, ownerSpeed, mountData: null));
+                    CreateAgentData(new Vec3(x, 0f, 0f), Vec2.Forward, ownerSpeed, mountData: null));
                 interpolator.Tick(1f / 60f);
                 return puppetMirror.MovementLockedState;
             }
@@ -1632,7 +1634,12 @@ public class MountedPuppetMovementTests : MissionTestEnvironment
             Assert.Equal(AgentMovementLockedState.None, FollowAt(5f));
             Assert.Equal(Vec2.Forward, puppet.MovementInputVector);
             Assert.Equal(AgentMovementLockedState.None, FollowAt(3.2f));
-            Assert.Equal(AgentMovementLockedState.FrameLocked, FollowAt(2f));
+
+            // A large position correction must not restart the speed hysteresis.
+            Assert.Equal(AgentMovementLockedState.None, FollowAt(3.2f, 10f));
+            Assert.Equal(10f, puppet.Position.x);
+            Assert.Equal(AgentMovementLockedState.None, FollowAt(3.2f, 10f));
+            Assert.Equal(AgentMovementLockedState.FrameLocked, FollowAt(2f, 10f));
         });
     }
 
