@@ -229,7 +229,8 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
     {
         foreach (var hero in view._allHeroes)
         {
-            if (deployment.PlayerController(hero.Agent) is string player)
+            // The native list keeps heroes that left the battle, even after the player returns with a new one.
+            if (registry.TryGetAgentInfo(hero.Agent, out _) && deployment.PlayerController(hero.Agent) is string player)
             {
                 var claim = claims.FirstOrDefault(c => c.ControllerId == player);
                 var target = claim == null ? null : view._allFormations[claim.Slot];
