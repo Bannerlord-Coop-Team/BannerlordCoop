@@ -1,6 +1,5 @@
 ﻿using Common.Logging;
 using Serilog;
-using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Map;
@@ -28,14 +27,14 @@ internal class FieldBattleMissionInitializer : IBattleMissionInitializer
         MapPatchData mapPatchAtPosition = mapSceneWrapper.GetMapPatchAtPosition(position);
 
         // The dedicated server's map scene has no battle terrain index map, so its lookup is always default and every
-        // field battle would get the index 0 scene. Use the requester's patch instead, if it names a listed scene.
+        // field battle would get the same scene. Use the requester's patch instead, as a host with the real map would.
         if (mapPatchAtPosition.Equals(default(MapPatchData)))
         {
-            if (requesterMapPatch is MapPatchData requested && ScenesFor(requested.sceneIndex, isNavalEncounter).Any())
+            if (requesterMapPatch is MapPatchData requested)
                 mapPatchAtPosition = requested;
             else
-                Logger.Warning("[BattleSync] No usable map patch for battle {MapEventId} (requester scene index {SceneIndex}, naval {IsNaval}), so its scene comes from scene index 0",
-                    battle.StringId, requesterMapPatch?.sceneIndex, isNavalEncounter);
+                Logger.Warning("[BattleSync] No map patch from the requester of battle {MapEventId}, so the server's empty map patch picks its scene",
+                    battle.StringId);
         }
 
         string battleScene = GetBattleSceneForMapPatch(mapPatchAtPosition, position, isNavalEncounter);
@@ -62,13 +61,11 @@ internal class FieldBattleMissionInitializer : IBattleMissionInitializer
         return record;
     }
 
-    private static IEnumerable<SingleplayerBattleSceneData> ScenesFor(int sceneIndex, bool isNavalEncounter) =>
-        GameSceneDataManager.Instance.SingleplayerBattleScenes
-            .Where(scene => scene.MapIndices.Contains(sceneIndex) && scene.IsNaval == isNavalEncounter);
-
     private static string GetBattleSceneForMapPatch(MapPatchData mapPatch, CampaignVec2 position, bool isNavalEncounter)
     {
-        var battleScenes = ScenesFor(mapPatch.sceneIndex, isNavalEncounter).ToMBList();
+        var battleScenes = GameSceneDataManager.Instance.SingleplayerBattleScenes
+            .Where(scene => scene.MapIndices.Contains(mapPatch.sceneIndex) && scene.IsNaval == isNavalEncounter)
+            .ToMBList();
 
         if (battleScenes.Count == 1)
         {
