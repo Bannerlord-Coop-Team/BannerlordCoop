@@ -38,43 +38,6 @@ public class ArmyReturnTests : MissionTestEnvironment
     public ArmyReturnTests(ITestOutputHelper output) : base(output, numClients: 4) => clients = Clients.ToArray();
 
     [Theory]
-    [InlineData("B", false)]
-    [InlineData("B", true)]
-    [InlineData("enemy", false)]
-    [InlineData("enemy", true)]
-    public void LeadersLordPartyPassesToTheHostAndBackWhenTheLeaderReturnsBeforeReady(string host, bool connectionLost)
-    {
-        using var fixture = new MissionEngineFixture();
-        OpenDeployment(fixture, host);
-        var lordTroops = LordAgents(A);
-        Assert.Equal(LordTroops, lordTroops.Length);
-        foreach (int i in new[] { B, C })
-            AssertHolder(i, lordTroops, "A");
-
-        LeaderDeparts(connectionLost);
-        foreach (int i in new[] { B, C })
-            AssertHolder(i, lordTroops, host);
-
-        LeaderReturns(fixture, connectionLost);
-        foreach (int i in new[] { A, B, C })
-            Assert.Equal(lordTroops, LordAgents(i));
-        Assert.Equal(FieldedAgents(B), FieldedAgents(A));
-
-        clients[A].Call(() =>
-        {
-            battles[A].ArmyDeployment.Flush(0);
-            battles[A].ArmyDeployment.RequestReady();
-        });
-        for (int pass = 0; pass < 2; pass++)
-            foreach (var client in clients) client.PumpGameThread();
-        foreach (int i in new[] { A, B, C })
-        {
-            Assert.True(battles[i].ArmyDeployment.IsActive);
-            AssertHolder(i, lordTroops, "A");
-        }
-    }
-
-    [Theory]
     [InlineData("enemy", false)]
     [InlineData("enemy", true)]
     [InlineData("C", false)]
@@ -194,15 +157,6 @@ public class ArmyReturnTests : MissionTestEnvironment
         }
         // Ending a mission clears the battle gate that every headless client shares. Enter sets it again.
         clients[A].Call(battles[A].OnEndMissionInternal);
-    }
-
-    private void LeaderReturns(MissionEngineFixture fixture, bool connectionLost)
-    {
-        EnterAgain(fixture, connectionLost);
-        clients[A].Call(battles[A].ArmyDeployment.OpenLayout);
-        Tick(A);
-        Assert.True(battles[A].ArmyDeployment.IsRosterReady);
-        Assert.True(battles[A].ArmyDeployment.CanReady);
     }
 
     private void EnterAgain(MissionEngineFixture fixture, bool connectionLost)

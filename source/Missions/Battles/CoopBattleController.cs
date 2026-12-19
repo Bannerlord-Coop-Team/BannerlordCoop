@@ -634,6 +634,9 @@ public class CoopBattleController : CoopMissionController
         siegeEngineDeployment.MarkLocalDeploymentFinished();
 
         Deployment.OnLocalDeploymentFinished(replicator.BroadcastOwnDeployedTroops);
+        // A player who returns mid-battle fields new troops after the army plan went live. Every peer hands them to
+        // their commanders on arrival, so this client must do the same with its own copies.
+        ArmyCombat.RefreshLiveAuthority();
 
         ResultCommitter.ReportAcceptedResult();
         ConcludeFromAcceptedResult();

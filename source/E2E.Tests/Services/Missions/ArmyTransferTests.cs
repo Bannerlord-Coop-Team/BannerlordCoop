@@ -207,6 +207,7 @@ public class ArmyTransferTests : MissionTestEnvironment
         using var fixture = new MissionEngineFixture();
         StartBattle(fixture, "A");
         foreach (int i in members) clients[i].Call(battles[i].OnDeploymentFinished);
+        foreach (int i in members) clients[i].PumpGameThread();
         clients[A].Call(() => FieldWave(A, leaderSupply, 2));
         Assert.Equal(0, leaderSupply.NumTroopsNotSupplied);
 
@@ -471,6 +472,7 @@ public class ArmyTransferTests : MissionTestEnvironment
         using var fixture = new MissionEngineFixture();
         StartBattle(fixture, "A");
         foreach (int i in members) clients[i].Call(battles[i].OnDeploymentFinished);
+        foreach (int i in members) clients[i].PumpGameThread();
         var supplier = clients[A].Resolve<MockBattleNetwork>();
         supplier.NetworkSentMessages.Clear();
         supplier.RouteMessages = false;

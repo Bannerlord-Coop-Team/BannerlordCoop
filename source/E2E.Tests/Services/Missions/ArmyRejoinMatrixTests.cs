@@ -1,0 +1,259 @@
+﻿using Common.Messaging;
+using E2E.Tests.Environment.Instance;
+using E2E.Tests.Environment.Mock;
+using E2E.Tests.Environment.MockEngine;
+using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.MapEvents.TroopSupply;
+using Missions;
+using Missions.Battles;
+using Missions.Messages;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
+using Xunit.Abstractions;
+
+namespace E2E.Tests.Services.Missions;
+
+/// <summary>A leader or captain leaves and returns. Every peer must then hold the same battle.</summary>
+public class ArmyRejoinMatrixTests : MissionTestEnvironment
+{
+    private const int A = 0;
+    private const int Enemy = 1;
+    private const int B = 2;
+    private const int C = 3;
+    private const int PartyTroops = 2;
+
+    public enum Stage { BeforeReady, AfterReady, AfterTransfer }
+
+    private static readonly string[] Ids = { "A", "enemy", "B", "C" };
+    private static readonly int[] Members = { A, B, C };
+    private readonly EnvironmentInstance[] clients;
+    private readonly MockMission[] missions = new MockMission[4];
+    private readonly CoopBattleController[] battles = new CoopBattleController[4];
+    private readonly CoopTroopSupplier[] suppliers = new CoopTroopSupplier[4];
+    private readonly HashSet<int> away = new();
+    private string battleId = null!;
+    private string troopId = null!;
+    private string lordParty = null!;
+    private string[] parties = null!;
+    private BattleArmy army = null!;
+    private BattleHostAssignment roles = null!;
+
+    public ArmyRejoinMatrixTests(ITestOutputHelper output) : base(output, numClients: 4) => clients = Clients.ToArray();
+
+    public static TheoryData<int, bool, Stage, string> Cases()
+    {
+        var cases = new TheoryData<int, bool, Stage, string>();
+        foreach (int leaver in new[] { A, C })
+            foreach (bool connectionLost in new[] { false, true })
+                foreach (var stage in Enum.GetValues<Stage>())
+                    foreach (string host in new[] { "B", "enemy" })
+                        cases.Add(leaver, connectionLost, stage, host);
+        return cases;
+    }
+
+    // Slot 0 has no captain, so leader A commands it. C captains slot 1. Every party has a horseman in both.
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void EveryPeerHoldsTheSameBattleAfterAReturn(int leaver, bool connectionLost, Stage stage, string host)
+    {
+        using var fixture = new MissionEngineFixture();
+        OpenDeployment(fixture, host);
+        if (stage != Stage.BeforeReady) StartBattle();
+        if (stage == Stage.AfterTransfer)
+        {
+            // Each side gives the other one of its four soldiers.
+            clients[A].Call(() => battles[A].ArmyPlans.RequestTransfer(new[] { 0 }, destination: 1, count: 1));
+            clients[C].Call(() => battles[C].ArmyPlans.RequestTransfer(new[] { 1 }, destination: 0, count: 1));
+            PumpAll();
+            Assert.Equal(2, battles[B].ArmyDeployment.LocalPlan.Transfers.Length);
+        }
+
+        Leave(leaver, connectionLost);
+        // Before Ready an outside player knows nothing about the army.
+        var staying = Others(leaver).Where(i => i != Enemy || stage != Stage.BeforeReady).ToArray();
+        Assert.DoesNotContain(AssertEqualRosters(staying), info => info.CurrentAuthority == Ids[leaver]);
+
+        Return(fixture, leaver, connectionLost);
+        if (stage == Stage.BeforeReady) StartBattle();
+        else Commit(leaver);
+        PumpAll();
+
+        AssertSameBattle();
+    }
+
+    [Fact]
+    public void EveryPeerHoldsTheSameBattleWhenTheCaptainReturnsBeforeTheLeader()
+    {
+        using var fixture = new MissionEngineFixture();
+        OpenDeployment(fixture, "B");
+        StartBattle();
+
+        Leave(A, connectionLost: false);
+        Leave(C, connectionLost: false);
+        Return(fixture, C, connectionLost: false);
+        Commit(C);
+        PumpAll();
+        Return(fixture, A, connectionLost: false);
+        Commit(A);
+        PumpAll();
+
+        AssertSameBattle();
+    }
+
+    private void OpenDeployment(MissionEngineFixture fixture, string host)
+    {
+        (battleId, var partyIds) = SetupCoopBattle("A", "enemy", "B", "C", "lord");
+        var keys = AttackerPartyIds(partyIds[A], partyIds[B], partyIds[C], partyIds[4]);
+        parties = new[] { keys[0], "", keys[1], keys[2] };
+        lordParty = keys[3];
+        troopId = CreateRegisteredObject<CharacterObject>();
+        army = new BattleArmy("A", new[] { "A", "B", "C" }, keys);
+        roles = new BattleHostAssignment(host, Ids.Where(id => id != host).ToArray(), 1);
+        for (int i = 0; i < clients.Length; i++) Enter(fixture, i);
+        foreach (int i in Members) Field(i, supplied: 0, lordSupplied: 0);
+        foreach (int i in Members) OpenLayout(i);
+        var claim = new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("C", Guid.NewGuid(), slot: 1, generation: 0, captain: true));
+        clients[C].Call(() => clients[C].Resolve<MockBattleNetwork>().Send(host, claim));
+        PumpAll();
+        Assert.Single(battles[A].ArmyDeployment.LocalPlan.Claims);
+    }
+
+    private void Enter(MissionEngineFixture fixture, int i) => clients[i].Call(() =>
+    {
+        (missions[i], battles[i]) = EnterArmyBattle(fixture, clients[i], battleId, new[] { army }, roles,
+            i == Enemy ? BattleSideEnum.Defender : BattleSideEnum.Attacker);
+        missions[i].SpawnMounted = true;
+        BattleSpawnGate.BeginBattle(battleId);
+        foreach (var id in Others(i).Select(other => Ids[other]))
+            clients[i].Resolve<IMessageBroker>().Publish(this, new NetworkMissionPeerEntered(id, battleId));
+    });
+
+    // Fields whatever the grant says this client has not supplied yet. The leader also fields its lord's party.
+    private void Field(int i, int supplied, int lordSupplied) => clients[i].Call(() =>
+    {
+        var troops = Enumerable.Range(16, PartyTroops).Select(seed => new TroopReserveEntry(seed, troopId, 0)).ToArray();
+        var grants = new List<PartyReserve> { new(parties[i], supplied, troops, isReceiverPlayerParty: true) };
+        if (i == A) grants.Add(new PartyReserve(lordParty, lordSupplied, troops));
+        suppliers[i] = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, clients[i].ObjectManager, new BattleAgentBudget());
+        suppliers[i].SetReserve(grants.ToArray(), sideTotal: 8, playerOwnedParties: 3, authoritativeBattleSize: 1000);
+        var received = missions[i].Agents.ToHashSet();
+        FieldArmyWave(clients[i], missions[i], suppliers[i], suppliers[i].NumTroopsNotSupplied);
+        foreach (var agent in missions[i].Agents.Except(received).Where(agent => agent.Origin is CoopAgentOrigin { UniqueSeed: 17 }))
+            agent.Formation = missions[i].PlayerTeam.GetFormation((FormationClass)1).Shell;
+        Tick(i);
+    });
+
+    private void Tick(int i) => clients[i].Call(() =>
+        WithArmySupplier(battleId, suppliers[i], () => battles[i].OnMissionTick(0f)));
+
+    private void OpenLayout(int i)
+    {
+        clients[i].Call(battles[i].ArmyDeployment.OpenLayout);
+        Tick(i);
+    }
+
+    private void StartBattle()
+    {
+        clients[A].Call(() =>
+        {
+            battles[A].ArmyDeployment.Flush(0);
+            battles[A].ArmyDeployment.RequestReady();
+        });
+        PumpAll();
+        foreach (int i in Members) Commit(i);
+        PumpAll();
+    }
+
+    // The native deployment controller reports this when its screen closes.
+    private void Commit(int i)
+    {
+        clients[i].PumpGameThread();
+        Assert.True(battles[i].ArmyDeployment.IsActive);
+        clients[i].Call(battles[i].OnDeploymentFinished);
+        Tick(i);
+    }
+
+    private void Leave(int leaver, bool connectionLost)
+    {
+        foreach (int i in Others(leaver))
+        {
+            clients[i].Call(() =>
+            {
+                var broker = clients[i].Resolve<IMessageBroker>();
+                if (connectionLost) broker.Publish(this, new MissionPeerDisconnected(Ids[leaver], battleId));
+                else broker.Publish(this, new MissionPeerLeft(Ids[leaver], battleId));
+            });
+            clients[i].PumpGameThread();
+        }
+        clients[leaver].Call(battles[leaver].OnEndMissionInternal);
+        away.Add(leaver);
+        // Ending a mission clears the battle gate that every headless client shares.
+        BattleSpawnGate.BeginBattle(battleId);
+    }
+
+    private void Return(MissionEngineFixture fixture, int leaver, bool connectionLost)
+    {
+        away.Remove(leaver);
+        Enter(fixture, leaver);
+        foreach (int i in Others(leaver))
+            clients[i].Call(() => WithArmySupplier(battleId, suppliers[i] ?? suppliers[B], () =>
+                clients[i].Resolve<IMessageBroker>().Publish(this, new NetworkMissionPeerEntered(Ids[leaver], battleId))));
+        // The campaign server forgets only a withdrawn player's own party. A lord's supply pointer stays where it was.
+        Field(leaver, supplied: connectionLost ? PartyTroops : 0, lordSupplied: PartyTroops);
+        OpenLayout(leaver);
+    }
+
+    private IEnumerable<int> Others(int leaver) => new[] { A, B, C, Enemy }.Where(i => i != leaver && !away.Contains(i));
+
+    private void PumpAll()
+    {
+        for (int pass = 0; pass < 3; pass++)
+            foreach (var client in clients) client.PumpGameThread();
+    }
+
+    private void AssertSameBattle()
+    {
+        foreach (int i in Members)
+        {
+            Assert.Equal((Ids[i], "A"), (Ids[i], battles[i].ArmyCombat.Command.Commander(0)));
+            Assert.Equal((Ids[i], "C"), (Ids[i], battles[i].ArmyCombat.Command.Commander(1)));
+        }
+
+        var agents = AssertEqualRosters(new[] { A, B, C, Enemy });
+        var riders = agents.Where(info => !info.Agent.IsMount).ToArray();
+        Assert.Equal(4 * PartyTroops, riders.Length);
+        Assert.Equal(2 * riders.Length, agents.Length);
+        Assert.Equal(riders.Length, riders.Select(info => (CoopAgentOrigin)info.Agent.Origin)
+            .Select(origin => (origin.MapEventPartyId, origin.UniqueSeed)).Distinct().Count());
+        foreach (var rider in riders)
+        {
+            Assert.Equal(rider.Agent.Formation.FormationIndex == FormationClass.Infantry ? "A" : "C", rider.CurrentAuthority);
+            Assert.True(clients[A].Resolve<INetworkAgentRegistry>().TryGetAgentInfo(rider.Agent.MountAgent, out var mount));
+            Assert.Equal(rider.CurrentAuthority, mount.CurrentAuthority);
+        }
+    }
+
+    // Every peer names the same simulator and revision for each agent, and only that simulator drives its copy.
+    private CoopAgentInfo[] AssertEqualRosters(int[] peers)
+    {
+        var expected = Roster(peers[0]);
+        foreach (int i in peers)
+        {
+            var roster = Roster(i);
+            Assert.Equal(expected.Select(Describe), roster.Select(Describe));
+            foreach (var info in roster.Where(info => !info.Agent.IsMount))
+                Assert.Equal((Ids[i], info.AgentId, info.CurrentAuthority == Ids[i]),
+                    (Ids[i], info.AgentId, info.Agent.Controller == AgentControllerType.AI));
+        }
+        return expected;
+
+        CoopAgentInfo[] Roster(int i)
+        {
+            var registry = clients[i].Resolve<INetworkAgentRegistry>();
+            return registry.GetControllerIds().SelectMany(registry.GetAgents).OrderBy(info => info.AgentId).ToArray();
+        }
+        static string Describe(CoopAgentInfo info) => $"{info.AgentId} {info.CurrentAuthority}@{info.AuthorityRevision}";
+    }
+}
