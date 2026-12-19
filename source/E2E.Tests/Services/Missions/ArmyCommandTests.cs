@@ -487,6 +487,62 @@ public class ArmyCommandTests : MissionTestEnvironment
         });
     }
 
+    [Fact]
+    public void AdoptedHeroInTheGeneralsFormationKeepsChargingInsteadOfWaitingBehindTheLine()
+    {
+        NpcReleaseMockPatches.Apply();
+        using var fixture = new MissionEngineFixture();
+        var (battleId, partyIds, heroes) = SetupCoopBattleWithHeroes("A", "enemy", "B", "C");
+        var host = Clients.First();
+        var characterId = CreateRegisteredObject<CharacterObject>();
+        var army = new BattleArmy("A", new[] { "A", "B", "C" }, AttackerPartyIds(partyIds[A], partyIds[B], partyIds[C]));
+        host.Call(() =>
+        {
+            var (mock, _, members, command) = CreateCommand(fixture, host, battleId, army,
+                new BattleHostAssignment("A", new[] { "B", "C" }, 1));
+            Assert.True(host.ObjectManager.TryGetObject<CharacterObject>(characterId, out var character));
+            Assert.True(host.ObjectManager.TryGetObject<Hero>(heroes[B], out var hero));
+            character.HeroObject = hero;
+            var origin = new CoopAgentOrigin(character, null, -1, null, new UniqueTroopDescriptor(19), army.MapEventPartyIds[1]);
+            var agent = mock.SpawnAgent(new AgentBuildData(character).Team(mock.AttackerTeam.Shell).TroopOrigin(origin)
+                .Controller(AgentControllerType.None));
+            // Native deployment moves every player hero here, whatever seat they claimed.
+            var generals = mock.AttackerTeam.GetFormation(FormationClass.NumberOfRegularFormations);
+            agent.Formation = generals.Shell;
+            var waitBehindLine = GiveNativeGeneralAi(generals.Shell);
+            var id = Guid.NewGuid();
+            var registry = host.Resolve<INetworkAgentRegistry>();
+            Assert.True(registry.TryRegisterAgent("B", id, agent));
+            var layout = new NetworkArmyLayout(battleId, "A", 1, Array.Empty<ArmyFormation>());
+            command.Bind(new NetworkArmyPlan(battleId, "A", layout, 1, 2,
+                new[] { new ArmyClaim("C", Guid.NewGuid(), slot: 0, generation: 0, captain: true) }, ArmyPlanPhase.Active));
+            Assert.Equal(1f, waitBehindLine.WeightFactor);
+
+            members.Depart("B", ArmyDeparture.Disconnected);
+            Assert.True(registry.TryTransferAuthority("A", id));
+            command.RefreshAuthority();
+
+            Assert.Equal(MovementOrder.MovementOrderEnum.Charge, generals.Order);
+            // The formation AI replaces that order on its next tick with whatever its heaviest behavior wants.
+            Assert.Equal(0f, waitBehindLine.WeightFactor);
+            Assert.Equal(1f, generals.Shell.AI.GetBehavior<BehaviorCharge>().WeightFactor);
+        });
+    }
+
+    private static BehaviorGeneral GiveNativeGeneralAi(Formation formation)
+    {
+        var ai = ObjectHelper.SkipConstructor<FormationAI>();
+        var general = ObjectHelper.SkipConstructor<BehaviorGeneral>();
+        general.WeightFactor = 1f;
+        AccessTools.Field(typeof(FormationAI), "_behaviors").SetValue(ai, new List<BehaviorComponent>
+        {
+            general, ObjectHelper.SkipConstructor<BehaviorCharge>(), ObjectHelper.SkipConstructor<BehaviorPullBack>(),
+            ObjectHelper.SkipConstructor<BehaviorStop>(), ObjectHelper.SkipConstructor<BehaviorReserve>(),
+        });
+        AccessTools.Property(typeof(Formation), nameof(Formation.AI)).SetValue(formation, ai);
+        return general;
+    }
+
     // Mock teams have no native seat list, so command assignment is skipped unless a test supplies one.
     // Every slot starts selected, as native role assignment leaves it for the local general.
     private static OrderController GiveNativeSeats(Team team, MBList<Formation> slots)

@@ -385,7 +385,15 @@ public class ArmyCommand : IArmyCommand
         if (!IsActive || session.IsOwn(player) || !session.IsOwn(hero.CurrentAuthority)) return;
         var formation = hero.Agent.Formation;
         if (formation == null || CanOrder((int)formation.FormationIndex)) return;
+        if (formation.FormationIndex >= FormationClass.NumberOfRegularFormations) PreferCharge(formation.AI);
         Charge(formation);
+    }
+
+    // Heroes start in the generals' formation, whose native behavior keeps moving them back behind the main line.
+    private static void PreferCharge(FormationAI ai)
+    {
+        ai.ResetBehaviorWeights();
+        ai.SetBehaviorWeight<BehaviorCharge>(1f);
     }
 
     private void SetControl(Agent agent, int slot, bool local, bool riderChanged, Agent transferredMount)
