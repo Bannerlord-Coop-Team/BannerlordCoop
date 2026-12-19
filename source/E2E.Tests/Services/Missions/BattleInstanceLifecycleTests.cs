@@ -250,6 +250,7 @@ public class BattleInstanceLifecycleTests : MissionTestEnvironment
             Assert.Equal(mapEventId, leave.InstanceId);
             Assert.Equal("A", leave.ControllerId);
             Assert.Empty(context.ControllersInMission);
+            Assert.False(context.HasIncompleteUpdateStreams);
             Assert.False(registry.TryGetAgentInfo(agentId, out _));
         });
     }

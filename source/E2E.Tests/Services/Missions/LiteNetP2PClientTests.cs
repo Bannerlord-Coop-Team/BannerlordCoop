@@ -232,7 +232,7 @@ public class LiteNetP2PClientTests
     }
 
     [Fact]
-    public void RelayMarkerAfterBufferedDirectMarker_LeavesTheDirectPollerAsOwner()
+    public void RelayMarkerBeforeDirectMarker_WithUnorderedPayloadBuffered_AppliesDirectDeployment()
     {
         using var link = new PromotionFixture(awaitingMembership: true);
         link.Promote();
@@ -247,14 +247,31 @@ public class LiteNetP2PClientTests
     }
 
     [Fact]
+    public void DirectSpawnAfterRelayMarker_IsCountedBeforeFallbackDeployment()
+    {
+        using var link = new PromotionFixture();
+        link.Promote();
+        link.DeliverRelay();
+        link.DeliverDirect();
+        link.SendSecondSpawn();
+        link.DeliverDirect();
+
+        link.FallBack();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.RelayDelivery = Task.Run(link.DeliverRelay);
+
+        Assert.True(link.RelayDelivery.Wait(TimeSpan.FromSeconds(5)));
+        link.AssertAppliedOrder("spawn", "second spawn", "deployment");
+    }
+
+    [Fact]
     public void RelayRelease_WhileTheDirectPollerUpdates_KeepsHeldUpdatesInOrder()
     {
         using var link = new PromotionFixture();
         link.Promote();
         link.SendSecondSpawn();
-        link.DeliverDirect();
-        link.FallBack();
         link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverDirect();
         link.BeforeSpawnRecord = () =>
         {
             Task directPoller = Task.Run(() => link.Receiver.Update(TimeSpan.Zero));
@@ -276,11 +293,13 @@ public class LiteNetP2PClientTests
         link.Send(new NetworkBattleDeploymentFinished("sender"));
         link.FallBack();
         link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
-        link.DisconnectReceiver();
 
         Task relay = Task.Run(link.DeliverRelay);
 
+        Assert.False(relay.Wait(TimeSpan.FromMilliseconds(250)));
+        link.DisconnectReceiver();
         Assert.True(relay.Wait(TimeSpan.FromSeconds(5)));
+        Assert.True(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
         Assert.False(link.ReceiverContext.TryGetPeer("sender", out _));
     }
 
@@ -294,7 +313,11 @@ public class LiteNetP2PClientTests
         link.Send(new NetworkBattleDeploymentFinished("sender"));
         link.FallBack();
         link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
-        link.BeforeDeploymentRecord = () => link.RelayDelivery = Task.Run(link.DeliverRelay);
+        link.BeforeDeploymentRecord = () =>
+        {
+            link.RelayDelivery = Task.Run(link.DeliverRelay);
+            Assert.False(link.RelayDelivery.Wait(TimeSpan.FromMilliseconds(250)));
+        };
 
         link.DeliverDirect();
 
@@ -624,6 +647,23 @@ public class LiteNetP2PClientTests
                 GameThread.Instance.Update(TimeSpan.Zero);
                 GameThread.Instance.Update(TimeSpan.Zero);
                 Assert.Equal(expected, published);
+                Assert.Equal(expected, applied);
+            }
+            finally
+            {
+                GameThread.Instance.RestoreGameThread(previousThread);
+            }
+        }
+
+        public void AssertAppliedOrder(params string[] expected)
+        {
+            int previousThread = GameThread.Instance.GameThreadId;
+            GameThread.Instance.MarkGameThread();
+            try
+            {
+                Receiver.Update(TimeSpan.Zero);
+                GameThread.Instance.Update(TimeSpan.Zero);
+                GameThread.Instance.Update(TimeSpan.Zero);
                 Assert.Equal(expected, applied);
             }
             finally
