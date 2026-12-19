@@ -98,12 +98,11 @@ internal class BattleStartCoordinator : IHandler
     /// <summary>The map patch at the battle's synced position, so every requester sends the same one.</summary>
     private MapPatchData? GetMapPatch(string mapEventId)
     {
-        IMapScene mapScene = Campaign.Current?.MapSceneWrapper;
-        if (mapScene == null || !objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
+        if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
             return null;
 
         CampaignVec2 position = mapEvent.Position;
-        return mapScene.GetMapPatchAtPosition(in position);
+        return Campaign.Current.MapSceneWrapper.GetMapPatchAtPosition(in position);
     }
 
     /// <summary>[Server -&gt; Client] A mode handler answered; complete the matching blocking request.</summary>
