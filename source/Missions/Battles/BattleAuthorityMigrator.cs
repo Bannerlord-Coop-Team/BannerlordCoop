@@ -360,9 +360,11 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         if (session.IsNaval) return;
 
         partyWithdrawal.WithdrawParty(controllerId, wasHost);
+        // The host migration adopts whatever a departed host ran.
+        if (wasHost) return;
         // An army leader also supplied its AI lords, whose troops stay on the field and need a simulator.
-        bool leavesTroops = !wasHost && coopMissionComponent.AgentRegistry.GetAgents(controllerId).Count > 0;
-        if (leavesTroops) PassAgentsToHost(controllerId, "player withdrawal");
+        if (coopMissionComponent.AgentRegistry.GetAgents(controllerId).Count > 0)
+            PassAgentsToHost(controllerId, "player withdrawal");
     }
 
     // [All remaining clients] Advance each adopted agent's registry authority. The promoted host also

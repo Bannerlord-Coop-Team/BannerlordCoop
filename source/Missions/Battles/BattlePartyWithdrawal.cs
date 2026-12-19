@@ -96,8 +96,8 @@ public class BattlePartyWithdrawal : IBattlePartyWithdrawal
         LogWithdrawal(controllerId, wasHost, despawnedRiders.Count, candidates);
     }
 
-    // Reports the withdrawal, and warns when a non-host's troops are still keyed to it but none matched its party. At sea
-    // the hull removal withdraws the crew first, so a miss only matters while agents are still keyed to the leaver.
+    // Reports the withdrawal. A non-host can leave troops without any of its own party: on land the migrator hands them
+    // to the host, and at sea the hull removal withdraws the crew first.
     private void LogWithdrawal(string controllerId, bool wasHost, int despawned, int candidates)
     {
         int stillKeyed = missionComponent.AgentRegistry.GetAgents(controllerId).Count(info => info.Agent != null && !info.Agent.IsMount);
@@ -105,7 +105,7 @@ public class BattlePartyWithdrawal : IBattlePartyWithdrawal
             Logger.Information("[BattleSync] Despawned {Count} withdrawn own-party troop(s) of {Role} {Controller}",
                 despawned, wasHost ? "host" : "player", controllerId);
         else if (!wasHost && candidates > 0 && stillKeyed > 0)
-            Logger.Warning("[BattleSync] Withdrawal of {Controller} matched 0 of its {Count} registered troop(s) — selection found no own-party agents; anything left is keyed to a controller that no longer answers", controllerId, stillKeyed);
+            Logger.Information("[BattleSync] Withdrawal of {Controller} matched 0 of its {Count} registered troop(s)", controllerId, stillKeyed);
     }
 
     // [Game thread] Remove withdrawn riders' horses and any loose horses still keyed to the departing non-host.
@@ -130,7 +130,7 @@ public class BattlePartyWithdrawal : IBattlePartyWithdrawal
             if (ridden && registry.TryGetAgentInfo(rider, out var riderInfo))
             {
                 // An army captain can leave while still holding another party's rider and horse.
-                // The army moves both to the host together after this sweep.
+                // On land the migrator hands both to the host together after this sweep.
                 if (riderInfo.CurrentAuthority == controllerId) continue;
                 if (registry.TryTransferAuthority(riderInfo.CurrentAuthority, info.AgentId))
                 {
