@@ -62,6 +62,10 @@ internal static class ArmyDeploymentPatches
         return false;
     }
 
+    // Clearing a slot's class unassigns its heroes natively, including any that left the battle.
+    [HarmonyPrefix, HarmonyPatch(typeof(OrderOfBattleFormationItemVM), nameof(OrderOfBattleFormationItemVM.OnClassChanged))]
+    private static void SyncHeroes() => LocalArmyControls?.View?.SyncHeroes();
+
     [HarmonyPostfix, HarmonyPatch(typeof(OrderOfBattleFormationItemVM), nameof(OrderOfBattleFormationItemVM.OnClassChanged))]
     private static void RebuildSlot(OrderOfBattleFormationItemVM __instance)
     {
