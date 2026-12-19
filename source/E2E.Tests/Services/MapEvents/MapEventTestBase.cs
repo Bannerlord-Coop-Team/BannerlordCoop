@@ -104,7 +104,6 @@ public abstract class MapEventTestBase : IDisposable
         return Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().ToArray();
     }
 
-
     protected IReadOnlyList<MethodBase> WithoutNetworkDelivery() => MapEventDisabledMethods
         .Append(AccessTools.Method(typeof(TestNetworkRouter), nameof(TestNetworkRouter.SendReliablePayload),
             new[] { typeof(NetPeer), typeof(NetPeer), typeof(byte[]) }))
