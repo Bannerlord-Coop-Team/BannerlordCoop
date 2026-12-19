@@ -44,17 +44,17 @@ internal class ArmyDialogPatches
         var army = Hero.OneToOneConversationHero.PartyBelongedTo.Army;
         var message = new MobilePartyInArmyAdded(army, MobileParty.MainParty, addPartyToMergedPartiesBool: true);
         MessageBroker.Instance.Publish(__instance, message);
-        if (PlayerEncounter.InsideSettlement)
+
+        if (!PlayerEncounter.InsideSettlement) return false;
+
+        // army_wait_at_settlement reads MainParty.Army on init, which only the server's echo sets
+        if (!GameThread.WaitWhilePumping(() => MobileParty.MainParty.Army == army, DateTime.UtcNow.AddSeconds(5)))
         {
-            // army_wait_at_settlement reads MainParty.Army on init, which only the server's echo sets
-            if (!GameThread.WaitWhilePumping(() => MobileParty.MainParty.Army == army, DateTime.UtcNow.AddSeconds(5)))
-            {
-                InformationManager.DisplayMessage(new InformationMessage($"Failed to join {army.LeaderParty.Name}'s army"));
-                Logger.Error("Player could not join army {Army}", army.Name);
-                return false;
-            }
-            GameMenu.SwitchToMenu("army_wait_at_settlement");
+            InformationManager.DisplayMessage(new InformationMessage($"Failed to join {army.LeaderParty.Name}'s army"));
+            Logger.Error("Player could not join army {Army}", army.Name);
+            return false;
         }
+        GameMenu.SwitchToMenu("army_wait_at_settlement");
         return false;
     }
 

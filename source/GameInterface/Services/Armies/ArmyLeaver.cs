@@ -14,7 +14,7 @@ public interface IArmyLeaver
     void Leave(MobileParty party);
 
     /// <summary>
-    /// Takes this client's own party out of its army, if it is in one and charges influence. Client side.
+    /// Asks the server to take this client's party out of its army and bill the abandon influence
     /// </summary>
     void Abandon(MobileParty party);
 

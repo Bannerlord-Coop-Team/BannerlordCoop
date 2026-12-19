@@ -21,6 +21,7 @@ internal class ArmyManagementVMPatch
     [HarmonyPrefix]
     static bool Prefix(ArmyManagementVM __instance)
     {
+        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
         if (ModInformation.IsServer) return true; 
 
@@ -82,8 +83,8 @@ internal class ArmyManagementVMPatch
             foreach (var party in removeIds)
             {
                 if (party == MobileParty.MainParty)
-                { 
-                    MessageBroker.Instance.Publish(__instance, new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, party, MobileParty.MainParty));
+                {
+                    armyLeaver.Leave(MobileParty.MainParty);
                     flag = true;
                 }
             }

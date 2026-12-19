@@ -136,7 +136,18 @@ public class ArmyHandler : IHandler
     private void HandleChangeRemoveMobilePartyInArmy(MessagePayload<NetworkRemovePartyInArmy> payload)
     {
         var data = payload.What;
-        GameThread.RunSafe(() => ApplyRemovePartyInArmy(data));
+        GameThread.RunSafe(() =>
+        {
+            MobileParty clientMobileParty = null;
+            if (!string.IsNullOrEmpty(data.ClientMobilePartyId))
+            {
+                objectManager.TryGetObjectWithLogging(data.ClientMobilePartyId, out clientMobileParty);
+            }
+            if (!objectManager.TryGetObjectWithLogging(data.MobilePartyId, out MobileParty mobileParty)) return;
+            if (!objectManager.TryGetObjectWithLogging<Army>(data.ArmyId, out var army)) return;
+
+            ApplyRemovePartyInArmy(mobileParty, army, clientMobileParty: clientMobileParty, data.MobilePartyId, data.ArmyId, clientMobilePartyId: data.ClientMobilePartyId);
+        });
     }
 
     private void HandleAbandonArmy(MessagePayload<AbandonArmy> obj)
@@ -160,21 +171,12 @@ public class ArmyHandler : IHandler
 
             ChargeAbandonCost(mobileParty, army);
 
-            ApplyRemovePartyInArmy(new NetworkRemovePartyInArmy(data.ArmyId, data.MobilePartyId, data.MobilePartyId));
+            ApplyRemovePartyInArmy(mobileParty, army, clientMobileParty: mobileParty, data.MobilePartyId, data.ArmyId, clientMobilePartyId: data.MobilePartyId);
         });
     }
 
-    private void ApplyRemovePartyInArmy(NetworkRemovePartyInArmy data)
+    private void ApplyRemovePartyInArmy(MobileParty mobileParty, Army army, MobileParty clientMobileParty, string mobilePartyId, string armyId, string clientMobilePartyId)
     {
-        if (!objectManager.TryGetObjectWithLogging(data.MobilePartyId, out MobileParty mobileParty)) return;
-        if (!objectManager.TryGetObjectWithLogging<Army>(data.ArmyId, out var army)) return;
-
-        MobileParty clientMobileParty = null;
-        if (!string.IsNullOrEmpty(data.ClientMobilePartyId))
-        {
-            objectManager.TryGetObjectWithLogging(data.ClientMobilePartyId, out clientMobileParty);
-        }
-
         using (ModInformation.IsClient ? new AllowedThread() : null)
         {
             ArmyPatches.RemoveMobilePartyInArmyImmediate(mobileParty, army, clientMobileParty);
@@ -182,7 +184,7 @@ public class ArmyHandler : IHandler
 
         if (ModInformation.IsServer)
         {
-            network.SendAll(new NetworkRemovePartyInArmy(data.ArmyId, data.MobilePartyId, data.ClientMobilePartyId));
+            network.SendAll(new NetworkRemovePartyInArmy(armyId, mobilePartyId, clientMobilePartyId));
         }
     }
 

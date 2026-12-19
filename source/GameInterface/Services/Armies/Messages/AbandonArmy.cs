@@ -5,7 +5,7 @@ using TaleWorlds.CampaignSystem.Party;
 namespace GameInterface.Services.Armies.Messages;
 
 /// <summary>
-/// Event for when an army is abandoned
+/// Event for when a client requests its army to be abandoned 
 /// </summary>
 public readonly struct AbandonArmy : IEvent
 {

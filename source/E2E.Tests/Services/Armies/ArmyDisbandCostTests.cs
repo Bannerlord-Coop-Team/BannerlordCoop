@@ -5,11 +5,11 @@ using E2E.Tests.Util;
 using GameInterface.Services.Actions.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
-using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Party;
 using Xunit.Abstractions;
+using static E2E.Tests.Services.Armies.ArmyTestHelpers;
 
 namespace E2E.Tests.Services.Armies;
 
@@ -59,18 +59,21 @@ public class ArmyDisbandCostTests : IDisposable
     }
 
     [Fact]
-    public void AbandonRequest_PartyLeavesTheArmyAndChargesTheAbandoningClan() // This test does not cause army disbanding
+    public void AbandonRequest_PartyLeavesTheArmyAndChargesTheAbandoningClan()
     {
-        var (dispersals, armyId, memberPartyId, influenceBefore) = Setup();
+        var (_, armyId, memberPartyId, influenceBefore) = Setup();
         SetMainParty(Member, memberPartyId);
-        Member.Call(Invoke_wait_menu_army_abandon_on_consequence);
-        var cost = Campaign.Current.Models.DiplomacyModel.GetInfluenceCostOfAbandoningArmy();
-        var expected = influenceBefore - cost;
+        Member.Call(() => InvokeMethod(typeof(PlayerArmyWaitBehavior), nameof(PlayerArmyWaitBehavior.wait_menu_army_abandon_on_consequence)));
+
         Server.Call(() =>
         {
+            var cost = Campaign.Current.Models.DiplomacyModel.GetInfluenceCostOfAbandoningArmy();
+            var expected = influenceBefore - cost;
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(memberPartyId, out var party));
-            Assert.True(Server.ObjectManager.TryGetObject<Army>(armyId, out _));
+            Assert.True(Server.ObjectManager.TryGetObject<Army>(armyId, out var army));
             Assert.Equal(expected, party.LeaderHero.Clan.Influence);
+            Assert.Null(party.Army);
+            Assert.DoesNotContain(party, army._parties);
 
         });
 
@@ -78,6 +81,8 @@ public class ArmyDisbandCostTests : IDisposable
         {
             instance.Call(() =>
             {
+                var cost = Campaign.Current.Models.DiplomacyModel.GetInfluenceCostOfAbandoningArmy();
+                var expected = influenceBefore - cost;
                 Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(memberPartyId, out var party));
                 Assert.True(instance.ObjectManager.TryGetObject<Army>(armyId, out var army));
                 Assert.Null(party.Army);
@@ -117,26 +122,5 @@ public class ArmyDisbandCostTests : IDisposable
             CampaignEvents.ArmyDispersed.AddNonSerializedListener(this, (_, _, isPlayersArmy) => dispersals.Add(isPlayersArmy));
         });
         return (dispersals, armyId, memberPartyId, influenceBefore);
-    }
-
-    private static void Invoke_wait_menu_army_abandon_on_consequence()
-    {
-        var method = AccessTools.Method(
-            typeof(PlayerArmyWaitBehavior),
-            nameof(PlayerArmyWaitBehavior.wait_menu_army_abandon_on_consequence));
-        Assert.NotNull(method);
-
-        var behavior = ObjectHelper.SkipConstructor<PlayerArmyWaitBehavior>();
-        method.Invoke(behavior, new object[] { null });
-    }
-
-    internal static void SetMainParty(EnvironmentInstance instance, string partyId)
-    {
-        instance.Call(() =>
-        {
-            Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
-            Campaign.Current.MainParty = party;
-            Assert.Same(party, MobileParty.MainParty);
-        });
     }
 }
