@@ -35,7 +35,8 @@ public interface IOutcomeDispatcher
     // Pass the giver ID captured before the ending cleared it, or leave it null to resolve it from the issue.
     void AnnounceIfEnded(IssueBase issue, IssueOutcome outcome, string issueOwnerId = null);
 
-    // Server: runs a vanilla quest listener on every running quest of that type, as its owning player
+    // Server: runs a vanilla quest listener on every running quest of that type, as its owning player.
+    // MobileParty.MainParty is the owner's party or null. PartyBase.MainParty throws when it is null.
     void RunAsOwners<TQuest>(Action<TQuest> listener) where TQuest : QuestBase;
 
     // Server: same, only on the quests that player owns

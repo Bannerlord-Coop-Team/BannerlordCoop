@@ -1,4 +1,5 @@
 ﻿using GameInterface;
+using System;
 using System.Runtime.CompilerServices;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
@@ -23,6 +24,18 @@ public static class AgentExtensions
         if (!ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry)) return false;
 
         return registry.TryGetAgentInfo(agent, out _) && !registry.IsLocallyControlled(agent);
+    }
+
+    /// <summary>
+    /// The cached visuals' visibility flag, or null before valid visuals exist. Skips the AgentVisuals getter, which hydrates the
+    /// weak-reference cache; the weak reference itself is null on an agent built without its constructor, as E2E agents are.
+    /// </summary>
+    public static bool? CachedVisualsVisible(this Agent agent)
+    {
+        if (agent._visualsWeakRef == null || !agent._visualsWeakRef.TryGetTarget(out var visuals) || visuals == null) return null;
+        if (visuals.Pointer == UIntPtr.Zero || !visuals.IsValid()) return null;
+
+        return visuals.GetVisible();
     }
 
     public static Vec2 GetLastInputVector(this Agent agent)

@@ -83,7 +83,7 @@ public class UnsupportedModuleWarningHandlerTests : IDisposable
 
         Assert.NotNull(inquiry);
         Assert.Equal(
-            UnsupportedModuleWarningHandler.PromptTitle,
+            UnsupportedModuleWarningHandler.PromptTitle.ToString(),
             inquiry.TitleText);
         Assert.Equal(
             "Bannerlord Coop may be unstable when used with additional modules. " +

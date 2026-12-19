@@ -9,8 +9,12 @@ internal readonly struct NetworkEducationStageRejected : ICommand
     [ProtoMember(1)]
     public readonly uint ChildHandle;
 
-    public NetworkEducationStageRejected(uint childHandle)
+    [ProtoMember(2)]
+    public readonly EducationStageUpdateResult Reason;
+
+    public NetworkEducationStageRejected(uint childHandle, EducationStageUpdateResult reason)
     {
         ChildHandle = childHandle;
+        Reason = reason;
     }
 }

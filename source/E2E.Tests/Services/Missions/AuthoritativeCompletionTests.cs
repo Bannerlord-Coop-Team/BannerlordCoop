@@ -1,8 +1,10 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Common.Messaging;
 using Common.Network;
+using Coop.Core.Server.Services.Instances;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
 using GameInterface.Services.MapEvents;
@@ -12,9 +14,12 @@ using GameInterface.Services.Players;
 using HarmonyLib;
 using Missions.Messages;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using Xunit;
 using Xunit.Abstractions;
@@ -129,9 +134,7 @@ public class AuthoritativeCompletionTests : MapEventTestBase
         Clients.First().Resolve<IMessageBroker>().Subscribe<NetworkClosePvpEncounter>(_ => closeOnHost++);
         Clients.Last().Resolve<IMessageBroker>().Subscribe<NetworkClosePvpEncounter>(_ => closeOnGuest++);
 
-        var disabled = MapEventDisabledMethods
-            .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)))
-            .ToList();
+        var disabled = LeaveDisabledMethods();
 
         // Keep the shared event object so a finalize can be replayed for it even after it is torn down.
         MapEvent sharedEvent = null;
@@ -163,6 +166,91 @@ public class AuthoritativeCompletionTests : MapEventTestBase
         AssertMapEventRemoved(Server, mapEventId);
         foreach (var client in Clients)
             AssertMapEventRemoved(client, mapEventId);
+    }
+
+    /// <summary>The side leader leaves the encounter while its ally still hosts the mission, so the server refuses that
+    /// finalize and the leader's client never asks again. Once the ally leaves too and the mission empties without a
+    /// result, the refused Leave is applied: the battle ends and nobody stays stuck in it (#5098, #1840).</summary>
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void RefusedLeaderLeave_FinalizesOnceTheMissionEmptiesWithoutAResult()
+    {
+        var mapEventId = SetupAlliedPlayersWithHost();
+        var leader = Clients.First();
+        var ally = Clients.Last();
+        Server.Call(() => Server.Resolve<IBattleHostRegistry>().Set(mapEventId,
+            new BattleHostAssignment(GuestControllerId, Array.Empty<string>())));
+        // Entered through the membership handler, so the mission has a start that the leader's later Leave follows.
+        Server.SimulateMessage(ally.NetPeer, new NetworkMissionEntered(GuestControllerId, mapEventId, 0));
+        SetMockPlayerEncounter(leader);
+        SetMockPlayerEncounter(ally);
+        var disabled = LeaveDisabledMethods();
+        MobileParty[] playerParties = null;
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            var playerManager = Server.Resolve<IPlayerManager>();
+            playerParties = new[] { HostControllerId, GuestControllerId }.Select(controllerId =>
+            {
+                Assert.True(playerManager.TryGetPlayer(controllerId, out var player));
+                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party));
+                return party;
+            }).ToArray();
+            Assert.All(playerParties, party => Assert.Same(mapEvent, party.Party.MapEventSide?.MapEvent));
+        });
+
+        // The leader clicks Leave on its encounter menu, which sends its finalize.
+        leader.Call(() =>
+        {
+            Assert.True(leader.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            Campaign.Current.MainParty = mapEvent.AttackerSide.LeaderParty.MobileParty;
+            var leaveArgs = new MenuCallbackArgs((MenuContext)null, null);
+            new EncounterGameMenuBehavior().game_menu_encounter_leave_on_consequence(leaveArgs);
+        }, disabled);
+        Assert.Single(Server.InternalMessages.GetMessages<NetworkMapEventFinalizeAttempted>(),
+            finalize => finalize.MapEventId == mapEventId);
+        Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _),
+            "the leader's finalize is refused while its ally hosts the mission"));
+
+        RetreatsOnServer(ally, GuestControllerId, mapEventId, disabled);
+
+        // A party still on a side of the battle stays stuck in it on the map.
+        Server.Call(() => Assert.All(playerParties, party => Assert.Null(party.Party.MapEventSide)));
+        AssertMapEventRemoved(Server, mapEventId);
+        foreach (var client in Clients)
+            AssertMapEventRemoved(client, mapEventId);
+    }
+
+    /// <summary>A guest that does not lead its side has its finalize refused too, as when its local mission ended early
+    /// and ran vanilla's FinalizeEvent. Joiners leave through PlayerLeaveBattleAttempted, not a finalize, so the battle
+    /// stays open for a new mission once the mission empties without a result.</summary>
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void RefusedNonLeaderFinalize_KeepsTheBattleOpenOnceTheMissionEmpties()
+    {
+        var mapEventId = SetupAlliedPlayersWithHost();
+        var host = Clients.First();
+        var guest = Clients.Last();
+        Server.Call(() => Assert.True(
+            Server.Resolve<IMissionManager>().TryEnterMission(host.NetPeer, HostControllerId, mapEventId, out _)));
+        var disabled = LeaveDisabledMethods();
+
+        guest.Call(() =>
+        {
+            Assert.True(guest.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            guest.Resolve<IMessageBroker>().Publish(this, new MapEventFinalizeAttempted(mapEvent));
+        }, disabled);
+        Assert.Single(Server.InternalMessages.GetMessages<NetworkMapEventFinalizeAttempted>(),
+            finalize => finalize.MapEventId == mapEventId);
+
+        RetreatsOnServer(host, HostControllerId, mapEventId, disabled);
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent),
+                "a refused finalize from a nonleader must not end the emptied battle");
+            Assert.False(mapEvent.IsFinalized);
+        });
     }
 
     /// <summary>
@@ -258,6 +346,24 @@ public class AuthoritativeCompletionTests : MapEventTestBase
         });
 
         return ctx.MapEventId;
+    }
+
+    private IReadOnlyList<MethodBase> LeaveDisabledMethods()
+        => MapEventDisabledMethods
+            .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)))
+            .ToList();
+
+    // Retreats a member from the server's mission and tells the server's handlers, as the membership handler does.
+    private void RetreatsOnServer(EnvironmentInstance client, string controllerId, string mapEventId,
+        IReadOnlyList<MethodBase> disabled)
+    {
+        Server.Call(() =>
+        {
+            var missionManager = Server.Resolve<IMissionManager>();
+            Assert.True(missionManager.TryLeaveMission(client.NetPeer, controllerId, mapEventId, out var departure));
+            Server.Resolve<IMessageBroker>().Publish(this, new MissionMemberDeparted(
+                controllerId, mapEventId, wasRetreat: true, departure.IsInstanceEmpty, withdraws: true));
+        }, disabled);
     }
 
     /// <summary>The BattleConcludesWithVictory boundary: the world-dependent loot/result/capture/finalize steps
