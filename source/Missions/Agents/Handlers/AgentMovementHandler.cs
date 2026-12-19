@@ -129,6 +129,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
     private readonly IMovementDistanceBands distanceBands;
     private readonly IMissionContext missionContext;
     private readonly ILocationNpcAuthorityState locationAuthorityState;
+    private readonly IAgentVoiceHandler voiceHandler;
     private readonly IRelayNetwork relayNetwork;
     // A puppet's horse, remembered when its owner dismounts, so a later re-mount can put it back on the
     // same one. Touched only on the game thread (inside HandlePacket's apply), so no lock; per-mission
@@ -477,7 +478,8 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         IMissionContext missionContext,
         INavalDeckMovementProbe deckMovementProbe,
         ILocationNpcAuthorityState locationAuthorityState,
-        IRelayNetwork relayNetwork = null)
+        IRelayNetwork relayNetwork = null,
+        IAgentVoiceHandler voiceHandler = null)
     {
         if (movementRateController == null) throw new ArgumentNullException(nameof(movementRateController));
         if (movementPriorityScheduler == null) throw new ArgumentNullException(nameof(movementPriorityScheduler));
@@ -502,6 +504,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         DeckMovementProbe = deckMovementProbe;
         this.locationAuthorityState = locationAuthorityState;
         this.relayNetwork = relayNetwork;
+        this.voiceHandler = voiceHandler;
         _interpolator = new AgentPositionInterpolator(agentRegistry, locationAuthorityState);
         // Server-mediated membership. A peer entering is the cue to clear any STALE party it left behind
         // on a missed disconnect (so its rejoin re-spawns clean); a leave/disconnect releases its party.
@@ -1988,6 +1991,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                     SyncMountState(agent, riderScope, data);
                 if (!ReferenceEquals(previousMount, agent.MountAgent))
                 {
+                    voiceHandler?.RetryOrderGesture(agentInfo);
                     if (previousMount != null)
                         UpdateRemoteSyntheticMountTurn(previousMount, null);
                     if (agent.MountAgent != null)
