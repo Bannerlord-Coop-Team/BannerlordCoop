@@ -73,9 +73,8 @@ internal class CoopFieldBattleLauncher : ICoopFieldBattleLauncher
             return null;
         }
 
-        // MissionCombatantsLogic.EarlyStart throws on a side with no combatant, and the loading screen then retries
-        // forever. Refusing turns that into a logged failure and tells the server, so the join it reserved for this
-        // client does not hold the battle's conclusion until it expires. Reopening later is left to the caller.
+        // A one-sided battle is still refused at open. CoopFieldBattleTacticsPatch only covers a side that empties
+        // after this check while the mission is loading.
         var sideWithoutCombatant = FindSideWithoutCombatant(mapEvent);
         if (sideWithoutCombatant != BattleSideEnum.None)
         {

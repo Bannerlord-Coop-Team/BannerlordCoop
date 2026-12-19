@@ -177,6 +177,8 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Agent), nameof(Agent.SetAlarmState), nameof(Agent_SetAlarmState));
         Prefix(typeof(Agent), nameof(Agent.ResetEnemyCaches), nameof(Agent_ResetEnemyCaches));
         Prefix(typeof(Agent), nameof(Agent.FadeIn), nameof(Agent_FadeIn));
+        // The routed-blow attacker check (and the battle's visibility sweep) reads an agent's render switch.
+        Prefix(typeof(Agent), nameof(Agent.GetRenderCheckEnabled), nameof(Agent_GetRenderCheckEnabled));
         // Retreat/adoption paths: own-party classification reads the origin, the adoption clears a mount's
         // interpolation target, and the retreat despawn fades the withdrawing troops out.
         Prefix(typeof(Agent), "get_Origin", nameof(Agent_get_Origin));
@@ -220,6 +222,7 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Agent), "get_MovementLockedState", nameof(Agent_get_MovementLockedState));
         Prefix(typeof(Agent), nameof(Agent.GetTargetPosition), nameof(Agent_GetTargetPosition));
         Prefix(typeof(Agent), nameof(Agent.GetTargetDirection), nameof(Agent_GetTargetDirection));
+        Prefix(typeof(Agent), nameof(Agent.SetTargetAgent), nameof(Agent_SetTargetAgent));
         Prefix(typeof(Agent), nameof(Agent.SetTargetPosition), nameof(Agent_SetTargetPosition));
         Prefix(typeof(Agent), nameof(Agent.SetTargetPositionAndDirection), nameof(Agent_SetTargetPositionAndDirection));
         Prefix(typeof(Agent), nameof(Agent.ClearTargetFrame), nameof(Agent_ClearTargetFrame));
@@ -279,11 +282,6 @@ public sealed class MissionEngineFixture : IDisposable
             harmony.Patch(formationEquals,
                 prefix: new HarmonyMethod(AccessTools.Method(typeof(MissionEngineFixture), nameof(Formation_Equals))));
         }
-        // NOTE: the coop adoption path's final step — Formation.SetMovementOrder(MovementOrder.MovementOrderCharge)
-        // — can't run headless: the MovementOrder type initializer builds Timers from Mission.CurrentTime and
-        // reads WorldPosition statics (engine-populated natives), so it NREs, and the static constants are
-        // initonly so they can't be faked after init. That call is therefore swallowed by the coop RunSafe; the
-        // migration test verifies everything UP TO it (AI conversion, formation, AI-control, authority).
     }
 
     /// <summary>Create + register a mock mission for a client. Call inside that client's scope.</summary>
@@ -546,10 +544,15 @@ public sealed class MissionEngineFixture : IDisposable
         return false;
     }
 
-    private static bool Mission_get_PlayerAllyTeam(Mission __instance, ref Team __result)
+    private static bool Mission_get_PlayerAllyTeam(Mission __instance, ref Team? __result)
     {
         if (!MockMission.ForShell(__instance, out var mock)) return true;
-        __result = mock.DefenderTeam.Shell;
+        __result = mock.PlayerTeam?.Side switch
+        {
+            BattleSideEnum.Attacker => mock.AttackerAllyTeam?.Shell,
+            BattleSideEnum.Defender => mock.DefenderAllyTeam?.Shell,
+            _ => null
+        };
         return false;
     }
 
@@ -919,7 +922,7 @@ public sealed class MissionEngineFixture : IDisposable
             victim.WasKilled = removedState == AgentState.Killed;
             NativeAgentFields.SyncHealth(__instance, victim);
             NativeAgentFields.MarkRemoved(__instance, removedState);
-            var removedBlow = new KillingBlow(blow, Vec3.Zero, Vec3.Zero, -1, 0);
+            var removedBlow = new KillingBlow(blow, Vec3.Zero, Vec3.Zero, deathAction: -1, weaponItemKind: 0);
             if (victim.MountAgent != null && AgentMirror.TryGet(victim.MountAgent, out var horse) && horse.RiderAgent == __instance)
                 horse.RiderAgent = null;
             victim.MountAgent = null;
@@ -1027,6 +1030,14 @@ public sealed class MissionEngineFixture : IDisposable
     private static bool Agent_ResetEnemyCaches(Agent __instance)
     {
         return !AgentMirror.TryGet(__instance, out _);
+    }
+
+    // Headless agents are never hidden, so a mirrored agent always renders.
+    private static bool Agent_GetRenderCheckEnabled(Agent __instance, ref bool __result)
+    {
+        if (!AgentMirror.TryGet(__instance, out _)) return true;
+        __result = true;
+        return false;
     }
 
     private static bool Agent_FadeIn(Agent __instance)
@@ -1242,6 +1253,13 @@ public sealed class MissionEngineFixture : IDisposable
         return false;
     }
 
+    private static bool Agent_SetTargetAgent(Agent __instance, Agent agent)
+    {
+        if (!AgentMirror.TryGet(__instance, out var mirror)) return true;
+        mirror.TargetAgent = agent;
+        return false;
+    }
+
     private static bool Agent_SetTargetPosition(Agent __instance, Vec2 value)
     {
         if (!AgentMirror.TryGet(__instance, out var m)) return true;
@@ -1326,12 +1344,19 @@ public sealed class MissionEngineFixture : IDisposable
 
     private static bool Agent_SetWeaponAmountInSlot(Agent __instance, EquipmentIndex __0, short __1, bool __2)
     {
-        if (!__2 || !AgentMirror.TryGet(__instance, out var mirror)) return true;
-        var weapon = mirror.Equipment[__0];
-        weapon.Amount = __1;
-        mirror.Equipment[__0] = weapon;
+        if (!__2) return true;
+        return !TrySetMirroredWeaponAmount(__instance, __0, __1);
+    }
+
+    // Sets the slot's amount on the agent's mirror; false when the agent has no mirror.
+    internal static bool TrySetMirroredWeaponAmount(Agent agent, EquipmentIndex slot, short amount)
+    {
+        if (!AgentMirror.TryGet(agent, out var mirror)) return false;
+        var weapon = mirror.Equipment[slot];
+        weapon.Amount = amount;
+        mirror.Equipment[slot] = weapon;
         mirror.ActionAndGuardCallOrder.Add("ammo");
-        return false;
+        return true;
     }
 
     private static bool Agent_GetPrimaryWieldedItemIndex(Agent __instance, ref EquipmentIndex __result)

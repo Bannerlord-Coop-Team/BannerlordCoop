@@ -16,13 +16,13 @@ using GameInterface.Services.Missions;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Voice;
 using Missions;
+using Moq;
 #if DEBUG || COOP_NAVAL
 using GameInterface.Services.MapEvents;
 using Missions.Battles;
 #endif
 #if COOP_NAVAL
 using Missions.Naval;
-using Moq;
 using TaleWorlds.Core;
 #endif
 using System;
@@ -82,14 +82,14 @@ namespace Coop.Tests.Autofac
             Assert.Same(container.Resolve<IVoiceClient>(), container.Resolve<IVoiceSyntheticTest>());
             Assert.Equal(CoopCommandSide.Client, Assert.Single(registeredCommands,
                 command => $"{command.Prefix}.{command.Name}" == "coop.debug.voice.synthetic").Side);
-            Assert.Equal(60, missionCommands.Length);
+            Assert.Equal(61, missionCommands.Length);
             Assert.Contains(missionCommands, command => command.Name == "peer_state");
             Assert.Contains(missionCommands, command => command.Name == "controller_agents");
             Assert.Contains(missionCommands, command => command.Name == "drive_owned_agents");
             Assert.Contains(missionCommands, command => command.Name == "cancel_owned_agent_drive");
             Assert.Contains(missionCommands, command => command.Name == "owned_agent_drive_state");
             Assert.Equal(
-                new[] { "arm_inactive_party_deficit", "disconnect", "join_state" },
+                new[] { "arm_inactive_party_deficit", "disconnect", "drop_transport", "join_state" },
                 registeredCommands
                     .Where(command => command.Prefix == "coop.debug.connection")
                     .Select(command => command.Name)
@@ -172,7 +172,9 @@ namespace Coop.Tests.Autofac
             Assert.NotNull(logic);
 
             // The restart command is an operator command, so Release servers have it too.
-            Assert.True(container.Resolve<ICoopCommandRegistry>().Contains("coop.server.shutdown"));
+            var commands = container.Resolve<ICoopCommandRegistry>();
+            Assert.True(commands.Contains("coop.server.shutdown"));
+            Assert.False(commands.Contains("coop.hosting.stop_if_empty"));
             Assert.Same(container.Resolve<IServerJoinAdmission>(), container.Resolve<IServerJoinAdmission>());
             Assert.Equal(ServerShutdownPhase.Idle, container.Resolve<IServerShutdownCoordinator>().Phase);
 
@@ -187,6 +189,18 @@ namespace Coop.Tests.Autofac
                     .Select(command => command.Name)
                     .OrderBy(name => name));
 #endif
+        }
+
+        [Fact]
+        public void Server_Container_AdvertisesMaintenanceStopWithSavedExitCapability()
+        {
+            ContainerBuilder builder = new ContainerBuilder();
+            builder.RegisterModule(new ServerModule(Mock.Of<ISavedServerStop>()));
+            builder.RegisterModule<GameInterfaceModule>();
+            RegisterMockServerTelemetry(builder);
+            using var container = builder.Build();
+
+            Assert.True(container.Resolve<ICoopCommandRegistry>().Contains("coop.hosting.stop_if_empty"));
         }
 
         [Theory]

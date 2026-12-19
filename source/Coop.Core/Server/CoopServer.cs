@@ -11,6 +11,7 @@ using Coop.Core.Common.Network;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Instances;
+using Coop.Core.Server.Services.ServerLoad;
 using Coop.Core.Server.Services.Session.Messages;
 using Coop.Core.Server.Services.Shutdown;
 using Coop.Core.Server.Services.Time;
@@ -46,6 +47,7 @@ public class CoopServer : CoopNetworkBase, ICoopServer
     private readonly IMessagePacketHandler messagePacketHandler;
     private readonly IConnectionMessageQueue connectionMessageQueue;
     private readonly IServerJoinAdmission joinAdmission;
+    private readonly IServerLoadProgress loadProgress;
     private readonly IPeerTerminator peerTerminator;
     // Buffers per-change sends and merges them into one send per key. Drained each tick in Update.
     private readonly ISendCoalescer coalescer;
@@ -66,6 +68,7 @@ public class CoopServer : CoopNetworkBase, ICoopServer
         IMessagePacketHandler messagePacketHandler,
         IConnectionMessageQueue connectionMessageQueue,
         IServerJoinAdmission joinAdmission,
+        IServerLoadProgress loadProgress,
         IPeerTerminator peerTerminator,
         IControllerIdProvider controllerIdProvider,
         IMissionManager missionManager,
@@ -86,6 +89,7 @@ public class CoopServer : CoopNetworkBase, ICoopServer
         this.messagePacketHandler = messagePacketHandler;
         this.connectionMessageQueue = connectionMessageQueue;
         this.joinAdmission = joinAdmission;
+        this.loadProgress = loadProgress;
         this.peerTerminator = peerTerminator;
         this.missionManager = missionManager;
         this.overloadedPeerManager = overloadedPeerManager;
@@ -129,7 +133,15 @@ public class CoopServer : CoopNetworkBase, ICoopServer
             return;
         }
 
-        // Checked after the password, so a wrong password learns nothing about a pending restart.
+        // Checked after the password, so a wrong password learns nothing about loading or a pending restart.
+        byte? progress = loadProgress.Current;
+        if (progress.HasValue)
+        {
+            Logger.Debug("Client connection rejected for {Endpoint}: the server is loading ({Progress}%)", request.RemoteEndPoint, progress.Value);
+            request.Reject(ConnectionRejectPayload.WriteServerLoading(progress.Value));
+            return;
+        }
+
         if (!joinAdmission.IsOpen)
         {
             Logger.Information("Client connection rejected for {Endpoint}: the server is restarting", request.RemoteEndPoint);
@@ -150,12 +162,7 @@ public class CoopServer : CoopNetworkBase, ICoopServer
         return data.AvailableBytes - sizeof(ushort) >= byteCount;
     }
 
-    private static void Reject(ConnectionRequest request, ConnectionRejectCode code)
-    {
-        var reason = new NetDataWriter();
-        reason.Put((byte)code);
-        request.Reject(reason);
-    }
+    private static void Reject(ConnectionRequest request, ConnectionRejectCode code) => request.Reject(ConnectionRejectPayload.Write(code));
 
     public void OnNatIntroductionRequest(IPEndPoint localEndPoint, IPEndPoint remoteEndPoint, string token)
     {
@@ -213,7 +220,8 @@ public class CoopServer : CoopNetworkBase, ICoopServer
 
     public override void OnPeerDisconnected(NetPeer peer, DisconnectInfo disconnectInfo)
     {
-        PlayerDisconnected message = new PlayerDisconnected(peer, disconnectInfo);
+        var info = WithoutReader(disconnectInfo);
+        PlayerDisconnected message = new PlayerDisconnected(peer, info);
         messageBroker.Publish(this, message);
     }
 

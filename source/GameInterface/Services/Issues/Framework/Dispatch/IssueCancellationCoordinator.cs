@@ -9,6 +9,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Localization;
@@ -16,7 +17,7 @@ using TaleWorlds.CampaignSystem.CampaignBehaviors;
 
 namespace GameInterface.Services.Issues.Framework.Dispatch;
 
-/// <summary>Keeps cancellation out of vanilla's ownerless deferred troop return queue.</summary>
+/// <summary>Relays every hero death to quests and keeps cancellation out of vanilla's ownerless deferred troop return queue.</summary>
 internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
 {
     private static readonly ILogger Logger = LogManager.GetLogger<IssueCancellationCoordinator>();
@@ -27,33 +28,68 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
     private readonly IIssueOwnerResolver ownerResolver;
     private readonly IIssueEndingCoordinator endings;
     private readonly IOutcomeDispatcher outcomes;
-    private readonly Dictionary<IssueBase, TextObject> pending = new Dictionary<IssueBase, TextObject>();
+    private readonly IQuestEventRelay relay;
+    private readonly Dictionary<IssueBase, PendingCancellation> pending = new();
+
+    /// <summary>A blocked cancellation's journal log and, if deferred, the giver's death listener.</summary>
+    private sealed class PendingCancellation
+    {
+        public TextObject Log;
+        public Action OnGiverDeath;
+    }
 
     public IssueCancellationCoordinator(IQuestTypeRegistry registry, IIssueResolver issues, IIssueOwnerResolver ownerResolver,
-        IIssueEndingCoordinator endings, IOutcomeDispatcher outcomes)
+        IIssueEndingCoordinator endings, IOutcomeDispatcher outcomes, IQuestEventRelay relay)
     {
         this.registry = registry;
         this.issues = issues;
         this.ownerResolver = ownerResolver;
         this.endings = endings;
         this.outcomes = outcomes;
+        this.relay = relay;
     }
 
     public bool IsPending(IssueBase issue) => issue != null && pending.ContainsKey(issue);
 
-    public bool BeforeGiverDeath(Hero victim, out IDisposable owner)
+    private bool TryDeferGiverDeath(Hero victim, IssueBase issue, Action listener)
+    {
+        if (!pending.TryGetValue(issue, out var retry)) return false;
+
+        // Other pending quests skip this death. Only the giver's listener waits for a retry.
+        if (issue.IssueOwner == victim) retry.OnGiverDeath = listener;
+        return true;
+    }
+
+    private PendingCancellation GetOrAddPending(IssueBase issue)
+    {
+        if (!pending.TryGetValue(issue, out var retry))
+        {
+            retry = new PendingCancellation();
+            pending.Add(issue, retry);
+        }
+        return retry;
+    }
+
+    public bool BeforeHeroKilled(Hero victim, Hero killer, KillCharacterAction.KillCharacterActionDetail detail,
+        bool showNotification, out IDisposable owner)
     {
         owner = null;
         var issue = victim.Issue;
-        if (issue == null) return true;
-        if (!PrepareCancellation(issue, out owner))
+        var runVanilla = true;
+
+        // Mark blocked cancellations pending before relaying, while the giver's quest is still attached.
+        if (issue != null && !PrepareCancellation(issue, out owner, out _))
         {
-            if (CanRetry(issue))
-                pending[issue] = BuildGiverDeathLog(issue);
-            return false;
+            runVanilla = false;
+            if (CanRetry(issue)) GetOrAddPending(issue).Log = BuildGiverDeathLog(issue);
         }
 
-        return true;
+        relay.Relay((currentIssue, listener) => TryDeferGiverDeath(victim, currentIssue, listener), "OnHeroKilled",
+            new[] { typeof(Hero), typeof(Hero), typeof(KillCharacterAction.KillCharacterActionDetail), typeof(bool) },
+            victim, killer, detail, showNotification);
+
+        var listenerEndedIssue = victim.Issue != issue;
+        return runVanilla && !listenerEndedIssue;
     }
 
     public bool BeforeGiverOwnerChange(IssueBase issue, Hero deadOwner)
@@ -64,16 +100,7 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
             return true;
         }
 
-        if (!PrepareCancellation(issue, out var owner))
-        {
-            if (ModInformation.IsServer && issue.IssueOwner?.Issue == issue && issue.IssueQuest?.IsOngoing == true)
-                pending[issue] = BuildGiverDeathLog(issue);
-
-            // Keep the dead giver attached while the owner-party retry is pending.
-            return false;
-        }
-
-        endings.EndAsOwner(issue, IssueOutcome.QuestCancel, () => CancelQuestAndIssue(issue, BuildGiverDeathLog(issue)), owner);
+        // Keep the quest attached until IssueManager.OnHeroKilled relays the death before cancellation.
         return false;
     }
 
@@ -96,25 +123,38 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
 
     public bool BeforeCancellation(IssueBase issue, TextObject log, out IDisposable owner)
     {
-        if (!PrepareCancellation(issue, out owner))
+        if (!PrepareCancellation(issue, out owner, out var retry))
         {
-            if (log != null && CanRetry(issue)) pending[issue] = log;
+            if (log != null && CanRetry(issue)) GetOrAddPending(issue).Log = log;
             return false;
         }
 
-        if (issue.IssueQuest != null && issue.IssueQuest.IsOngoing && registry.IsRegistered(issue.GetType()))
+        if (issue.IssueQuest == null || !issue.IssueQuest.IsOngoing || !registry.IsRegistered(issue.GetType())) return true;
+
+        if (retry?.OnGiverDeath != null)
         {
-            // OnQuestCompleted ends the issue; letting the enclosing issue method run would end it twice.
-            CancelQuestAndIssue(issue, log);
-            outcomes.After(issue, IssueOutcome.QuestCancel);
-            return false;
+            try
+            {
+                retry.OnGiverDeath();
+            }
+            catch (Exception e)
+            {
+                Logger.Error(e, "Running the deferred giver-death listener of {issue} failed", issue.StringId);
+            }
+
+            // The listener may have ended the quest and its issue itself.
+            if (issue.IssueOwner?.Issue != issue) return false;
         }
 
-        return true;
+        // OnQuestCompleted ends the issue. Running the enclosing issue method would end it twice.
+        CancelQuestAndIssue(issue, log);
+        outcomes.After(issue, IssueOutcome.QuestCancel);
+        return false;
     }
 
-    private bool PrepareCancellation(IssueBase issue, out IDisposable owner)
+    private bool PrepareCancellation(IssueBase issue, out IDisposable owner, out PendingCancellation retry)
     {
+        retry = null;
         owner = null;
         if (!registry.IsRegistered(issue.GetType())) return true;
 
@@ -150,7 +190,7 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
 
         if (ownerHero.PartyBelongedTo == null)
         {
-            if (!pending.ContainsKey(issue)) pending.Add(issue, null);
+            GetOrAddPending(issue);
             return false;
         }
 
@@ -159,11 +199,11 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         {
             if (issue.IsSolvingWithAlternative && !Campaign.Current.Models.IssueModel.CanTroopsReturnFromAlternativeSolution())
             {
-                if (!pending.ContainsKey(issue)) pending.Add(issue, null);
+                GetOrAddPending(issue);
                 return false;
             }
 
-            pending.Remove(issue);
+            if (pending.TryGetValue(issue, out retry)) pending.Remove(issue);
             owner = scope;
             return true;
         }
@@ -187,13 +227,13 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
             var issue = entry.Key;
             try
             {
-                if (issue.IssueOwner.Issue != issue)
+                if (issue.IssueOwner?.Issue != issue)
                 {
                     pending.Remove(issue);
                     continue;
                 }
 
-                issue.CompleteIssueWithCancel(entry.Value);
+                issue.CompleteIssueWithCancel(entry.Value.Log);
             }
             catch (Exception e)
             {

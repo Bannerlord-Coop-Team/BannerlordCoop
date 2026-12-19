@@ -21,12 +21,12 @@ public class CoopBattleMissionSpawnHandlerSizingTests
         // Own side already has its reserve but the enemy side's (empty) reserve is still in flight: not ready,
         // so both sides stay held at zero until the second reserve lands.
         var sizing = new CoopBattleMissionSpawnHandler.SideSizing(
-            defenderPopulated: true, attackerPopulated: false, defenderOwned: 7, attackerOwned: 0,
+            defenderPopulated: true, attackerPopulated: false, defenderTotal: 7, attackerTotal: 0,
             battleSize: 1000);
 
         Assert.False(sizing.Ready);
         Assert.False(sizing.SizeNow);
-        Assert.True(sizing.HasAnyOwnedTroops);
+        Assert.True(sizing.HasAnyTroops);
     }
 
     // A side divided between players is SIZED from the whole side's strength (so the engine's battle-size split
@@ -145,6 +145,52 @@ public class CoopBattleMissionSpawnHandlerSizingTests
         Assert.Equal(65, phase.RemainingSpawnNumber);
     }
 
+    [Fact]
+    public void RefreshAfterOriginsAreReserved_KeepsThemInTheInitialQuota()
+    {
+        var phase = new MissionSpawnPhase();
+
+        CoopBattleMissionSpawnHandler.ReconcilePhaseQuota(
+            phase,
+            sideLifetimeTarget: 100,
+            sideInitialTarget: 40,
+            ownedLifetimeTarget: 50,
+            ownedInitialTarget: 20,
+            supplied: 12,
+            reserved: 4,
+            initialPending: true);
+
+        Assert.Equal(42, phase.TotalSpawnNumber);
+        Assert.Equal(12, phase.InitialSpawnNumber);
+        Assert.Equal(30, phase.RemainingSpawnNumber);
+    }
+
+    [Fact]
+    public void RefreshAfterOneSideSpawned_DoesNotReplayItsInitialQuota()
+    {
+        var phase = new MissionSpawnPhase
+        {
+            TotalSpawnNumber = 50,
+            InitialSpawnedNumber = 20,
+            InitialSpawnNumber = 0,
+            RemainingSpawnNumber = 30,
+        };
+
+        CoopBattleMissionSpawnHandler.ReconcilePhaseQuota(
+            phase,
+            sideLifetimeTarget: 100,
+            sideInitialTarget: 40,
+            ownedLifetimeTarget: 60,
+            ownedInitialTarget: 25,
+            supplied: 20,
+            reserved: 0,
+            initialPending: true);
+
+        Assert.Equal(60, phase.TotalSpawnNumber);
+        Assert.Equal(0, phase.InitialSpawnNumber);
+        Assert.Equal(40, phase.RemainingSpawnNumber);
+    }
+
     [Theory]
     [InlineData(1000, 600, 0.5f, 3, 1000)]
     [InlineData(5000, 600, 0.5f, 3, 1500)]
@@ -196,7 +242,7 @@ public class CoopBattleMissionSpawnHandlerSizingTests
     [Fact]
     public void SallyOutSizing_UsesAuthoritativeBattleSizeCaps()
     {
-        var sizing = CoopBattleMissionSpawnHandler.CalculateSallyOutSizingFromBattleSize(
+        var sizing = CoopBattleMissionSpawnHandler.CalculateSallyOutTargetsFromBattleSize(
             defenderTotal: 500,
             attackerTotal: 500,
             battleSize: 200);
@@ -211,7 +257,7 @@ public class CoopBattleMissionSpawnHandlerSizingTests
     public void MissingAuthoritativeBattleSize_DoesNotSizeTheBattle()
     {
         var sizing = new CoopBattleMissionSpawnHandler.SideSizing(
-            defenderPopulated: true, attackerPopulated: true, defenderOwned: 700, attackerOwned: 300,
+            defenderPopulated: true, attackerPopulated: true, defenderTotal: 700, attackerTotal: 300,
             battleSize: 0);
 
         Assert.True(sizing.Ready);
@@ -223,12 +269,12 @@ public class CoopBattleMissionSpawnHandlerSizingTests
     public void NeitherPopulated_NotReady()
     {
         var sizing = new CoopBattleMissionSpawnHandler.SideSizing(
-            defenderPopulated: false, attackerPopulated: false, defenderOwned: 0, attackerOwned: 0,
+            defenderPopulated: false, attackerPopulated: false, defenderTotal: 0, attackerTotal: 0,
             battleSize: 1000);
 
         Assert.False(sizing.Ready);
         Assert.False(sizing.SizeNow);
-        Assert.False(sizing.HasAnyOwnedTroops);
+        Assert.False(sizing.HasAnyTroops);
     }
 
     [Fact]
@@ -236,12 +282,12 @@ public class CoopBattleMissionSpawnHandlerSizingTests
     {
         // A non-host: own defender side owns troops, enemy attacker side is an empty (but populated) reserve.
         var sizing = new CoopBattleMissionSpawnHandler.SideSizing(
-            defenderPopulated: true, attackerPopulated: true, defenderOwned: 7, attackerOwned: 0,
+            defenderPopulated: true, attackerPopulated: true, defenderTotal: 7, attackerTotal: 0,
             battleSize: 1000);
 
         Assert.True(sizing.Ready);
         Assert.True(sizing.SizeNow);
-        Assert.True(sizing.HasAnyOwnedTroops);
+        Assert.True(sizing.HasAnyTroops);
     }
 
     [Fact]
@@ -260,7 +306,7 @@ public class CoopBattleMissionSpawnHandlerSizingTests
         }, sideTotal: 1, playerOwnedParties: 0, authoritativeBattleSize: 1000);
 
         var sizing = new CoopBattleMissionSpawnHandler.SideSizing(
-            defenderPopulated: true, attackerPopulated: true, defenderOwned: 1, attackerOwned: 0,
+            defenderPopulated: true, attackerPopulated: true, defenderTotal: 1, attackerTotal: 0,
             battleSize: 1000);
 
         Assert.True(sizing.SizeNow);
@@ -353,12 +399,12 @@ public class CoopBattleMissionSpawnHandlerSizingTests
     {
         // Defensive: both sides owning nothing must not hand Init a 0/0 total (which would divide by zero).
         var sizing = new CoopBattleMissionSpawnHandler.SideSizing(
-            defenderPopulated: true, attackerPopulated: true, defenderOwned: 0, attackerOwned: 0,
+            defenderPopulated: true, attackerPopulated: true, defenderTotal: 0, attackerTotal: 0,
             battleSize: 1000);
 
         Assert.True(sizing.Ready);
         Assert.False(sizing.SizeNow);
-        Assert.False(sizing.HasAnyOwnedTroops);
+        Assert.False(sizing.HasAnyTroops);
     }
 
     [Fact]
@@ -455,14 +501,16 @@ public class CoopBattleMissionSpawnHandlerSizingTests
     }
 
     [Fact]
-    public void LatePartyRecovery_DoesNotExceedOwnerOrWholeSideTarget()
+    public void LatePartyRecovery_DoesNotExceedOwnerSideOrBattleSizeTarget()
     {
         Assert.Equal(5, ReinforcementFielder.AvailableRecoverySlots(
-            ownedTarget: 100, activeOwned: 95, sideTarget: 600, activeSide: 550));
+            ownedTarget: 100, activeOwned: 95, sideTarget: 600, activeSide: 550, battleSizeRoom: 100));
         Assert.Equal(2, ReinforcementFielder.AvailableRecoverySlots(
-            ownedTarget: 100, activeOwned: 90, sideTarget: 600, activeSide: 598));
+            ownedTarget: 100, activeOwned: 90, sideTarget: 600, activeSide: 598, battleSizeRoom: 100));
         Assert.Equal(0, ReinforcementFielder.AvailableRecoverySlots(
-            ownedTarget: 100, activeOwned: 100, sideTarget: 600, activeSide: 550));
+            ownedTarget: 100, activeOwned: 100, sideTarget: 600, activeSide: 550, battleSizeRoom: 100));
+        Assert.Equal(1, ReinforcementFielder.AvailableRecoverySlots(
+            ownedTarget: 100, activeOwned: 0, sideTarget: 600, activeSide: 300, battleSizeRoom: 1));
     }
 
     [Theory]
