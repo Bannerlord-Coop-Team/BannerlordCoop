@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using System;
 using TaleWorlds.MountAndBlade.ViewModelCollection.GameOptions;
 using GameInterface.Services.UI.CoopOptions.Providers.BugReportTab;

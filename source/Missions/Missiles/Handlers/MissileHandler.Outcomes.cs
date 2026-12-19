@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using Missions.Agents.Handlers;
 using Missions.Agents;

@@ -3,6 +3,7 @@ using Common;
 using Common.Logging;
 using Common.LogicStates;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Session;
 using Common.Network.Session.Messages;
@@ -20,6 +21,7 @@ using Coop.Core.Server.Services.Shutdown;
 using GameInterface;
 using GameInterface.AutoSync;
 using GameInterface.Localization;
+using GameInterface.Services.Addons;
 using GameInterface.Services.UI;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.GameState;
@@ -49,6 +51,8 @@ namespace Coop.Core
         private readonly Action<string> setCrashPhase;
         private readonly string coopLogFilePath;
         private readonly ISavedServerStop savedServerStop;
+        // Shared by every session, since loaded addons and their patches stay for the whole process.
+        private readonly CoopAddonHost addonHost = new CoopAddonHost();
         // Set when startup decided this process must not host (a War Sails mismatch); every host attempt shows it instead.
         private readonly object containerGate = new object();
         private readonly bool standaloneServerProcess;
@@ -503,6 +507,7 @@ namespace Coop.Core
             builder.RegisterModule(new ServerModule(savedServerStop));
             builder.RegisterModule<GameInterfaceModule>();
             builder.RegisterModule<NavalAssemblyModule>();
+            builder.RegisterModule(new AddonAssemblyModule(addonHost));
             builder.RegisterInstance(new CoopLogFile(coopLogFilePath)).As<ICoopLogFile>().SingleInstance();
             builder.RegisterInstance(new NetworkConfig
             {
@@ -686,6 +691,7 @@ namespace Coop.Core
             }
             builder.RegisterModule<GameInterfaceModule>();
             builder.RegisterModule<NavalAssemblyModule>();
+            builder.RegisterModule(new AddonAssemblyModule(addonHost));
             builder.RegisterInstance(new CoopLogFile(coopLogFilePath)).As<ICoopLogFile>().SingleInstance();
 
             if (configuration != null)

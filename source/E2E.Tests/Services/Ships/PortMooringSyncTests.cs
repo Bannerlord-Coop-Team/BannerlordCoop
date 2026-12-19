@@ -1,6 +1,6 @@
 ﻿#if COOP_NAVAL
 using Autofac;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using Coop.Naval;
 using Coop.Naval.PortScreen.Handlers;
