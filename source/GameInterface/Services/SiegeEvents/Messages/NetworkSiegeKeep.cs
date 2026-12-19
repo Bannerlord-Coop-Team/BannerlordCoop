@@ -1,5 +1,5 @@
 ﻿using Common.Messaging;
-using GameInterface.Services.Hideouts;
+using GameInterface.Services.MapEvents.TroopSupply;
 using ProtoBuf;
 
 namespace GameInterface.Services.SiegeEvents.Messages;
@@ -25,10 +25,10 @@ internal readonly struct NetworkSiegeKeepEntryRequest : ICommand
     [ProtoMember(1)] public readonly string RequestId;
     [ProtoMember(2)] public readonly string MapEventId;
     [ProtoMember(3)] public readonly bool QueryOnly;
-    [ProtoMember(4)] public readonly HideoutTroopSelectionEntry[] Troops;
+    [ProtoMember(4)] public readonly TroopSelectionEntry[] Troops;
 
     public NetworkSiegeKeepEntryRequest(string requestId, string mapEventId, bool queryOnly,
-        HideoutTroopSelectionEntry[] troops)
+        TroopSelectionEntry[] troops)
     {
         RequestId = requestId;
         MapEventId = mapEventId;

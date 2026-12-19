@@ -199,6 +199,9 @@ internal class CraftingCampaignBehaviorTownOrderHandler : IHandler
             var town = data.Town;
             var completerHero = data.CompleterHero;
 
+            // Only the smithing UI sets this in vanilla, and the pay and order result below both read it
+            craftingBehavior.SetCurrentItemModifier(data.WeaponModifier);
+
             // Replace TaleWorlds implementation
             int amount = craftingBehavior.CalculateOrderPriceDifference(craftingOrder, craftedItem);
             GiveGoldAction.ApplyBetweenCharacters(null, data.MainHero, amount, false);

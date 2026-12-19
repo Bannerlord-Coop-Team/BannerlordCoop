@@ -417,6 +417,9 @@ internal class BattleHostHandler : IHandler
     private void ProcessHostRequest(string mapEventId, MapEvent mapEvent, string requesterId, NetPeer requester,
         bool hideoutStateReady)
     {
+        // A held election replays several requests, and an earlier one may have finalized the battle.
+        if (mapEvent.IsFinalized) return;
+
         if (hostRegistry.TryGet(mapEventId, out var existing))
         {
             // Host already elected. Record this player in the successor line, preferred hosts first, then join order
@@ -443,6 +446,10 @@ internal class BattleHostHandler : IHandler
                 candidates.Add(new HostEndpoint { ControllerId = requesterId, Peer = requester });
             Logger.Information("[BattleHost] {Requester} is ready for hideout battle {MapEventId}; waiting for its assault leader to host",
                 requesterId, mapEventId);
+        }
+        else if (TryFinalizeEmptyFieldBattle(mapEventId, mapEvent))
+        {
+            return;
         }
         else
         {
@@ -1168,14 +1175,9 @@ internal class BattleHostHandler : IHandler
         {
             MarkDeparted(mapEventId, controllerId);
 
-            // BR-017: no players remain in the mission instance — destroy the battle instance record
-            // outright, regardless of whether the departed controller was the recorded host. Keying on the
-            // server-observed empty instance (not on who left last) also covers a successor emptying the
-            // instance while the host's own departure was never observed: an out-of-date successor line must
-            // not leave the assignment — or a promotion to an already-departed player — behind. The map
-            // event itself PERSISTS at its last synchronized state; the mode release above reopens both
-            // resolution options for it (a new mission per BR-002/BR-054, or player simulation — BR-003's
-            // exclusion resets with the instance). Idempotent: a duplicate empty departure finds nothing.
+            // BR-017: the server-observed empty instance, not who left last, destroys the instance record, so a
+            // successor emptying it after the host's unobserved departure leaves no stale assignment behind. BR-017
+            // covers the map event and the reopened modes. Idempotent: a duplicate empty departure finds nothing.
             if (payload.What.IsInstanceEmpty)
             {
                 if (hostRegistry.TryGet(mapEventId, out _))
@@ -1519,6 +1521,17 @@ internal class BattleHostHandler : IHandler
         battleRuntimeStates.Remove(mapEventId);
         preferredHostHold.Clear(mapEventId);
         succession.ForgetResult(mapEventId);
+    }
+
+    private bool TryFinalizeEmptyFieldBattle(string mapEventId, MapEvent mapEvent)
+    {
+        if (!mapEvent.IsFieldBattle || !reserveBuilder.HasEmptySide(mapEvent))
+            return false;
+
+        Logger.Warning("[BattleHost] Finalizing field battle {MapEventId}: the authoritative reserve has an empty side",
+            mapEventId);
+        messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
+        return true;
     }
 
     private bool TryFinalizeAbandonedHideout(string mapEventId, MapEvent mapEvent)

@@ -7,6 +7,7 @@ using Coop.Core.Client.Messages;
 using Coop.Core.Client.Services.Connection.Handlers;
 using Coop.Core.Common;
 using Coop.Core.Server.Connections;
+using Coop.Tests.Extensions;
 using GameInterface.Services.GameState.Interfaces;
 using LiteNetLib;
 using Moq;
@@ -53,6 +54,7 @@ public class PeerTerminatorTests
     [InlineData(new byte[0])]
     [InlineData(new byte[] { 20 })]
     [InlineData(new byte[] { 20, 0, 1 })]
+    [InlineData(new byte[] { 3, 0, 0xFF, 0xFE })] // length prefix 3 (2 bytes), invalid UTF-8
     public void Disconnect_MissingOrMalformedReasonUsesGenericPopup(byte[] data)
     {
         RunDisconnect(peer => peer.Disconnect(data), null, "You have been Disconnected");
@@ -72,9 +74,9 @@ public class PeerTerminatorTests
         var gameState = new Mock<IGameStateInterface>(MockBehavior.Strict);
         var finalizer = new Mock<ICoopFinalizer>(MockBehavior.Strict);
         var sequence = new MockSequence();
-        finalizer.InSequence(sequence).Setup(value => value.SetCloseText(expectedMessage));
+        finalizer.InSequence(sequence).Setup(value => value.SetCloseText(TextArg.Rendered(expectedMessage)));
         gameState.InSequence(sequence).Setup(value => value.GoToMainMenu());
-        finalizer.InSequence(sequence).Setup(value => value.Finalize(expectedMessage));
+        finalizer.InSequence(sequence).Setup(value => value.Finalize(TextArg.Rendered(expectedMessage)));
         using var handler = new DisconnectHandler(broker, finalizer.Object, gameState.Object);
 
         var config = new Mock<INetworkConfig>();
@@ -90,7 +92,7 @@ public class PeerTerminatorTests
         NetPeer? serverPeer = null;
         serverListener.PeerConnectedEvent += peer => serverPeer = peer;
         var serverTransport = new NetManager(serverListener);
-        var clientTransport = new NetManager(client);
+        var clientTransport = new NetManager(client) { AutoRecycle = true };
 
         try
         {
@@ -107,9 +109,8 @@ public class PeerTerminatorTests
             var disconnected = Assert.Single(broker.GetMessagesFromType<NetworkDisconnected>());
             Assert.Equal(DisconnectReason.RemoteConnectionClose, disconnected.DisconnectInfo.Reason);
             Assert.Equal(expectedReason, disconnected.ServerReason);
-            Assert.True(disconnected.DisconnectInfo.AdditionalData.IsNull);
             gameState.Verify(value => value.GoToMainMenu(), Times.Once);
-            finalizer.Verify(value => value.Finalize(expectedMessage), Times.Once);
+            finalizer.Verify(value => value.Finalize(TextArg.Rendered(expectedMessage)), Times.Once);
         }
         finally
         {

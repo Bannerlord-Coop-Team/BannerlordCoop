@@ -67,6 +67,19 @@ public class NavalShipEngine : INavalShipEngine
     public IReadOnlyList<MissionObject> Hulls =>
         ShipsLogic?.AllShips.Cast<MissionObject>().ToList() ?? new List<MissionObject>();
 
+    public bool ContainsHull(MissionObject hull)
+    {
+        var ships = ShipsLogic?.AllShips;
+        if (ships == null) return false;
+
+        for (int i = 0; i < ships.Count; i++)
+        {
+            if (ReferenceEquals(ships[i], hull)) return true;
+        }
+
+        return false;
+    }
+
     public bool IsDeploymentMode => ShipsLogic?.IsDeploymentMode == true;
 
     // The ship fields written here are the ones CoopShipSnapshotBuilder.Build(data, owner) reads back; keep the two in step.

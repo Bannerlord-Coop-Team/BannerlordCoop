@@ -3,6 +3,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Issues;
 
 namespace GameInterface.Services.Issues.Framework.Dispatch;
 
@@ -15,18 +16,21 @@ internal class QuestEventRelay : IQuestEventRelay
 
     private readonly IOutcomeDispatcher dispatcher;
     private readonly IQuestTypeRegistry registry;
-    private readonly IIssueCancellationCoordinator cancellation;
 
-    public QuestEventRelay(IOutcomeDispatcher dispatcher, IQuestTypeRegistry registry, IIssueCancellationCoordinator cancellation)
+    public QuestEventRelay(IOutcomeDispatcher dispatcher, IQuestTypeRegistry registry)
     {
         this.dispatcher = dispatcher;
         this.registry = registry;
-        this.cancellation = cancellation;
     }
 
     public void Relay(string listenerName, Type[] parameterTypes, params object[] arguments)
     {
-        dispatcher.RunAsOwners<QuestBase>(quest => InvokeListener(quest, listenerName, parameterTypes, arguments));
+        Relay(null, listenerName, parameterTypes, arguments);
+    }
+
+    public void Relay(Func<IssueBase, Action, bool> intercept, string listenerName, Type[] parameterTypes, params object[] arguments)
+    {
+        dispatcher.RunAsOwners<QuestBase>(quest => InvokeListener(quest, listenerName, parameterTypes, arguments, intercept));
     }
 
     public void RelayToOwner(Hero owner, string listenerName, Type[] parameterTypes, params object[] arguments)
@@ -34,11 +38,11 @@ internal class QuestEventRelay : IQuestEventRelay
         dispatcher.RunAsOwner<QuestBase>(owner, quest => InvokeListener(quest, listenerName, parameterTypes, arguments));
     }
 
-    private void InvokeListener(QuestBase quest, string listenerName, Type[] parameterTypes, object[] arguments)
+    private void InvokeListener(QuestBase quest, string listenerName, Type[] parameterTypes, object[] arguments,
+        Func<IssueBase, Action, bool> intercept = null)
     {
         var issue = quest.QuestGiver?.Issue;
-        if (issue?.IssueQuest != quest || !registry.IsRegistered(issue.GetType()) ||
-            (listenerName == "OnHeroKilled" && cancellation.IsPending(issue)))
+        if (issue?.IssueQuest != quest || !registry.IsRegistered(issue.GetType()))
         {
             return;
         }
@@ -58,6 +62,8 @@ internal class QuestEventRelay : IQuestEventRelay
 
             Listeners.TryAdd(key, listener);
         }
+
+        if (intercept != null && intercept(issue, () => listener.Invoke(quest, arguments))) return;
 
         listener.Invoke(quest, arguments);
     }

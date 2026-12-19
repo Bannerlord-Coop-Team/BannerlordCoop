@@ -1,13 +1,16 @@
 ﻿using Common;
 using Common.Messaging;
+using Coop.Core.Server.Services.Instances;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using HarmonyLib;
 using LiteNetLib;
+using Missions.Messages;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -71,6 +74,42 @@ public class ExpiredClientRequestTests : MapEventTestBase
 
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMapEventFinalized>());
         Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(mapEventCtx.MapEventId, out _));
+    }
+
+    // The leader's Leave is stamped on arrival, so running it after a new mission of its battle started keeps it out of
+    // that mission, and the mission emptying does not end the battle (BR-017).
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void LeaderFinalize_ExpiredPastANewMissionStart_IsNotKeptForThatMission()
+    {
+        var mapEventCtx = CreateServerMapEvent();
+        var mapEventId = mapEventCtx.MapEventId;
+        var (leader, host) = (Clients.First(), Clients.Last());
+        RegisterAsPlayerParty("leader", TestEnvironment.CreateRegisteredObject<Hero>(), mapEventCtx.AttackerPartyId);
+        RegisterAsPlayerParty("host", TestEnvironment.CreateRegisteredObject<Hero>(), mapEventCtx.DefenderPartyId);
+        TestEnvironment.ConnectRegisteredPlayer(leader, "leader");
+        TestEnvironment.ConnectRegisteredPlayer(host, "host");
+        var request = new NetworkMapEventFinalizeAttempted(mapEventId);
+
+        Server.Call(() =>
+        {
+            Server.Resolve<IBattleHostRegistry>().Set(mapEventId,
+                new BattleHostAssignment("host", Array.Empty<string>()));
+            using (GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(200)))
+                new PollerReceive<NetworkMapEventFinalizeAttempted>(Server, leader.NetPeer, request).AssertReturned();
+
+            Server.SimulateMessage(host.NetPeer, new NetworkMissionEntered("host", mapEventId, 0));
+            Assert.True(Server.Resolve<IMissionManager>().TryGetControllers(mapEventId, out var members));
+            Assert.Equal("host", Assert.Single(members));
+            RunQueuedActions(Server);
+            Assert.Single(Server.InternalMessages.GetMessages<SideLeaderFinalizeRefused>());
+            Server.SimulateMessage(host.NetPeer, new NetworkMissionLeft("host", mapEventId));
+        }, MapEventDisabledMethods);
+
+        Assert.True(Assert.Single(Server.InternalMessages.GetMessages<MissionMemberDeparted>(),
+            departure => departure.ControllerId == "host" && departure.InstanceId == mapEventId).IsInstanceEmpty);
+        Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _),
+            "the emptied mission applied a Leave sent before it started"));
     }
 
     [Fact]
