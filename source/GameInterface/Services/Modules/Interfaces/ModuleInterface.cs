@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Services.Modules.Messages;
 
 namespace GameInterface.Services.Modules.Interfaces;

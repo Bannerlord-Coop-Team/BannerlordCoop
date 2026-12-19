@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Messages;

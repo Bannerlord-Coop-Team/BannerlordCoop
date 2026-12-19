@@ -1,6 +1,6 @@
 ﻿#if DEBUG
 using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Heroes.Enum;

@@ -1,4 +1,5 @@
 using Common.Commands;
+using Coop.Api.Commands;
 using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;

@@ -1,6 +1,6 @@
 ﻿#if DEBUG
 using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using System.Linq;
 
 namespace GameInterface.Services.MapEvents.NavalScenarios;

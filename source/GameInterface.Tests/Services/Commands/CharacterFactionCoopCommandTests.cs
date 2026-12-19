@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface.Tests.Utils.Commands;
 using GameInterface;
 using Serilog;

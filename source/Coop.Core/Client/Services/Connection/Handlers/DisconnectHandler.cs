@@ -1,7 +1,9 @@
 ﻿using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
+using Common.Network;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common;
+using GameInterface.Localization;
 using GameInterface.Services.GameState.Interfaces;
 using LiteNetLib;
 using Serilog;
@@ -57,6 +59,8 @@ internal class DisconnectHandler : IHandler
 
     private static TextObject GetDisconnectText(DisconnectReason reason, string serverReason)
     {
+        if (PeerTerminator.TryReadMessage(serverReason, out string message)) return LiteralText.From(message);
+
         switch (serverReason)
         {
             case DisconnectReasons.JoinReplayAppliedTimeout:
