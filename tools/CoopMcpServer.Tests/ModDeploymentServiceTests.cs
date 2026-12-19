@@ -30,7 +30,7 @@ public sealed class ModDeploymentServiceTests : IDisposable
         Write(Path.Combine(repository, "deploy", "SubModule.xml"), Xml);
         Write(Path.Combine(repository, "UIMovies", "Fixture.xml"), "<Prefab/>");
         Write(solution, "Microsoft Visual Studio Solution File, Format Version 12.00\n");
-        foreach (string project in new[] { "Coop", "Common", "Coop.Core", "GameInterface", "Missions", "Coop.Steam", "Coop.CrashReporter" })
+        foreach (string project in new[] { "Coop", "Coop.Api", "Common", "Coop.Core", "GameInterface", "Missions", "Coop.Steam", "Coop.CrashReporter" })
         {
             Write(Path.Combine(repository, "source", project, project + ".csproj"), "<Project/>");
             File.AppendAllText(solution, $"Project = \"{project}\", \"{project}\\{project}.csproj\"\n");
@@ -481,7 +481,7 @@ public sealed class ModDeploymentServiceTests : IDisposable
 
     private void CreateOutputs(string repository)
     {
-        foreach (string project in new[] { "Coop", "Common", "Coop.Core", "GameInterface", "Missions", "Coop.Steam", "Coop.CrashReporter" })
+        foreach (string project in new[] { "Coop", "Coop.Api", "Common", "Coop.Core", "GameInterface", "Missions", "Coop.Steam", "Coop.CrashReporter" })
         {
             string output = Path.Combine(repository, "source", project, "bin", build.Configuration);
             if (project is not "Coop" and not "Coop.CrashReporter") output = Path.Combine(output, "netstandard2.0");
