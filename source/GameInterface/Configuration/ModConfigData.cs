@@ -207,6 +207,9 @@ public sealed class ModOptionsData
     [ManagedConfigOption(Label = "Block AI sieges and raids by and against offline players", AvailableSince = "0.1.10")]
     public bool? BlockAiSiegesAndRaidsForOfflinePlayers { get; set; }
 
+    [ManagedConfigOption(Label = "Heroes who stop aging while their player is offline", AvailableSince = "0.1.10")]
+    public OfflineAgingScope? OfflineAging { get; set; }
+
     [ManagedConfigOption(Label = "Time for AI parties to join player battles (hours)", AvailableSince = "0.1.2", Min = DisabledAiJoinWindowHours)]
     public int? PlayerBattleAiJoinWindowHours { get; set; }
 
@@ -322,6 +325,18 @@ public enum ClansAfterKingdomDestructionMode
 {
     Vanilla,
     KeepClans
+}
+
+/// <summary>
+/// Whose age stands still while their player is offline: the player's hero, plus their family, party or clan.
+/// </summary>
+public enum OfflineAgingScope
+{
+    Off,
+    Self,
+    Family,
+    Party,
+    Clan
 }
 
 public enum GoldFoodChangeMode

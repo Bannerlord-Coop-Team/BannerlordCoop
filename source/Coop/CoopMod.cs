@@ -25,6 +25,7 @@ using GameInterface.Services.Modules.Validators;
 using GameInterface.Services.Chat;
 using GameInterface.Services.Locations;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
+using GameInterface.Services.Heroes;
 using GameInterface.Services.Tournaments.UI;
 using GameInterface.Services.UI;
 using GameInterface.Services.UI.BugReporting;
@@ -637,6 +638,8 @@ namespace Coop
                     campaignGameStarter.AddBehavior(new FixedTownNpcConversationBehavior(modulePathResolver));
                 campaignGameStarter.AddBehavior(new PlayerPartyInteractionCampaignBehavior());
                 campaignGameStarter.AddBehavior(new CoopTournamentCampaignBehavior());
+                if (ContainerProvider.TryResolve<IOfflineAging>(out var offlineAging))
+                    campaignGameStarter.AddBehavior(new OfflineAgingCampaignBehavior(offlineAging));
             }
         }
 

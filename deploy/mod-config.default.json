@@ -179,6 +179,15 @@
     // Parties already besieging or raiding a fief when the last player logs off carry on.
     "blockAiSiegesAndRaidsForOfflinePlayers": false,
 
+    // Stop heroes aging while their player is offline, so a player who logs off for a while comes back to the ages they left.
+    // (Default) "Off": Everyone ages as in vanilla.
+    // "Self": The player's own hero.
+    // "Family": The player's hero, spouse and children.
+    // "Party": The player's hero and every hero in their party.
+    // "Clan": The player's hero and every hero of their clan.
+    // A hero an online player's choice also covers keeps aging. Has no effect while birth and death are off.
+    "offlineAging": "Off",
+
     // Set grace period (hours) for AI parties to be able to join battles involving players.
     // Default is 6, meaning AI parties can only join a player battle within 6 hours of it starting.
     // If set to 0, AI parties will not join in player battles.
