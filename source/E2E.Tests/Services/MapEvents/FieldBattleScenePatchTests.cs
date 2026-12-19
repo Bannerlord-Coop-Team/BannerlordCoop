@@ -73,16 +73,16 @@ public class FieldBattleScenePatchTests : MapEventTestBase
     {
         var client = Clients.First();
         var battle = CreateServerMapEvent();
-        // A claimed mission makes the server reject the auto-resolve, so the request round trip has no side effects.
-        Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimMission(battle.MapEventId)));
+        // A claimed simulation makes the server reject the mission start, so no mission loads.
+        Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimSimulation(battle.MapEventId)));
         client.NetworkSentMessages.Clear();
         Server.NetworkSentMessages.Clear();
 
         bool accepted;
         try
         {
-            accepted = WithClientPatchAtBattle(client, battle.MapEventId, () => UseBattleStartCoordinatorOf(client)
-                .RequestBlocking(BattleStartMode.Simulation, battle.MapEventId, battle.AttackerPartyId));
+            accepted = WithClientPatchAtBattle(client, battle.MapEventId, () => client.Resolve<BattleStartCoordinator>()
+                .RequestBlocking(BattleStartMode.Mission, battle.MapEventId, battle.AttackerPartyId));
         }
         finally
         {
