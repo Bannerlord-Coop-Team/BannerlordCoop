@@ -13,6 +13,7 @@ using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MobileParties.Data;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
+using GameInterface.Services.Missions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
@@ -78,6 +79,7 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
     private readonly IPlayerManager playerManager;
     private readonly ISiegeMapEventLeaderReconciler siegeMapEventLeaderReconciler;
     private readonly IBattleHostRetentionPolicy retentionPolicy;
+    private readonly IMissionMembershipRegistry missionMembership;
 
     public BattleFinalizeHandler(
         IMessageBroker messageBroker,
@@ -90,7 +92,8 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
         IBattleHostRegistry hostRegistry,
         IPlayerManager playerManager,
         ISiegeMapEventLeaderReconciler siegeMapEventLeaderReconciler,
-        IBattleHostRetentionPolicy retentionPolicy)
+        IBattleHostRetentionPolicy retentionPolicy,
+        IMissionMembershipRegistry missionMembership = null)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
@@ -103,6 +106,7 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
         this.playerManager = playerManager;
         this.siegeMapEventLeaderReconciler = siegeMapEventLeaderReconciler;
         this.retentionPolicy = retentionPolicy;
+        this.missionMembership = missionMembership;
 
         messageBroker.Subscribe<MapEventFinalizeAttempted>(Handle_MapEventFinalizeAttempted);
         messageBroker.Subscribe<NetworkMapEventFinalizeAttempted>(Handle_NetworkMapEventFinalizeAttempted);
@@ -156,6 +160,22 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
 
         if (TryLeaveSharedHideout(requester, payload.What.MapEventId))
             return;
+
+        // Finalize requests and mission membership use different network paths. A host can therefore send vanilla's
+        // finalize while its MissionLeft is still in flight. Keep that request with the battle instead of destroying
+        // the map event under the remaining mission members; the completion handler applies it once the instance is
+        // empty if no result arrives.
+        if (requester != null && missionMembership?.IsInstanceOccupied(payload.What.MapEventId) == true)
+        {
+            if (playerManager.TryGetPlayer(requester, out var activePlayer))
+            {
+                Logger.Information("Refused finalize of {MapEventId} from {ControllerId}: mission is still occupied",
+                    payload.What.MapEventId, activePlayer.ControllerId);
+                KeepSideLeaderRefusal(activePlayer, payload.What.MapEventId, arrivedAt);
+            }
+
+            return;
+        }
 
         // Only the elected battle host may finalize a live shared battle: a client whose local mission
         // concluded early still runs vanilla's FinalizeEvent back on the map, and applying that here
