@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.PacketHandlers;
 using Common.Serialization;
 using E2E.Tests.Environment.Instance;
@@ -86,11 +86,7 @@ public partial class MovementTrafficTests
     }
 
     private static int SentAgentCount(MockBattleNetwork network, string receiver) =>
-        network.DirectPacketSends
-            .Where(send => send.ControllerId == receiver)
-            .Select(send => send.Packet)
-            .OfType<MovementPacket>()
-            .Sum(packet => packet.Agents.Length);
+        MovementPacketsTo(network, receiver).Sum(packet => packet.Agents.Length);
 
     private AgentMovementHandler CreateBufferReuseHandler(
         EnvironmentInstance peer,
@@ -124,6 +120,7 @@ public partial class MovementTrafficTests
             peer.Resolve<IAgentVisualActionAccessor>(),
             rateController.Object,
             peer.Resolve<IMovementPriorityScheduler>(),
+            peer.Resolve<IMovementDistanceBands>(),
             peer.Resolve<IMissionContext>(),
             peer.Resolve<INavalDeckMovementProbe>(),
             peer.Resolve<ILocationNpcAuthorityState>());

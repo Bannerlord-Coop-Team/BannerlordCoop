@@ -22,10 +22,8 @@ public interface INavalNpcFleetAttemptTracker
     /// <summary>Every recorded attempt of an open battle.</summary>
     IEnumerable<NetworkNpcFleetAttemptRecorded> All { get; }
 
-    /// <summary>
-    /// Drops the battle's attempts, once its mission instance is gone while the battle stays open (BR-017); returns whether it
-    /// held any.
-    /// </summary>
+    /// <summary>Drops the battle's attempts once its mission instance is gone, whatever happens to the map event
+    /// (BR-017); returns whether it held any.</summary>
     bool Forget(string mapEventId);
 }
 

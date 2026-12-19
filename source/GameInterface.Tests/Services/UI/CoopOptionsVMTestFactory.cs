@@ -1,5 +1,5 @@
 ﻿using GameInterface.Services.UI.CoopOptions.Providers.UITab;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Configuration;
 using GameInterface.Services.UI.CoopOptions;
 using GameInterface.Services.UI.CoopOptions.Providers;
@@ -10,12 +10,8 @@ using GameInterface.Services.UI.CoopOptions.Providers.MapTimeTab;
 using GameInterface.Services.UI.CoopOptions.Providers.NetworkTab;
 using GameInterface.Services.UI.CoopOptions.Providers.PlayerNameplatesTab;
 using System;
-using Xunit;
 
 namespace GameInterface.Tests.Services.UI;
-
-[CollectionDefinition(nameof(CoopOptionsViewModelCollection), DisableParallelization = true)]
-public sealed class CoopOptionsViewModelCollection { }
 
 internal static class CoopOptionsVMTestFactory
 {

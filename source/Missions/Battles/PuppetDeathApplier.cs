@@ -1,11 +1,12 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.MapEvents;
 using Missions.Agents;
 using Missions.Messages;
 using Serilog;
+using Serilog.Events;
 using System;
 using System.Collections.Generic;
 using TaleWorlds.Core;
@@ -62,14 +63,17 @@ public class PuppetDeathApplier : IPuppetDeathApplier
 
     private void Handle_NetworkBattleAgentDied(MessagePayload<NetworkBattleAgentDied> payload)
     {
-        Logger.Information(
-            "[BattleDeath] Received death broadcast: agentId={AgentId} wounded={Wounded} " +
-            "affectorAgentId={AffectorAgentId} damage={Damage} hasKillFeedContext={HasKillFeedContext}",
-            payload.What.AgentId,
-            payload.What.Wounded,
-            payload.What.AffectorAgentId,
-            payload.What.InflictedDamage,
-            payload.What.HasKillFeedContext);
+        if (Logger.IsEnabled(LogEventLevel.Debug))
+        {
+            Logger.Debug(
+                "[BattleDeath] Received death broadcast: agentId={AgentId} wounded={Wounded} " +
+                "affectorAgentId={AffectorAgentId} damage={Damage} hasKillFeedContext={HasKillFeedContext}",
+                payload.What.AgentId,
+                payload.What.Wounded,
+                payload.What.AffectorAgentId,
+                payload.What.InflictedDamage,
+                payload.What.HasKillFeedContext);
+        }
 
         GameThread.RunSafe(() =>
         {
@@ -215,42 +219,48 @@ public class PuppetDeathApplier : IPuppetDeathApplier
         }
         else if (appliedDeath)
         {
-            Logger.Information(
-                "[BattleDeath] Applied replicated death: agentId={AgentId} authority={Authority} " +
-                "agentIndex={AgentIndex} wounded={Wounded} affectorAgentId={AffectorAgentId} " +
-                "damage={Damage} hasKillFeedContext={HasKillFeedContext} healthBefore={HealthBefore:0.0} " +
-                "healthAfter={HealthAfter:0.0} activeBefore={ActiveBefore} activeAfter={ActiveAfter} " +
-                "mortalityBefore={MortalityBefore} mortalityAfter={MortalityAfter} " +
-                "disableDying={DisableDying} missionMode={MissionMode} deregistered={Deregistered}",
-                death.AgentId,
-                info.CurrentAuthority,
-                agentIndex,
-                death.Wounded,
-                death.AffectorAgentId,
-                appliedDamage,
-                death.HasKillFeedContext,
-                healthBefore,
-                healthAfter,
-                activeBefore,
-                activeAfter,
-                mortalityBefore,
-                mortalityAfter,
-                disableDying,
-                missionMode,
-                deregistered);
+            if (Logger.IsEnabled(LogEventLevel.Debug))
+            {
+                Logger.Debug(
+                    "[BattleDeath] Applied replicated death: agentId={AgentId} authority={Authority} " +
+                    "agentIndex={AgentIndex} wounded={Wounded} affectorAgentId={AffectorAgentId} " +
+                    "damage={Damage} hasKillFeedContext={HasKillFeedContext} healthBefore={HealthBefore:0.0} " +
+                    "healthAfter={HealthAfter:0.0} activeBefore={ActiveBefore} activeAfter={ActiveAfter} " +
+                    "mortalityBefore={MortalityBefore} mortalityAfter={MortalityAfter} " +
+                    "disableDying={DisableDying} missionMode={MissionMode} deregistered={Deregistered}",
+                    death.AgentId,
+                    info.CurrentAuthority,
+                    agentIndex,
+                    death.Wounded,
+                    death.AffectorAgentId,
+                    appliedDamage,
+                    death.HasKillFeedContext,
+                    healthBefore,
+                    healthAfter,
+                    activeBefore,
+                    activeAfter,
+                    mortalityBefore,
+                    mortalityAfter,
+                    disableDying,
+                    missionMode,
+                    deregistered);
+            }
         }
         else
         {
-            Logger.Information(
-                "[BattleDeath] Puppet was already nonliving when its death arrived: agentId={AgentId} " +
-                "authority={Authority} agentIndex={AgentIndex} health={Health:0.0} active={Active} " +
-                "deregistered={Deregistered}",
-                death.AgentId,
-                info.CurrentAuthority,
-                agentIndex,
-                healthBefore,
-                activeBefore,
-                deregistered);
+            if (Logger.IsEnabled(LogEventLevel.Debug))
+            {
+                Logger.Debug(
+                    "[BattleDeath] Puppet was already nonliving when its death arrived: agentId={AgentId} " +
+                    "authority={Authority} agentIndex={AgentIndex} health={Health:0.0} active={Active} " +
+                    "deregistered={Deregistered}",
+                    death.AgentId,
+                    info.CurrentAuthority,
+                    agentIndex,
+                    healthBefore,
+                    activeBefore,
+                    deregistered);
+            }
         }
 
         if (!deregistered)
@@ -268,6 +278,7 @@ public class PuppetDeathApplier : IPuppetDeathApplier
 
     private static void LogMountState(string phase, Agent rider, Agent mount)
     {
+        if (!Logger.IsEnabled(LogEventLevel.Debug)) return;
         if (mount == null) return;
 
         CommonAIComponent commonAi = mount.CommonAIComponent;
@@ -276,7 +287,7 @@ public class PuppetDeathApplier : IPuppetDeathApplier
             ? Mission.Current.FindAgentWithIndex(reservedRiderIndex)
             : null;
 
-        Logger.Information(
+        Logger.Debug(
             "[DeathDiag] Mounted puppet death {Phase}: riderIndex={RiderIndex}, mountIndex={MountIndex}, " +
             "mountRiderIndex={MountRiderIndex}, mountActive={MountActive}, hasCommonAi={HasCommonAi}, " +
             "reservedRiderIndex={ReservedRiderIndex}, reservedRiderPresent={ReservedRiderPresent}, " +

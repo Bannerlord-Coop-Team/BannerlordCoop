@@ -1,5 +1,5 @@
 ﻿using Autofac;
-using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface;
 using GameInterface.Services.MapEvents;
 using Missions.Battles;

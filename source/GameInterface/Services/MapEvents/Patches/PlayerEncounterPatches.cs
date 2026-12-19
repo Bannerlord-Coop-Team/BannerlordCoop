@@ -515,8 +515,8 @@ internal class PlayerEncounterPatches
 
     private static bool IsBattleJoiner()
     {
-        var side = MobileParty.MainParty?.Party?.MapEventSide;
-        return side != null && side.LeaderParty != MobileParty.MainParty.Party;
+        var party = MobileParty.MainParty?.Party;
+        return party?.MapEventSide != null && !party.LeadsItsMapEventSide();
     }
 
     private static MapEvent GetCurrentMapEventForTrace()
@@ -588,7 +588,7 @@ internal class PlayerEncounterPatches
         var mapEvent = MapEvent.PlayerMapEvent;
         if (mapEvent != null &&
             (!mapEvent.IsRaid ||
-             !MapEventInitializationBarrier.IsBattleResultEncounter(playerEncounter)))
+             !playerEncounter.IsBattleResultEncounter()))
             return true;
 
         var activeState = TaleWorlds.Core.Game.Current?.GameStateManager?.ActiveState;

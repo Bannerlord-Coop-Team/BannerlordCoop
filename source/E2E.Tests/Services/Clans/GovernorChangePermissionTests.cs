@@ -90,7 +90,7 @@ public class GovernorChangePermissionTests : SyncTestBase
         });
     }
 
-    private void SendFrom<T>(EnvironmentInstance sender, T message) where T : Common.Messaging.IMessage
+    private void SendFrom<T>(EnvironmentInstance sender, T message) where T : Coop.Api.Messaging.IMessage
     {
         Server.SimulateMessage(sender.NetPeer, message);
         Server.PumpGameThread();

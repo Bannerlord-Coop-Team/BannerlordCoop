@@ -1,6 +1,6 @@
 ﻿using Autofac;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Messages;
 using Common.Util;
 using E2E.Tests.Environment;
@@ -577,6 +577,8 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
                 RecoveredReserve.Clear();
                 return recovered;
             });
+            reinforcements.Setup(fielder => fielder.HasMigrationReserve(It.IsAny<BattleSideEnum>()))
+                .Returns(() => RecoveredReserve.Count > 0);
             Services = instance.Resolve<INavalBattleServicesFactory>().Create(
                 controller.Context with { ReinforcementFielder = reinforcements.Object, MissionContext = members }, engine,
                 engine, AsyncAgentTick);

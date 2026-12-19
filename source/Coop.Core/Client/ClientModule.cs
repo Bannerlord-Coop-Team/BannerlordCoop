@@ -1,7 +1,7 @@
 ﻿using Autofac;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.LogicStates;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Session;
 using Common.PacketHandlers;
@@ -72,12 +72,17 @@ public class ClientModule : CommonModule
         builder.RegisterType<JoinDebugCommands.JoinStateCoopCommand>().As<ICoopCommand>().InstancePerDependency();
         builder.RegisterType<JoinDebugCommands.ArmInactivePartyDeficitCoopCommand>().As<ICoopCommand>().InstancePerDependency();
         builder.RegisterType<JoinDebugCommands.DisconnectCoopCommand>().As<ICoopCommand>().InstancePerDependency();
+        builder.RegisterType<JoinDebugCommands.DropTransportCoopCommand>().As<ICoopCommand>().InstancePerDependency();
 #endif
 
         builder.RegisterModule<DiscordPresenceModule>();
         builder.RegisterType<ClientContext>().AsSelf().SingleInstance();
         builder.RegisterType<ClientLogic>().As<ILogic>().As<IClientLogic>().SingleInstance();
-        builder.RegisterType<CoopClient>().As<ICoopClient>().As<INetwork>().As<IRelayNetwork>().As<INetEventListener>().SingleInstance();
+        builder.RegisterType<CoopClient>()
+#if DEBUG
+            .As<IClientTransportDrop>()
+#endif
+            .As<ICoopClient>().As<INetwork>().As<IRelayNetwork>().As<INetEventListener>().SingleInstance();
         builder.RegisterType<PlayerPartyTroopXpBaselineApplier>()
             .As<IPlayerPartyTroopXpBaselineApplier>()
             .InstancePerDependency();

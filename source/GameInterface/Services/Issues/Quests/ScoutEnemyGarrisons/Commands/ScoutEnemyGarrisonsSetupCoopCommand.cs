@@ -1,5 +1,5 @@
-﻿using Common.Commands;
-using Common.Messaging;
+﻿using Coop.Api.Commands;
+using Coop.Api.Messaging;
 using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Kingdoms;

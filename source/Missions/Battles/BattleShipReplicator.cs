@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.ObjectManager;
 using Missions.Messages;
@@ -387,12 +387,12 @@ public class BattleShipReplicator : IBattleShipReplicator
         }
     }
 
+    // Ships is a snapshot, so pruning while iterating it is safe.
     private void PruneRemovedHulls()
     {
-        var live = engine.Hulls;
         foreach (var ship in Registry.Ships)
         {
-            if (live.Contains(ship.Hull)) continue;
+            if (engine.ContainsHull(ship.Hull)) continue;
 
             Prune(ship.ShipId);
             Logger.Information("[NavalSync] Hull {ShipId} of {Owner} left the mission (deployment mode {DeploymentMode}); dropped it",

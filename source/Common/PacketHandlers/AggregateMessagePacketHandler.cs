@@ -60,7 +60,7 @@ public class AggregateMessagePacketHandler : IPacketHandler
             // the rest of its envelope down with it.
             try
             {
-                var message = serializer.Deserialize<Messaging.IMessage>(payload);
+                var message = serializer.Deserialize<Coop.Api.Messaging.IMessage>(payload);
                 battleBenchmark?.RecordTypeReceived(message?.GetType(), payload.Length);
                 messagePacketHandler.PublishEvent(peer, message);
             }

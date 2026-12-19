@@ -1,6 +1,7 @@
 ﻿using Autofac;
 using Autofac.Core;
 using Common.Logging;
+using GameInterface.Services.UI;
 using Serilog;
 using System;
 using System.Collections.Concurrent;
@@ -19,6 +20,7 @@ public class ContainerProvider
     private static readonly ConditionalWeakTable<ILifetimeScope, ScopeCache> _scopeCaches = new ConditionalWeakTable<ILifetimeScope, ScopeCache>();
 
     private static ScopeCache _active;
+    private static ILinkOpener _menuLinkOpener;
 
     public static bool Alive { get; } = _active != null;
 
@@ -31,6 +33,23 @@ public class ContainerProvider
         {
             Activate(lifetimeScope);
         }
+    }
+
+    /// <summary>
+    /// Supplies the opener owned by the graphical main menu.
+    /// </summary>
+    public static void SetMenuLinkOpener(ILinkOpener opener)
+    {
+        _menuLinkOpener = opener;
+    }
+
+    /// <summary>
+    /// Returns the main menu's opener, or false before it is set.
+    /// </summary>
+    public static bool TryResolveLinkOpener(out ILinkOpener opener)
+    {
+        opener = _menuLinkOpener;
+        return opener != null;
     }
 
     /// <summary>

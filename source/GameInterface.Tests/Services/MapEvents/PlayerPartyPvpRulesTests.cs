@@ -1,5 +1,9 @@
 ﻿using GameInterface.Configuration;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
+using GameInterface.Tests.Configuration;
+using Newtonsoft.Json.Linq;
+using System.IO;
+using System.Linq;
 using Xunit;
 
 namespace GameInterface.Tests.Services.MapEvents;
@@ -48,6 +52,24 @@ public class PlayerPartyPvpRulesTests
         session.IsLeaveHidden = leaveHidden;
 
         Assert.Equal(expectedSeconds, rules.GetIdleSeconds(session, Options(blockLeave: true, responseTimerSeconds: 0)));
+    }
+
+    [Fact]
+    public void PublishedResponseTimerRangeMatchesTheGameAtBothBoundaries()
+    {
+        var catalog = JObject.Parse(File.ReadAllText(ManagedConfigCatalogTests.CatalogPath));
+        var timer = catalog["options"]!.Single(option => (string?)option["key"] == "pvpResponseTimerSeconds");
+        var range = Assert.Single(timer["coerceRanges"]!);
+        int low = (int)range[0]!;
+        int high = (int)range[1]!;
+        int normalized = (int)range[2]!;
+        var session = CreateSession(PlayerPartyInteractionProposal.Vassal);
+
+        foreach (int seconds in new[] { low - 1, low, high, high + 1, high + 2 })
+        {
+            int expected = seconds >= low && seconds <= high ? normalized : seconds;
+            Assert.Equal(expected, rules.GetIdleSeconds(session, Options(blockLeave: false, seconds)));
+        }
     }
 
     private static PlayerPartyInteractionSession CreateSession(PlayerPartyInteractionProposal proposal)

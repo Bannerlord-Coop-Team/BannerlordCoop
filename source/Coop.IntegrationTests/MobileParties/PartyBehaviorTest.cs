@@ -48,7 +48,7 @@ public class PartyBehaviorTest
         });
 
         var sent = Assert.Single(server.NetworkSentMessages.GetMessages<NetworkUpdatePartyBehavior>());
-        AssertCampaignVec2Equal(expected, sent.BehaviorUpdateData.MoveTargetPoint);
+        AssertCampaignVec2Equal(expected, sent.BehaviorUpdateData.MoveTargetPoint.Value);
 
         foreach (var client in TestEnvironment.Clients)
         {
