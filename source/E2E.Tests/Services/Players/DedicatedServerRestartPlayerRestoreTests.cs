@@ -7,10 +7,13 @@ using E2E.Tests.Util;
 using GameInterface.CoopSessionData.Save.Data;
 using GameInterface.Registry.Messages;
 using GameInterface.Services.Heroes.Messages;
+using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using HarmonyLib;
 using System.Reflection;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.SaveSystem;
@@ -101,6 +104,56 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         Assert.Equal(savedIds.HeroId, validated.Player.HeroId);
         Assert.True(server.Resolve<IPlayerManager>().TryGetPeer(ControllerId, out var peer));
         Assert.Same(client.NetPeer, peer);
+    }
+
+    [Fact]
+    public void DedicatedServerRestart_CaptiveArmyMember_LeavesArmyWithoutLosingItsParty()
+    {
+        var saved = RunFirstServerLifetime();
+        var server = StartServer().Server;
+        server.Call(() =>
+        {
+            server.Resolve<IMessageBroker>().Publish(this, new GameLoaded(saveName));
+
+            // Recreate the saved campaign before the dedicated server registers its objects.
+            MobileParty party;
+            MobileParty aiParty;
+            using (new AllowedThread())
+            {
+                var kingdom = Kingdom.CreateKingdom("army_kingdom");
+                var leader = GameObjectCreator.CreateInitializedObject<MobileParty>();
+                var captor = GameObjectCreator.CreateInitializedObject<MobileParty>();
+                party = GameObjectCreator.CreateInitializedObject<MobileParty>();
+                party.StringId = ObjectManager.Compact(saved.MobilePartyId, typeof(MobileParty));
+                var hero = party.LordPartyComponent.Owner;
+                hero.StringId = ObjectManager.Compact(saved.HeroId, typeof(Hero));
+                party.Army = new Army(kingdom, leader, Army.ArmyTypes.Patrolling);
+                party.AttachedTo = leader;
+                hero.ChangeState(Hero.CharacterStates.Prisoner);
+                hero.PartyBelongedToAsPrisoner = captor.Party;
+                hero.PartyBelongedTo = null;
+                party.ChangePartyLeader(null);
+                party.MemberRoster.Clear();
+                party.IsActive = false;
+
+                aiParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
+                aiParty.Army = party.Army;
+                aiParty.RemovePartyLeader();
+                aiParty.MemberRoster.Clear();
+            }
+
+            Assert.False(server.Resolve<IPlayerManager>().TryGetPlayer(ControllerId, out _));
+            Assert.Contains(party, MobileParty.All);
+            Assert.Contains(aiParty, MobileParty.All);
+            var army = party.Army;
+            new DisbandPartyCampaignBehavior().OnGameLoadFinished();
+
+            Assert.Contains(party, MobileParty.All);
+            Assert.Null(party.Army);
+            Assert.Null(party.AttachedTo);
+            Assert.DoesNotContain(party, army.Parties);
+            Assert.DoesNotContain(aiParty, MobileParty.All);
+        });
     }
 
     /// <summary>
