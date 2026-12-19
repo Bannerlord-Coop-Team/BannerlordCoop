@@ -55,6 +55,7 @@ internal class LocationCharacterListPatches
             return true;
         }
 
+        SyncedLocationCharacters.AssignEntryId(locationCharacter);
         MessageBroker.Instance.Publish(__instance,
             LocationCharacterFactory.CreateAddedEvent(__instance, locationCharacter));
 
@@ -152,13 +153,20 @@ internal class LocationCharacterListPatches
         }
     }
 
-    public static void AddLocationCharacter(Location location, LocationCharacter locationCharacter)
+    public static void AddLocationCharacter(Location location, LocationCharacter locationCharacter, string entryId)
     {
         GameThread.Run(() =>
         {
             using (new AllowedThread())
             {
-                AddEntry(location, locationCharacter);
+                // A puppet rebuild or roster snapshot may have added this entry before the server add arrived.
+                var existing = SyncedLocationCharacters.FindById(location, entryId);
+                if (existing != null)
+                {
+                    SyncedLocationCharacters.Confirm(existing);
+                    return;
+                }
+                AddEntry(location, locationCharacter, entryId);
             }
         });
     }
@@ -169,22 +177,45 @@ internal class LocationCharacterListPatches
     /// list directly; owned locations go through ChangeLocation, which also notifies a running
     /// mission at this location so the new arrival is spawned into the scene immediately.
     /// </summary>
-    internal static void AddEntry(Location location, LocationCharacter locationCharacter)
+    internal static void AddEntry(Location location, LocationCharacter locationCharacter, string entryId)
     {
         if (IsLocalPrisonBreakLocation(location)) return;
 
-        if (location._ownerComplex == null)
+        // Registered first because ChangeLocation can spawn the NPC on the location host, which reads
+        // the entry id for its puppet record.
+        SyncedLocationCharacters.Register(locationCharacter, entryId);
+        try
         {
-            location._characterList ??= new List<LocationCharacter>();
-            location._characterList.Add(locationCharacter);
+            if (location._ownerComplex == null)
+            {
+                location._characterList ??= new List<LocationCharacter>();
+                location._characterList.Add(locationCharacter);
+            }
+            else
+            {
+                location._ownerComplex.ChangeLocation(locationCharacter, null, location);
+            }
         }
-        else
+        catch (Exception exception)
         {
-            location._ownerComplex.ChangeLocation(locationCharacter, null, location);
+            Logger.Warning(exception, "[LocationNpc] Adding roster entry {EntryId} to {Location} threw",
+                entryId, location.StringId);
+            UndoFailedAdd(location, locationCharacter);
+            throw;
         }
+    }
 
-        // Registered after the add so a throwing mutator cannot leave a synced-but-absent entry.
-        SyncedLocationCharacters.Register(locationCharacter);
+    // Unless the mission already spawned the NPC, unregister the entry so a replay or the next
+    // snapshot retries the add. Vanilla ChangeLocation inserts it before the notify that can throw.
+    private static void UndoFailedAdd(Location location, LocationCharacter entry)
+    {
+        if (LocationCharacterGuardPatches.IsBoundToLiveAgent(entry)) return;
+
+        // A hero's add already removed its old entry, so this one stays listed until the retried
+        // add replaces it; other entries leave the list so the retry does not add a copy.
+        if (!entry.Character.IsHero)
+            location._characterList?.Remove(entry);
+        SyncedLocationCharacters.Unregister(entry);
     }
 
     public static void RemoveLocationCharacter(Location location, CharacterObject character)
