@@ -25,6 +25,12 @@ public interface IPuppetDeathApplier : IDisposable
     /// [Game thread] Retry deaths awaiting puppet registration or acceptance by the native agent.
     /// </summary>
     void DrainPendingDeaths();
+
+    /// <summary>
+    /// [Game thread] Consume a death whose puppet has not registered locally. The spawn path uses this
+    /// to discard a render-deferred catch-up record instead of waiting for a slot to free first.
+    /// </summary>
+    bool TryConsumeUnregisteredDeath(Guid agentId);
 }
 
 /// <inheritdoc cref="IPuppetDeathApplier"/>
@@ -104,6 +110,18 @@ public class PuppetDeathApplier : IPuppetDeathApplier
             if (TryApplyDeath(death))
                 pendingDeaths.Remove(death.AgentId);
         }
+    }
+
+    public bool TryConsumeUnregisteredDeath(Guid agentId)
+    {
+        if (agentId == Guid.Empty || coopMissionComponent.AgentRegistry.TryGetAgentInfo(agentId, out _)) return false;
+        if (completedDeaths.Contains(agentId)) return true;
+        if (!pendingDeaths.ContainsKey(agentId)) return false;
+
+        pendingDeaths.Remove(agentId);
+        completedDeaths.Add(agentId);
+        casualties.Forget(agentId);
+        return true;
     }
 
     private bool TryApplyDeath(NetworkBattleAgentDied death)
