@@ -4471,6 +4471,81 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         Server.PumpGameThread();
     }
 
+    [Fact]
+    public void NpcPeaceBarter_ActiveLordWithoutServerConversationHold_AppliesPaymentAndPeace()
+    {
+        const int initialPlayerGold = 1_000_000;
+        const int initialTargetGold = 40;
+        const int offeredGold = 500_000;
+
+        var client = Clients.First();
+        client.Resolve<IControllerIdProvider>().SetControllerId("PlayerOne");
+        var (playerHeroId, playerMobilePartyId) = CreatePlayerPartyWithRegisteredLeader("PlayerOne");
+        var playerPartyId = GetPartyBaseId(Server, playerMobilePartyId);
+        var (targetHeroId, targetMobilePartyId, targetPartyId) = CreateAiPartyWithRegisteredLeader();
+        var (playerClanId, targetClanId) = MakePartiesHostile(playerPartyId, targetPartyId);
+
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("PlayerOne", client.NetPeer);
+        Server.Call(() =>
+        {
+            new GoldBarterBehavior().RegisterEvents();
+
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(playerHeroId, out var playerHero));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(targetHeroId, out var targetHero));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(targetMobilePartyId, out var targetParty));
+
+            playerHero.Gold = initialPlayerGold;
+            targetHero.Gold = initialTargetGold;
+            VillageHostileFactionStanceHelper.ApplyWarStance(playerHero.MapFaction, targetHero.MapFaction);
+            Assert.True(FactionManager.IsAtWarAgainstFaction(playerHero.MapFaction, targetHero.MapFaction));
+            Assert.False(Server.Resolve<ConversationPartyTracker>().TryGetEngagement(client.NetPeer, out _));
+            Assert.True(targetParty.IsActive);
+            Assert.Equal(targetHero, targetParty.LeaderHero);
+        });
+        TestEnvironment.FlushCoalescer();
+
+        Server.NetworkSentMessages.Clear();
+        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestPeaceBarter(
+            targetHeroId,
+            PeaceConversationContext.MapParty,
+            targetPartyId,
+            new[]
+            {
+                new PeaceBarterTerm(
+                    PeaceBarterTermType.Gold,
+                    playerHeroId,
+                    objectId: null,
+                    itemModifierId: null,
+                    itemModifierNull: true,
+                    amount: offeredGold),
+            },
+            requestId: "telepathy-map-peace")));
+
+        var result = Server.NetworkSentMessages.GetMessages<NetworkPeaceBarterResult>().Single();
+        Assert.True(result.Accepted, result.Reason);
+        Assert.Equal(targetPartyId, result.ContextId);
+        Assert.Equal("telepathy-map-peace", result.RequestId);
+        Assert.Equal(initialPlayerGold - offeredGold, result.PlayerGold);
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(playerHeroId, out var playerHero));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(targetHeroId, out var targetHero));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(targetMobilePartyId, out var targetParty));
+            Assert.Equal(initialPlayerGold - offeredGold, playerHero.Gold);
+            Assert.Equal(initialTargetGold + offeredGold, targetHero.Gold);
+            Assert.False(Server.Resolve<ConversationPartyTracker>().TryGetEngagement(client.NetPeer, out _));
+            Assert.False(targetParty.Ai.IsDisabled);
+        });
+
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMakePeace>());
+        AssertPeaceMade(Server, playerClanId, targetClanId);
+        foreach (var environmentClient in Clients)
+            AssertPeaceMade(environmentClient, playerClanId, targetClanId);
+
+        Server.PumpGameThread();
+    }
+
     /// <summary>
     /// Vanilla lists the lord's gold even when the lord has none, capped at 0, so clicking it offers
     /// 0 gold. That term moves nothing, so the peace offer is still sent without it and accepted.
