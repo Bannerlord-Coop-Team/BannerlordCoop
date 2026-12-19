@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Messages;

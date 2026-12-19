@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using Missions.Messages;
@@ -18,6 +18,15 @@ public partial class SiegeMachineStateReplicator
     // Ladder transitions and anchors awaiting registration or a matching grant, in arrival order.
     private readonly Dictionary<int, Queue<PendingLadderUpdate>> pendingLadderUpdates = new();
     private float ladderMotionTime;
+
+    /// <summary>A transition or motion anchor waiting for registration or a matching authority grant.</summary>
+    internal readonly record struct PendingLadderUpdate(NetworkSiegeMachineState State, NetworkSiegeLadderAnimationState Anchor)
+    {
+        public int HostEpoch => State?.HostEpoch ?? Anchor.HostEpoch;
+        public int AuthorityRevision => State?.AuthorityRevision ?? Anchor.AuthorityRevision;
+        // A state can have no sender id. Only anchor updates have an anchor to read.
+        public string SenderControllerId => State != null ? State.SenderControllerId : Anchor.SenderControllerId;
+    }
 
     private void ResetLadderReplication()
     {
@@ -139,15 +148,6 @@ public partial class SiegeMachineStateReplicator
         if (SiegeMissionAuthorityGate.IsMachineSimulatedLocally(ladder.Id.Id)) return;
         if (update.State?.LadderPose is { } pose) ladderPresentation.InstallPose(ladder, pose);
         if (update.Anchor != null) ladderPresentation.CorrectMotion(ladder, update.Anchor.Motion);
-    }
-
-    /// <summary>A transition or motion anchor waiting for registration or a matching authority grant.</summary>
-    internal readonly record struct PendingLadderUpdate(NetworkSiegeMachineState State, NetworkSiegeLadderAnimationState Anchor)
-    {
-        public int HostEpoch => State?.HostEpoch ?? Anchor.HostEpoch;
-        public int AuthorityRevision => State?.AuthorityRevision ?? Anchor.AuthorityRevision;
-        // A state can have no sender id. Only anchor updates have an anchor to read.
-        public string SenderControllerId => State != null ? State.SenderControllerId : Anchor.SenderControllerId;
     }
 
     private void DrainPendingLadderUpdates()

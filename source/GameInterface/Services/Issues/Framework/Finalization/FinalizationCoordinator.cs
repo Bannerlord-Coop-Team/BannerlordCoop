@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.Heroes.Patches;
@@ -43,7 +43,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
     private readonly IIssueJournalPeerCache journalPeers;
     private readonly IIssueConversationGuard conversationGuard;
     private readonly IQuestSolutionAcceptCoordinator acceptCoordinator;
-    private readonly ITextObjectComparer textComparer;
+    private readonly IOwnerQuestJournalReplayer journalReplayer;
 
     public FinalizationCoordinator(
         IMessageBroker messageBroker,
@@ -57,7 +57,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         IAlternativeSolutionCommitments commitments,
         IIssueConversationGuard conversationGuard,
         IQuestSolutionAcceptCoordinator acceptCoordinator,
-        ITextObjectComparer textComparer)
+        IOwnerQuestJournalReplayer journalReplayer)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -70,7 +70,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         this.commitments = commitments;
         this.conversationGuard = conversationGuard;
         this.acceptCoordinator = acceptCoordinator;
-        this.textComparer = textComparer;
+        this.journalReplayer = journalReplayer;
 
         messageBroker.Subscribe<QuestOutcomeRequested>(Handle_QuestOutcomeRequested);
         messageBroker.Subscribe<QuestBranchRequested>(Handle_QuestBranchRequested);
@@ -258,64 +258,32 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
                 !Campaign.Current.QuestManager.Quests.Contains(quest))) return;
             if (!data.IsQuestJournal && (quest != null || issue.IsSolvingWithAlternative)) return;
 
-            using (new AllowedThread())
-            using (new QuestJournalReplay())
+            if (quest == null)
             {
-                if (quest != null)
-                {
-                    var logs = data.Logs ?? Array.Empty<IssueJournalEntry>();
-                    if (descriptor is ISpecializedEndingJournalDescriptor)
-                    {
-                        var remaining = quest.JournalEntries.ToList();
-                        foreach (var log in logs)
-                        {
-                            var matches = remaining.Where(existing =>
-                                existing.Type == log.Type && existing.Range == log.Range &&
-                                textComparer.SameText(existing.LogText, log.Text) && textComparer.SameText(existing.TaskName, log.TaskName)).ToArray();
-                            if (matches.Length == 0)
-                                matches = remaining.Where(existing =>
-                                    existing.Type == log.Type && existing.Range == log.Range &&
-                                    textComparer.SameKey(existing.LogText, log.Text) && textComparer.SameKey(existing.TaskName, log.TaskName)).ToArray();
-                            var existing = matches.FirstOrDefault(entry => entry.LogTime.NumTicks == log.Time.NumTicks);
-                            if (existing == null && matches.Length == 1) existing = matches[0];
-                            if (existing == null && matches.Length > 0)
-                            {
-                                Logger.Warning("Ambiguous specialized journal row for {issue}; using journal order", data.IssueId);
-                                existing = matches[0];
-                            }
-                            if (existing != null)
-                            {
-                                existing.UpdateCurrentProgress(Math.Max(existing.CurrentProgress, log.Progress));
-                                remaining.Remove(existing);
-                            }
-                            else if (matches.Length == 0)
-                            {
-                                quest._journalEntries.Add(log.ToJournalLog());
-                            }
-                        }
-                    }
-                    else
-                    {
-                        quest._journalEntries.Clear();
-                        foreach (var log in logs)
-                            quest._journalEntries.Add(log.ToJournalLog());
-                    }
-                    CampaignEventDispatcher.Instance.OnQuestLogAdded(quest, true);
-                }
-                else
-                {
-                    var existing = issue.JournalEntries.Where(log => log.LogText != null)
-                        .GroupBy(log => log.LogText.ToString()).ToDictionary(group => group.Key, group => group.Count());
-                    foreach (var log in data.Logs ?? Array.Empty<IssueJournalEntry>())
-                    {
-                        if (log.Text == null) continue;
-                        var key = log.Text.ToString();
-                        if (existing.TryGetValue(key, out var count) && count > 0) existing[key] = count - 1;
-                        else issue.AddLog(log.ToJournalLog());
-                    }
-                }
+                MergeIssueJournal(issue, data.Logs);
+                return;
             }
+
+            if (descriptor is ISpecializedEndingJournalDescriptor)
+                journalReplayer.Merge(quest, data.IssueId, data.Logs);
+            else
+                journalReplayer.Replace(quest, data.Logs);
         }, context: nameof(FinalizationCoordinator));
+    }
+
+    private static void MergeIssueJournal(IssueBase issue, IssueJournalEntry[] entries)
+    {
+        using var allowed = new AllowedThread();
+        using var replay = new QuestJournalReplay();
+        var existing = issue.JournalEntries.Where(log => log.LogText != null)
+            .GroupBy(log => log.LogText.ToString()).ToDictionary(group => group.Key, group => group.Count());
+        foreach (var log in entries ?? Array.Empty<IssueJournalEntry>())
+        {
+            if (log.Text == null) continue;
+            var key = log.Text.ToString();
+            if (existing.TryGetValue(key, out var count) && count > 0) existing[key] = count - 1;
+            else issue.AddLog(log.ToJournalLog());
+        }
     }
 
     // Server only.

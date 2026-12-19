@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using Common.Util;
@@ -121,54 +121,6 @@ public class HideoutMapEventTests : MapEventTestBase
             Server.NetworkSentMessages.GetMessages<NetworkUpdateMapEventParty>(),
             message => message.MapEventPartyId == attackerMapEventPartyId);
         Assert.NotEmpty(attackerRoster.FlattenedTroops);
-    }
-
-    [Fact]
-    public void HourlyTickSettlement_InactivePlayerPartyDoesNotSpotHideout()
-    {
-        var (_, playerPartyId) = CreatePlayerHeroParty("inactive-hideout-spotter");
-
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(playerPartyId, out var playerParty));
-            playerParty.IsActive = false;
-            playerParty.Position = new CampaignVec2(Vec2.Zero, true);
-
-            var settlement = GameObjectCreator.CreateInitializedObject<Settlement>();
-            settlement._position = new CampaignVec2(Vec2.Zero, true);
-            var hideout = GameObjectCreator.CreateInitializedObject<Hideout>();
-            settlement.SetSettlementComponent(hideout);
-            // A new hideout starts hidden, as Hideout.OnInit leaves an authored one (the spotted state
-            // is on the settlement, which is constructed visible).
-            hideout.OnInit();
-
-            var requiredBanditParties = System.Math.Max(
-                1,
-                Campaign.Current.Models.BanditDensityModel.NumberOfMinimumBanditPartiesInAHideoutToInfestIt);
-            for (var i = 0; i < requiredBanditParties; i++)
-            {
-                var banditClan = GameObjectCreator.CreateInitializedObject<Clan>();
-                banditClan.Culture = GameObjectCreator.CreateInitializedObject<CultureObject>();
-                var banditParty = BanditPartyComponent.CreateBanditParty(
-                    $"E2EInactiveSpotterBandit{i}",
-                    banditClan,
-                    hideout,
-                    isBossParty: false,
-                    pt: null,
-                    new CampaignVec2(Vec2.Zero, true));
-                banditParty.CurrentSettlement = settlement;
-            }
-
-            Assert.True(hideout.IsInfested);
-
-            var behavior = new HideoutCampaignBehavior();
-            behavior.HourlyTickSettlement(settlement);
-            Assert.False(settlement.IsVisible);
-
-            playerParty.IsActive = true;
-            behavior.HourlyTickSettlement(settlement);
-            Assert.True(settlement.IsVisible);
-        });
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network.Messages;
 using Common.Util;
 using E2E.Tests.Environment;
@@ -473,7 +473,8 @@ public class IssueCancellationTests : IDisposable
             var previousHero = Hero.MainHero;
             var previousParty = MobileParty.MainParty;
 
-            Assert.True(scenario.Server.Resolve<IIssueCancellationCoordinator>().BeforeGiverDeath(Giver(), out var scope));
+            Assert.True(scenario.Server.Resolve<IIssueCancellationCoordinator>().BeforeHeroKilled(
+                Giver(), null, KillCharacterAction.KillCharacterActionDetail.None, false, out var scope));
             using (scope)
             {
                 Assert.Same(owner, Hero.MainHero);
@@ -577,7 +578,8 @@ public class IssueCancellationTests : IDisposable
         {
             var issue = Giver().Issue;
             scenario.Server.Resolve<IIssueOwnershipRegistry>().Remove(scenario.NotableId);
-            Assert.False(scenario.Server.Resolve<IIssueCancellationCoordinator>().BeforeGiverDeath(Giver(), out var scope));
+            Assert.False(scenario.Server.Resolve<IIssueCancellationCoordinator>().BeforeHeroKilled(
+                Giver(), null, KillCharacterAction.KillCharacterActionDetail.None, false, out var scope));
             Assert.Null(scope);
             Assert.False(scenario.Server.Resolve<IIssueCancellationCoordinator>().IsPending(issue));
             Assert.True(scenario.Server.ObjectManager.TryGetObject<Hero>(companionId, out var companion));

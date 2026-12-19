@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using System;
 using TaleWorlds.MountAndBlade;
 
@@ -17,6 +17,21 @@ public readonly struct MissileItemDropped : IEvent
         MissileIndex = missileIndex;
         Missile = missile;
         Shooter = shooter;
+        Item = item;
+    }
+}
+
+/// <summary>Local notification that a missile stuck in an agent became a pickable world item on its corpse.</summary>
+public readonly struct MissileItemSpawnedOnCorpse : IEvent
+{
+    public Agent Agent { get; }
+    public int AttachedWeaponIndex { get; }
+    public SpawnedItemEntity Item { get; }
+
+    public MissileItemSpawnedOnCorpse(Agent agent, int attachedWeaponIndex, SpawnedItemEntity item)
+    {
+        Agent = agent;
+        AttachedWeaponIndex = attachedWeaponIndex;
         Item = item;
     }
 }

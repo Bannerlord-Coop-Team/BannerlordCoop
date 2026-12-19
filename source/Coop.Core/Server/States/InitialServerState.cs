@@ -1,17 +1,17 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
+using Coop.Core.Common;
+using Coop.Core.Server.Services.Save;
 using GameInterface.Registry;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.GameState.Messages;
-using GameInterface.Services.Clans;
-using GameInterface.Services.MapEvents;
-using GameInterface.Services.MobileParties;
 using GameInterface.Services.MobileParties.Messages;
 using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Validators;
 using GameInterface.Services.UI.Interfaces;
 using Serilog;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Server.States;
 
@@ -24,10 +24,7 @@ public class InitialServerState : ServerStateBase
 
     private readonly IMessageBroker messageBroker;
     private readonly IRegistryManager registryManager;
-    private readonly IMapEventLoadCleaner mapEventLoadCleaner;
-    private readonly ILeaderlessClanResolver leaderlessClanResolver;
-    private readonly IEmptyLordPartyResetter emptyLordPartyResetter;
-    private readonly IBattleRewardLoadRepairer battleRewardLoadRepairer;
+    private readonly ILoadedSaveRepairer loadedSaveRepairer;
     private readonly IModuleValidator moduleValidator;
     private readonly IGameStateInterface gameStateInterface;
     private readonly ILoadingInterface loadingInterface;
@@ -37,10 +34,7 @@ public class InitialServerState : ServerStateBase
         IServerLogic context,
         IMessageBroker messageBroker,
         IRegistryManager registryManager,
-        IMapEventLoadCleaner mapEventLoadCleaner,
-        ILeaderlessClanResolver leaderlessClanResolver,
-        IEmptyLordPartyResetter emptyLordPartyResetter,
-        IBattleRewardLoadRepairer battleRewardLoadRepairer,
+        ILoadedSaveRepairer loadedSaveRepairer,
         IModuleInfoProvider moduleInfoProvider,
         IModuleValidator moduleValidator,
         IGameStateInterface gameStateInterface,
@@ -49,10 +43,7 @@ public class InitialServerState : ServerStateBase
     {
         this.messageBroker = messageBroker;
         this.registryManager = registryManager;
-        this.mapEventLoadCleaner = mapEventLoadCleaner;
-        this.leaderlessClanResolver = leaderlessClanResolver;
-        this.emptyLordPartyResetter = emptyLordPartyResetter;
-        this.battleRewardLoadRepairer = battleRewardLoadRepairer;
+        this.loadedSaveRepairer = loadedSaveRepairer;
         this.moduleValidator = moduleValidator;
         this.gameStateInterface = gameStateInterface;
         this.loadingInterface = loadingInterface;
@@ -77,17 +68,18 @@ public class InitialServerState : ServerStateBase
         // Remove server party
         messageBroker.Publish(this, new RemoveMainParty());
 
-        loadingInterface.SetLoadingMessage("Hosting Coop Server", "Registering campaign objects...");
+        loadingInterface.SetLoadingMessage(
+            ConnectionTexts.HostingTitle,
+            ConnectionTexts.RegisteringCampaignObjects);
 
         // Register all objects after main party is removed to keep order
         registryManager.RegisterAllGameObjects();
 
-        loadingInterface.SetLoadingMessage("Hosting Coop Server", "Applying synced object lifetimes...");
+        loadingInterface.SetLoadingMessage(
+            ConnectionTexts.HostingTitle,
+            ConnectionTexts.ApplyingObjectLifetimes);
         registryManager.PatchLifetimes();
-        mapEventLoadCleaner.CleanUpLoadedMapEvents();
-        leaderlessClanResolver.RepairLoadedClans();
-        emptyLordPartyResetter.ResetEmptyLordParties();
-        battleRewardLoadRepairer.RepairLoadedRewards();
+        loadedSaveRepairer.RepairLoadedSave();
 
         Logic.SetState<ServerRunningState>();
     }

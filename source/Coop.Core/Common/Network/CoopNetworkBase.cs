@@ -1,7 +1,7 @@
 ﻿using Common;
 using Common.BattleBenchmark;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.PacketHandlers;
 using Common.Serialization;
@@ -62,6 +62,7 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
 
         netManager = new NetManager(this)
         {
+            AutoRecycle = true,
             DisconnectTimeout = (int)configuration.DisconnectTimeout.TotalMilliseconds,
             // Reliable lanes: 0 for the world-change stream, BulkChannel for large transfers and
             // RelayChannel for relayed battle traffic. Each channel has its own (small, fixed) reliable
@@ -312,12 +313,19 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
 
     public abstract void OnPeerConnected(NetPeer peer);
 
+    /// <summary>disconnectInfo.AdditionalData is pooled after this returns; read it here and publish WithoutReader(disconnectInfo).</summary>
     public abstract void OnPeerDisconnected(NetPeer peer, DisconnectInfo disconnectInfo);
+
+    /// <summary>Copies the info without AdditionalData, the reader LiteNetLib pools after OnPeerDisconnected.</summary>
+    protected static DisconnectInfo WithoutReader(DisconnectInfo info) =>
+        new DisconnectInfo { Reason = info.Reason, SocketErrorCode = info.SocketErrorCode };
 
     public abstract void OnNetworkError(IPEndPoint endPoint, SocketError socketError);
 
+    /// <summary>The reader is pooled after this returns; copy anything kept.</summary>
     public abstract void OnNetworkReceive(NetPeer peer, NetPacketReader reader, byte channelNumber, DeliveryMethod deliveryMethod);
 
+    /// <summary>The reader is pooled after this returns; copy anything kept.</summary>
     public abstract void OnNetworkReceiveUnconnected(IPEndPoint remoteEndPoint, NetPacketReader reader, UnconnectedMessageType messageType);
 
     public abstract void OnNetworkLatencyUpdate(NetPeer peer, int latency);

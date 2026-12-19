@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.UI.CoopOptions.Providers.UITab;
 using GameInterface.Services.UI.BugReporting;
 using GameInterface.Services.UI.CoopOptions;
@@ -15,7 +16,7 @@ using Xunit;
 
 namespace GameInterface.Tests.Services.UI;
 
-[Collection(nameof(CoopOptionsViewModelCollection))]
+[Collection(nameof(ViewModelCacheCollection))]
 public class BugReportOptionsTests
 {
     [Fact]

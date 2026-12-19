@@ -1,6 +1,6 @@
 ﻿using Common.Network;
 using Common.Util;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Messages;
 using LiteNetLib;
 using E2E.Tests.Environment;

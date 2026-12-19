@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.SiegeEvents.Interfaces;
 using GameInterface.Utils.Commands;
@@ -78,57 +78,6 @@ internal static class SiegeEngineFixtureCommands
                 $"preparation={attackerEngines.SiegePreparations.Progress:0.00} attackerEngines=0 defenderEngines=0");
 
         }
-    }
-
-    private static bool TryClearSiegeEngines(SiegeEnginesContainer siegeEngines)
-    {
-        for (int i = siegeEngines.DeployedRangedSiegeEngines.Length - 1; i >= 0; i--)
-        {
-            if (siegeEngines.DeployedRangedSiegeEngines[i] != null)
-            {
-                siegeEngines.RemoveDeployedSiegeEngine(i, isRanged: true, moveToReserve: false);
-            }
-        }
-
-        for (int i = siegeEngines.DeployedMeleeSiegeEngines.Length - 1; i >= 0; i--)
-        {
-            if (siegeEngines.DeployedMeleeSiegeEngines[i] != null)
-            {
-                siegeEngines.RemoveDeployedSiegeEngine(i, isRanged: false, moveToReserve: false);
-            }
-        }
-
-        while (siegeEngines.ReservedSiegeEngines.Count > 0)
-        {
-            var siegeEngine = siegeEngines.ReservedSiegeEngines[0];
-            if (!siegeEngines.RemovedSiegeEngineFromReservedSiegeEngines(siegeEngine))
-            {
-                break;
-            }
-        }
-
-        return siegeEngines.DeployedSiegeEngines.Count == 0 && siegeEngines.ReservedSiegeEngines.Count == 0;
-    }
-
-    // Returns null when the requested slot is missing, empty, or holds a different engine after deployment.
-    private static SiegeEngineConstructionProgress DeployAndFindEngine(ISiegeEventInterface siegeEventInterface, SiegeEvent siegeEvent,
-        BattleSideEnum side, SiegeEngineType type, int index)
-    {
-        siegeEventInterface.DeploySiegeEngine(siegeEvent, side, type, index);
-        var engines = siegeEvent.GetSiegeEventSide(side).SiegeEngines;
-        var slots = type.IsRanged ? engines.DeployedRangedSiegeEngines : engines.DeployedMeleeSiegeEngines;
-        var engine = index < slots.Length ? slots[index] : null;
-        return engine?.SiegeEngine == type ? engine : null;
-    }
-
-    private static void CompleteSiegePreparations(SiegeEvent siegeEvent)
-    {
-        var attacker = siegeEvent.GetSiegeEventSide(BattleSideEnum.Attacker);
-        var preparations = attacker.SiegeEngines.SiegePreparations;
-        if (preparations.IsConstructed) return;
-
-        preparations.SetProgress(1f);
-        siegeEvent.CreateSiegeObject(preparations, attacker);
     }
 
 #if DEBUG
@@ -312,5 +261,56 @@ internal static class SiegeEngineFixtureCommands
             return Succeeded($"Staged {staged.Count} constructed siege engines at {settlement.Name}: {string.Join(", ", staged)}");
 
         }
+    }
+
+    private static bool TryClearSiegeEngines(SiegeEnginesContainer siegeEngines)
+    {
+        for (int i = siegeEngines.DeployedRangedSiegeEngines.Length - 1; i >= 0; i--)
+        {
+            if (siegeEngines.DeployedRangedSiegeEngines[i] != null)
+            {
+                siegeEngines.RemoveDeployedSiegeEngine(i, isRanged: true, moveToReserve: false);
+            }
+        }
+
+        for (int i = siegeEngines.DeployedMeleeSiegeEngines.Length - 1; i >= 0; i--)
+        {
+            if (siegeEngines.DeployedMeleeSiegeEngines[i] != null)
+            {
+                siegeEngines.RemoveDeployedSiegeEngine(i, isRanged: false, moveToReserve: false);
+            }
+        }
+
+        while (siegeEngines.ReservedSiegeEngines.Count > 0)
+        {
+            var siegeEngine = siegeEngines.ReservedSiegeEngines[0];
+            if (!siegeEngines.RemovedSiegeEngineFromReservedSiegeEngines(siegeEngine))
+            {
+                break;
+            }
+        }
+
+        return siegeEngines.DeployedSiegeEngines.Count == 0 && siegeEngines.ReservedSiegeEngines.Count == 0;
+    }
+
+    // Returns null when the requested slot is missing, empty, or holds a different engine after deployment.
+    private static SiegeEngineConstructionProgress DeployAndFindEngine(ISiegeEventInterface siegeEventInterface, SiegeEvent siegeEvent,
+        BattleSideEnum side, SiegeEngineType type, int index)
+    {
+        siegeEventInterface.DeploySiegeEngine(siegeEvent, side, type, index);
+        var engines = siegeEvent.GetSiegeEventSide(side).SiegeEngines;
+        var slots = type.IsRanged ? engines.DeployedRangedSiegeEngines : engines.DeployedMeleeSiegeEngines;
+        var engine = index < slots.Length ? slots[index] : null;
+        return engine?.SiegeEngine == type ? engine : null;
+    }
+
+    private static void CompleteSiegePreparations(SiegeEvent siegeEvent)
+    {
+        var attacker = siegeEvent.GetSiegeEventSide(BattleSideEnum.Attacker);
+        var preparations = attacker.SiegeEngines.SiegePreparations;
+        if (preparations.IsConstructed) return;
+
+        preparations.SetProgress(1f);
+        siegeEvent.CreateSiegeObject(preparations, attacker);
     }
 }

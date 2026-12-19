@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Util;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.MobileParties.Messages;
@@ -14,10 +14,13 @@ using GameInterface.Services.Players.Data;
 using HarmonyLib;
 using Moq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Map;
 using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Naval;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
@@ -26,8 +29,9 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.Rafts;
 
 /// <summary>
-/// A player's raft at sea gets its move to the nearest shore again after the move was lost: on reconnect, after a
-/// battle and from coop.unstuck. The server's map is a fake mesh, so the real MovePartyToTheClosestLand runs.
+/// A raft at sea gets its move to the nearest shore again after the move was lost: a player's on reconnect, after a
+/// battle and from coop.unstuck, and any party's after its leader dies. The server's map is a fake mesh, so the real
+/// MovePartyToTheClosestLand runs.
 /// </summary>
 public class PlayerRaftResumeTests : MapEventTestBase
 {
@@ -146,8 +150,82 @@ public class PlayerRaftResumeTests : MapEventTestBase
         Assert.Equal(new[] { "player_raft_state" }, menuRecorder.MenusFor(Client));
     }
 
-    // Sets the party on a raft at sea on the server, over a fake mesh whose closest reachable land is the shore.
-    private void PutOnRaftAtSea(string partyId) => Server.Call(() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompanionDiesInSailingArmy_ShiplessFollowerKeepsMovingToShore(bool otherHeroInParty)
+    {
+        var otherHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var leaderId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var shipId = TestEnvironment.CreateRegisteredObject<Ship>();
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        string? heroId = null;
+        string? clanId = null;
+        Server.Call(() =>
+        {
+            var player = Server.GetRegisteredObject<MobileParty>(leaderId).LeaderHero;
+            Assert.True(Server.ObjectManager.TryGetId(player, out heroId));
+            Assert.True(Server.ObjectManager.TryGetId(player.Clan, out clanId));
+        });
+        RegisterAsPlayerParty(ControllerId, heroId!, leaderId, clanId!);
+
+        Server.Call(() =>
+        {
+            var disband = new DisbandPartyCampaignBehavior();
+            Campaign.Current.AddCampaignBehaviorManager(new CampaignBehaviorManager(new CampaignBehaviorBase[] { disband }));
+            disband.RegisterEvents();
+            var leader = Server.GetRegisteredObject<MobileParty>(leaderId);
+            var party = Server.GetRegisteredObject<MobileParty>(partyId);
+            var companion = party.LeaderHero;
+            using (new AllowedThread())
+            {
+                companion.SetNewOccupation(Occupation.Wanderer);
+                companion.CompanionOf = leader.ActualClan;
+                party.ActualClan = leader.ActualClan;
+                party.MemberRoster.AddToCounts(Server.GetRegisteredObject<CharacterObject>(troopId), 10);
+                if (otherHeroInParty)
+                    party.MemberRoster.AddToCounts(Server.GetRegisteredObject<Hero>(otherHeroId).CharacterObject, 1);
+                ChangeShipOwnerAction.ApplyByProduction(leader.Party, Server.GetRegisteredObject<Ship>(shipId));
+                leader.Position = party.Position = SeaSpot;
+                leader._isCurrentlyAtSea = party._isCurrentlyAtSea = true;
+            }
+            party.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leader, Army.ArmyTypes.Patrolling);
+            party.AttachedTo = leader;
+            SetUpSeaMap();
+            CampaignEvents.OnPartyLeftArmyEvent.AddNonSerializedListener(this, ActivateRaftOnLeavingArmy);
+
+            void ActivateRaftOnLeavingArmy(MobileParty member, Army army)
+            {
+                Assert.Same(party, member);
+                Assert.True(member.IsCurrentlyAtSea);
+                Assert.Empty(member.Ships);
+                RaftStateChangeAction.ActivateRaftStateForParty(member);
+                Assert.Equal(MoveModeType.Point, member.PartyMoveMode);
+                Assert.Equal(Shore.ToVec2(), member.MoveTargetPoint.ToVec2());
+            }
+
+            Server.NetworkSentMessages.Clear();
+            KillCharacterAction.ApplyInternal(companion, null, KillCharacterAction.KillCharacterActionDetail.DiedOfOldAge, false, true);
+
+            Assert.False(companion.IsAlive);
+            Assert.Same(otherHeroInParty ? Server.GetRegisteredObject<Hero>(otherHeroId) : null, party.LeaderHero);
+            Assert.Null(party.Army);
+            Assert.Null(party.AttachedTo);
+            Assert.True(party.IsInRaftState);
+            Assert.True(party.Ai.IsDisabled);
+            Assert.Equal(!otherHeroInParty, disband.IsPartyWaitingForDisband(party));
+            Assert.Equal(MoveModeType.Point, party.PartyMoveMode);
+        }, MapEventDisabledMethods
+            .Append(AccessTools.Method(typeof(KillCharacterAction), nameof(KillCharacterAction.CreateObituary)))
+            .ToList());
+
+        TestEnvironment.PumpAndFlush();
+        AssertMovingToShore(partyId);
+        Assert.Single(ForcedUpdates());
+    }
+
+    private void SetUpSeaMap()
     {
         var mapScene = new Mock<IMapScene>();
         mapScene.Setup(scene => scene.GetFaceIndex(in It.Ref<CampaignVec2>.IsAny)).Returns(SeaFace);
@@ -162,7 +240,11 @@ public class PlayerRaftResumeTests : MapEventTestBase
         var gameModels = new GameModels(models);
         Server.GameInstance.Game._gameModelManagers[typeof(GameModels)] = gameModels;
         Campaign.Current._gameModels = gameModels;
+    }
 
+    private void PutOnRaftAtSea(string partyId) => Server.Call(() =>
+    {
+        SetUpSeaMap();
         var party = Server.GetRegisteredObject<MobileParty>(partyId);
         using (new AllowedThread())
             party.Position = SeaSpot;

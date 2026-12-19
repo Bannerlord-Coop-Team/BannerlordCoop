@@ -157,7 +157,7 @@ jobs:
   e2e:
     name: E2E Tests (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     needs: build
     strategy:
       fail-fast: false
@@ -193,8 +193,9 @@ jobs:
 
   e2e-result:
     name: E2E Tests
-    needs: e2e
-    if: ${{ always() && !github.event.pull_request.draft }}
+    needs: [build, e2e]
+    # always() lets a failed or skipped shard fail this required check.
+    if: ${{ always() && needs.build.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

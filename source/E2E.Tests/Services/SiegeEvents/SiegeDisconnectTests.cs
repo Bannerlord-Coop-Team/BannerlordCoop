@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Messages;
 using Common.Util;
 using Coop.Core.Client.Services.SiegeEvents.Messages;
@@ -568,7 +569,7 @@ public class SiegeDisconnectTests : SiegeTestBase
             mainPartyId,
             settlementId,
             SiegeTerminationRole.AttackerLeader,
-            "menu_siege_strategies");
+            startingMenu: "menu_siege_strategies");
         SetMockPlayerEncounter(client);
 
         MockMission mission = null;
@@ -634,7 +635,7 @@ public class SiegeDisconnectTests : SiegeTestBase
             leaderPartyId,
             settlementId,
             SiegeTerminationRole.None,
-            "menu_siege_strategies");
+            startingMenu: "menu_siege_strategies");
 
         using var fixture = new MissionEngineFixture();
         MockMission mission = null;

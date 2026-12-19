@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.TroopSupply;
@@ -11,6 +11,7 @@ using Missions.Messages;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -34,6 +35,11 @@ public interface IPuppetSpawner : IDisposable
     /// </summary>
     void DrainPendingPuppets();
     bool HasRetainedPlayerAgent(Agent agent);
+
+    /// <summary>
+    /// [Game thread] Buffered spawn records not waiting for a render slot; before the local commit this includes deployment setup.
+    /// </summary>
+    int StalledPuppetCount { get; }
 }
 
 /// <inheritdoc cref="IPuppetSpawner"/>
@@ -69,6 +75,8 @@ public class PuppetSpawner : IPuppetSpawner
     private readonly HashSet<string> disconnectedControllers = new HashSet<string>();
     private readonly HashSet<string> withdrawnHostControllers = new HashSet<string>();
     private readonly HashSet<Guid> retainedFormerHostAgentIds = new HashSet<Guid>();
+    // [Game thread] Buffered records last held back for want of a free render slot (BR-110), an expected wait.
+    private readonly HashSet<Guid> waitingForRenderSlot = new HashSet<Guid>();
     private readonly Dictionary<Guid, (string Controller, BattleAgentFormationData Data)> pendingFormations = new();
     private readonly HashSet<Guid> discardedFormationAgentIds = new();
     private bool disposed;
@@ -119,6 +127,7 @@ public class PuppetSpawner : IPuppetSpawner
         messageBroker.Unsubscribe<NetworkBattleAgentFormations>(Handle_Formations);
         pendingFormations.Clear();
         discardedFormationAgentIds.Clear();
+        waitingForRenderSlot.Clear();
         messageBroker.Unsubscribe<NetworkSpawnBattleAgents>(Handle_NetworkSpawnBattleAgents);
         messageBroker.Unsubscribe<NetworkRetainedPlayerHero>(Handle_RetainedPlayerHero);
         playerHandoffs.Clear();
@@ -279,11 +288,17 @@ public class PuppetSpawner : IPuppetSpawner
             lock (pendingPuppetLock)
             {
                 pendingPuppets.RemoveAll(data => data.AgentId == pair.Key);
+                waitingForRenderSlot.Remove(pair.Key);
                 pendingAuthorities.Remove(returned.AgentId);
                 pendingAuthorities.Remove(returned.MountAgentId);
                 pendingPuppets.Insert(0, returned);
             }
         }
+    }
+
+    public int StalledPuppetCount
+    {
+        get { lock (pendingPuppetLock) return pendingPuppets.Count(data => !waitingForRenderSlot.Contains(data.AgentId)); }
     }
 
     public bool HasRetainedPlayerAgent(Agent agent)
@@ -392,12 +407,14 @@ public class PuppetSpawner : IPuppetSpawner
     }
 
     // [Game thread] Spawn one puppet, consuming <paramref name="slotsAvailable"/> render slots on success.
-    // Returns false when a required team, explicit party identity, deployment state, or render slot is pending.
-    // A newly received catch-up drops an older queued regroup when its snapshot already carries the panic clear.
+    // Returns false while a handoff identity, deployment state, render slot, team, party identity or hull is pending; only the
+    // render slot marks waitingForRenderSlot, so every other false counts as stalled. A newly received catch-up drops an older
+    // queued regroup when its snapshot already carries the panic clear.
     private bool TrySpawnPuppetNow(BattleAgentSpawnData data, ref int slotsAvailable,
         bool refreshFormation = false, bool isFreshCatchUp = false)
     {
         var registry = coopMissionComponent.AgentRegistry;
+        waitingForRenderSlot.Remove(data.AgentId);
 
         if (Mission.Current == null)
         {
@@ -449,7 +466,11 @@ public class PuppetSpawner : IPuppetSpawner
         // MountAgentId (the original horse already died) while its equipment still spawns a fresh mount. The
         // caller owns the running slot budget so a drain counts capacity once instead of per buffered puppet.
         int slotsNeeded = agentBudget.SlotsForEquipment(data.SpawnEquipment);
-        if (slotsNeeded > slotsAvailable) return false; // at capacity — buffer
+        if (slotsNeeded > slotsAvailable) // at capacity — buffer
+        {
+            waitingForRenderSlot.Add(data.AgentId);
+            return false;
+        }
 
         var team = teamResolver.ResolveReplicatedTeam(data.Side, session.IsOwn(data.OwnerControllerId));
         if (team == null) return false;                                 // teams not created yet — buffer
@@ -670,7 +691,7 @@ public class PuppetSpawner : IPuppetSpawner
                 adoptMount ? data.MountAgentId : Guid.Empty);
         }
 
-        Logger.Information("[BattleSync] Spawned puppet {Char} (agent {AgentId}, ownAgent={Own})", data.CharacterId, data.AgentId, isOwnAgent);
+        Logger.Debug("[BattleSync] Spawned puppet {Char} (agent {AgentId}, ownAgent={Own})", data.CharacterId, data.AgentId, isOwnAgent);
         slotsAvailable -= slotsNeeded;
         return true;
     }

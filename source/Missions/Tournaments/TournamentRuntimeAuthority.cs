@@ -25,4 +25,11 @@ public static class TournamentRuntimeAuthority
                contestant.IsReplaced ||
                contestant.ControllerId != localControllerId;
     }
+
+    // Nothing respawns a horse whose rider is gone, so a departure that took it must not stall the state.
+    public static bool IsMountOfDepartedRider(
+        TournamentAgentSpawnData spawn,
+        Guid agentId,
+        Func<Guid, bool> isRegistered) =>
+        spawn.MountAgentId == agentId && !isRegistered(spawn.AgentId);
 }

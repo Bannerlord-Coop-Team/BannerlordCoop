@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Missions.Messages;
 using GameInterface.Services.Entity;
@@ -52,7 +52,6 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     private readonly IMissionContext missionContext;
     internal MissionMapTimeView MapTimeView { get; }
     internal PlayerNameplateMissionView PlayerNameplateView { get; }
-    //private readonly BoardGameManager boardGameManager;
 
     private string instanceId;
     public string VoiceInstanceId => instanceId;
@@ -73,7 +72,6 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         IMissionContext missionContext,
         IMissionWeaponDataMapper missionWeaponDataMapper,
         ILocationNpcAuthorityState authorityState,
-        //BoardGameManager boardGameManager,
         IObjectManager objectManager,
         ICoopMissionComponent coopMissionComponent,
         MissionMapTimeView mapTimeView,
@@ -96,7 +94,6 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         this.partyPuppetRegistrar = partyPuppetRegistrar;
         this.authorityState = authorityState;
         this.missionContext = missionContext;
-        //this.boardGameManager = boardGameManager;
 
         // Composition-root style (mirrors CoopBattleController): the per-mission session and NPC
         // binding map are SHARED state, so the components are constructed here around single

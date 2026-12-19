@@ -1,5 +1,5 @@
 ﻿#if COOP_NAVAL
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.TroopSupply;
@@ -27,8 +27,8 @@ public class CoopNavalSetupGuardTests
 
         Assert.True(supplier.IsPopulated);
         Assert.False(guard.ReservePresent);
-        broker.Verify(b => b.Publish(guard, It.Is<SendInformationMessage>(m =>
-            m.Text == CoopBattleMissionSpawnHandler.InvalidPlayerReserveMessage)), Times.Once);
+        broker.Verify(b => b.Publish(guard, It.Is<ShowLocalizedInformation>(m =>
+            m.Text.ToString() == CoopBattleMissionSpawnHandler.InvalidPlayerReserveMessage.ToString())), Times.Once);
     }
 
     [Fact]
@@ -45,7 +45,7 @@ public class CoopNavalSetupGuardTests
         guard.EarlyStart();
 
         Assert.True(guard.ReservePresent);
-        broker.Verify(b => b.Publish(guard, It.IsAny<SendInformationMessage>()), Times.Never);
+        broker.Verify(b => b.Publish(guard, It.IsAny<ShowLocalizedInformation>()), Times.Never);
     }
 
     private static CoopTroopSupplier CreateSupplier() =>

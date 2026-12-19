@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Session;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common.Session.Messages;

@@ -14,7 +14,8 @@ namespace GameInterface.Services.MapEvents.Patches;
 [HarmonyPatch(typeof(CastleGate), "OnHitTaken")]
 internal static class CastleGateHitCapturePatch
 {
-    private static void Postfix(CastleGate __instance, ScriptComponentBehavior attackerScriptComponentBehavior, int inflictedDamage)
+    [HarmonyPostfix]
+    private static void OnHitTakenPostfix(CastleGate __instance, ScriptComponentBehavior attackerScriptComponentBehavior, int inflictedDamage)
     {
         if (!BattleSpawnConfig.Enabled || !BattleSpawnGate.IsCoopBattleActive) return;
         if (!(attackerScriptComponentBehavior is BatteringRam ram)) return;

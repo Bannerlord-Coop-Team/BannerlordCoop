@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using Common.Util;
@@ -37,6 +37,7 @@ using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents.Handlers;
 
@@ -247,7 +248,7 @@ internal class BattleHandler : IHandler
         if (playersInMapEvent == 0)
             return;
 
-        messageBroker.Publish(this, new SendInformationMessage(
+        messageBroker.Publish(this, new ShowLocalizedInformation(
             MapEventTimeControlMessages.FastForwardBlocked(playersInMapEvent)));
     }
 
@@ -280,10 +281,11 @@ internal class BattleHandler : IHandler
 
         network.SendAll(new NetworkMapEventLockChanged(count));
 
-        if (isBlocked && !wasBlocked)
-            messageBroker.Publish(this, new SendInformationMessage(MapEventTimeControlMessages.FastForwardDisabled));
-        else if (!isBlocked && wasBlocked)
-            messageBroker.Publish(this, new SendInformationMessage(MapEventTimeControlMessages.FastForwardEnabled));
+        TextObject notice = MapEventTimeControlMessages.ForLockChange(wasBlocked, isBlocked);
+        if (notice != null)
+        {
+            messageBroker.Publish(this, new ShowLocalizedInformation(notice));
+        }
     }
 
     /// <summary>

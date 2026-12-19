@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using Coop.Core.Client.Services.Heroes.Messages;
 using GameInterface.Services.Heroes.Interfaces;
@@ -90,8 +90,12 @@ internal class RemotePlayerHeroHandler : IHandler
         // unpack and the local player's own registration also run here.
         GameThread.Run(() =>
         {
-            if (message.HeroData != null && message.HeroData.Length > 0)
-                heroInterface.ClientUnpackHero(message.HeroData, player, message.RegistrationHandles);
+            bool hasHeroData = message.HeroData != null && message.HeroData.Length > 0;
+            if (hasHeroData && heroInterface.ClientUnpackHero(message.HeroData, player, message.RegistrationHandles) == null)
+            {
+                Logger.Error("Could not unpack the hero of player {HeroId}, so it was not added.", player.HeroId);
+                return;
+            }
 
             if (!playerRegistry.AddPlayer(player))
             {

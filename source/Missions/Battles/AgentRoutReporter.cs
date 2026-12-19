@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents.Messages;
 using Missions.Messages;
 using Serilog;
@@ -70,7 +70,7 @@ public class AgentRoutReporter : IAgentRoutReporter
         if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)) return false;
         if (info.CurrentAuthority != session.OwnControllerId) return false;
 
-        Logger.Information("[BattleSync] Broadcasting fleeing state of agent {AgentId} to the battle mesh", info.AgentId);
+        Logger.Debug("[BattleSync] Broadcasting fleeing state of agent {AgentId} to the battle mesh", info.AgentId);
         network.SendAll(new NetworkBattleAgentFleeing(info.AgentId, info.AuthorityRevision));
         return true;
     }
@@ -99,7 +99,7 @@ public class AgentRoutReporter : IAgentRoutReporter
             if (!registry.TryGetAgentInfo(payload.What.Agent, out var info)) return;
             if (info.CurrentAuthority != session.OwnControllerId) return;
 
-            Logger.Information("[DeathDiag] Broadcasting rout of agent {AgentId} to the battle mesh", info.AgentId);
+            Logger.Debug("[DeathDiag] Broadcasting rout of agent {AgentId} to the battle mesh", info.AgentId);
             network.SendAll(new NetworkBattleAgentRouted(info.AgentId));
 
             lifecycle.RecordRoutedHealth(payload.What.Agent);

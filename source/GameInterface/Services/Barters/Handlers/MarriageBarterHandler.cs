@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Network.Messages;
@@ -524,17 +524,11 @@ internal sealed class MarriageBarterHandler : IHandler
                    counterpartyHero.CurrentSettlement == settlement;
         }
 
-        if (string.IsNullOrEmpty(player.MobilePartyId) ||
-            !objectManager.TryGetObject(contextId, out PartyBase counterpartyParty) ||
-            counterpartyParty.LeaderHero != counterpartyHero ||
-            !objectManager.TryGetObject(player.MobilePartyId, out MobileParty playerParty) ||
-            !objectManager.TryGetId(playerParty.Party, out var playerPartyId) ||
-            !conversationPartyTracker.TryGetEngagement(peer, out var engagement))
-        {
-            return false;
-        }
-
-        return engagement.PartyId == contextId && engagement.EngagerPartyId == playerPartyId;
+        return !string.IsNullOrEmpty(player.MobilePartyId) &&
+               objectManager.TryGetObject(contextId, out PartyBase counterpartyParty) &&
+               counterpartyParty.LeaderHero == counterpartyHero &&
+               objectManager.TryGetObject(player.MobilePartyId, out MobileParty playerParty) &&
+               conversationPartyTracker.HoldsPartyOrItsArmy(peer, playerParty.Party, counterpartyParty);
     }
 
     private bool TryBuildMarriageBarter(
