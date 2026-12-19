@@ -916,7 +916,11 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                 && !agentRegistry.IsLocallyControlled(agentId)
                 && agentRegistry.TryGetAgentInfo(agentId, out var info)
                 && info.Agent != null && info.Agent.Mission == Mission.Current && info.Agent.IsActive()
-                && IsCurrentActionAuthority(info, latest.ControllerId, latest.BattleHostEpoch, latest.AuthorityRevision))
+                && IsCurrentActionAuthorityAndRevision(
+                    info,
+                    latest.ControllerId,
+                    latest.BattleHostEpoch,
+                    latest.AuthorityRevision))
             {
                 TryReleaseFootChannel(info.Agent, 0, ref state.Channel0Override);
                 TryReleaseFootChannel(info.Agent, 1, ref state.Channel1Override);
