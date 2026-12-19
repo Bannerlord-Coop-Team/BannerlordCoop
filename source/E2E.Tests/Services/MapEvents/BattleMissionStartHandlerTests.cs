@@ -12,7 +12,6 @@ using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.Players;
 using GameInterface.Services.SiegeEvents;
-using HarmonyLib;
 using LiteNetLib;
 using Missions.Messages;
 using Moq;
@@ -183,19 +182,9 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         });
     }
 
-    private NetworkStartAttackMission[] RequestAttack(NetPeer peer, string mapEventId, string partyId)
-    {
-        var disabledMethods = MapEventDisabledMethods
-            .Append(AccessTools.PropertyGetter(typeof(MBGameManager), nameof(MBGameManager.UnitSpawnPrioritization)))
-            .ToArray();
-
-        Server.NetworkSentMessages.Clear();
-        Server.Call(() => Server.SimulateMessage(peer, new NetworkBattleStartRequest(
-            Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, mapEventId, partyId)), disabledMethods);
-
-        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
-        return Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().ToArray();
-    }
+    private NetworkStartAttackMission[] RequestAttack(NetPeer peer, string mapEventId, string partyId) =>
+        RequestAttack(peer, new NetworkBattleStartRequest(
+            Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, mapEventId, partyId));
 
     [Theory]
     [InlineData(BattleSideEnum.Attacker, false, false, false)]
@@ -496,7 +485,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         public int CallCount { get; private set; }
 
         public MissionInitializerRecord Create(MapEvent mapEvent, int randomTerrainSeed,
-            AtmosphereInfo atmosphereOnCampaign, MapPatchData? requesterMapPatch = null)
+            AtmosphereInfo atmosphereOnCampaign, MapPatchData? requesterMapPatch)
         {
             CallCount++;
             return default;

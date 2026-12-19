@@ -21,7 +21,7 @@ internal class PoachersBattleMissionInitializer : IBattleMissionInitializer
     public bool CanHandle(MapEvent mapEvent) => FindQuest(mapEvent) != null;
 
     public MissionInitializerRecord Create(MapEvent mapEvent, int randomTerrainSeed, AtmosphereInfo atmosphereOnCampaign,
-        MapPatchData? requesterMapPatch = null)
+        MapPatchData? requesterMapPatch)
     {
         var quest = FindQuest(mapEvent);
         if (quest == null)

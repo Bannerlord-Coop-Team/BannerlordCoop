@@ -90,6 +90,21 @@ public abstract class MapEventTestBase : IDisposable
         .Append(AccessTools.Method(typeof(MapEvent), "MovePartyToSuitablePositionOnMapEventFinalize"))
         .ToList();
 
+    /// <summary>Sends <paramref name="request"/> to the server as <paramref name="peer"/>, expects it accepted and returns the mission starts it sent.</summary>
+    protected NetworkStartAttackMission[] RequestAttack(NetPeer peer, NetworkBattleStartRequest request)
+    {
+        var disabledMethods = MapEventDisabledMethods
+            .Append(AccessTools.PropertyGetter(typeof(MBGameManager), nameof(MBGameManager.UnitSpawnPrioritization)))
+            .ToArray();
+
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() => Server.SimulateMessage(peer, request), disabledMethods);
+
+        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
+        return Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().ToArray();
+    }
+
+
     protected IReadOnlyList<MethodBase> WithoutNetworkDelivery() => MapEventDisabledMethods
         .Append(AccessTools.Method(typeof(TestNetworkRouter), nameof(TestNetworkRouter.SendReliablePayload),
             new[] { typeof(NetPeer), typeof(NetPeer), typeof(byte[]) }))

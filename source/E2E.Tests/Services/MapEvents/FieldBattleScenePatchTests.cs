@@ -1,8 +1,6 @@
 ﻿using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Start;
-using HarmonyLib;
-using LiteNetLib;
 using Moq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
@@ -139,19 +137,6 @@ public class FieldBattleScenePatchTests : MapEventTestBase
         Assert.Equal(5, request.MapPatchSceneIndex);
         Assert.Equal(0.4f, request.MapPatchCoordinates.X);
         Assert.Equal(0.6f, request.MapPatchCoordinates.Y);
-    }
-
-    private NetworkStartAttackMission[] RequestAttack(NetPeer peer, NetworkBattleStartRequest request)
-    {
-        var disabledMethods = MapEventDisabledMethods
-            .Append(AccessTools.PropertyGetter(typeof(MBGameManager), nameof(MBGameManager.UnitSpawnPrioritization)))
-            .ToArray();
-
-        Server.NetworkSentMessages.Clear();
-        Server.Call(() => Server.SimulateMessage(peer, request), disabledMethods);
-
-        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
-        return Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().ToArray();
     }
 
     /// <summary>

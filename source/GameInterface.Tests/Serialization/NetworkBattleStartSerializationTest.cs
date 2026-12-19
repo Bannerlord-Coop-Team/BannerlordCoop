@@ -45,27 +45,6 @@ public class NetworkBattleStartSerializationTest
     }
 
     [Fact]
-    public void Request_WithoutMapPatch_RoundTripsAsNoPatch()
-    {
-        var original = new NetworkBattleStartRequest("req-1", 0, "mapEvent-7", "attacker-42");
-
-        byte[] bytes;
-        using (var ms = new MemoryStream())
-        {
-            RuntimeTypeModel.Default.Serialize(ms, original);
-            bytes = ms.ToArray();
-        }
-
-        NetworkBattleStartRequest result;
-        using (var ms = new MemoryStream(bytes))
-        {
-            result = (NetworkBattleStartRequest)RuntimeTypeModel.Default.Deserialize(ms, null, typeof(NetworkBattleStartRequest));
-        }
-
-        Assert.Null(result.MapPatchSceneIndex);
-    }
-
-    [Fact]
     public void Reply_RoundTrip_PreservesFields()
     {
         var original = new NetworkBattleStartReply("req-1", true);

@@ -24,7 +24,7 @@ internal class BattleMissionInitializerResolver : IBattleMissionInitializerResol
     }
 
     public MissionInitializerRecord Create(MapEvent mapEvent, int randomTerrainSeed, AtmosphereInfo atmosphereOnCampaign,
-        MapPatchData? requesterMapPatch = null)
+        MapPatchData? requesterMapPatch)
     {
         foreach (var initializer in initializers)
         {

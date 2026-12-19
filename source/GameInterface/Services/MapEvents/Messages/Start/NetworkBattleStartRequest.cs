@@ -26,7 +26,8 @@ internal readonly struct NetworkBattleStartRequest : ICommand
 
     /// <summary>
     /// The requester's map patch at the battle position. The dedicated server has no battle terrain index map, so
-    /// it falls back to this for the field battle scene; a host with the real map ignores it.
+    /// it falls back to this for the field battle scene; a host with the real map ignores it. Null when the requester
+    /// has no patch; <see cref="MapPatchCoordinates"/> is then unused.
     /// </summary>
     [ProtoMember(5)]
     public readonly int? MapPatchSceneIndex;

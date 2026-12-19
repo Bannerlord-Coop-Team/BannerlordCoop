@@ -995,7 +995,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             MapEvent mapEvent,
             int randomTerrainSeed,
             AtmosphereInfo atmosphereOnCampaign,
-            TaleWorlds.CampaignSystem.Map.MapPatchData? requesterMapPatch = null)
+            TaleWorlds.CampaignSystem.Map.MapPatchData? requesterMapPatch)
         {
             return new MissionInitializerRecord(sceneName)
             {

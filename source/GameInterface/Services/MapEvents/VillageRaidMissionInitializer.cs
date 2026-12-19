@@ -29,7 +29,7 @@ internal class VillageRaidMissionInitializer : IBattleMissionInitializer
     }
 
     public MissionInitializerRecord Create(MapEvent battle, int randomTerrainSeed, AtmosphereInfo atmosphereOnCampaign,
-        MapPatchData? requesterMapPatch = null)
+        MapPatchData? requesterMapPatch)
     {
         if (!TryGetVillageScene(battle, out Settlement settlement, out string villageScene, logWarnings: false))
             throw new InvalidOperationException("Village raid mission initializer could not resolve a village raid scene");

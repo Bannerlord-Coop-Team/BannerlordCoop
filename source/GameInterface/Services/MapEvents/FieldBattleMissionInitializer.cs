@@ -19,7 +19,7 @@ internal class FieldBattleMissionInitializer : IBattleMissionInitializer
     public bool CanHandle(MapEvent mapEvent) => true;
 
     public MissionInitializerRecord Create(MapEvent battle, int randomTerrainSeed, AtmosphereInfo atmosphereOnCampaign,
-        MapPatchData? requesterMapPatch = null)
+        MapPatchData? requesterMapPatch)
     {
         bool isNavalEncounter = battle.IsNavalMapEvent;
         CampaignVec2 position = battle.Position;

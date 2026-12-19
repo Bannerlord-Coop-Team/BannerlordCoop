@@ -13,5 +13,5 @@ internal interface IBattleMissionInitializer : IGameAbstraction
     bool CanHandle(MapEvent mapEvent);
 
     MissionInitializerRecord Create(MapEvent mapEvent, int randomTerrainSeed, AtmosphereInfo atmosphereOnCampaign,
-        MapPatchData? requesterMapPatch = null);
+        MapPatchData? requesterMapPatch);
 }
