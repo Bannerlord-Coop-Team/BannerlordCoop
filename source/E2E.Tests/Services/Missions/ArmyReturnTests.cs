@@ -73,7 +73,29 @@ public class ArmyReturnTests : MissionTestEnvironment
         }
     }
 
-    private void OpenDeployment(MissionEngineFixture fixture, string host)
+    [Theory]
+    [InlineData("enemy", false)]
+    [InlineData("enemy", true)]
+    [InlineData("C", false)]
+    public void ReturningLeaderGetsItsLordTroopsWhileAnotherMemberIsStillLoading(string host, bool connectionLost)
+    {
+        using var fixture = new MissionEngineFixture();
+        EnterBattle(fixture, host);
+        Field(A, supplied: 0, lordSupplied: 0);
+        Field(C, supplied: 0);
+        var lordTroops = LordAgents(C);
+        Assert.Equal(LordTroops, lordTroops.Length);
+
+        LeaderDeparts(connectionLost);
+        EnterAgain(fixture, connectionLost);
+        Field(B, supplied: 0);
+        Tick(A);
+
+        Assert.Equal(lordTroops, LordAgents(A));
+        Assert.Equal(FieldedAgents(C), FieldedAgents(A));
+    }
+
+    private void EnterBattle(MissionEngineFixture fixture, string host)
     {
         (battleId, var partyIds) = SetupCoopBattle("A", "enemy", "B", "C", "lord");
         var keys = AttackerPartyIds(partyIds[A], partyIds[B], partyIds[C], partyIds[4]);
@@ -83,6 +105,11 @@ public class ArmyReturnTests : MissionTestEnvironment
         army = new BattleArmy("A", new[] { "A", "B", "C" }, keys);
         roles = new BattleHostAssignment(host, Ids.Where(id => id != host).ToArray(), 1);
         for (int i = 0; i < clients.Length; i++) Enter(fixture, i);
+    }
+
+    private void OpenDeployment(MissionEngineFixture fixture, string host)
+    {
+        EnterBattle(fixture, host);
         Field(A, supplied: 0, lordSupplied: 0);
         Field(B, supplied: 0);
         Field(C, supplied: 0);
@@ -137,16 +164,22 @@ public class ArmyReturnTests : MissionTestEnvironment
 
     private void LeaderReturns(MissionEngineFixture fixture, bool connectionLost)
     {
-        Enter(fixture, A);
-        foreach (int i in new[] { B, C, Enemy })
-            clients[i].Call(() => WithArmySupplier(battleId, suppliers[i] ?? suppliers[B], () =>
-                clients[i].Resolve<IMessageBroker>().Publish(this, new NetworkMissionPeerEntered("A", battleId))));
-        // A withdrawal forgets the leader's own party, while the lord's supply pointer stays where it was.
-        Field(A, supplied: connectionLost ? 1 : 0, lordSupplied: LordTroops);
+        EnterAgain(fixture, connectionLost);
         clients[A].Call(battles[A].ArmyDeployment.OpenLayout);
         Tick(A);
         Assert.True(battles[A].ArmyDeployment.IsRosterReady);
         Assert.True(battles[A].ArmyDeployment.CanReady);
+    }
+
+    private void EnterAgain(MissionEngineFixture fixture, bool connectionLost)
+    {
+        Enter(fixture, A);
+        // The enemy and a member that is still loading have fielded nothing, so any supplier satisfies their handlers.
+        foreach (int i in new[] { B, C, Enemy })
+            clients[i].Call(() => WithArmySupplier(battleId, suppliers[i] ?? suppliers[C], () =>
+                clients[i].Resolve<IMessageBroker>().Publish(this, new NetworkMissionPeerEntered("A", battleId))));
+        // A withdrawal forgets the leader's own party, while the lord's supply pointer stays where it was.
+        Field(A, supplied: connectionLost ? 1 : 0, lordSupplied: LordTroops);
     }
 
     private Guid[] LordAgents(int i) => Agents(i, info => ((CoopAgentOrigin)info.Agent.Origin).MapEventPartyId == lordParty);
