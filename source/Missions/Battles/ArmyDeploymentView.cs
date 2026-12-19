@@ -18,6 +18,7 @@ public interface IArmyDeploymentView
     void ApplySlots(ArmyFormation[] formations);
     void ApplyAssignmentsAndPlacement(ArmyFormation[] formations);
     void ApplyClaims(ArmyClaim[] claims);
+    void SyncHeroes();
     void ReleaseHeroes();
     void CancelSelection();
     void UpdateHeroTargets();
@@ -48,7 +49,7 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
         foreach (var hero in view._allHeroes)
         {
             hero.IsMainHero = hero.Agent == Mission.Current.InitialPlayerAgent;
-            hero.IsDisabled = !hero.IsMainHero && !deployment.CanMoveNpc(hero.Agent);
+            LimitMovement(hero);
         }
 
         RefreshPermissions();
@@ -100,8 +101,44 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
 
     public void Finish() => view.ExecuteBeginMission();
 
+    private void LimitMovement(OrderOfBattleHeroItemVM hero) =>
+        hero.IsDisabled = !hero.IsMainHero && !deployment.CanMoveNpc(hero.Agent);
+
+    // The native screen lists its heroes once, when it opens. Match it to the battle before changing any assignment.
+    public void SyncHeroes()
+    {
+        foreach (var hero in view._allHeroes.ToArray())
+            if (!registry.TryGetAgentInfo(hero.Agent, out _)) RemoveHero(hero);
+        foreach (var agent in Mission.Current.PlayerTeam.GetHeroAgents())
+        {
+            if (!deployment.IsOwnArmyAgent(agent) || !registry.TryGetAgentInfo(agent, out _)) continue;
+            if (view._allHeroes.All(hero => hero.Agent != agent)) AddHero(agent);
+        }
+    }
+
+    private void RemoveHero(OrderOfBattleHeroItemVM hero)
+    {
+        view._allHeroes.Remove(hero);
+        if (view._selectedHeroes.Contains(hero)) CancelSelection();
+        // Unassignment would otherwise move the removed agent to its initial formation.
+        hero.InitialFormation = null;
+        view.ClearHeroAssignment(hero);
+        view.UnassignedHeroes.Remove(hero);
+    }
+
+    private void AddHero(Agent agent)
+    {
+        var hero = new OrderOfBattleHeroItemVM(agent);
+        LimitMovement(hero);
+        hero.SetInitialFormation(view._allFormations.FirstOrDefault(item => item.Formation == agent.Formation)
+            ?? view._allFormations.FirstOrDefault(item => item.HasFormation));
+        view._allHeroes.Add(hero);
+        view.UnassignedHeroes.Add(hero);
+    }
+
     public void UpdateHeroTargets()
     {
+        SyncHeroes();
         var hero = view.LastSelectedHeroItem;
         foreach (var item in view._allFormations)
         {
@@ -116,6 +153,7 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
 
     private void AcceptHeroes(OrderOfBattleFormationItemVM target, bool captain)
     {
+        SyncHeroes();
         if (target?.HasFormation == false || (captain && view._selectedHeroes.Count != 1))
         {
             CancelSelection();
@@ -172,6 +210,7 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
 
     public void ApplySlots(ArmyFormation[] formations)
     {
+        SyncHeroes();
         foreach (var slot in formations)
         {
             if (slot.IsUnassigned) continue;
@@ -227,10 +266,10 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
 
     public void ApplyClaims(ArmyClaim[] claims)
     {
+        SyncHeroes();
         foreach (var hero in view._allHeroes)
         {
-            // The native list keeps heroes that left the battle, even after the player returns with a new one.
-            if (registry.TryGetAgentInfo(hero.Agent, out _) && deployment.PlayerController(hero.Agent) is string player)
+            if (deployment.PlayerController(hero.Agent) is string player)
             {
                 var claim = claims.FirstOrDefault(c => c.ControllerId == player);
                 var target = claim == null ? null : view._allFormations[claim.Slot];

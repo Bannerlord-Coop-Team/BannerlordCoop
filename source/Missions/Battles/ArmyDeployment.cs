@@ -149,6 +149,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
     {
         if (!CanEdit) return;
         View?.CancelSelection();
+        View?.SyncHeroes();
         for (int slot = 0; slot < generations.Length; slot++) generations[slot]++;
         dirty = true;
     }
