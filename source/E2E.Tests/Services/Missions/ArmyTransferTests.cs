@@ -301,6 +301,41 @@ public class ArmyTransferTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void ReturningCaptainTakesBackItsSoldiersFromTheHostAfterReady()
+    {
+        using var fixture = new MissionEngineFixture();
+        StartBattle(fixture, "A");
+        AssertFirstSlotSimulatedBy("B");
+
+        PublishToOthers(new MissionPeerDisconnected("B", battleId));
+        AssertFirstSlotSimulatedBy("A");
+
+        PublishToOthers(new NetworkMissionPeerEntered("B", battleId));
+        AssertFirstSlotSimulatedBy("B");
+
+        void PublishToOthers<T>(T message) where T : IMessage
+        {
+            foreach (int i in new[] { A, C })
+            {
+                clients[i].Call(() => clients[i].Resolve<IMessageBroker>().Publish(this, message));
+                clients[i].PumpGameThread();
+            }
+        }
+
+        void AssertFirstSlotSimulatedBy(string owner)
+        {
+            var soldiers = expected.Where(pair => pair.Value.Slot == 0).Select(pair => pair.Key).ToArray();
+            Assert.Equal(6, soldiers.Length);
+            foreach (int i in new[] { A, C })
+                foreach (var id in soldiers)
+                {
+                    Assert.True(clients[i].Resolve<INetworkAgentRegistry>().TryGetAgentInfo(id, out var soldier));
+                    Assert.Equal(owner, soldier.CurrentAuthority);
+                }
+        }
+    }
+
+    [Fact]
     public void LeaderRedistributionLeavesAReturnedCaptainInItsClaimedSlot()
     {
         using var fixture = new MissionEngineFixture();

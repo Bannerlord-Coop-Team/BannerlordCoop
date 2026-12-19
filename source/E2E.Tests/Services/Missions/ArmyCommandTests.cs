@@ -349,7 +349,7 @@ public class ArmyCommandTests : MissionTestEnvironment
         var troopId = CreateRegisteredObject<CharacterObject>();
         var leaderCharacter = CreateRegisteredObject<CharacterObject>();
         var captainCharacter = CreateRegisteredObject<CharacterObject>();
-        var army = new BattleArmy("A", new[] { "A", "B", "C" }, new[] { "party-C" });
+        var army = new BattleArmy("A", new[] { "A", "B", "C" }, new[] { "party-A", "party-B", "party-C" });
         var roles = new BattleHostAssignment(hostId, new[] { "A", "B", "C", "enemy" }.Where(id => id != hostId).ToArray(), 1);
         var captainId = Guid.NewGuid();
         var layout = new NetworkArmyLayout(battleId, "A", 1, Array.Empty<ArmyFormation>());
@@ -368,8 +368,8 @@ public class ArmyCommandTests : MissionTestEnvironment
                 for (int slot = 0; slot < (int)FormationClass.NumberOfRegularFormations; slot++)
                     slots.Add(mock.AttackerTeam.GetFormation((FormationClass)slot).Shell);
                 var orders = GiveNativeSeats(mock.AttackerTeam.Shell, slots);
-                var leader = SpawnHero("A", heroes[A], leaderCharacter, Guid.NewGuid());
-                var captain = SpawnHero("B", heroes[B], captainCharacter, captainId);
+                var leader = SpawnHero(client, mock, army, "A", heroes[A], leaderCharacter, Guid.NewGuid());
+                var captain = SpawnHero(client, mock, army, "B", heroes[B], captainCharacter, captainId);
                 SpawnSoldier(slot: 0, seed: 17);
                 SpawnSoldier(slot: 1, seed: 18);
                 Assert.True(MockFormation.ForShell(slots[0], out var captainSlot));
@@ -399,17 +399,6 @@ public class ArmyCommandTests : MissionTestEnvironment
                 }
                 Assert.Equal(session.IsLocalHost, captainSlot.Order == MovementOrder.MovementOrderEnum.Charge);
                 Assert.NotEqual(MovementOrder.MovementOrderEnum.Charge, leaderSlot.Order);
-
-                Agent SpawnHero(string controller, string heroId, string characterId, Guid agentId)
-                {
-                    Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(characterId, out var character));
-                    Assert.True(client.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
-                    character.HeroObject = hero;
-                    var agent = mock.SpawnAgent(new AgentBuildData(character).Team(mock.AttackerTeam.Shell)
-                        .Controller(AgentControllerType.None));
-                    Assert.True(client.Resolve<INetworkAgentRegistry>().TryRegisterAgent(controller, agentId, agent));
-                    return agent;
-                }
 
                 void SpawnSoldier(int slot, int seed)
                 {
@@ -446,10 +435,9 @@ public class ArmyCommandTests : MissionTestEnvironment
             var slots = new MBList<Formation> { mock.AttackerTeam.GetFormation(FormationClass.Infantry).Shell };
             GiveNativeSeats(mock.AttackerTeam.Shell, slots);
             var registry = client.Resolve<INetworkAgentRegistry>();
-            Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(characterId, out var character));
-            Assert.True(client.ObjectManager.TryGetObject<Hero>(heroes[captain ? B : A], out var hero));
-            character.HeroObject = hero;
-            var (firstId, commander) = SpawnHero();
+            var heroId = heroes[captain ? B : A];
+            var firstId = Guid.NewGuid();
+            var commander = SpawnHero(client, mock, army, returning, heroId, characterId, firstId);
             var claims = captain
                 ? new[] { new ArmyClaim("B", firstId, slot: 0, generation: 0, captain: true) } : Array.Empty<ArmyClaim>();
             var layout = new NetworkArmyLayout(battleId, "A", 1, Array.Empty<ArmyFormation>());
@@ -468,24 +456,29 @@ public class ArmyCommandTests : MissionTestEnvironment
             command.RefreshAuthority();
             if (freshHero)
             {
-                (var freshId, commander) = SpawnHero();
+                var freshId = Guid.NewGuid();
+                commander = SpawnHero(client, mock, army, returning, heroId, characterId, freshId);
                 Assert.True(registry.TryGetAgentInfo(freshId, out var info));
                 command.ApplyPending(info);
             }
             Assert.Same(commander, slots[0].PlayerOwner);
             Assert.False(slots[0].IsAIControlled);
-
-            (Guid Id, Agent Agent) SpawnHero()
-            {
-                var id = Guid.NewGuid();
-                var origin = new CoopAgentOrigin(character, null, -1, null, new UniqueTroopDescriptor(19),
-                    army.MapEventPartyIds[captain ? 1 : 0]);
-                var agent = mock.SpawnAgent(new AgentBuildData(character).Team(mock.AttackerTeam.Shell).TroopOrigin(origin)
-                    .Controller(AgentControllerType.None));
-                Assert.True(registry.TryRegisterAgent(returning, id, agent));
-                return (id, agent);
-            }
         });
+    }
+
+    // A player's hero belongs to the army through its own party, which the army lists in the order of its players.
+    private static Agent SpawnHero(EnvironmentInstance client, MockMission mock, BattleArmy army, string controller,
+        string heroId, string characterId, Guid agentId)
+    {
+        Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(characterId, out var character));
+        Assert.True(client.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
+        character.HeroObject = hero;
+        var origin = new CoopAgentOrigin(character, null, -1, null, new UniqueTroopDescriptor(19),
+            army.MapEventPartyIds[Array.IndexOf(army.Controllers, controller)]);
+        var agent = mock.SpawnAgent(new AgentBuildData(character).Team(mock.AttackerTeam.Shell).TroopOrigin(origin)
+            .Controller(AgentControllerType.None));
+        Assert.True(client.Resolve<INetworkAgentRegistry>().TryRegisterAgent(controller, agentId, agent));
+        return agent;
     }
 
     [Fact]
@@ -501,19 +494,13 @@ public class ArmyCommandTests : MissionTestEnvironment
         {
             var (mock, _, members, command) = CreateCommand(fixture, host, battleId, army,
                 new BattleHostAssignment("A", new[] { "B", "C" }, 1));
-            Assert.True(host.ObjectManager.TryGetObject<CharacterObject>(characterId, out var character));
-            Assert.True(host.ObjectManager.TryGetObject<Hero>(heroes[B], out var hero));
-            character.HeroObject = hero;
-            var origin = new CoopAgentOrigin(character, null, -1, null, new UniqueTroopDescriptor(19), army.MapEventPartyIds[1]);
-            var agent = mock.SpawnAgent(new AgentBuildData(character).Team(mock.AttackerTeam.Shell).TroopOrigin(origin)
-                .Controller(AgentControllerType.None));
+            var id = Guid.NewGuid();
+            var agent = SpawnHero(host, mock, army, "B", heroes[B], characterId, id);
             // Native deployment moves every player hero here, whatever seat they claimed.
             var generals = mock.AttackerTeam.GetFormation(FormationClass.NumberOfRegularFormations);
             agent.Formation = generals.Shell;
             var waitBehindLine = GiveNativeGeneralAi(generals.Shell);
-            var id = Guid.NewGuid();
             var registry = host.Resolve<INetworkAgentRegistry>();
-            Assert.True(registry.TryRegisterAgent("B", id, agent));
             var layout = new NetworkArmyLayout(battleId, "A", 1, Array.Empty<ArmyFormation>());
             command.Bind(new NetworkArmyPlan(battleId, "A", layout, 1, 2,
                 new[] { new ArmyClaim("C", Guid.NewGuid(), slot: 0, generation: 0, captain: true) }, ArmyPlanPhase.Active));
