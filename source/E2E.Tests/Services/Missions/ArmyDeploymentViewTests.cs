@@ -34,6 +34,7 @@ public class ArmyDeploymentViewTests : MissionTestEnvironment
         Assert.Same(screen.Slots[1], hero.CurrentAssignedFormationItem);
         Assert.True(hero.IsDisabled);
         Assert.DoesNotContain(screen.Departed, screen.Heroes);
+        Assert.DoesNotContain(screen.Departed, screen.Pool);
         Assert.False(screen.Slots[0].HasCaptain);
         Assert.Null(screen.Departed.Agent.Formation);
     });
@@ -48,7 +49,7 @@ public class ArmyDeploymentViewTests : MissionTestEnvironment
     });
 
     private sealed record OpenScreen(ArmyDeploymentView View, List<OrderOfBattleHeroItemVM> Heroes, OrderOfBattleFormationItemVM[] Slots,
-        Dictionary<Agent, string> Players, OrderOfBattleHeroItemVM Departed, OrderOfBattleHeroItemVM Other);
+        Dictionary<Agent, string> Players, MBBindingList<OrderOfBattleHeroItemVM> Pool, OrderOfBattleHeroItemVM Departed, OrderOfBattleHeroItemVM Other);
 
     // B captains slot 0 and C is unassigned. B then leaves, which removes its agent while the native list keeps its hero.
     private void OnOpenScreen(Action<OpenScreen, MockMission, INetworkAgentRegistry, CharacterObject> exercise)
@@ -83,11 +84,16 @@ public class ArmyDeploymentViewTests : MissionTestEnvironment
             AccessTools.Field(typeof(OrderOfBattleFormationItemVM), "_hasCaptain").SetValue(slots[0], true);
 
             var heroes = new List<OrderOfBattleHeroItemVM> { departed, other };
+            var pool = new MBBindingList<OrderOfBattleHeroItemVM>();
             var native = ObjectHelper.SkipConstructor<OrderOfBattleVM>();
             AccessTools.Field(typeof(OrderOfBattleVM), "_allHeroes").SetValue(native, heroes);
             AccessTools.Field(typeof(OrderOfBattleVM), "_selectedHeroes").SetValue(native, new List<OrderOfBattleHeroItemVM>());
             AccessTools.Field(typeof(OrderOfBattleVM), "_allFormations").SetValue(native, slots.ToList());
-            AccessTools.Field(typeof(OrderOfBattleVM), "_unassignedHeroes").SetValue(native, new MBBindingList<OrderOfBattleHeroItemVM>());
+            AccessTools.Field(typeof(OrderOfBattleVM), "_unassignedHeroes").SetValue(native, pool);
+            // The native handler returns an unassigned hero to the pool on the leader's screen.
+            AccessTools.Field(typeof(OrderOfBattleVM), "_isPlayerGeneral").SetValue(native, true);
+            OrderOfBattleHeroItemVM.OnHeroAssignedFormationChanged = AccessTools.MethodDelegate<Action<OrderOfBattleHeroItemVM>>(
+                AccessTools.Method(typeof(OrderOfBattleVM), "OnHeroAssignedFormationChanged"), native);
             var players = new Dictionary<Agent, string> { [departed.Agent] = "B", [other.Agent] = "C" };
             var deployment = new Mock<IArmyDeploymentControls>();
             deployment.Setup(d => d.IsOwnArmyAgent(It.IsAny<Agent>())).Returns(true);
@@ -101,7 +107,8 @@ public class ArmyDeploymentViewTests : MissionTestEnvironment
             Assert.True(registry.TryRegisterAgent("C", Guid.NewGuid(), other.Agent));
             departed.Agent.Formation = null;
             departed.Agent.FadeOut(hideInstantly: true, hideMount: true);
-            exercise(new OpenScreen(view, heroes, slots, players, departed, other), mission, registry, character);
+            try { exercise(new OpenScreen(view, heroes, slots, players, pool, departed, other), mission, registry, character); }
+            finally { OrderOfBattleHeroItemVM.OnHeroAssignedFormationChanged = null; }
 
             OrderOfBattleFormationItemVM CreateSlot(int slot)
             {
