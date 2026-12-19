@@ -7,6 +7,7 @@ using Common.Tests.Utils;
 using Coop.Core.Server;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Services.Instances;
+using Coop.Core.Server.Services.ServerLoad;
 using Coop.Core.Server.Services.Shutdown;
 using Coop.Core.Server.Services.Session.Messages;
 using Coop.Core.Server.Services.Time;
@@ -133,6 +134,7 @@ public class CoopServerStartTests
             Mock.Of<IMessagePacketHandler>(),
             Mock.Of<IConnectionMessageQueue>(),
             Mock.Of<IServerJoinAdmission>(),
+            Mock.Of<IServerLoadProgress>(),
             Mock.Of<IPeerTerminator>(),
             Mock.Of<IControllerIdProvider>(),
             Mock.Of<IMissionManager>(),

@@ -164,7 +164,14 @@ internal class LandLordCompanyOfTroubleService : ILandLordCompanyOfTroubleServic
 
     private void OnPartyDestroyed(Quest quest, MobileParty mobileParty, PartyBase destroyerParty)
     {
-        if (quest._companyOfTroubleParty != mobileParty || destroyerParty == PartyBase.MainParty)
+        if (quest._companyOfTroubleParty != mobileParty)
+        {
+            return;
+        }
+
+        // Both can be null: a party nobody destroyed, and a captive owner with no party
+        var ownerParty = MobileParty.MainParty?.Party;
+        if (ownerParty != null && destroyerParty == ownerParty)
         {
             return;
         }

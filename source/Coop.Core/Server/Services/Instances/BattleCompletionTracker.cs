@@ -1,12 +1,14 @@
-﻿using System.Collections.Generic;
+﻿using Common.Logging;
+using Serilog;
+using System.Collections.Generic;
+using System.Diagnostics;
 using TaleWorlds.Core;
 
 namespace Coop.Core.Server.Services.Instances;
 
-/// <summary>
-/// Reconciles per-client battle results against the server's current mission membership. A kept host's report still counts
-/// after it left, and once the wait for members expired the host's report alone concludes the battle.
-/// </summary>
+/// <summary>Reconciles per-client battle results against the server's current mission membership. A kept host's report
+/// still counts after it left, and once the wait for members expired the host's report alone concludes the battle. It
+/// also keeps a side leader's refused finalize and counts the attempts to apply it (BR-017).</summary>
 public interface IBattleCompletionTracker
 {
     /// <summary>Records a member's report and tries to conclude; <paramref name="hostKept"/> is the assignment's kept flag.</summary>
@@ -38,25 +40,46 @@ public interface IBattleCompletionTracker
         out int hostEpoch,
         out int memberCount);
 
+    /// <summary>Keeps the battle's refused finalize, unless it arrived before the current mission started.</summary>
+    void RecordRefusedFinalize(string instanceId, long arrivedAt);
+
+    /// <summary>Whether the battle's kept refused finalize can be applied now; false while a host result waits for
+    /// consensus. The refusal stays until the battle's state is cleared.</summary>
+    bool CanApplyRefusedFinalize(string instanceId);
+
+    /// <summary>Counts an attempt to apply the battle's refused finalize and returns the attempts since its state was
+    /// last cleared.</summary>
+    int RecordRefusedFinalizeAttempt(string instanceId);
+
     void HostAssigned(string instanceId, string hostControllerId, int hostEpoch);
 
     /// <summary>Stops waiting for unmatched members, so the host's report alone concludes the battle (Q7).</summary>
     void StopWaitingForMembers(string instanceId);
 
     void MemberDeparted(string instanceId, string controllerId);
-    void ResetMember(string instanceId, string controllerId, bool isFirstMember);
+
+    /// <summary>Drops the member's report. A first member starts a new mission: it clears the battle's state and keeps
+    /// <paramref name="startedAt"/>, if given, on the <see cref="Stopwatch"/> clock a refusal's arrival uses.</summary>
+    void ResetMember(string instanceId, string controllerId, bool isFirstMember, long? startedAt);
+
     void Clear(string instanceId);
 }
 
 /// <inheritdoc cref="IBattleCompletionTracker"/>
 public class BattleCompletionTracker : IBattleCompletionTracker
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<BattleCompletionTracker>();
+
     private readonly object gate = new object();
     private readonly Dictionary<string, Dictionary<string, BattleResultReport>> reports = new();
     private readonly Dictionary<string, HashSet<string>> participants = new();
     private readonly Dictionary<string, BattleResultReport> authoritativeReports = new();
     // Battles whose wait for their members expired, so the host's report concludes them alone.
     private readonly HashSet<string> membersNotAwaited = new();
+    private readonly HashSet<string> refusedFinalizes = new();
+    private readonly Dictionary<string, int> refusedFinalizeAttempts = new();
+    // When each battle's current mission started, so a refusal that arrived before it is not that mission's Leave.
+    private readonly Dictionary<string, long> missionStartedAt = new();
 
     public bool TryRecordResult(
         string instanceId,
@@ -166,6 +189,44 @@ public class BattleCompletionTracker : IBattleCompletionTracker
         }
     }
 
+    public void RecordRefusedFinalize(string instanceId, long arrivedAt)
+    {
+        if (string.IsNullOrEmpty(instanceId))
+            return;
+
+        lock (gate)
+        {
+            if (missionStartedAt.TryGetValue(instanceId, out var startedAt) && arrivedAt < startedAt)
+            {
+                Logger.Debug(
+                    "Not keeping the refused finalize of {Instance}: it arrived before the current mission started",
+                    instanceId);
+                return;
+            }
+
+            refusedFinalizes.Add(instanceId);
+        }
+    }
+
+    public bool CanApplyRefusedFinalize(string instanceId)
+    {
+        if (string.IsNullOrEmpty(instanceId))
+            return false;
+
+        lock (gate)
+            return refusedFinalizes.Contains(instanceId) && !authoritativeReports.ContainsKey(instanceId);
+    }
+
+    public int RecordRefusedFinalizeAttempt(string instanceId)
+    {
+        lock (gate)
+        {
+            int attempts = refusedFinalizeAttempts.TryGetValue(instanceId, out int prior) ? prior + 1 : 1;
+            refusedFinalizeAttempts[instanceId] = attempts;
+            return attempts;
+        }
+    }
+
     public void HostAssigned(string instanceId, string hostControllerId, int hostEpoch)
     {
         if (string.IsNullOrEmpty(instanceId) || string.IsNullOrEmpty(hostControllerId))
@@ -192,7 +253,7 @@ public class BattleCompletionTracker : IBattleCompletionTracker
             membersNotAwaited.Add(instanceId);
     }
 
-    public void ResetMember(string instanceId, string controllerId, bool isFirstMember)
+    public void ResetMember(string instanceId, string controllerId, bool isFirstMember, long? startedAt)
     {
         if (string.IsNullOrEmpty(instanceId) || string.IsNullOrEmpty(controllerId))
             return;
@@ -200,7 +261,11 @@ public class BattleCompletionTracker : IBattleCompletionTracker
         lock (gate)
         {
             if (isFirstMember)
+            {
                 ClearInternal(instanceId);
+                if (startedAt.HasValue)
+                    missionStartedAt[instanceId] = startedAt.Value;
+            }
 
             if (participants.TryGetValue(instanceId, out var instanceParticipants))
                 instanceParticipants.Remove(controllerId);
@@ -313,6 +378,9 @@ public class BattleCompletionTracker : IBattleCompletionTracker
         participants.Remove(instanceId);
         authoritativeReports.Remove(instanceId);
         membersNotAwaited.Remove(instanceId);
+        refusedFinalizes.Remove(instanceId);
+        refusedFinalizeAttempts.Remove(instanceId);
+        missionStartedAt.Remove(instanceId);
     }
 
     private readonly struct BattleResultReport

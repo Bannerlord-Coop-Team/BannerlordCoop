@@ -11,20 +11,23 @@ using Serilog;
 using System.Collections.Generic;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.Localization;
 
 namespace Missions.Battles;
 
 /// <summary>
-/// Coop replacement for <see cref="SandBoxBattleMissionSpawnHandler"/>: sizes each side to what THIS client's
-/// supplier owns (its party, plus the AI/enemy side for the host), not the full side the native handler waits on
-/// and never fills. The engine's battle-size cap and wave split are joint across both sides, so both are sized in
+/// Coop replacement for <see cref="SandBoxBattleMissionSpawnHandler"/>: sizes each side from the whole side's
+/// authoritative totals, then clamps each result to what THIS client's supplier owns (its party, plus the AI/enemy
+/// side for the host). The engine's battle-size cap and wave split are joint across both sides, so both are sized in
 /// one pass once both reserves land: at <see cref="AfterStart"/> if already present, else held at zero until
 /// <see cref="OnMissionTick"/> sees them, so a late side ends up identical to an on-time one.
 /// </summary>
 public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<CoopBattleMissionSpawnHandler>();
-    internal const string InvalidPlayerReserveMessage = "Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map.";
+    internal static TextObject InvalidPlayerReserveMessage =>
+        new TextObject("{=str_coop_battle_reserve_not_received}" +
+            "Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map.");
 
     // Hold this long for a still-in-flight reserve before sizing with whatever landed. A dropped or server-rejected
     // reserve request would otherwise never populate a supplier, and the deployment controller (which gates on
@@ -69,22 +72,25 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         _missionAgentSpawnLogic.SetSpawnHorses(BattleSideEnum.Attacker,
             !_mapEvent.IsSiegeAssault && !_isSallyOut);
 
-        var sizing = ReadSizing();
+        var captured = ReadSizing();
+        var sizing = captured.Sizing;
 
         if (sizing.Ready)
         {
-            if (sizing.SizeNow && HasValidMissionSizing(sizing) && HasLocalPlayerOrigin())
+            bool hasLocalPlayerOrigin = HasLocalPlayerOrigin();
+            if (sizing.SizeNow && HasValidMissionSizing(sizing) && hasLocalPlayerOrigin)
             {
                 // On-time (common): both reserves present, so size before the first tick.
-                RunJointInit(sizing);
+                RunJointInit(captured);
                 _sized = true;
-                Logger.Information("[BattleSync] Coop spawn sized on start: Defender={Def}, Attacker={Atk}", sizing.DefenderOwned, sizing.AttackerOwned);
+                Logger.Information("[BattleSync] Coop spawn sized on start: Defender={Def}, Attacker={Atk}", sizing.DefenderTotal, sizing.AttackerTotal);
                 return;
             }
 
             // Wait for the retained hero when its origin was already supplied, within the existing deadline.
             AddHeldPhases();
-            Logger.Error("[BattleSync] Battle reserves cannot produce valid mission sizing and a local player origin; holding deployment before aborting the invalid mission");
+            Logger.Error("[BattleSync] Holding deployment because battle cannot be sized yet (BattleSize={BattleSize}, HasLocalPlayerOrigin={HasLocalPlayerOrigin}, Def total={Def}, Atk total={Atk})",
+                sizing.BattleSize, hasLocalPlayerOrigin, sizing.DefenderTotal, sizing.AttackerTotal);
             return;
         }
 
@@ -94,10 +100,11 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
             sizing.DefenderPopulated, sizing.AttackerPopulated);
     }
 
-    // Size once both suppliers populate, then latch. If a reserve never lands, size a usable partial response
-    // after ReserveHoldDeadlineSeconds; if no combatant exists, end the invalid mission instead. A mid-battle
-    // migration re-feed re-populates an already-sized supplier and is left to ReinforcementFielder, which can
-    // distinguish newly-owned parties with no adopted live agents without disturbing the initial phase sizing.
+    // Size once both suppliers populate, then latch. If a reserve never lands, size what arrived after
+    // ReserveHoldDeadlineSeconds, or end the mission when there is no valid size or local player origin.
+    // The server finalizes a field battle with an empty side. A mid-battle migration re-feed re-populates an
+    // already-sized supplier and is left to ReinforcementFielder, which can distinguish newly-owned parties with no
+    // adopted live agents without disturbing the initial phase sizing.
     public override void OnMissionTick(float dt)
     {
         if (_sized)
@@ -106,8 +113,9 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         base.OnMissionTick(dt);
         if (_sized || _invalidBattleAbortRequested) return;
 
+        var captured = ReadSizing();
+        var sizing = captured.Sizing;
         _heldSeconds += dt;
-        var sizing = ReadSizing();
         bool shouldContinueHolding = ShouldContinueHolding(sizing);
         if (shouldContinueHolding) return;
 
@@ -121,7 +129,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
 
         // Ready, or the deadline expired with a partial/missing reserve. At least one combatant exists here,
         // so the joint Init cannot hit its invalid 0/0 split.
-        RunJointInit(sizing);
+        RunJointInit(captured);
         LogSizingCompleted(sizing);
         _sized = true;
     }
@@ -129,7 +137,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     private bool ShouldContinueHolding(SideSizing sizing)
     {
         return _heldSeconds < ReserveHoldDeadlineSeconds
-            && (!sizing.Ready || !sizing.HasAnyOwnedTroops || !HasLocalPlayerOrigin());
+            && (!sizing.Ready || !sizing.HasAnyTroops || !HasLocalPlayerOrigin());
     }
 
     private bool HasValidMissionSizing(SideSizing sizing)
@@ -137,8 +145,8 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         if (!sizing.HasValidBattleSize) return false;
         if (!_isSallyOut) return true;
 
-        var targets = CalculateSallyOutSizing(
-            sizing.DefenderOwned, sizing.AttackerOwned, sizing.BattleSize);
+        var targets = CalculateSallyOutTargets(
+            sizing.DefenderTotal, sizing.AttackerTotal, sizing.BattleSize);
         return targets.DefenderTotal + targets.AttackerTotal > 0;
     }
 
@@ -150,7 +158,8 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         var playerPartyId = GetLocalPlayerPartyId();
         Logger.Error("[BattleSync] Local player origin missing from battle reserves (side={Side}, party={PartyId}, Def populated={DefP}, Atk populated={AtkP}); ending invalid mission",
             _playerSide, playerPartyId, sizing.DefenderPopulated, sizing.AttackerPopulated);
-        _messageBroker.Publish(this, new SendInformationMessage(InvalidPlayerReserveMessage));
+        _messageBroker.Publish(this, new ShowLocalizedInformation(InvalidPlayerReserveMessage));
+
         base.Mission.EndMission();
     }
 
@@ -198,27 +207,22 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     private static void LogSizingCompleted(SideSizing sizing)
     {
         if (sizing.Ready)
-            Logger.Information("[BattleSync] Reserves landed after start; sized sides jointly: Defender={Def}, Attacker={Atk}", sizing.DefenderOwned, sizing.AttackerOwned);
+            Logger.Information("[BattleSync] Reserves landed after start; sized sides jointly: Defender={Def}, Attacker={Atk}", sizing.DefenderTotal, sizing.AttackerTotal);
         else
             Logger.Warning("[BattleSync] Reserves incomplete after {Sec}s hold (Def populated={DefP}, Atk populated={AtkP}) — sizing with what landed: Defender={Def}, Attacker={Atk}",
-                ReserveHoldDeadlineSeconds, sizing.DefenderPopulated, sizing.AttackerPopulated, sizing.DefenderOwned, sizing.AttackerOwned);
+                ReserveHoldDeadlineSeconds, sizing.DefenderPopulated, sizing.AttackerPopulated, sizing.DefenderTotal, sizing.AttackerTotal);
     }
 
-    // Snapshot both suppliers into a SideSizing. Read populated before owned so the pair can't tear: SetReserve
-    // commits the entries then flips populated under one lock. Shared by AfterStart and OnMissionTick.
-    private SideSizing ReadSizing()
+    // Keep each side's totals, owner share and revision together even if a refresh arrives during native Init.
+    internal BattleSizing ReadSizing()
     {
-        bool defenderPopulated = _defenderSupplier.IsPopulated;
-        bool attackerPopulated = _attackerSupplier.IsPopulated;
-        // The SIDE's totals, not this client's share of them. The engine splits a fixed battle size in
-        // proportion to the two numbers it is given, so a client sizing from what it happens to own measures
-        // a side that is divided between players at a fraction of its strength: its opponent gets capped
-        // against that fraction, and the divided side ends up fielding more men than the larger one.
-        int defenderOwned = _defenderSupplier.SideTotalTroops;
-        int attackerOwned = _attackerSupplier.SideTotalTroops;
-        int battleSize = ResolveBattleSize(defenderPopulated, _defenderSupplier.BattleSize,
-            attackerPopulated, _attackerSupplier.BattleSize);
-        return new SideSizing(defenderPopulated, attackerPopulated, defenderOwned, attackerOwned, battleSize);
+        var defender = _defenderSupplier.CaptureAllocationSnapshot();
+        var attacker = _attackerSupplier.CaptureAllocationSnapshot();
+        int battleSize = ResolveBattleSize(defender.IsPopulated, defender.BattleSize, attacker.IsPopulated, attacker.BattleSize);
+        var sizing = new SideSizing(defender.IsPopulated, attacker.IsPopulated, defender.SideTotalTroops,
+            attacker.SideTotalTroops, battleSize);
+        return new BattleSizing(defender, attacker, sizing,
+            MatchingAllocationRevision(defender.Revision, attacker.Revision));
     }
 
     internal static int ResolveBattleSize(bool defenderPopulated, int defenderBattleSize,
@@ -233,154 +237,110 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         return 0;
     }
 
+    private SideTargets CalculateSideTargets(SideSizing sizing, MissionSpawnSettings settings)
+    {
+        if (_isSallyOut)
+        {
+            return CalculateSallyOutTargets(sizing.DefenderTotal, sizing.AttackerTotal, sizing.BattleSize);
+        }
+
+        var targets = ReinforcementFielder.RecoveryTargets.Calculate(
+            sizing.DefenderTotal,
+            sizing.AttackerTotal,
+            sizing.BattleSize,
+            settings.MaximumBattleSideRatio,
+            settings.DefenderAdvantageFactor);
+        return new SideTargets(sizing.DefenderTotal, sizing.AttackerTotal, targets.Defenders, targets.Attackers);
+    }
+
     // Re-run the engine's Init with the authoritative totals. Clear the placeholder phases first because
     // InitWithSinglePhase appends, and the sally-out controller may also have initialized phases before reserves land.
-    private void RunJointInit(SideSizing sizing)
+    internal void RunJointInit(BattleSizing captured)
     {
+        var sizing = captured.Sizing;
+        var defender = captured.DefenderSnapshot;
+        var attacker = captured.AttackerSnapshot;
         _missionAgentSpawnLogic._phases[(int)BattleSideEnum.Defender].Clear();
         _missionAgentSpawnLogic._phases[(int)BattleSideEnum.Attacker].Clear();
         _missionAgentSpawnLogic._numberOfTroopsInTotal[(int)BattleSideEnum.Defender] = 0;
         _missionAgentSpawnLogic._numberOfTroopsInTotal[(int)BattleSideEnum.Attacker] = 0;
 
-        MissionSpawnSettings authoritativeSettings;
-        int defenderTotal;
-        int attackerTotal;
-        int defenderInitial;
-        int attackerInitial;
-        if (_isSallyOut)
-        {
-            var targets = CalculateSallyOutSizing(
-                sizing.DefenderOwned, sizing.AttackerOwned, sizing.BattleSize);
-            defenderTotal = targets.DefenderTotal;
-            attackerTotal = targets.AttackerTotal;
-            defenderInitial = targets.DefenderInitial;
-            attackerInitial = targets.AttackerInitial;
-            authoritativeSettings = CreateSallyOutSpawnSettings();
-        }
-        else
-        {
-            authoritativeSettings = CreateSharedBattleSpawnSettings();
-            var targets = ReinforcementFielder.RecoveryTargets.Calculate(
-                sizing.DefenderOwned,
-                sizing.AttackerOwned,
-                sizing.BattleSize,
-                authoritativeSettings.MaximumBattleSideRatio,
-                authoritativeSettings.DefenderAdvantageFactor);
-            defenderTotal = sizing.DefenderOwned;
-            attackerTotal = sizing.AttackerOwned;
-            defenderInitial = targets.Defenders;
-            attackerInitial = targets.Attackers;
-        }
+        var authoritativeSettings = _isSallyOut
+            ? CreateSallyOutSpawnSettings()
+            : CreateSharedBattleSpawnSettings();
+        var targets = CalculateSideTargets(sizing, authoritativeSettings);
 
-        _missionAgentSpawnLogic.InitWithSinglePhase(defenderTotal, attackerTotal,
-            defenderInitial, attackerInitial, spawnDefenders: true, spawnAttackers: true,
+        _missionAgentSpawnLogic.InitWithSinglePhase(targets.DefenderTotal, targets.AttackerTotal,
+            targets.DefenderInitial, targets.AttackerInitial, spawnDefenders: true, spawnAttackers: true,
             in authoritativeSettings);
         if (_isSallyOut)
             _missionAgentSpawnLogic.SetCustomReinforcementSpawnTimer(
                 new SallyOutReinforcementSpawnTimer(1f, 90f, 15f, 5));
 
-        GuaranteePlayerInitialSlots();
-        ClampPhasesToOwnedShare(BattleSideEnum.Defender, _defenderSupplier);
-        ClampPhasesToOwnedShare(BattleSideEnum.Attacker, _attackerSupplier);
+        GuaranteePlayerInitialSlots(defender.PlayerOwnedPartyCount, attacker.PlayerOwnedPartyCount);
+        ClampPhasesToOwnedShare(BattleSideEnum.Defender, defender);
+        ClampPhasesToOwnedShare(BattleSideEnum.Attacker, attacker);
 
         // Init leaves both sides spawn-active; the native path clears them after Init but nothing does here, so
         // restore it — else SetupTeams's first side spawns both at once and the per-side freeze misses one.
         _missionAgentSpawnLogic.SetSpawnTroops(BattleSideEnum.Defender, spawnTroops: false);
         _missionAgentSpawnLogic.SetSpawnTroops(BattleSideEnum.Attacker, spawnTroops: false);
-        var defenderSnapshot = _defenderSupplier.CaptureAllocationSnapshot();
-        var attackerSnapshot = _attackerSupplier.CaptureAllocationSnapshot();
-        _appliedAllocationRevision = MatchingAllocationRevision(defenderSnapshot.Revision, attackerSnapshot.Revision);
+        _appliedAllocationRevision = captured.Revision;
+
+        // An ally can reclaim its party during Init, before deployment tries to reserve the initial quota.
+        ReconcileRefreshedAllocation();
     }
 
     internal BattleSizeState CaptureBattleSizeState()
     {
-        SideSizing sizing = ReadSizing();
-        int defenderTarget;
-        int attackerTarget;
-        if (_isSallyOut)
-        {
-            var targets = CalculateSallyOutSizing(
-                sizing.DefenderOwned, sizing.AttackerOwned, sizing.BattleSize);
-            defenderTarget = targets.DefenderInitial;
-            attackerTarget = targets.AttackerInitial;
-        }
-        else
-        {
-            var settings = CreateSharedBattleSpawnSettings();
-            var targets = ReinforcementFielder.RecoveryTargets.Calculate(
-                sizing.DefenderOwned,
-                sizing.AttackerOwned,
-                sizing.BattleSize,
-                settings.MaximumBattleSideRatio,
-                settings.DefenderAdvantageFactor);
-            defenderTarget = targets.Defenders;
-            attackerTarget = targets.Attackers;
-        }
-
-        var defenderSnapshot = _defenderSupplier.CaptureAllocationSnapshot();
-        var attackerSnapshot = _attackerSupplier.CaptureAllocationSnapshot();
+        var captured = ReadSizing();
+        var sizing = captured.Sizing;
+        var settings = _isSallyOut ? CreateSallyOutSpawnSettings() : CreateSharedBattleSpawnSettings();
+        var targets = CalculateSideTargets(sizing, settings);
 
         return new BattleSizeState(
             _sized,
-            sizing.DefenderOwned,
-            sizing.AttackerOwned,
+            sizing.DefenderTotal,
+            sizing.AttackerTotal,
             sizing.BattleSize,
-            defenderTarget,
-            attackerTarget,
-            MatchingAllocationRevision(defenderSnapshot.Revision, attackerSnapshot.Revision));
+            targets.DefenderInitial,
+            targets.AttackerInitial,
+            captured.Revision);
     }
 
-    // Reserve refreshes are sent as a reliable-ordered pair. Wait until both suppliers advanced, then resize
-    // only the unspent lifetime quota; InitialSpawnNumber/InitialSpawnedNumber keep deployment one-shot.
+    // A refresh arrives one side at a time, and Revision stays 0 until both suppliers hold the same one, so a
+    // half-arrived refresh is skipped. Each side keeps its initial quota only until its first spawn.
     private void ReconcileRefreshedAllocation()
     {
-        var defenderSnapshot = _defenderSupplier.CaptureAllocationSnapshot();
-        var attackerSnapshot = _attackerSupplier.CaptureAllocationSnapshot();
-        long allocationRevision = MatchingAllocationRevision(defenderSnapshot.Revision, attackerSnapshot.Revision);
-        if (allocationRevision <= _appliedAllocationRevision
-            || defenderSnapshot.BattleSize <= 0
-            || defenderSnapshot.BattleSize != attackerSnapshot.BattleSize)
+        var captured = ReadSizing();
+        if (captured.Revision <= _appliedAllocationRevision || !captured.Sizing.HasValidBattleSize)
             return;
+
+        var defenderSnapshot = captured.DefenderSnapshot;
+        var attackerSnapshot = captured.AttackerSnapshot;
 
         BattleSpawnGate.RestoreReserveSide(BattleSideEnum.Defender);
         BattleSpawnGate.RestoreReserveSide(BattleSideEnum.Attacker);
 
         var settings = _missionAgentSpawnLogic.SpawnSettings;
-        int defenderLifetimeTarget;
-        int attackerLifetimeTarget;
-        if (_isSallyOut)
-        {
-            var targets = CalculateSallyOutSizing(
-                defenderSnapshot.SideTotalTroops,
-                attackerSnapshot.SideTotalTroops,
-                defenderSnapshot.BattleSize);
-            defenderLifetimeTarget = targets.DefenderTotal;
-            attackerLifetimeTarget = targets.AttackerTotal;
-        }
-        else
-        {
-            var targets = ReinforcementFielder.RecoveryTargets.Calculate(
-                defenderSnapshot.SideTotalTroops,
-                attackerSnapshot.SideTotalTroops,
-                defenderSnapshot.BattleSize,
-                settings.MaximumBattleSideRatio,
-                settings.DefenderAdvantageFactor);
-            defenderLifetimeTarget = CalculateLifetimeTarget(
-                defenderSnapshot.SideTotalTroops,
-                targets.Defenders,
-                settings.ReinforcementWavePercentage,
-                settings.MaximumReinforcementWaveCount);
-            attackerLifetimeTarget = CalculateLifetimeTarget(
-                attackerSnapshot.SideTotalTroops,
-                targets.Attackers,
-                settings.ReinforcementWavePercentage,
-                settings.MaximumReinforcementWaveCount);
-        }
+        var targets = CalculateSideTargets(captured.Sizing, settings);
+        int defenderInitial = targets.DefenderInitial;
+        int attackerInitial = targets.AttackerInitial;
+        int defenderLifetimeTarget = CalculateLifetimeTarget(targets.DefenderTotal, defenderInitial,
+            settings.ReinforcementWavePercentage, settings.MaximumReinforcementWaveCount);
+        int attackerLifetimeTarget = CalculateLifetimeTarget(targets.AttackerTotal, attackerInitial,
+            settings.ReinforcementWavePercentage, settings.MaximumReinforcementWaveCount);
 
-        ReconcileSideLifetimeQuota(BattleSideEnum.Defender, defenderSnapshot, defenderLifetimeTarget);
-        ReconcileSideLifetimeQuota(BattleSideEnum.Attacker, attackerSnapshot, attackerLifetimeTarget);
+        bool initialPending = !_missionAgentSpawnLogic.IsInitialSpawnOver;
+        if (initialPending)
+            AdjustInitialAllocations(defenderInitial, attackerInitial, defenderLifetimeTarget, attackerLifetimeTarget,
+                defenderSnapshot.PlayerOwnedPartyCount, attackerSnapshot.PlayerOwnedPartyCount,
+                out defenderInitial, out attackerInitial);
 
-        _appliedAllocationRevision = allocationRevision;
+        ReconcileSideQuota(BattleSideEnum.Defender, defenderSnapshot, defenderLifetimeTarget, defenderInitial, initialPending);
+        ReconcileSideQuota(BattleSideEnum.Attacker, attackerSnapshot, attackerLifetimeTarget, attackerInitial, initialPending);
+
+        _appliedAllocationRevision = captured.Revision;
         Logger.Information("[BattleSync] Reconciled refreshed native quotas: Defender={Def}, Attacker={Atk}",
             _missionAgentSpawnLogic.DefenderActivePhase.TotalSpawnNumber,
             _missionAgentSpawnLogic.AttackerActivePhase.TotalSpawnNumber);
@@ -389,16 +349,22 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     internal static long MatchingAllocationRevision(long defenderRevision, long attackerRevision)
         => defenderRevision > 0 && defenderRevision == attackerRevision ? defenderRevision : 0;
 
-    private void ReconcileSideLifetimeQuota(BattleSideEnum side,
-        CoopTroopSupplier.AllocationSnapshot allocationSnapshot, int sideLifetimeTarget)
+    private void ReconcileSideQuota(BattleSideEnum side, CoopTroopSupplier.AllocationSnapshot allocation,
+        int sideLifetimeTarget, int sideInitialTarget, bool initialPending)
     {
-        int ownedLifetimeTarget = allocationSnapshot.OwnedShareOf(sideLifetimeTarget);
+        var phase = _missionAgentSpawnLogic._phases[(int)side][0];
+        int ownedLifetimeTarget = allocation.OwnedShareOf(sideLifetimeTarget);
         int reserved = _missionAgentSpawnLogic._battleSideSpawnContexts[(int)side].ReservedTroopsCount;
-        ReconcilePhaseLifetimeQuota(
-            _missionAgentSpawnLogic._phases[(int)side][0],
-            ownedLifetimeTarget,
-            allocationSnapshot.SuppliedTroops,
-            reserved);
+        ReconcilePhaseQuota(
+            phase,
+            sideLifetimeTarget: sideLifetimeTarget,
+            sideInitialTarget: sideInitialTarget,
+            ownedLifetimeTarget: ownedLifetimeTarget,
+            ownedInitialTarget: allocation.OwnedShareOf(sideInitialTarget),
+            supplied: allocation.SuppliedTroops,
+            reserved: reserved,
+            initialPending: initialPending);
+
         _missionAgentSpawnLogic._numberOfTroopsInTotal[(int)side] = ownedLifetimeTarget;
     }
 
@@ -428,7 +394,22 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         phase.TotalSpawnNumber = committed + remaining;
     }
 
-    private void GuaranteePlayerInitialSlots()
+    internal static void ReconcilePhaseQuota(MissionSpawnPhase phase, int sideLifetimeTarget, int sideInitialTarget,
+        int ownedLifetimeTarget, int ownedInitialTarget, int supplied, int reserved, bool initialPending)
+    {
+        if (initialPending && phase.InitialSpawnedNumber == 0)
+        {
+            // Reserved origins still count toward the initial spawn. Only previously fielded troops are spent.
+            AdjustPhaseToOwnedShare(sideLifetimeTarget, sideInitialTarget, ownedLifetimeTarget, ownedInitialTarget,
+                supplied - reserved, out phase.TotalSpawnNumber, out phase.InitialSpawnNumber,
+                out phase.RemainingSpawnNumber);
+            return;
+        }
+
+        ReconcilePhaseLifetimeQuota(phase, ownedLifetimeTarget, supplied, reserved);
+    }
+
+    private void GuaranteePlayerInitialSlots(int defenderPlayers, int attackerPlayers)
     {
         var defender = _missionAgentSpawnLogic.DefenderActivePhase;
         var attacker = _missionAgentSpawnLogic.AttackerActivePhase;
@@ -437,8 +418,8 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
             attacker.InitialSpawnNumber,
             defender.TotalSpawnNumber,
             attacker.TotalSpawnNumber,
-            _defenderSupplier.PlayerOwnedPartyCount,
-            _attackerSupplier.PlayerOwnedPartyCount,
+            defenderPlayers,
+            attackerPlayers,
             out var defenderInitial,
             out var attackerInitial);
         defender.InitialSpawnNumber = defenderInitial;
@@ -474,9 +455,8 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     }
 
     // Retained agents already consumed supply; only the unspent owner share needs new native origins.
-    private void ClampPhasesToOwnedShare(BattleSideEnum side, CoopTroopSupplier supplier)
+    internal void ClampPhasesToOwnedShare(BattleSideEnum side, CoopTroopSupplier.AllocationSnapshot allocation)
     {
-        var allocation = supplier.CaptureAllocationSnapshot();
         foreach (var phase in _missionAgentSpawnLogic._phases[(int)side])
         {
             AdjustPhaseToOwnedShare(
@@ -549,16 +529,16 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     internal static MissionSpawnSettings CreateSallyOutSpawnSettings()
         => SallyOutMissionController.CreateSallyOutSpawnSettings(0.01f, 0.1f);
 
-    private SallyOutSizing CalculateSallyOutSizing(
+    private SideTargets CalculateSallyOutTargets(
         int defenderTotal, int attackerTotal, int battleSize)
     {
         if (Mission.GetMissionBehavior<SallyOutMissionController>() == null)
             return default;
 
-        return CalculateSallyOutSizingFromBattleSize(defenderTotal, attackerTotal, battleSize);
+        return CalculateSallyOutTargetsFromBattleSize(defenderTotal, attackerTotal, battleSize);
     }
 
-    internal static SallyOutSizing CalculateSallyOutSizingFromBattleSize(
+    internal static SideTargets CalculateSallyOutTargetsFromBattleSize(
         int defenderTotal, int attackerTotal, int battleSize)
     {
         const float defenderRatio = 0.25f;
@@ -577,7 +557,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         }
 
         int initialPerSide = (int)Math.Ceiling((defenderTotal + attackerTotal) * 0.1f);
-        return new SallyOutSizing(
+        return new SideTargets(
             defenderTotal,
             attackerTotal,
             Math.Min(defenderTotal, initialPerSide),
@@ -594,19 +574,38 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         _missionAgentSpawnLogic._phases[(int)BattleSideEnum.Attacker].Add(new MissionSpawnPhase());
     }
 
-    internal readonly struct SallyOutSizing
+    /// <summary>Whole-side total and initial targets, before the owned share is applied.</summary>
+    internal readonly struct SideTargets
     {
         public readonly int DefenderTotal;
         public readonly int AttackerTotal;
         public readonly int DefenderInitial;
         public readonly int AttackerInitial;
 
-        public SallyOutSizing(int defenderTotal, int attackerTotal, int defenderInitial, int attackerInitial)
+        public SideTargets(int defenderTotal, int attackerTotal, int defenderInitial, int attackerInitial)
         {
             DefenderTotal = defenderTotal;
             AttackerTotal = attackerTotal;
             DefenderInitial = defenderInitial;
             AttackerInitial = attackerInitial;
+        }
+    }
+
+    /// <summary>One capture of both supplier snapshots, with sizing and the matching revision derived from them.</summary>
+    internal readonly struct BattleSizing
+    {
+        public readonly CoopTroopSupplier.AllocationSnapshot DefenderSnapshot;
+        public readonly CoopTroopSupplier.AllocationSnapshot AttackerSnapshot;
+        public readonly SideSizing Sizing;
+        public readonly long Revision;
+
+        public BattleSizing(CoopTroopSupplier.AllocationSnapshot defender,
+            CoopTroopSupplier.AllocationSnapshot attacker, SideSizing sizing, long revision)
+        {
+            DefenderSnapshot = defender;
+            AttackerSnapshot = attacker;
+            Sizing = sizing;
+            Revision = revision;
         }
     }
 
@@ -619,30 +618,30 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     {
         public readonly bool DefenderPopulated;
         public readonly bool AttackerPopulated;
-        public readonly int DefenderOwned;
-        public readonly int AttackerOwned;
+        public readonly int DefenderTotal;
+        public readonly int AttackerTotal;
         public readonly int BattleSize;
 
-        public SideSizing(bool defenderPopulated, bool attackerPopulated, int defenderOwned, int attackerOwned,
+        public SideSizing(bool defenderPopulated, bool attackerPopulated, int defenderTotal, int attackerTotal,
             int battleSize)
         {
             DefenderPopulated = defenderPopulated;
             AttackerPopulated = attackerPopulated;
-            DefenderOwned = defenderOwned;
-            AttackerOwned = attackerOwned;
+            DefenderTotal = defenderTotal;
+            AttackerTotal = attackerTotal;
             BattleSize = battleSize;
         }
 
         // Both reserves landed: commit the joint sizing now (else keep holding both sides at zero).
         public bool Ready => DefenderPopulated && AttackerPopulated;
 
-        // Ready and at least one side owns troops: run the real Init (a positive sum avoids Init's 0/0 NaN).
-        public bool SizeNow => Ready && DefenderOwned + AttackerOwned > 0 && BattleSize > 0;
+        // Ready and at least one side has troops: run the real Init (a positive sum avoids Init's 0/0 NaN).
+        public bool SizeNow => Ready && DefenderTotal + AttackerTotal > 0 && BattleSize > 0;
 
         public bool HasValidBattleSize => BattleSize > 0;
 
         /// <summary>Whether a timeout can safely degrade to a one-sided sizing instead of empty/empty.</summary>
-        public bool HasAnyOwnedTroops => DefenderOwned + AttackerOwned > 0;
+        public bool HasAnyTroops => DefenderTotal + AttackerTotal > 0;
     }
 
     internal readonly struct BattleSizeState

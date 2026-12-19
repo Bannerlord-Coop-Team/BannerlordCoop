@@ -499,6 +499,23 @@ public class LordWantsRivalCapturedTests : IDisposable
     }
 
     [Fact]
+    public void TheGiverCapturingTheTargetWhileTheCaptiveOwnersPartyIsMissing_CancelsTheQuest()
+    {
+        Accept(ClientA, giverId);
+
+        Server.Call(() =>
+        {
+            var captor = Get<MobileParty>(Server, playerB.MobilePartyId);
+            QuestScenario.CaptureOwner(Server, Get<Hero>(Server, playerA.HeroId), captor, partyRegistered: false);
+            CampaignEventDispatcher.Instance.OnHeroPrisonerTaken(
+                Get<Hero>(Server, giverId).PartyBelongedTo.Party,
+                Get<Hero>(Server, targetId));
+        });
+
+        AssertFinalizedEverywhere(IssueOutcome.QuestCancel);
+    }
+
+    [Fact]
     public void TheOwnerLeavingTheGiversKingdom_CancelsTheQuest()
     {
         Accept(ClientA, giverId);
@@ -614,7 +631,6 @@ public class LordWantsRivalCapturedTests : IDisposable
     [Theory]
     [InlineData(nameof(CampaignEventDispatcher.OnWarDeclared))]
     [InlineData(nameof(CampaignEventDispatcher.OnClanChangedKingdom))]
-    [InlineData(nameof(CampaignEventDispatcher.OnHeroKilled))]
     [InlineData(nameof(CampaignEventDispatcher.OnMapEventStarted))]
     public void SharedWorldEvents_AreLeftToTheFrameworkRelay(string dispatcherEvent)
     {

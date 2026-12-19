@@ -3,6 +3,7 @@ using HarmonyLib;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace GameInterface;
 
@@ -32,7 +33,7 @@ public class GameInterface : IGameInterface
     private const string PatchingFailedEarlierMessage =
         "Patching failed earlier in this session. Restart Bannerlord before joining or hosting again.";
 
-    private static bool gameStartedPatchesApplied;
+    internal static bool gameStartedPatchesApplied;
 
     // Patches outlive the container, so a later attempt would otherwise take the reconnect path over a partial install.
     private static readonly ConcurrentDictionary<string, Exception> failedPatchAttempts =
@@ -98,6 +99,9 @@ public class GameInterface : IGameInterface
 
         foreach (HarmonyPatchCategoryRegistration patchCategory in patchCategories)
         {
+            // Left for PatchGameStarted, which runs once AutoSync has patched its targets.
+            if (patchCategory.Category == HARMONY_GAME_STARTED_CATEGORY) continue;
+
             patchCategory.Apply(harmony);
         }
 
@@ -111,6 +115,8 @@ public class GameInterface : IGameInterface
         harmony.PatchCategory(typeof(GameInterface).Assembly, HARMONY_GAME_STARTED_CATEGORY);
         if (AutoSyncPatcher.Assembly != null)
             harmony.PatchCategory(AutoSyncPatcher.Assembly, HARMONY_GAME_STARTED_CATEGORY);
+        foreach (var patchCategory in patchCategories.Where(registration => registration.Category == HARMONY_GAME_STARTED_CATEGORY))
+            patchCategory.Apply(harmony);
         gameStartedPatchesApplied = true;
     }
 
