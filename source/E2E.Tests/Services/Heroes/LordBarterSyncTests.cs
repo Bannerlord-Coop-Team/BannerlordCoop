@@ -1143,8 +1143,19 @@ public class LordBarterSyncTests : MapEventTestBase
     [Fact]
     public void JoinKingdomBarter_KingdomlessTargetJoinsDestination()
     {
+        const int initialPlayerGold = 1_000_000;
+        const int initialTargetGold = 50;
+        const int offeredGold = 100_000;
         var client = Clients.First();
         var fixture = CreateDefectionFixture(client, targetStartsKingdomless: true);
+        Server.Call(() =>
+        {
+            new GoldBarterBehavior().RegisterEvents();
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(fixture.PlayerHeroId, out var playerHero));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(fixture.TargetHeroId, out var targetHero));
+            playerHero.Gold = initialPlayerGold;
+            targetHero.Gold = initialTargetGold;
+        });
         var harmony = AcceptEveryDefectionOffer(scoreFiefsAsZero: true);
 
         try
@@ -1168,9 +1179,14 @@ public class LordBarterSyncTests : MapEventTestBase
                 client,
                 fixture,
                 PeaceConversationContext.MapParty,
-                fixture.TargetPartyId);
+                fixture.TargetPartyId,
+                terms: new[]
+                {
+                    new PeaceBarterTerm(PeaceBarterTermType.Gold, fixture.PlayerHeroId, null, null, true, offeredGold),
+                });
 
             Assert.True(result.Accepted, result.Reason);
+            Assert.Equal(initialPlayerGold - offeredGold, result.PlayerGold);
             PumpClients();
 
             foreach (var instance in Clients.Append(Server))
@@ -1178,7 +1194,10 @@ public class LordBarterSyncTests : MapEventTestBase
                 instance.Call(() =>
                 {
                     Assert.True(instance.ObjectManager.TryGetObject<Hero>(fixture.TargetHeroId, out var targetHero));
+                    Assert.True(instance.ObjectManager.TryGetObject<Hero>(fixture.PlayerHeroId, out var playerHero));
                     Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(fixture.DestinationKingdomId, out var destinationKingdom));
+                    Assert.Equal(initialPlayerGold - offeredGold, playerHero.Gold);
+                    Assert.Equal(initialTargetGold + offeredGold, targetHero.Gold);
                     Assert.Same(destinationKingdom, targetHero.Clan.Kingdom);
                     Assert.Contains(targetHero.Clan, destinationKingdom.Clans);
                 });
