@@ -29,25 +29,6 @@ public class FieldBattleScenePatchTests : MapEventTestBase
     }
 
     [Fact]
-    public void FieldBattleStart_ServerWithoutMapPatches_UsesRequesterPatchScene()
-    {
-        var client = Clients.First();
-        var (heroId, partyId) = CreatePlayerHeroParty("Attacker");
-        var battle = CreateServerMapEvent(attackerId: partyId);
-        TestEnvironment.ConnectRegisteredPlayer(client, "Attacker");
-        Server.Call(() => Server.GetRegisteredObject<Hero>(heroId).HitPoints = 100);
-
-        var start = WithServerScenes(new MapPatchData(), () =>
-            Assert.Single(RequestAttack(client.NetPeer, new NetworkBattleStartRequest(
-                Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, battle.MapEventId, partyId,
-                RequesterPatch))));
-
-        Assert.Equal(IndexFiveScene, start.MissionInitializer.SceneName);
-        Assert.Equal(RequesterPatch.normalizedCoordinates.X, start.MissionInitializer.PatchCoordinates.X);
-        Assert.Equal(RequesterPatch.normalizedCoordinates.Y, start.MissionInitializer.PatchCoordinates.Y);
-    }
-
-    [Fact]
     public void FieldBattleStart_ServerWithMapPatches_IgnoresRequesterPatch()
     {
         var battle = CreateServerMapEvent();

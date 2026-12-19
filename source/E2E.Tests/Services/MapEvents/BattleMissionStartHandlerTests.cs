@@ -182,9 +182,15 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         });
     }
 
-    private NetworkStartAttackMission[] RequestAttack(NetPeer peer, string mapEventId, string partyId) =>
-        RequestAttack(peer, new NetworkBattleStartRequest(
-            Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, mapEventId, partyId));
+    private NetworkStartAttackMission[] RequestAttack(NetPeer peer, string mapEventId, string partyId)
+    {
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() => Server.SimulateMessage(peer, new NetworkBattleStartRequest(
+            Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, mapEventId, partyId)), AttackStartDisabledMethods);
+
+        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
+        return Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().ToArray();
+    }
 
     [Theory]
     [InlineData(BattleSideEnum.Attacker, false, false, false)]
