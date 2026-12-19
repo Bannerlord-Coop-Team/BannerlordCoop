@@ -1,6 +1,6 @@
 ﻿using Autofac;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Tests.Utils;
 using GameInterface;
 using GameInterface.Services.MapEvents;
@@ -235,8 +235,10 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         joinerBroker.Publish(this, Transition(LadderState.FallToLand, Host, snapshot.AuthorityRevision));
         DrainGameThread();
         Assert.Empty(writes);
+        Assert.Empty(transitions);
 
         var replica = AddLadder(LadderState.OnLand);
+        mission.SetState(Mission.State.Continuing);
         joiner.Tick(0.25f);
 
         Assert.Equal(new PoseWrite(pose, SimulatedLocally: false, CaptureSuppressed: true), Assert.Single(writes));

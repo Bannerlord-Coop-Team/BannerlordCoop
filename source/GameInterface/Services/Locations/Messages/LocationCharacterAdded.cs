@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
@@ -23,6 +23,7 @@ public readonly struct LocationCharacterAdded : IEvent
     public readonly int CharacterRelation;
     public readonly bool FixedLocation;
     public readonly bool UseCivilianEquipment;
+    public readonly string EntryId;
 
     public LocationCharacterAdded(
         Location location,
@@ -34,7 +35,8 @@ public readonly struct LocationCharacterAdded : IEvent
         string behaviorsMethodName,
         int characterRelation,
         bool fixedLocation,
-        bool useCivilianEquipment)
+        bool useCivilianEquipment,
+        string entryId)
     {
         Location = location;
         Character = character;
@@ -46,5 +48,6 @@ public readonly struct LocationCharacterAdded : IEvent
         CharacterRelation = characterRelation;
         FixedLocation = fixedLocation;
         UseCivilianEquipment = useCivilianEquipment;
+        EntryId = entryId;
     }
 }

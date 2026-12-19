@@ -1,22 +1,16 @@
-﻿using Common.Util;
-using Common.Logging;
+﻿using Common.Logging;
 using E2E.Tests.Environment;
-using E2E.Tests.Util;
 using GameInterface.Services.Locations;
 using System.IO;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
-using TaleWorlds.Core;
 using TaleWorlds.Localization;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Locations;
 
-/// <summary>
-/// Verifies that mutations of <see cref="Location"/>'s character list are server authoritative
-/// and synced to every client
-/// </summary>
+/// <summary>Checks that only the server changes the synced roster and every client receives those changes.</summary>
 public class LocationCharacterListSyncTests : IDisposable
 {
     E2ETestEnvironment TestEnvironment { get; }
@@ -30,69 +24,16 @@ public class LocationCharacterListSyncTests : IDisposable
         TestEnvironment.Dispose();
     }
 
-    /// <summary>
-    /// Creates a character registered on the server and all clients. Network created characters
-    /// do not carry the body property range vanilla loads from xml, which building the roster
-    /// entry on clients requires, so it is initialized on every client.
-    /// </summary>
-    private string CreateSyncedCharacter()
-    {
-        var characterId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
-
-        foreach (var client in TestEnvironment.Clients)
-        {
-            client.Call(() =>
-            {
-                Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(characterId, out var character));
-
-                using (new AllowedThread())
-                {
-                    character.BodyPropertyRange = new MBBodyProperty();
-                }
-            });
-        }
-
-        return characterId;
-    }
-
-    /// <summary>
-    /// Builds a roster entry for the given character on the server and adds it to the location
-    /// through the patched mutator so the addition broadcasts to clients.
-    /// </summary>
-    private void AddCharacterToLocation(string locationId, string characterId)
-    {
-        var server = TestEnvironment.Server;
-
-        server.Call(() =>
-        {
-            Assert.True(server.ObjectManager.TryGetObject<Location>(locationId, out var location));
-            Assert.True(server.ObjectManager.TryGetObject<CharacterObject>(characterId, out var character));
-
-            var locationCharacter = LocationCharacterFactory.Create(
-                character,
-                originParty: null,
-                specialItem: null,
-                spawnTag: "sp_notable",
-                actionSetCode: null,
-                behaviorsMethodName: null,
-                characterRelation: (int)LocationCharacter.CharacterRelations.Neutral,
-                fixedLocation: false,
-                useCivilianEquipment: true);
-
-            location.AddCharacter(locationCharacter);
-        });
-    }
-
     [Fact]
     public void ServerAddLocationCharacter_SyncAllClients()
     {
         // Arrange
         var server = TestEnvironment.Server;
         var locationId = TestEnvironment.CreateRegisteredObject<Location>();
-        var characterId = CreateSyncedCharacter();
+        var characterId = TestEnvironment.CreateSyncedCharacter();
 
         // Act
-        AddCharacterToLocation(locationId, characterId);
+        TestEnvironment.AddCharacterToLocation(locationId, characterId);
 
         // Assert
         Assert.True(server.ObjectManager.TryGetObject<Location>(locationId, out var serverLocation));
@@ -113,7 +54,7 @@ public class LocationCharacterListSyncTests : IDisposable
     {
         var server = TestEnvironment.Server;
         var locationId = TestEnvironment.CreateRegisteredObject<Location>();
-        var characterId = CreateSyncedCharacter();
+        var characterId = TestEnvironment.CreateSyncedCharacter();
         string xmlPath = Path.Combine(Path.GetTempPath(), $"fixed-town-npcs-{Guid.NewGuid():N}.xml");
 
         try
@@ -164,9 +105,9 @@ public class LocationCharacterListSyncTests : IDisposable
         // Arrange
         var server = TestEnvironment.Server;
         var locationId = TestEnvironment.CreateRegisteredObject<Location>();
-        var characterId = CreateSyncedCharacter();
+        var characterId = TestEnvironment.CreateSyncedCharacter();
 
-        AddCharacterToLocation(locationId, characterId);
+        TestEnvironment.AddCharacterToLocation(locationId, characterId);
 
         foreach (var client in TestEnvironment.Clients)
         {
@@ -201,8 +142,8 @@ public class LocationCharacterListSyncTests : IDisposable
         var server = TestEnvironment.Server;
         var locationId = TestEnvironment.CreateRegisteredObject<Location>();
 
-        AddCharacterToLocation(locationId, CreateSyncedCharacter());
-        AddCharacterToLocation(locationId, CreateSyncedCharacter());
+        TestEnvironment.AddCharacterToLocation(locationId, TestEnvironment.CreateSyncedCharacter());
+        TestEnvironment.AddCharacterToLocation(locationId, TestEnvironment.CreateSyncedCharacter());
 
         foreach (var client in TestEnvironment.Clients)
         {
@@ -235,11 +176,11 @@ public class LocationCharacterListSyncTests : IDisposable
         // Arrange
         var server = TestEnvironment.Server;
         var locationId = TestEnvironment.CreateRegisteredObject<Location>();
-        var removedCharacterId = CreateSyncedCharacter();
-        var keptCharacterId = CreateSyncedCharacter();
+        var removedCharacterId = TestEnvironment.CreateSyncedCharacter();
+        var keptCharacterId = TestEnvironment.CreateSyncedCharacter();
 
-        AddCharacterToLocation(locationId, removedCharacterId);
-        AddCharacterToLocation(locationId, keptCharacterId);
+        TestEnvironment.AddCharacterToLocation(locationId, removedCharacterId);
+        TestEnvironment.AddCharacterToLocation(locationId, keptCharacterId);
 
         // Act
         server.Call(() =>
@@ -279,37 +220,8 @@ public class LocationCharacterListSyncTests : IDisposable
         {
             Assert.True(client1.ObjectManager.TryGetObject<Location>(locationId, out var location));
 
-            // Synced heroes are not linked to their character on clients, so the hero backed
-            // character is built locally the same way the environment sets up each main hero.
-            CharacterObject heroCharacter;
-            using (new AllowedThread())
-            {
-                heroCharacter = GameObjectCreator.CreateInitializedObject<CharacterObject>();
-
-                // Building the roster entry derives a face seed from the character's StringId;
-                // a locally built (unregistered) character has none, so assign one.
-                heroCharacter.StringId = "client_hero";
-
-                heroCharacter.Culture.DefaultBattleEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
-                heroCharacter.Culture.DefaultStealthEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
-                heroCharacter.Culture.DefaultStealthEquipmentRoster.AllEquipments[0]._itemSlots[0].Item = GameObjectCreator.CreateInitializedObject<ItemObject>();
-
-                var hero = HeroCreator.CreateSpecialHero(heroCharacter);
-                heroCharacter.HeroObject = hero;
-            }
-
-            var locationCharacter = LocationCharacterFactory.Create(
-                heroCharacter,
-                originParty: null,
-                specialItem: null,
-                spawnTag: "sp_notable",
-                actionSetCode: null,
-                behaviorsMethodName: null,
-                characterRelation: (int)LocationCharacter.CharacterRelations.Neutral,
-                fixedLocation: false,
-                useCivilianEquipment: true);
-
-            location.AddCharacter(locationCharacter);
+            var heroCharacter = LocationRosterSetup.CreateClientHeroCharacter();
+            location.AddCharacter(LocationRosterSetup.CreateEntry(heroCharacter));
 
             // Client mutations of hero entries are blocked; the entry never enters the local list.
             Assert.Empty(location.GetCharacterList());

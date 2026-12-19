@@ -9,6 +9,7 @@ using Autofac.Core.Registration;
 using Autofac.Core.Resolving.Pipeline;
 using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using Common.Logging;
 using Common.PacketHandlers;
 using GameInterface.AutoSync;
@@ -16,6 +17,8 @@ using GameInterface.Configuration;
 using GameInterface.Registry;
 using GameInterface.Serialization;
 using GameInterface.Services;
+using GameInterface.Services.Addons;
+using GameInterface.Services.Addons.Commands;
 using GameInterface.Services.Villages;
 using GameInterface.Services.Settlements;
 using GameInterface.Services.Armies;
@@ -113,8 +116,6 @@ public class GameInterfaceModule : Module
     // TODO move to config
     public const string HarmonyId = "Bannerlord.Coop";
 
-    internal const string CoopNavalAssemblyName = "Coop.Naval";
-
     // GameInterface's War Sails types that the scanning registrations skip while NavalDLC co-op is off. Load registers its
     // naval patch category, naval registries and explicit naval registrations behind ModInformation.IsNavalEnabled instead.
     internal static readonly Type[] NavalOnlyTypes =
@@ -172,6 +173,8 @@ public class GameInterfaceModule : Module
             .Where(type => type.IsClass &&
                            !type.IsAbstract &&
                            typeof(ICoopCommand).IsAssignableFrom(type) &&
+                           // AddonAssemblyModule registers it with the addon list it needs
+                           type != typeof(AddonListCommand) &&
                            ShouldRegister(type))
             .As(type => type.GetInterfaces()
                 .Where(interfaceType => interfaceType != typeof(ICoopCommand)))

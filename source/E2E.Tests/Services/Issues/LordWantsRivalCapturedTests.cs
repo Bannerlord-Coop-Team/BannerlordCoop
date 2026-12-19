@@ -1,5 +1,5 @@
 ﻿using Common.Network;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
@@ -494,6 +494,23 @@ public class LordWantsRivalCapturedTests : IDisposable
         Server.Call(() => CampaignEventDispatcher.Instance.OnHeroPrisonerTaken(
             Get<Hero>(Server, giverId).PartyBelongedTo.Party,
             Get<Hero>(Server, targetId)));
+
+        AssertFinalizedEverywhere(IssueOutcome.QuestCancel);
+    }
+
+    [Fact]
+    public void TheGiverCapturingTheTargetWhileTheCaptiveOwnersPartyIsMissing_CancelsTheQuest()
+    {
+        Accept(ClientA, giverId);
+
+        Server.Call(() =>
+        {
+            var captor = Get<MobileParty>(Server, playerB.MobilePartyId);
+            QuestScenario.CaptureOwner(Server, Get<Hero>(Server, playerA.HeroId), captor, partyRegistered: false);
+            CampaignEventDispatcher.Instance.OnHeroPrisonerTaken(
+                Get<Hero>(Server, giverId).PartyBelongedTo.Party,
+                Get<Hero>(Server, targetId));
+        });
 
         AssertFinalizedEverywhere(IssueOutcome.QuestCancel);
     }

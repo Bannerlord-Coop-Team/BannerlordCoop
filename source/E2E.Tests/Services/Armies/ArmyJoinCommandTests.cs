@@ -1,5 +1,5 @@
 ﻿#if DEBUG
-using Common.Commands;
+using Coop.Api.Commands;
 using E2E.Tests.Services.MapEvents;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;

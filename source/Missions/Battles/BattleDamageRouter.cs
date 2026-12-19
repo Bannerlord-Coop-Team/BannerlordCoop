@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.MapEvents;
@@ -415,19 +415,19 @@ public class BattleDamageRouter : IBattleDamageRouter
             hit.Blow.IsMissile);
     }
 
-    // Hints go to every peer but us; a victim that became ours during the guard epoch is queued locally.
+    // The blow goes to the victim's owner, the hint to every other peer; a victim that became ours during the
+    // guard epoch is queued locally.
     private void RouteNetworkDamage(
         string authorityControllerId,
         NetworkApplyBattleDamage damage)
     {
-        bool victimIsOurs = authorityControllerId == session.OwnControllerId;
-        if (IsImpactHint(damage))
-            network.SendAll(damage);
-        else if (!victimIsOurs)
-            network.Send(authorityControllerId, damage);
+        if (CarriesImpactHint(damage))
+            network.SendAllBut(authorityControllerId, CreateImpactHint(damage));
 
-        if (victimIsOurs)
+        if (authorityControllerId == session.OwnControllerId)
             QueueOwnedDamage(damage);
+        else
+            network.Send(authorityControllerId, damage);
     }
 
     // Our own hit already landed natively, so it skips the presentation wait; the next deferred pass applies it.
@@ -473,7 +473,8 @@ public class BattleDamageRouter : IBattleDamageRouter
             return;
         }
         damage.AttachDecodedData(blow, collisionData);
-        RecordImpactHintIfAny(damage);
+        if (CarriesImpactHint(damage))
+            coopMissionComponent.MissileHandler.RecordImpactHint(CreateImpactHint(damage));
 
         bool enqueued = false;
         lock (inboundDamageGate)
@@ -489,17 +490,14 @@ public class BattleDamageRouter : IBattleDamageRouter
             GameThread.RunSafe(DrainInboundDamage);
     }
 
-    private void RecordImpactHintIfAny(NetworkApplyBattleDamage damage)
+    private static NetworkMissileImpactHint CreateImpactHint(NetworkApplyBattleDamage damage)
     {
-        if (!IsImpactHint(damage))
-            return;
-
         Vec3 impactVelocity = damage.Blow.WeaponRecord.Velocity;
         if (!MissileReplayPlanner.IsFinite(impactVelocity) || impactVelocity.LengthSquared <= 0.0001f)
             impactVelocity = damage.CollisionData.MissileVelocity;
 
-        coopMissionComponent.MissileHandler.RecordImpactHint(damage.AttackerAgentId,
-            damage.MissileShotSequence, damage.VictimAgentId, damage.IsMount, impactVelocity);
+        return new NetworkMissileImpactHint(damage.AttackerAgentId, damage.MissileShotSequence,
+            damage.VictimAgentId, damage.IsMount, impactVelocity);
     }
 
     private void DrainInboundDamage()
@@ -612,8 +610,8 @@ public class BattleDamageRouter : IBattleDamageRouter
         if (info.CurrentAuthority == session.OwnControllerId)
             return true;
 
-        // Only a handoff race sends a non-hint blow to a non-owner.
-        if (!IsImpactHint(damage) && Logger.IsEnabled(LogEventLevel.Debug))
+        // Only a handoff race sends a blow to a non-owner.
+        if (Logger.IsEnabled(LogEventLevel.Debug))
         {
             Logger.Debug(
                 "[BattleDamage] Dropping routed blow at receive: victimId={VictimId} attackerId={AttackerId} " +
@@ -667,7 +665,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         damage.IsMissile || damage.Blow.IsMissile;
 
     // Every peer places its replay of a correlated missile shot from the hit; other blows matter only to the owner.
-    private static bool IsImpactHint(NetworkApplyBattleDamage damage) =>
+    private static bool CarriesImpactHint(NetworkApplyBattleDamage damage) =>
         IsMissileDamage(damage) && damage.MissileShotSequence != 0;
 
     private static double ElapsedSeconds(long timestamp) =>

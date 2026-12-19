@@ -1,4 +1,4 @@
-# Quest learnings
+﻿# Quest learnings
 
 Shared notes for anyone working on quests. Add things here that apply to more than one quest. Keep each entry
 short: what goes wrong and what to do instead.
@@ -45,16 +45,18 @@ it once the user agrees:
   checks and applies as the owner, then reply to the owner, like `GangLeaderDealHandler`. Evidence the client sends
   right before its own branch request can't tell a stale request from a fresh one. (#4025)
 - **Use the owner's current party to check battle participation.** A substituted `MainParty` can be a registered
-  party the owner has left or the caller's party if no owner party resolves. Compare with
+  party the owner has left, or null when none resolves. Compare with
   `Hero.MainHero.PartyBelongedTo`, not `PartyBase.MainParty`. (#4025)
 - **Decide who fought a battle with the shared trackers.** A defeated party is gone before the battle completes, and a
   retreated one stays on its side until the map event is finalized. Record joins from `MapEventInvolvedPartiesAdded`,
   check `IRetreatedMapEventPartyTracker`, and keep the rule in a static classifier that a unit test can call, like
   `GangLeaderHideoutBattleService.Classify`. (#4025)
 - **Scope a player with their registered party.** Native `TakePrisonerAction` takes the hero out of their party
-  before it raises `OnHeroPrisonerTaken`, so `PartyBelongedTo` is null there and a vanilla `MobileParty.MainParty`
-  check reads the server's. `IOutcomeDispatcher.RunAsOwners` swaps in `IIssueOwnerResolver.TryResolveOwnerParty`, use
-  it too when a quest builds its own `MainHeroSubstitutionScope`. (#3951)
+  before it raises `OnHeroPrisonerTaken`, so `PartyBelongedTo` is null there. `IOutcomeDispatcher.RunAsOwners` swaps
+  in `IIssueOwnerResolver.TryResolveOwnerParty`, and leaves `MainParty` null when no party resolves. A hand-built
+  `MainHeroSubstitutionScope` needs the same party and `clearPartyIfMissing: true`. In a listener, read
+  `MobileParty.MainParty?.Party`, because
+  `PartyBase.MainParty` throws when the party is null. (#3951, #5190)
 
 ### Server authority
 

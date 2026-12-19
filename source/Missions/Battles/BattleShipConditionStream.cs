@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Missions.Messages;
 using Missions.Services.Network;
 using System;

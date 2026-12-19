@@ -1,8 +1,9 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Messages;
 using Common.Util;
+using Coop.Api;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Players.Messages;
@@ -36,7 +37,8 @@ namespace Coop.Core.Server.Services.Players.Handlers;
 /// saves preserve their battle membership. Parking also runs vanilla's diplomatic settlement check, so a town at war
 /// with the party ejects it, because its offline owner can't open the slink away menu.
 /// <see cref="MobileParty.IsActive"/> syncs through AutoSync. <see cref="IPartyVisualInterface"/>
-/// replicates the separate lifetime of the rendered map figure.
+/// replicates the separate lifetime of the rendered map figure. It also publishes the addon event
+/// <see cref="PlayerLeft"/>, since it clears the peer that names the player.
 /// </summary>
 internal class PlayerPartyVisibilityHandler : IHandler
 {
@@ -128,9 +130,15 @@ internal class PlayerPartyVisibilityHandler : IHandler
         // Detach under the registry lock even when a rejoin has not finished binding.
         var player = playerManager.ClearPeer(peer);
         if (player == null) return;
+
         messageBroker.Publish(this, new PlayerConnectionStateChanged());
 
-        GameThread.RunSafe(() => ParkIfOffline(player, $"peer {peer.Id} disconnected"));
+        GameThread.RunSafe(() =>
+        {
+            // Published from here because this handler clears the peer link the player was just resolved from.
+            messageBroker.Publish(this, new PlayerLeft(player.HeroId));
+            ParkIfOffline(player, $"peer {peer.Id} disconnected");
+        });
     }
 
     private void ParkIfOffline(Player player, string reason)
@@ -181,8 +189,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         if (!objectManager.TryGetIdWithLogging(hero, out var heroId)) return;
 
-        var player = playerManager.Players.FirstOrDefault(candidate => candidate.HeroId == heroId);
-        if (player == null)
+        if (!playerManager.TryGetPlayerByHeroId(heroId, out var player))
         {
             Logger.Error("Could not find the registered player for dead hero {HeroId}", heroId);
             return;
@@ -200,8 +207,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         if (!objectManager.TryGetIdWithLogging(hero, out var heroId)) return;
 
-        var player = playerManager.Players.FirstOrDefault(candidate => candidate.HeroId == heroId);
-        if (player == null ||
+        if (!playerManager.TryGetPlayerByHeroId(heroId, out var player) ||
             !objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party) ||
             party.IsActive)
         {
@@ -212,7 +218,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
         Logger.Information($"Activated party {party.StringId} after player {heroId} selected an heir");
     }
 
-    /// <summary> A peer finished campaign synchronization, un-park its party and rebuild its map figure.
+    /// <summary> A peer finished campaign synchronization: un-park its party and rebuild its map figure.</summary>
     private void Handle_PlayerCampaignSynchronized(MessagePayload<PlayerCampaignSynchronized> payload)
     {
         if (ModInformation.IsClient) return;
