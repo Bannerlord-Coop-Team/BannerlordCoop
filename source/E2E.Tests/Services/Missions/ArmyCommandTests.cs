@@ -423,6 +423,70 @@ public class ArmyCommandTests : MissionTestEnvironment
         }
     }
 
+    [Theory]
+    [InlineData("A", false)]
+    [InlineData("A", true)]
+    [InlineData("B", false)]
+    [InlineData("B", true)]
+    public void ReturningCommanderTakesBackItsSeatOnAnotherPlayersScreen(string returning, bool freshHero)
+    {
+        NpcReleaseMockPatches.Apply();
+        using var fixture = new MissionEngineFixture();
+        var (battleId, partyIds, heroes) = SetupCoopBattleWithHeroes("A", "enemy", "B", "C");
+        var client = Clients.Last();
+        var characterId = CreateRegisteredObject<CharacterObject>();
+        bool captain = returning == "B";
+        var army = new BattleArmy("A", new[] { "A", "B", "C" }, AttackerPartyIds(partyIds[A], partyIds[B], partyIds[C]));
+        client.Call(() =>
+        {
+            var (mock, _, members, command) = CreateCommand(fixture, client, battleId, army,
+                new BattleHostAssignment("C", new[] { "A", "B" }, 1));
+            mock.PlayerTeam = mock.AttackerTeam;
+            var slots = new MBList<Formation> { mock.AttackerTeam.GetFormation(FormationClass.Infantry).Shell };
+            GiveNativeSeats(mock.AttackerTeam.Shell, slots);
+            var registry = client.Resolve<INetworkAgentRegistry>();
+            Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(characterId, out var character));
+            Assert.True(client.ObjectManager.TryGetObject<Hero>(heroes[captain ? B : A], out var hero));
+            character.HeroObject = hero;
+            var (firstId, commander) = SpawnHero();
+            var claims = captain
+                ? new[] { new ArmyClaim("B", firstId, slot: 0, generation: 0, captain: true) } : Array.Empty<ArmyClaim>();
+            var layout = new NetworkArmyLayout(battleId, "A", 1, Array.Empty<ArmyFormation>());
+            command.Bind(new NetworkArmyPlan(battleId, "A", layout, 1, 2, claims, ArmyPlanPhase.Active));
+            Assert.Same(commander, slots[0].PlayerOwner);
+
+            // A lost connection leaves the hero with the host. A deliberate leave removes it.
+            members.Depart(returning, freshHero ? ArmyDeparture.Withdrawn : ArmyDeparture.Disconnected);
+            if (freshHero) Assert.True(registry.RemoveAgent(firstId));
+            else Assert.True(registry.TryTransferAuthority("C", firstId));
+            command.RefreshAuthority();
+            Assert.Null(slots[0].PlayerOwner);
+
+            // The campaign announces the return before the hero is handed back or fielded again.
+            members.Return(returning);
+            command.RefreshAuthority();
+            if (freshHero)
+            {
+                (var freshId, commander) = SpawnHero();
+                Assert.True(registry.TryGetAgentInfo(freshId, out var info));
+                command.ApplyPending(info);
+            }
+            Assert.Same(commander, slots[0].PlayerOwner);
+            Assert.False(slots[0].IsAIControlled);
+
+            (Guid Id, Agent Agent) SpawnHero()
+            {
+                var id = Guid.NewGuid();
+                var origin = new CoopAgentOrigin(character, null, -1, null, new UniqueTroopDescriptor(19),
+                    army.MapEventPartyIds[captain ? 1 : 0]);
+                var agent = mock.SpawnAgent(new AgentBuildData(character).Team(mock.AttackerTeam.Shell).TroopOrigin(origin)
+                    .Controller(AgentControllerType.None));
+                Assert.True(registry.TryRegisterAgent(returning, id, agent));
+                return (id, agent);
+            }
+        });
+    }
+
     // Mock teams have no native seat list, so command assignment is skipped unless a test supplies one.
     // Every slot starts selected, as native role assignment leaves it for the local general.
     private static OrderController GiveNativeSeats(Team team, MBList<Formation> slots)

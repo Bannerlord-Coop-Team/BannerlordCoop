@@ -44,10 +44,12 @@ public class ArmyCommand : IArmyCommand
     private NetworkArmyPlan plan;
     public bool IsActive => plan?.Phase == ArmyPlanPhase.Active;
 
-    public CoopAgentInfo LocalHero() => HeroOf(session.OwnControllerId);
+    public CoopAgentInfo LocalHero() => registry.GetAgents(session.OwnControllerId)
+        .FirstOrDefault(info => session.IsOwn(members.PlayerController(army, info.Agent)));
 
-    private CoopAgentInfo HeroOf(string controller) => registry.GetAgents(controller)
-        .FirstOrDefault(info => members.PlayerController(army, info.Agent) == controller);
+    // A returning player commands again before the host hands back their hero, so any current holder counts.
+    private Agent HeroAgentOf(string controller) => registry.GetControllerIds().SelectMany(registry.GetAgents)
+        .FirstOrDefault(info => members.PlayerController(army, info.Agent) == controller && info.Agent.IsActive())?.Agent;
 
     public ArmyCommand(IBattleSession session, ICoopMissionComponent mission, IAgentFormationAssigner assigner,
         IArmyMembers members, BattleArmy army)
@@ -115,7 +117,7 @@ public class ArmyCommand : IArmyCommand
     {
         var team = Mission.Current?.PlayerTeam;
         if (team?.FormationsIncludingEmpty == null || !army.Controllers.Contains(session.OwnControllerId)) return null;
-        var leader = HeroOf(army.LeaderId)?.Agent;
+        var leader = HeroAgentOf(army.LeaderId);
         foreach (var formation in team.FormationsIncludingEmpty)
             ApplySeat(formation, leader);
         return team;
@@ -151,8 +153,9 @@ public class ArmyCommand : IArmyCommand
 
     private Agent ResolveCaptain(int slot, ArmyClaim claim, string commander)
     {
-        if (claim != null && commander == null) return null;
-        var id = claim?.AgentId ?? plan.Layout?.Formations?.FirstOrDefault(f => f.Slot == slot)?.Captain ?? Guid.Empty;
+        // A captain who left deliberately returns with a new hero agent.
+        if (claim != null) return commander == null ? null : HeroAgentOf(claim.ControllerId);
+        var id = plan.Layout?.Formations?.FirstOrDefault(f => f.Slot == slot)?.Captain ?? Guid.Empty;
         if (id == Guid.Empty || !registry.TryGetAgentInfo(id, out var info)) return null;
         return info.Agent.IsActive() ? info.Agent : null;
     }
@@ -262,6 +265,8 @@ public class ArmyCommand : IArmyCommand
             return;
         }
         if (!army.Contains(info.Agent)) return;
+        // The seats were refreshed before a returning commander's new hero arrived.
+        if (members.PlayerController(army, info.Agent) != null) ApplySeats();
         var move = plan.Transfers?.FirstOrDefault(m => m.AgentId == info.AgentId);
         if (move != null && info.AuthorityRevision < TransferRevision(move)) ApplyTransfer(info, move);
         else if (info.Agent.Formation != null) Assign(info, (int)info.Agent.Formation.FormationIndex);
