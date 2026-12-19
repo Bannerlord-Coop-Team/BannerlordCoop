@@ -1,6 +1,6 @@
 ﻿using Common.Serialization;
 using Common.PacketHandlers;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using HarmonyLib;
 using GameInterface;
 using GameInterface.Services.MapEvents;
@@ -747,7 +747,7 @@ public partial class ActionEquipmentSyncTests
     }
 }
 
-/// <summary>Checks the pilot-seat Harmony category registration; no game instances needed.</summary>
+/// <summary>Checks the station-use Harmony category registration; no game instances needed.</summary>
 public class PilotSeatPatchRegistrationTests
 {
     [Fact]
@@ -755,7 +755,7 @@ public class PilotSeatPatchRegistrationTests
     {
         HarmonyPatchCategoryRegistration registration = Assert.Single(
             MissionModule.CreatePatchCategoryRegistrations(),
-            candidate => candidate.Category == MissionModule.PilotSeatPatchCategory);
+            candidate => candidate.Category == MissionModule.StationUsePatchCategory);
         Assert.Equal(typeof(ReplicatedPilotPointPatch).Assembly, registration.Assembly);
         var harmony = new Harmony($"{nameof(MissionModule_InstallsReplicatedPilotPointGuard)}.{Guid.NewGuid()}");
         var target = AccessTools.Method(typeof(StandingPoint), "TickAux");

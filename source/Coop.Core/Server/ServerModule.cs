@@ -1,8 +1,8 @@
 ﻿using Autofac;
 using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.LogicStates;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Network.Session;
@@ -26,6 +26,8 @@ using Coop.Core.Server.Services.Save;
 using Coop.Core.Server.Services.Session;
 using Coop.Core.Server.Services.Settlements;
 using Coop.Core.Server.Services.Shutdown;
+using Coop.Core.Server.Services.ServerLoad;
+using Coop.Core.Server.Services.ServerLoad.Commands;
 using Coop.Core.Server.Services.Shutdown.Commands;
 using Coop.Core.Server.Services.SiegeEvents;
 using Coop.Core.Server.Services.Telemetry;
@@ -87,6 +89,9 @@ public class ServerModule : CommonModule
         builder.RegisterType<UdpBindDiagnostics>().As<IUdpBindDiagnostics>().InstancePerDependency();
         builder.RegisterType<SendCoalescer>().As<ISendCoalescer>().InstancePerLifetimeScope();
         builder.RegisterType<PartyBehaviorSendTracker>().As<IPartyBehaviorSendTracker>().InstancePerLifetimeScope();
+        builder.RegisterType<SettlementRejectionMessageTracker>()
+            .As<ISettlementRejectionMessageTracker>()
+            .InstancePerLifetimeScope();
         builder.RegisterType<CoopSaveManager>().As<ICoopSaveManager>().InstancePerLifetimeScope();
         builder.RegisterType<CampaignSaveRunner>().As<ICampaignSaveRunner>().InstancePerDependency();
         builder.RegisterType<LoadedSaveRepairer>().As<ILoadedSaveRepairer>().InstancePerDependency();
@@ -128,6 +133,9 @@ public class ServerModule : CommonModule
 
         // Graceful restart, in Release too.
         builder.RegisterType<ServerJoinAdmission>().As<IServerJoinAdmission>().InstancePerLifetimeScope();
+        // Join hold the hosting controller sets on a listening server; the external waker covers the cold start.
+        builder.RegisterType<ServerLoadProgress>().As<IServerLoadProgress>().InstancePerLifetimeScope();
+        builder.RegisterType<SetLoadProgressCommand>().As<ICoopCommand>().InstancePerDependency();
         // AutoActivate so it sees the GameLoaded save name.
         builder.RegisterType<ServerShutdownCoordinator>()
             .As<IServerShutdownCoordinator>()
@@ -143,7 +151,6 @@ public class ServerModule : CommonModule
 
         // Pauses time while a peer's packet queue is overloaded (slow client catching up). Constructed
         // as a CoopServer dependency, so it registers its unpause policy when the server is built.
-        builder.RegisterType<PeerTerminator>().As<IPeerTerminator>().InstancePerDependency();
         builder.RegisterType<OverloadedPeerManager>().As<IOverloadedPeerManager>().InstancePerLifetimeScope().AutoActivate();
 
         // Drops a silent battle host with a successor waiting; CoopServer runs it each Update.

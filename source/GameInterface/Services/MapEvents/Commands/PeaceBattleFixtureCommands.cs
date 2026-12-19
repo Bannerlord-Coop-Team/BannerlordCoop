@@ -1,7 +1,7 @@
 ﻿#if DEBUG
 using Autofac;
 using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.Messaging;
 using GameInterface.Services.Armies;
 using GameInterface.Services.Heroes.Enum;

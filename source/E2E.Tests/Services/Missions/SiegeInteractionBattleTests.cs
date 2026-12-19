@@ -1,6 +1,7 @@
 ﻿using Autofac;
 using Common;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using Common.Util;
@@ -276,8 +277,8 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 new[] { 1f, 1f, 1f },
                 Array.Empty<SiegeEngineState>(),
                 Array.Empty<SiegeEngineState>(),
-                initiatingPartyId: null,
                 settlementId: "e2e-siege-settlement",
+                woundedEntryPartyId: null,
                 isSallyOut: isSallyOut);
         });
     }
@@ -593,8 +594,8 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 new[] { 1f, 0.5f, 0.25f },
                 new[] { attackerEngineState },
                 new[] { defenderEngineState },
-                battle.AttackerPlayerPartyId,
-                settlementId: missionSettlementId,
+                missionSettlementId,
+                woundedEntryPartyId: battle.AttackerPlayerPartyId,
                 isSallyOut: isSiegeAmbush);
             Assert.Same(attackerEngineState, Assert.Single(snapshot.AttackerEngines));
             Assert.Same(defenderEngineState, Assert.Single(snapshot.DefenderEngines));
@@ -619,8 +620,8 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                     new[] { 1f, 0.5f, 0.25f },
                     Array.Empty<SiegeEngineState>(),
                     Array.Empty<SiegeEngineState>(),
-                    battle.AttackerPlayerPartyId,
-                    settlementId: missionSettlementId,
+                    missionSettlementId,
+                    woundedEntryPartyId: battle.AttackerPlayerPartyId,
                     isSallyOut: isSiegeAmbush));
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
 
@@ -889,7 +890,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 broker.Publish(this, new NetworkStartAttackMission(
                     battle.MapEventId,
                     new MissionInitializerRecord(expectedScene) { RandomTerrainSeed = 1234 },
-                    battle.AttackerPlayerPartyId));
+                    battle.AttackerPlayerPartyId, woundedEntryPartyId: battle.AttackerPlayerPartyId));
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
 

@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
@@ -98,6 +98,7 @@ public class CoopBattleController : CoopMissionController
     private bool endConditionHoldReleased;
     private readonly ISupplyProgressReporter supplyReporter;
     private readonly BattleTeamDiagnostics diagnostics = new BattleTeamDiagnostics();
+    private readonly IPuppetVisibilityDiagnostics visibilityDiagnostics;
 
     // Answer BattleSpawnGate.HeroAgentAuthorityProbe for paths in GameInterface (e.g. HeroExtensions.IsHealthControlledByThisInstance)
     private readonly Func<Hero, bool?> heroAgentAuthorityProbe;
@@ -180,16 +181,7 @@ public class CoopBattleController : CoopMissionController
             coopMissionComponent,
             casualties,
             puppetMountStateRepairer);
-        damageRouter = new BattleDamageRouter(
-            network,
-            messageBroker,
-            coopMissionComponent,
-            session,
-            guardedHitWindow,
-            agentNativeMountState,
-            puppetMountStateRepairer,
-            battleDamageDataMapper);
-        reinforcementFielder = new ReinforcementFielder(messageBroker, objectManager, coopMissionComponent, session, deployment, formationAssigner, casualties, agentBudget);
+        reinforcementFielder = new ReinforcementFielder(messageBroker, objectManager, coopMissionComponent, session, deployment, formationAssigner, casualties, agentBudget, teamResolver);
         OwnedAgentReplicator ownedAgentReplicator = null;
         Action<IReadOnlyCollection<Guid>> authorityChanged = changedAgentIds => ownedAgentReplicator.BroadcastAuthorityRefresh(changedAgentIds);
         var troopWithdrawal = new BattleTroopWithdrawal(coopMissionComponent, lifecycle, casualties);
@@ -226,6 +218,17 @@ public class CoopBattleController : CoopMissionController
             spawnBatchCodec,
             authorityMigrator,
             teamResolver);
+        visibilityDiagnostics = new PuppetVisibilityDiagnostics(coopMissionComponent, session, deployment, puppetSpawner);
+        damageRouter = new BattleDamageRouter(
+            network,
+            messageBroker,
+            coopMissionComponent,
+            session,
+            guardedHitWindow,
+            agentNativeMountState,
+            puppetMountStateRepairer,
+            battleDamageDataMapper,
+            visibilityDiagnostics);
         // BR-102: ONE host-epoch policy shared by both siege replicators, so its accepted-epoch
         // watermark spans every host-authority message type (engine placement + machine state/authority)
         // — a superseded hosting generation is dropped consistently across both. The policy is a
@@ -374,6 +377,8 @@ public class CoopBattleController : CoopMissionController
         // BR-025: expire the local deployment time limit (auto-finishes deployment via the native Start
         // Battle path when the game-configured limit elapses; a no-op once deployment has finished).
         Deployment.Tick(dt);
+        // Last, so a throw in the sweep can't skip this controller's gameplay ticks.
+        visibilityDiagnostics.Tick(dt);
     }
 
     public override void OnPreDisplayMissionTick(float dt)

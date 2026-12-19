@@ -40,10 +40,10 @@ namespace GameInterface.Services.MapEvents.Patches;
 internal class BattleModeEncounterOptionsPatch
 {
     private static readonly ILogger Logger = LogManager.GetLogger<BattleModeEncounterOptionsPatch>();
-    private static readonly TextObject MissionUnderwayTooltip = new("{=!}A battle is already underway.");
-    private static readonly TextObject SimulationUnderwayTooltip = new("{=!}A battle simulation is already underway.");
-    private static readonly TextObject EncounterUnavailableTooltip = new("{=!}The battle encounter is no longer available.");
-    internal static readonly TextObject BattleNotReadyTooltip = new("{=!}Waiting for the server to set up the battle.");
+    private static readonly TextObject MissionUnderwayTooltip = new("{=str_coop_encounter_battle_underway}A battle is already underway.");
+    private static readonly TextObject SimulationUnderwayTooltip = new("{=str_coop_encounter_simulation_underway}A battle simulation is already underway.");
+    private static readonly TextObject EncounterUnavailableTooltip = new("{=str_coop_encounter_no_longer_available}The battle encounter is no longer available.");
+    internal static readonly TextObject BattleNotReadyTooltip = new("{=str_coop_encounter_battle_not_ready}Waiting for the server to set up the battle.");
     private static readonly TextObject LowMoraleTooltip = new("{=xnRtINwH}Your men lack the courage to continue the battle without you. (Low Morale)");
     private static readonly TextObject WoundedTooltip = new("{=UL8za0AO}You are wounded.");
     private static readonly TextObject RaftTooltip = new("{=x9ePfpw5}You are on a raft, in desperate circumstances, and cannot fight");

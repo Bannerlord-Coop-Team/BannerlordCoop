@@ -1,7 +1,7 @@
 ﻿using Common;
 using Common.BattleBenchmark;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Data;
 using Common.Network.Session;
@@ -140,6 +140,8 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
 
         netManager = new NetManager(this)
         {
+            // Pools each received reader after its callback, so receive paths must copy what they keep.
+            AutoRecycle = true,
             NatPunchEnabled = true,
             DisconnectTimeout = (int)Config.DisconnectTimeout.TotalMilliseconds,
             PingInterval = (int)Config.PingInterval.TotalMilliseconds,

@@ -1,8 +1,9 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
+using GameInterface.Localization;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Locations.Conversations.Patches;
 using GameInterface.Services.Locations.Messages.Conversation;
@@ -15,6 +16,7 @@ using System;
 using System.Collections.Concurrent;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Locations.Conversations.Handlers;
 
@@ -258,12 +260,13 @@ internal class LocationConversationHandler : IHandler
         network.SendAll(new NetworkPlayerInteractionEnded(targetPartyId, isLocationInteraction: true));
     }
 
+    /// <summary>The player's hero name, or null when unknown so the client shows its localized fallback.</summary>
     private string GetPlayerName(NetPeer peer)
     {
-        if (!playerManager.TryGetPlayer(peer, out var player)) return "Another player";
-        if (!tracker.ObjectManager.TryGetObject<Hero>(player.HeroId, out var hero)) return "Another player";
+        if (!playerManager.TryGetPlayer(peer, out var player)) return null;
+        if (!tracker.ObjectManager.TryGetObject<Hero>(player.HeroId, out var hero)) return null;
 
-        return hero.Name?.ToString() ?? "Another player";
+        return hero.Name?.ToString();
     }
 
     /// <summary>
@@ -276,7 +279,7 @@ internal class LocationConversationHandler : IHandler
         if (now - lastBlockedMessageUtc < BlockedMessageCooldown) return;
         lastBlockedMessageUtc = now;
 
-        InformationManager.DisplayMessage(new InformationMessage(
-            "You cannot talk to this character while another player is talking to them"));
+        var characterBusy = new TextObject("{=str_coop_location_character_busy}You cannot talk to this character while another player is talking to them");
+        InformationText.Show(characterBusy);
     }
 }

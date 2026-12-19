@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 namespace GameInterface.Utils.NetworkEvents
 {
     public abstract record GenericNetworkEvent<TInstance, TValue> : IEvent

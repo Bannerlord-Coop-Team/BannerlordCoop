@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.Entity;

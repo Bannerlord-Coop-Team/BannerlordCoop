@@ -1,4 +1,4 @@
-using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Services.Tournaments.Data;
 using ProtoBuf;
 
@@ -161,6 +161,22 @@ public readonly struct NetworkRequestTournamentBet : ICommand
         MatchId = matchId;
         Amount = amount;
         Sequence = sequence;
+    }
+}
+
+/// <summary>Server debug request to stall AI in one live tournament match.</summary>
+[ProtoContract(SkipConstructor = true)]
+public readonly struct NetworkStallTournamentAi : ICommand
+{
+    [ProtoMember(1)]
+    public readonly string SessionId;
+    [ProtoMember(2)]
+    public readonly string MatchId;
+
+    public NetworkStallTournamentAi(string sessionId, string matchId)
+    {
+        SessionId = sessionId;
+        MatchId = matchId;
     }
 }
 

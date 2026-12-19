@@ -44,6 +44,6 @@ public class EncounterAttackConditionPatch
     internal static void AllowWoundedAttack(MenuCallbackArgs args)
     {
         args.IsEnabled = true;
-        args.Tooltip = new TextObject("You are wounded - but you can still fight.");
+        args.Tooltip = new TextObject("{=str_coop_encounter_wounded_can_fight}You are wounded - but you can still fight.");
     }
 }

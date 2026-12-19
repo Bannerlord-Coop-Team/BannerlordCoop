@@ -5,7 +5,7 @@ using Common.Serialization;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 #if DEBUG
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using HarmonyLib;
 using Missions.Battles;

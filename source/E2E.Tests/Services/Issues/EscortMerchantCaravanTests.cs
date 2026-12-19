@@ -1,7 +1,7 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using E2E.Tests.Environment.Instance;
@@ -676,7 +676,14 @@ public class EscortMerchantCaravanTests : IDisposable
             Assert.True(Server.ObjectManager.TryGetObject<Hero>(scenario.NotableId, out var giver));
             Assert.True(Server.ObjectManager.TryGetObject<Hero>(replacementId, out var replacement));
             using (new AllowedThread()) giver.ChangeState(Hero.CharacterStates.Dead);
-            Campaign.Current.IssueManager.ChangeIssueOwner(giver.Issue, replacement);
+            var issue = giver.Issue;
+            CampaignEvents.HeroKilledEvent.AddNonSerializedListener(this, (victim, _, _, _) =>
+            {
+                Campaign.Current.IssueManager.ChangeIssueOwner(victim.Issue, replacement);
+                Assert.Same(issue, victim.Issue);
+            });
+            CampaignEventDispatcher.Instance.OnHeroKilled(giver, null,
+                KillCharacterAction.KillCharacterActionDetail.DiedOfOldAge, false);
             Assert.Null(replacement.Issue);
         });
         Owner.Call(() => Assert.True(ownerQuest.IsFinalized));

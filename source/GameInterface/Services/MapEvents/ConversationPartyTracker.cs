@@ -1,10 +1,11 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.ObjectManager;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.MapEvents;
 
@@ -13,9 +14,8 @@ namespace GameInterface.Services.MapEvents;
 /// Also remembers which server-detected deferrals were logged, so each is logged once per blocking conversation.
 /// </summary>
 /// <remarks>
-/// One engagement per player, and one player per target: a party someone else already holds cannot be engaged,
-/// hostile or not. Every server-side consequence of a map conversation is authorised only as "this peer holds an
-/// engagement with this party", so a shared hold would let two players each apply the same one-shot outcome.
+/// One engagement per player and one player per target, so two players cannot apply the same one-shot outcome.
+/// See <see cref="HoldsPartyOrItsArmy(object, string, string, string)"/>.
 /// </remarks>
 internal sealed class ConversationPartyTracker : IHandler
 {
@@ -54,7 +54,7 @@ internal sealed class ConversationPartyTracker : IHandler
 
     /// <summary>
     /// Object manager shared with the engagement guards, so per-frame checks reuse the DI-wired instance instead
-    /// of resolving it from the container on every call. The tracker itself never uses it.
+    /// of resolving it from the container on every call.
     /// </summary>
     internal IObjectManager ObjectManager { get; }
 
@@ -174,11 +174,7 @@ internal sealed class ConversationPartyTracker : IHandler
                 return true;
             }
 
-            // One engager per party. Every server-side consequence of a map conversation is validated
-            // only as "this peer holds an engagement with this party" (LordBarterHandler,
-            // PeaceBarterHandler, MarriageBarterHandler, BanditBarterHandler), so a shared hold lets
-            // two players each apply the same one-shot outcome - e.g. two players persuading the same
-            // lord, both paying, and the lord defecting twice.
+            // One player per target, see the class remarks.
             if (engagements.Values.Any(x => x.PartyId == partyId)) return false;
 
             engagements.Add(engagerKey, new Engagement(
@@ -253,6 +249,36 @@ internal sealed class ConversationPartyTracker : IHandler
         {
             engagement = engagements.Values.FirstOrDefault(x => x.PartyId == partyId);
             return engagement.PartyId != null;
+        }
+    }
+
+    /// <summary>Must run on the game thread: reads the party's live army attachment.</summary>
+    public bool HoldsPartyOrItsArmy(object engagerKey, PartyBase engagerParty, PartyBase party)
+    {
+        var leader = party.MobileParty?.AttachedTo?.Party;
+        string leaderPartyId = null;
+        return ObjectManager.TryGetId(engagerParty, out var engagerPartyId) &&
+               ObjectManager.TryGetId(party, out var partyId) &&
+               (leader == null || ObjectManager.TryGetId(leader, out leaderPartyId)) &&
+               HoldsPartyOrItsArmy(engagerKey, engagerPartyId, partyId, leaderPartyId);
+    }
+
+    /// <summary>
+    /// Checks whether the engagement belongs to the given peer and engager party and holds the target.
+    /// Vanilla's army menu talks to attached members while the hold stays on the leader, so the
+    /// leader's hold also covers an attached member unless another player holds that member directly.
+    /// </summary>
+    public bool HoldsPartyOrItsArmy(object engagerKey, string engagerPartyId, string partyId, string leaderPartyId)
+    {
+        if (engagerKey == null || engagerPartyId == null || partyId == null) return false;
+
+        lock (stateLock)
+        {
+            if (!engagements.TryGetValue(engagerKey, out var held) || held.EngagerPartyId != engagerPartyId) return false;
+            if (held.PartyId == partyId) return true;
+            if (leaderPartyId == null || held.PartyId != leaderPartyId) return false;
+
+            return !engagements.Values.Any(engagement => engagement.PartyId == partyId);
         }
     }
 

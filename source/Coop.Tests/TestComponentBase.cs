@@ -1,7 +1,7 @@
 ﻿using GameInterface.Services.UI.PlayerList;
 using Autofac;
 using Common.Commands;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Serialization;
 using Common.Tests.Utils;
@@ -13,6 +13,7 @@ using Coop.Core.Server.Services.Save;
 using Coop.Tests.Mocks;
 using GameInterface.AutoSync;
 using GameInterface.Configuration;
+using GameInterface.Services.AdvancedStart.Interfaces;
 using GameInterface.CoopSessionData;
 using GameInterface.Registry;
 using GameInterface.Registry.Auto;
@@ -30,6 +31,7 @@ using GameInterface.Services.Education.Interfaces;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.Locations.Hosting;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Participation;
@@ -123,6 +125,7 @@ internal abstract class TestComponentBase
         builder.RegisterInstance(modConfig.Object).As<IModConfig>().SingleInstance();
         RegisterMock<IAutoSyncPatchCollector>(builder);
         RegisterMock<IHeroInterface>(builder);
+        RegisterMock<IAdvancedStartInterface>(builder);
         RegisterMock<IModuleInfoProvider>(builder);
         RegisterMock<IModuleNameProvider>(builder);
         RegisterMock<IRegistryManager>(builder);
@@ -173,6 +176,9 @@ internal abstract class TestComponentBase
         RegisterMock<IBattleShipFateLedger>(builder);
         RegisterMock<IBattleShipFateApplier>(builder);
         RegisterMock<INavalNpcFleetAttemptTracker>(builder);
+        // ServerBattleCompletionHandler holds a refused finalize back while the battle mode is busy.
+        RegisterMock<IStalledMapEventResolver>(builder);
+        RegisterMock<IServerMapEventFinalizer>(builder);
         // LocationHostHandler (MissionModule, auto-activated) needs its registry the same way.
         RegisterMock<ILocationHostRegistry>(builder);
         // AgentHitSoundFixtureHandler (MissionModule, auto-activated in DEBUG) needs the args factory,

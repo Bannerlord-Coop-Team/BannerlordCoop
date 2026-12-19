@@ -1,4 +1,5 @@
 ﻿using GameInterface.AutoSync;
+using GameInterface.Services.Addons;
 using HarmonyLib;
 using Moq;
 using System;
@@ -30,17 +31,42 @@ public class GameInterfacePatchAllTests
         try
         {
             patchCategory.Apply(harmony);
-            AssertContributedPatchCount(harmony, 1);
+            AssertPatchCount(harmony, nameof(ContributedPatchTarget), 1);
 
             CreateGameInterface(harmony, patchCategory).PatchAll();
 
-            AssertContributedPatchCount(harmony, 1);
+            AssertPatchCount(harmony, nameof(ContributedPatchTarget), 1);
             installer.Verify(i => i.Install(It.IsAny<Harmony>()), Times.Never);
             autoSyncPatcher.Verify(p => p.RebindHandlers(), Times.Once);
         }
         finally
         {
             harmony.UnpatchAll(harmony.Id);
+        }
+    }
+
+    // Applied before AutoSync, a game start patch would have the unpatched setters inlined into its target.
+    [Fact]
+    public void PatchAll_LeavesAContributedGameStartedCategoryForGameStart()
+    {
+        Harmony harmony = CreateHarmony(nameof(PatchAll_LeavesAContributedGameStartedCategoryForGameStart));
+        var contributed = new HarmonyPatchCategoryRegistration(
+            typeof(GameInterfacePatchAllTests).Assembly, GameInterface.HARMONY_GAME_STARTED_CATEGORY);
+        GameInterface gameInterface = CreateGameInterface(harmony, contributed);
+
+        try
+        {
+            gameInterface.PatchAll();
+            Assert.False(Harmony.HasAnyPatches(harmony.Id));
+
+            gameInterface.PatchGameStarted();
+            AssertPatchCount(harmony, nameof(GameStartedPatchTarget), 1);
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            // Process-wide, so a later test would otherwise find its game start patches skipped.
+            GameInterface.gameStartedPatchesApplied = false;
         }
     }
 
@@ -141,7 +167,8 @@ public class GameInterfacePatchAllTests
             Mock.Of<IAutoSyncPatchCollector>(),
             autoSyncPatcher.Object,
             installer.Object,
-            patchCategories);
+            patchCategories,
+            Array.Empty<AddonPatchRegistration>());
 
     // The failure latch is process-wide and keyed by harmony id, so every test needs its own.
     private static Harmony CreateHarmony(string testName) => new($"{testName}.{Guid.NewGuid()}");
@@ -152,10 +179,10 @@ public class GameInterfacePatchAllTests
             AccessTools.Method(typeof(GameInterfacePatchAllTests), nameof(InstallPatchTarget)),
             prefix: new HarmonyMethod(AccessTools.Method(typeof(GameInterfacePatchAllTests), nameof(NoOpPrefix))));
 
-    // Counts the contributed category's prefixes owned by harmony.
-    private static void AssertContributedPatchCount(Harmony harmony, int expected)
+    // Counts the target's prefixes owned by harmony.
+    private static void AssertPatchCount(Harmony harmony, string targetName, int expected)
     {
-        var target = AccessTools.Method(typeof(GameInterfacePatchAllTests), nameof(ContributedPatchTarget));
+        var target = AccessTools.Method(typeof(GameInterfacePatchAllTests), targetName);
         var patchInfo = Harmony.GetPatchInfo(target);
 
         Assert.Equal(expected, patchInfo.Prefixes.Count(patch => patch.owner == harmony.Id));
@@ -171,6 +198,10 @@ public class GameInterfacePatchAllTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int ContributedPatchTarget(int value) => patchTargetValue = value;
 
+    // Target of the contributed game start patch.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int GameStartedPatchTarget(int value) => patchTargetValue = value;
+
     // Prefix used by the faked install patch.
     private static void NoOpPrefix()
     {
@@ -182,6 +213,20 @@ public class GameInterfacePatchAllTests
     [HarmonyPatch(typeof(GameInterfacePatchAllTests), nameof(ContributedPatchTarget))]
     [HarmonyPatchCategory(ContributedPatchCategory)]
     private static class ContributedPatch
+    {
+        // Does nothing; only its presence is counted.
+        [HarmonyPrefix]
+        private static void Prefix()
+        {
+        }
+    }
+
+    /// <summary>
+    /// Game start patch contributed through a <see cref="HarmonyPatchCategoryRegistration"/>.
+    /// </summary>
+    [HarmonyPatch(typeof(GameInterfacePatchAllTests), nameof(GameStartedPatchTarget))]
+    [HarmonyPatchCategory(GameInterface.HARMONY_GAME_STARTED_CATEGORY)]
+    private static class ContributedGameStartedPatch
     {
         // Does nothing; only its presence is counted.
         [HarmonyPrefix]

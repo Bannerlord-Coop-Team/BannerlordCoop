@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.PacketHandlers;
 using Common.Serialization;
 using Common.Util;
@@ -626,6 +626,29 @@ public class WeaponPickupSyncTests
                 isRemoved,
                 isDeactivated,
                 isGameEntityValid));
+    }
+
+    // A shield keeps its hit points in the field ammo uses for its amount, so a damaged shield swapped for a healthier
+    // copy of the same item would look like a refill without the ammo check.
+    [Fact]
+    public void WeaponPickedup_DamagedShieldSwapForHealthierCopy_IsNotStackedOntoSlot()
+    {
+        var shield = MissileShotReplayTests.CreateItem("pickup_shield", WeaponClass.LargeShield,
+            WeaponFlags.HasHitPoints, usingTableau: false);
+        shield.PrimaryWeapon.MaxDataValue = 100;
+        var damaged = new MissionWeapon(shield, null, null) { HitPoints = 40 };
+        var healthier = new MissionWeapon(shield, null, null);
+
+        var swap = new WeaponPickedup(null!, null!, EquipmentIndex.Weapon0, shield, null!, null!, default,
+            previousSlotAmount: damaged.HitPoints,
+            previousWorldItemAmount: healthier.HitPoints,
+            resultingSlotAmount: healthier.HitPoints,
+            resultingWorldItemAmount: 0,
+            worldItemConsumed: true,
+            resultingSlotWeapon: healthier,
+            previousSlotWeapon: damaged);
+
+        Assert.False(swap.StackedOntoSlot);
     }
 
     [Fact]

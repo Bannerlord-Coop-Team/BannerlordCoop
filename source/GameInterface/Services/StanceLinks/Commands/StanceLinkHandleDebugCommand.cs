@@ -1,8 +1,8 @@
 ﻿#if DEBUG
 using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.Network;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using HarmonyLib;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.StanceLinks.Messages;

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <strings>
-    <string id="str_coop_server_managed_player_received_damage" text="Managing this option is disabled on clients; the server does this." />
-    <string id="str_coop_wanderer_alley_orders" text="Do you have any orders for your alley, {?PLAYER.GENDER}madam{?}sir{\?}" />
-    <string id="str_coop_cannot_execute_heroes" text="Executing heroes has been disabled by the host."/>
-    <string id="str_coop_cannot_execute_players" text="Executing player heroes has been disabled by the host."/>
-    <string id="str_coop_cannot_execute_player_clan_members" text="Executing members of other players' clans has been disabled by the host."/>
+    <string id="str_coop_server_managed_player_received_damage" text="{=str_coop_server_managed_player_received_damage}Managing this option is disabled on clients; the server does this." />
+    <string id="str_coop_wanderer_alley_orders" text="{=str_coop_wanderer_alley_orders}Do you have any orders for your alley, {?PLAYER.GENDER}madam{?}sir{\?}" />
+    <string id="str_coop_cannot_execute_heroes" text="{=str_coop_cannot_execute_heroes}Executing heroes has been disabled by the host."/>
+    <string id="str_coop_cannot_execute_players" text="{=str_coop_cannot_execute_players}Executing player heroes has been disabled by the host."/>
+    <string id="str_coop_cannot_execute_player_clan_members" text="{=str_coop_cannot_execute_player_clan_members}Executing members of other players' clans has been disabled by the host."/>
     <string id="str_coop_clan_players" text="{=str_coop_clan_players}Players" />
     <string id="str_coop_clan_other_families" text="{=str_coop_clan_other_families}Other Families" />
     <string id="str_coop_clan_player" text="{=str_coop_clan_player}Player" />
@@ -86,6 +86,7 @@
     <string id="str_coop_marriage_accept" text="{=str_coop_marriage_accept}Accept proposal" />
     <string id="str_coop_marriage_accepted" text="{=str_coop_marriage_accepted}Marriage proposal accepted." />
     <string id="str_coop_marriage_declined" text="{=str_coop_marriage_declined}Marriage proposal declined." />
+    <string id="str_coop_trade_or_peace_request" text="{=str_coop_trade_or_peace_request}Let us discuss trade or peace." />
     <string id="str_coop_map_tracking_request" text="{=str_coop_map_tracking_request}We should keep track of each other." />
     <string id="str_coop_map_tracking_stop" text="{=str_coop_map_tracking_stop}I no longer wish to keep track of each other." />
     <string id="str_coop_map_tracking_accepted" text="{=str_coop_map_tracking_accepted}You are now tracking each other on the map." />
@@ -161,5 +162,25 @@
     <string id="str_coop_prison_break_player_prisoner" text="{=str_coop_prison_break_player_prisoner}Players can't be broken out of prison." />
     <string id="str_coop_prison_break_in_progress" text="{=str_coop_prison_break_in_progress}Another player is breaking a prisoner out of this dungeon." />
     <string id="str_coop_battle_wreckage_in_use" text="{=str_coop_battle_wreckage_in_use}You cannot investigate this wreckage while another player is investigating it." />
+    <string id="str_coop_advanced_start_world_started" text="{=str_coop_advanced_start_world_started}Only available before the campaign is first resumed." />
+    <string id="str_coop_advanced_start_kingdom_ruled" text="{=str_coop_advanced_start_kingdom_ruled}Another player already rules this kingdom." />
+    <string id="str_coop_advanced_start_kingdom_missing" text="{=str_coop_advanced_start_kingdom_missing}This kingdom isn't part of this world." />
+    <string id="str_coop_advanced_start_no_kingdom" text="{=str_coop_advanced_start_no_kingdom}No kingdom in this world can take this start." />
+    <string id="str_coop_advanced_start_default_off" text="{=str_coop_advanced_start_default_off}The host only offers this start when no other start can be picked." />
+    <string id="str_coop_advanced_start_default_description" text="{=str_coop_advanced_start_default_description}Join the server with the standard sandbox start." />
+    <string id="str_coop_advanced_start_options_description" text="{=str_coop_advanced_start_options_description}Pick from the starts the host allows on this server." />
+    <string id="str_coop_advanced_start_options_note" text="{=str_coop_advanced_start_options_note}Starts that change the world, like ruling a kingdom, can only be picked before the campaign is first resumed." />
+    <string id="str_coop_advanced_start_locked_title" text="{=str_coop_advanced_start_locked_title}Starting option not available" />
+    <string id="str_coop_advanced_start_locked_text" text="{=str_coop_advanced_start_locked_text}{OPTION} can't be picked. {REASON}" />
+    <string id="str_coop_advanced_start_leave_title" text="{=str_coop_advanced_start_leave_title}Leave the server?" />
+    <string id="str_coop_advanced_start_leave_text" text="{=str_coop_advanced_start_leave_text}Your new character will be lost and you will return to the main menu." />
+    <string id="str_coop_advanced_start_leave_confirm" text="{=str_coop_advanced_start_leave_confirm}Leave" />
+    <string id="str_coop_advanced_start_resume_title" text="{=str_coop_advanced_start_resume_title}Start the campaign?" />
+    <string id="str_coop_advanced_start_resume_text" text="{=str_coop_advanced_start_resume_text}Once time starts, players who join later can no longer pick starting options that change the world. Make sure everyone who wants one has joined first." />
+    <string id="str_coop_advanced_start_resume_confirm" text="{=str_coop_advanced_start_resume_confirm}Start" />
+    <string id="str_coop_advanced_start_resume_wait" text="{=str_coop_advanced_start_resume_wait}Wait" />
+    <string id="str_campaign_starting_options_category_name.coop" text="{=str_coop_advanced_start_category}Co-op Extras" />
+    <string id="str_campaign_starting_options_name.CoopSiblings" text="{=str_coop_advanced_start_siblings}Siblings" />
+    <string id="str_campaign_starting_options_description.CoopSiblings" text="{=str_coop_advanced_start_siblings_description}Start with this many adult brothers and sisters in your party." />
     <!-- Add other custom text here in the future-->
 </strings>

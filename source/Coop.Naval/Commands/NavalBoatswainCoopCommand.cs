@@ -1,6 +1,6 @@
 ﻿#if DEBUG
 using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface.Services.ObjectManager;
 using NavalDLC.CharacterDevelopment;
 using System.Globalization;

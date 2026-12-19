@@ -1,5 +1,6 @@
 ﻿using Common.Logging;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.CoopSessionData;
 using GameInterface.Services.Clans.Extensions;

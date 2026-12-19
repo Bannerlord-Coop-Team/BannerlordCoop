@@ -82,6 +82,38 @@
     // Toggle auto allocation of perks for members of player clans.
     "autoAllocateClanMemberPerks": false
   },
+
+  // Advanced starting options offered to a player creating a new character on join.
+  "advancedStart": {
+    // (Default) true: A joining player picks between the default start and the start types below.
+    // false: The window never shows and everyone gets the default start.
+    "enabled": true,
+
+    // false hides a start type from the window.
+    // When "default" is false it will only be unavailable if at least one other start type is available.
+    // trader, mercenary, vassal, king, fleetAdmiral and merchantVenturer change the world (workshops, fiefs, kingdom rulers, wars)
+    // so they can only be picked before the campaign is first resumed.
+    // fleetAdmiral and merchantVenturer are only offered when War Sails is enabled.
+    "default": true,
+    "outlaw": true,
+    "beggar": true,
+    "trader": true,
+    "mercenary": true,
+    "vassal": true,
+    "king": true,
+    "fleetAdmiral": true,
+    "merchantVenturer": true,
+
+    // War Sails only. Set whether a joining player can tick a personal trade ship on top of whichever start they pick.
+    // (Default) true: Provides a starting ship.
+    // false: Hides the option.
+    "personalShip": true,
+
+    // The most adult brothers and sisters a joining player can start with in their party.
+    // Default is 3, at most 10. Set to 0 to hide the option.
+    "maxSiblings": 3
+  },
+
   "modOptions": {
     // Enables proximity voice for every player. Runtime changes are session-only.
     "voiceEnabled": true,
@@ -146,6 +178,13 @@
     // true: The server refuses AI war proposals and alliance calls to war against a player-ruled kingdom or an independent player clan while none of its players are online.
     // Existing wars, rebellions, votes already in progress and player-proposed wars are not affected.
     "blockAiWarDeclarationsOnOfflinePlayers": false,
+
+    // Pause AI sieges and raids by and against players who are offline, so they come back to the map as they left it.
+    // (Default) false: AI parties besiege and raid as in vanilla.
+    // true: While no player of a player clan's kingdom is online (or of the clan itself when it has no kingdom), AI parties don't start a siege or raid on that side's towns, castles or villages, and that side's own AI parties don't start one either.
+    // In a kingdom ruled by a player, the AI lords count as part of that side.
+    // Parties already besieging or raiding a fief when the last player logs off carry on.
+    "blockAiSiegesAndRaidsForOfflinePlayers": false,
 
     // Set grace period (hours) for AI parties to be able to join battles involving players.
     // Default is 6, meaning AI parties can only join a player battle within 6 hours of it starting.

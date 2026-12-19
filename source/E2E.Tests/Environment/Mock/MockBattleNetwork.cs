@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network.Session;
 using Common.PacketHandlers;
 using Common.Tests.Utils;
@@ -18,6 +18,18 @@ public sealed class DirectPacketSend
     {
         ControllerId = controllerId;
         Packet = packet;
+    }
+}
+
+public sealed class DirectMessageSend
+{
+    public string ControllerId { get; }
+    public IMessage Message { get; }
+
+    public DirectMessageSend(string controllerId, IMessage message)
+    {
+        ControllerId = controllerId;
+        Message = message;
     }
 }
 
@@ -50,6 +62,7 @@ public class MockBattleNetwork : IBattleNetwork
     public MessageCollection NetworkSentMessages { get; } = new MessageCollection();
     public PacketCollection NetworkSentPackets { get; } = new PacketCollection();
     public List<DirectPacketSend> DirectPacketSends { get; } = new();
+    public List<DirectMessageSend> DirectMessageSends { get; } = new();
     public List<SerializedPacketSend> SerializedPacketSends { get; } = new();
     public int MaxUnreliablePayloadBytes { get; set; } = 1000;
     public Dictionary<string, int> ControllerPayloadBytes { get; } = new();
@@ -95,6 +108,7 @@ public class MockBattleNetwork : IBattleNetwork
     public void Send(string controllerId, IMessage message)
     {
         NetworkSentMessages.Add(message);
+        DirectMessageSends.Add(new DirectMessageSend(controllerId, message));
         if (RouteMessages)
             router.Send(this, controllerId, message);
     }

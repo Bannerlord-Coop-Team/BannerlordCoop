@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Messages;
 using Common.Util;
 using GameInterface.Configuration;
@@ -85,7 +85,8 @@ internal sealed class PostBattleScreens : IHandler
     internal bool IsProtectedFrom(MobileParty target, MobileParty attacker)
     {
         var amnestySeconds = ModConfigProvider.ModOptions.PostBattleAiAmnestySeconds;
-        if (amnestySeconds <= 0 || target == null || attacker == null || target.MapEvent != null) return false;
+        if (amnestySeconds <= ModOptionsData.DisabledPostBattleAiAmnestySeconds ||
+            target == null || attacker == null || target.MapEvent != null) return false;
         if (attacker.IsPlayerParty() || !parties.TryGetValue(target, out var entry)) return false;
         if (entry.LeftAt == null || UtcNow() < entry.LeftAt.Value.AddSeconds(amnestySeconds)) return true;
 
@@ -120,7 +121,7 @@ internal sealed class PostBattleScreens : IHandler
             if (!parties.TryGetValue(party, out var entry) || entry.LeftAt != null || entry.MapEventId != finishedMapEventId)
                 return;
 
-            if (ModConfigProvider.ModOptions.PostBattleAiAmnestySeconds > 0)
+            if (ModConfigProvider.ModOptions.PostBattleAiAmnestySeconds > ModOptionsData.DisabledPostBattleAiAmnestySeconds)
                 parties[party] = new Entry(entry.MapEventId, entry.EnteredAt, UtcNow());
             else
                 parties.Remove(party);

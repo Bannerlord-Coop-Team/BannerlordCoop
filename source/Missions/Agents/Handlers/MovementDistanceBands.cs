@@ -19,8 +19,11 @@ public interface IMovementDistanceBands
     /// </summary>
     MovementDistanceBand Classify(float? distance, float agentSpeed, float focusSpeed, MovementDistanceBand previous);
 
-    /// <summary>Whether a changed pose in this band must wait, given the time since its last send.</summary>
-    bool IsHeld(MovementDistanceBand band, bool isMount, float secondsSinceLastSend);
+    /// <summary>
+    /// Whether a changed pose in this band must wait, given the time since its last send. <paramref name="carriesHorse"/>
+    /// is a loose horse's movement or a rider's, which carries its horse.
+    /// </summary>
+    bool IsHeld(MovementDistanceBand band, bool carriesHorse, float secondsSinceLastSend);
 }
 
 /// <inheritdoc cref="IMovementDistanceBands"/>
@@ -35,7 +38,7 @@ public sealed class MovementDistanceBands : IMovementDistanceBands
 
     public const float MidIntervalSeconds = 1f / 20f;
     public const float FarIntervalSeconds = 1f / 10f;
-    // Mounted puppets ease toward their last target, so far mounts stay at 20 Hz instead of dropping to 10 Hz.
+    // A ridden horse eases toward its last target, so it surges and stalls at 10 Hz; all horses stay at 20 Hz.
     public const float MountFarIntervalSeconds = 1f / 20f;
     // Lets bulk-tick jitter through, so a 20 Hz band doesn't slip onto every third 40 Hz tick.
     public const float IntervalSlack = 0.9f;
@@ -55,19 +58,19 @@ public sealed class MovementDistanceBands : IMovementDistanceBands
         return effective < farEdge ? MovementDistanceBand.Mid : MovementDistanceBand.Far;
     }
 
-    public bool IsHeld(MovementDistanceBand band, bool isMount, float secondsSinceLastSend)
+    public bool IsHeld(MovementDistanceBand band, bool carriesHorse, float secondsSinceLastSend)
     {
-        return secondsSinceLastSend < GetMinimumInterval(band, isMount) * IntervalSlack;
+        return secondsSinceLastSend < GetMinimumInterval(band, carriesHorse) * IntervalSlack;
     }
 
-    private static float GetMinimumInterval(MovementDistanceBand band, bool isMount)
+    private static float GetMinimumInterval(MovementDistanceBand band, bool carriesHorse)
     {
         switch (band)
         {
             case MovementDistanceBand.Mid:
                 return MidIntervalSeconds;
             case MovementDistanceBand.Far:
-                return isMount ? MountFarIntervalSeconds : FarIntervalSeconds;
+                return carriesHorse ? MountFarIntervalSeconds : FarIntervalSeconds;
             default:
                 return 0f;
         }

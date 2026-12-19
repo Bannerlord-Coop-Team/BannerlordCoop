@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Tests.Utils;
 using GameInterface.Services.MapEvents;
 using Missions;
@@ -862,7 +862,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         int hostEpoch,
         string senderControllerId = "host",
         int authorityRevision = 0)
-        => new(ladderId, new SiegeLadderMotion(-1f, -1f, 0, 0f, MatrixFrame.Identity, -1, -1000f),
+        => new(ladderId, new SiegeLadderMotion(-1f, -1f, 0, 0f, MatrixFrame.Identity, -1, -1000f, Vec3.Zero),
             hostEpoch, senderControllerId, authorityRevision);
 
     private Dictionary<int, string> ClaimedMachines()

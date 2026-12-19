@@ -1,10 +1,11 @@
 # Porting co-op to Bannerlord v1.5.x
 
-This page records what changed between Bannerlord v1.4.8 and v1.5.7 (the branch was ported to v1.5.3,
-then v1.5.4, built unchanged on v1.5.5, was ported to v1.5.6, and now builds against v1.5.7) and how
-co-op follows it on the
-`bannerlord-1.5.x` branch. `development` stays on v1.4.8. Use it to review the port, and as a
-checklist when porting other code that runs against the game, such as the dedicated server. The
+This page records what changed between Bannerlord v1.4.8 and v1.5.7 and how co-op adapted on the
+`bannerlord-1.5.x` branch. The branch was ported to v1.5.3, then v1.5.4, built unchanged on v1.5.5,
+was ported to v1.5.6, and then built against v1.5.7. `development` builds against the game version
+in the [CI image tag](../../.github/workflows/pull_request.yml). Use this page to review the port
+and as a checklist when porting other code that runs against the game, such as the dedicated
+server. The
 epic #3836 tracks the v1.5 work that remains. Each port commit body lists its changes.
 
 ## Engine changes and how co-op follows them
