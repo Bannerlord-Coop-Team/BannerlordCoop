@@ -91,7 +91,7 @@ public abstract class MapEventTestBase : IDisposable
         .ToList();
 
     /// <summary>Sends <paramref name="request"/> to the server as <paramref name="peer"/>, expects it accepted and returns the mission starts it sent.</summary>
-    protected NetworkStartAttackMission[] RequestAttack(NetPeer peer, NetworkBattleStartRequest request)
+    private protected NetworkStartAttackMission[] RequestAttack(NetPeer peer, NetworkBattleStartRequest request)
     {
         var disabledMethods = MapEventDisabledMethods
             .Append(AccessTools.PropertyGetter(typeof(MBGameManager), nameof(MBGameManager.UnitSpawnPrioritization)))

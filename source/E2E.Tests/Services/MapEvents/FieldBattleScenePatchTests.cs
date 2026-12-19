@@ -1,4 +1,5 @@
-﻿using E2E.Tests.Environment.Instance;
+﻿using Common.Util;
+using E2E.Tests.Environment.Instance;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -115,14 +116,14 @@ public class FieldBattleScenePatchTests : MapEventTestBase
             map.Setup(scene => scene.GetMapPatchAtPosition(in battlePosition)).Returns(RequesterPatch);
             try
             {
-                mapEvent.Position = battlePosition;
+                using (new AllowedThread()) mapEvent.Position = battlePosition;
                 campaign._mapSceneWrapper = map.Object;
                 result = action();
             }
             finally
             {
                 campaign._mapSceneWrapper = previousScene;
-                mapEvent.Position = previousPosition;
+                using (new AllowedThread()) mapEvent.Position = previousPosition;
             }
         }, MapEventDisabledMethods);
         return result;
@@ -154,8 +155,8 @@ public class FieldBattleScenePatchTests : MapEventTestBase
         });
 
         var manager = new GameSceneDataManager();
-        manager._singleplayerBattleScenes.Add(Scene(IndexZeroScene, 0, isNaval: false));
-        manager._singleplayerBattleScenes.Add(Scene(IndexFiveScene, 5, isNaval: false));
+        manager._singleplayerBattleScenes.Add(Scene(IndexZeroScene, 0));
+        manager._singleplayerBattleScenes.Add(Scene(IndexFiveScene, 5));
         GameSceneDataManager.Instance = manager;
 
         try
@@ -175,7 +176,7 @@ public class FieldBattleScenePatchTests : MapEventTestBase
         }
     }
 
-    private static SingleplayerBattleSceneData Scene(string sceneId, int mapIndex, bool isNaval) =>
+    private static SingleplayerBattleSceneData Scene(string sceneId, int mapIndex) =>
         new(sceneId, TerrainType.Plain, new List<TerrainType> { TerrainType.Plain }, ForestDensity.None,
-            new List<int> { mapIndex }, isNaval);
+            new List<int> { mapIndex }, false);
 }
