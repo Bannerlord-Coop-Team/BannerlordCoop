@@ -272,11 +272,6 @@ public sealed class MissionEngineFixture : IDisposable
             harmony.Patch(formationEquals,
                 prefix: new HarmonyMethod(AccessTools.Method(typeof(MissionEngineFixture), nameof(Formation_Equals))));
         }
-        // NOTE: the coop adoption path's final step — Formation.SetMovementOrder(MovementOrder.MovementOrderCharge)
-        // — can't run headless: the MovementOrder type initializer builds Timers from Mission.CurrentTime and
-        // reads WorldPosition statics (engine-populated natives), so it NREs, and the static constants are
-        // initonly so they can't be faked after init. That call is therefore swallowed by the coop RunSafe; the
-        // migration test verifies everything UP TO it (AI conversion, formation, AI-control, authority).
     }
 
     /// <summary>Create + register a mock mission for a client. Call inside that client's scope.</summary>
@@ -539,10 +534,15 @@ public sealed class MissionEngineFixture : IDisposable
         return false;
     }
 
-    private static bool Mission_get_PlayerAllyTeam(Mission __instance, ref Team __result)
+    private static bool Mission_get_PlayerAllyTeam(Mission __instance, ref Team? __result)
     {
         if (!MockMission.ForShell(__instance, out var mock)) return true;
-        __result = mock.DefenderTeam.Shell;
+        __result = mock.PlayerTeam?.Side switch
+        {
+            BattleSideEnum.Attacker => mock.AttackerAllyTeam?.Shell,
+            BattleSideEnum.Defender => mock.DefenderAllyTeam?.Shell,
+            _ => null
+        };
         return false;
     }
 
@@ -1329,12 +1329,19 @@ public sealed class MissionEngineFixture : IDisposable
 
     private static bool Agent_SetWeaponAmountInSlot(Agent __instance, EquipmentIndex __0, short __1, bool __2)
     {
-        if (!__2 || !AgentMirror.TryGet(__instance, out var mirror)) return true;
-        var weapon = mirror.Equipment[__0];
-        weapon.Amount = __1;
-        mirror.Equipment[__0] = weapon;
+        if (!__2) return true;
+        return !TrySetMirroredWeaponAmount(__instance, __0, __1);
+    }
+
+    // Sets the slot's amount on the agent's mirror; false when the agent has no mirror.
+    internal static bool TrySetMirroredWeaponAmount(Agent agent, EquipmentIndex slot, short amount)
+    {
+        if (!AgentMirror.TryGet(agent, out var mirror)) return false;
+        var weapon = mirror.Equipment[slot];
+        weapon.Amount = amount;
+        mirror.Equipment[slot] = weapon;
         mirror.ActionAndGuardCallOrder.Add("ammo");
-        return false;
+        return true;
     }
 
     private static bool Agent_GetPrimaryWieldedItemIndex(Agent __instance, ref EquipmentIndex __result)

@@ -20,6 +20,7 @@ namespace GameInterface.Services.Kingdoms
             KingdomElection election,
             IObjectManager objectManager,
             out DecisionOutcome outcome);
+        bool TryGetStatusQuoOutcome(KingdomElection election, out DecisionOutcome outcome);
     }
 
     internal class KingdomDecisionOutcomeResolver : IKingdomDecisionOutcomeResolver
@@ -89,6 +90,21 @@ namespace GameInterface.Services.Kingdoms
                 return true;
             }
 
+            return false;
+        }
+
+        // The "no" outcome of a yes/no decision leaves the kingdom as it is; a claimant or king vote has none.
+        public bool TryGetStatusQuoOutcome(KingdomElection election, out DecisionOutcome outcome)
+        {
+            foreach (DecisionOutcome possibleOutcome in election._possibleOutcomes)
+            {
+                if (!TryGetBooleanOutcome(possibleOutcome, out _, out bool isYes) || isYes) continue;
+
+                outcome = possibleOutcome;
+                return true;
+            }
+
+            outcome = null;
             return false;
         }
 

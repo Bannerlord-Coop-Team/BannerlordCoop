@@ -11,11 +11,13 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using Helpers;
 using LiteNetLib;
+using SandBox;
 using SandBox.BoardGames;
 using SandBox.BoardGames.MissionLogics;
 using SandBox.BoardGames.Pawns;
 using SandBox.BoardGames.Tiles;
 using SandBox.Conversation.MissionLogics;
+using SandBox.Missions.AgentBehaviors;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -225,6 +227,13 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
         {
             completedGames.Remove(logic);
             if (opposingAgent.Controller != AgentControllerType.None) return false;
+
+            if (hero == null)
+            {
+                // Tavern puppets skip the NPC behavior setup, but SetGameOver needs this group to release the opponent.
+                opposingAgent.GetComponent<CampaignAgentComponent>().AgentNavigator.AddBehaviorGroup<InterruptingBehaviorGroup>();
+                return false;
+            }
 
             var notReadyText = new TextObject("{=str_coop_boardgame_player_not_ready}That player is not ready for a board game.");
             InformationText.Show(notReadyText);

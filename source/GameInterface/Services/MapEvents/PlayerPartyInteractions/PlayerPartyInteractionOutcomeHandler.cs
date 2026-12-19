@@ -5,6 +5,7 @@ using GameInterface.Services.AnchorPoints.Interfaces;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans;
 using GameInterface.Services.Heroes.Extensions;
+using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.MapEvents.Data;
@@ -665,7 +666,11 @@ internal class PlayerPartyInteractionOutcomeHandler
         var responderFaction = PlayerPartyPeaceBarterable.GetMapFaction(responderParty);
         if (initiatorFaction == null || responderFaction == null || initiatorFaction == responderFaction) return;
 
-        MakePeaceAction.Apply(initiatorFaction, responderFaction);
+        // Vanilla reads Hero.MainHero.MapFaction before dispatching the peace event.
+        using (new MainHeroSubstitutionScope(initiatorParty.LeaderHero, initiatorParty.MobileParty))
+        {
+            MakePeaceAction.Apply(initiatorFaction, responderFaction);
+        }
     }
 
     private AcceptedTradeOffer BuildAcceptedOffer(

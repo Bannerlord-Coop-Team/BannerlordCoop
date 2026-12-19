@@ -4,6 +4,7 @@ using Common.Network.Coalescing;
 using Coop.Core.Server.Services.Kingdoms;
 using Coop.Core.Server.Services.MobileParties;
 using Coop.Core.Server.Services.Save;
+using GameInterface.Services.AdvancedStart.Interfaces;
 using GameInterface.Services.Heroes.Interfaces;
 using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Validators;
@@ -38,7 +39,8 @@ public class ConnectionContext
         ISteamBanList steamBanList,
         IJoinCampaignBaselineSender joinCampaignBaselineSender,
         IJoinCampaignKingdomBaseLineSender joinCampaignKingdomBaseLineSender,
-        IJoinValidationDenialLog joinValidationDenialLog)
+        IJoinValidationDenialLog joinValidationDenialLog,
+        IAdvancedStartInterface advancedStartInterface)
     {
         MessageBroker = messageBroker;
         Network = network;
@@ -58,6 +60,7 @@ public class ConnectionContext
         JoinCampaignBaselineSender = joinCampaignBaselineSender;
         JoinCampaignKingdomBaseLineSender = joinCampaignKingdomBaseLineSender;
         JoinValidationDenialLog = joinValidationDenialLog;
+        AdvancedStartInterface = advancedStartInterface;
     }
 
     public IMessageBroker MessageBroker { get; }
@@ -81,4 +84,5 @@ public class ConnectionContext
     public IJoinCampaignBaselineSender JoinCampaignBaselineSender { get; }
     public IJoinCampaignKingdomBaseLineSender JoinCampaignKingdomBaseLineSender { get; }
     public IJoinValidationDenialLog JoinValidationDenialLog { get; }
+    public IAdvancedStartInterface AdvancedStartInterface { get; }
 }

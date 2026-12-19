@@ -23,6 +23,7 @@
     {"group":"modOptions","key":"goldFoodInfluenceChangeInBattles","type":"enum","label":"Gold, food and influence changes in battles","availableSince":"0.1.2","values":["Disabled","OneDayMax","Enabled"],"default":"Disabled"},
     {"group":"modOptions","key":"goldFoodInfluenceChangeForDisconnectedPlayers","type":"boolean","label":"Gold, food and influence changes for disconnected players","availableSince":"0.1.2","default":false},
     {"group":"modOptions","key":"blockAiWarDeclarationsOnOfflinePlayers","type":"boolean","label":"Block AI declarations of war against offline players","availableSince":"0.1.6","default":false},
+    {"group":"modOptions","key":"blockAiSiegesAndRaidsForOfflinePlayers","type":"boolean","label":"Block AI sieges and raids by and against offline players","availableSince":"0.1.10","default":false},
     {"group":"modOptions","key":"playerBattleAiJoinWindowHours","type":"integer","label":"Time for AI parties to join player battles (hours)","availableSince":"0.1.2","min":0,"max":2147483647,"default":6},
     {"group":"modOptions","key":"postBattleAiAmnestySeconds","type":"integer","label":"Protection from AI attacks after battle (seconds)","availableSince":"0.1.8","min":0,"max":2147483647,"default":0},
     {"group":"modOptions","key":"speedLimitWhilePlayersInBattle","type":"boolean","label":"Limit speed while players are in battle","availableSince":"0.1.2","default":true},
@@ -53,6 +54,18 @@
     {"group":"voice","key":"mapFullVolumeDistance","type":"number","label":"Map full volume distance","availableSince":"0.1.6","min":0.0,"max":3.4028234663852886E+38,"default":5},
     {"group":"voice","key":"mapMaximumDistance","type":"number","label":"Map maximum voice distance","availableSince":"0.1.6","min":0.0,"max":3.4028234663852886E+38,"greaterThan":"mapFullVolumeDistance","default":20},
     {"group":"voice","key":"sceneFullVolumeDistance","type":"number","label":"Scene full volume distance","availableSince":"0.1.6","min":0.0,"max":3.4028234663852886E+38,"default":10},
-    {"group":"voice","key":"sceneMaximumDistance","type":"number","label":"Scene maximum voice distance","availableSince":"0.1.6","min":0.0,"max":3.4028234663852886E+38,"greaterThan":"sceneFullVolumeDistance","default":50}
+    {"group":"voice","key":"sceneMaximumDistance","type":"number","label":"Scene maximum voice distance","availableSince":"0.1.6","min":0.0,"max":3.4028234663852886E+38,"greaterThan":"sceneFullVolumeDistance","default":50},
+    {"group":"advancedStart","key":"enabled","type":"boolean","label":"Offer advanced starting options","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"default","type":"boolean","label":"Offer the default start","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"outlaw","type":"boolean","label":"Offer the outlaw start","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"beggar","type":"boolean","label":"Offer the beggar start","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"trader","type":"boolean","label":"Offer the trader start","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"mercenary","type":"boolean","label":"Offer the mercenary start","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"vassal","type":"boolean","label":"Offer the vassal start","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"king","type":"boolean","label":"Offer the king start","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"fleetAdmiral","type":"boolean","label":"Offer the fleet admiral start (War Sails)","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"merchantVenturer","type":"boolean","label":"Offer the merchant venturer start (War Sails)","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"personalShip","type":"boolean","label":"Offer a personal ship (War Sails)","availableSince":"0.1.10","default":true},
+    {"group":"advancedStart","key":"maxSiblings","type":"integer","label":"Maximum siblings","availableSince":"0.1.10","min":0,"max":10,"default":3}
   ]
 }

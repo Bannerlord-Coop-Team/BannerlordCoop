@@ -99,6 +99,27 @@ Enrolled competitors:
     <string id="coop_tournament_unsupported" text="合作模式的競技大賽僅支援Bannerlord v1.4.7中的標準格鬥競技大賽。" /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
     <string id="coop_tournament_watch_match" text="觀戰" /> <!-- Watch -->
     <string id="coop_vassalage_rejected" text="無法完成封臣協議。" /> <!-- The vassalage agreement could not be completed. -->
+    <string id="str_coop_advanced_start_category" text="合作模式額外選項" /> <!-- Co-op Extras -->
+    <string id="str_coop_advanced_start_default_description" text="以標準沙盒開局加入伺服器。" /> <!-- Join the server with the standard sandbox start. -->
+    <string id="str_coop_advanced_start_default_off" text="只有在沒有其他開局可選時，主機才會提供此開局。" /> <!-- The host only offers this start when no other start can be picked. -->
+    <string id="str_coop_advanced_start_kingdom_missing" text="此王國不存在於這個世界中。" /> <!-- This kingdom isn't part of this world. -->
+    <string id="str_coop_advanced_start_kingdom_ruled" text="已有其他玩家統治此王國。" /> <!-- Another player already rules this kingdom. -->
+    <string id="str_coop_advanced_start_leave_confirm" text="離開" /> <!-- Leave -->
+    <string id="str_coop_advanced_start_leave_text" text="您的新角色將會遺失，並且您將返回主選單。" /> <!-- Your new character will be lost and you will return to the main menu. -->
+    <string id="str_coop_advanced_start_leave_title" text="離開伺服器？" /> <!-- Leave the server? -->
+    <string id="str_coop_advanced_start_locked_text" text="無法選擇{OPTION}。{REASON}" /> <!-- {OPTION} can't be picked. {REASON} -->
+    <string id="str_coop_advanced_start_locked_title" text="開局選項無法使用" /> <!-- Starting option not available -->
+    <string id="str_coop_advanced_start_no_kingdom" text="這個世界中沒有王國可用於此開局。" /> <!-- No kingdom in this world can take this start. -->
+    <string id="str_coop_advanced_start_not_applied" text="無法套用您的開局選項。" /> <!-- Your starting option couldn't be applied. -->
+    <string id="str_coop_advanced_start_options_description" text="從主機在此伺服器上允許的開局中選擇。" /> <!-- Pick from the starts the host allows on this server. -->
+    <string id="str_coop_advanced_start_options_note" text="會改變世界的開局（例如統治王國）只能在戰役首次繼續之前選擇。" /> <!-- Starts that change the world, like ruling a kingdom, can only be picked before the campaign is first resumed. -->
+    <string id="str_coop_advanced_start_resume_confirm" text="開始" /> <!-- Start -->
+    <string id="str_coop_advanced_start_resume_text" text="時間一旦開始流逝，之後加入的玩家將無法再選擇會改變世界的開局選項。請先確認所有想要選擇的玩家都已加入。" /> <!-- Once time starts, players who join later can no longer pick starting options that change the world. Make sure everyone who wants one has joined first. -->
+    <string id="str_coop_advanced_start_resume_title" text="開始戰役？" /> <!-- Start the campaign? -->
+    <string id="str_coop_advanced_start_resume_wait" text="等待" /> <!-- Wait -->
+    <string id="str_coop_advanced_start_siblings" text="兄弟姊妹" /> <!-- Siblings -->
+    <string id="str_coop_advanced_start_siblings_description" text="開局時隊伍中擁有此數量的成年兄弟姊妹。" /> <!-- Start with this many adult brothers and sisters in your party. -->
+    <string id="str_coop_advanced_start_world_started" text="僅在戰役首次繼續之前可用。" /> <!-- Only available before the campaign is first resumed. -->
     <string id="str_coop_arena_coming_soon" text="即將推出" /> <!-- COMING SOON -->
     <string id="str_coop_army_cannot_invite_player" text="您無法邀請玩家加入您的軍團。" /> <!-- You cannot invite a player to your army. -->
     <string id="str_coop_art_of_trade_purchase_refused" text="您已沒有足夠的金幣購買貨物，因此交易取消了。" /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
@@ -366,6 +387,7 @@ The server may be running an incompatible version of the mod. -->
     <string id="str_coop_connection_waiting_for_save_data" text="正在等待主機存檔資料……" /> <!-- Waiting for host save data... -->
     <string id="str_coop_connection_waiting_for_save_data_remaining" text="正在等待主機存檔資料……剩餘{COUNT}個存檔封包" /> <!-- Waiting for host save data... {COUNT} save packets remaining -->
     <string id="str_coop_connection_waiting_for_server_load" text="正在等待伺服器載入戰役存檔……" /> <!-- Waiting for the server to load the campaign save... -->
+    <string id="str_coop_connection_waking_server" text="正在喚醒伺服器 {PROGRESS}%" /> <!-- Waking Server {PROGRESS}% -->
     <string id="str_coop_crashreport_body" text="是否啟用 Bannerlord 的自動當機報告模式？完整報告可能包含處理程序記憶體、日誌、設定檔以及你最新的存檔。BannerlordCoop 會另行在本機保留當機診斷資訊，且絕不會上傳。其可分享的 ZIP 檔在 Bannerlord 產生記憶體傾印時會包含該傾印，但不包含存檔和設定檔。" /> <!-- Enable Bannerlord's automatic crash-report mode? A full report may include process memory, logs, configuration files, and your newest save. BannerlordCoop separately keeps local crash diagnostics and never uploads them. Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files. -->
     <string id="str_coop_crashreport_enable" text="啟用" /> <!-- Enable -->
     <string id="str_coop_crashreport_title" text="自動當機回報" /> <!-- Automatic Crash Reports -->
@@ -686,6 +708,7 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_normal" text="正常" /> <!-- Normal -->
     <string id="str_coop_time_map_mode_paused" text="暫停" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="地圖時間：{MODE}" /> <!-- Map Time: {MODE} -->
+    <string id="str_coop_trade_or_peace_request" text="我們來談談貿易或議和吧。" /> <!-- Let us discuss trade or peace. -->
     <string id="str_coop_unstuck_awaiting_captivity_release" text="正在等待伺服器解除俘虜狀態；本機狀態將由釋放流程恢復。" /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="已清除本機的定居點/遭遇狀態。" /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="清除本機遭遇失敗：{ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->
