@@ -141,6 +141,38 @@ public class ArmyDeploymentTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void LeaderCanSeatACompanionInPlaceOfACaptainWhoLeft()
+    {
+        using var fixture = new MissionEngineFixture();
+        var (battleId, clients, _) = OpenArmyLayouts(fixture, new BattleHostAssignment("B", new[] { "A", "C" }, 1));
+        var companion = Guid.NewGuid();
+        void Layout(int revision, Guid captain) => clients["A"].Call(() => clients["A"].Resolve<MockBattleNetwork>().Send("B",
+            new NetworkArmyLayout(battleId, "A", revision, new[]
+            {
+                new ArmyFormation(0, Array.Empty<Guid>(), DeploymentFormationClass.Infantry, 0, captain: captain),
+            })));
+        NetworkArmyPlan Latest() => clients["A"].InternalMessages.GetMessages<NetworkArmyPlan>().Last();
+
+        Layout(1, Guid.Empty);
+        clients["C"].Call(() => clients["C"].Resolve<MockBattleNetwork>().Send("B", new NetworkArmyClaimRequest(battleId, "A", 1,
+            new ArmyClaim("C", Guid.NewGuid(), slot: 0, generation: 0, captain: true))));
+        foreach (var id in new[] { "A", "B" })
+        {
+            clients[id].Call(() => clients[id].Resolve<IMessageBroker>().Publish(this, new MissionPeerLeft("C", battleId)));
+            clients[id].PumpGameThread();
+        }
+
+        // Other edits keep the seat for C's return.
+        Layout(2, Guid.Empty);
+        Assert.Equal("C", Assert.Single(Latest().Claims).ControllerId);
+
+        Layout(3, companion);
+        Assert.Equal(companion, Assert.Single(Latest().Layout.Formations).Captain);
+        Assert.Empty(Latest().Claims ?? Array.Empty<ArmyClaim>());
+        foreach (var id in clients.Keys) clients[id].PumpGameThread();
+    }
+
+    [Fact]
     public void HostFreezesTheAcceptedClaimAndStartsOnceAfterTheLastMemberAppliesReady()
     {
         using var fixture = new MissionEngineFixture();

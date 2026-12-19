@@ -207,8 +207,10 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         if (current != null && current.Phase != ArmyPlanPhase.Editing) return;
         if (next.Revision <= (current?.Layout?.Revision ?? 0)) return;
 
-        var claims = current?.Claims ?? Array.Empty<ArmyClaim>();
-        Publish(army, next, claims.Where(next.MatchesSlot).ToArray(),
+        // A departed captain keeps its claim for a return, until the leader seats someone else there.
+        var claims = (current?.Claims ?? Array.Empty<ArmyClaim>())
+            .Where(claim => next.MatchesSlot(claim) && !(next.ReplacesCaptain(claim) && members.IsDeparted(claim.ControllerId)));
+        Publish(army, next, claims.ToArray(),
             next.Ready ? ArmyPlanPhase.Frozen : ArmyPlanPhase.Editing);
     }
 

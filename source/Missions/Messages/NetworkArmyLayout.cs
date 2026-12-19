@@ -36,6 +36,9 @@ public class NetworkArmyLayout : IEvent
         Formations?.Any(f => f.Slot == claim.Slot && f.Generation == claim.Generation
             && f.Class != DeploymentFormationClass.Unset) == true;
 
+    public bool ReplacesCaptain(ArmyClaim claim) =>
+        claim.Captain && Formations?.Any(f => f.Slot == claim.Slot && f.Captain != Guid.Empty) == true;
+
     public NetworkArmyLayout WithoutDisplacedCaptains(ArmyClaim[] claims)
     {
         if (Formations == null || claims.Length == 0) return this;
