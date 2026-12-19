@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Configuration;
 using GameInterface.Services.Kingdoms.Messages;
 using GameInterface.Services.ObjectManager;

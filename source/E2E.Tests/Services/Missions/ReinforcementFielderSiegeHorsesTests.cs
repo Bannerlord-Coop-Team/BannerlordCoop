@@ -38,7 +38,7 @@ public class ReinforcementFielderSiegeHorsesTests : MissionTestEnvironment
             var registry = client.Resolve<INetworkAgentRegistry>();
             var component = new Mock<ICoopMissionComponent>();
             component.SetupGet(value => value.AgentRegistry).Returns(registry);
-            using var fielder = new ReinforcementFielder(client.Resolve<Common.Messaging.IMessageBroker>(), client.ObjectManager,
+            using var fielder = new ReinforcementFielder(client.Resolve<Coop.Api.Messaging.IMessageBroker>(), client.ObjectManager,
                 component.Object, Mock.Of<IBattleSession>(), Mock.Of<IBattleDeploymentCoordinator>(),
                 Mock.Of<IAgentFormationAssigner>(), new CasualtyAttributionMap(), new BattleAgentBudget(),
                 client.Resolve<IBattleTeamResolver>());

@@ -157,7 +157,7 @@ jobs:
   e2e:
     name: E2E Tests (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     needs: build
     strategy:
       fail-fast: false

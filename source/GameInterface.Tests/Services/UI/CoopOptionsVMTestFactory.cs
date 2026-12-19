@@ -1,5 +1,5 @@
 ﻿using GameInterface.Services.UI.CoopOptions.Providers.UITab;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Configuration;
 using GameInterface.Services.UI.CoopOptions;
 using GameInterface.Services.UI.CoopOptions.Providers;

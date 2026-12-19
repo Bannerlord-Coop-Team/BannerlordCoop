@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Registry.Messages;
 using GameInterface.Services.Alleys.Interfaces;
 using GameInterface.Services.ObjectManager;

@@ -1,6 +1,6 @@
 ﻿#if DEBUG
 using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.LiveTesting;
 using GameInterface.Utils.Commands;

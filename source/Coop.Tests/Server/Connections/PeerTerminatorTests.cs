@@ -67,6 +67,36 @@ public class PeerTerminatorTests
             "UnknownReason", "You have been Disconnected");
     }
 
+    // A reason over the client's read limit arrives empty, so the longest message has to make it across.
+    [Fact]
+    public void DisconnectWithMessage_LongestMessage_IsShownAsWritten()
+    {
+        var message = new string('x', PeerTerminator.MaxMessageLength);
+
+        RunDisconnect(peer => new PeerTerminator().DisconnectWithMessage(peer, message),
+            PeerTerminator.ToReason(message), message);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10)]
+    public void TryReadMessage_ReadsWhatToReasonWroteCutToFit(int overflow)
+    {
+        var sent = new string('x', PeerTerminator.MaxMessageLength + overflow);
+
+        Assert.True(PeerTerminator.TryReadMessage(PeerTerminator.ToReason(sent), out var read));
+        Assert.Equal(new string('x', PeerTerminator.MaxMessageLength), read);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("ServerRestarting")]
+    public void TryReadMessage_ReasonIsNotAMessage_ReturnsFalse(string? reason)
+    {
+        Assert.False(PeerTerminator.TryReadMessage(reason, out _));
+    }
+
     /// <summary>Connects a real client over loopback, runs <paramref name="disconnect"/> on the server peer and checks what the client reports.</summary>
     private static void RunDisconnect(Action<NetPeer> disconnect, string? expectedReason, string expectedMessage)
     {
