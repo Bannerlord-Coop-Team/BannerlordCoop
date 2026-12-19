@@ -110,6 +110,8 @@ public class ClientRelayPacketHandler : IPacketHandler
             return;
         }
 
+        if (missionContext.IsUpdateStreamIncomplete(relay.ControllerId)) return;
+
         bool fromMember;
         lock (gate)
         {
@@ -181,6 +183,8 @@ public class ClientRelayPacketHandler : IPacketHandler
 
         foreach (var payload in released)
         {
+            if (missionContext.IsUpdateStreamIncomplete(sender)) break;
+
             try
             {
                 Dispatch(payload.Peer, payload.Data);
