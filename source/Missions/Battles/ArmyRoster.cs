@@ -55,8 +55,7 @@ public sealed class ArmyRoster : IArmyRoster
     public bool InitialSent { get; private set; }
     public event Action InitialSpawnsSent;
     // A host outside the army has no deployment puppets. One surviving member reveals its orphans.
-    public bool RevealHostTroops => Army != null && !Army.Controllers.Contains(session.HostControllerId)
-        && session.IsOwn(members.FirstSurvivor(Army));
+    public bool RevealHostTroops => Army != null && OutsideHost != null && session.IsOwn(members.FirstSurvivor(Army));
 
     public ArmyRoster(IBattleNetwork network, IMessageBroker broker, IBattleSession session, IArmyRosterMembers members,
         INetworkAgentRegistry registry, IBattleAgentSpawnBatchCodec codec, IArmyReserves reserves,

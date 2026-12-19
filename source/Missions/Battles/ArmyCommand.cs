@@ -76,7 +76,7 @@ public class ArmyCommand : IArmyCommand
     public void Apply(NetworkArmyPlan plan)
     {
         Bind(plan);
-        // A departure can reach peers before or after the freeze. Fence above both orders so every copy agrees.
+        // A departure can reach peers before or after the freeze. Fence above both orders.
         long fence = AuthorityRevision(plan.HostEpoch);
         List<Guid> missing = null;
         foreach (var formation in plan.Layout?.Formations ?? Array.Empty<ArmyFormation>())
