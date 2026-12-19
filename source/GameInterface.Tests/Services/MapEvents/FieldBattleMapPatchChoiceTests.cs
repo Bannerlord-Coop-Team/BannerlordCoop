@@ -5,6 +5,7 @@ using Xunit;
 
 namespace GameInterface.Tests.Services.MapEvents;
 
+/// <summary>Which map patch the server picks a field battle scene from when its own lookup comes back empty.</summary>
 public class FieldBattleMapPatchChoiceTests
 {
     private static readonly MapPatchData RequesterPatch = new() { sceneIndex = 5, normalizedCoordinates = new Vec2(0.4f, 0.6f) };

@@ -42,6 +42,15 @@ public class NetworkBattleStartSerializationTest
         Assert.Equal(0, result.MapPatchSceneIndex);
         Assert.Equal(0.25f, result.MapPatchCoordinates.X);
         Assert.Equal(0.75f, result.MapPatchCoordinates.Y);
+        Assert.Equal(0, result.MapPatch?.sceneIndex);
+    }
+
+    [Fact]
+    public void Request_WithoutMapPatch_HasNoMapPatch()
+    {
+        var request = new NetworkBattleStartRequest("req-1", 1, "mapEvent-7", "attacker-42");
+
+        Assert.Null(request.MapPatch);
     }
 
     [Fact]

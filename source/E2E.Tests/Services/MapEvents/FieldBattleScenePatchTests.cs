@@ -42,7 +42,7 @@ public class FieldBattleScenePatchTests : MapEventTestBase
             Server.Call(() => Server.GetRegisteredObject<Hero>(heroId).HitPoints = 100);
             return Assert.Single(RequestAttack(client.NetPeer, new NetworkBattleStartRequest(
                 Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, battle.MapEventId, partyId,
-                RequesterPatch.sceneIndex, RequesterPatch.normalizedCoordinates)));
+                RequesterPatch)));
         });
 
         Assert.Equal(IndexFiveScene, start.MissionInitializer.SceneName);

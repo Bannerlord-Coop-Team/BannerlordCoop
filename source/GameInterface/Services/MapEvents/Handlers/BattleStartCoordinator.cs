@@ -79,8 +79,7 @@ internal class BattleStartCoordinator : IHandler
             MapPatchData? mapPatch = GetMapPatch(mapEventId);
 
             // On a client, SendAll targets the server (its only connected peer).
-            network.SendAll(new NetworkBattleStartRequest(requestId, (int)mode, mapEventId, attackerPartyId,
-                mapPatch?.sceneIndex, mapPatch?.normalizedCoordinates ?? default));
+            network.SendAll(new NetworkBattleStartRequest(requestId, (int)mode, mapEventId, attackerPartyId, mapPatch));
 
             if (!GameThread.WaitWhilePumping(() => pending.Completed.IsSet, deadline))
             {

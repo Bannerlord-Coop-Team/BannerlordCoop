@@ -1,5 +1,6 @@
 using Common.Messaging;
 using ProtoBuf;
+using TaleWorlds.CampaignSystem.Map;
 using TaleWorlds.Library;
 
 namespace GameInterface.Services.MapEvents.Messages.Start;
@@ -45,4 +46,15 @@ internal readonly struct NetworkBattleStartRequest : ICommand
         MapPatchSceneIndex = mapPatchSceneIndex;
         MapPatchCoordinates = mapPatchCoordinates;
     }
+
+    public NetworkBattleStartRequest(string requestId, int mode, string mapEventId, string attackerPartyId,
+        MapPatchData? mapPatch)
+        : this(requestId, mode, mapEventId, attackerPartyId, mapPatch?.sceneIndex, mapPatch?.normalizedCoordinates ?? default)
+    {
+    }
+
+    /// <summary>The requester's map patch rebuilt from the wire fields, or null when it sent none.</summary>
+    public MapPatchData? MapPatch => MapPatchSceneIndex is int sceneIndex
+        ? new MapPatchData { sceneIndex = sceneIndex, normalizedCoordinates = MapPatchCoordinates }
+        : null;
 }
