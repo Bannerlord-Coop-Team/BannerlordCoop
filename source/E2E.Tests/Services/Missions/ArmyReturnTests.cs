@@ -1,5 +1,6 @@
 ﻿using Common.Messaging;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
@@ -93,6 +94,39 @@ public class ArmyReturnTests : MissionTestEnvironment
 
         Assert.Equal(lordTroops, LordAgents(A));
         Assert.Equal(FieldedAgents(C), FieldedAgents(A));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void PeersAgreeOnLordTroopsWhenTheLeaderLeavesWhileTheFreezeIsInFlight(bool connectionLost, bool otherCaptain)
+    {
+        using var fixture = new MissionEngineFixture();
+        OpenDeployment(fixture, "B");
+        var lordTroops = LordAgents(A);
+        if (otherCaptain)
+            clients[C].Call(() => clients[C].Resolve<MockBattleNetwork>().Send("B", new NetworkArmyClaimRequest(battleId, "A", 1,
+                new ArmyClaim("C", Guid.NewGuid(), slot: 0, generation: 0, captain: true))));
+        var host = clients[B].Resolve<MockBattleNetwork>();
+        host.RouteMessages = false;
+        clients[A].Call(battles[A].ArmyDeployment.RequestReady);
+        var frozen = host.NetworkSentMessages.GetMessages<NetworkArmyPlan>().Last(plan => plan.Phase == ArmyPlanPhase.Frozen);
+        host.RouteMessages = true;
+
+        // B froze before the leader left. C hears about the departure first.
+        LeaderDeparts(connectionLost);
+        clients[B].Call(() => host.Send("C", frozen));
+        for (int pass = 0; pass < 2; pass++)
+            foreach (int i in new[] { C, B, Enemy }) clients[i].PumpGameThread();
+
+        foreach (int i in new[] { B, C })
+        {
+            Assert.True(battles[i].ArmyDeployment.IsActive);
+            AssertHolder(i, lordTroops, otherCaptain ? "C" : "B");
+        }
+        Assert.Equal(Revisions(B, lordTroops), Revisions(C, lordTroops));
     }
 
     private void EnterBattle(MissionEngineFixture fixture, string host)
@@ -191,6 +225,12 @@ public class ArmyReturnTests : MissionTestEnvironment
         var registry = clients[i].Resolve<INetworkAgentRegistry>();
         return registry.GetControllerIds().SelectMany(registry.GetAgents).Where(filter)
             .Select(info => info.AgentId).OrderBy(id => id).ToArray();
+    }
+
+    private long[] Revisions(int i, Guid[] agents)
+    {
+        var registry = clients[i].Resolve<INetworkAgentRegistry>();
+        return agents.Select(id => registry.TryGetAgentInfo(id, out var info) ? info.AuthorityRevision : -1).ToArray();
     }
 
     private void AssertHolder(int i, Guid[] agents, string holder)

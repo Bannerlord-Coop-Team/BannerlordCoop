@@ -266,8 +266,9 @@ public class ArmyCommandTests : MissionTestEnvironment
                 command.Bind(new NetworkArmyPlan(layout.InstanceId, layout.LeaderId, layout, 1, 3, plan.Claims, ArmyPlanPhase.Active));
                 Assert.True(command.Assign(info, 1));
                 Assert.True(command.Assign(info, 2));
-                Assert.Equal(2, info.AuthorityRevision);
-                Assert.Equal(2, mount.AuthorityRevision);
+                long afterMove = ArmyCommand.AuthorityRevision(1) + 1;
+                Assert.Equal(afterMove, info.AuthorityRevision);
+                Assert.Equal(afterMove, mount.AuthorityRevision);
                 AssertSimulatedBy("A");
                 if (index == A)
                 {

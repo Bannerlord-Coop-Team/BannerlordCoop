@@ -76,13 +76,13 @@ public class ArmyCommand : IArmyCommand
     public void Apply(NetworkArmyPlan plan)
     {
         Bind(plan);
-        // A partial freeze and a host adoption can advance different copies by different amounts.
-        // Fence recovered assignments above both paths in the new host's epoch.
-        long? revision = plan.HostEpoch > 1 ? AuthorityRevision(plan.HostEpoch) : null;
+        // A departure can reach peers before or after the freeze. Fence above both orders so every copy agrees.
+        long fence = AuthorityRevision(plan.HostEpoch);
         List<Guid> missing = null;
         foreach (var formation in plan.Layout?.Formations ?? Array.Empty<ArmyFormation>())
         {
             if (formation.IsUnassigned) continue;
+            long revision = AboveOrphanAdoption(fence, formation.Slot);
             foreach (var id in formation.Agents ?? Array.Empty<Guid>())
             {
                 if (registry.TryGetAgentInfo(id, out var info))
@@ -283,12 +283,14 @@ public class ArmyCommand : IArmyCommand
     // Recovery must supersede adoption in the old host's epoch, even for a buffered spawn.
     private long TransferRevision(ArmyTransfer move) => Math.Max(AuthorityRevision(plan.HostEpoch), move.Revision);
 
+    // Host adoption of an orphan follows the decision and must beat its previous owner.
+    private long AboveOrphanAdoption(long decision, int slot) => Commander(slot) == null ? decision + 1 : decision;
+
     private void ApplyTransfer(CoopAgentInfo info, ArmyTransfer move)
     {
         long revision = TransferRevision(move);
         if (info.AuthorityRevision >= revision || !info.Agent.IsActive()) return;
-        // Host adoption of an orphan follows the transfer and must beat its previous owner.
-        if (Commander(move.Slot) == null) revision++;
+        revision = AboveOrphanAdoption(revision, move.Slot);
         bool alreadyMoved = info.AuthorityRevision >= move.Revision;
         if (alreadyMoved)
         {
