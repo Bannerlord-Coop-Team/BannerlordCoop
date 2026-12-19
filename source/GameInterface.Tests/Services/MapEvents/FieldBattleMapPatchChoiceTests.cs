@@ -25,8 +25,8 @@ public class FieldBattleMapPatchChoiceTests
     }
 
     [Fact]
-    public void ChooseMapPatch_DefaultServerPatchWithoutRequesterPatch_KeepsDefault()
+    public void ChooseMapPatch_DefaultServerPatchWithoutRequesterPatch_ReturnsNull()
     {
-        Assert.Equal(default(MapPatchData), FieldBattleMissionInitializer.ChooseMapPatch(default, null));
+        Assert.Null(FieldBattleMissionInitializer.ChooseMapPatch(default, null));
     }
 }

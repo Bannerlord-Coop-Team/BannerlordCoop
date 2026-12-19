@@ -2,6 +2,7 @@ using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Surrogates;
 using ProtoBuf.Meta;
 using System.IO;
+using TaleWorlds.CampaignSystem.Map;
 using TaleWorlds.Library;
 using Xunit;
 
@@ -18,7 +19,8 @@ public class NetworkBattleStartSerializationTest
     public void Request_RoundTrip_PreservesFields()
     {
         // Index 0 is a real scene index, so it must round trip as 0 and not as no patch.
-        var original = new NetworkBattleStartRequest("req-1", 1, "mapEvent-7", "attacker-42", 0, new Vec2(0.25f, 0.75f));
+        var original = new NetworkBattleStartRequest("req-1", 1, "mapEvent-7", "attacker-42",
+            new MapPatchData { sceneIndex = 0, normalizedCoordinates = new Vec2(0.25f, 0.75f) });
 
         byte[] bytes;
         using (var ms = new MemoryStream())

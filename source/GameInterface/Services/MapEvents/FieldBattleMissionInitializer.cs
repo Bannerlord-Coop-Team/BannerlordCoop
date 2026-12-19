@@ -24,10 +24,11 @@ internal class FieldBattleMissionInitializer : IBattleMissionInitializer
         CampaignVec2 position = battle.Position;
 
         IMapScene mapSceneWrapper = Campaign.Current.MapSceneWrapper;
-        MapPatchData mapPatchAtPosition = ChooseMapPatch(mapSceneWrapper.GetMapPatchAtPosition(position), requesterMapPatch);
-        if (mapPatchAtPosition.Equals(default(MapPatchData)) && requesterMapPatch == null)
+        MapPatchData? chosenMapPatch = ChooseMapPatch(mapSceneWrapper.GetMapPatchAtPosition(position), requesterMapPatch);
+        if (chosenMapPatch == null)
             Logger.Warning("[BattleSync] No map patch from the requester of battle {MapEventId}, so the server's empty map patch picks its scene",
                 battle.StringId);
+        MapPatchData mapPatchAtPosition = chosenMapPatch ?? default;
 
         string battleScene = GetBattleSceneForMapPatch(mapPatchAtPosition, position, isNavalEncounter);
         MissionInitializerRecord record = new MissionInitializerRecord(battleScene);
@@ -55,10 +56,11 @@ internal class FieldBattleMissionInitializer : IBattleMissionInitializer
 
     /// <summary>
     /// The dedicated server's map scene has no battle terrain index map, so its lookup returns the default patch
-    /// wherever the battle is. Then the requester's patch is used instead, as a host with the real map would.
+    /// wherever the battle is. Then the requester's patch is used instead, the one its own map finds at the battle.
+    /// Null when the server's patch is the default and the requester sent none.
     /// </summary>
-    internal static MapPatchData ChooseMapPatch(MapPatchData serverPatch, MapPatchData? requesterPatch) =>
-        serverPatch.Equals(default(MapPatchData)) && requesterPatch is MapPatchData requested ? requested : serverPatch;
+    internal static MapPatchData? ChooseMapPatch(MapPatchData serverPatch, MapPatchData? requesterPatch) =>
+        serverPatch.Equals(default(MapPatchData)) ? requesterPatch : serverPatch;
 
     private static string GetBattleSceneForMapPatch(MapPatchData mapPatch, CampaignVec2 position, bool isNavalEncounter)
     {

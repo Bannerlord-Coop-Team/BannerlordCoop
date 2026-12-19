@@ -33,6 +33,7 @@ using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameComponents;
+using TaleWorlds.CampaignSystem.Map;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -995,7 +996,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             MapEvent mapEvent,
             int randomTerrainSeed,
             AtmosphereInfo atmosphereOnCampaign,
-            TaleWorlds.CampaignSystem.Map.MapPatchData? requesterMapPatch)
+            MapPatchData? requesterMapPatch)
         {
             return new MissionInitializerRecord(sceneName)
             {

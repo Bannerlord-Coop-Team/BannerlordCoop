@@ -10,7 +10,6 @@ using TaleWorlds.CampaignSystem.Map;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
-using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MapEvents;
@@ -36,14 +35,12 @@ public class FieldBattleScenePatchTests : MapEventTestBase
         var (heroId, partyId) = CreatePlayerHeroParty("Attacker");
         var battle = CreateServerMapEvent(attackerId: partyId);
         TestEnvironment.ConnectRegisteredPlayer(client, "Attacker");
+        Server.Call(() => Server.GetRegisteredObject<Hero>(heroId).HitPoints = 100);
 
         var start = WithServerScenes(new MapPatchData(), () =>
-        {
-            Server.Call(() => Server.GetRegisteredObject<Hero>(heroId).HitPoints = 100);
-            return Assert.Single(RequestAttack(client.NetPeer, new NetworkBattleStartRequest(
+            Assert.Single(RequestAttack(client.NetPeer, new NetworkBattleStartRequest(
                 Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, battle.MapEventId, partyId,
-                RequesterPatch)));
-        });
+                RequesterPatch))));
 
         Assert.Equal(IndexFiveScene, start.MissionInitializer.SceneName);
         Assert.Equal(RequesterPatch.normalizedCoordinates.X, start.MissionInitializer.PatchCoordinates.X);
@@ -69,24 +66,23 @@ public class FieldBattleScenePatchTests : MapEventTestBase
     }
 
     [Fact]
-    public void BattleStartRequest_CarriesClientMapPatchAtBattlePosition()
+    public void FieldBattleStart_FromRegisteredClient_UsesItsPatchAtBattlePosition()
     {
         var client = Clients.First();
-        var battle = CreateServerMapEvent();
-        client.NetworkSentMessages.Clear();
+        var (heroId, partyId) = CreatePlayerHeroParty("Attacker");
+        var battle = CreateServerMapEvent(attackerId: partyId);
+        TestEnvironment.ConnectRegisteredPlayer(client, "Attacker");
+        Server.Call(() => Server.GetRegisteredObject<Hero>(heroId).HitPoints = 100);
         Server.NetworkSentMessages.Clear();
 
-        // The client is no registered player of the battle, so the server refuses the mission start and none loads.
-        bool accepted = WithClientPatchAtBattle(client, battle.MapEventId, () => client.Resolve<BattleStartCoordinator>()
-            .RequestBlocking(BattleStartMode.Mission, battle.MapEventId, battle.AttackerPartyId));
+        bool accepted = WithServerScenes(new MapPatchData(), () => WithClientPatchAtBattle(client, battle.MapEventId,
+            () => client.Resolve<BattleStartCoordinator>().RequestBlocking(BattleStartMode.Mission, battle.MapEventId, partyId)));
 
-        Assert.False(accepted);
-        // The server refused this request.
-        Assert.False(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
-        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBattleStartRequest>());
-        Assert.Equal(RequesterPatch.sceneIndex, request.MapPatchSceneIndex);
-        Assert.Equal(RequesterPatch.normalizedCoordinates.X, request.MapPatchCoordinates.X);
-        Assert.Equal(RequesterPatch.normalizedCoordinates.Y, request.MapPatchCoordinates.Y);
+        Assert.True(accepted);
+        var start = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>());
+        Assert.Equal(IndexFiveScene, start.MissionInitializer.SceneName);
+        Assert.Equal(RequesterPatch.normalizedCoordinates.X, start.MissionInitializer.PatchCoordinates.X);
+        Assert.Equal(RequesterPatch.normalizedCoordinates.Y, start.MissionInitializer.PatchCoordinates.Y);
     }
 
     /// <summary>
@@ -116,7 +112,7 @@ public class FieldBattleScenePatchTests : MapEventTestBase
                 campaign._mapSceneWrapper = previousScene;
                 using (new AllowedThread()) mapEvent.Position = previousPosition;
             }
-        }, MapEventDisabledMethods);
+        }, AttackStartDisabledMethods);
         return result;
     }
 
@@ -169,5 +165,5 @@ public class FieldBattleScenePatchTests : MapEventTestBase
 
     private static SingleplayerBattleSceneData Scene(string sceneId, int mapIndex) =>
         new(sceneId, TerrainType.Plain, new List<TerrainType> { TerrainType.Plain }, ForestDensity.None,
-            new List<int> { mapIndex }, false);
+            new List<int> { mapIndex }, isNaval: false);
 }

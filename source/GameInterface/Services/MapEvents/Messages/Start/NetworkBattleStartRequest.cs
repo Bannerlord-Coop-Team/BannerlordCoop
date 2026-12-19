@@ -26,9 +26,8 @@ internal readonly struct NetworkBattleStartRequest : ICommand
     public readonly string AttackerPartyId;
 
     /// <summary>
-    /// The requester's map patch at the battle position. The dedicated server has no battle terrain index map, so
-    /// it falls back to this for the field battle scene; a host with the real map ignores it. Null when the requester
-    /// has no patch; <see cref="MapPatchCoordinates"/> is then unused.
+    /// Scene index of the requester's map patch at the battle position, or null when it sent none.
+    /// <see cref="MapPatch"/> rebuilds the patch.
     /// </summary>
     [ProtoMember(5)]
     public readonly int? MapPatchSceneIndex;
@@ -37,20 +36,14 @@ internal readonly struct NetworkBattleStartRequest : ICommand
     public readonly Vec2 MapPatchCoordinates;
 
     public NetworkBattleStartRequest(string requestId, int mode, string mapEventId, string attackerPartyId,
-        int? mapPatchSceneIndex = null, Vec2 mapPatchCoordinates = default)
+        MapPatchData? mapPatch = null)
     {
         RequestId = requestId;
         Mode = mode;
         MapEventId = mapEventId;
         AttackerPartyId = attackerPartyId;
-        MapPatchSceneIndex = mapPatchSceneIndex;
-        MapPatchCoordinates = mapPatchCoordinates;
-    }
-
-    public NetworkBattleStartRequest(string requestId, int mode, string mapEventId, string attackerPartyId,
-        MapPatchData? mapPatch)
-        : this(requestId, mode, mapEventId, attackerPartyId, mapPatch?.sceneIndex, mapPatch?.normalizedCoordinates ?? default)
-    {
+        MapPatchSceneIndex = mapPatch?.sceneIndex;
+        MapPatchCoordinates = mapPatch?.normalizedCoordinates ?? default;
     }
 
     /// <summary>The requester's map patch rebuilt from the wire fields, or null when it sent none.</summary>
