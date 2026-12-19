@@ -503,7 +503,7 @@ public class ArmyCommandTests : MissionTestEnvironment
             var registry = host.Resolve<INetworkAgentRegistry>();
             var layout = new NetworkArmyLayout(battleId, "A", 1, Array.Empty<ArmyFormation>());
             command.Bind(new NetworkArmyPlan(battleId, "A", layout, 1, 2,
-                new[] { new ArmyClaim("C", Guid.NewGuid(), slot: 0, generation: 0, captain: true) }, ArmyPlanPhase.Active));
+                Array.Empty<ArmyClaim>(), ArmyPlanPhase.Active));
             Assert.Equal(1f, waitBehindLine.WeightFactor);
 
             members.Depart("B", ArmyDeparture.Disconnected);

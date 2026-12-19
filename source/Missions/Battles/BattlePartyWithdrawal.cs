@@ -1,5 +1,6 @@
 ﻿using Common.Logging;
 using Serilog;
+using Serilog.Events;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -105,7 +106,7 @@ public class BattlePartyWithdrawal : IBattlePartyWithdrawal
             Logger.Information("[BattleSync] Despawned {Count} withdrawn own-party troop(s) of {Role} {Controller}",
                 despawned, wasHost ? "host" : "player", controllerId);
         else if (!wasHost && candidates > 0 && stillKeyed > 0)
-            Logger.Information("[BattleSync] Withdrawal of {Controller} matched 0 of its {Count} registered troop(s)", controllerId, stillKeyed);
+            Logger.Write(session.IsNaval ? LogEventLevel.Warning : LogEventLevel.Information, "[BattleSync] Withdrawal of {Controller} matched 0 of its {Count} registered troop(s)", controllerId, stillKeyed);
     }
 
     // [Game thread] Remove withdrawn riders' horses and any loose horses still keyed to the departing non-host.
