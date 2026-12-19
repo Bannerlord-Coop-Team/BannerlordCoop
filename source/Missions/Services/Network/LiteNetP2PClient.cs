@@ -62,9 +62,19 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     private readonly Dictionary<(string ControllerId, Guid PeerCredential), IPEndPoint> deferredNatIntroductions = new();
     private readonly HashSet<NetPeer> connectedPendingPeers = new();
     private readonly HashSet<NetPeer> rotatingPendingPeers = new();
+    // A reconnect can replace a direct link before its barrier arrives, so remember relay use until departure.
+    private readonly HashSet<string> orderedRelayDestinations = new();
+    // Relay markers that arrived before their matching direct marker, keyed by stream id.
+    private readonly Dictionary<Guid, string> receivedRelayBarriers = new();
+    // Direct streams accepted from each sender, kept until their end message is checked.
+    private readonly Dictionary<Guid, ReceivedDirectStream> receivedDirectStreams = new();
+    // The current outbound stream id and ordered payload count for each controller.
+    private readonly Dictionary<string, (Guid Id, long Count)> sentDirectStreams = new();
+    internal static readonly TimeSpan RelayBarrierTimeout = TimeSpan.FromSeconds(60);
     private const int MaxPendingReliableBytesPerPeer = 16 * 1024 * 1024;
     internal const int MaxPendingReliablePayloadsPerPeer = 4096;
-    private readonly Dictionary<NetPeer, PendingReliablePayloads> pendingReliablePayloads = new();
+    // An admitted queue can outlive the socket. A reconnect at the same endpoint gets its own queue.
+    private readonly Dictionary<NetPeer, PendingReliablePayloads> pendingReliablePayloads = new(ReferenceComparer<NetPeer>.Instance);
     private int pendingReliableBytes;
     private int pendingReliablePayloadCount;
     private readonly object relayPayloadBudgetGate = new();
@@ -80,11 +90,49 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     private int instanceGeneration;
     private Guid introductionRequestId;
 
+    private enum ReliablePayloadDrainOwner
+    {
+        DirectPoller,
+        AwaitingRelay,
+        CampaignPoller,
+    }
+
     private sealed class PendingReliablePayloads
     {
-        public readonly Queue<byte[]> Payloads = new();
+        public readonly Queue<(byte[] Data, DeliveryMethod Method)> Payloads = new();
         public int Bytes;
+        // The direct stream whose ordered payloads are held until its relay marker arrives.
+        public ReceivedDirectStream WaitingStream;
+        // Exactly one poller owns a held queue once it is ready to drain.
+        public ReliablePayloadDrainOwner DrainOwner = ReliablePayloadDrainOwner.DirectPoller;
     }
+
+    /// <summary>Counts the ordered payloads published from one promoted connection, including after it disconnects.</summary>
+    internal sealed class ReceivedDirectStream
+    {
+        public readonly NetPeer Peer;
+        public readonly string ControllerId;
+        public readonly Guid Id;
+        // Deadline for the relay to provide this stream's marker.
+        public readonly long RelayDeadline;
+        public bool RelayPrefixReceived;
+        public bool Closed;
+        private long published;
+        private readonly object publishedGate = new();
+        public long Published => Interlocked.Read(ref published);
+        internal object PublishedGate => publishedGate;
+        internal void IncrementPublished() => Interlocked.Increment(ref published);
+
+        public ReceivedDirectStream(NetPeer peer, string controllerId, Guid id, long relayDeadline)
+        {
+            Peer = peer;
+            ControllerId = controllerId;
+            Id = id;
+            RelayDeadline = relayDeadline;
+        }
+    }
+
+    internal Func<long> GetTimestamp { get; set; } = Stopwatch.GetTimestamp;
 
     /// <summary>
     /// Campaign controller identity used to map a mission peer to its player. Standalone mission flows
@@ -154,6 +202,8 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         messageBroker.Subscribe<NetworkMissionCredentialIssued>(Handle_MissionCredentialIssued);
         messageBroker.Subscribe<NetworkMissionIntroductionAuthorized>(Handle_IntroductionAuthorized);
         messageBroker.Subscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEntered);
+        messageBroker.Subscribe<NetworkMissionRelayBarrier>(Handle_MissionRelayBarrier);
+        messageBroker.Subscribe<NetworkMissionDirectStreamEnded>(Handle_MissionDirectStreamEnded);
         messageBroker.Subscribe<MissionPeerLeft>(Handle_MissionPeerLeft);
         messageBroker.Subscribe<MissionPeerDisconnected>(Handle_MissionPeerDisconnected);
         steamBridge.PeerDisconnected += Handle_SteamPeerDisconnected;
@@ -168,6 +218,8 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         messageBroker.Unsubscribe<NetworkMissionCredentialIssued>(Handle_MissionCredentialIssued);
         messageBroker.Unsubscribe<NetworkMissionIntroductionAuthorized>(Handle_IntroductionAuthorized);
         messageBroker.Unsubscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEntered);
+        messageBroker.Unsubscribe<NetworkMissionRelayBarrier>(Handle_MissionRelayBarrier);
+        messageBroker.Unsubscribe<NetworkMissionDirectStreamEnded>(Handle_MissionDirectStreamEnded);
         messageBroker.Unsubscribe<MissionPeerLeft>(Handle_MissionPeerLeft);
         messageBroker.Unsubscribe<MissionPeerDisconnected>(Handle_MissionPeerDisconnected);
         steamBridge.PeerDisconnected -= Handle_SteamPeerDisconnected;
@@ -215,7 +267,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             localPeerCredential = Guid.Empty;
             introductionRequestId = Guid.Empty;
             instanceGeneration++;
-            ClearPendingReliablePayloads();
+            ResetReliableStreams();
         }
         netManager.DisconnectAll();
         steamBridge.Stop();
@@ -231,7 +283,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             deferredNatIntroductions.Clear();
             connectedPendingPeers.Clear();
             rotatingPendingPeers.Clear();
-            ClearPendingReliablePayloads();
+            ResetReliableStreams();
             EndDiagnostics("disconnect-complete");
         }
 
@@ -275,6 +327,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     {
         netManager.PollEvents();
         netManager.NatPunchModule.PollEvents();
+        FailOverdueRelayBarriers();
         DrainPendingReliablePayloads();
         FlushPendingMessages();
     }
@@ -296,7 +349,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             this.instanceId = instanceId;
             localPeerCredential = Guid.Empty;
             instanceGeneration++;
-            ClearPendingReliablePayloads();
+            ResetReliableStreams();
             introductionRequestId = Guid.Empty;
         }
         steamBridge.Start(netManager.LocalPort);
@@ -322,6 +375,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                     .ToArray();
                 mappedPeers = mappedPeerControllers.Keys.ToArray();
                 foreach (var peer in trackedPeers) RemovePeerTracking(peer, out _);
+                ResetReliableStreams();
             }
 
             localPeerCredential = issued.PeerCredential;
@@ -418,9 +472,29 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         string controllerId = null;
         ulong remoteSteamId = 0;
         bool hasRemainingSteamRoute = false;
+        Guid? handoffBarrierId = null;
+        ReceivedDirectStream[] disconnectedStreams;
         lock (peerGate)
         {
             peerSteamIds.TryGetValue(peer, out remoteSteamId);
+            disconnectedStreams = receivedDirectStreams.Values
+                .Where(stream => ReferenceEquals(stream.Peer, peer))
+                .ToArray();
+
+            if (pendingReliablePayloads.TryGetValue(peer, out var pending) &&
+                pending.DrainOwner == ReliablePayloadDrainOwner.DirectPoller &&
+                pending.Payloads.Count > 0)
+            {
+                ReceivedDirectStream direct = disconnectedStreams
+                    .FirstOrDefault(stream => stream.RelayPrefixReceived);
+                if (direct != null)
+                {
+                    pending.WaitingStream = direct;
+                    pending.DrainOwner = ReliablePayloadDrainOwner.CampaignPoller;
+                    handoffBarrierId = direct.Id;
+                }
+            }
+
             RemovePeerTracking(peer, out controllerId);
 
             if (controllerId != null)
@@ -433,6 +507,19 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                 {
                     hasRemainingSteamRoute = HasTrackedPeer(controllerId, remoteSteamId);
                 }
+            }
+        }
+
+        // A direct-owned queue has no socket left to drive it, so hand it to the campaign poller first.
+        if (handoffBarrierId.HasValue)
+            DrainReliablePayloads(peer, handoffBarrierId);
+
+        lock (peerGate)
+        {
+            foreach (ReceivedDirectStream stream in disconnectedStreams)
+            {
+                stream.Closed = true;
+                lock (stream.PublishedGate) Monitor.PulseAll(stream.PublishedGate);
             }
         }
 
@@ -616,6 +703,10 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         {
             if (entered.InstanceId != instanceId) return;
             generation = instanceGeneration;
+            if (controllerPeerCredentials.TryGetValue(entered.ControllerId, out var previous) && previous != entered.PeerCredential)
+            {
+                ClearStreams(entered.ControllerId);
+            }
             controllerSteamIds[entered.ControllerId] = entered.SteamId;
             controllerPeerCredentials[entered.ControllerId] = entered.PeerCredential;
             Logger.Information("[ReceivePath] utc={Utc:O} instance={Instance} generation={Generation} localController={LocalController} membershipController={Controller} expectedSteamId={SteamId}",
@@ -765,6 +856,8 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                 }
             }
             controllerPeerCredentials.Remove(controllerId);
+            orderedRelayDestinations.Remove(controllerId);
+            ClearStreams(controllerId);
             RemoveDeferredNatIntroductions(controllerId);
             trackedPeers = RemoveTrackedPeers(controllerId);
             if (routeDiagnostics.TryGetValue(controllerId, out var diagnostics))
@@ -912,16 +1005,17 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     private bool PromotePeer(NetPeer peer, string controllerId)
     {
         bool promoted = false;
-        // Submit earlier relay traffic before switching this controller to the direct route.
+        // The batcher's destination lock also keeps later ordered sends behind both copies of the barrier.
         reliableMessageBatcher.FlushThen(
             controllerId,
             SendReliableMessagePayload,
             () =>
             {
+                string relayInstanceId;
                 lock (peerGate)
                 {
                     if (!pendingPeerControllers.TryGetValue(peer, out string pendingControllerId) ||
-                        pendingControllerId != controllerId)
+                        pendingControllerId != controllerId || missionContext.IsUpdateStreamIncomplete(controllerId))
                     {
                         return;
                     }
@@ -933,9 +1027,268 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                     missionContext.MapPeer(controllerId, peer);
                     promoted = true;
                     LogPeerState(peer, "promoted");
+                    if (!orderedRelayDestinations.Contains(controllerId)) return;
+                    relayInstanceId = instanceId;
                 }
+
+                StartDirectStream(peer, controllerId, relayInstanceId);
             });
         return promoted;
+    }
+
+    private void StartDirectStream(NetPeer peer, string controllerId, string relayInstanceId)
+    {
+        // Each stream marker travels over both direct and relay routes. Ordered direct payloads wait
+        // until the matching relay marker arrives, so a direct update cannot overtake an earlier relayed one.
+        // Close a direct stream that a reconnect may have replaced before opening the new one.
+        SendDirectStreamEnded(controllerId, relayInstanceId);
+        var id = Guid.NewGuid();
+        lock (peerGate) sentDirectStreams[controllerId] = (id, 0);
+        var barrier = serializer.Serialize(new NetworkMissionRelayBarrier(ControllerId, id));
+        relayNetwork.SendAll(new RelayPacket(DeliveryMethod.ReliableOrdered, relayInstanceId, controllerId, barrier));
+        peer.Send(barrier, DeliveryMethod.ReliableOrdered);
+    }
+
+    // Direct payloads already queued still wait for the campaign poller's drain.
+    private void AcceptDirectBarrier(
+        NetPeer peer,
+        NetworkMissionRelayBarrier barrier,
+        bool campaignOwnsRelease = false)
+    {
+        if (receivedDirectStreams.ContainsKey(barrier.Id)) return;
+
+        var direct = new ReceivedDirectStream(
+            peer,
+            barrier.ControllerId,
+            barrier.Id,
+            GetTimestamp() + (long)(RelayBarrierTimeout.TotalSeconds * Stopwatch.Frequency));
+        receivedDirectStreams[barrier.Id] = direct;
+        if (receivedRelayBarriers.Remove(barrier.Id))
+        {
+            direct.RelayPrefixReceived = true;
+            if (campaignOwnsRelease)
+            {
+                if (!pendingReliablePayloads.TryGetValue(peer, out var pending))
+                    pendingReliablePayloads[peer] = pending = new PendingReliablePayloads();
+                pending.WaitingStream = direct;
+                pending.DrainOwner = ReliablePayloadDrainOwner.CampaignPoller;
+            }
+            return;
+        }
+
+        if (!pendingReliablePayloads.TryGetValue(peer, out var waiting))
+            pendingReliablePayloads[peer] = waiting = new PendingReliablePayloads();
+        waiting.WaitingStream = direct;
+        waiting.DrainOwner = ReliablePayloadDrainOwner.AwaitingRelay;
+    }
+
+    // Drain here, on the campaign poller, before it can publish a later fallback relay.
+    private void Handle_MissionRelayBarrier(MessagePayload<NetworkMissionRelayBarrier> payload)
+    {
+        var barrier = payload.What;
+
+        NetPeer peer;
+        bool relayMarkerArrivedFirst = false;
+        lock (peerGate)
+        {
+            peer = pendingReliablePayloads.FirstOrDefault(pair => pair.Value.WaitingStream?.Id == barrier.Id).Key;
+            if (peer == null && receivedDirectStreams.TryGetValue(barrier.Id, out var direct))
+            {
+                // The direct poller already owns this stream because its relay marker arrived first.
+                direct.RelayPrefixReceived = true;
+                receivedRelayBarriers.Remove(barrier.Id);
+                return;
+            }
+
+            if (peer == null)
+            {
+                relayMarkerArrivedFirst = true;
+                receivedRelayBarriers[barrier.Id] = barrier.ControllerId;
+                peer = pendingReliablePayloads.Keys.FirstOrDefault(candidate =>
+                    (mappedPeerControllers.TryGetValue(candidate, out string mappedController) &&
+                        mappedController == barrier.ControllerId) ||
+                    (pendingPeerControllers.TryGetValue(candidate, out string pendingController) &&
+                        pendingController == barrier.ControllerId));
+                if (peer == null) return;
+            }
+        }
+
+        // A direct marker can still be buffered when the relay marker is released first.
+        // Deserialize it outside peerGate so route invalidation is never blocked by a handler.
+        if (relayMarkerArrivedFirst) AcceptBufferedBarrier(peer);
+
+        Guid? drainBarrierId;
+        lock (peerGate)
+        {
+            if (receivedDirectStreams.TryGetValue(barrier.Id, out var direct))
+                direct.RelayPrefixReceived = true;
+            if (!pendingReliablePayloads.TryGetValue(peer, out var pending) ||
+                pending.WaitingStream?.Id != barrier.Id) return;
+            pending.DrainOwner = ReliablePayloadDrainOwner.CampaignPoller;
+            drainBarrierId = barrier.Id;
+        }
+
+        DrainReliablePayloads(peer, drainBarrierId);
+    }
+
+    private void AcceptBufferedBarrier(NetPeer peer)
+    {
+        byte[] markerData;
+        lock (peerGate)
+        {
+            if (!pendingReliablePayloads.TryGetValue(peer, out var pending)) return;
+
+            var first = pending.Payloads.FirstOrDefault(item => item.Method == DeliveryMethod.ReliableOrdered);
+            if (first.Data == null) return;
+            markerData = first.Data;
+        }
+
+        if (serializer.Deserialize(markerData) is not NetworkMissionRelayBarrier marker) return;
+
+        lock (peerGate)
+        {
+            if (!pendingReliablePayloads.TryGetValue(peer, out var pending)) return;
+            // This call records the stream and gives the caller the release ownership.
+            AcceptDirectBarrier(peer, marker, campaignOwnsRelease: true);
+        }
+    }
+
+    private void Handle_MissionDirectStreamEnded(MessagePayload<NetworkMissionDirectStreamEnded> payload)
+    {
+        NetworkMissionDirectStreamEnded ended = payload.What;
+        long expected = ended.PayloadCount;
+        ReceivedDirectStream pendingDirect;
+        int generation;
+        lock (peerGate)
+        {
+            if (instanceId == null) return;
+            generation = instanceGeneration;
+            receivedDirectStreams.TryGetValue(ended.Id, out pendingDirect);
+        }
+
+        WaitForPublished(pendingDirect, expected);
+
+        List<(NetPeer Peer, bool Mapped)> failedPeers;
+        lock (peerGate)
+        {
+            if (instanceId == null || generation != instanceGeneration) return;
+
+            receivedDirectStreams.TryGetValue(ended.Id, out var direct);
+            bool relayMarkerReceived = receivedRelayBarriers.ContainsKey(ended.Id);
+            DirectStreamResult result = EvaluateDirectStream(
+                ended,
+                direct,
+                relayMarkerReceived);
+            if (result == DirectStreamResult.Complete)
+            {
+                receivedDirectStreams.Remove(ended.Id);
+                return;
+            }
+
+            if (result == DirectStreamResult.NothingSent)
+            {
+                // Nothing was sent directly, so a direct marker that never arrived loses no updates.
+                receivedRelayBarriers.Remove(ended.Id);
+                return;
+            }
+
+            string published = direct != null
+                ? direct.Published.ToString()
+                : "no direct stream";
+            bool relayPrefixReceived = direct?.RelayPrefixReceived == true;
+            failedPeers = FailUpdateStream(
+                ended.ControllerId,
+                $"direct stream end {ended.Id} expected {expected} payload(s), published {published}, relay prefix received {relayPrefixReceived}");
+        }
+
+        foreach (var (peer, _) in failedPeers) netManager.DisconnectPeer(peer);
+    }
+
+    internal enum DirectStreamResult
+    {
+        Complete,
+        NothingSent,
+        Incomplete,
+    }
+
+    internal static DirectStreamResult EvaluateDirectStream(
+        NetworkMissionDirectStreamEnded ended,
+        ReceivedDirectStream direct,
+        bool relayMarkerReceived)
+    {
+        if (direct != null && direct.RelayPrefixReceived &&
+            direct.Published == ended.PayloadCount)
+            return DirectStreamResult.Complete;
+
+        if (ended.PayloadCount == 0 && relayMarkerReceived)
+            return DirectStreamResult.NothingSent;
+
+        return DirectStreamResult.Incomplete;
+    }
+
+    private void ClearReceivedStreams(string controllerId)
+    {
+        var streamPeers = new HashSet<NetPeer>(ReferenceComparer<NetPeer>.Instance);
+        foreach (var pair in receivedDirectStreams
+            .Where(pair => pair.Value.ControllerId == controllerId)
+            .ToArray())
+        {
+            streamPeers.Add(pair.Value.Peer);
+            pair.Value.Closed = true;
+            lock (pair.Value.PublishedGate) Monitor.PulseAll(pair.Value.PublishedGate);
+            receivedDirectStreams.Remove(pair.Key);
+        }
+
+        foreach (Guid id in receivedRelayBarriers
+            .Where(pair => pair.Value == controllerId)
+            .Select(pair => pair.Key)
+            .ToArray())
+        {
+            receivedRelayBarriers.Remove(id);
+        }
+
+        foreach (var pair in pendingReliablePayloads.ToArray())
+        {
+            if (pair.Value.WaitingStream?.ControllerId == controllerId ||
+                streamPeers.Contains(pair.Key) ||
+                (mappedPeerControllers.TryGetValue(pair.Key, out var mappedController) &&
+                    mappedController == controllerId))
+            {
+                DropPendingPayloads(pair.Key, pair.Value);
+            }
+        }
+    }
+
+    private void ClearStreams(string controllerId)
+    {
+        sentDirectStreams.Remove(controllerId);
+        ClearReceivedStreams(controllerId);
+    }
+
+    private void WaitForPublished(ReceivedDirectStream direct, long expected)
+    {
+        if (direct == null) return;
+
+        long deadline = GetTimestamp() + (long)(RelayBarrierTimeout.TotalSeconds * Stopwatch.Frequency);
+        lock (direct.PublishedGate)
+        {
+            while (direct.Published < expected && !direct.Closed)
+            {
+                TimeSpan remaining = TimeSpan.FromSeconds(
+                    (double)(deadline - GetTimestamp()) / Stopwatch.Frequency);
+                if (remaining <= TimeSpan.Zero) return;
+                Monitor.Wait(direct.PublishedGate, remaining);
+            }
+        }
+    }
+
+    // Caller holds peerGate. Both receive paths stop admitting updates for this sender for the rest of this visit.
+    private List<(NetPeer Peer, bool Mapped)> FailUpdateStream(string controllerId, string reason)
+    {
+        Logger.Warning("Stopped applying mission updates from {ControllerId}: {Reason}", controllerId, reason);
+        missionContext.MarkUpdateStreamIncomplete(controllerId);
+        ClearReceivedStreams(controllerId);
+        return RemoveTrackedPeers(controllerId);
     }
 
     private void RemovePeerTracking(NetPeer peer, out string controllerId)
@@ -957,22 +1310,42 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         peerCredentials.Remove(peer);
         connectedPendingPeers.Remove(peer);
         rotatingPendingPeers.Remove(peer);
+        // A transport timeout does not revoke mission membership or the ordered payloads already accepted.
         if (pendingReliablePayloads.TryGetValue(peer, out var pending))
         {
-            pendingReliableBytes -= pending.Bytes;
-            pendingReliablePayloadCount -= pending.Payloads.Count;
-            pendingReliablePayloads.Remove(peer);
+            bool hasReceivedStream = receivedDirectStreams.Values
+                .Any(stream => ReferenceEquals(stream.Peer, peer));
+            bool holdsAcceptedPayloads = pending.WaitingStream != null ||
+                (hasReceivedStream && pending.Payloads.Count > 0);
+            if (!holdsAcceptedPayloads) DropPendingPayloads(peer, pending);
         }
     }
 
-    private void ClearPendingReliablePayloads()
+    private void DropPendingPayloads(NetPeer peer, PendingReliablePayloads pending)
     {
+        pendingReliableBytes -= pending.Bytes;
+        pendingReliablePayloadCount -= pending.Payloads.Count;
+        pendingReliablePayloads.Remove(peer);
+    }
+
+    private void ResetReliableStreams()
+    {
+        foreach (ReceivedDirectStream stream in receivedDirectStreams.Values)
+        {
+            stream.Closed = true;
+            lock (stream.PublishedGate) Monitor.PulseAll(stream.PublishedGate);
+        }
+
+        orderedRelayDestinations.Clear();
+        sentDirectStreams.Clear();
+        receivedRelayBarriers.Clear();
+        receivedDirectStreams.Clear();
         pendingReliablePayloads.Clear();
         pendingReliableBytes = 0;
         pendingReliablePayloadCount = 0;
     }
 
-    private bool TryBufferReliablePayload(NetPeer peer, NetPacketReader reader)
+    private bool TryBufferReliablePayload(NetPeer peer, NetPacketReader reader, DeliveryMethod method)
     {
         pendingReliablePayloads.TryGetValue(peer, out var pending);
         int bytes = reader.AvailableBytes;
@@ -989,11 +1362,36 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             pending = new PendingReliablePayloads();
             pendingReliablePayloads.Add(peer, pending);
         }
-        pending.Payloads.Enqueue(reader.GetRemainingBytes());
+        pending.Payloads.Enqueue((reader.GetRemainingBytes(), method));
         pending.Bytes += bytes;
         pendingReliableBytes += bytes;
         pendingReliablePayloadCount++;
         return true;
+    }
+
+    private void FailOverdueRelayBarriers()
+    {
+        NetPeer[] peers;
+        lock (peerGate) peers = pendingReliablePayloads.Keys.ToArray();
+
+        var failedPeers = new List<(NetPeer Peer, bool Mapped)>();
+        foreach (var peer in peers)
+        {
+            lock (peerGate)
+            {
+                if (!pendingReliablePayloads.TryGetValue(peer, out var pending) ||
+                    pending.WaitingStream is not ReceivedDirectStream stream ||
+                    stream.RelayPrefixReceived || GetTimestamp() < stream.RelayDeadline)
+                    continue;
+
+                failedPeers.AddRange(FailUpdateStream(
+                    stream.ControllerId,
+                    $"direct barrier {stream.Id} did not receive its relay marker before the deadline"));
+            }
+        }
+
+        foreach (var (failedPeer, _) in failedPeers)
+            netManager.DisconnectPeer(failedPeer);
     }
 
     private void DrainPendingReliablePayloads()
@@ -1001,30 +1399,67 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         NetPeer[] peers;
         lock (peerGate) peers = pendingReliablePayloads.Keys.ToArray();
 
-        // Drain on the receive poller, never the campaign announcement thread, to preserve delivery order.
-        foreach (var peer in peers)
+        foreach (NetPeer peer in peers)
         {
-            while (true)
+            lock (peerGate)
             {
-                byte[] payload;
-                int generation;
-                lock (peerGate)
-                {
-                    if (!mappedPeerControllers.ContainsKey(peer) ||
-                        !pendingReliablePayloads.TryGetValue(peer, out var pending)) break;
+                if (!pendingReliablePayloads.TryGetValue(peer, out var pending) ||
+                    pending.DrainOwner != ReliablePayloadDrainOwner.DirectPoller)
+                    continue;
+            }
+            DrainReliablePayloads(peer, barrierId: null);
+        }
+    }
 
-                    generation = instanceGeneration;
-                    payload = pending.Payloads.Dequeue();
-                    pending.Bytes -= payload.Length;
-                    pendingReliableBytes -= payload.Length;
-                    pendingReliablePayloadCount--;
-                    if (pending.Payloads.Count == 0) pendingReliablePayloads.Remove(peer);
-                    GetReceiveDiagnostics(peer).Record(ReceivePathEvent.MappedReceive, payload.Length);
-                    // Buffered before the peer was mapped, so OnNetworkReceive didn't count it.
-                    if (battleBenchmark?.IsRecording == true && mappedPeerControllers.TryGetValue(peer, out string sender))
-                        battleBenchmark.RecordReceived(sender, reliable: true, payload.Length);
+    // The owner is fixed under peerGate before either poller starts draining a held queue.
+    private void DrainReliablePayloads(NetPeer peer, Guid? barrierId)
+    {
+        while (true)
+        {
+            (byte[] Data, DeliveryMethod Method) payload;
+            int generation;
+            lock (peerGate)
+            {
+                if (!pendingReliablePayloads.TryGetValue(peer, out var pending)) return;
+                if (barrierId.HasValue)
+                {
+                    if (pending.DrainOwner != ReliablePayloadDrainOwner.CampaignPoller ||
+                        pending.WaitingStream?.Id != barrierId) return;
                 }
-                HandleReceivedPayload(peer, payload, generation);
+                else if (pending.DrainOwner != ReliablePayloadDrainOwner.DirectPoller ||
+                    !mappedPeerControllers.ContainsKey(peer))
+                {
+                    return;
+                }
+
+                if (pending.Payloads.Count == 0)
+                {
+                    pendingReliablePayloads.Remove(peer);
+                    return;
+                }
+
+                generation = instanceGeneration;
+                payload = pending.Payloads.Dequeue();
+                pending.Bytes -= payload.Data.Length;
+                pendingReliableBytes -= payload.Data.Length;
+                pendingReliablePayloadCount--;
+                if (receiveDiagnostics.TryGetValue(peer, out var diagnostics))
+                    diagnostics.Record(ReceivePathEvent.MappedReceive, payload.Data.Length);
+                if (battleBenchmark?.IsRecording == true && mappedPeerControllers.TryGetValue(peer, out string sender))
+                    battleBenchmark.RecordReceived(sender, reliable: true, payload.Data.Length);
+            }
+            try
+            {
+                HandleReceivedPayload(peer, payload.Data, generation, barrierId, payload.Method);
+            }
+            catch (Exception ex)
+            {
+                // A payload that fails to deserialize or whose packet handler throws must not strand the release.
+                Logger.Error(
+                    ex,
+                    "Failed to process a buffered mission payload from {Peer} (relay barrier {Barrier})",
+                    peer,
+                    barrierId);
             }
         }
     }
@@ -1245,7 +1680,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         if (missionContext.TryGetPeer(controllerId, out NetPeer peer))
         {
             RecordRoute(controllerId, ReceivePathEvent.MissionPeerSend, data.Length);
-            DeliveryMethod? sent = Send(peer, packet, data);
+            DeliveryMethod? sent = SendDirectPayload(controllerId, peer, packet, data);
             if (sent.HasValue && battleBenchmark?.IsRecording == true)
             {
                 battleBenchmark.RecordTypeSent(packet.GetType(), data.Length);
@@ -1256,10 +1691,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         }
 
         string relayInstanceId;
-        lock (peerGate)
-        {
-            relayInstanceId = instanceId;
-        }
+        lock (peerGate) relayInstanceId = instanceId;
 
         if (IsMovementPacket(packet))
         {
@@ -1280,13 +1712,8 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             }
         }
 
-        RecordRoute(controllerId, ReceivePathEvent.CampaignRelaySend, data.Length);
         battleBenchmark?.RecordTypeSent(packet.GetType(), data.Length);
-        relayNetwork.SendAll(new RelayPacket(
-            packet.DeliveryMethod,
-            relayInstanceId,
-            controllerId,
-            data));
+        SendRelayedPayload(controllerId, relayInstanceId, packet.DeliveryMethod, data);
     }
 
     private void SendReliableMessagePayload(string controllerId, byte[] data)
@@ -1297,22 +1724,59 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             if (battleBenchmark?.IsRecording == true)
                 battleBenchmark.RecordSent(controllerId, reliable: true, data.Length,
                     peer.GetMaxSinglePacketSize(DeliveryMethod.ReliableOrdered), relayed: false);
-            peer.Send(data, DeliveryMethod.ReliableOrdered);
+            SendDirectPayload(controllerId, peer, data);
             return;
         }
 
         string relayInstanceId;
+        lock (peerGate) relayInstanceId = instanceId;
+        SendRelayedPayload(controllerId, relayInstanceId, DeliveryMethod.ReliableOrdered, data);
+    }
+
+    private void CountDirectSend(string controllerId)
+    {
         lock (peerGate)
         {
-            relayInstanceId = instanceId;
+            if (sentDirectStreams.TryGetValue(controllerId, out var stream))
+                sentDirectStreams[controllerId] = (stream.Id, stream.Count + 1);
+        }
+    }
+
+    private DeliveryMethod? SendDirectPayload(string controllerId, NetPeer peer, IPacket packet, byte[] data)
+    {
+        DeliveryMethod? sent = Send(peer, packet, data);
+        if (sent == DeliveryMethod.ReliableOrdered) CountDirectSend(controllerId);
+        return sent;
+    }
+
+    private void SendDirectPayload(string controllerId, NetPeer peer, byte[] data)
+    {
+        peer.Send(data, DeliveryMethod.ReliableOrdered);
+        CountDirectSend(controllerId);
+    }
+
+    private void SendRelayedPayload(string controllerId, string relayInstanceId, DeliveryMethod method, byte[] data)
+    {
+        if (method == DeliveryMethod.ReliableOrdered)
+        {
+            lock (peerGate) orderedRelayDestinations.Add(controllerId);
+            SendDirectStreamEnded(controllerId, relayInstanceId);
+        }
+        RecordRoute(controllerId, ReceivePathEvent.CampaignRelaySend, data.Length);
+        relayNetwork.SendAll(new RelayPacket(method, relayInstanceId, controllerId, data));
+    }
+
+    private void SendDirectStreamEnded(string controllerId, string relayInstanceId)
+    {
+        (Guid Id, long Count) stream;
+        lock (peerGate)
+        {
+            if (!sentDirectStreams.TryGetValue(controllerId, out stream)) return;
+            sentDirectStreams.Remove(controllerId);
         }
 
-        RecordRoute(controllerId, ReceivePathEvent.CampaignRelaySend, data.Length);
-        relayNetwork.SendAll(new RelayPacket(
-            DeliveryMethod.ReliableOrdered,
-            relayInstanceId,
-            controllerId,
-            data));
+        var data = serializer.Serialize(new NetworkMissionDirectStreamEnded(ControllerId, stream.Id, stream.Count));
+        relayNetwork.SendAll(new RelayPacket(DeliveryMethod.ReliableOrdered, relayInstanceId, controllerId, data));
     }
 
     // Largest reliable payload that leaves as one datagram on the controller's current route, so batches don't fragment.
@@ -1567,30 +2031,45 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     {
         int generation;
         bool mapped;
-        bool overflow = false;
+        List<(NetPeer Peer, bool Mapped)> peersToDisconnect = null;
         lock (peerGate)
         {
             if (instanceId == null) return;
             generation = instanceGeneration;
-            mapped = mappedPeerControllers.ContainsKey(peer);
+            mapped = mappedPeerControllers.TryGetValue(peer, out var controllerId);
             int bytes = reader.AvailableBytes;
-            if (!mapped && !pendingPeerControllers.ContainsKey(peer))
+            if ((!mapped && !pendingPeerControllers.TryGetValue(peer, out controllerId)) ||
+                missionContext.IsUpdateStreamIncomplete(controllerId))
             {
                 GetReceiveDiagnostics(peer).Record(ReceivePathEvent.UnmappedDrop, bytes);
                 return;
             }
 
             bool reliable = deliveryMethod.IsReliable();
-            if (reliable && (!mapped || pendingReliablePayloads.ContainsKey(peer)))
+            bool buffer = ShouldBufferReliable(peer, mapped, deliveryMethod);
+
+            if (buffer)
             {
-                if (TryBufferReliablePayload(peer, reader))
+                if (TryBufferReliablePayload(peer, reader, deliveryMethod))
                 {
                     GetReceiveDiagnostics(peer).Record(ReceivePathEvent.PendingReliableBuffered, bytes);
                     return;
                 }
                 GetReceiveDiagnostics(peer).Record(ReceivePathEvent.UnmappedDrop, bytes);
-                RemovePeerTracking(peer, out _);
-                overflow = true;
+                if (pendingReliablePayloads.TryGetValue(peer, out var pending) &&
+                    pending.WaitingStream is ReceivedDirectStream stream)
+                {
+                    peersToDisconnect = FailUpdateStream(
+                        stream.ControllerId,
+                        "pending reliable payload limit exceeded");
+                }
+                else
+                {
+                    Logger.Warning("Disconnecting mission peer {Peer}: pending reliable payload limit exceeded", peer);
+                    RemovePeerTracking(peer, out _);
+                    if (mapped) missionContext.RemovePeer(peer);
+                    peersToDisconnect = new List<(NetPeer Peer, bool Mapped)> { (peer, false) };
+                }
             }
             else
             {
@@ -1604,32 +2083,66 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             }
         }
 
-        if (overflow)
+        if (peersToDisconnect != null)
         {
-            // A bounded rejection is recoverable; silently dropping acknowledged mission state is not.
-            Logger.Warning("Disconnecting mission peer {Peer}: pending reliable payload limit exceeded", peer);
-            if (mapped) missionContext.RemovePeer(peer);
-            netManager.DisconnectPeer(peer);
+            foreach (var (failedPeer, _) in peersToDisconnect)
+                netManager.DisconnectPeer(failedPeer);
             return;
         }
 
-        HandleReceivedPayload(peer, reader.GetRemainingBytes(), generation);
+        HandleReceivedPayload(peer, reader.GetRemainingBytes(), generation, deliveryMethod: deliveryMethod);
     }
 
-    internal void HandleReceivedPayload(NetPeer peer, byte[] serializedPacket, int? generation = null)
+    private bool ShouldBufferReliable(NetPeer peer, bool mapped, DeliveryMethod deliveryMethod)
+    {
+        if (!deliveryMethod.IsReliable()) return false;
+        if (!mapped) return true;
+        if (!pendingReliablePayloads.TryGetValue(peer, out var pending)) return false;
+        if (pending.WaitingStream == null) return true;
+
+        // Unordered payloads can pass while the campaign poller drains the ordered queue.
+        return deliveryMethod == DeliveryMethod.ReliableOrdered;
+    }
+
+    internal void HandleReceivedPayload(NetPeer peer, byte[] serializedPacket, int? generation = null,
+        Guid? barrierId = null, DeliveryMethod deliveryMethod = DeliveryMethod.ReliableOrdered)
     {
         object received = serializer.Deserialize(serializedPacket);
         battleBenchmark?.RecordPayloadReceived(received, serializedPacket.Length);
+        ReceivedDirectStream direct = null;
         lock (peerGate)
         {
-            if (generation.HasValue &&
-                (instanceId == null || generation.Value != instanceGeneration ||
-                    !mappedPeerControllers.ContainsKey(peer))) return;
+            if (generation.HasValue && (instanceId == null || generation.Value != instanceGeneration)) return;
+            mappedPeerControllers.TryGetValue(peer, out var controllerId);
+            if (barrierId.HasValue)
+            {
+                if (!pendingReliablePayloads.TryGetValue(peer, out var releasing) ||
+                    releasing.WaitingStream is not ReceivedDirectStream releasingStream ||
+                    releasingStream.Id != barrierId)
+                    return;
+                controllerId = releasingStream.ControllerId;
+            }
+            else if (generation.HasValue && controllerId == null) return;
+
+            if (controllerId != null && missionContext.IsUpdateStreamIncomplete(controllerId)) return;
+
+            if (received is NetworkMissionRelayBarrier barrier)
+            {
+                AcceptDirectBarrier(peer, barrier);
+                return;
+            }
 
             if (battleBenchmark?.IsRecording == true && mappedPeerControllers.TryGetValue(peer, out string sender))
                 battleBenchmark.RecordReliableMessagesReceived(sender, received, serializedPacket.Length);
 
-            if (received is NetworkSpawnBattleAgents spawn)
+            if (deliveryMethod == DeliveryMethod.ReliableOrdered && controllerId != null)
+            {
+                direct = receivedDirectStreams.Values.FirstOrDefault(stream =>
+                    stream.ControllerId == controllerId && ReferenceEquals(peer, stream.Peer));
+            }
+
+            // During release the campaign poller already orders spawns with departures and subsequent relays.
+            if (!barrierId.HasValue && received is NetworkSpawnBattleAgents spawn)
             {
                 // Reserve the spawn's queue position before a departure can invalidate this peer.
                 int admittedGeneration = instanceGeneration;
@@ -1637,36 +2150,53 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                 {
                     lock (peerGate)
                     {
-                        if (admittedGeneration != instanceGeneration) return;
+                        if (admittedGeneration != instanceGeneration ||
+                            (controllerId != null && missionContext.IsUpdateStreamIncomplete(controllerId))) return;
                     }
                     messagePacketHandler.PublishEvent(peer, spawn);
                 });
+                MarkPublished(direct);
                 return;
             }
         }
 
         // Handlers can block on the game thread, so never hold a teardown lock across dispatch.
-        if (received is IPacket packet)
+        try
         {
-#if DEBUG
-            if (packet is AgentActionPacket actionPacket)
+            if (received is IPacket packet)
             {
-                MissionActionDiagnostics.RecordActionPacketReceived(
-                    actionPacket,
-                    serializedPacket.Length);
-            }
+#if DEBUG
+                if (packet is AgentActionPacket actionPacket)
+                {
+                    MissionActionDiagnostics.RecordActionPacketReceived(
+                        actionPacket,
+                        serializedPacket.Length);
+                }
 #endif
-            packetManager.HandleReceive(peer, packet);
+                packetManager.HandleReceive(peer, packet);
+            }
+            else if (received is IMessage message)
+            {
+                messagePacketHandler.PublishEvent(peer, message);
+            }
+            else
+            {
+                Logger.Error(
+                    "Received mission payload deserialized to neither IPacket nor IMessage: {Type}",
+                    received?.GetType());
+            }
         }
-        else if (received is IMessage message)
+        finally
         {
-            messagePacketHandler.PublishEvent(peer, message);
+            MarkPublished(direct);
         }
-        else
-        {
-            Logger.Error(
-                "Received mission payload deserialized to neither IPacket nor IMessage: {Type}",
-                received?.GetType());
-        }
+    }
+
+    private void MarkPublished(ReceivedDirectStream direct)
+    {
+        if (direct == null) return;
+
+        direct.IncrementPublished();
+        lock (direct.PublishedGate) Monitor.PulseAll(direct.PublishedGate);
     }
 }
