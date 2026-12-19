@@ -410,8 +410,21 @@ public partial class MissileHandler
                         replay.Key, replay.Value.Message.VictimId, replay.Value.Message.ParentMissionObjectId);
                 (expired ??= new List<Guid>()).Add(replay.Key);
             }
-            else if (replay.Value.Message != null && TryApplyOutcome(replay.Value.Message, replay.Value))
-                (expired ??= new List<Guid>()).Add(replay.Key);
+            else if (replay.Value.Message != null)
+            {
+                try
+                {
+                    if (TryApplyOutcome(replay.Value.Message, replay.Value))
+                        (expired ??= new List<Guid>()).Add(replay.Key);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error(ex, "Failed to apply missile outcome using {WorldItemId}", replay.Key);
+                    completedOutcomes.Add(replay.Key);
+                    completedOutcomeOrder.Enqueue(replay.Key);
+                    (expired ??= new List<Guid>()).Add(replay.Key);
+                }
+            }
         }
         if (expired != null)
             foreach (Guid itemId in expired) replayOutcomes.Remove(itemId);

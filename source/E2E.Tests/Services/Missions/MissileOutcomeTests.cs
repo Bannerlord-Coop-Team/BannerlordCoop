@@ -149,6 +149,43 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         });
     }
 
+    [Fact]
+    public void ThrowingOutcomeApply_FinishesTheReplayInsteadOfHoldingItUntilExpiry()
+    {
+        RunClients((shooter, peer, native) =>
+        {
+            peer.Receive(shooter.Shoot());
+            peer.Instance.Call(() => peer.Handler.DrainPendingShots());
+            NetworkMissileOutcome? outcome = null;
+            shooter.Instance.Call(() =>
+            {
+                shooter.Contact(Assert.Single(shooter.Mission.Shell._missilesDictionary).Value,
+                    Mission.MissileCollisionReaction.Stick, Frame(false));
+                outcome = Assert.Single(shooter.Network.NetworkSentMessages.GetMessages<NetworkMissileOutcome>());
+            });
+            peer.Spawner.IsReady = false;
+            peer.Receive(outcome!);
+            peer.Instance.Call(() =>
+            {
+                var unresolved = (System.Collections.IDictionary)AccessTools.Field(typeof(MissileHandler),
+                    "replayOutcomes").GetValue(peer.Handler)!;
+                var pending = (System.Collections.IDictionary)AccessTools.Field(typeof(MissileHandler),
+                    "pendingOutcomes").GetValue(peer.Handler)!;
+                Assert.Single(unresolved);
+                peer.Spawner.IsReady = true;
+                peer.Spawner.ThrowOnSpawn = true;
+                peer.Handler.DrainPendingShots();
+                Assert.Empty(unresolved);
+                peer.Spawner.ThrowOnSpawn = false;
+                peer.Receive(outcome!);
+                Assert.Empty(unresolved);
+                Assert.Empty(pending);
+                peer.Handler.DrainPendingShots();
+                Assert.Empty(peer.Items.GetAll());
+            });
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -1352,6 +1389,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         public Dictionary<SpawnedItemEntity, MatrixFrame> LocalFrames { get; } = new();
         public int SpawnCount { get; private set; }
         public bool IsReady { get; set; } = true;
+        public bool ThrowOnSpawn { get; set; }
         public RecordingSpawner(NativeFixture native) => this.native = native;
         public bool IsPresent(SpawnedItemEntity item) => Frames.ContainsKey(item);
         public bool IsRemoved(SpawnedItemEntity item) => !Frames.ContainsKey(item);
@@ -1366,6 +1404,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             float remainingLifeTime, MatrixFrame frame, out SpawnedItemEntity item, MissionObject? parent = null,
             GameEntity? attachmentParent = null)
         {
+            if (ThrowOnSpawn) throw new InvalidOperationException("Spawn failed");
             SpawnCount++;
             item = ObjectHelper.SkipConstructor<SpawnedItemEntity>();
             item._weapon = weapon;
