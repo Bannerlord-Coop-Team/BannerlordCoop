@@ -325,14 +325,14 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         if (payload.What.InstanceId != null && payload.What.InstanceId != session.InstanceId) return;
         CancelProvisionalPlayerHandoff(controllerId);
         if (session.IsHostController(controllerId)) return;
-        if (!session.IsLocalHost)
-        {
-            TransferRemoteAuthority(controllerId, session.HostControllerId, sweepAbsentControllers: false);
-            return;
-        }
+        if (session.IsLocalHost) reinforcementFielder.PrepareForReserveOwnershipExpansion();
+        PassAgentsToHost(controllerId, "player disconnect");
+    }
 
-        reinforcementFielder.PrepareForReserveOwnershipExpansion();
-        AdoptAgentsFrom(controllerId, "player disconnect", withdrawOwnParty: false);
+    private void PassAgentsToHost(string controllerId, string reason)
+    {
+        if (session.IsLocalHost) AdoptAgentsFrom(controllerId, reason, withdrawOwnParty: false);
+        else TransferRemoteAuthority(controllerId, session.HostControllerId, sweepAbsentControllers: false);
     }
 
     // Bookkeeping that must precede the host migration runs now; on land the party fades now too, while at sea the ship
@@ -360,6 +360,9 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         if (session.IsNaval) return;
 
         partyWithdrawal.WithdrawParty(controllerId, wasHost);
+        // An army leader also supplied its AI lords, whose troops stay on the field and need a simulator.
+        bool leavesTroops = !wasHost && coopMissionComponent.AgentRegistry.GetAgents(controllerId).Count > 0;
+        if (leavesTroops) PassAgentsToHost(controllerId, "player withdrawal");
     }
 
     // [All remaining clients] Advance each adopted agent's registry authority. The promoted host also

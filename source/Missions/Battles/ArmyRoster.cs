@@ -130,13 +130,23 @@ public sealed class ArmyRoster : IArmyRoster
     {
         if (!InitialSent || Army == null || !Army.Controllers.Contains(joining)) return;
         var recipients = new[] { joining };
-        SendRoster(buildRecords, recipients);
+        SendRoster(buildRecords, recipients, OrphansFor(joining));
         if (recovery.NeedsReplay && IsReady) SendRecoveryRoster(buildRecords, recipients);
     }
 
-    private void SendRoster(Func<string, List<BattleAgentSpawnData>> buildRecords, string[] recipients)
+    // A host outside the army has no private previews to send, so one member replays the orphans it simulates.
+    private string OrphansFor(string joining)
+    {
+        string host = session.HostControllerId;
+        if (host == null || Army.Controllers.Contains(host)) return null;
+        var sender = members.Survivors(Army).FirstOrDefault(id => id != joining);
+        return session.IsOwn(sender) ? host : null;
+    }
+
+    private void SendRoster(Func<string, List<BattleAgentSpawnData>> buildRecords, string[] recipients, string orphanHolder = null)
     {
         var records = buildRecords(session.OwnControllerId);
+        if (orphanHolder != null) records.AddRange(buildRecords(orphanHolder));
         var parties = supply.GetGrants(Army).Select(p => p.Remaining()).ToArray();
         reserves.Register(parties);
         var preview = new NetworkArmyRoster(session.InstanceId, session.OwnControllerId,
