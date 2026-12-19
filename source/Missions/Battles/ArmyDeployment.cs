@@ -31,7 +31,7 @@ public interface IArmyDeploymentControls : IArmyDeployment, IDisposable
     bool CanReady { get; }
     bool CanFinish { get; }
     IArmyDeploymentView View { get; }
-    bool IsPlayerHero(Agent agent);
+    string PlayerController(Agent agent);
     bool CanMoveNpc(Agent hero);
     bool CanTakeCaptainSeat(bool isMainHero, Agent incumbent);
     bool CanSelectFormation(int slot);
@@ -161,12 +161,12 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         dirty = true;
     }
 
-    public bool IsPlayerHero(Agent agent) => members.PlayerController(Army, agent) != null;
+    public string PlayerController(Agent agent) => members.PlayerController(Army, agent);
 
-    public bool CanMoveNpc(Agent hero) => IsLeader && IsOwnArmyAgent(hero) && !IsPlayerHero(hero);
+    public bool CanMoveNpc(Agent hero) => IsLeader && IsOwnArmyAgent(hero) && PlayerController(hero) == null;
 
     public bool CanTakeCaptainSeat(bool isMainHero, Agent incumbent) =>
-        isMainHero ? CanClaim : CanEdit && !IsPlayerHero(incumbent);
+        isMainHero ? CanClaim : CanEdit && PlayerController(incumbent) == null;
 
     public void Flush(float dt)
     {
@@ -364,9 +364,9 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         {
             foreach (var id in formation.Agents ?? Array.Empty<Guid>())
             {
-                // Filters can redistribute unassigned heroes. A newer host assignment always takes priority.
-                if (claims.Any(c => c.AgentId == id)) continue;
                 if (!registry.TryGetAgentInfo(id, out var info) || !info.Agent.IsActive()) continue;
+                // Filters can redistribute unassigned heroes. A newer host assignment always takes priority.
+                if (PlayerController(info.Agent) is string player && claims.Any(c => c.ControllerId == player)) continue;
                 if (formation.IsUnassigned) info.Agent.Formation = null;
                 else if ((int?)info.Agent.Formation?.FormationIndex != formation.Slot) assigner.Assign(info.Agent, formation.Slot);
             }

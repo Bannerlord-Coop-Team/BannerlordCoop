@@ -166,7 +166,7 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
 
     private Guid NpcId(OrderOfBattleHeroItemVM hero)
     {
-        if (hero.Agent == null || !deployment.IsOwnArmyAgent(hero.Agent) || deployment.IsPlayerHero(hero.Agent)) return Guid.Empty;
+        if (hero.Agent == null || !deployment.IsOwnArmyAgent(hero.Agent) || deployment.PlayerController(hero.Agent) != null) return Guid.Empty;
         return registry.TryGetAgentInfo(hero.Agent, out var info) ? info.AgentId : Guid.Empty;
     }
 
@@ -183,12 +183,12 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
                 filter.IsActive = slot.Filters?.Contains(filter.FilterType) == true;
 
             // Unassignment sends a hero to their initial formation. Do it before applying membership.
-            if (item.HasCaptain && !deployment.IsPlayerHero(item.Captain.Agent) && NpcId(item.Captain) != slot.Captain)
+            if (item.HasCaptain && deployment.PlayerController(item.Captain.Agent) == null && NpcId(item.Captain) != slot.Captain)
                 item.UnassignCaptain();
             for (int i = item.HeroTroops.Count - 1; i >= 0; i--)
             {
                 var hero = item.HeroTroops[i];
-                if (!deployment.IsPlayerHero(hero.Agent) && slot.Support?.Contains(NpcId(hero)) != true)
+                if (deployment.PlayerController(hero.Agent) == null && slot.Support?.Contains(NpcId(hero)) != true)
                     item.RemoveHeroTroop(hero);
             }
         }
@@ -229,13 +229,13 @@ internal sealed class ArmyDeploymentView : IArmyDeploymentView
     {
         foreach (var hero in view._allHeroes)
         {
-            if (deployment.IsPlayerHero(hero.Agent) && registry.TryGetAgentInfo(hero.Agent, out var info))
+            if (deployment.PlayerController(hero.Agent) is string player)
             {
-                var claim = claims.FirstOrDefault(c => c.AgentId == info.AgentId);
+                var claim = claims.FirstOrDefault(c => c.ControllerId == player);
                 var target = claim == null ? null : view._allFormations[claim.Slot];
                 bool captain = claim?.Captain == true;
                 // The displaced NPC leaves the leader's layout, so it must be shared again.
-                if (captain && deployment.IsLeader && target.HasCaptain && !deployment.IsPlayerHero(target.Captain.Agent))
+                if (captain && deployment.IsLeader && target.HasCaptain && deployment.PlayerController(target.Captain.Agent) == null)
                     deployment.LayoutChanged();
                 AssignHero(hero, target, captain);
             }

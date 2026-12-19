@@ -300,6 +300,30 @@ public class ArmyTransferTests : MissionTestEnvironment
         Assert.Equal("C", battles[C].ArmyCombat.Command.Commander(1));
     }
 
+    [Fact]
+    public void LeaderRedistributionLeavesAReturnedCaptainInItsClaimedSlot()
+    {
+        using var fixture = new MissionEngineFixture();
+        SplitRecruits(fixture, "A");
+        SelectInfantrySlots();
+        // B claimed this slot with its previous hero agent, then left and returned with a new one.
+        SendToHost(B, new NetworkArmyClaimRequest(battleId, "A", 1,
+            new ArmyClaim("B", Guid.NewGuid(), slot: 1, generation: 0, captain: true)));
+
+        clients[A].Call(() =>
+        {
+            Assert.True(clients[A].Resolve<INetworkAgentRegistry>().TryGetAgentInfo(heroId, out var hero));
+            hero.Agent.Formation = missions[A].PlayerTeam.GetFormation(FormationClass.Infantry).Shell;
+            battles[A].ArmyDeployment.LayoutChanged();
+            battles[A].ArmyDeployment.Flush(0);
+        });
+
+        var plan = battles[C].ArmyDeployment.LocalPlan;
+        Assert.Contains(heroId, plan.Layout.Formations.Single(slot => slot.Slot == 0).Agents);
+        Assert.True(clients[C].Resolve<INetworkAgentRegistry>().TryGetAgentInfo(heroId, out var captain));
+        Assert.Equal(1, (int)captain.Agent.Formation.FormationIndex);
+    }
+
     private void RejoinC(MissionEngineFixture fixture)
     {
         clients[C].Call(() =>
