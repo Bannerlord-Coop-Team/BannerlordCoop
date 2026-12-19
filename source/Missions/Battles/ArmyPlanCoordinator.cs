@@ -56,6 +56,8 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     private readonly Dictionary<string, NetworkArmyPlan> plans = new();
     private readonly Dictionary<string, NetworkArmyPlan> futurePlans = new();
     private readonly Dictionary<string, NetworkArmyLayout> pendingLayouts = new();
+    // Players whose fielded troops exist nowhere, because every holder of the private copies was gone at once.
+    private readonly HashSet<string> lostPreviews = new();
     private NetworkArmyLayout unconfirmedLayout;
     private int successionEpoch;
     private int publicationsInProgress;
@@ -406,7 +408,11 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
         awaitingApplication.Remove(controllerId);
         if (awaitingSnapshots.Remove(controllerId) && !AwaitingSnapshots) CompleteSuccession();
         foreach (var army in Armies)
-            if (army.Controllers.Contains(controllerId)) RequestInitial(army);
+        {
+            if (!army.Controllers.Contains(controllerId)) continue;
+            if (army != members.Army && !IsStarted(army) && members.FirstSurvivor(army) == null) lostPreviews.UnionWith(army.Controllers);
+            RequestInitial(army);
+        }
         AdvanceAppliedPlans();
         PermissionsChanged?.Invoke();
         combat.RefreshLiveAuthority();
@@ -419,13 +425,16 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     {
         if (disposed || peer.InstanceId != session.InstanceId || !members.IsDeparted(peer.ControllerId)) return;
         var returningArmy = members.ArmyOf(peer.ControllerId);
-        if (CanTakeOver(returningArmy) && !plans.ContainsKey(returningArmy.LeaderId))
+        if (lostPreviews.Remove(peer.ControllerId) && session.IsLocalHost && !IsStarted(returningArmy))
             supply.SendRemainingSupply(returningArmy, peer.ControllerId, combat.FieldedAgents(returningArmy));
         roster.Return(peer.ControllerId);
         RequestInitial(returningArmy);
         PermissionsChanged?.Invoke();
         combat.RefreshLiveAuthority();
     }
+
+    private bool IsStarted(BattleArmy army) =>
+        plans.TryGetValue(army.LeaderId, out var plan) && plan.Phase is (ArmyPlanPhase.Frozen or ArmyPlanPhase.Active);
 
     private bool CanReceive(string instanceId, int hostEpoch) =>
         !disposed && members.Army != null && session.InstanceId == instanceId && !epochs.IsStale(hostEpoch, session.HostEpoch);

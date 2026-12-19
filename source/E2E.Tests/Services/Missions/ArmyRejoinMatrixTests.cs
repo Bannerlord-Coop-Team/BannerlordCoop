@@ -5,6 +5,7 @@ using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.TroopSupply;
+using HarmonyLib;
 using Missions;
 using Missions.Battles;
 using Missions.Messages;
@@ -48,7 +49,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         foreach (int leaver in new[] { A, C })
             foreach (bool connectionLost in new[] { false, true })
                 foreach (var stage in Enum.GetValues<Stage>())
-                    foreach (string host in new[] { "B", "enemy" })
+                    foreach (string host in new[] { "B", "enemy", Ids[leaver] })
                         cases.Add(leaver, connectionLost, stage, host);
         return cases;
     }
@@ -94,20 +95,178 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         if (stage != Stage.AfterTransfer) AssertEvenSplit(AssertEqualRosters(Members));
     }
 
-    [Fact]
-    public void EveryPeerHoldsTheSameBattleWhenTheCaptainReturnsBeforeTheLeader()
+    [Theory]
+    [InlineData(A, false, true)]
+    [InlineData(A, true, true)]
+    [InlineData(C, false, true)]
+    [InlineData(C, true, true)]
+    [InlineData(A, false, false)]
+    [InlineData(A, true, false)]
+    [InlineData(C, false, false)]
+    [InlineData(C, true, false)]
+    public void EveryPeerHoldsTheSameBattleAfterLeaderAndCaptainWereBothGone(int firstBack, bool connectionLost, bool afterReady)
+    {
+        using var fixture = new MissionEngineFixture();
+        OpenDeployment(fixture, "B");
+        if (afterReady) StartBattle();
+
+        Leave(A, connectionLost);
+        Leave(C, connectionLost);
+        foreach (int i in new[] { firstBack, firstBack == A ? C : A })
+        {
+            Return(fixture, i, connectionLost);
+            if (afterReady) Commit(i);
+            PumpAll();
+        }
+        if (!afterReady) StartBattle();
+
+        AssertSameBattle();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EveryPeerHoldsTheSameBattleWhenTheHostStartsForAnAbsentLeader(bool connectionLost)
+    {
+        using var fixture = new MissionEngineFixture();
+        OpenDeployment(fixture, "B");
+        Leave(A, connectionLost: true);
+        Leave(C, connectionLost);
+        Return(fixture, C, connectionLost);
+        PumpAll();
+
+        clients[B].Call(battles[B].ArmyDeployment.RequestReady);
+        PumpAll();
+        foreach (int i in new[] { B, C }) Commit(i);
+        PumpAll();
+
+        var agents = AssertEqualRosters(new[] { B, C, Enemy });
+        Assert.All(agents.Where(info => !info.Agent.IsMount), info =>
+            Assert.Equal(info.Agent.Formation.FormationIndex == FormationClass.Infantry ? "B" : "C", info.CurrentAuthority));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFallenCaptainReturnsWithoutItsCommandOnEveryPeer(bool connectionLost)
     {
         using var fixture = new MissionEngineFixture();
         OpenDeployment(fixture, "B");
         StartBattle();
+        // These parties have no player hero, so record the fall that its removal reports.
+        foreach (int i in new[] { A, B, C, Enemy })
+            clients[i].Call(() =>
+            {
+                var members = (IArmyMembers)AccessTools.Field(typeof(CoopBattleController), "members").GetValue(battles[i]);
+                Assert.True(members.RecordFallen("C"));
+                battles[i].ArmyCombat.RefreshLiveAuthority();
+            });
+        PumpAll();
 
-        Leave(A, connectionLost: false);
-        Leave(C, connectionLost: false);
-        Return(fixture, C, connectionLost: false);
+        Leave(C, connectionLost);
+        Return(fixture, C, connectionLost);
         Commit(C);
         PumpAll();
-        Return(fixture, A, connectionLost: false);
-        Commit(A);
+
+        foreach (int i in Members) Assert.Null(battles[i].ArmyCombat.Command.Commander(1));
+        var agents = AssertEqualRosters(new[] { A, B, C, Enemy });
+        Assert.All(agents.Where(info => !info.Agent.IsMount), info =>
+            Assert.Equal(info.Agent.Formation.FormationIndex == FormationClass.Infantry ? "A" : "B", info.CurrentAuthority));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EveryPeerHoldsTheSameBattleAfterTheWholeArmyLeavesAndReturns(bool connectionLost)
+    {
+        using var fixture = new MissionEngineFixture();
+        OpenDeployment(fixture, "enemy");
+        StartBattle();
+
+        foreach (int i in Members) Leave(i, connectionLost);
+        foreach (int i in new[] { C, A, B })
+        {
+            Return(fixture, i, connectionLost);
+            Commit(i);
+            PumpAll();
+        }
+
+        AssertSameBattle();
+    }
+
+    // An outside host never sees the private copies, so they are gone once the last member leaves.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WholeArmyGetsItsSoldiersBackWhenEveryPrivateCopyWasLostBeforeReady(bool connectionLost)
+    {
+        using var fixture = new MissionEngineFixture();
+        OpenDeployment(fixture, "enemy");
+
+        foreach (int i in Members) Leave(i, connectionLost);
+        foreach (int i in new[] { C, A, B })
+        {
+            Return(fixture, i, connectionLost);
+            PumpAll();
+        }
+        // B's copies are held by the others this time, so they must not be fielded twice.
+        Leave(B, connectionLost: true);
+        Return(fixture, B, connectionLost: true);
+        PumpAll();
+        StartBattle();
+
+        var riders = AssertEqualRosters(new[] { A, B, C, Enemy }).Where(info => !info.Agent.IsMount).ToArray();
+        Assert.Equal(4 * PartyTroops, riders.Length);
+        Assert.Equal(riders.Length, riders.Select(info => (CoopAgentOrigin)info.Agent.Origin)
+            .Select(origin => (origin.MapEventPartyId, origin.UniqueSeed)).Distinct().Count());
+        Assert.All(riders, info =>
+            Assert.Equal(battles[A].ArmyCombat.Command.Commander((int)info.Agent.Formation.FormationIndex), info.CurrentAuthority));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void ReturningLeaderTakesBackItsTroopsAfterTheOutsideHostHoldingThemLeft(bool connectionLost, bool afterReady)
+    {
+        using var fixture = new MissionEngineFixture();
+        OpenDeployment(fixture, "enemy");
+        if (afterReady) StartBattle();
+
+        Leave(A, connectionLost);
+        Leave(Enemy, connectionLost);
+        Assert.DoesNotContain(AssertEqualRosters(new[] { B, C }), info => info.CurrentAuthority is "A" or "enemy");
+        Return(fixture, A, connectionLost);
+        if (afterReady) Commit(A);
+        else StartBattle();
+        PumpAll();
+
+        AssertSameBattle();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EveryPeerHoldsTheSameBattleWhenATransferReachesTheLeaderAfterItsSenderLeft(bool connectionLost)
+    {
+        using var fixture = new MissionEngineFixture();
+        OpenDeployment(fixture, "B");
+        StartBattle();
+        var host = clients[B].Resolve<MockBattleNetwork>();
+        host.RouteMessages = false;
+        clients[C].Call(() => battles[C].ArmyPlans.RequestTransfer(new[] { 1 }, destination: 0, count: 2));
+        var decision = host.NetworkSentMessages.GetMessages<NetworkArmyPlan>().Last();
+        Assert.Equal(2, decision.Transfers.Length);
+        host.RouteMessages = true;
+
+        Leave(C, connectionLost);
+        clients[B].Call(() => host.Send("A", decision));
+        clients[B].Call(() => host.Send("enemy", decision));
+        PumpAll();
+        AssertEqualRosters(new[] { A, B, Enemy });
+        Return(fixture, C, connectionLost);
+        Commit(C);
         PumpAll();
 
         AssertSameBattle();
@@ -129,7 +288,11 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
             agent.Formation = missions[A].PlayerTeam.GetFormation((FormationClass)1).Shell;
         foreach (int i in Members) OpenLayout(i);
         var claim = new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("C", Guid.NewGuid(), slot: 1, generation: 0, captain: true));
-        clients[C].Call(() => clients[C].Resolve<MockBattleNetwork>().Send(host, claim));
+        clients[C].Call(() =>
+        {
+            if (host == "C") clients[C].Resolve<IMessageBroker>().Publish(this, claim);
+            else clients[C].Resolve<MockBattleNetwork>().Send(host, claim);
+        });
         PumpAll();
         Assert.Single(battles[A].ArmyDeployment.LocalPlan.Claims);
     }
@@ -146,13 +309,14 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
 
     // Fields whatever the grant says this client has not supplied yet, in the slot numbered like the troop's class as
     // native spawning does. The leader also fields its lord's party.
-    private void Field(int i, int supplied, int lordSupplied) => clients[i].Call(() =>
+    private void Field(int i, int supplied, int lordSupplied, Action? beforeFielding = null) => clients[i].Call(() =>
     {
         var troops = Enumerable.Range(16, PartyTroops).Select(seed => new TroopReserveEntry(seed, troopId, 0)).ToArray();
         var grants = new List<PartyReserve> { new(parties[i], supplied, troops, isReceiverPlayerParty: true) };
         if (i == A) grants.Add(new PartyReserve(lordParty, lordSupplied, troops));
         suppliers[i] = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, clients[i].ObjectManager, new BattleAgentBudget());
         suppliers[i].SetReserve(grants.ToArray(), sideTotal: 8, playerOwnedParties: 3, authoritativeBattleSize: 1000);
+        WithArmySupplier(battleId, suppliers[i], () => beforeFielding?.Invoke());
         FieldArmyWave(clients[i], missions[i], suppliers[i], suppliers[i].NumTroopsNotSupplied);
         Tick(i);
     });
@@ -201,19 +365,39 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         }
         clients[leaver].Call(battles[leaver].OnEndMissionInternal);
         away.Add(leaver);
+        if (roles.HostControllerId == Ids[leaver]) ElectNextHost();
         // Ending a mission clears the battle gate that every headless client shares.
         BattleSpawnGate.BeginBattle(battleId);
+    }
+
+    // The campaign server names the successor once it confirms the host's departure.
+    private void ElectNextHost()
+    {
+        var present = new[] { B, A, C, Enemy }.Where(i => !away.Contains(i)).Select(i => Ids[i]).ToArray();
+        roles = new BattleHostAssignment(present[0], present.Skip(1).ToArray(), roles.Epoch + 1);
+        foreach (int i in Others(-1))
+            clients[i].Call(() => clients[i].Resolve<IMessageBroker>().Publish(this,
+                new NetworkBattleHostAssigned(battleId, roles.HostControllerId, roles.SuccessorControllerIds.ToArray(), roles.Epoch)));
+        PumpAll();
     }
 
     private void Return(MissionEngineFixture fixture, int leaver, bool connectionLost)
     {
         away.Remove(leaver);
         Enter(fixture, leaver);
+        var host = clients[Array.IndexOf(Ids, roles.HostControllerId)].Resolve<MockBattleNetwork>();
+        int alreadySent = host.DirectMessageSends.Count;
         foreach (int i in Others(leaver))
             clients[i].Call(() => WithArmySupplier(battleId, suppliers[i] ?? suppliers[B], () =>
                 clients[i].Resolve<IMessageBroker>().Publish(this, new NetworkMissionPeerEntered(Ids[leaver], battleId))));
         // The campaign server forgets only a withdrawn player's own party. A lord's supply pointer stays where it was.
-        Field(leaver, supplied: connectionLost ? PartyTroops : 0, lordSupplied: PartyTroops);
+        // The mission registers its suppliers before the host's answer arrives, so apply that answer to them.
+        var restore = host.DirectMessageSends.Skip(alreadySent).Where(send => send.ControllerId == Ids[leaver])
+            .Select(send => send.Message).OfType<NetworkRestoreArmySupply>().ToArray();
+        Field(leaver, supplied: connectionLost ? PartyTroops : 0, lordSupplied: PartyTroops, beforeFielding: () =>
+        {
+            foreach (var message in restore) clients[leaver].Resolve<IMessageBroker>().Publish(this, message);
+        });
         OpenLayout(leaver);
     }
 
@@ -233,7 +417,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
             Assert.Equal((Ids[i], "C"), (Ids[i], battles[i].ArmyCombat.Command.Commander(1)));
         }
 
-        var agents = AssertEqualRosters(new[] { A, B, C, Enemy });
+        var agents = AssertEqualRosters(new[] { A, B, C, Enemy }.Except(away).ToArray());
         var riders = agents.Where(info => !info.Agent.IsMount).ToArray();
         Assert.Equal(4 * PartyTroops, riders.Length);
         Assert.Equal(2 * riders.Length, agents.Length);
