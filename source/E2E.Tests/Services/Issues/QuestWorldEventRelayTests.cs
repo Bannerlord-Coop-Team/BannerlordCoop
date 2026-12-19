@@ -1,6 +1,7 @@
 ﻿using E2E.Tests.Util;
 using Common.Util;
 using E2E.Tests.Environment;
+using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Dispatch;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
@@ -145,6 +146,33 @@ public class QuestWorldEventRelayTests : IDisposable
         }, new[] { AccessTools.Method(typeof(StringHelpers), nameof(StringHelpers.GetCharacterProperties)) });
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CaptureRelayUsesTheOwnersRegisteredPartyOrNoPartyAndRestoresTheCaller(bool partyRegistered)
+    {
+        scenario.Server.Call(() =>
+        {
+            var quest = AttachListenerQuest();
+            var owner = scenario.Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+            var ownerParty = owner.PartyBelongedTo;
+            var captor = scenario.Server.GetRegisteredObject<Hero>(scenario.OtherHeroId);
+            var captorParty = captor.PartyBelongedTo;
+            QuestScenario.CaptureOwner(scenario.Server, owner, captorParty, partyRegistered);
+
+            using (new MainHeroSubstitutionScope(captor, captorParty))
+            {
+                CampaignEventDispatcher.Instance.OnHeroPrisonerTaken(captorParty.Party, owner);
+
+                var call = Assert.Single(quest.Captures);
+                Assert.Same(owner, call.Hero);
+                Assert.Same(partyRegistered ? ownerParty : null, call.Party);
+                Assert.Same(captor, Hero.MainHero);
+                Assert.Same(captorParty, MobileParty.MainParty);
+            }
+        });
+    }
+
     [Fact]
     public void MissingListenerIsRecordedAndSkippedOnSubsequentEvents()
     {
@@ -198,8 +226,14 @@ public class QuestWorldEventRelayTests : IDisposable
         public bool ThrowOnDeath { get; set; }
         public int Deaths { get; private set; }
         public int MapEvents { get; private set; }
+        public List<(Hero Hero, MobileParty? Party)> Captures { get; } = new();
 
         public ListenerQuest(Hero giver, Hero expectedOwner) : base("relay_" + giver.Issue.StringId, giver) => this.expectedOwner = expectedOwner;
+
+        private void OnHeroPrisonerTaken(PartyBase capturer, Hero prisoner)
+        {
+            Captures.Add((Hero.MainHero, MobileParty.MainParty));
+        }
 
         private void OnHeroKilled(Hero victim, Hero killer, KillCharacterAction.KillCharacterActionDetail detail, bool showNotification)
         {

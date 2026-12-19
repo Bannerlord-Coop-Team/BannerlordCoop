@@ -25,7 +25,12 @@ internal class LadysKnightOutEventPatches
     private static void MapEventPostfix(MapEvent mapEvent, PartyBase attackerParty, PartyBase defenderParty)
     {
         if (mapEvent.IsForcingSupplies || mapEvent.IsForcingVolunteers) return;
-        Run(quest => quest.OnMapEventStarted(mapEvent, attackerParty, defenderParty));
+        Run(quest =>
+        {
+            // A captive owner with no party cannot be the attacker, and vanilla's PartyBase.MainParty would throw.
+            if (MobileParty.MainParty == null) return;
+            quest.OnMapEventStarted(mapEvent, attackerParty, defenderParty);
+        });
     }
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnWarDeclared))]

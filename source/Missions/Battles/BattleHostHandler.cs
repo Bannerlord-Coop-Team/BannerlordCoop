@@ -425,6 +425,9 @@ internal class BattleHostHandler : IHandler
     private void ProcessHostRequest(string mapEventId, MapEvent mapEvent, string requesterId, NetPeer requester,
         bool hideoutStateReady)
     {
+        // A held election replays several requests, and an earlier one may have finalized the battle.
+        if (mapEvent.IsFinalized) return;
+
         if (hostRegistry.TryGet(mapEventId, out var existing))
         {
             // Host already elected. Record this player in the successor line, preferred hosts first, then join order
@@ -451,6 +454,10 @@ internal class BattleHostHandler : IHandler
                 candidates.Add(new HostEndpoint { ControllerId = requesterId, Peer = requester });
             Logger.Information("[BattleHost] {Requester} is ready for hideout battle {MapEventId}; waiting for its assault leader to host",
                 requesterId, mapEventId);
+        }
+        else if (TryFinalizeEmptyFieldBattle(mapEventId, mapEvent))
+        {
+            return;
         }
         else
         {
@@ -1528,6 +1535,17 @@ internal class BattleHostHandler : IHandler
         battleRuntimeStates.Remove(mapEventId);
         preferredHostHold.Clear(mapEventId);
         succession.ForgetResult(mapEventId);
+    }
+
+    private bool TryFinalizeEmptyFieldBattle(string mapEventId, MapEvent mapEvent)
+    {
+        if (!mapEvent.IsFieldBattle || !reserveBuilder.HasEmptySide(mapEvent))
+            return false;
+
+        Logger.Warning("[BattleHost] Finalizing field battle {MapEventId}: the authoritative reserve has an empty side",
+            mapEventId);
+        messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
+        return true;
     }
 
     private bool TryFinalizeAbandonedHideout(string mapEventId, MapEvent mapEvent)
