@@ -2424,6 +2424,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
 
             Assert.Null(decisionsVm.CurrentDecision);
             Assert.True(GetVoteManager(client).ShouldSuppressLocalDecision(decision));
+            Assert.False(decision.NeedsPlayerResolution);
 
             InquiryData reopenedInquiry = null;
             Action<InquiryData, bool, bool> onShowInquiry = (data, _, _) => reopenedInquiry = data;
@@ -2447,6 +2448,86 @@ public class PlayerKingdomCreationFlowTests : IDisposable
             client.SimulateMessage(this, new NetworkRemoveDecision(kingdomId, 0));
 
             Assert.Empty(kingdom.UnresolvedDecisions);
+        });
+    }
+
+    [Fact]
+    public void KingdomDecisionPopup_DoesNotForceKingdomScreenDuringMission()
+    {
+        var (client, _, _, _, _) = SetUpPlayerDeclareWarVotes("TargetKingdomMissionActive");
+        KingdomDecision decision = null;
+
+        client.Call(() =>
+        {
+            decision = Assert.Single(Clan.PlayerClan.Kingdom.UnresolvedDecisions);
+            Assert.True(decision.NeedsPlayerResolution);
+        });
+
+        using var missionFixture = new MissionEngineFixture();
+
+        client.Call(() =>
+        {
+            missionFixture.CreateMission(client);
+            // MapScreen uses this getter while its mission-backed map tick is still running.
+            Assert.False(decision.NeedsPlayerResolution);
+        });
+    }
+
+    [Fact]
+    public void KingdomDecisionPopup_TwoQueuedDecisionsWaitForMissionToEnd()
+    {
+        var (client, _, _, _, _) = SetUpPlayerDeclareWarVotes("TargetKingdomQueuedMission", decisionCount: 2);
+        KingdomDecision[] decisions = null;
+        var missionFixture = new MissionEngineFixture();
+        try
+        {
+            client.Call(() =>
+            {
+                decisions = Clan.PlayerClan.Kingdom.UnresolvedDecisions.ToArray();
+                Assert.Equal(2, decisions.Length);
+
+                missionFixture.CreateMission(client);
+
+                Assert.All(decisions, decision => Assert.False(decision.NeedsPlayerResolution));
+            });
+        }
+        finally
+        {
+            missionFixture.Dispose();
+        }
+
+        client.Call(() =>
+        {
+            Assert.All(decisions, decision => Assert.True(decision.NeedsPlayerResolution));
+
+            var decisionsVm = new KingdomDecisionsVM(() => { });
+            SubmitDeclareWarVoteFromPanel(decisionsVm, decisions[0]);
+
+            Assert.Single(CaptureInquiries(decisionsVm.OnFrameTick)).AffirmativeAction();
+            Assert.Same(decisions[1], decisionsVm.CurrentDecision.KingdomDecisionMaker._decision);
+        });
+    }
+
+    [Fact]
+    public void KingdomDecisionPopup_DoesNotForceKingdomScreenWhileInquiryIsActive()
+    {
+        var (client, _, _, _, _) = SetUpPlayerDeclareWarVotes("TargetKingdomInquiryActive");
+
+        client.Call(() =>
+        {
+            KingdomDecision decision = Assert.Single(Clan.PlayerClan.Kingdom.UnresolvedDecisions);
+            Assert.True(decision.NeedsPlayerResolution);
+
+            Func<bool> previousInquiryState = InformationManager.IsAnyInquiryActiveInternal;
+            InformationManager.IsAnyInquiryActiveInternal = () => true;
+            try
+            {
+                Assert.False(decision.NeedsPlayerResolution);
+            }
+            finally
+            {
+                InformationManager.IsAnyInquiryActiveInternal = previousInquiryState;
+            }
         });
     }
 

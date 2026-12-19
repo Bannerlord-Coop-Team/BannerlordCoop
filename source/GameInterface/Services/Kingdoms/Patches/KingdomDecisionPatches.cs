@@ -4,6 +4,7 @@ using Common;
 using System.Linq;
 using TaleWorlds.CampaignSystem.Election;
 using TaleWorlds.Library;
+using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Kingdoms.Patches;
 
@@ -14,14 +15,25 @@ internal class KingdomDecisionPatches
     [HarmonyPrefix]
     private static bool NeedsPlayerResolutionPrefix(KingdomDecision __instance, ref bool __result)
     {
-        if (ModInformation.IsClient
-            && ContainerProvider.TryResolve<IKingdomDecisionVoteManager>(out var voteManager)
-            && voteManager.IsSubmittedDecision(__instance))
+        if (!ModInformation.IsClient) return true;
+
+        // MapScreen keeps ticking behind missions and modal inquiries. Do not let its automatic
+        // kingdom-screen check replace the active siege flow or inquiry.
+        if (Mission.Current != null || InformationManager.IsAnyInquiryActive())
         {
-            // MapScreen otherwise reopens an overdue vote while the server waits for other clans.
             __result = false;
             return false;
         }
+
+        if (ContainerProvider.TryResolve<IKingdomDecisionVoteManager>(out var voteManager) &&
+            (voteManager.IsSubmittedDecision(__instance) ||
+             voteManager.ShouldSuppressLocalDecision(__instance)))
+        {
+            // MapScreen otherwise reopens a resolved or submitted vote before its ordered removal.
+            __result = false;
+            return false;
+        }
+
         return true;
     }
 

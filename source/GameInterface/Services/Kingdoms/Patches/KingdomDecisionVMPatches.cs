@@ -20,10 +20,23 @@ using TaleWorlds.CampaignSystem.ViewModelCollection.KingdomManagement.Diplomacy;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
+using TaleWorlds.MountAndBlade;
 using TaleWorlds.ScreenSystem;
 
 namespace GameInterface.Services.Kingdoms.Patches
 {
+    [HarmonyPatch(typeof(MapScreen), "ShowNextKingdomDecisionPopup")]
+    internal class KingdomDecisionPopupPatch
+    {
+        [HarmonyPrefix]
+        private static bool Prefix()
+        {
+            // MapScreen remains active while a mission or another modal inquiry owns the client.
+            // Leave the dirty flag set so the popup is retried after that flow ends.
+            return Mission.Current == null && !InformationManager.IsAnyInquiryActive();
+        }
+    }
+
     /// <summary>Opens the kingdom screen when a fief result arrives while the player is on the map.</summary>
     [HarmonyPatch(typeof(MapScreen), nameof(MapScreen.OnFrameTick))]
     internal class SettlementDecisionResultMapPatch
@@ -41,7 +54,7 @@ namespace GameInterface.Services.Kingdoms.Patches
         // Match the native map conditions for opening the kingdom decision screen.
         private static bool CanOpenKingdomScreen(MapScreen mapScreen)
         {
-            if (mapScreen.IsInMenu || mapScreen.IsInBattleSimulation || mapScreen.IsInArmyManagement) return false;
+            if (Mission.Current != null || mapScreen.IsInMenu || mapScreen.IsInBattleSimulation || mapScreen.IsInArmyManagement) return false;
             if (mapScreen.IsMarriageOfferPopupActive || mapScreen.IsHeirSelectionPopupActive ||
                 InformationManager.IsAnyInquiryActive()) return false;
             if (mapScreen.IsMapCheatsActive || mapScreen.IsMapIncidentActive || mapScreen.IsOverlayContextMenuEnabled ||
