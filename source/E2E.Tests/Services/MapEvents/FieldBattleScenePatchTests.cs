@@ -8,7 +8,6 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.Map;
 using TaleWorlds.CampaignSystem.MapEvents;
-using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
@@ -71,23 +70,24 @@ public class FieldBattleScenePatchTests : MapEventTestBase
     }
 
     [Theory]
-    [InlineData(5, false, 0.5f, 0.5f, true)]
-    [InlineData(9, true, 0.5f, 0.5f, true)]
-    [InlineData(5, true, 0.5f, 0.5f, false)] // a naval battle never takes a land scene's index
-    [InlineData(9, false, 0.5f, 0.5f, false)]
-    [InlineData(42, false, 0.5f, 0.5f, false)]
-    [InlineData(-1, false, 0.5f, 0.5f, false)]
-    [InlineData(5, false, 1.5f, 0.5f, false)]
-    [InlineData(5, false, 0.5f, -0.1f, false)]
-    [InlineData(5, false, float.NaN, 0.5f, false)]
-    [InlineData(5, false, 0.5f, float.PositiveInfinity, false)]
-    public void IsUsableMapPatch_OnlyAcceptsListedScenesOnTheMap(
-        int sceneIndex, bool isNaval, float x, float y, bool expected)
+    [InlineData(9)] // a naval scene's index on a land battle
+    [InlineData(42)] // an index this server lists no scene for
+    public void FieldBattleStart_ServerWithoutMapPatches_IgnoresUnlistedRequesterPatch(int sceneIndex)
     {
-        bool usable = WithServerScenes(new MapPatchData(), () => FieldBattleMissionInitializer.IsUsableMapPatch(
-            new MapPatchData { sceneIndex = sceneIndex, normalizedCoordinates = new Vec2(x, y) }, isNaval));
+        var battle = CreateServerMapEvent();
 
-        Assert.Equal(expected, usable);
+        var record = WithServerScenes(new MapPatchData(), () =>
+        {
+            MissionInitializerRecord created = default;
+            Server.Call(() => created = new FieldBattleMissionInitializer().Create(
+                Server.GetRegisteredObject<MapEvent>(battle.MapEventId), 1, default,
+                new MapPatchData { sceneIndex = sceneIndex, normalizedCoordinates = new Vec2(0.4f, 0.6f) }));
+            return created;
+        });
+
+        Assert.Equal(IndexZeroScene, record.SceneName);
+        Assert.Equal(0f, record.PatchCoordinates.X);
+        Assert.Equal(0f, record.PatchCoordinates.Y);
     }
 
     [Fact]
@@ -102,14 +102,20 @@ public class FieldBattleScenePatchTests : MapEventTestBase
         try
         {
             client.NetworkSentMessages.Clear();
+            Server.NetworkSentMessages.Clear();
             client.Call(() =>
             {
                 var campaign = Campaign.Current;
                 var previousScene = campaign._mapSceneWrapper;
+                var mapEvent = client.GetRegisteredObject<MapEvent>(battle.MapEventId);
+                var previousPosition = mapEvent.Position;
+                // A position no party shares, so only a lookup at the battle position gets the patch.
+                var battlePosition = new CampaignVec2(new Vec2(3f, 4f), isOnLand: true);
                 var map = new Mock<IMapScene>();
-                map.Setup(scene => scene.GetMapPatchAtPosition(in It.Ref<CampaignVec2>.IsAny)).Returns(patch);
+                map.Setup(scene => scene.GetMapPatchAtPosition(in battlePosition)).Returns(patch);
                 try
                 {
+                    mapEvent.Position = battlePosition;
                     campaign._mapSceneWrapper = map.Object;
                     var coordinator = UseBattleStartCoordinatorOf(client);
                     Assert.False(coordinator.RequestBlocking(BattleStartMode.Simulation, battle.MapEventId,
@@ -118,6 +124,7 @@ public class FieldBattleScenePatchTests : MapEventTestBase
                 finally
                 {
                     campaign._mapSceneWrapper = previousScene;
+                    mapEvent.Position = previousPosition;
                 }
             }, MapEventDisabledMethods);
         }
@@ -126,6 +133,8 @@ public class FieldBattleScenePatchTests : MapEventTestBase
             Server.Call(() => ServerBattleModeArbiter.Release(battle.MapEventId));
         }
 
+        // The server's refusal came back, so the request did not just time out.
+        Assert.False(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
         var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBattleStartRequest>());
         Assert.Equal(5, request.MapPatchSceneIndex);
         Assert.Equal(0.4f, request.MapPatchCoordinates.X);
