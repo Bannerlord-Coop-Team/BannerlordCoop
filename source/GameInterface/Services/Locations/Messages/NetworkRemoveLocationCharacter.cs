@@ -13,10 +13,19 @@ public readonly struct NetworkRemoveLocationCharacter : ICommand
     public readonly string LocationId;
     [ProtoMember(2)]
     public readonly string CharacterId;
+    // Set for an exact removal; CharacterId is then null.
+    [ProtoMember(3)]
+    public readonly string EntryId;
+    // The sender's agent is already gone, so receivers skip the mission notify.
+    [ProtoMember(4)]
+    public readonly bool AgentAlreadyRemoved;
 
-    public NetworkRemoveLocationCharacter(string locationId, string characterId)
+    public NetworkRemoveLocationCharacter(string locationId, string characterId, string entryId,
+        bool agentAlreadyRemoved)
     {
         LocationId = locationId;
         CharacterId = characterId;
+        EntryId = entryId;
+        AgentAlreadyRemoved = agentAlreadyRemoved;
     }
 }

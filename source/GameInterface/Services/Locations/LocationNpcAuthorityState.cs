@@ -5,6 +5,7 @@ using System;
 using System.Threading;
 using TaleWorlds.CampaignSystem.AgentOrigins;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Locations;
@@ -39,6 +40,12 @@ public interface ILocationNpcAuthorityState
     /// <summary>Marks this thread as replaying the native population pass until the scope is disposed.</summary>
     IDisposable ReplayNativePopulation();
 
+    /// <summary>Tracks the entry moving between locations during a vanilla ChangeLocation call.</summary>
+    IDisposable BeginPassageMove(LocationCharacter entry);
+
+    /// <summary>True when the current move removes this entry from its source location.</summary>
+    bool IsPassageMove(LocationCharacter entry);
+
     /// <summary>True if the agent is the main agent, a local party member or a known remote party puppet.</summary>
     bool IsPlayerPartyAgent(Agent agent, Agent mainAgent);
 
@@ -60,6 +67,7 @@ public class LocationNpcAuthorityState : ILocationNpcAuthorityState, IDisposable
     private readonly object stateLock = new object();
     private readonly ThreadLocal<bool> suppressCapture = new ThreadLocal<bool>();
     private readonly ThreadLocal<bool> isReplayingNativePopulation = new ThreadLocal<bool>();
+    private readonly ThreadLocal<LocationCharacter> passageEntry = new ThreadLocal<LocationCharacter>();
     private string activeInstanceId;
     private Func<Agent, bool> partyAgentResolver;
 
@@ -108,10 +116,16 @@ public class LocationNpcAuthorityState : ILocationNpcAuthorityState, IDisposable
     public bool IsReplayingNativePopulation => isReplayingNativePopulation.Value;
 
     /// <inheritdoc/>
-    public IDisposable SuppressCapture() => new ThreadFlagScope(suppressCapture);
+    public IDisposable SuppressCapture() => new ThreadValueScope<bool>(suppressCapture, true);
 
     /// <inheritdoc/>
-    public IDisposable ReplayNativePopulation() => new ThreadFlagScope(isReplayingNativePopulation);
+    public IDisposable ReplayNativePopulation() => new ThreadValueScope<bool>(isReplayingNativePopulation, true);
+
+    /// <inheritdoc/>
+    public IDisposable BeginPassageMove(LocationCharacter entry) => new ThreadValueScope<LocationCharacter>(passageEntry, entry);
+
+    /// <inheritdoc/>
+    public bool IsPassageMove(LocationCharacter entry) => entry != null && ReferenceEquals(entry, passageEntry.Value);
 
     /// <inheritdoc/>
     public bool IsPlayerPartyAgent(Agent agent, Agent mainAgent)
@@ -166,28 +180,27 @@ public class LocationNpcAuthorityState : ILocationNpcAuthorityState, IDisposable
     {
         suppressCapture.Dispose();
         isReplayingNativePopulation.Dispose();
+        passageEntry.Dispose();
     }
 
     /// <summary>
-    /// Sets a per-thread flag for its lifetime and restores the previous value on dispose, so nested scopes unwind correctly.
+    /// Restores the previous thread value on dispose so nested scopes unwind correctly.
     /// </summary>
-    private sealed class ThreadFlagScope : IDisposable
+    private sealed class ThreadValueScope<TValue> : IDisposable
     {
-        private readonly bool previousValue;
-        private readonly ThreadLocal<bool> flag;
+        private readonly TValue previousValue;
+        private readonly ThreadLocal<TValue> slot;
 
-        /// <summary>Raises the flag on the current thread, remembering its previous value.</summary>
-        public ThreadFlagScope(ThreadLocal<bool> flag)
+        public ThreadValueScope(ThreadLocal<TValue> slot, TValue value)
         {
-            this.flag = flag;
-            previousValue = flag.Value;
-            flag.Value = true;
+            this.slot = slot;
+            previousValue = slot.Value;
+            slot.Value = value;
         }
 
-        /// <summary>Restores the flag's previous value.</summary>
         public void Dispose()
         {
-            flag.Value = previousValue;
+            slot.Value = previousValue;
         }
     }
 }

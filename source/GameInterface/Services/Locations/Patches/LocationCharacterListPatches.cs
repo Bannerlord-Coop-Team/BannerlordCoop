@@ -18,12 +18,9 @@ using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Locations.Patches;
 
-/// <summary>
-/// Patches for the methods mutating <see cref="Location"/>'s character list. The server broadcasts
-/// every mutation; clients are blocked from mutating server-owned hero entries but retain vanilla
-/// ownership of their own accompanying companions and non-hero ambience, because both lifecycles
-/// only run on the machine whose player is visiting.
-/// </summary>
+/// <summary>Patches the <see cref="Location"/> character list. The server broadcasts roster changes except
+/// player hero adds; clients block server-owned hero changes but keep their own companions and ambience, and the
+/// elected mission host requests synced NPC removals by entry id.</summary>
 [HarmonyPatch(typeof(Location))]
 internal class LocationCharacterListPatches
 {
@@ -55,9 +52,10 @@ internal class LocationCharacterListPatches
             return true;
         }
 
-        SyncedLocationCharacters.AssignEntryId(locationCharacter);
+        if (!ContainerProvider.TryResolve<ILocationNpcRoster>(out var roster)) return true;
+        var entryId = roster.AssignEntryId(locationCharacter);
         MessageBroker.Instance.Publish(__instance,
-            LocationCharacterFactory.CreateAddedEvent(__instance, locationCharacter));
+            LocationCharacterFactory.CreateAddedEvent(__instance, locationCharacter, entryId));
 
         return true;
     }
@@ -69,20 +67,57 @@ internal class LocationCharacterListPatches
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
         if (locationCharacter?.Character == null) return true;
 
-        if (ModInformation.IsClient)
+        if (ModInformation.IsServer)
         {
-            if (locationCharacter.Character.IsHero == false ||
-                LocationCharacterGuardPatches.IsLocalPlayerPartyCharacter(locationCharacter)) return true;
+            MessageBroker.Instance.Publish(__instance, CreateRemovedEvent(__instance, locationCharacter));
+            return true;
+        }
 
+        if (LocationCharacterGuardPatches.IsLocalPlayerPartyCharacter(locationCharacter)) return true;
+        if (locationCharacter.Character.IsHero)
+        {
             Logger.Debug("Client removal of hero {Hero} from location {Location} blocked",
                 locationCharacter.Character.StringId, __instance.StringId);
             return false;
         }
 
-        MessageBroker.Instance.Publish(__instance,
-            new LocationCharacterRemoved(__instance, locationCharacter.Character));
+        if (!ContainerProvider.TryResolve<ILocationNpcRoster>(out var roster)) return true;
+        var entryId = roster.GetEntryId(locationCharacter);
+        if (entryId == null) return true;
+        if (!ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority)) return true;
 
-        return true;
+        var decision = DecideMissionRemoval(authority,
+            isCurrentLocation: CampaignMission.Current?.Location == __instance,
+            isPassageMove: authority.IsPassageMove(locationCharacter),
+            containsEntry: __instance.ContainsCharacter(locationCharacter));
+        switch (decision)
+        {
+            case MissionRemoval.RunOriginal:
+                return true;
+            case MissionRemoval.BlockNonHost:
+                Logger.Debug("Client removal of NPC {Entry} from {Location} blocked because this client is not the host",
+                    entryId, __instance.StringId);
+                break;
+            case MissionRemoval.AlreadyGone:
+                // The list no longer holds the entry, so there is nothing to remove locally or to request.
+                break;
+            case MissionRemoval.Request:
+                // The host waits for the server's exact-entry echo so a rejected request leaves its roster intact.
+                MessageBroker.Instance.Publish(__instance, new LocationCharacterRemovalRequested(__instance, entryId));
+                break;
+        }
+
+        return false;
+    }
+
+    internal enum MissionRemoval { RunOriginal, BlockNonHost, AlreadyGone, Request }
+
+    internal static MissionRemoval DecideMissionRemoval(ILocationNpcAuthorityState authority,
+        bool isCurrentLocation, bool isPassageMove, bool containsEntry)
+    {
+        if (!isCurrentLocation || !authority.IsCoopLocationMissionActive || isPassageMove) return MissionRemoval.RunOriginal;
+        if (!authority.IsLocalHostConfirmed) return MissionRemoval.BlockNonHost;
+        return containsEntry ? MissionRemoval.Request : MissionRemoval.AlreadyGone;
     }
 
     [HarmonyPatch(nameof(Location.RemoveAllCharacters), new Type[0])]
@@ -149,41 +184,35 @@ internal class LocationCharacterListPatches
         {
             if (removed?.Character == null) continue;
 
-            MessageBroker.Instance.Publish(location, new LocationCharacterRemoved(location, removed.Character));
+            MessageBroker.Instance.Publish(location, CreateRemovedEvent(location, removed));
         }
     }
 
-    public static void AddLocationCharacter(Location location, LocationCharacter locationCharacter, string entryId)
+    private static LocationCharacterRemoved CreateRemovedEvent(Location location, LocationCharacter entry)
     {
-        GameThread.Run(() =>
-        {
-            using (new AllowedThread())
-            {
-                // A puppet rebuild or roster snapshot may have added this entry before the server add arrived.
-                var existing = SyncedLocationCharacters.FindById(location, entryId);
-                if (existing != null)
-                {
-                    SyncedLocationCharacters.Confirm(existing);
-                    return;
-                }
-                AddEntry(location, locationCharacter, entryId);
-            }
-        });
+        string entryId = null;
+        if (ContainerProvider.TryResolve<ILocationNpcRoster>(out var roster)) entryId = roster.GetEntryId(entry);
+
+        return new LocationCharacterRemoved(location, entry.Character, entryId, agentAlreadyRemoved: false);
     }
 
-    /// <summary>
-    /// Adds an entry on the main thread under an allowed scope. Vanilla AddCharacter dereferences
-    /// the owner complex for hero entries, so an ownerless network-created location adds to the
-    /// list directly; owned locations go through ChangeLocation, which also notifies a running
-    /// mission at this location so the new arrival is spawned into the scene immediately.
-    /// </summary>
-    internal static void AddEntry(Location location, LocationCharacter locationCharacter, string entryId)
+    /// <summary>Adds an entry unless the roster holds its id; call on the game thread in an AllowedThread scope.
+    /// An ownerless location adds to the list directly, since vanilla AddCharacter dereferences the owner complex
+    /// for heroes; an owned one uses ChangeLocation, which also spawns the arrival into a running mission.</summary>
+    internal static void AddEntry(ILocationNpcRoster roster, Location location, LocationCharacter locationCharacter, string entryId)
     {
         if (IsLocalPrisonBreakLocation(location)) return;
+        // A puppet rebuild or roster snapshot may have added this entry before the server add arrived.
+        var existing = roster.FindById(location, entryId);
+        if (existing != null)
+        {
+            roster.Confirm(existing);
+            return;
+        }
 
         // Registered first because ChangeLocation can spawn the NPC on the location host, which reads
         // the entry id for its puppet record.
-        SyncedLocationCharacters.Register(locationCharacter, entryId);
+        roster.Register(locationCharacter, entryId);
         try
         {
             if (location._ownerComplex == null)
@@ -200,14 +229,14 @@ internal class LocationCharacterListPatches
         {
             Logger.Warning(exception, "[LocationNpc] Adding roster entry {EntryId} to {Location} threw",
                 entryId, location.StringId);
-            UndoFailedAdd(location, locationCharacter);
+            UndoFailedAdd(roster, location, locationCharacter);
             throw;
         }
     }
 
     // Unless the mission already spawned the NPC, unregister the entry so a replay or the next
     // snapshot retries the add. Vanilla ChangeLocation inserts it before the notify that can throw.
-    private static void UndoFailedAdd(Location location, LocationCharacter entry)
+    private static void UndoFailedAdd(ILocationNpcRoster roster, Location location, LocationCharacter entry)
     {
         if (LocationCharacterGuardPatches.IsBoundToLiveAgent(entry)) return;
 
@@ -215,66 +244,41 @@ internal class LocationCharacterListPatches
         // add replaces it; other entries leave the list so the retry does not add a copy.
         if (!entry.Character.IsHero)
             location._characterList?.Remove(entry);
-        SyncedLocationCharacters.Unregister(entry);
+        roster.Unregister(entry);
     }
 
-    public static void RemoveLocationCharacter(Location location, CharacterObject character)
+    /// <summary>Removes an entry; call on the game thread in an AllowedThread scope. With notifyMission it also
+    /// notifies a running location mission; callers pass false when the agent is already gone.</summary>
+    internal static void RemoveEntry(ILocationNpcRoster roster, Location location, LocationCharacter entry, bool notifyMission = true)
     {
-        GameThread.Run(() =>
+        // Unregistered last, because the mission's fade inside ChangeLocation reads the entry id.
+        try
         {
-            using (new AllowedThread())
-            {
-                var entry = SyncedLocationCharacters.Find(location, character);
-                if (entry == null)
-                {
-                    Logger.Debug("No roster entry for {Character} in location {Location}",
-                        character?.StringId, location?.StringId);
-                    return;
-                }
+            if (IsLocalPrisonBreakLocation(location)) return;
 
-                RemoveEntry(location, entry);
+            // ChangeLocation with a null target dereferences the location encounter whenever any mission runs, so
+            // missions without one (field battles) use the plain removal.
+            bool missionWithoutEncounter = CampaignMission.Current != null && PlayerEncounter.LocationEncounter == null;
+            if (!notifyMission || location._ownerComplex == null || missionWithoutEncounter)
+            {
+                location.RemoveLocationCharacter(entry);
+                return;
             }
-        });
+
+            location._ownerComplex.ChangeLocation(entry, location, null);
+        }
+        finally
+        {
+            roster.Unregister(entry);
+        }
     }
 
-    /// <summary>
-    /// Removes an entry on the main thread under an allowed scope, notifying a running location
-    /// mission when one is active. ChangeLocation with a null target dereferences the location
-    /// encounter whenever any mission runs, so missions without one (field battles) fall back to
-    /// the plain removal.
-    /// </summary>
-    internal static void RemoveEntry(Location location, LocationCharacter entry)
+    /// <summary>Clears the list; call on the game thread in an AllowedThread scope.</summary>
+    internal static void RemoveAllLocationCharacters(Location location)
     {
-        SyncedLocationCharacters.Unregister(entry);
-
         if (IsLocalPrisonBreakLocation(location)) return;
 
-        if (location._ownerComplex == null ||
-            (CampaignMission.Current != null && PlayerEncounter.LocationEncounter == null))
-        {
-            location.RemoveLocationCharacter(entry);
-            return;
-        }
-
-        location._ownerComplex.ChangeLocation(entry, location, null);
-    }
-
-    public static void RemoveAllLocationCharacters(Location location)
-    {
-        GameThread.Run(() =>
-        {
-            using (new AllowedThread())
-            {
-                foreach (var entry in location.GetCharacterList()?.ToList() ?? new List<LocationCharacter>())
-                {
-                    SyncedLocationCharacters.Unregister(entry);
-                }
-
-                if (IsLocalPrisonBreakLocation(location)) return;
-
-                location.RemoveAllCharacters();
-            }
-        });
+        location.RemoveAllCharacters();
     }
 
     // The prison break mission swaps in its own local prison roster, so server roster changes there would

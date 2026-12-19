@@ -62,6 +62,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         IControllerIdProvider controllerIdProvider,
         ILocationHostRegistry hostRegistry,
         ILocationPuppetRosterBinder rosterBinder,
+        ILocationNpcRoster roster,
         ILocationNpcHoldRegistry npcHoldRegistry,
         ILocationConversationAgentGuard conversationAgentGuard,
         IBattleAgentBudget agentBudget,
@@ -110,8 +111,8 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             npcHoldRegistry, conversationAgentGuard);
         npcPuppetSpawner = new LocationPuppetSpawner(
             messageBroker, objectManager, coopMissionComponent, session, conversationAgentGuard,
-            bindingMap, partyAgentMap, rosterBinder, agentBudget, spawnBatchCodec, authorityMigrator, withdrawalState,
-            authorityState);
+            bindingMap, partyAgentMap, rosterBinder, roster, agentBudget, spawnBatchCodec, authorityMigrator,
+            withdrawalState, authorityState);
         populationDirector = new LocationPopulationDirector(
             messageBroker, session, bindingMap, npcPuppetSpawner, authorityState);
 

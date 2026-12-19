@@ -32,13 +32,26 @@ internal class LocationCharacterGuardPatches
     // Blocking other hero moves prevents ghost agents that have no authoritative roster entry.
     [HarmonyPatch(typeof(LocationComplex), nameof(LocationComplex.ChangeLocation))]
     [HarmonyPrefix]
-    static bool ChangeLocationPrefix(LocationCharacter locationCharacter)
+    static bool ChangeLocationPrefix(LocationCharacter locationCharacter, Location fromLocation,
+        Location toLocation, out IDisposable __state)
     {
+        __state = null;
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
         if (ModInformation.IsServer) return true;
 
+        // Moving between two locations removes the NPC from the source without killing it.
+        if (fromLocation != null && toLocation != null &&
+            ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority))
+        {
+            __state = authority.BeginPassageMove(locationCharacter);
+        }
+
         return locationCharacter?.Character?.IsHero != true || IsLocalPlayerPartyCharacter(locationCharacter);
     }
+
+    [HarmonyPatch(typeof(LocationComplex), nameof(LocationComplex.ChangeLocation))]
+    [HarmonyFinalizer]
+    static void ChangeLocationFinalizer(IDisposable __state) => __state?.Dispose();
 
     // Let vanilla spawn and drive this client's accompanying companions. Other clients never run this
     // local player's LocationEncounter; they receive the companions as controller-less P2P puppets.
