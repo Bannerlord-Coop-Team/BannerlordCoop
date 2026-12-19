@@ -4,10 +4,14 @@ using Common.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.ObjectManager;
 using Serilog;
 using System;
 using System.Collections.Concurrent;
 using System.Threading;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Map;
+using TaleWorlds.CampaignSystem.MapEvents;
 
 namespace GameInterface.Services.MapEvents.Handlers;
 
@@ -36,12 +40,14 @@ internal class BattleStartCoordinator : IHandler
 
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
+    private readonly IObjectManager objectManager;
     private readonly ConcurrentDictionary<string, PendingRequest> pendingRequests = new();
 
-    public BattleStartCoordinator(IMessageBroker messageBroker, INetwork network)
+    public BattleStartCoordinator(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager)
     {
         this.messageBroker = messageBroker;
         this.network = network;
+        this.objectManager = objectManager;
 
         Instance = this;
 
@@ -70,8 +76,11 @@ internal class BattleStartCoordinator : IHandler
         {
             var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
 
+            MapPatchData? mapPatch = GetMapPatch(mapEventId);
+
             // On a client, SendAll targets the server (its only connected peer).
-            network.SendAll(new NetworkBattleStartRequest(requestId, (int)mode, mapEventId, attackerPartyId));
+            network.SendAll(new NetworkBattleStartRequest(requestId, (int)mode, mapEventId, attackerPartyId,
+                mapPatch?.sceneIndex, mapPatch?.normalizedCoordinates ?? default));
 
             if (!GameThread.WaitWhilePumping(() => pending.Completed.IsSet, deadline))
             {
@@ -85,6 +94,17 @@ internal class BattleStartCoordinator : IHandler
         {
             pendingRequests.TryRemove(requestId, out _);
         }
+    }
+
+    /// <summary>The map patch at the battle's synced position, so every requester sends the same one.</summary>
+    private MapPatchData? GetMapPatch(string mapEventId)
+    {
+        IMapScene mapScene = Campaign.Current?.MapSceneWrapper;
+        if (mapScene == null || !objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
+            return null;
+
+        CampaignVec2 position = mapEvent.Position;
+        return mapScene.GetMapPatchAtPosition(in position);
     }
 
     /// <summary>[Server -&gt; Client] A mode handler answered; complete the matching blocking request.</summary>

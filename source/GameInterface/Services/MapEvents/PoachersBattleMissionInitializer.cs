@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Map;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
 using TaleWorlds.Engine;
@@ -19,7 +20,8 @@ internal class PoachersBattleMissionInitializer : IBattleMissionInitializer
 
     public bool CanHandle(MapEvent mapEvent) => FindQuest(mapEvent) != null;
 
-    public MissionInitializerRecord Create(MapEvent mapEvent, int randomTerrainSeed, AtmosphereInfo atmosphereOnCampaign)
+    public MissionInitializerRecord Create(MapEvent mapEvent, int randomTerrainSeed, AtmosphereInfo atmosphereOnCampaign,
+        MapPatchData? requesterMapPatch = null)
     {
         var quest = FindQuest(mapEvent);
         if (quest == null)

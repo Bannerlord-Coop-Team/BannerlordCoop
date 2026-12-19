@@ -1,5 +1,6 @@
 using Common.Messaging;
 using ProtoBuf;
+using TaleWorlds.Library;
 
 namespace GameInterface.Services.MapEvents.Messages.Start;
 
@@ -23,11 +24,24 @@ internal readonly struct NetworkBattleStartRequest : ICommand
     [ProtoMember(4)]
     public readonly string AttackerPartyId;
 
-    public NetworkBattleStartRequest(string requestId, int mode, string mapEventId, string attackerPartyId)
+    /// <summary>
+    /// The requester's map patch at the battle position. The dedicated server has no battle terrain index map, so
+    /// it falls back to this for the field battle scene; a host with the real map ignores it.
+    /// </summary>
+    [ProtoMember(5)]
+    public readonly int? MapPatchSceneIndex;
+
+    [ProtoMember(6)]
+    public readonly Vec2 MapPatchCoordinates;
+
+    public NetworkBattleStartRequest(string requestId, int mode, string mapEventId, string attackerPartyId,
+        int? mapPatchSceneIndex = null, Vec2 mapPatchCoordinates = default)
     {
         RequestId = requestId;
         Mode = mode;
         MapEventId = mapEventId;
         AttackerPartyId = attackerPartyId;
+        MapPatchSceneIndex = mapPatchSceneIndex;
+        MapPatchCoordinates = mapPatchCoordinates;
     }
 }

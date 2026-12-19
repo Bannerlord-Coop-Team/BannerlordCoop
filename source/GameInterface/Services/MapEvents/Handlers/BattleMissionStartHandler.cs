@@ -339,7 +339,8 @@ internal class BattleMissionStartHandler : IHandler
                         () => missionInitializerResolver.Create(
                             mapEvent,
                             RollTerrainSeed(),
-                            GetAtmosphereOnCampaign(mapEvent)));
+                            GetAtmosphereOnCampaign(mapEvent),
+                            GetRequesterMapPatch(payload.What)));
                     missionStartMessage = new NetworkStartAttackMission(
                         payload.What.MapEventId, missionInitializer,
                         initiatingPartyId, woundedEntryPartyId: payload.What.AttackerPartyId);
@@ -572,6 +573,13 @@ internal class BattleMissionStartHandler : IHandler
             return false;
 
         return RemoveWoundedNonInitiatorParties(mapEventId, mapEvent, initiatingPartyId);
+    }
+
+    private static MapPatchData? GetRequesterMapPatch(NetworkBattleStartRequest request)
+    {
+        if (request.MapPatchSceneIndex is not int sceneIndex) return null;
+
+        return new MapPatchData { sceneIndex = sceneIndex, normalizedCoordinates = request.MapPatchCoordinates };
     }
 
     private int RollTerrainSeed()

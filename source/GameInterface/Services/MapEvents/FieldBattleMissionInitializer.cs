@@ -13,13 +13,22 @@ internal class FieldBattleMissionInitializer : IBattleMissionInitializer
 
     public bool CanHandle(MapEvent mapEvent) => true;
 
-    public MissionInitializerRecord Create(MapEvent battle, int randomTerrainSeed, AtmosphereInfo atmosphereOnCampaign)
+    public MissionInitializerRecord Create(MapEvent battle, int randomTerrainSeed, AtmosphereInfo atmosphereOnCampaign,
+        MapPatchData? requesterMapPatch = null)
     {
         bool isNavalEncounter = battle.IsNavalMapEvent;
         CampaignVec2 position = battle.Position;
 
         IMapScene mapSceneWrapper = Campaign.Current.MapSceneWrapper;
         MapPatchData mapPatchAtPosition = mapSceneWrapper.GetMapPatchAtPosition(position);
+
+        // The dedicated server's map scene has no battle terrain index map, so its lookup is always default and every
+        // field battle would get the index 0 scene. Use the requester's patch instead, if it names a listed scene.
+        if (mapPatchAtPosition.Equals(default(MapPatchData)) &&
+            requesterMapPatch is MapPatchData requested && IsUsableMapPatch(requested, isNavalEncounter))
+        {
+            mapPatchAtPosition = requested;
+        }
 
         string battleScene = GetBattleSceneForMapPatch(mapPatchAtPosition, position, isNavalEncounter);
         MissionInitializerRecord record = new MissionInitializerRecord(battleScene);
@@ -44,6 +53,20 @@ internal class FieldBattleMissionInitializer : IBattleMissionInitializer
 
         return record;
     }
+
+    /// <summary>A client-sent patch must name a scene this server lists for the encounter kind and stay on the map.</summary>
+    internal static bool IsUsableMapPatch(MapPatchData mapPatch, bool isNavalEncounter)
+    {
+        Vec2 coordinates = mapPatch.normalizedCoordinates;
+        if (!IsUnitRange(coordinates.X) || !IsUnitRange(coordinates.Y))
+            return false;
+
+        return GameSceneDataManager.Instance?.SingleplayerBattleScenes?.Any(scene =>
+            scene.IsNaval == isNavalEncounter && scene.MapIndices.Contains(mapPatch.sceneIndex)) == true;
+    }
+
+    // NaN fails both comparisons, and infinities are outside the range.
+    private static bool IsUnitRange(float value) => value >= 0f && value <= 1f;
 
     private static string GetBattleSceneForMapPatch(MapPatchData mapPatch, CampaignVec2 position, bool isNavalEncounter)
     {

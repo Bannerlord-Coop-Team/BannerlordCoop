@@ -3,6 +3,7 @@ using Serilog;
 using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Library;
+using TaleWorlds.CampaignSystem.Map;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
@@ -27,7 +28,8 @@ internal class VillageRaidMissionInitializer : IBattleMissionInitializer
         return TryGetVillageScene(battle, out _, out _, logWarnings: true);
     }
 
-    public MissionInitializerRecord Create(MapEvent battle, int randomTerrainSeed, AtmosphereInfo atmosphereOnCampaign)
+    public MissionInitializerRecord Create(MapEvent battle, int randomTerrainSeed, AtmosphereInfo atmosphereOnCampaign,
+        MapPatchData? requesterMapPatch = null)
     {
         if (!TryGetVillageScene(battle, out Settlement settlement, out string villageScene, logWarnings: false))
             throw new InvalidOperationException("Village raid mission initializer could not resolve a village raid scene");

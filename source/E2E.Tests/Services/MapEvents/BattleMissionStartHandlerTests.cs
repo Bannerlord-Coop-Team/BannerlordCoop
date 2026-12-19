@@ -496,7 +496,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         public int CallCount { get; private set; }
 
         public MissionInitializerRecord Create(MapEvent mapEvent, int randomTerrainSeed,
-            AtmosphereInfo atmosphereOnCampaign)
+            AtmosphereInfo atmosphereOnCampaign, MapPatchData? requesterMapPatch = null)
         {
             CallCount++;
             return default;
