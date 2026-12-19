@@ -771,7 +771,6 @@ internal sealed partial class LordBarterHandler : IHandler
             playerClan.Kingdom != targetKingdom ||
             playerClan.Leader != playerHero ||
             targetClan?.Leader != targetHero ||
-            targetClan.Kingdom == null ||
             targetClan.Kingdom == playerClan.Kingdom ||
             targetClan.IsMinorFaction ||
             targetClan.IsRebelClan ||

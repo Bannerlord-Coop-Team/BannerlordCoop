@@ -1140,6 +1140,56 @@ public class LordBarterSyncTests : MapEventTestBase
         }
     }
 
+    [Fact]
+    public void JoinKingdomBarter_KingdomlessTargetJoinsDestination()
+    {
+        var client = Clients.First();
+        var fixture = CreateDefectionFixture(client, targetStartsKingdomless: true);
+        var harmony = AcceptEveryDefectionOffer(scoreFiefsAsZero: true);
+
+        try
+        {
+            Server.Call(() =>
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<Hero>(fixture.PlayerHeroId, out var playerHero));
+                Assert.True(Server.ObjectManager.TryGetObject<Hero>(fixture.TargetHeroId, out var targetHero));
+                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(fixture.TargetMobilePartyId, out var targetParty));
+                Assert.Null(targetHero.Clan.Kingdom);
+                Assert.True(ConversationPartyHold.TryEngage(
+                    Server.Resolve<ConversationPartyTracker>(),
+                    client.NetPeer,
+                    fixture.PlayerPartyId,
+                    targetParty,
+                    fixture.TargetPartyId,
+                    engagerIsDefender: true));
+            });
+
+            var result = SendDefectionBarter(
+                client,
+                fixture,
+                PeaceConversationContext.MapParty,
+                fixture.TargetPartyId);
+
+            Assert.True(result.Accepted, result.Reason);
+            PumpClients();
+
+            foreach (var instance in Clients.Append(Server))
+            {
+                instance.Call(() =>
+                {
+                    Assert.True(instance.ObjectManager.TryGetObject<Hero>(fixture.TargetHeroId, out var targetHero));
+                    Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(fixture.DestinationKingdomId, out var destinationKingdom));
+                    Assert.Same(destinationKingdom, targetHero.Clan.Kingdom);
+                    Assert.Contains(targetHero.Clan, destinationKingdom.Clans);
+                });
+            }
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
+    }
+
     private static bool AcceptLordDefectionOffer(ref float __result)
     {
         __result = 0f;
@@ -2307,6 +2357,8 @@ public class LordBarterSyncTests : MapEventTestBase
         string PlayerMobilePartyId,
         string PlayerPartyId,
         string TargetHeroId,
+        string TargetMobilePartyId,
+        string TargetPartyId,
         string DestinationKingdomId,
         string OriginKingdomId);
 
@@ -2317,7 +2369,8 @@ public class LordBarterSyncTests : MapEventTestBase
     private DefectionFixture CreateDefectionFixture(
         EnvironmentInstance client,
         RecruiterRole role = RecruiterRole.KingdomLeader,
-        bool targetClanRules = false)
+        bool targetClanRules = false,
+        bool targetStartsKingdomless = false)
     {
         var player = CreatePartyWithRegisteredLeader();
         var target = CreatePartyWithRegisteredLeader();
@@ -2358,9 +2411,13 @@ public class LordBarterSyncTests : MapEventTestBase
                         playerClan._leader = destinationRulerHero;
                     }
 
-                    targetHero.Clan._kingdom = origin;
-                    origin._clans.Add(targetHero.Clan);
-                    origin._rulingClan = targetHero.Clan;
+                    if (!targetStartsKingdomless)
+                    {
+                        targetHero.Clan._kingdom = origin;
+                        origin._clans.Add(targetHero.Clan);
+                        origin._rulingClan = targetHero.Clan;
+                    }
+
                     if (!targetClanRules)
                     {
                         originRulerHero.Clan._kingdom = origin;
@@ -2376,6 +2433,8 @@ public class LordBarterSyncTests : MapEventTestBase
             player.MobilePartyId,
             player.PartyId,
             target.HeroId,
+            target.MobilePartyId,
+            target.PartyId,
             destinationKingdomId,
             originKingdomId);
     }
