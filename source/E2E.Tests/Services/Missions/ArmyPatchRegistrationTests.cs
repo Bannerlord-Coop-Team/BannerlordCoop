@@ -1,5 +1,6 @@
 ﻿using HarmonyLib;
 using Missions;
+using Missions.Battles;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Missions;
@@ -16,8 +17,7 @@ public class ArmyPatchRegistrationTests : MissionTestEnvironment
             .SelectMany(info => info.Prefixes.Concat(info.Postfixes)).Select(patch => patch.PatchMethod).ToHashSet();
 
         var declared = typeof(MissionModule).Assembly.GetTypes()
-            .Where(type => type.GetCustomAttributes(false).OfType<HarmonyPatchCategory>()
-                .Any(category => category.info.category == MissionModule.ArmyPatchCategory))
+            .Where(type => type.Namespace == typeof(ArmyDeploymentPatches).Namespace && type.Name.StartsWith("Army") && type.Name.EndsWith("Patches"))
             .SelectMany(AccessTools.GetDeclaredMethods)
             .Where(method => method.IsDefined(typeof(HarmonyPrefix), false) || method.IsDefined(typeof(HarmonyPostfix), false))
             .ToArray();

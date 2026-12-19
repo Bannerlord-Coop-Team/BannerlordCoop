@@ -77,67 +77,60 @@ public class ArmyReserves : IArmyReserves
     public IEnumerable<(Agent Agent, int Slot)> PlaceLate(IEnumerable<CoopAgentInfo> late, IEnumerable<CoopAgentInfo> placed,
         ArmyFormation[] formations)
     {
-        var agents = late.Select(info => info.Agent).ToArray();
-        var entries = late.Select((info, i) => new TroopReserveEntry(i, casualties.GetOrDefault(info.AgentId).TroopCharacterId ?? "",
-            (int)info.Agent.Character.GetFormationClass())).ToArray();
         var deployed = new List<(int, string, int)>();
         foreach (var info in placed)
             if (info.Agent.Formation != null && TryDescribe(info, (int)info.Agent.Formation.FormationIndex, out var troop)) deployed.Add(troop);
-        var slots = Project(new[] { new PartyReserve(null, 0, entries) }, deployed, formations)[0].Slots;
-        return agents.Zip(slots, (agent, slot) => (agent, (int)slot));
+        var split = new TroopSplit(deployed, formations);
+        foreach (var info in late)
+            yield return (info.Agent, split.NextSlot(casualties.GetOrDefault(info.AgentId).TroopCharacterId, info.Agent.Character.GetFormationClass()));
     }
 
     internal static ArmyReserveSlots[] Project(IEnumerable<PartyReserve> parties,
         IEnumerable<(int Slot, string Character, int Class)> deployed, ArmyFormation[] formations)
     {
-        var byType = new Dictionary<string, List<int>>();
-        var byClass = new Dictionary<int, List<int>>();
-        foreach (var (slot, character, troopClass) in deployed)
-        {
-            if (!byType.TryGetValue(character, out var type)) byType.Add(character, type = new());
-            if (!byClass.TryGetValue(troopClass, out var group)) byClass.Add(troopClass, group = new());
-            type.Add(slot);
-            group.Add(slot);
-        }
-
         // Every contributing party draws from the same rotations.
-        var typeRotations = byType.ToDictionary(pair => pair.Key, pair => Interleave(pair.Value));
-        var classRotations = byClass.ToDictionary(pair => pair.Key, pair => Interleave(pair.Value));
-        var result = new List<ArmyReserveSlots>();
-        foreach (var party in parties)
-        {
-            var slots = new byte[party.Entries.Length];
-            for (int i = 0; i < slots.Length; i++)
-            {
-                var troop = party.Entries[i];
-                if (!typeRotations.TryGetValue(troop.CharacterId, out var rotation)
-                    && !classRotations.TryGetValue(troop.FormationClass, out rotation)
-                    && !TryGetLayoutRotation((FormationClass)troop.FormationClass, out rotation))
-                {
-                    slots[i] = (byte)troop.FormationClass;
-                    continue;
-                }
-                int slot = rotation.Dequeue();
-                rotation.Enqueue(slot);
-                slots[i] = (byte)slot;
-            }
-            result.Add(new ArmyReserveSlots(party.PartyId, party.Entries.Select(t => t.Seed).ToArray(), slots));
-        }
-        return result.ToArray();
+        var split = new TroopSplit(deployed, formations);
+        return parties.Select(party => new ArmyReserveSlots(party.PartyId,
+            party.Entries.Select(troop => troop.Seed).ToArray(),
+            party.Entries.Select(troop => (byte)split.NextSlot(troop.CharacterId, (FormationClass)troop.FormationClass)).ToArray())).ToArray();
+    }
 
-        bool TryGetLayoutRotation(FormationClass troopClass, out Queue<int> rotation)
+    /// <summary>The one rule for where a soldier outside the layout goes: like its type, else its class, else a slot of that class.</summary>
+    private sealed class TroopSplit
+    {
+        private readonly Dictionary<string, Queue<int>> byType;
+        private readonly Dictionary<int, Queue<int>> byClass;
+        private readonly ArmyFormation[] formations;
+
+        public TroopSplit(IEnumerable<(int Slot, string Character, int Class)> deployed, ArmyFormation[] formations)
         {
-            var split = formations.Where(formation => !formation.IsUnassigned && formation.Class.GetFormationClasses().Contains(troopClass))
-                .SelectMany(formation => Enumerable.Repeat(formation.Slot, Math.Max(1, formation.Agents?.Length ?? 0))).ToList();
-            rotation = Interleave(split);
-            if (split.Count == 0) return false;
-            classRotations.Add((int)troopClass, rotation);
-            return true;
+            var troops = deployed.ToArray();
+            byType = troops.GroupBy(troop => troop.Character).ToDictionary(type => type.Key, type => Interleave(type.Select(troop => troop.Slot)));
+            byClass = troops.GroupBy(troop => troop.Class).ToDictionary(group => group.Key, group => Interleave(group.Select(troop => troop.Slot)));
+            this.formations = formations;
         }
+
+        // Each call moves on to the next slot in the rotation.
+        public int NextSlot(string character, FormationClass troopClass)
+        {
+            if (character == null || !byType.TryGetValue(character, out var rotation))
+            {
+                // Keep the rotation, or every soldier of an unseen class would get its first slot.
+                if (!byClass.TryGetValue((int)troopClass, out rotation)) byClass.Add((int)troopClass, rotation = SlotsFor(troopClass));
+            }
+            if (rotation.Count == 0) return (int)troopClass;
+            int slot = rotation.Dequeue();
+            rotation.Enqueue(slot);
+            return slot;
+        }
+
+        private Queue<int> SlotsFor(FormationClass troopClass) => Interleave(formations
+            .Where(formation => !formation.IsUnassigned && formation.Class.GetFormationClasses().Contains(troopClass))
+            .SelectMany(formation => Enumerable.Repeat(formation.Slot, Math.Max(1, formation.Agents?.Length ?? 0))));
     }
 
     // Space each slot's share through the whole wave, including waves smaller than the fielded army.
-    private static Queue<int> Interleave(List<int> split)
+    private static Queue<int> Interleave(IEnumerable<int> split)
     {
         var ranked = new List<(int Slot, double Rank)>();
         foreach (var group in split.GroupBy(slot => slot))

@@ -2,6 +2,7 @@
 using Common.Logging;
 using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.TroopSupply;
 using Missions.Messages;
 using Missions.Services.Network;
 using Serilog;
@@ -26,6 +27,7 @@ public interface IArmyRoster : IDisposable
     void RegisterPuppet(Guid id);
     bool CheckPuppetTimeout(float dt);
     void WaitForPuppet(Guid id, string controllerId);
+    PartyReserve[] RegisterReserves();
     void PublishInitial(Func<string, List<BattleAgentSpawnData>> buildRecords, bool committed);
     void PublishToJoiner(Func<string, List<BattleAgentSpawnData>> buildRecords, string joining);
 }
@@ -145,11 +147,17 @@ public sealed class ArmyRoster : IArmyRoster
     {
         var records = buildRecords(session.OwnControllerId);
         if (orphanHolder != null) records.AddRange(buildRecords(orphanHolder));
-        var parties = supply.GetGrants(Army).Select(p => p.Remaining()).ToArray();
-        reserves.Register(parties);
+        var parties = RegisterReserves();
         var preview = new NetworkArmyRoster(session.InstanceId, session.OwnControllerId,
             records.Select(r => r.AgentId).ToArray(), parties);
         SendBatches(records, recipients, preview);
+    }
+
+    public PartyReserve[] RegisterReserves()
+    {
+        var parties = supply.GetGrants(Army).Select(p => p.Remaining()).ToArray();
+        reserves.Register(parties);
+        return parties;
     }
 
     private void SendRecoveryRoster(Func<string, List<BattleAgentSpawnData>> buildRecords, string[] recipients)

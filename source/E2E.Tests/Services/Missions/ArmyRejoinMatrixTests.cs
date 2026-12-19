@@ -10,6 +10,7 @@ using Missions;
 using Missions.Battles;
 using Missions.Messages;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
@@ -24,6 +25,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
     private const int B = 2;
     private const int C = 3;
     private const int PartyTroops = 2;
+    private const FormationClass GeneralsFormation = FormationClass.NumberOfRegularFormations;
 
     public enum Stage { BeforeReady, AfterReady, AfterTransfer }
 
@@ -35,6 +37,8 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
     private readonly CoopTroopSupplier[] suppliers = new CoopTroopSupplier[4];
     private readonly HashSet<int> away = new();
     private string battleId = null!;
+    private string[] heroes = null!;
+    private string[] mobileParties = null!;
     private string troopId = null!;
     private string lordParty = null!;
     private string[] parties = null!;
@@ -74,7 +78,11 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         Leave(leaver, connectionLost);
         // Before Ready an outside player knows nothing about the army.
         var staying = Others(leaver).Where(i => i != Enemy || stage != Stage.BeforeReady).ToArray();
-        Assert.DoesNotContain(AssertEqualRosters(staying), info => info.CurrentAuthority == Ids[leaver]);
+        var held = AssertEqualRosters(staying);
+        Assert.DoesNotContain(held, info => info.CurrentAuthority == Ids[leaver]);
+        // Before Ready every owner holds its own troops, so only the leaver's can be with an outside host.
+        if (leaver == A) Assert.All(held.Where(info => PartyOf(info) == lordParty), info =>
+            Assert.Contains(info.CurrentAuthority, stage == Stage.BeforeReady ? new[] { roles.HostControllerId } : new[] { roles.HostControllerId, "C" }));
 
         Return(fixture, leaver, connectionLost);
         if (stage == Stage.BeforeReady)
@@ -272,16 +280,118 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         AssertSameBattle();
     }
 
-    private void OpenDeployment(MissionEngineFixture fixture, string host)
+    [Fact]
+    public void ReturnedCaptainsLaterWaveFollowsTheLeadersSplitToo()
     {
-        (battleId, var partyIds) = SetupCoopBattle("A", "enemy", "B", "C", "lord");
-        var keys = AttackerPartyIds(partyIds[A], partyIds[B], partyIds[C], partyIds[4]);
+        using var fixture = new MissionEngineFixture();
+        OpenDeployment(fixture, "B");
+        StartBattle();
+        Leave(C, connectionLost: false);
+        Return(fixture, C, connectionLost: false, laterTroops: 2);
+        Commit(C);
+        PumpAll();
+
+        clients[C].Call(() => FieldArmyWave(clients[C], missions[C], suppliers[C], count: 2));
+        Tick(C);
+        PumpAll();
+
+        var own = AssertEqualRosters(new[] { A, B, C, Enemy }).Where(info => !info.Agent.IsMount && PartyOf(info) == parties[C]);
+        Assert.Equal(new[] { FormationClass.Infantry, FormationClass.Infantry, FormationClass.Ranged, FormationClass.Ranged },
+            own.Select(info => info.Agent.Formation.FormationIndex).OrderBy(slot => slot));
+    }
+
+    [Fact]
+    public void ReturnedCaptainsHeroStaysOutOfTheSplitAndUnderItsPlayer()
+    {
+        using var fixture = new MissionEngineFixture();
+        OpenDeployment(fixture, "B");
+        StartBattle();
+        Leave(C, connectionLost: false);
+        var characterId = CreateRegisteredObject<CharacterObject>();
+        foreach (var client in clients)
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(characterId, out var character));
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroes[C], out var hero));
+                character.HeroObject = hero;
+                Assert.True(client.ObjectManager.TryGetObject<MobileParty>(mobileParties[C], out var party));
+                party.Party.SetCustomName(new TaleWorlds.Localization.TextObject("C"));
+            });
+        Return(fixture, C, connectionLost: false, heroCharacter: characterId);
+        Commit(C);
+        PumpAll();
+
+        var agents = AssertEqualRosters(new[] { A, B, C, Enemy });
+        var captain = Assert.Single(agents, info => info.Agent.Character?.IsHero == true);
+        Assert.Equal("C", captain.CurrentAuthority);
+        Assert.Equal(GeneralsFormation, captain.Agent.Formation.FormationIndex);
+        AssertEvenSplit(agents.Where(info => info != captain).ToArray());
+    }
+
+    [Theory]
+    [InlineData("enemy", false)]
+    [InlineData("enemy", true)]
+    [InlineData("C", false)]
+    public void ReturningLeaderGetsItsLordTroopsWhileAnotherMemberIsStillLoading(string host, bool connectionLost)
+    {
+        using var fixture = new MissionEngineFixture();
+        EnterBattle(fixture, host);
+        Field(A, supplied: 0, lordSupplied: 0);
+        Field(C, supplied: 0, lordSupplied: 0);
+
+        Leave(A, connectionLost);
+        Return(fixture, A, connectionLost, openLayout: false);
+        Field(B, supplied: 0, lordSupplied: 0);
+        Tick(A);
+
+        var returned = Roster(A).Select(info => info.AgentId).ToArray();
+        Assert.Equal(2 * 4 * PartyTroops, returned.Length);
+        Assert.Equal(Roster(C).Select(info => info.AgentId), returned);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PeersAgreeWhenTheLeaderLeavesWhileTheFreezeIsInFlight(bool connectionLost)
+    {
+        using var fixture = new MissionEngineFixture();
+        OpenDeployment(fixture, "B");
+        var host = clients[B].Resolve<MockBattleNetwork>();
+        host.RouteMessages = false;
+        clients[A].Call(battles[A].ArmyDeployment.RequestReady);
+        var frozen = host.NetworkSentMessages.GetMessages<NetworkArmyPlan>().Last(plan => plan.Phase == ArmyPlanPhase.Frozen);
+        host.RouteMessages = true;
+
+        // B froze before the leader left. C hears about the departure first.
+        Leave(A, connectionLost);
+        clients[B].Call(() => host.Send("C", frozen));
+        PumpAll();
+
+        Assert.True(battles[B].ArmyDeployment.IsActive);
+        Assert.True(battles[C].ArmyDeployment.IsActive);
+        foreach (var info in AssertEqualRosters(new[] { B, C }).Where(info => !info.Agent.IsMount))
+            Assert.Equal(info.Agent.Formation.FormationIndex == FormationClass.Infantry ? "B" : "C", info.CurrentAuthority);
+    }
+
+    private void EnterBattle(MissionEngineFixture fixture, string host)
+    {
+        (battleId, mobileParties, heroes) = SetupCoopBattleWithHeroes("A", "enemy", "B", "C", "lord");
+        var keys = AttackerPartyIds(mobileParties[A], mobileParties[B], mobileParties[C], mobileParties[4]);
         parties = new[] { keys[0], "", keys[1], keys[2] };
         lordParty = keys[3];
         troopId = CreateRegisteredObject<CharacterObject>();
         army = new BattleArmy("A", new[] { "A", "B", "C" }, keys);
         roles = new BattleHostAssignment(host, Ids.Where(id => id != host).ToArray(), 1);
-        for (int i = 0; i < clients.Length; i++) Enter(fixture, i);
+        for (int i = 0; i < clients.Length; i++)
+        {
+            suppliers[i] = CreateSupplier(i);
+            Enter(fixture, i);
+        }
+    }
+
+    private void OpenDeployment(MissionEngineFixture fixture, string host)
+    {
+        EnterBattle(fixture, host);
         foreach (int i in Members) Field(i, supplied: 0, lordSupplied: 0);
         // The leader splits each party over both slots before sharing its first layout.
         foreach (var agent in missions[A].Agents.Where(agent => agent.Origin is CoopAgentOrigin { UniqueSeed: 17 }))
@@ -309,17 +419,26 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
 
     // Fields whatever the grant says this client has not supplied yet, in the slot numbered like the troop's class as
     // native spawning does. The leader also fields its lord's party.
-    private void Field(int i, int supplied, int lordSupplied, Action? beforeFielding = null) => clients[i].Call(() =>
+    private void Field(int i, int supplied, int lordSupplied, Action? beforeFielding = null, int laterTroops = 0,
+        string? heroCharacter = null) => clients[i].Call(() =>
     {
         var troops = Enumerable.Range(16, PartyTroops).Select(seed => new TroopReserveEntry(seed, troopId, 0)).ToArray();
-        var grants = new List<PartyReserve> { new(parties[i], supplied, troops, isReceiverPlayerParty: true) };
+        var own = troops.Concat(Enumerable.Range(18, laterTroops).Select(seed => new TroopReserveEntry(seed, troopId, 0)));
+        if (heroCharacter != null) own = own.Prepend(new TroopReserveEntry(30, heroCharacter, 0));
+        var grants = new List<PartyReserve> { new(parties[i], supplied, own.ToArray(), isReceiverPlayerParty: true) };
         if (i == A) grants.Add(new PartyReserve(lordParty, lordSupplied, troops));
-        suppliers[i] = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, clients[i].ObjectManager, new BattleAgentBudget());
+        suppliers[i] = CreateSupplier(i);
         suppliers[i].SetReserve(grants.ToArray(), sideTotal: 8, playerOwnedParties: 3, authoritativeBattleSize: 1000);
         WithArmySupplier(battleId, suppliers[i], () => beforeFielding?.Invoke());
-        FieldArmyWave(clients[i], missions[i], suppliers[i], suppliers[i].NumTroopsNotSupplied);
+        FieldArmyWave(clients[i], missions[i], suppliers[i], suppliers[i].NumTroopsNotSupplied - laterTroops);
+        // Native deployment moves every player hero to the generals' formation.
+        foreach (var hero in missions[i].Agents.Where(agent => agent.Character?.IsHero == true))
+            hero.Formation = missions[i].PlayerTeam.GetFormation(GeneralsFormation).Shell;
         Tick(i);
     });
+
+    private CoopTroopSupplier CreateSupplier(int i) =>
+        new(battleId, BattleSideEnum.Attacker, clients[i].ObjectManager, new BattleAgentBudget());
 
     private void Tick(int i) => clients[i].Call(() =>
         WithArmySupplier(battleId, suppliers[i], () => battles[i].OnMissionTick(0f)));
@@ -345,7 +464,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
     // The native deployment controller reports this when its screen closes.
     private void Commit(int i)
     {
-        clients[i].PumpGameThread();
+        WithArmySupplier(battleId, suppliers[i], () => clients[i].PumpGameThread());
         Assert.True(battles[i].ArmyDeployment.IsActive);
         clients[i].Call(battles[i].OnDeploymentFinished);
         Tick(i);
@@ -381,14 +500,15 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         PumpAll();
     }
 
-    private void Return(MissionEngineFixture fixture, int leaver, bool connectionLost)
+    private void Return(MissionEngineFixture fixture, int leaver, bool connectionLost, bool openLayout = true,
+        int laterTroops = 0, string? heroCharacter = null)
     {
         away.Remove(leaver);
         Enter(fixture, leaver);
         var host = clients[Array.IndexOf(Ids, roles.HostControllerId)].Resolve<MockBattleNetwork>();
         int alreadySent = host.DirectMessageSends.Count;
         foreach (int i in Others(leaver))
-            clients[i].Call(() => WithArmySupplier(battleId, suppliers[i] ?? suppliers[B], () =>
+            clients[i].Call(() => WithArmySupplier(battleId, suppliers[i], () =>
                 clients[i].Resolve<IMessageBroker>().Publish(this, new NetworkMissionPeerEntered(Ids[leaver], battleId))));
         // The campaign server forgets only a withdrawn player's own party. A lord's supply pointer stays where it was.
         // The mission registers its suppliers before the host's answer arrives, so apply that answer to them.
@@ -397,8 +517,8 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         Field(leaver, supplied: connectionLost ? PartyTroops : 0, lordSupplied: PartyTroops, beforeFielding: () =>
         {
             foreach (var message in restore) clients[leaver].Resolve<IMessageBroker>().Publish(this, message);
-        });
-        OpenLayout(leaver);
+        }, laterTroops, heroCharacter);
+        if (openLayout) OpenLayout(leaver);
     }
 
     private IEnumerable<int> Others(int leaver) => new[] { A, B, C, Enemy }.Where(i => i != leaver && !away.Contains(i));
@@ -445,19 +565,22 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         }
         return expected;
 
-        CoopAgentInfo[] Roster(int i)
-        {
-            var registry = clients[i].Resolve<INetworkAgentRegistry>();
-            return registry.GetControllerIds().SelectMany(registry.GetAgents).OrderBy(info => info.AgentId).ToArray();
-        }
         static string Describe(CoopAgentInfo info) =>
             $"{info.AgentId} {info.CurrentAuthority}@{info.AuthorityRevision} slot {info.Agent.Formation?.FormationIndex}";
     }
 
+    private CoopAgentInfo[] Roster(int i)
+    {
+        var registry = clients[i].Resolve<INetworkAgentRegistry>();
+        return registry.GetControllerIds().SelectMany(registry.GetAgents).OrderBy(info => info.AgentId).ToArray();
+    }
+
+    private static string? PartyOf(CoopAgentInfo info) => (info.Agent.Origin as CoopAgentOrigin)?.MapEventPartyId;
+
     // The leader's split puts half of each party in either slot. New soldiers must follow it.
     private void AssertEvenSplit(CoopAgentInfo[] agents)
     {
-        foreach (var party in agents.Where(info => !info.Agent.IsMount).GroupBy(info => ((CoopAgentOrigin)info.Agent.Origin).MapEventPartyId))
+        foreach (var party in agents.Where(info => !info.Agent.IsMount).GroupBy(PartyOf))
             Assert.Equal(new[] { FormationClass.Infantry, FormationClass.Ranged },
                 party.Select(info => info.Agent.Formation.FormationIndex).OrderBy(slot => slot));
     }

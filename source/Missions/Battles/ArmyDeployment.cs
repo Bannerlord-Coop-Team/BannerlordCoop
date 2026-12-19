@@ -213,6 +213,16 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         foreach (var (agent, slot) in reserves.PlaceLate(late, placed, layout.Formations)) assigner.Assign(agent, slot);
     }
 
+    // A player who returns mid-battle has shown nobody its new soldiers yet. Its later waves follow the same split.
+    private void PlaceReturnedTroops()
+    {
+        if (layout?.Formations == null) return;
+        // Revision 0 means no plan has moved them.
+        PlaceLateTroops(Command.FieldedAgents(session.OwnControllerId).Where(info => info.AuthorityRevision == 0));
+        roster.RegisterReserves();
+        reserves.Commit(reserves.Split(layout.Formations));
+    }
+
     private ArmyFormation[] CaptureFormations()
     {
         var slots = new Dictionary<int, List<Guid>>();
@@ -360,9 +370,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         {
             if (disposed) return;
             CanFinish = true;
-            // A player who returns mid-battle has shown nobody its new soldiers yet. Revision 0 means no plan has moved them.
-            if (!roster.PreviewSent)
-                PlaceLateTroops(Command.FieldedAgents(session.OwnControllerId).Where(info => info.AuthorityRevision == 0));
+            if (!roster.PreviewSent) PlaceReturnedTroops();
             if (View != null) View.Finish();
             else finishDeployment();
             View = null;
