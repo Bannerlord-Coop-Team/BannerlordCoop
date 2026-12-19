@@ -17,6 +17,7 @@ public interface IArmyRoster : IDisposable
     bool RevealHostTroops { get; }
     bool IsReady { get; }
     bool InitialSent { get; }
+    bool PreviewSent { get; }
     event Action InitialSpawnsSent;
     void Enter(BattleArmy[] armies);
     bool Depart(string controllerId, ArmyDeparture reason);
@@ -48,11 +49,13 @@ public sealed class ArmyRoster : IArmyRoster
     private readonly HashSet<string> waitingFor = new();
     private readonly Dictionary<Guid, string> pendingAgents = new();
     private float pendingSeconds;
+    private bool battleStarted;
     private bool disposed;
 
     private BattleArmy Army => members.Army;
     public bool IsReady => waitingFor.Count == 0 && pendingAgents.Count == 0;
     public bool InitialSent { get; private set; }
+    public bool PreviewSent { get; private set; }
     public event Action InitialSpawnsSent;
     // A host outside the army has no deployment puppets. One surviving member reveals its orphans.
     public bool RevealHostTroops => Army != null && OutsideHost != null && session.IsOwn(members.FirstSurvivor(Army));
@@ -116,7 +119,8 @@ public sealed class ArmyRoster : IArmyRoster
         if (members.Armies.Length == 0) return;
         if (!InitialSent)
         {
-            if (Army != null && !committed) SendRoster(buildRecords, Army.Controllers);
+            PreviewSent = Army != null && !committed && !battleStarted;
+            if (PreviewSent) SendRoster(buildRecords, Army.Controllers);
             // Outside hosts must send public spawn batches before granting the absent party.
             InitialSent = true;
             InitialSpawnsSent?.Invoke();
@@ -127,7 +131,7 @@ public sealed class ArmyRoster : IArmyRoster
 
     public void PublishToJoiner(Func<string, List<BattleAgentSpawnData>> buildRecords, string joining)
     {
-        if (!InitialSent || Army == null || !Army.Controllers.Contains(joining)) return;
+        if (!InitialSent || battleStarted || Army == null || !Army.Controllers.Contains(joining)) return;
         var recipients = new[] { joining };
         // A host outside the army has no private previews to send. Every loaded member replays the orphans it simulates,
         // and the joiner skips the copies it already has.
@@ -209,6 +213,7 @@ public sealed class ArmyRoster : IArmyRoster
         if (plan.Phase == ArmyPlanPhase.Active)
         {
             // Rejoin uses catch-up batches from current simulators, not the pre-battle roster.
+            battleStarted = true;
             waitingFor.Clear();
             pendingAgents.Clear();
         }

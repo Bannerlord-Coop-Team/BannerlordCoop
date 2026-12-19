@@ -129,6 +129,8 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         else if (LocalPlan is NetworkArmyPlan plan)
         {
             Restore(plan);
+            // The shared layout can't list the soldiers a returning leader has just fielded.
+            dirty = IsLeader && plan.Phase == ArmyPlanPhase.Editing;
             ApplyDecision(plan);
         }
         else if (IsLeader) dirty = true;
@@ -192,11 +194,23 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
 
     private void PublishLayout(bool ready)
     {
+        PlaceLateTroops(Command.FieldedAgents());
         var slots = CaptureFormations();
         layout = new NetworkArmyLayout(session.InstanceId, Army.LeaderId, (layout?.Revision ?? 0) + 1,
             slots, ready, reserves.Split(slots));
         dirty = false;
         plans.Submit(layout);
+    }
+
+    // Native spawning uses the slot numbered like the soldier's class, whatever class the leader gave that slot.
+    private void PlaceLateTroops(IEnumerable<CoopAgentInfo> candidates)
+    {
+        if (layout?.Formations == null) return;
+        var listed = new HashSet<Guid>(layout.Formations.SelectMany(slot => slot.Agents ?? Array.Empty<Guid>()));
+        var late = candidates.Where(info => !listed.Contains(info.AgentId) && PlayerController(info.Agent) == null).ToArray();
+        if (late.Length == 0) return;
+        var placed = Command.FieldedAgents().Except(late);
+        foreach (var (agent, slot) in reserves.PlaceLate(late, placed, layout.Formations)) assigner.Assign(agent, slot);
     }
 
     private ArmyFormation[] CaptureFormations()
@@ -346,6 +360,9 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         {
             if (disposed) return;
             CanFinish = true;
+            // A player who returns mid-battle has shown nobody its new soldiers yet. Revision 0 means no plan has moved them.
+            if (!roster.PreviewSent)
+                PlaceLateTroops(Command.FieldedAgents(session.OwnControllerId).Where(info => info.AuthorityRevision == 0));
             if (View != null) View.Finish();
             else finishDeployment();
             View = null;

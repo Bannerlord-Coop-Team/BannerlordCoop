@@ -76,11 +76,22 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         Assert.DoesNotContain(AssertEqualRosters(staying), info => info.CurrentAuthority == Ids[leaver]);
 
         Return(fixture, leaver, connectionLost);
-        if (stage == Stage.BeforeReady) StartBattle();
+        if (stage == Stage.BeforeReady)
+        {
+            // Nobody edits the layout, yet every member already sees the same split.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                foreach (int i in Members) Tick(i);
+                PumpAll();
+            }
+            AssertEvenSplit(AssertEqualRosters(Members));
+            StartBattle();
+        }
         else Commit(leaver);
         PumpAll();
 
         AssertSameBattle();
+        if (stage != Stage.AfterTransfer) AssertEvenSplit(AssertEqualRosters(Members));
     }
 
     [Fact]
@@ -113,6 +124,9 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         roles = new BattleHostAssignment(host, Ids.Where(id => id != host).ToArray(), 1);
         for (int i = 0; i < clients.Length; i++) Enter(fixture, i);
         foreach (int i in Members) Field(i, supplied: 0, lordSupplied: 0);
+        // The leader splits each party over both slots before sharing its first layout.
+        foreach (var agent in missions[A].Agents.Where(agent => agent.Origin is CoopAgentOrigin { UniqueSeed: 17 }))
+            agent.Formation = missions[A].PlayerTeam.GetFormation((FormationClass)1).Shell;
         foreach (int i in Members) OpenLayout(i);
         var claim = new NetworkArmyClaimRequest(battleId, "A", 1, new ArmyClaim("C", Guid.NewGuid(), slot: 1, generation: 0, captain: true));
         clients[C].Call(() => clients[C].Resolve<MockBattleNetwork>().Send(host, claim));
@@ -130,7 +144,8 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
             clients[i].Resolve<IMessageBroker>().Publish(this, new NetworkMissionPeerEntered(id, battleId));
     });
 
-    // Fields whatever the grant says this client has not supplied yet. The leader also fields its lord's party.
+    // Fields whatever the grant says this client has not supplied yet, in the slot numbered like the troop's class as
+    // native spawning does. The leader also fields its lord's party.
     private void Field(int i, int supplied, int lordSupplied) => clients[i].Call(() =>
     {
         var troops = Enumerable.Range(16, PartyTroops).Select(seed => new TroopReserveEntry(seed, troopId, 0)).ToArray();
@@ -138,10 +153,7 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
         if (i == A) grants.Add(new PartyReserve(lordParty, lordSupplied, troops));
         suppliers[i] = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, clients[i].ObjectManager, new BattleAgentBudget());
         suppliers[i].SetReserve(grants.ToArray(), sideTotal: 8, playerOwnedParties: 3, authoritativeBattleSize: 1000);
-        var received = missions[i].Agents.ToHashSet();
         FieldArmyWave(clients[i], missions[i], suppliers[i], suppliers[i].NumTroopsNotSupplied);
-        foreach (var agent in missions[i].Agents.Except(received).Where(agent => agent.Origin is CoopAgentOrigin { UniqueSeed: 17 }))
-            agent.Formation = missions[i].PlayerTeam.GetFormation((FormationClass)1).Shell;
         Tick(i);
     });
 
@@ -254,6 +266,15 @@ public class ArmyRejoinMatrixTests : MissionTestEnvironment
             var registry = clients[i].Resolve<INetworkAgentRegistry>();
             return registry.GetControllerIds().SelectMany(registry.GetAgents).OrderBy(info => info.AgentId).ToArray();
         }
-        static string Describe(CoopAgentInfo info) => $"{info.AgentId} {info.CurrentAuthority}@{info.AuthorityRevision}";
+        static string Describe(CoopAgentInfo info) =>
+            $"{info.AgentId} {info.CurrentAuthority}@{info.AuthorityRevision} slot {info.Agent.Formation?.FormationIndex}";
+    }
+
+    // The leader's split puts half of each party in either slot. New soldiers must follow it.
+    private void AssertEvenSplit(CoopAgentInfo[] agents)
+    {
+        foreach (var party in agents.Where(info => !info.Agent.IsMount).GroupBy(info => ((CoopAgentOrigin)info.Agent.Origin).MapEventPartyId))
+            Assert.Equal(new[] { FormationClass.Infantry, FormationClass.Ranged },
+                party.Select(info => info.Agent.Formation.FormationIndex).OrderBy(slot => slot));
     }
 }
