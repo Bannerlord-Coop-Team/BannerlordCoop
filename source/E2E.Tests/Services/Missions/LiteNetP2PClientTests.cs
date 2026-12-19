@@ -220,7 +220,6 @@ public class LiteNetP2PClientTests
     {
         using var link = new PromotionFixture();
         link.Promote();
-        link.DeliverRelay();
         link.SendSecondSpawn();
         link.DeliverDirect();
 
@@ -229,6 +228,27 @@ public class LiteNetP2PClientTests
         link.DeliverRelay();
 
         Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
+        link.AssertOrder("spawn", "second spawn", "deployment");
+    }
+
+    [Fact]
+    public void RelayRelease_WhileTheDirectPollerUpdates_KeepsHeldUpdatesInOrder()
+    {
+        using var link = new PromotionFixture();
+        link.Promote();
+        link.SendSecondSpawn();
+        link.DeliverDirect();
+        link.FallBack();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.BeforeSpawnRecord = () =>
+        {
+            Task directPoller = Task.Run(() => link.Receiver.Update(TimeSpan.Zero));
+            Assert.True(directPoller.Wait(TimeSpan.FromSeconds(5)));
+        };
+
+        link.DeliverRelay();
+
+        link.AssertOrder("spawn", "second spawn", "deployment");
     }
 
     [Theory]
@@ -440,7 +460,6 @@ public class LiteNetP2PClientTests
             harmony.Patch(send, prefix: new HarmonyMethod(typeof(LiteNetP2PClientTests), nameof(CaptureDirectSend)));
             previousThread = GameThread.Instance.GameThreadId;
             queue = GameThread.ActivateQueue(new GameThread.QueueContext());
-            GameThread.Instance.MarkGameThread();
 
             LiteNetP2PClient CreateClient(MessageBroker broker, MissionContext context, IControllerIdProvider id, IRelayNetwork network) =>
                 new(Mock.Of<INetworkConfig>(config => config.IsTunneled), network, context, serializer, broker,
@@ -511,35 +530,44 @@ public class LiteNetP2PClientTests
 
         public void DeliverDirect()
         {
-            Assert.NotEmpty(direct);
-            foreach (byte[] data in direct)
-            {
-                var reader = ObjectHelper.SkipConstructor<NetPacketReader>();
-                reader.SetSource(data);
-                Receiver.OnNetworkReceive(incoming, reader, 0, DeliveryMethod.ReliableOrdered);
-            }
-            direct.Clear();
+            Deliver(direct, incoming);
         }
 
         public void DeliverDirectReconnect()
         {
-            Assert.NotEmpty(directReconnect);
-            foreach (byte[] data in directReconnect)
+            Deliver(directReconnect, incomingReconnect);
+        }
+
+        public Action BeforeSpawnRecord { get; set; }
+
+        private void Deliver(List<byte[]> payloads, NetPeer peer)
+        {
+            Assert.NotEmpty(payloads);
+            foreach (byte[] data in payloads)
             {
                 var reader = ObjectHelper.SkipConstructor<NetPacketReader>();
                 reader.SetSource(data);
-                Receiver.OnNetworkReceive(incomingReconnect, reader, 0, DeliveryMethod.ReliableOrdered);
+                Receiver.OnNetworkReceive(peer, reader, 0, DeliveryMethod.ReliableOrdered);
             }
-            directReconnect.Clear();
+            payloads.Clear();
         }
 
         public void AssertOrder(params string[] expected)
         {
-            Receiver.Update(TimeSpan.Zero);
-            GameThread.Instance.Update(TimeSpan.Zero);
-            GameThread.Instance.Update(TimeSpan.Zero);
-            Assert.Equal(expected, published);
-            Assert.Equal(expected, applied);
+            int previousThread = GameThread.Instance.GameThreadId;
+            GameThread.Instance.MarkGameThread();
+            try
+            {
+                Receiver.Update(TimeSpan.Zero);
+                GameThread.Instance.Update(TimeSpan.Zero);
+                GameThread.Instance.Update(TimeSpan.Zero);
+                Assert.Equal(expected, published);
+                Assert.Equal(expected, applied);
+            }
+            finally
+            {
+                GameThread.Instance.RestoreGameThread(previousThread);
+            }
         }
 
         private static BattleAgentSpawnData CreateSpawn(ushort movementId) =>
@@ -551,13 +579,14 @@ public class LiteNetP2PClientTests
         {
             if (!codec.TryDecode(payload.What, out var agents)) return;
             Guid id = agents.Single().AgentId;
+            if (id == second.AgentId) BeforeSpawnRecord?.Invoke();
             Record(id == first.AgentId ? "spawn" : id == second.AgentId ? "second spawn" : "unknown spawn");
         }
 
         private void Record(string update)
         {
             published.Add(update);
-            GameThread.EnqueueSafe(() => applied.Add(update));
+            GameThread.RunSafe(() => applied.Add(update));
         }
 
         public void Dispose()
