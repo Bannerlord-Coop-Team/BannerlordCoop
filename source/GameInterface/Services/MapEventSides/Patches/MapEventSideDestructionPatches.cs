@@ -1,8 +1,10 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+using GameInterface;
 using GameInterface.Policies;
 using GameInterface.Services.MapEventParties.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.MobileParties.Extensions;
 using HarmonyLib;
@@ -69,7 +71,11 @@ internal class MapEventSideDestructionPatches
             // finalize when this removal is what ends the battle.
             if (!__instance.MapEvent.IsFinalized)
             {
-                __instance.MapEvent.FinalizeEvent();
+                bool hasOccupiedBattleMission =
+                    ContainerProvider.TryResolve<IStalledMapEventResolver>(out var stalledResolver) &&
+                    stalledResolver.HasOccupiedBattleMission(__instance.MapEvent);
+                if (!hasOccupiedBattleMission)
+                    __instance.MapEvent.FinalizeEvent();
             }
         }
 

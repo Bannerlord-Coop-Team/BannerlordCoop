@@ -17,6 +17,7 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Xunit;
@@ -54,6 +55,54 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
             Assert.True(missions[i].EndMissionCalled, $"{ControllerIds[i]} is still in the finalized battle's mission");
             Assert.Single(clients[i].InternalMessages.GetMessages<ShowLocalizedInformation>());
         }
+    }
+
+    [Fact]
+    public void EmptyingAttackerSide_WhilePlayersFight_RecordsDefenderVictoryWithoutFinalizing()
+    {
+        var (mapEventId, partyIds) = SetupCoopBattle(ControllerIds);
+        var clients = Clients.ToArray();
+        using var fixture = new MissionEngineFixture();
+        var missions = clients.Select((client, i) => EnterBattleMission(fixture, client, ControllerIds[i], mapEventId)).ToArray();
+        AssertHost(clients[0], mapEventId, "host", "successor");
+        Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId)));
+
+        Server.NetworkSentMessages.Clear();
+
+        BattleState battleState = BattleState.None;
+        bool finalized = false;
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyIds[0], out var attackerParty));
+            Assert.Single(mapEvent.AttackerSide.Parties);
+            Assert.True(Server.Resolve<IStalledMapEventResolver>().HasOccupiedBattleMission(mapEvent));
+
+            mapEvent.AttackerSide.RemovePartyInternal(attackerParty.Party);
+
+            Assert.Empty(mapEvent.AttackerSide.Parties);
+            battleState = mapEvent.BattleState;
+            finalized = mapEvent.IsFinalized;
+        }, VictoryConclusionDisabledMethods());
+
+        Assert.Equal(BattleState.None, battleState);
+        Assert.False(finalized);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkEndBattleMission>());
+        Assert.All(missions, mission => Assert.False(mission.EndMissionCalled));
+        Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
+
+        foreach (var client in clients)
+        {
+            client.Call(() =>
+            {
+                Assert.True(client.Resolve<IBattleHostRegistry>().TryGet(mapEventId, out var assignment));
+                client.Resolve<INetwork>().SendAll(
+                    new NetworkBattleResultReady(mapEventId, BattleState.DefenderVictory, assignment.Epoch));
+            }, VictoryConclusionDisabledMethods());
+        }
+
+        Server.Call(() => Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkEndBattleMission>());
     }
 
     [Fact]
