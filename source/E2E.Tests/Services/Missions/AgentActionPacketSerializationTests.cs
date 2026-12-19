@@ -94,6 +94,31 @@ public class AgentActionPacketSerializationTests
         Assert.Equal(actingBytes - 2, idleBytes);
     }
 
+    [Fact]
+    public void AgentActionData_OmittedFootChannelDoesNotAffectSerializedBytes()
+    {
+        using var fixture = new MissionEngineFixture();
+        Agent owner = CreateAgent(out MirrorAgent mirror);
+        mirror.Action1Index = 1500;
+        var agentId = Guid.NewGuid();
+
+        byte[] SerializeSnapshot()
+        {
+            var action = new AgentActionData(owner, new AgentActionData.ActionChannels(owner),
+                Agent.MovementControlFlag.None, Agent.GuardMode.None,
+                footLocomotion: AgentActionData.FootLocomotionChannels.Channel0);
+            return serializer.Serialize(
+                new AgentActionPacket("owner", new[] { agentId }, new[] { action }, new[] { 1L }));
+        }
+
+        mirror.Action0Index = 1001;
+        mirror.Action0Progress = 0.2f;
+        byte[] first = SerializeSnapshot();
+        mirror.Action0Index = 1002;
+        mirror.Action0Progress = 0.8f;
+        Assert.Equal(first, SerializeSnapshot());
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
@@ -128,6 +153,32 @@ public class AgentActionPacketSerializationTests
         Assert.Equal(channel, result.GuardActionChannel);
         Assert.Null(result.GetActionSnapshot(channel));
         Assert.Equal(ActionIndexCache.act_none, result.GetActionSnapshot(1 - channel));
+    }
+
+    [Fact]
+    public void AgentActionData_RoundTripsFootLocomotionAndNativeGuardOmissionsTogether()
+    {
+        using var fixture = new MissionEngineFixture();
+        Agent owner = CreateAgent(out MirrorAgent mirror);
+        mirror.Action0Index = 1001;
+        mirror.Action1Index = 8;
+        mirror.Action1CodeType = Agent.ActionCodeType.Guard;
+        var action = new AgentActionData(owner, new AgentActionData.ActionChannels(owner),
+            Agent.MovementControlFlag.DefendBlock | Agent.MovementControlFlag.DefendLeft, Agent.GuardMode.Left,
+            guardReactionChannel: -1, action0Speed: null, action1Speed: null, capturedEquipment: null,
+            omittedGuardChannel: 1, footLocomotion: AgentActionData.FootLocomotionChannels.Channel0,
+            crouchMode: true, hasFootState: true);
+
+        AgentActionData result = RoundTrip(action);
+
+        Assert.True(result.UsesNativeGuardPose);
+        Assert.Equal(1, result.GuardActionChannel);
+        Assert.True(result.UsesFootLocomotion(0));
+        Assert.False(result.UsesFootLocomotion(1));
+        Assert.True(result.HasFootState);
+        Assert.True(result.CrouchMode);
+        Assert.Null(result.GetActionSnapshot(0));
+        Assert.Null(result.GetActionSnapshot(1));
     }
 
     [Theory]

@@ -19,11 +19,13 @@ namespace Missions.Agents.Packets
                 Name = name;
                 IsRangedSiegeUsage = AgentActionHandler.IsRangedSiegeUsage(name);
                 IsOrderGesture = AgentActionHandler.IsOrderGesture(name);
+                IsFootLocomotion = AgentActionHandler.IsOrdinaryFootLocomotionName(name);
             }
 
             internal string Name { get; }
             internal bool IsRangedSiegeUsage { get; }
             internal bool IsOrderGesture { get; }
+            internal bool IsFootLocomotion { get; }
 
             // Negative until resolved, only a successful resolve is kept.
             internal int ResolvedIndex = -1;
