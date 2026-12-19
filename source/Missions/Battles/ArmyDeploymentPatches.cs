@@ -115,6 +115,16 @@ internal static class ArmyDeploymentPatches
         return deployment == null || !deployment.IsActive || (__instance.IsTransferActive && __instance.IsTransferValid);
     }
 
+    // Vanilla closes the order menu when the player falls, but leaves an open transfer on screen. Its slots are AI now.
+    [HarmonyPostfix, HarmonyPatch(typeof(MissionOrderVM), nameof(MissionOrderVM.MissionOnMainAgentChanged))]
+    private static void CloseTransferAfterFalling(MissionOrderVM __instance)
+    {
+        if (LocalArmyControls == null || Mission.Current.MainAgent != null || !__instance.TroopController.IsTransferActive) return;
+        __instance.TroopController.ExecuteCancelTransfer();
+        // Cancelling expects an open order menu and turns troop placement back on.
+        __instance.IsTroopPlacingActive = false;
+    }
+
     [HarmonyPrefix, HarmonyPatch(typeof(OrderController), nameof(OrderController.SetOrderWithFormationAndNumber))]
     private static bool Transfer(OrderController __instance, OrderType orderType, Formation orderFormation, int number)
     {
