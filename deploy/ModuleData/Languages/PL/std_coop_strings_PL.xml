@@ -199,6 +199,7 @@ Enrolled competitors:
     <string id="str_coop_chat_channel_global" text="Globalny" /> <!-- Global -->
     <string id="str_coop_chat_channel_kingdom" text="Królestwo" /> <!-- Kingdom -->
     <string id="str_coop_chat_channel_muted" text="{NAME} (wyciszony)" /> <!-- {NAME} (Muted) -->
+    <string id="str_coop_chat_channel_vicinity" text="Okolica" /> <!-- Vicinity -->
     <string id="str_coop_chat_clan_chat" text="Czat klanu" /> <!-- Clan chat -->
     <string id="str_coop_chat_direct_from" text="Od: {NAME}" /> <!-- From {NAME} -->
     <string id="str_coop_chat_direct_message" text="Wiadomość prywatna: {NAME}" /> <!-- Direct message: {NAME} -->
@@ -209,6 +210,7 @@ Enrolled competitors:
     <string id="str_coop_chat_player" text="Gracz" /> <!-- Player -->
     <string id="str_coop_chat_tag_chat" text="Czat" /> <!-- Chat -->
     <string id="str_coop_chat_unmute" text="Wyłącz wyciszenie" /> <!-- Unmute -->
+    <string id="str_coop_chat_vicinity_chat" text="Czat w pobliżu" /> <!-- Vicinity chat -->
     <string id="str_coop_chat_you" text="Ty" /> <!-- You -->
     <string id="str_coop_clan_assets_leader_only" text="Tylko przywódca klanu może zarządzać majątkiem klanu." /> <!-- Only the clan leader can manage clan assets. -->
     <string id="str_coop_clan_assign_player_governor" text="Przydzielić {HERO} jako zarządcę osiedla {SETTLEMENT}? Ta postać zachowa swoją grupę, a jej premie zarządcy pozostaną aktywne podczas podróży." /> <!-- Assign {HERO} as governor of {SETTLEMENT}? They will keep their party, and their governor bonuses will remain active while travelling. -->

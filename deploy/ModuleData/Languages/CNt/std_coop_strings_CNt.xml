@@ -199,6 +199,7 @@ Enrolled competitors:
     <string id="str_coop_chat_channel_global" text="全體" /> <!-- Global -->
     <string id="str_coop_chat_channel_kingdom" text="王國" /> <!-- Kingdom -->
     <string id="str_coop_chat_channel_muted" text="{NAME}（已靜音）" /> <!-- {NAME} (Muted) -->
+    <string id="str_coop_chat_channel_vicinity" text="附近" /> <!-- Vicinity -->
     <string id="str_coop_chat_clan_chat" text="家族聊天" /> <!-- Clan chat -->
     <string id="str_coop_chat_direct_from" text="來自{NAME}" /> <!-- From {NAME} -->
     <string id="str_coop_chat_direct_message" text="私訊：{NAME}" /> <!-- Direct message: {NAME} -->
@@ -209,6 +210,7 @@ Enrolled competitors:
     <string id="str_coop_chat_player" text="玩家" /> <!-- Player -->
     <string id="str_coop_chat_tag_chat" text="聊天" /> <!-- Chat -->
     <string id="str_coop_chat_unmute" text="取消靜音" /> <!-- Unmute -->
+    <string id="str_coop_chat_vicinity_chat" text="附近聊天" /> <!-- Vicinity chat -->
     <string id="str_coop_chat_you" text="您" /> <!-- You -->
     <string id="str_coop_clan_assets_leader_only" text="只有家族領袖能管理家族資產。" /> <!-- Only the clan leader can manage clan assets. -->
     <string id="str_coop_clan_assign_player_governor" text="要指派{HERO}擔任{SETTLEMENT}的總督嗎？對方將保留自己的部隊，且在旅行期間總督加成仍會生效。" /> <!-- Assign {HERO} as governor of {SETTLEMENT}? They will keep their party, and their governor bonuses will remain active while travelling. -->

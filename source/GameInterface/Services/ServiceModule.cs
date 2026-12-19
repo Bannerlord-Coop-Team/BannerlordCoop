@@ -4,6 +4,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Services.Alleys.Handlers;
+using GameInterface.Services.Chat;
 using GameInterface.Services.Locations.Conversations;
 #if DEBUG
 using GameInterface.Services.Tournaments.Handlers;
@@ -67,6 +68,17 @@ internal class ServiceModule : Module
 
         foreach (var type in GetGameAbstractions().Where(t => GameInterfaceModule.ShouldRegister(t)))
         {
+#if DEBUG
+            if (type == typeof(ChatService))
+            {
+                builder.RegisterType<ChatService>()
+                    .As<IChatService>()
+                    .As<IChatSyntheticTest>()
+                    .SingleInstance();
+                continue;
+            }
+#endif
+
             var interfaceToRegister = type.GetInterfaces().SingleOrDefault(
                 i => typeof(IGameAbstraction).IsAssignableFrom(i) &&
                 i != typeof(IGameAbstraction));

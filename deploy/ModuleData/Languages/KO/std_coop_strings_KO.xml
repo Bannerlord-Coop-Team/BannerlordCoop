@@ -199,6 +199,7 @@ Enrolled competitors:
     <string id="str_coop_chat_channel_global" text="전체 채팅" /> <!-- Global -->
     <string id="str_coop_chat_channel_kingdom" text="왕국" /> <!-- Kingdom -->
     <string id="str_coop_chat_channel_muted" text="{NAME} (차단됨)" /> <!-- {NAME} (Muted) -->
+    <string id="str_coop_chat_channel_vicinity" text="주변" /> <!-- Vicinity -->
     <string id="str_coop_chat_clan_chat" text="클랜 채팅" /> <!-- Clan chat -->
     <string id="str_coop_chat_direct_from" text="{NAME}에게서" /> <!-- From {NAME} -->
     <string id="str_coop_chat_direct_message" text="귓속말: {NAME}" /> <!-- Direct message: {NAME} -->
@@ -209,6 +210,7 @@ Enrolled competitors:
     <string id="str_coop_chat_player" text="플레이어" /> <!-- Player -->
     <string id="str_coop_chat_tag_chat" text="채팅" /> <!-- Chat -->
     <string id="str_coop_chat_unmute" text="차단 해제" /> <!-- Unmute -->
+    <string id="str_coop_chat_vicinity_chat" text="주변 채팅" /> <!-- Vicinity chat -->
     <string id="str_coop_chat_you" text="나" /> <!-- You -->
     <string id="str_coop_clan_assets_leader_only" text="클랜 지도자만 클랜 자산을 관리할 수 있습니다." /> <!-- Only the clan leader can manage clan assets. -->
     <string id="str_coop_clan_assign_player_governor" text="{HERO}을(를) {SETTLEMENT}의 총독으로 임명하시겠습니까? 부대는 그대로 유지되며, 이동 중에도 총독 보너스가 계속 적용됩니다." /> <!-- Assign {HERO} as governor of {SETTLEMENT}? They will keep their party, and their governor bonuses will remain active while travelling. -->

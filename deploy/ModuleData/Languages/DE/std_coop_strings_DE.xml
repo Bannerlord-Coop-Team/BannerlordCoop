@@ -199,6 +199,7 @@ Enrolled competitors:
     <string id="str_coop_chat_channel_global" text="Global" /> <!-- Global -->
     <string id="str_coop_chat_channel_kingdom" text="Königreich" /> <!-- Kingdom -->
     <string id="str_coop_chat_channel_muted" text="{NAME} (stumm)" /> <!-- {NAME} (Muted) -->
+    <string id="str_coop_chat_channel_vicinity" text="Nähe" /> <!-- Vicinity -->
     <string id="str_coop_chat_clan_chat" text="Clan-Chat" /> <!-- Clan chat -->
     <string id="str_coop_chat_direct_from" text="Von {NAME}" /> <!-- From {NAME} -->
     <string id="str_coop_chat_direct_message" text="Direktnachricht: {NAME}" /> <!-- Direct message: {NAME} -->
@@ -209,6 +210,7 @@ Enrolled competitors:
     <string id="str_coop_chat_player" text="Spieler" /> <!-- Player -->
     <string id="str_coop_chat_tag_chat" text="Chat" /> <!-- Chat -->
     <string id="str_coop_chat_unmute" text="Stummschaltung aufheben" /> <!-- Unmute -->
+    <string id="str_coop_chat_vicinity_chat" text="Nähe-Chat" /> <!-- Vicinity chat -->
     <string id="str_coop_chat_you" text="Ihr" /> <!-- You -->
     <string id="str_coop_clan_assets_leader_only" text="Nur der Clananführer kann das Clanvermögen verwalten." /> <!-- Only the clan leader can manage clan assets. -->
     <string id="str_coop_clan_assign_player_governor" text="{HERO} als Statthalter von {SETTLEMENT} einsetzen? Der Held behält seinen Trupp, und die Statthalterboni bleiben auch auf Reisen aktiv." /> <!-- Assign {HERO} as governor of {SETTLEMENT}? They will keep their party, and their governor bonuses will remain active while travelling. -->

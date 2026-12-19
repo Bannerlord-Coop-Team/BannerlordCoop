@@ -199,6 +199,7 @@ Enrolled competitors:
     <string id="str_coop_chat_channel_global" text="Genel" /> <!-- Global -->
     <string id="str_coop_chat_channel_kingdom" text="Krallık" /> <!-- Kingdom -->
     <string id="str_coop_chat_channel_muted" text="{NAME} (Susturuldu)" /> <!-- {NAME} (Muted) -->
+    <string id="str_coop_chat_channel_vicinity" text="Yakınlık" /> <!-- Vicinity -->
     <string id="str_coop_chat_clan_chat" text="Klan sohbeti" /> <!-- Clan chat -->
     <string id="str_coop_chat_direct_from" text="Gönderen: {NAME}" /> <!-- From {NAME} -->
     <string id="str_coop_chat_direct_message" text="Özel mesaj: {NAME}" /> <!-- Direct message: {NAME} -->
@@ -209,6 +210,7 @@ Enrolled competitors:
     <string id="str_coop_chat_player" text="Oyuncu" /> <!-- Player -->
     <string id="str_coop_chat_tag_chat" text="Sohbet" /> <!-- Chat -->
     <string id="str_coop_chat_unmute" text="Susturmayı Kaldır" /> <!-- Unmute -->
+    <string id="str_coop_chat_vicinity_chat" text="Yakınlık sohbeti" /> <!-- Vicinity chat -->
     <string id="str_coop_chat_you" text="Sen" /> <!-- You -->
     <string id="str_coop_clan_assets_leader_only" text="Klan varlıklarını yalnızca klan lideri yönetebilir." /> <!-- Only the clan leader can manage clan assets. -->
     <string id="str_coop_clan_assign_player_governor" text="{HERO}, {SETTLEMENT} valisi olarak atansın mı? Birliğini koruyacak ve vali bonusları yolculuk sırasında da etkin kalacak." /> <!-- Assign {HERO} as governor of {SETTLEMENT}? They will keep their party, and their governor bonuses will remain active while travelling. -->

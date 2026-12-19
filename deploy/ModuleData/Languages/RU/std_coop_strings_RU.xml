@@ -199,6 +199,7 @@ Enrolled competitors:
     <string id="str_coop_chat_channel_global" text="Общий" /> <!-- Global -->
     <string id="str_coop_chat_channel_kingdom" text="Королевство" /> <!-- Kingdom -->
     <string id="str_coop_chat_channel_muted" text="{NAME} (заглушен)" /> <!-- {NAME} (Muted) -->
+    <string id="str_coop_chat_channel_vicinity" text="Рядом" /> <!-- Vicinity -->
     <string id="str_coop_chat_clan_chat" text="Чат клана" /> <!-- Clan chat -->
     <string id="str_coop_chat_direct_from" text="От {NAME}" /> <!-- From {NAME} -->
     <string id="str_coop_chat_direct_message" text="Личное сообщение: {NAME}" /> <!-- Direct message: {NAME} -->
@@ -209,6 +210,7 @@ Enrolled competitors:
     <string id="str_coop_chat_player" text="Игрок" /> <!-- Player -->
     <string id="str_coop_chat_tag_chat" text="Чат" /> <!-- Chat -->
     <string id="str_coop_chat_unmute" text="Включить звук" /> <!-- Unmute -->
+    <string id="str_coop_chat_vicinity_chat" text="Чат поблизости" /> <!-- Vicinity chat -->
     <string id="str_coop_chat_you" text="Вы" /> <!-- You -->
     <string id="str_coop_clan_assets_leader_only" text="Только глава клана может управлять имуществом клана." /> <!-- Only the clan leader can manage clan assets. -->
     <string id="str_coop_clan_assign_player_governor" text="Назначить героя {HERO} наместником в {SETTLEMENT}? Герой сохранит свой отряд, а бонусы наместника будут действовать и во время путешествий." /> <!-- Assign {HERO} as governor of {SETTLEMENT}? They will keep their party, and their governor bonuses will remain active while travelling. -->
