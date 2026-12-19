@@ -205,7 +205,7 @@ public partial class RemoteAgentActionProcessor
 
         // TryApplyPilotSeat waits for the seat's agent revision before applying it.
         if (!TryGetCurrentRemoteTarget(
-            agentId, pending.ControllerId, pending.BattleHostEpoch, authorityRevision: null, out var info))
+            agentId, pending.ControllerId, pending.BattleHostEpoch, out var info))
         {
             SetPendingPilotSeat(agentId, state, null);
             return;

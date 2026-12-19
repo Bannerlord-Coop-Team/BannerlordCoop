@@ -87,24 +87,20 @@ internal static class ConversationPartyHold
         return true;
     }
 
+    /// <summary>Stops a party's movement and decision-making while preserving an active settlement route.</summary>
     private static void HoldParty(MobileParty party, bool preserveSettlementRoute)
     {
         var ai = party.Ai;
 
         // A besieger is already stationary; SetMoveModeHold clears BesiegeSettlement and vanilla evicts it next tick.
-        if (party.BesiegerCamp == null)
+        if (party.BesiegerCamp == null && preserveSettlementRoute)
         {
-            if (preserveSettlementRoute)
-            {
-                // SetMoveModeHold clears the route's destination, so change only the short-term behavior.
-                party.MoveTargetPoint = party.Position;
-                ai.SetAiBehavior(AiBehavior.Hold, null, party.Position);
-            }
-            else
-            {
-                party.SetMoveModeHold();
-            }
+            // SetMoveModeHold clears the route's destination, so change only the short-term behavior.
+            party.MoveTargetPoint = party.Position;
+            ai.SetAiBehavior(AiBehavior.Hold, null, party.Position);
         }
+        else if (party.BesiegerCamp == null)
+            party.SetMoveModeHold();
 
         // Some parties can still choose a new behavior with their AI disabled.
         ai.DoNotMakeNewDecisions = true;

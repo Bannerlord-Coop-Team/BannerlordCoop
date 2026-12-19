@@ -687,14 +687,13 @@ namespace GameInterface.Services.Kingdoms
                 shown = true;
             }
 
-            if (!shown)
-            {
-                resultPresentation.Queue(
-                    decision, outcomeKey,
-                    isEligible: () => IsLocalPlayerEligible(decision),
-                    applyQueuedOutcomes: item => ApplyAuthoritativeOutcomes(state, item),
-                    onMissingWinner: LogMissingWinner);
-            }
+            if (shown) return;
+
+            resultPresentation.Queue(
+                decision, outcomeKey,
+                isEligible: () => IsLocalPlayerEligible(decision),
+                applyQueuedOutcomes: item => ApplyAuthoritativeOutcomes(state, item),
+                onMissingWinner: LogMissingWinner);
 
             void LogMissingWinner()
             {

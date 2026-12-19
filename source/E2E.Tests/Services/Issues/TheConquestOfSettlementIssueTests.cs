@@ -419,7 +419,7 @@ public sealed class TheConquestOfSettlementIssueTests : IDisposable
         Server.Call(() =>
         {
             foreach (var peer in environment.Clients.Select(c => c.NetPeer))
-                Server.Resolve<ConversationPartyTracker>().TryEndEngagement(peer, out _, out _);
+                Server.Resolve<ConversationPartyTracker>().TryEndEngagement(peer, out _, out _, out _);
         });
         BeginEngagement(client, playerPartyId, giverPartyId);
         client.Call(() => client.Resolve<IMessageBroker>().Publish(this, new IssueConversationOpenedLocally(giverId)));

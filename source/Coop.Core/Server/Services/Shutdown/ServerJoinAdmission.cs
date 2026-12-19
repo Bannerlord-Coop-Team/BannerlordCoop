@@ -1,4 +1,5 @@
-﻿using System;
+using System;
+using System.Threading;
 
 namespace Coop.Core.Server.Services.Shutdown;
 
@@ -17,11 +18,8 @@ public interface IServerJoinAdmission
     /// <summary>Closes admission for the restart countdown after a running <see cref="TryAdmit"/> returns.</summary>
     void Close();
 
-    /// <summary>Waits for an in-flight registration and holds admission closed if it was open.</summary>
-    bool TryCloseForEmptyStop();
-
-    /// <summary>Releases the empty-stop fence while preserving the countdown's admission decision.</summary>
-    void ReleaseEmptyStop();
+    /// <summary>Waits for an in-flight registration and returns the owner-held fence if admission was open.</summary>
+    IDisposable TryCloseForEmptyStop();
 
     /// <summary>Runs <paramref name="register"/> only while admission is open, and holds off <see cref="Close"/> until it returns.</summary>
     bool TryAdmit(Action register);
@@ -40,17 +38,21 @@ public class ServerJoinAdmission : IServerJoinAdmission
 
     public bool IsEmptyStopPending => emptyStopPending;
 
-    public bool TryCloseForEmptyStop()
+    public IDisposable TryCloseForEmptyStop()
     {
         lock (admission)
         {
-            if (!IsOpen) return false;
+            if (!IsOpen) return null;
             emptyStopPending = true;
-            return true;
+            return new EmptyStopHold(this);
         }
     }
 
-    public void ReleaseEmptyStop() => emptyStopPending = false;
+    private void ReleaseEmptyStop()
+    {
+        lock (admission)
+            emptyStopPending = false;
+    }
 
     public void Open() => countdownAllowsJoins = true;
 
@@ -70,6 +72,21 @@ public class ServerJoinAdmission : IServerJoinAdmission
 
             register();
             return true;
+        }
+    }
+
+    private sealed class EmptyStopHold : IDisposable
+    {
+        private ServerJoinAdmission owner;
+
+        public EmptyStopHold(ServerJoinAdmission owner)
+        {
+            this.owner = owner;
+        }
+
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref owner, null)?.ReleaseEmptyStop();
         }
     }
 }

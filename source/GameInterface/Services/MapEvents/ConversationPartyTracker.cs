@@ -235,9 +235,6 @@ internal sealed class ConversationPartyTracker : IHandler
         }
     }
 
-    public bool TryEndEngagement(object engagerKey, out string partyId, out Engagement engagement) =>
-        TryEndEngagement(engagerKey, out partyId, out engagement, out _);
-
     /// <summary>Gets the engagement holding the given party, if any.</summary>
     public bool TryGetEngagement(string partyId, out Engagement engagement)
     {

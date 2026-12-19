@@ -63,12 +63,13 @@ namespace GameInterface.Services.Save.Commands
 
                 // A fresh name prevents an old pair from hiding a suppressed or failed write.
                 var files = new SaveFileNames(name);
-                if (saves.SaveFileExists(files.CampaignFileName) || saves.SaveFileExists(files.SidecarFileName))
+                if (saves.SaveExists(name))
                     return Failed("Save name already exists. Choose a fresh name.");
 
                 var result = saves.SaveCurrentGameToFile(name);
                 if (!result.Success)
                     return Failed("Campaign save was not written.");
+                // Rethrow so the command registry reports the sidecar read error, as it did before the pair moved into the save layer.
                 if (result.SidecarReadError != null)
                     ExceptionDispatchInfo.Capture(result.SidecarReadError).Throw();
                 if (!result.HasSidecar)

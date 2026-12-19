@@ -1448,7 +1448,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                 RemoteAgentActionState state = _agentStates[agentId];
                 RemoteActionSequence sequence = state.LastStanceSequence.Value;
                 // Drop stale targets. Retry a current target while its stance is blocked.
-                if (TryGetCurrentRemoteTarget(
+                if (TryGetCurrentRemoteTargetWithRevision(
                         agentId, sequence.ControllerId, sequence.BattleHostEpoch, sequence.AuthorityRevision, out var info)
                     && !AgentActionData.TryApplyStance(info.Agent, state.PendingCrouchMode.Value))
                     continue;
@@ -1463,20 +1463,26 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
     }
 
     private bool TryGetCurrentRemoteTarget(
-        Guid agentId, string controllerId, int battleHostEpoch, long? authorityRevision, out CoopAgentInfo info)
+        Guid agentId, string controllerId, int battleHostEpoch, out CoopAgentInfo info)
+    {
+        return TryGetRemoteTargetInfo(agentId, out info)
+            && IsCurrentActionAuthority(info, controllerId, battleHostEpoch);
+    }
+
+    private bool TryGetCurrentRemoteTargetWithRevision(
+        Guid agentId, string controllerId, int battleHostEpoch, long authorityRevision, out CoopAgentInfo info)
+    {
+        return TryGetRemoteTargetInfo(agentId, out info)
+            && IsCurrentActionAuthorityAndRevision(info, controllerId, battleHostEpoch, authorityRevision);
+    }
+
+    private bool TryGetRemoteTargetInfo(Guid agentId, out CoopAgentInfo info)
     {
         if (!agentRegistry.TryGetAgentInfo(agentId, out info) || agentRegistry.IsLocallyControlled(agentId))
             return false;
 
-        if (authorityRevision.HasValue
-            && !IsCurrentActionAuthorityAndRevision(info, controllerId, battleHostEpoch, authorityRevision.Value))
-            return false;
-
         Agent agent = info.Agent;
-        if (agent == null || agent.Mission != Mission.Current || !agent.IsActive())
-            return false;
-
-        return authorityRevision.HasValue || IsCurrentActionAuthority(info, controllerId, battleHostEpoch);
+        return agent != null && agent.Mission == Mission.Current && agent.IsActive();
     }
 
     private void RemovePendingRemoteAction(Guid agentId, RemoteAction action)

@@ -61,6 +61,7 @@ namespace Coop.Tests.Server.States
             var initialState = Assert.IsType<InitialServerState>(serverLogic.State);
             var registryManager = serverComponent.Container.Resolve<Mock<IRegistryManager>>();
             var loadedSaveRepairer = serverComponent.Container.Resolve<Mock<ILoadedSaveRepairer>>();
+            IServerState stateDuringRepair = null;
             registryManager.Setup(manager => manager.RegisterAllGameObjects())
                 .Callback(() => calls.Add("register"));
             registryManager.Setup(manager => manager.PatchLifetimes())
@@ -68,13 +69,14 @@ namespace Coop.Tests.Server.States
             loadedSaveRepairer.Setup(repairer => repairer.RepairLoadedSave())
                 .Callback(() =>
                 {
-                    Assert.Same(initialState, serverLogic.State);
+                    stateDuringRepair = serverLogic.State;
                     calls.Add("repair");
                 });
 
             initialState.Handle_CampaignReady(new MessagePayload<CampaignReady>(null, new CampaignReady()));
 
             Assert.Equal(new[] { "register", "patch", "repair" }, calls);
+            Assert.Same(initialState, stateDuringRepair);
             Assert.IsType<ServerRunningState>(serverLogic.State);
         }
     }

@@ -528,7 +528,7 @@ public class SiegeDisconnectTests : SiegeTestBase
         var leaderPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
 
-        ConfigureTerminationClient(client, mainPartyId, leaderPartyId, settlementId, role, startingMenu);
+        ConfigureTerminationClient(client, mainPartyId, leaderPartyId, settlementId, role, startingMenu: startingMenu);
 
         using var menuExit = new MethodCallRecorder(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)));
         using var menuSwitch = new MethodCallRecorder(

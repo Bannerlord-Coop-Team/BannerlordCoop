@@ -57,7 +57,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
     private readonly ISendCoalescer coalescer;
     private readonly IObjectManager objectManager;
     private readonly ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer;
-    private readonly IPlayerEncounterCleanup encounterCleanup;
+    private readonly IPlayerEncounterCleanup playerEncounterCleanup;
     private readonly Dictionary<MapEvent, State> states = new Dictionary<MapEvent, State>();
     private HashSet<PartyBase> pendingParties = new HashSet<PartyBase>();
     private DeferredEncounterCleanup deferredEncounterCleanup;
@@ -68,7 +68,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         INetwork network,
         IObjectManager objectManager,
         ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer,
-        IPlayerEncounterCleanup encounterCleanup,
+        IPlayerEncounterCleanup playerEncounterCleanup,
         ISendCoalescer coalescer = null)
     {
         this.messageBroker = messageBroker;
@@ -76,7 +76,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         this.coalescer = coalescer;
         this.objectManager = objectManager;
         this.siegeEventGraphSynchronizer = siegeEventGraphSynchronizer;
-        this.encounterCleanup = encounterCleanup;
+        this.playerEncounterCleanup = playerEncounterCleanup;
         messageBroker.Subscribe<NetworkMapEventPartyPending>(HandlePendingParty);
         messageBroker.Subscribe<NetworkMapEventInitialized>(HandleCommit);
         messageBroker.Subscribe<CampaignTick>(Handle_CampaignTick);
@@ -489,10 +489,10 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         if (deferredCleanup != null)
             deferredEncounterCleanup = null;
         party._mapEventSide = null;
-        encounterCleanup.EndDestroyedBattleEncounter(
+        playerEncounterCleanup.EndDestroyedBattleEncounter(
             mapEvent,
             party.MobileParty,
-            deferredCleanup?.Encounter,
+            encounter,
             deferredCleanup?.BattleSimulation);
     }
 

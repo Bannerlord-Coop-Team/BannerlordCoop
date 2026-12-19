@@ -1,4 +1,4 @@
-﻿using Common;
+using Common;
 using Common.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
@@ -679,9 +679,7 @@ public class ServerJoinAdmissionTests
 
         public bool TryAdmit(Action register) => admission.TryAdmit(register);
 
-        public bool TryCloseForEmptyStop() => admission.TryCloseForEmptyStop();
-
-        public void ReleaseEmptyStop() => admission.ReleaseEmptyStop();
+        public IDisposable TryCloseForEmptyStop() => admission.TryCloseForEmptyStop();
 
         public void Dispose() => Closing.Dispose();
     }

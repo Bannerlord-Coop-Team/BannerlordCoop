@@ -572,7 +572,9 @@ namespace Coop.Tests.Server.Connections.States
             finally
             {
                 validationFinished.Set();
-                GameThread.Run(() => { }, blocking: true);
+                using var gameThreadTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                using (GameThread.ActivateCancellation(gameThreadTimeout.Token))
+                    GameThread.Run(() => { }, blocking: true);
                 broker.Unsubscribe<OfflinePlayerPartyParkingRequested>(OnParking);
             }
 

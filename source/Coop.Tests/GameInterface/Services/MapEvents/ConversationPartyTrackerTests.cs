@@ -1,4 +1,4 @@
-﻿using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents;
 using Xunit;
 
 namespace Coop.Tests.GameInterface.Services.MapEvents;
@@ -40,7 +40,7 @@ public class ConversationPartyTrackerTests
     public void TryBeginEngagement_AfterEndingPreviousEngagement_Succeeds()
     {
         tracker.TryBeginEngagement(firstPlayer, "player1", "lord1", wasAiDisabled: false);
-        tracker.TryEndEngagement(firstPlayer, out _, out _);
+        tracker.TryEndEngagement(firstPlayer, out _, out _, out _);
 
         var began = tracker.TryBeginEngagement(firstPlayer, "player1", "lord2", wasAiDisabled: false);
 
@@ -67,7 +67,7 @@ public class ConversationPartyTrackerTests
     {
         tracker.TryBeginEngagement(firstPlayer, "player1", "lord1", wasAiDisabled: false);
 
-        var ended = tracker.TryEndEngagement(firstPlayer, out var partyId, out var engagement);
+        var ended = tracker.TryEndEngagement(firstPlayer, out var partyId, out var engagement, out _);
 
         Assert.True(ended);
         Assert.Equal("lord1", partyId);
@@ -78,7 +78,7 @@ public class ConversationPartyTrackerTests
     [Fact]
     public void TryEndEngagement_WhenNotEngaged_Fails()
     {
-        Assert.False(tracker.TryEndEngagement(firstPlayer, out _, out _));
+        Assert.False(tracker.TryEndEngagement(firstPlayer, out _, out _, out _));
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public class ConversationPartyTrackerTests
         tracker.TryBeginEngagement(firstPlayer, "player1", "lord1", wasAiDisabled: false);
         tracker.TryBeginEngagement(secondPlayer, "player2", "lord2", wasAiDisabled: false);
 
-        tracker.TryEndEngagement(firstPlayer, out _, out _);
+        tracker.TryEndEngagement(firstPlayer, out _, out _, out _);
 
         Assert.False(tracker.TryGetEngagement("lord1", out _));
         Assert.True(tracker.TryGetEngagement("lord2", out _));
@@ -139,7 +139,7 @@ public class ConversationPartyTrackerTests
         tracker.TryBeginEngagement(firstPlayer, "player1", "lord1", wasAiDisabled: false);
         Assert.False(tracker.IsEmpty);
 
-        tracker.TryEndEngagement(firstPlayer, out _, out _);
+        tracker.TryEndEngagement(firstPlayer, out _, out _, out _);
         Assert.True(tracker.IsEmpty);
     }
 
@@ -217,7 +217,7 @@ public class ConversationPartyTrackerTests
         tracker.TryBeginEngagement(firstPlayer, "player1", "looter1", wasAiDisabled: false);
         tracker.BeginPvpConversation("player2", "player3");
 
-        tracker.TryEndEngagement(firstPlayer, out _, out _);
+        tracker.TryEndEngagement(firstPlayer, out _, out _, out _);
         tracker.EndPvpConversation("player3");
 
         Assert.False(tracker.TryDefer(firstPlayer, "player1", "looter2", out _));
@@ -258,7 +258,7 @@ public class ConversationPartyTrackerTests
         tracker.TryBeginEngagement(firstPlayer, "player1", "looter1", wasAiDisabled: false);
         tracker.TryDefer(firstPlayer, "player1", "looter2", out _);
 
-        tracker.TryEndEngagement(firstPlayer, out _, out _);
+        tracker.TryEndEngagement(firstPlayer, out _, out _, out _);
         tracker.TryBeginEngagement(firstPlayer, "player1", "looter3", wasAiDisabled: false);
 
         Assert.True(tracker.TryDefer(firstPlayer, "player1", "looter2", out var firstDeferral));
@@ -293,7 +293,7 @@ public class ConversationPartyTrackerTests
         tracker.TryDefer(firstPlayer, "player1", "looter2", out _);
 
         // A new holder takes looter1 after the old one lets it go; looter2 is still held by the same player.
-        tracker.TryEndEngagement(secondPlayer, out _, out _);
+        tracker.TryEndEngagement(secondPlayer, out _, out _, out _);
         tracker.TryBeginEngagement(new object(), "player4", "looter1", wasAiDisabled: false);
 
         Assert.True(tracker.TryDefer(firstPlayer, "player1", "looter1", out var looter1First));
