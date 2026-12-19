@@ -425,8 +425,13 @@ public sealed class ArmyPlanCoordinator : IArmyPlanCoordinator
     {
         if (disposed || peer.InstanceId != session.InstanceId || !members.IsDeparted(peer.ControllerId)) return;
         var returningArmy = members.ArmyOf(peer.ControllerId);
-        if (lostPreviews.Remove(peer.ControllerId) && session.IsLocalHost && !IsStarted(returningArmy))
-            supply.SendRemainingSupply(returningArmy, peer.ControllerId, combat.FieldedAgents(returningArmy));
+        if (lostPreviews.Remove(peer.ControllerId) && session.IsLocalHost)
+        {
+            // Once the battle runs, a restore could bring back soldiers that already died as reserves.
+            if (IsStarted(returningArmy))
+                Logger.Warning("[BattleSync] {Controller} lost its private army copies and returned after the start; its fielded soldiers stay out", peer.ControllerId);
+            else supply.SendRemainingSupply(returningArmy, peer.ControllerId, combat.FieldedAgents(returningArmy));
+        }
         roster.Return(peer.ControllerId);
         RequestInitial(returningArmy);
         PermissionsChanged?.Invoke();

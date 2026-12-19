@@ -347,7 +347,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         }
     }
 
-    // Only the first returning member can lose every private preview. The outside host verified
+    // A whole army that was gone at once loses its private previews. The outside host verified that
     // these parties have no live copy. The campaign grant may reach the supplier before or after that reply.
     public void RestoreLostPreviews(string[] partyIds)
     {

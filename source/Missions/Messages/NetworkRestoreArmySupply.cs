@@ -4,7 +4,7 @@ using ProtoBuf;
 
 namespace Missions.Messages;
 
-/// <summary>The first returning supplier can field parties whose private copies disappeared.</summary>
+/// <summary>A returning supplier can field its parties whose private copies disappeared.</summary>
 [ProtoContract(SkipConstructor = true)]
 public class NetworkRestoreArmySupply : ICommand
 {

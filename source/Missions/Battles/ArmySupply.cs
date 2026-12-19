@@ -50,7 +50,7 @@ public sealed class ArmySupply : IArmySupply
     }
 
     // The outside host saw no private previews. Keep its actual fielded parties on the retained
-    // handoff path, but let the first returning supplier field parties whose only copies disappeared.
+    // handoff path, but let each returning supplier field its parties whose only copies disappeared.
     public void SendRemainingSupply(BattleArmy army, string controller, IEnumerable<CoopAgentInfo> fielded)
     {
         var missing = new HashSet<string>(army.MapEventPartyIds);
