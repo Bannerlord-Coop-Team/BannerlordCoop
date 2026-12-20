@@ -329,6 +329,11 @@
     // true: Mercenaries count, and a full kingdom can't take on another mercenary either.
     "maxClansPerKingdomCountsMercenaries": false,
 
+    // Let only the players on player-whitelist.json join. That file sits next to this one. Changing this needs a server restart.
+    // (Default) false: The whitelist isn't checked. The blacklist still applies.
+    // true: Only whitelisted players can join, and the blacklist still wins. Add yourself too.
+    "whitelistEnabled": false,
+
     // Toggle War Sails (NavalDLC) co-op on a dedicated server.
     // Only the dedicated server reads this. Hosting in game and joining follow the launcher's NavalDLC setting.
     // (Default) false: the dedicated server runs without NavalDLC.

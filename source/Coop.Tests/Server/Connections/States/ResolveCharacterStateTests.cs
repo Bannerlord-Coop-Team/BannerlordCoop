@@ -362,20 +362,21 @@ namespace Coop.Tests.Server.Connections.States
             Assert.Equal(player, message.Player);
         }
 
+        // Which reason the peer gets is PlayerAccessControlTests' job; here the join stops once the peer is disconnected.
         [Fact]
-        public void NetworkClientValidate_BannedSteamId_DisconnectsBeforePlayerResolution()
+        public void NetworkClientValidate_DeniedController_StopsBeforePlayerResolution()
         {
             var currentState = connectionLogic.SetState<ResolveCharacterState>();
             const string steamId = "76561198000000042";
-            var banList = serverComponent.Container.Resolve<Mock<ISteamBanList>>();
-            banList.Setup(list => list.IsBanned(steamId)).Returns(true);
+            var accessControl = serverComponent.Container.Resolve<Mock<IPlayerAccessControl>>();
+            accessControl.Setup(control => control.DisconnectIfDenied(playerPeer, steamId)).Returns(true);
             var playerManager = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
 
             currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
                 playerPeer,
                 new NetworkClientValidate(steamId)));
 
-            banList.Verify(list => list.IsBanned(steamId), Times.Once);
+            accessControl.Verify(control => control.DisconnectIfDenied(playerPeer, steamId), Times.Once);
             playerManager.Verify(
                 manager => manager.TryGetPlayer(It.IsAny<string>(), out It.Ref<Player>.IsAny),
                 Times.Never);
@@ -383,7 +384,36 @@ namespace Coop.Tests.Server.Connections.States
                 .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();
             Assert.Empty(messages);
             Assert.IsType<ResolveCharacterState>(connectionLogic.State);
-            Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
+        }
+
+        // A list change during the rejoin repair found no bound peer, so the check after the bind is what stops the join.
+        [Fact]
+        public void NetworkClientValidate_DeniedDuringRepair_StopsBeforeTheSave()
+        {
+            var currentState = connectionLogic.SetState<ResolveCharacterState>();
+            var player = new Player("MyPlayer", "MyHero", "MissingParty", "MyClan", "MyCharacter");
+            var repaired = new Player("MyPlayer", "MyHero", "RecoveredParty", "MyClan", "MyCharacter");
+            // The same repair as the test below that gets the save, so the save checks here can fail.
+            var playerManagerMock = SetupStalePartyRepair(player, repaired);
+            // Denied only once the peer is bound, so the test fails if the check ran before the bind.
+            var accessControl = serverComponent.Container.Resolve<Mock<IPlayerAccessControl>>();
+            accessControl.Setup(control => control.DisconnectIfDenied(playerPeer, player.ControllerId))
+                .Returns(() => playerManagerMock.Invocations.Any(call => call.Method.Name == nameof(IPlayerManager.TrySetPeer)));
+
+            currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
+                playerPeer, new NetworkClientValidate(player.ControllerId)));
+
+            accessControl.Verify(control => control.DisconnectIfDenied(playerPeer, player.ControllerId), Times.Exactly(2));
+            playerManagerMock.Verify(i => i.TrySetPeer(repaired, playerPeer), Times.Once);
+            // The existing character stays registered for the next join.
+            playerManagerMock.Verify(i => i.RemovePlayer(It.IsAny<Player>()), Times.Never);
+            var messages = serverComponent.TestNetwork.SentNetworkMessages
+                .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();
+            Assert.Empty(messages.OfType<NetworkClientValidated>());
+            var gotSave = serverComponent.TestNetwork.SentPackets.TryGetValue(playerPeer.Id, out var packets) &&
+                packets.OfType<GameSaveDataChunkPacket>().Any();
+            Assert.False(gotSave);
+            Assert.IsType<ResolveCharacterState>(connectionLogic.State);
         }
 
         [Fact]
@@ -898,7 +928,7 @@ namespace Coop.Tests.Server.Connections.States
                 context.ModuleInfoProvider,
                 context.ModuleNameProvider,
                 context.ExistingPlayerSender,
-                context.SteamBanList,
+                context.PlayerAccessControl,
                 context.JoinValidationDenialLog);
             var message = new MessagePayload<NetworkModuleVersionsValidate>(
                 playerPeer, new NetworkModuleVersionsValidate(modules, "9.9.9+deadbeef"));

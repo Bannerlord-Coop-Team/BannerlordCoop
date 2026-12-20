@@ -80,6 +80,14 @@ internal class DisconnectHandler : IHandler
             case DisconnectReasons.BattleHostUnresponsive:
                 return new TextObject("{=str_coop_connection_battle_host_unresponsive}" +
                     "The server lost contact with you while you were hosting a battle, so another player took it over.\nRejoin the campaign to continue.");
+            case DisconnectReasons.PlayerBlacklisted:
+                return new TextObject("{=str_coop_connection_player_blacklisted}You are banned from this server.");
+            case DisconnectReasons.NotWhitelisted:
+                return new TextObject("{=str_coop_connection_not_whitelisted}" +
+                    "This server only lets in players on its whitelist.\nAsk the server owner to add you.");
+            case DisconnectReasons.AccessListUnreadable:
+                return new TextObject("{=str_coop_connection_access_list_unreadable}" +
+                    "The server's player list can't be read right now.\nAsk the server owner.");
         }
 
         if (reason == DisconnectReason.Timeout)

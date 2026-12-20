@@ -287,6 +287,9 @@ public sealed class ModOptionsData
     [ManagedConfigOption(Label = "Count mercenaries toward the clan limit", AvailableSince = "0.1.8")]
     public bool? MaxClansPerKingdomCountsMercenaries { get; set; }
 
+    [ManagedConfigOption(Label = "Enable player whitelist", AvailableSince = "0.1.10")]
+    public bool? WhitelistEnabled { get; set; }
+
     /// <summary>Whether a dedicated server runs War Sails (NavalDLC) co-op. It parses the file itself; declared so the key isn't reported as unknown.</summary>
     [ManagedConfigOption(Label = "Enable War Sails", AvailableSince = "0.1.8")]
     public bool? WarSails { get; set; }

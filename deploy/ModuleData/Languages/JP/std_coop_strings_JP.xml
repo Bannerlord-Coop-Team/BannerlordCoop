@@ -321,6 +321,8 @@ Enrolled competitors:
     <string id="str_coop_connect_unknown_host" text="不明なホスト" /> <!-- Unknown host -->
     <string id="str_coop_connect_unknown_version" text="不明" /> <!-- unknown -->
     <string id="str_coop_connect_version_mismatch" text="ホストのバージョンは{HOST_VERSION}ですが、あなたのバージョンは{LOCAL_VERSION}です。" /> <!-- The host's version is {HOST_VERSION} while your version is {LOCAL_VERSION}. -->
+    <string id="str_coop_connection_access_list_unreadable" text="現在、サーバーのプレイヤーリストを読み込めません。&#xA;サーバーの管理者にお問い合わせください。" /> <!-- The server's player list can't be read right now.
+Ask the server owner. -->
     <string id="str_coop_connection_applying_object_lifetimes" text="同期したオブジェクトのライフタイムを適用しています..." /> <!-- Applying synced object lifetimes... -->
     <string id="str_coop_connection_applying_patches" text="パッチを適用しています..." /> <!-- Applying patches... -->
     <string id="str_coop_connection_attempt_cancelled" text="接続の試行がキャンセルされました" /> <!-- Connection attempt cancelled -->
@@ -357,12 +359,15 @@ The server stopped this join to keep the campaign responsive. Please try again. 
     <string id="str_coop_connection_loading_save_data" text="ホストのセーブデータを読み込んでいます..." /> <!-- Loading host save data... -->
     <string id="str_coop_connection_module_validation_failed" text="モジュールの検証に失敗しました！&#xA;理由：{REASON}" /> <!-- Module validation failed!
 Reason: {REASON} -->
+    <string id="str_coop_connection_not_whitelisted" text="このサーバーはホワイトリストに登録されたプレイヤーのみ参加できます。&#xA;サーバーの管理者に追加を依頼してください。" /> <!-- This server only lets in players on its whitelist.
+Ask the server owner to add you. -->
     <string id="str_coop_connection_patch_assembly_load_failed" text="{NAME} {VERSION}を読み込めませんでした。" /> <!-- Could not load {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_assembly_load_failed_at" text="{LOCATION}にある{NAME} {VERSION}を読み込めませんでした。" /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_patch_failed" text="Coopはパッチを適用できませんでした。" /> <!-- Coop could not apply its patches. -->
     <string id="str_coop_connection_patch_see_log" text="詳細はCoopのログを確認してください。" /> <!-- See the coop log for details. -->
     <string id="str_coop_connection_patch_type_load_failed" text="{NAME} {VERSION}から型を読み込めませんでした。" /> <!-- Could not load a type from {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_type_load_failed_at" text="{LOCATION}にある{NAME} {VERSION}から型を読み込めませんでした。" /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
+    <string id="str_coop_connection_player_blacklisted" text="あなたはこのサーバーからBANされています。" /> <!-- You are banned from this server. -->
     <string id="str_coop_connection_preparing_save_data" text="ホストのセーブデータを準備しています..." /> <!-- Preparing host save data... -->
     <string id="str_coop_connection_registering_campaign_objects" text="キャンペーンのオブジェクトを登録しています..." /> <!-- Registering campaign objects... -->
     <string id="str_coop_connection_registering_player_control" text="プレイヤーの操作を登録しています..." /> <!-- Registering player control... -->

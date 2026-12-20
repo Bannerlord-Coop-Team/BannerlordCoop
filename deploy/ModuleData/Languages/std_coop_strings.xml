@@ -314,6 +314,7 @@
     <string id="str_coop_connect_unknown_host" text="Unknown host" />
     <string id="str_coop_connect_unknown_version" text="unknown" />
     <string id="str_coop_connect_version_mismatch" text="The host's version is {HOST_VERSION} while your version is {LOCAL_VERSION}." />
+    <string id="str_coop_connection_access_list_unreadable" text="The server's player list can't be read right now.&#xA;Ask the server owner." />
     <string id="str_coop_connection_applying_object_lifetimes" text="Applying synced object lifetimes..." />
     <string id="str_coop_connection_applying_patches" text="Applying patches..." />
     <string id="str_coop_connection_attempt_cancelled" text="Connection attempt cancelled" />
@@ -344,12 +345,14 @@
     <string id="str_coop_connection_loading_host_campaign" text="Loading Host Campaign" />
     <string id="str_coop_connection_loading_save_data" text="Loading host save data..." />
     <string id="str_coop_connection_module_validation_failed" text="Module validation failed!&#xA;Reason: {REASON}" />
+    <string id="str_coop_connection_not_whitelisted" text="This server only lets in players on its whitelist.&#xA;Ask the server owner to add you." />
     <string id="str_coop_connection_patch_assembly_load_failed" text="Could not load {NAME} {VERSION}." />
     <string id="str_coop_connection_patch_assembly_load_failed_at" text="Could not load {NAME} {VERSION} at {LOCATION}." />
     <string id="str_coop_connection_patch_failed" text="Coop could not apply its patches." />
     <string id="str_coop_connection_patch_see_log" text="See the coop log for details." />
     <string id="str_coop_connection_patch_type_load_failed" text="Could not load a type from {NAME} {VERSION}." />
     <string id="str_coop_connection_patch_type_load_failed_at" text="Could not load a type from {NAME} {VERSION} at {LOCATION}." />
+    <string id="str_coop_connection_player_blacklisted" text="You are banned from this server." />
     <string id="str_coop_connection_preparing_save_data" text="Preparing host save data..." />
     <string id="str_coop_connection_registering_campaign_objects" text="Registering campaign objects..." />
     <string id="str_coop_connection_registering_player_control" text="Registering player control..." />

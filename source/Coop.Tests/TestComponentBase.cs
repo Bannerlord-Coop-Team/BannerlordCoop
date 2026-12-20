@@ -196,7 +196,7 @@ internal abstract class TestComponentBase
         RegisterMock<IServerOptionsProvider>(builder);
         // The real RelayDropLog (ServerModule) starts a summary poller per container.
         RegisterMock<IRelayDropLog>(builder);
-        RegisterMock<ISteamBanList>(builder);
+        RegisterMock<IPlayerAccessControl>(builder);
         RegisterMock<ISaveNotificationInterface>(builder);
         RegisterMock<IPlayerMessageInterface>(builder);
         RegisterMock<ICoopCommandArgsFactory>(builder);

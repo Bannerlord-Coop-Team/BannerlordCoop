@@ -305,6 +305,69 @@ namespace Coop.Tests.Server.Connections.States
         }
 
         [Fact]
+        public void NetworkTransferNewHero_DeniedWhileCreating_DisconnectsBeforeUnpacking()
+        {
+            // Arrange — the player was let in, then blacklisted or taken off the whitelist while creating a hero,
+            // when no peer was bound yet for the change to disconnect.
+            SetupUnpackedHero();
+            var accessControl = serverComponent.Container.Resolve<Mock<IPlayerAccessControl>>();
+            accessControl.Setup(control => control.DisconnectIfDenied(playerPeer, "MyId")).Returns(true);
+            var heroInterfaceMock = serverComponent.Container.Resolve<Mock<IHeroInterface>>();
+            var playerRegistryMock = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
+            var currentState = connectionLogic.SetState<CreateCharacterState>();
+
+            // Act
+            var payload = new MessagePayload<NetworkTransferNewHero>(
+                playerPeer, new NetworkTransferNewHero("MyId", Array.Empty<byte>()));
+            currentState.Handle_NetworkTransferNewHero(payload);
+
+            // Assert — nothing is unpacked, registered, announced or sent
+            accessControl.Verify(control => control.DisconnectIfDenied(playerPeer, "MyId"), Times.Once);
+            heroInterfaceMock.Verify(hero => hero.ServerUnpackHero(It.IsAny<byte[]>()), Times.Never);
+            playerRegistryMock.Verify(p => p.AddPlayer(It.IsAny<Player>()), Times.Never);
+            Assert.Empty(serverComponent.TestNetwork.SentNetworkMessages);
+            Assert.IsType<CreateCharacterState>(connectionLogic.State);
+        }
+
+        [Fact]
+        public void NetworkTransferNewHero_DeniedBeforeTheBind_RollsBackWithoutAnnouncing()
+        {
+            // Arrange — the lists changed after the first check but before the peer was bound, so the change found
+            // no peer to disconnect. Only the check at the bind sees it.
+            var hero = SetupUnpackedHero();
+            var playerRegistryMock = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
+            Player? registeredPlayer = null;
+            playerRegistryMock
+                .Setup(p => p.AddPlayer(It.IsAny<Player>()))
+                .Callback<Player>(player => registeredPlayer = player)
+                .Returns(true);
+            playerRegistryMock.Setup(p => p.RemovePlayer(It.IsAny<Player>())).Returns(true);
+            // Denied only once the peer is bound, so the test fails if the check ran before the bind.
+            var accessControl = serverComponent.Container.Resolve<Mock<IPlayerAccessControl>>();
+            accessControl.Setup(control => control.DisconnectIfDenied(playerPeer, "MyId"))
+                .Returns(() => playerRegistryMock.Invocations.Any(call => call.Method.Name == nameof(IPlayerManager.TrySetPeer)));
+            var rollbackMock = serverComponent.Container.Resolve<Mock<IPlayerCreationRollback>>();
+            var currentState = connectionLogic.SetState<CreateCharacterState>();
+
+            // Act
+            currentState.Handle_NetworkTransferNewHero(new MessagePayload<NetworkTransferNewHero>(
+                playerPeer, new NetworkTransferNewHero("MyId", Array.Empty<byte>())));
+
+            // Assert
+            accessControl.Verify(control => control.DisconnectIfDenied(playerPeer, "MyId"), Times.Exactly(2));
+            Assert.NotNull(registeredPlayer);
+            playerRegistryMock.Verify(p => p.TrySetPeer(registeredPlayer, playerPeer), Times.Once);
+            playerRegistryMock.Verify(p => p.RemovePlayer(registeredPlayer), Times.Once);
+            rollbackMock.Verify(rollback => rollback.RollbackUnannounced(registeredPlayer), Times.Once);
+            serverComponent.Container.Resolve<Mock<IHeroInterface>>().Verify(service => service.SetupServerHero(hero), Times.Never);
+            Assert.Empty(serverComponent.TestNetwork.SentNetworkMessages);
+            Assert.False(serverComponent.TestNetwork.SentPackets.ContainsKey(playerPeer.Id));
+            // The mocked denial disconnects nobody, so a peer still connected shows the rollback sent no second,
+            // redundant disconnect after the denial's.
+            Assert.NotEqual(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
+        }
+
+        [Fact]
         public void RequestAdvancedStartPolicy_CreatePolicyThrows_RepliesWithNullPolicy()
         {
             // Arrange

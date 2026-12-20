@@ -321,6 +321,8 @@ Enrolled competitors:
     <string id="str_coop_connect_unknown_host" text="未知主机" /> <!-- Unknown host -->
     <string id="str_coop_connect_unknown_version" text="未知" /> <!-- unknown -->
     <string id="str_coop_connect_version_mismatch" text="主机的版本为{HOST_VERSION}，而你的版本为{LOCAL_VERSION}。" /> <!-- The host's version is {HOST_VERSION} while your version is {LOCAL_VERSION}. -->
+    <string id="str_coop_connection_access_list_unreadable" text="目前无法读取服务器的玩家名单。&#xA;请联系服务器所有者。" /> <!-- The server's player list can't be read right now.
+Ask the server owner. -->
     <string id="str_coop_connection_applying_object_lifetimes" text="正在应用已同步的对象生命周期……" /> <!-- Applying synced object lifetimes... -->
     <string id="str_coop_connection_applying_patches" text="正在应用补丁……" /> <!-- Applying patches... -->
     <string id="str_coop_connection_attempt_cancelled" text="连接尝试已取消" /> <!-- Connection attempt cancelled -->
@@ -357,12 +359,15 @@ The server stopped this join to keep the campaign responsive. Please try again. 
     <string id="str_coop_connection_loading_save_data" text="正在加载主机存档数据……" /> <!-- Loading host save data... -->
     <string id="str_coop_connection_module_validation_failed" text="模组验证失败！&#xA;原因：{REASON}" /> <!-- Module validation failed!
 Reason: {REASON} -->
+    <string id="str_coop_connection_not_whitelisted" text="此服务器只允许白名单上的玩家加入。&#xA;请联系服务器所有者将你加入白名单。" /> <!-- This server only lets in players on its whitelist.
+Ask the server owner to add you. -->
     <string id="str_coop_connection_patch_assembly_load_failed" text="无法加载{NAME} {VERSION}。" /> <!-- Could not load {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_assembly_load_failed_at" text="无法加载位于{LOCATION}的{NAME} {VERSION}。" /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_patch_failed" text="Coop 无法应用其补丁。" /> <!-- Coop could not apply its patches. -->
     <string id="str_coop_connection_patch_see_log" text="详情请查看 Coop 日志。" /> <!-- See the coop log for details. -->
     <string id="str_coop_connection_patch_type_load_failed" text="无法从{NAME} {VERSION}加载类型。" /> <!-- Could not load a type from {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_type_load_failed_at" text="无法从位于{LOCATION}的{NAME} {VERSION}加载类型。" /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
+    <string id="str_coop_connection_player_blacklisted" text="你已被此服务器封禁。" /> <!-- You are banned from this server. -->
     <string id="str_coop_connection_preparing_save_data" text="正在准备主机存档数据……" /> <!-- Preparing host save data... -->
     <string id="str_coop_connection_registering_campaign_objects" text="正在注册战役对象……" /> <!-- Registering campaign objects... -->
     <string id="str_coop_connection_registering_player_control" text="正在注册玩家控制权……" /> <!-- Registering player control... -->

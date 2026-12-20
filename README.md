@@ -34,7 +34,7 @@ If you'd rather host it yourself, we strongly recommend running campaigns on the
 
 Steam hosting does not require traditional port forwarding in most cases. Manual network hosting options are also available.
 
-Dedicated-server operators can block Steam64 identities with a [server-side ban list](doc/SteamBans.md).
+Dedicated-server operators can block players or allow only listed players with a [server-side blacklist and whitelist](doc/PlayerAccessLists.md).
 
 Server setup walkthrough: https://www.youtube.com/watch?v=laZM967Eals
 

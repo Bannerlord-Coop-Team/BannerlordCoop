@@ -321,6 +321,8 @@ Enrolled competitors:
     <string id="str_coop_connect_unknown_host" text="未知主機" /> <!-- Unknown host -->
     <string id="str_coop_connect_unknown_version" text="未知" /> <!-- unknown -->
     <string id="str_coop_connect_version_mismatch" text="主機的版本為{HOST_VERSION}，而您的版本為{LOCAL_VERSION}。" /> <!-- The host's version is {HOST_VERSION} while your version is {LOCAL_VERSION}. -->
+    <string id="str_coop_connection_access_list_unreadable" text="目前無法讀取伺服器的玩家名單。&#xA;請聯絡伺服器擁有者。" /> <!-- The server's player list can't be read right now.
+Ask the server owner. -->
     <string id="str_coop_connection_applying_object_lifetimes" text="正在套用已同步的物件生命週期……" /> <!-- Applying synced object lifetimes... -->
     <string id="str_coop_connection_applying_patches" text="正在套用修補程式……" /> <!-- Applying patches... -->
     <string id="str_coop_connection_attempt_cancelled" text="已取消連線嘗試" /> <!-- Connection attempt cancelled -->
@@ -357,12 +359,15 @@ The server stopped this join to keep the campaign responsive. Please try again. 
     <string id="str_coop_connection_loading_save_data" text="正在載入主機存檔資料……" /> <!-- Loading host save data... -->
     <string id="str_coop_connection_module_validation_failed" text="模組驗證失敗！&#xA;原因：{REASON}" /> <!-- Module validation failed!
 Reason: {REASON} -->
+    <string id="str_coop_connection_not_whitelisted" text="此伺服器只允許白名單上的玩家加入。&#xA;請聯絡伺服器擁有者將您加入白名單。" /> <!-- This server only lets in players on its whitelist.
+Ask the server owner to add you. -->
     <string id="str_coop_connection_patch_assembly_load_failed" text="無法載入{NAME} {VERSION}。" /> <!-- Could not load {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_assembly_load_failed_at" text="無法從{LOCATION}載入{NAME} {VERSION}。" /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_patch_failed" text="Coop無法套用其修補程式。" /> <!-- Coop could not apply its patches. -->
     <string id="str_coop_connection_patch_see_log" text="詳情請參閱合作模式日誌。" /> <!-- See the coop log for details. -->
     <string id="str_coop_connection_patch_type_load_failed" text="無法從{NAME} {VERSION}載入類型。" /> <!-- Could not load a type from {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_type_load_failed_at" text="無法從位於{LOCATION}的{NAME} {VERSION}載入類型。" /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
+    <string id="str_coop_connection_player_blacklisted" text="您已被此伺服器封鎖。" /> <!-- You are banned from this server. -->
     <string id="str_coop_connection_preparing_save_data" text="正在準備主機存檔資料……" /> <!-- Preparing host save data... -->
     <string id="str_coop_connection_registering_campaign_objects" text="正在註冊戰役物件……" /> <!-- Registering campaign objects... -->
     <string id="str_coop_connection_registering_player_control" text="正在註冊玩家控制權……" /> <!-- Registering player control... -->

@@ -1,0 +1,42 @@
+# Player blacklist and whitelist
+
+Dedicated servers can refuse a player before their character is resolved or restored. The server reads two lists from the folder that holds `mod-config.json` (see [Server data locations](ServerDataLocations.md)):
+
+- `player-blacklist.json`: these players can never join.
+- `player-whitelist.json`: when `modOptions.whitelistEnabled` is `true` in `mod-config.json`, only these players can join. The blacklist still wins. Add yourself too, since you join as a player. Changing `whitelistEnabled` needs a server restart.
+
+Both files use the same format. Each id is a controller id, which is the Steam64 id for a Steam player:
+
+```json
+{
+  "controllerIds": [
+    "76561198000000042"
+  ],
+  "entries": [
+    {
+      "controllerId": "76561198000000042",
+      "heroName": "Example player"
+    }
+  ]
+}
+```
+
+Only the ids in `controllerIds` are on the list, and each list file must have it. The `entries` array is optional and keeps display names for administration tools, so a name whose id isn't in `controllerIds` is ignored. A `steamIds` list next to `controllerIds` is ignored too. Both must still be well formed: a `steamIds` that isn't a list of quoted ids, or a `heroName` that isn't text or `null`, such as a number, stops the file from loading. A `heroName` can be left out.
+
+A player who doesn't join through Steam can have the controller id `0`, and other such players may have it too. Putting `0` on the blacklist bans every player with that id, and putting it on the whitelist lets all of them past the whitelist, though the blacklist still applies to them.
+
+Each join checks the blacklist first and, if it lets the player in, the whitelist while it is on. A list is read again once its last modified time changed, its last read failed or, for the blacklist, `player-blacklist.json` was created or deleted, so you can edit them by hand without a restart. A hand edit does not disconnect anyone who is already online.
+
+If an edit contains malformed JSON, a top-level key other than `controllerIds`, `entries` or `steamIds` (spelled exactly, capitals included), the ids aren't in a `controllerIds` list of quoted strings, an id is blank, or the file isn't saved as UTF-8 text, or as UTF-16 or UTF-32 text with a byte order mark, the server logs the error, keeps the last valid list until you fix or delete it.
+
+The server reads each list the first time a join needs it after it starts. A list whose file was missing at that first read counts as read. For the blacklist that holds only if the old `steam-bans.json` was missing too or the server read it in its place. A broken file written there later is then such an edit too: the error is logged and the server keeps the last list it read until you fix it. If it has read nothing since that first read, that list is empty, or for the blacklist the bans in `steam-bans.json` if the server read that file. If the blacklist can't be read that first time, nobody can join until you fix it, because it could hold anyone. The same goes for the whitelist while it is on. A player refused because a list can't be read is told the server's player list can't be read, and the log names the file.
+
+A key such as `controllerIds` written twice stops the file from loading. Only `steam-bans.json` reads every copy of `steamIds` and `entries` and combines them. A key repeated inside one entry, such as two `heroName`, stops any file from loading, `steam-bans.json` included, as long as the key is valid text.
+
+## Moving from steam-bans.json
+
+While `player-blacklist.json` does not exist, the server reads the old `steam-bans.json` as the blacklist, from the places listed in [Server data locations](ServerDataLocations.md). Its `steamIds` and the `steamId` of each row in its `entries` are the bans, as before. No other key, such as `controllerId`, adds a ban. A ban's name comes from the last row for its id, and a missing or invalid `heroName` there leaves the ban without a name. A row that isn't a quoted id, such as an id without quotes or an entry without a `steamId`, is skipped and logged, and the other bans still apply. The old ban list only took ids of 5 to 20 digits. That check is gone, so any other text in those places, such as a name typed in by mistake, now counts as a ban too. Only an id that is blank or still has a control character once trimmed, or holds an escape such as `\ud800` that isn't a whole character is still skipped. A file whose bytes aren't valid text doesn't load at all.
+
+The server keeps reading `steam-bans.json` until `player-blacklist.json` exists, and never changes it. From then on `steam-bans.json` is not read while `player-blacklist.json` exists. If you delete `player-blacklist.json`, the server reads `steam-bans.json` again and its bans apply once that read works. If it can't read that file, it logs the error and keeps the last blacklist it read, which is empty if that was a read that found neither file. If it has never read the blacklist, it refuses every join. Before you delete `steam-bans.json`, check that `player-blacklist.json` exists and lists your bans.
+
+Don't rename `steam-bans.json` to `player-blacklist.json`. `player-blacklist.json` is read only in the new format. A renamed file that doesn't fully match the new format, such as one without `controllerIds` or with an entry that has only a `steamId`, can't be read: the server keeps the last valid list, and if it starts with that file, nobody can join until you fix it. A renamed file that fully matches it loads, but only the ids in `controllerIds` are banned and its `steamIds` are ignored. Leave `steam-bans.json` where it is, or write a new `player-blacklist.json` in the format above with your bans in `controllerIds`.

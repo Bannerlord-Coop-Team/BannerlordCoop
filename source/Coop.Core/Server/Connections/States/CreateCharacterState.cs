@@ -32,6 +32,7 @@ public class CreateCharacterState : ConnectionStateBase
     private readonly IPlayerCreationRollback playerCreationRollback;
     private readonly IExistingPlayerSender existingPlayerSender;
     private readonly IAdvancedStartInterface advancedStartInterface;
+    private readonly IPlayerAccessControl playerAccessControl;
 
     public CreateCharacterState(
         IConnectionLogic connectionLogic,
@@ -42,7 +43,8 @@ public class CreateCharacterState : ConnectionStateBase
         IPlayerManager playerManager,
         IPlayerCreationRollback playerCreationRollback,
         IExistingPlayerSender existingPlayerSender,
-        IAdvancedStartInterface advancedStartInterface)
+        IAdvancedStartInterface advancedStartInterface,
+        IPlayerAccessControl playerAccessControl)
         : base(connectionLogic)
     {
         this.objectManager = objectManager;
@@ -53,6 +55,7 @@ public class CreateCharacterState : ConnectionStateBase
         this.playerCreationRollback = playerCreationRollback;
         this.existingPlayerSender = existingPlayerSender;
         this.advancedStartInterface = advancedStartInterface;
+        this.playerAccessControl = playerAccessControl;
         messageBroker.Subscribe<NetworkTransferNewHero>(Handle_NetworkTransferNewHero);
         messageBroker.Subscribe<NetworkRequestAdvancedStartPolicy>(Handle_NetworkRequestAdvancedStartPolicy);
         messageBroker.Subscribe<AdvancedStartPolicyChanged>(Handle_AdvancedStartPolicyChanged);
@@ -108,6 +111,9 @@ public class CreateCharacterState : ConnectionStateBase
         var controllerId = obj.What.PlayerId;
         var data = obj.What.PlayerHero;
 
+        // The lists may have changed while the player created their hero, and no peer was bound for a change to find.
+        if (playerAccessControl.DisconnectIfDenied(netPeer, controllerId)) return;
+
         Logger.Debug("Unpacking hero for {ControllerId}", controllerId);
 
         var hero = heroInterface.ServerUnpackHero(data);
@@ -143,7 +149,15 @@ public class CreateCharacterState : ConnectionStateBase
             Logger.Warning(
                 "Could not bind peer {Peer} to the new registration for hero {HeroId}; disconnecting the joiner",
                 netPeer.Id, player.HeroId);
-            DeregisterAndRollbackCreation(player);
+            DeregisterAndRollbackCreation(player, then: () => ConnectionLogic.Peer.Disconnect());
+            return;
+        }
+
+        // A list change between the check above and the bind found no bound peer to disconnect, so check once more. The
+        // denial already disconnected the joiner with its reason, so the rollback adds no second disconnect.
+        if (playerAccessControl.DisconnectIfDenied(netPeer, controllerId))
+        {
+            DeregisterAndRollbackCreation(player, then: null);
             return;
         }
 
@@ -213,14 +227,14 @@ public class CreateCharacterState : ConnectionStateBase
             then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.RollbackUnregistered");
     }
 
-    private void DeregisterAndRollbackCreation(Player player)
+    private void DeregisterAndRollbackCreation(Player player, System.Action? then)
     {
         GameThread.RunCleanupSafe(() =>
         {
             // If the registration changed, its replacement or deletion owns the cleanup.
             if (!playerManager.RemovePlayer(player)) return;
             playerCreationRollback.RollbackUnannounced(player);
-        }, then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.DeregisterAndRollback");
+        }, then: then, context: "CreateCharacterState.DeregisterAndRollback");
     }
 
     private bool TryCreatePlayer(string controllerId, Hero hero, out Player player)

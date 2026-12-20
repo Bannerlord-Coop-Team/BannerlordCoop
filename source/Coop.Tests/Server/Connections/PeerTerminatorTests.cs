@@ -43,6 +43,17 @@ public class PeerTerminatorTests
     [InlineData(
         "ServerRestarting",
         "The server is restarting. Try again in a few minutes.")]
+    [InlineData(
+        "PlayerBlacklisted",
+        "You are banned from this server.")]
+    [InlineData(
+        "NotWhitelisted",
+        "This server only lets in players on its whitelist.\n" +
+        "Ask the server owner to add you.")]
+    [InlineData(
+        "AccessListUnreadable",
+        "The server's player list can't be read right now.\n" +
+        "Ask the server owner.")]
     public void Disconnect_DeliversReasonThroughClientBeforeFinalizing(
         string code,
         string expectedMessage)

@@ -321,6 +321,8 @@ Enrolled competitors:
     <string id="str_coop_connect_unknown_host" text="Hôte inconnu" /> <!-- Unknown host -->
     <string id="str_coop_connect_unknown_version" text="inconnue" /> <!-- unknown -->
     <string id="str_coop_connect_version_mismatch" text="La version de l'hôte est {HOST_VERSION}, alors que la vôtre est {LOCAL_VERSION}." /> <!-- The host's version is {HOST_VERSION} while your version is {LOCAL_VERSION}. -->
+    <string id="str_coop_connection_access_list_unreadable" text="La liste des joueurs du serveur ne peut pas être lue pour le moment.&#xA;Contactez le propriétaire du serveur." /> <!-- The server's player list can't be read right now.
+Ask the server owner. -->
     <string id="str_coop_connection_applying_object_lifetimes" text="Application de la durée de vie des objets synchronisés..." /> <!-- Applying synced object lifetimes... -->
     <string id="str_coop_connection_applying_patches" text="Application des correctifs..." /> <!-- Applying patches... -->
     <string id="str_coop_connection_attempt_cancelled" text="Tentative de connexion annulée" /> <!-- Connection attempt cancelled -->
@@ -357,12 +359,15 @@ The server stopped this join to keep the campaign responsive. Please try again. 
     <string id="str_coop_connection_loading_save_data" text="Chargement des données de sauvegarde de l'hôte..." /> <!-- Loading host save data... -->
     <string id="str_coop_connection_module_validation_failed" text="Échec de la validation des modules !&#xA;Raison : {REASON}" /> <!-- Module validation failed!
 Reason: {REASON} -->
+    <string id="str_coop_connection_not_whitelisted" text="Ce serveur n'accepte que les joueurs de sa liste blanche.&#xA;Demandez au propriétaire du serveur de vous ajouter." /> <!-- This server only lets in players on its whitelist.
+Ask the server owner to add you. -->
     <string id="str_coop_connection_patch_assembly_load_failed" text="Impossible de charger {NAME} {VERSION}." /> <!-- Could not load {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_assembly_load_failed_at" text="Impossible de charger {NAME} {VERSION} depuis {LOCATION}." /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_patch_failed" text="Coop n'a pas pu appliquer ses correctifs." /> <!-- Coop could not apply its patches. -->
     <string id="str_coop_connection_patch_see_log" text="Consultez le journal coop pour plus de détails." /> <!-- See the coop log for details. -->
     <string id="str_coop_connection_patch_type_load_failed" text="Impossible de charger un type depuis {NAME} {VERSION}." /> <!-- Could not load a type from {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_type_load_failed_at" text="Impossible de charger un type depuis {NAME} {VERSION} situé à {LOCATION}." /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
+    <string id="str_coop_connection_player_blacklisted" text="Vous êtes banni de ce serveur." /> <!-- You are banned from this server. -->
     <string id="str_coop_connection_preparing_save_data" text="Préparation des données de sauvegarde de l'hôte..." /> <!-- Preparing host save data... -->
     <string id="str_coop_connection_registering_campaign_objects" text="Enregistrement des objets de campagne..." /> <!-- Registering campaign objects... -->
     <string id="str_coop_connection_registering_player_control" text="Enregistrement du contrôle des joueurs..." /> <!-- Registering player control... -->
