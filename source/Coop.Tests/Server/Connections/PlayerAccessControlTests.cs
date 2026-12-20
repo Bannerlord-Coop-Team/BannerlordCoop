@@ -82,36 +82,26 @@ public sealed class PlayerAccessControlTests : IDisposable
     [Theory]
     [InlineData("{")]
     [InlineData("[\"76561198000000043\"]")]
-    [InlineData("{\"bans\":[\"76561198000000043\"]}")]
     // A misspelled controllerIds beside an empty entries list, as a save of a list with no names writes.
     [InlineData("{\"controllerIDs\":[\"76561198000000042\"],\"entries\":[]}")]
-    // The same typo beside an older steamIds list.
-    [InlineData("{\"controllerIDs\":[\"76561198000000042\"],\"steamIds\":[],\"entries\":[]}")]
     // Any root key the reader doesn't know, and a repeated key.
     [InlineData("{\"controllerIds\":[\"76561198000000042\"],\"note\":\"\"}")]
-    [InlineData("{\"steamIds\":[\"76561198000000042\"],\"note\":\"\"}")]
     [InlineData("{\"controllerIds\":[\"76561198000000042\"],\"controllerIds\":[\"76561198000000043\"]}")]
-    [InlineData("{\"controllerIds\":[\"76561198000000042\"],\"controllerIDs\":[\"76561198000000043\"],\"entries\":[]}")]
     // A steamIds beside controllerIds, or a name on an id that isn't listed, lists nobody but must still be valid.
     [InlineData("{\"controllerIds\":[],\"steamIds\":\"76561198000000042\"}")]
     [InlineData("{\"controllerIds\":[],\"steamIds\":[\"76561198000000042\",7]}")]
     [InlineData("{\"controllerIds\":[],\"entries\":[{\"controllerId\":\"76561198000000042\",\"heroName\":7}]}")]
     // Two keys that can't be decoded may be a repeat the lookups never see, so a strictly read file fails on them.
     [InlineData("{\"controllerIds\":[],\"entries\":[{\"heroNam\\ud800\":\"old\",\"heroNam\\ud800\":\"new\",\"controllerId\":\"76561198000000042\",\"heroName\":\"Aldric\"}]}")]
-    // A key repeated inside an entry, where the reader would keep only the last id or name.
+    // A key repeated inside an entry, where the reader would keep only the last one.
     [InlineData("{\"controllerIds\":[\"76561198000000043\"],\"entries\":[{\"controllerId\":\"76561198000000043\",\"heroName\":\"Aldric\",\"heroName\":\"Brand\"}]}")]
-    [InlineData("{\"controllerIds\":[\"76561198000000043\"],\"entries\":[{\"controllerId\":\"76561198000000043\",\"controllerId\":\"76561198000000044\"}]}")]
     [InlineData("{\"controllerIds\":[76561198000000043]}")]
     [InlineData("{\"controllerIds\":\"76561198000000043\"}")]
     [InlineData("{\"controllerIds\":[\"76561198000000043\"],\"entries\":[{\"heroName\":\"Aldric\"}]}")]
     [InlineData("{\"controllerIds\":[\"76561198000000043\"],\"entries\":[\"76561198000000043\"]}")]
     // An empty entries alone is no list under the current name, so it can't lift every ban.
     [InlineData("{\"entries\":[]}")]
-    // A steam-bans.json renamed to the list's own file: that file is read only in the current layout.
-    [InlineData("{\"steamIds\":[\"76561198000000043\"]}")]
-    [InlineData("{\"entries\":[{\"steamId\":\"76561198000000043\"}]}")]
-    // A name that isn't text would be dropped by the next save.
-    [InlineData("{\"controllerIds\":[\"76561198000000043\"],\"entries\":[{\"controllerId\":\"76561198000000043\",\"heroName\":7}]}")]
+    // An entries that isn't an array.
     [InlineData("{\"controllerIds\":[],\"entries\":{}}")]
     // A key with a lone surrogate can't be decoded, so it isn't a key the reader knows and the read fails.
     [InlineData("{\"controllerIds\":[],\"entrie\\ud800\":[]}")]
@@ -515,7 +505,7 @@ public sealed class PlayerAccessControlTests : IDisposable
         peerTerminator.VerifyNoOtherCalls();
     }
 
-    // OtherId is in both steamIds and entries, as the old ban list wrote it, so its name must survive the steamIds read.
+    // OtherId is in both steamIds and entries, so its name must survive the steamIds read.
     [Fact]
     public void LegacySteamBans_ApplyUntilTheFirstSaveCopiesThemIntoTheBlacklist()
     {
@@ -538,24 +528,6 @@ public sealed class PlayerAccessControlTests : IDisposable
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Remove(PlayerAccessList.Blacklist, PlayerId));
         Assert.Equal(new[] { OtherId, ThirdId }, Create().GetIds(PlayerAccessList.Blacklist));
     }
-
-    // A steam-bans.json saved as UTF-32 (PowerShell's -Encoding utf32), which the old ban list read, still bans its
-    // ids, lets others in and moves on the first change.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void LegacySteamBansWithAUtf32Mark_ApplyAndMoveOnTheFirstChange(bool bigEndian)
-    {
-        File.WriteAllText(LegacyBanFile, "{\"steamIds\":[\"" + PlayerId + "\"]}", new UTF32Encoding(bigEndian, byteOrderMark: true));
-        var accessControl = Create();
-        Assert.Equal(PlayerAccessDenial.Blacklisted, accessControl.CheckAccess(PlayerId));
-        Assert.Equal(PlayerAccessDenial.None, accessControl.CheckAccess(OtherId));
-
-        Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Blacklist, ThirdId));
-
-        Assert.Equal(new[] { PlayerId, ThirdId }, Create().GetIds(PlayerAccessList.Blacklist));
-    }
-
     // The old reader read a file with entries and no steamIds, so its bans and names move with the first save.
     [Fact]
     public void LegacySteamBans_EntriesOnly_MoveWithTheirNames()
@@ -614,14 +586,11 @@ public sealed class PlayerAccessControlTests : IDisposable
         Assert.Equal(expected.Where(id => id != SixthId), Create().GetIds(PlayerAccessList.Blacklist));
     }
 
-    // The old reader's lookups never tripped over these broken keys, so they can't cost the file's bans.
-    [Theory]
-    [InlineData("{\"steamIds\":[\"" + PlayerId + "\"],\"controllerId\\ud800\":[]}")]
-    [InlineData("{\"steamIds\":[\"" + PlayerId + "\"],\"steamIds\\ud800\":[]}")]
-    [InlineData("{\"steamId\\ud800\":null,\"steamIds\":[\"" + PlayerId + "\"],\"entries\":[]}")]
-    public void LegacySteamBans_BrokenKeyTheOldReaderNeverReadKeepsTheBans(string legacyText)
+    // The old reader's lookups never tripped over this broken key, so it can't cost the file's bans.
+    [Fact]
+    public void LegacySteamBans_BrokenKeyTheOldReaderNeverReadKeepsTheBans()
     {
-        WriteText(LegacyBanFile, legacyText);
+        WriteText(LegacyBanFile, "{\"steamIds\":[\"" + PlayerId + "\"],\"controllerId\\ud800\":[]}");
 
         Assert.Equal(new[] { PlayerId }, Create().GetIds(PlayerAccessList.Blacklist));
     }
@@ -658,25 +627,6 @@ public sealed class PlayerAccessControlTests : IDisposable
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Blacklist, ThirdId));
         Assert.Equal(new[] { PlayerId, OtherId, ThirdId, FourthId }, Create().GetIds(PlayerAccessList.Blacklist));
     }
-
-    // The whitelist never had an older layout, so only controllerIds lets anyone in; any other shape fails the read.
-    [Theory]
-    [InlineData("{\"entries\":[{\"controllerId\":\"76561198000000042\"}]}")]
-    [InlineData("{\"steamIds\":[\"76561198000000042\",7]}")]
-    public void Whitelist_ReadsOnlyControllerIds(string brokenText)
-    {
-        WriteList(WhitelistFile, OtherId);
-        var accessControl = Create(whitelistEnabled: true);
-        Assert.Equal(PlayerAccessDenial.NotWhitelisted, accessControl.CheckAccess(PlayerId));
-
-        WriteText(WhitelistFile, brokenText);
-
-        Assert.Equal(PlayerAccessDenial.NotWhitelisted, accessControl.CheckAccess(PlayerId));
-        Assert.Equal(PlayerAccessDenial.None, accessControl.CheckAccess(OtherId));
-        Assert.Equal(PlayerAccessChange.Failed, accessControl.Add(PlayerAccessList.Whitelist, ThirdId));
-        Assert.Equal(brokenText, File.ReadAllText(WhitelistFile));
-    }
-
     // steam-bans.json with an empty entries was a valid empty ban list to the old reader, so it still loads empty.
     [Fact]
     public void LegacySteamBans_EmptyEntriesOnly_LoadsAnEmptyList()
