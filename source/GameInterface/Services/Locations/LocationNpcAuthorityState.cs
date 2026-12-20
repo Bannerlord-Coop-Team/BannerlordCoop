@@ -22,6 +22,9 @@ public interface ILocationNpcAuthorityState
     /// <summary>The active location instance id, or null when no location mission is active.</summary>
     string ActiveInstanceId { get; }
 
+    /// <summary>Reads mission activity and host confirmation for the same location instance.</summary>
+    (bool IsActive, bool IsLocalHost) GetMissionAuthority();
+
     /// <summary>True while the server's host assignment for the active instance names this client.</summary>
     bool IsLocalHostConfirmed { get; }
 
@@ -90,22 +93,22 @@ public class LocationNpcAuthorityState : ILocationNpcAuthorityState, IDisposable
     }
 
     /// <inheritdoc/>
-    public bool IsLocalHostConfirmed
+    public (bool IsActive, bool IsLocalHost) GetMissionAuthority()
     {
-        get
-        {
-            string instanceId = ActiveInstanceId;
-            return instanceId != null && hostRegistry.IsHost(instanceId);
-        }
+        var instanceId = ActiveInstanceId;
+        return (instanceId != null, instanceId != null && hostRegistry.IsHost(instanceId));
     }
+
+    /// <inheritdoc/>
+    public bool IsLocalHostConfirmed => GetMissionAuthority().IsLocalHost;
 
     /// <inheritdoc/>
     public bool ShouldSuppressNativeSpawns
     {
         get
         {
-            string instanceId = ActiveInstanceId;
-            return instanceId != null && !hostRegistry.IsHost(instanceId);
+            var mission = GetMissionAuthority();
+            return mission.IsActive && !mission.IsLocalHost;
         }
     }
 

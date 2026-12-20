@@ -114,8 +114,10 @@ internal class LocationCharacterListPatches
     internal static MissionRemoval DecideMissionRemoval(ILocationNpcAuthorityState authority,
         bool isCurrentLocation, bool isPassageMove, bool containsEntry)
     {
-        if (!isCurrentLocation || !authority.IsCoopLocationMissionActive || isPassageMove) return MissionRemoval.RunOriginal;
-        if (!authority.IsLocalHostConfirmed) return MissionRemoval.BlockNonHost;
+        if (!isCurrentLocation || isPassageMove) return MissionRemoval.RunOriginal;
+        var mission = authority.GetMissionAuthority();
+        if (!mission.IsActive) return MissionRemoval.RunOriginal;
+        if (!mission.IsLocalHost) return MissionRemoval.BlockNonHost;
         return containsEntry ? MissionRemoval.Request : MissionRemoval.AlreadyGone;
     }
 

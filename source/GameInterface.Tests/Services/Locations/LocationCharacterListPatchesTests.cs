@@ -21,10 +21,11 @@ public class LocationCharacterListPatchesTests
     public void DecideMissionRemoval_RequestsOnlyPresentNpcsOnTheHost(
         bool isCurrentLocation, bool missionActive, bool isHost, bool isPassageMove, bool containsEntry, Enum expected)
     {
-        var authority = Mock.Of<ILocationNpcAuthorityState>(state =>
-            state.IsCoopLocationMissionActive == missionActive && state.IsLocalHostConfirmed == isHost);
+        var authority = new Mock<ILocationNpcAuthorityState>();
+        authority.Setup(state => state.GetMissionAuthority()).Returns((missionActive, isHost));
 
         Assert.Equal(expected, LocationCharacterListPatches.DecideMissionRemoval(
-            authority, isCurrentLocation, isPassageMove, containsEntry));
+            authority.Object, isCurrentLocation: isCurrentLocation, isPassageMove: isPassageMove,
+            containsEntry: containsEntry));
     }
 }
