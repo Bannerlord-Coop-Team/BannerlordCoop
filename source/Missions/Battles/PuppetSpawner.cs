@@ -384,12 +384,6 @@ public class PuppetSpawner : IPuppetSpawner
         {
             if (data == null || data.AgentId == Guid.Empty) continue;
 
-            if (puppetDeathApplier?.TryConsumeUnregisteredDeath(data.AgentId) == true)
-            {
-                DiscardPendingFormations(data.AgentId);
-                continue;
-            }
-
             try
             {
                 if (!TrySpawnPuppetNow(data, ref slotsAvailable, refreshFormation: true, isFreshCatchUp: isFreshCatchUp))
