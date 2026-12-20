@@ -432,8 +432,8 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
 
         if (data.RosterEntry != null && roster.WasRemoved(data.RosterEntry.EntryId))
         {
-            // A removal or clear already recorded this entry id, so no stand-in either.
-            Logger.Debug("[LocationSync] Puppet skipped: entry {EntryId} of agent {AgentId} was already removed",
+            // A removal or clear recorded this entry id, so no stand-in either.
+            Logger.Debug("[LocationSync] Puppet skipped: a removal or clear recorded entry {EntryId} of agent {AgentId}",
                 data.RosterEntry.EntryId, data.AgentId);
             return null;
         }
