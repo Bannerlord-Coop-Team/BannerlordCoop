@@ -82,8 +82,8 @@ public sealed class PlayerAccessControlTests : IDisposable
     [Theory]
     [InlineData("{")]
     [InlineData("[\"76561198000000043\"]")]
-    // A misspelled controllerIds beside an empty entries list, as a save of a list with no names writes.
-    [InlineData("{\"controllerIDs\":[\"76561198000000042\"],\"entries\":[]}")]
+    // A misspelled controllerIDs fails even beside a valid controllerIds: only the exact spelling is read.
+    [InlineData("{\"controllerIds\":[\"76561198000000042\"],\"controllerIDs\":[\"76561198000000043\"],\"entries\":[]}")]
     // Any root key the reader doesn't know, and a repeated key.
     [InlineData("{\"controllerIds\":[\"76561198000000042\"],\"note\":\"\"}")]
     [InlineData("{\"controllerIds\":[\"76561198000000042\"],\"controllerIds\":[\"76561198000000043\"]}")]
@@ -528,6 +528,7 @@ public sealed class PlayerAccessControlTests : IDisposable
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Remove(PlayerAccessList.Blacklist, PlayerId));
         Assert.Equal(new[] { OtherId, ThirdId }, Create().GetIds(PlayerAccessList.Blacklist));
     }
+
     // The old reader read a file with entries and no steamIds, so its bans and names move with the first save.
     [Fact]
     public void LegacySteamBans_EntriesOnly_MoveWithTheirNames()
@@ -627,6 +628,7 @@ public sealed class PlayerAccessControlTests : IDisposable
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Blacklist, ThirdId));
         Assert.Equal(new[] { PlayerId, OtherId, ThirdId, FourthId }, Create().GetIds(PlayerAccessList.Blacklist));
     }
+
     // steam-bans.json with an empty entries was a valid empty ban list to the old reader, so it still loads empty.
     [Fact]
     public void LegacySteamBans_EmptyEntriesOnly_LoadsAnEmptyList()
