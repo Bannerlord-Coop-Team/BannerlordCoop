@@ -243,7 +243,7 @@ public class LocationCharacterListSyncTests : IDisposable
         TestEnvironment.AddCharacterToLocation(locationId, TestEnvironment.CreateSyncedCharacter());
         Assert.True(client.ObjectManager.TryGetObject<Location>(locationId, out var location));
         var roster = client.Resolve<ILocationNpcRoster>();
-        string listedId = null;
+        string? listedId = null;
         client.Call(() => listedId = roster.GetEntryId(location.GetCharacterList().Single()));
         Assert.NotNull(listedId);
         client.Call(() => Assert.True(client.ObjectManager.Remove(location)));
