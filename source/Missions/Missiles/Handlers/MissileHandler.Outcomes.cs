@@ -270,6 +270,23 @@ public partial class MissileHandler
 
     private bool TryApplyOutcome(NetworkMissileOutcome message, ReplayOutcome replay)
     {
+        try
+        {
+            return ApplyOutcome(message, replay);
+        }
+        catch (Exception ex)
+        {
+            // A retry would repeat whatever ran before the throw, so a failed outcome is finished too.
+            Logger.Error(ex, "Failed to apply missile outcome using {WorldItemId}", message.WorldItemId);
+            replay.Applied = true;
+            if (completedOutcomes.Add(message.WorldItemId))
+                completedOutcomeOrder.Enqueue(message.WorldItemId);
+            return true;
+        }
+    }
+
+    private bool ApplyOutcome(NetworkMissileOutcome message, ReplayOutcome replay)
+    {
         if (replay.Applied) return true;
         Mission mission = Mission.Current;
         if (mission == null || !worldItemSpawner.IsReady) return false;
@@ -410,21 +427,8 @@ public partial class MissileHandler
                         replay.Key, replay.Value.Message.VictimId, replay.Value.Message.ParentMissionObjectId);
                 (expired ??= new List<Guid>()).Add(replay.Key);
             }
-            else if (replay.Value.Message != null)
-            {
-                try
-                {
-                    if (TryApplyOutcome(replay.Value.Message, replay.Value))
-                        (expired ??= new List<Guid>()).Add(replay.Key);
-                }
-                catch (Exception ex)
-                {
-                    Logger.Error(ex, "Failed to apply missile outcome using {WorldItemId}", replay.Key);
-                    completedOutcomes.Add(replay.Key);
-                    completedOutcomeOrder.Enqueue(replay.Key);
-                    (expired ??= new List<Guid>()).Add(replay.Key);
-                }
-            }
+            else if (replay.Value.Message != null && TryApplyOutcome(replay.Value.Message, replay.Value))
+                (expired ??= new List<Guid>()).Add(replay.Key);
         }
         if (expired != null)
             foreach (Guid itemId in expired) replayOutcomes.Remove(itemId);

@@ -154,34 +154,41 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     {
         RunClients((shooter, peer, native) =>
         {
-            peer.Receive(shooter.Shoot());
-            peer.Instance.Call(() => peer.Handler.DrainPendingShots());
-            NetworkMissileOutcome? outcome = null;
+            NetworkAgentShoot firstShot = shooter.Shoot(7);
+            NetworkAgentShoot secondShot = shooter.Shoot(8);
+            peer.Receive(firstShot);
+            peer.Receive(secondShot);
+            peer.Spawner.IsReady = false;
+            NetworkMissileOutcome[] outcomes = Array.Empty<NetworkMissileOutcome>();
             shooter.Instance.Call(() =>
             {
-                shooter.Contact(Assert.Single(shooter.Mission.Shell._missilesDictionary).Value,
+                shooter.Contact(shooter.Mission.Shell._missilesDictionary[7],
                     Mission.MissileCollisionReaction.Stick, Frame(false));
-                outcome = Assert.Single(shooter.Network.NetworkSentMessages.GetMessages<NetworkMissileOutcome>());
+                shooter.Contact(shooter.Mission.Shell._missilesDictionary[8],
+                    Mission.MissileCollisionReaction.Stick, Frame(false));
+                outcomes = shooter.Network.NetworkSentMessages.GetMessages<NetworkMissileOutcome>().ToArray();
             });
-            peer.Spawner.IsReady = false;
-            peer.Receive(outcome!);
+            Assert.Equal(2, outcomes.Length);
+            peer.Receive(outcomes[0]);
+            peer.Receive(outcomes[1]);
             peer.Instance.Call(() =>
             {
-                var unresolved = (System.Collections.IDictionary)AccessTools.Field(typeof(MissileHandler),
-                    "replayOutcomes").GetValue(peer.Handler)!;
-                var pending = (System.Collections.IDictionary)AccessTools.Field(typeof(MissileHandler),
-                    "pendingOutcomes").GetValue(peer.Handler)!;
-                Assert.Single(unresolved);
+                peer.Handler.DrainPendingShots();
                 peer.Spawner.IsReady = true;
                 peer.Spawner.ThrowOnSpawn = true;
                 peer.Handler.DrainPendingShots();
-                Assert.Empty(unresolved);
+                Assert.Single(peer.Items.GetAll());
+                Assert.Equal(1, peer.Spawner.SpawnCount);
                 peer.Spawner.ThrowOnSpawn = false;
-                peer.Receive(outcome!);
-                Assert.Empty(unresolved);
-                Assert.Empty(pending);
                 peer.Handler.DrainPendingShots();
-                Assert.Empty(peer.Items.GetAll());
+                Assert.Equal(1, peer.Spawner.SpawnCount);
+                peer.Receive(outcomes[0]);
+                peer.Receive(outcomes[1]);
+                peer.Receive(firstShot);
+                peer.Receive(secondShot);
+                peer.Handler.DrainPendingShots();
+                Assert.Single(peer.Items.GetAll());
+                Assert.Equal(1, peer.Spawner.SpawnCount);
             });
         });
     }
@@ -1404,7 +1411,11 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             float remainingLifeTime, MatrixFrame frame, out SpawnedItemEntity item, MissionObject? parent = null,
             GameEntity? attachmentParent = null)
         {
-            if (ThrowOnSpawn) throw new InvalidOperationException("Spawn failed");
+            if (ThrowOnSpawn)
+            {
+                ThrowOnSpawn = false;
+                throw new InvalidOperationException("Spawn failed");
+            }
             SpawnCount++;
             item = ObjectHelper.SkipConstructor<SpawnedItemEntity>();
             item._weapon = weapon;
