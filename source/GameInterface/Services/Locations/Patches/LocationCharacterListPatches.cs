@@ -254,7 +254,7 @@ internal class LocationCharacterListPatches
 
     /// <summary>Removes an entry unless the location is the local prison break's; call on the game thread in an
     /// AllowedThread scope. With notifyMission it uses vanilla's ChangeLocation where it can, which passes the exit to a
-    /// running mission at that location; callers pass false when the agent is already gone.</summary>
+    /// running mission at that location; callers pass false when the host's agent is already gone.</summary>
     internal static void RemoveEntry(ILocationNpcRoster roster, Location location, LocationCharacter entry, bool notifyMission)
     {
         // Unregistered last, because the mission's fade inside ChangeLocation reads the entry id.
