@@ -18,7 +18,7 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.Time;
 
 /// <summary>
-/// Clicking the map to travel resumes time the way vanilla's map click does.
+/// Clicking the map to travel resumes time the way vanilla's map click does, but a double click never fast forwards.
 /// </summary>
 public class MapClickTimeControlTests : IDisposable
 {
