@@ -136,6 +136,8 @@ internal class SaveGameHandler : IHandler
     private void Handle_GameLoaded(MessagePayload<GameLoaded> obj)
     {
         var loaded = saveManager.LoadCoopSession(obj.What.SaveName);
+        // Checked before the provider sees it, so another campaign's data reaches no reader, join snapshot or next save.
+        if (loaded != null && !BelongsToLoadedCampaign(loaded, obj.What.CampaignId)) loaded = null;
         var empty = CoopSession.Empty;
 
         savedSession = new CoopSession(
@@ -169,44 +171,42 @@ internal class SaveGameHandler : IHandler
         // there is no previous session (and no players) to restore.
         if (savedSession?.Players == null) return;
 
-        if (BelongsToLoadedCampaign(obj.What.CampaignId))
+        foreach (var player in registrationSelector.Select(savedSession.Players))
         {
-            foreach (var player in registrationSelector.Select(savedSession.Players))
-            {
-                if (!TryRestoreRow(player, out var registration)) continue;
+            if (!TryRestoreRow(player, out var registration)) continue;
 
-                if (!playerRegistry.AddPlayer(registration))
-                    Logger.Warning(
-                        "Skipped saved registration for controller {ControllerId} (hero {HeroId}): the player registry refused it",
-                        registration.ControllerId, registration.HeroId);
-            }
+            if (!playerRegistry.AddPlayer(registration))
+                Logger.Warning(
+                    "Skipped saved registration for controller {ControllerId} (hero {HeroId}): the player registry refused it",
+                    registration.ControllerId, registration.HeroId);
         }
 
         messageBroker.Publish(this, new SavedPlayerRegistrationsRestored());
     }
 
-    // Object ids like Hero_Player repeat across campaigns, so rows from another campaign's sidecar would bind to the wrong heroes.
-    private bool BelongsToLoadedCampaign(string loadedCampaignId)
+    // Object ids like Hero_Player repeat across campaigns, so another campaign's sidecar would bind players to the wrong heroes.
+    private static bool BelongsToLoadedCampaign(ICoopSession loaded, string loadedCampaignId)
     {
-        var savedCampaignId = savedSession.CampaignId;
+        var savedCampaignId = loaded.CampaignId;
+        var playerCount = loaded.Players?.Length ?? 0;
         if (IsUnknownCampaign(savedCampaignId) || IsUnknownCampaign(loadedCampaignId))
         {
-            if (savedSession.Players.Length > 0)
+            if (playerCount > 0)
                 Logger.Warning(
-                    "Restoring saved registrations for save {SaveName} without a campaign check: campaign id saved {SavedCampaignId}, loaded {LoadedCampaignId}",
-                    savedSession.UniqueGameId, savedCampaignId, loadedCampaignId);
+                    "Restoring the co-op session for save {SaveName} without a campaign check: campaign id saved {SavedCampaignId}, loaded {LoadedCampaignId}",
+                    loaded.UniqueGameId, savedCampaignId, loadedCampaignId);
             return true;
         }
 
         if (savedCampaignId == loadedCampaignId) return true;
 
         Logger.Error(
-            "Skipped all {Count} saved registrations for save {SaveName}: its co-op session belongs to campaign {SavedCampaignId}, not the loaded campaign {LoadedCampaignId}",
-            savedSession.Players.Length, savedSession.UniqueGameId, savedCampaignId, loadedCampaignId);
+            "Dropped the co-op session for save {SaveName} ({Count} saved registrations and all player data): it belongs to campaign {SavedCampaignId}, not the loaded campaign {LoadedCampaignId}",
+            loaded.UniqueGameId, playerCount, savedCampaignId, loadedCampaignId);
         return false;
     }
 
-    // Sidecars written before the campaign id was stored have none, and the game gives saves older than 1.2.2 "oldSave".
+    // Sidecars written before the campaign id was stored have none, and saves older than 1.2.2 have none until the game's OnLoad callback names them "oldSave".
     private static bool IsUnknownCampaign(string campaignId) => string.IsNullOrEmpty(campaignId) || campaignId == "oldSave";
 
     private bool TryRestoreRow(Player player, out Player registration)

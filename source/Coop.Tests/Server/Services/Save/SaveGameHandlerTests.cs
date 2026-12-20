@@ -200,6 +200,33 @@ public class SaveGameHandlerTests
         Assert.Equal(1, restored);
     }
 
+    [Fact]
+    public void GameLoaded_SessionFromAnotherCampaign_ProviderGetsNothingFromIt()
+    {
+        var row = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A");
+        var sidecar = SessionWith(new[] { row }, "Campaign_A");
+        var provider = new Mock<ICoopSessionProvider>();
+        provider.SetupProperty(value => value.CoopSession);
+
+        using var handler = CreateHandler(
+            new Mock<IPlayerManager>(),
+            new[] { row },
+            savedCampaignId: "Campaign_A",
+            loadedCampaignId: "Campaign_B",
+            provider: provider.Object,
+            sidecar: sidecar);
+
+        var session = provider.Object.CoopSession;
+        Assert.Empty(session.Players);
+        Assert.Null(session.CampaignId);
+        // Every per-player block must be a fresh one, never the other campaign's instance.
+        foreach (var property in typeof(ICoopSession).GetProperties())
+        {
+            if (property.PropertyType == typeof(string)) continue;
+            Assert.NotSame(property.GetValue(sidecar), property.GetValue(session));
+        }
+    }
+
     private delegate void TryRestoreCallback(Player input, out Player restored);
 
     // Drives a handler through GameLoaded, then AllGameObjectsRegistered, with the selector returning every row.
@@ -209,7 +236,9 @@ public class SaveGameHandlerTests
         Action<TestMessageBroker>? configureBroker = null,
         IPlayerPartyRestorer? restorer = null,
         string? savedCampaignId = null,
-        string? loadedCampaignId = null)
+        string? loadedCampaignId = null,
+        ICoopSessionProvider? provider = null,
+        ICoopSession? sidecar = null)
     {
         var messageBroker = new TestMessageBroker();
         configureBroker?.Invoke(messageBroker);
@@ -229,15 +258,15 @@ public class SaveGameHandlerTests
 
         var handler = new SaveGameHandler(
             messageBroker,
-            new StubSaveManager(SessionWith(rows, savedCampaignId)),
-            new Mock<ICoopSessionProvider>().Object,
+            new StubSaveManager(sidecar ?? SessionWith(rows, savedCampaignId)),
+            provider ?? new Mock<ICoopSessionProvider>().Object,
             playerRegistry.Object,
             restorer,
             new Mock<INetwork>().Object,
             registrationSelector.Object);
 
-        messageBroker.Publish(new object(), new GameLoaded(SaveName));
-        messageBroker.Publish(new object(), new AllGameObjectsRegistered(loadedCampaignId));
+        messageBroker.Publish(new object(), new GameLoaded(SaveName, loadedCampaignId));
+        messageBroker.Publish(new object(), new AllGameObjectsRegistered());
 
         return handler;
     }
