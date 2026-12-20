@@ -295,8 +295,8 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
     {
         var (host, peer, serverLocation, removed, removedId) = EnterWithUnsentSpawnOfLastNpc();
         LocationCharacter survivor = null!;
-        // The fixture drops this NPC from the peer's list, as a failed add would, and the server removal arrives before the
-        // host's spawn record. Only the exact removal carries the id that stops that late record from rebuilding it.
+        // The fixture removes the peer's row for this NPC, and the server removal arrives before the host's spawn record.
+        // Only the exact removal carries the id that stops that late record from rebuilding it.
         peer.Instance.Call(() =>
         {
             survivor = peer.Location.GetCharacterList().First();
@@ -318,8 +318,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
     public void ServerClearBeforeDelayedInitialSpawn_PeerDoesNotRebuildEntry()
     {
         var (host, peer, serverLocation, removed, removedId) = EnterWithUnsentSpawnOfLastNpc();
-        // The fixture drops this NPC from the peer's list, as a failed add would, so only the clear's server ids can record
-        // its removal.
+        // The fixture removes the peer's row for this NPC, so only the clear's server ids can record its removal.
         peer.Instance.Call(() =>
         {
             peer.Location._characterList.Remove(removed);
@@ -353,6 +352,8 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             var other = peer.Instance.GetRegisteredObject<Location>(otherId);
             other._characterList ??= new List<LocationCharacter>();
             other._characterList.Add(moved);
+            // An active town encounter lets the snapshot's add reach the mission notify without throwing.
+            Campaign.Current.LocationEncounter = new TownEncounter(peer.Settlement);
         });
         Assert.NotNull(movedId);
 
@@ -364,6 +365,15 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         var snapshot = BroadcastRosterSnapshot(peer, partyIds[1]);
         Assert.Contains(snapshot.Entries, entry => entry.EntryId == movedId);
         peer.Instance.SimulateMessage(this, snapshot);
+        LocationCharacter restored = null!;
+        peer.Instance.Call(() =>
+        {
+            restored = Assert.Single(peer.Location.GetCharacterList());
+            Assert.Equal(movedId, roster.GetEntryId(restored));
+            Assert.False(roster.IsUnconfirmed(restored));
+            Assert.False(roster.WasRemoved(movedId));
+        });
+
         host.Instance.Call(() => Mission.Current.SpawnAgent(host.Location.GetCharacterList().Single().GetAgentBuildData()
             .Controller(AgentControllerType.AI).Team(host.Mission.DefenderTeam.Shell)));
         host.Tick(0f);
@@ -371,10 +381,8 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
 
         peer.Instance.Call(() =>
         {
-            var entry = Assert.Single(peer.Location.GetCharacterList());
-            Assert.Equal(movedId, roster.GetEntryId(entry));
-            Assert.Single(Mission.Current.Agents, agent => agent.Origin == entry.AgentOrigin);
-            Assert.False(roster.WasRemoved(movedId));
+            Assert.Same(restored, Assert.Single(peer.Location.GetCharacterList()));
+            Assert.Single(Mission.Current.Agents, agent => agent.Origin == restored.AgentOrigin);
         });
     }
 

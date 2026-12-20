@@ -42,7 +42,7 @@ public interface ILocationNpcRoster : IGameAbstraction
     /// back. Ignores a missing id.</summary>
     void RecordRemoved(string entryId);
 
-    /// <summary>Remembers an entry id that a clear found only in this machine's list. A local passage move can leave the
+    /// <summary>Remembers an entry id that a clear found in this machine's own list. A local passage move can leave the
     /// server's NPC in another location, so a later server add or snapshot row with that id forgets it. Ignores a missing id.</summary>
     void RecordLocallyCleared(string entryId);
     bool WasRemoved(string entryId);

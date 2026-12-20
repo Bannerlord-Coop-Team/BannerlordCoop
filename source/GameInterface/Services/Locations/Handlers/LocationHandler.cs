@@ -398,8 +398,8 @@ public class LocationHandler : IHandler
         public bool Unconfirmed { get; }
     }
 
-    /// <summary>Pairs by character and entry id so NPCs sharing a template keep their own entries. An
-    /// unconfirmed (rebuilt puppet) entry is confirmed by a matching row and is never removed without one.</summary>
+    /// <summary>Pairs by character and entry id so NPCs sharing a template keep their own entries. Every entry a row
+    /// matches is confirmed, and an unconfirmed (rebuilt puppet) entry is never removed without a match.</summary>
     internal static (
         List<SyncedRosterEntry> ToRemove, List<LocationCharacterData> ToAdd, List<LocationCharacter> ToConfirm)
         PairWithSnapshot(
@@ -424,9 +424,9 @@ public class LocationHandler : IHandler
         {
             if (desiredByEntry.TryGetValue((synced.CharacterId, synced.EntryId), out var queue) && queue.Count > 0)
             {
-                // Entry already present; consume its snapshot row.
+                // Entry already present; consume its snapshot row. Confirming also forgets a local clear's record of its id.
                 queue.Dequeue();
-                if (synced.Unconfirmed) toConfirm.Add(synced.Entry);
+                toConfirm.Add(synced.Entry);
                 continue;
             }
 
