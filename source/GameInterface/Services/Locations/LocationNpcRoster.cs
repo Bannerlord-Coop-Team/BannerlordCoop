@@ -43,7 +43,8 @@ public interface ILocationNpcRoster : IGameAbstraction
     void RecordRemoved(string entryId);
 
     /// <summary>Remembers an entry id that a clear found in this machine's own list. A local passage move can leave the
-    /// server's NPC in another location, so a later server add or snapshot row with that id forgets it. Ignores a missing id.</summary>
+    /// server's NPC in another location, so Register and Confirm forget this id, while a server removal or clear stays
+    /// recorded. Ignores a missing id.</summary>
     void RecordLocallyCleared(string entryId);
     bool WasRemoved(string entryId);
 }
@@ -55,7 +56,7 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
     private readonly ConditionalWeakTable<LocationCharacter, SyncedEntry> syncedCharacters = new();
     // Ids a server removal or clear named. The server issues ids from a counter, so these ids are never issued again.
     private readonly HashSet<string> removedEntryIds = new();
-    // Ids a clear found in this machine's list; Register and Confirm forget them once the server lists the id again.
+    // Ids a clear found in this machine's list; Register and Confirm forget them.
     private readonly HashSet<string> locallyClearedIds = new();
     private long nextEntryId;
 
