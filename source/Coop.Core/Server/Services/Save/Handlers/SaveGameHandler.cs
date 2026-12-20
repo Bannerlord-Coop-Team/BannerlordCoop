@@ -88,7 +88,7 @@ internal class SaveGameHandler : IHandler
         var saveName = obj.What.SaveName;
         try
         {
-            WriteCoopSession(saveName);
+            WriteCoopSession(saveName, obj.What.CampaignId);
         }
         catch (Exception ex)
         {
@@ -100,7 +100,7 @@ internal class SaveGameHandler : IHandler
         messageBroker.Publish(this, new CoopSessionWritten(saveName, true));
     }
 
-    private void WriteCoopSession(string saveName)
+    private void WriteCoopSession(string saveName, string campaignId)
     {
         var current = coopSessionProvider.CoopSession;
         var empty = CoopSession.Empty;
@@ -124,7 +124,8 @@ internal class SaveGameHandler : IHandler
             current?.StatisticsPlayerData ?? empty.StatisticsPlayerData,
             current?.IncidentsPlayerData ?? empty.IncidentsPlayerData,
             current?.ViewDataPlayerData ?? empty.ViewDataPlayerData,
-            current?.BloodFeudPlayerData ?? empty.BloodFeudPlayerData);
+            current?.BloodFeudPlayerData ?? empty.BloodFeudPlayerData,
+            campaignId);
 
         coopSessionProvider.CoopSession = session;
 
@@ -156,7 +157,8 @@ internal class SaveGameHandler : IHandler
             loaded?.StatisticsPlayerData ?? empty.StatisticsPlayerData,
             loaded?.IncidentsPlayerData ?? empty.IncidentsPlayerData,
             loaded?.ViewDataPlayerData ?? empty.ViewDataPlayerData,
-            loaded?.BloodFeudPlayerData ?? empty.BloodFeudPlayerData);
+            loaded?.BloodFeudPlayerData ?? empty.BloodFeudPlayerData,
+            loaded?.CampaignId);
 
         coopSessionProvider.CoopSession = savedSession;
     }
@@ -167,18 +169,45 @@ internal class SaveGameHandler : IHandler
         // there is no previous session (and no players) to restore.
         if (savedSession?.Players == null) return;
 
-        foreach (var player in registrationSelector.Select(savedSession.Players))
+        if (BelongsToLoadedCampaign(obj.What.CampaignId))
         {
-            if (!TryRestoreRow(player, out var registration)) continue;
+            foreach (var player in registrationSelector.Select(savedSession.Players))
+            {
+                if (!TryRestoreRow(player, out var registration)) continue;
 
-            if (!playerRegistry.AddPlayer(registration))
-                Logger.Warning(
-                    "Skipped saved registration for controller {ControllerId} (hero {HeroId}): the player registry refused it",
-                    registration.ControllerId, registration.HeroId);
+                if (!playerRegistry.AddPlayer(registration))
+                    Logger.Warning(
+                        "Skipped saved registration for controller {ControllerId} (hero {HeroId}): the player registry refused it",
+                        registration.ControllerId, registration.HeroId);
+            }
         }
 
         messageBroker.Publish(this, new SavedPlayerRegistrationsRestored());
     }
+
+    // Object ids like Hero_Player repeat across campaigns, so rows from another campaign's sidecar would bind to the wrong heroes.
+    private bool BelongsToLoadedCampaign(string loadedCampaignId)
+    {
+        var savedCampaignId = savedSession.CampaignId;
+        if (IsUnknownCampaign(savedCampaignId) || IsUnknownCampaign(loadedCampaignId))
+        {
+            if (savedSession.Players.Length > 0)
+                Logger.Warning(
+                    "Restoring saved registrations for save {SaveName} without a campaign check: campaign id saved {SavedCampaignId}, loaded {LoadedCampaignId}",
+                    savedSession.UniqueGameId, savedCampaignId, loadedCampaignId);
+            return true;
+        }
+
+        if (savedCampaignId == loadedCampaignId) return true;
+
+        Logger.Error(
+            "Skipped all {Count} saved registrations for save {SaveName}: its co-op session belongs to campaign {SavedCampaignId}, not the loaded campaign {LoadedCampaignId}",
+            savedSession.Players.Length, savedSession.UniqueGameId, savedCampaignId, loadedCampaignId);
+        return false;
+    }
+
+    // Sidecars written before the campaign id was stored have none, and the game gives saves older than 1.2.2 "oldSave".
+    private static bool IsUnknownCampaign(string campaignId) => string.IsNullOrEmpty(campaignId) || campaignId == "oldSave";
 
     private bool TryRestoreRow(Player player, out Player registration)
     {

@@ -3,6 +3,7 @@ using GameInterface.AutoSync;
 using GameInterface.Registry.Auto;
 using GameInterface.Registry.Messages;
 using GameInterface.Services.ObjectManager;
+using TaleWorlds.CampaignSystem;
 
 namespace GameInterface.Registry;
 
@@ -44,7 +45,7 @@ internal class RegistryManager : IRegistryManager
     {
         autoRegistryFactory.RegisterAll();
 
-        messageBroker.Publish(this, new AllGameObjectsRegistered());
+        messageBroker.Publish(this, new AllGameObjectsRegistered(Campaign.Current?.UniqueGameId));
     }
 
     public void ClearAllRegistries()

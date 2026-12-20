@@ -182,6 +182,24 @@ public class SaveGameHandlerTests
         Assert.Same(restored, Assert.Single(registered));
     }
 
+    [Fact]
+    public void AllGameObjectsRegistered_SessionFromAnotherCampaign_RegistersNoRowAndStillReportsRestored()
+    {
+        var row = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A");
+        var playerRegistry = new Mock<IPlayerManager>();
+        var restored = 0;
+
+        using var handler = CreateHandler(
+            playerRegistry,
+            new[] { row },
+            configureBroker: broker => broker.Subscribe<SavedPlayerRegistrationsRestored>(_ => restored++),
+            savedCampaignId: "Campaign_A",
+            loadedCampaignId: "Campaign_B");
+
+        playerRegistry.Verify(registry => registry.AddPlayer(It.IsAny<Player>()), Times.Never);
+        Assert.Equal(1, restored);
+    }
+
     private delegate void TryRestoreCallback(Player input, out Player restored);
 
     // Drives a handler through GameLoaded, then AllGameObjectsRegistered, with the selector returning every row.
@@ -189,7 +207,9 @@ public class SaveGameHandlerTests
         Mock<IPlayerManager> playerRegistry,
         Player[] rows,
         Action<TestMessageBroker>? configureBroker = null,
-        IPlayerPartyRestorer? restorer = null)
+        IPlayerPartyRestorer? restorer = null,
+        string? savedCampaignId = null,
+        string? loadedCampaignId = null)
     {
         var messageBroker = new TestMessageBroker();
         configureBroker?.Invoke(messageBroker);
@@ -209,7 +229,7 @@ public class SaveGameHandlerTests
 
         var handler = new SaveGameHandler(
             messageBroker,
-            new StubSaveManager(SessionWith(rows)),
+            new StubSaveManager(SessionWith(rows, savedCampaignId)),
             new Mock<ICoopSessionProvider>().Object,
             playerRegistry.Object,
             restorer,
@@ -217,7 +237,7 @@ public class SaveGameHandlerTests
             registrationSelector.Object);
 
         messageBroker.Publish(new object(), new GameLoaded(SaveName));
-        messageBroker.Publish(new object(), new AllGameObjectsRegistered());
+        messageBroker.Publish(new object(), new AllGameObjectsRegistered(loadedCampaignId));
 
         return handler;
     }
@@ -273,7 +293,7 @@ public class SaveGameHandlerTests
         }
     }
 
-    private static CoopSession SessionWith(Player[] players)
+    private static CoopSession SessionWith(Player[] players, string? campaignId = null)
     {
         var empty = CoopSession.Empty;
 
@@ -289,6 +309,7 @@ public class SaveGameHandlerTests
             empty.InventoryPlayerData,
             empty.HeroMeetingData,
             empty.AgingPlayerData,
-            empty.NavalPlayerData);
+            empty.NavalPlayerData,
+            campaignId: campaignId);
     }
 }
