@@ -29,7 +29,7 @@ internal sealed class ServerPoller
         return new ServerPoller(() => broker.Publish(peer, message));
     }
 
-    /// <summary>Drains the request and holds its game-thread action on THold until the poller exits on its 2 s deadline.</summary>
+    /// <summary>Drains the request and holds its game-thread action on THold until the poller exits on its blocking timeout.</summary>
     public static ServerPoller ReceiveHeldOn<TRequest, THold>(EnvironmentInstance server, NetPeer peer, TRequest request)
         where TRequest : IMessage
         where THold : IMessage
