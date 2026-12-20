@@ -25,7 +25,7 @@ public interface ILocationNpcRoster : IGameAbstraction
     void RegisterUnconfirmed(LocationCharacter entry, string entryId);
     bool IsUnconfirmed(LocationCharacter entry);
 
-    /// <summary>Confirms an entry the server listed, and forgets its id if only a local clear recorded it.</summary>
+    /// <summary>Confirms an entry the server added or listed, and forgets its id if only a local clear recorded it.</summary>
     void Confirm(LocationCharacter entry);
 
     void Unregister(LocationCharacter entry);

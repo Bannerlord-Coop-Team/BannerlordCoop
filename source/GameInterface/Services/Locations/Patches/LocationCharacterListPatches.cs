@@ -201,10 +201,9 @@ internal class LocationCharacterListPatches
         return new LocationCharacterRemoved(location, entry.Character, entryId, agentAlreadyRemoved: false);
     }
 
-    /// <summary>Adds an entry unless the location already lists its id or is the local prison break's; call on the game
-    /// thread in an AllowedThread scope.
-    /// An ownerless location adds to the list directly, since vanilla AddCharacter dereferences the owner complex
-    /// for heroes; an owned one uses ChangeLocation, which also passes the arrival to a running mission at that location.</summary>
+    /// <summary>Adds an entry unless the location lists its id or is the local prison break's; call on the game thread in an
+    /// AllowedThread scope. An ownerless location adds to the list directly, as vanilla AddCharacter dereferences the owner
+    /// complex for heroes; an owned one uses ChangeLocation, which passes the arrival to a running mission there.</summary>
     internal static void AddEntry(ILocationNpcRoster roster, Location location, LocationCharacter locationCharacter, string entryId)
     {
         if (IsLocalPrisonBreakLocation(location)) return;
@@ -254,9 +253,8 @@ internal class LocationCharacterListPatches
     }
 
     /// <summary>Removes an entry unless the location is the local prison break's; call on the game thread in an
-    /// AllowedThread scope. With notifyMission it uses
-    /// vanilla's ChangeLocation where it can, which passes the exit to a running mission at that location; callers pass
-    /// false when the agent is already gone.</summary>
+    /// AllowedThread scope. With notifyMission it uses vanilla's ChangeLocation where it can, which passes the exit to a
+    /// running mission at that location; callers pass false when the agent is already gone.</summary>
     internal static void RemoveEntry(ILocationNpcRoster roster, Location location, LocationCharacter entry, bool notifyMission)
     {
         // Unregistered last, because the mission's fade inside ChangeLocation reads the entry id.
