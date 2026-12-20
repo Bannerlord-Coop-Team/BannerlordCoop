@@ -2066,6 +2066,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         try
         {
             object received = serializer.Deserialize(serializedPacket);
+            battleBenchmark?.RecordPayloadReceived(received, serializedPacket.Length);
             lock (peerGate)
             {
                 // Admission can change while deserialization is blocked, so do not dispatch a
@@ -2084,18 +2085,30 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                      currentController != controllerId)) return;
 
                 if (controllerId != null && missionContext.IsUpdateStreamIncomplete(controllerId)) return;
+                if (battleBenchmark?.IsRecording == true && mappedPeerControllers.TryGetValue(peer, out string sender))
+                    battleBenchmark.RecordReliableMessagesReceived(sender, received, serializedPacket.Length);
                 if (deliveryMethod == DeliveryMethod.ReliableOrdered && controllerId != null)
                 {
                     direct = receivedDirectStreams.Values.FirstOrDefault(stream =>
                         stream.ControllerId == controllerId && ReferenceEquals(peer, stream.Peer));
                 }
-            }
 
-            battleBenchmark?.RecordPayloadReceived(received, serializedPacket.Length);
-            lock (peerGate)
-            {
-                if (battleBenchmark?.IsRecording == true && mappedPeerControllers.TryGetValue(peer, out string sender))
-                    battleBenchmark.RecordReliableMessagesReceived(sender, received, serializedPacket.Length);
+                // Release calls pass streamId, so their owner already established the queue order. Only the regular direct poller needs this reservation before teardown.
+                if (!streamId.HasValue && received is NetworkSpawnBattleAgents spawn)
+                {
+                    // Reserve the spawn's queue position before a departure can invalidate this peer.
+                    int admittedGeneration = instanceGeneration;
+                    GameThread.EnqueueSafe(() =>
+                    {
+                        lock (peerGate)
+                        {
+                            if (admittedGeneration != instanceGeneration ||
+                                (controllerId != null && missionContext.IsUpdateStreamIncomplete(controllerId))) return;
+                        }
+                        messagePacketHandler.PublishEvent(peer, spawn);
+                    });
+                    return;
+                }
             }
 
             if (received is NetworkMissionDirectStreamStarted streamStart)
@@ -2103,24 +2116,6 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                 // The start marker establishes the stream and is excluded from its payload count.
                 lock (peerGate) AcceptDirectStreamStarted(peer, streamStart);
                 direct = null;
-                return;
-            }
-
-            // Release calls pass streamId, so their owner already established the queue order. Only the regular direct poller needs this reservation before teardown.
-            if (!streamId.HasValue && received is NetworkSpawnBattleAgents spawn)
-            {
-                // Reserve the spawn's queue position before a departure can invalidate this peer.
-                int admittedGeneration;
-                lock (peerGate) admittedGeneration = instanceGeneration;
-                GameThread.EnqueueSafe(() =>
-                {
-                    lock (peerGate)
-                    {
-                        if (admittedGeneration != instanceGeneration ||
-                            (controllerId != null && missionContext.IsUpdateStreamIncomplete(controllerId))) return;
-                    }
-                    messagePacketHandler.PublishEvent(peer, spawn);
-                });
                 return;
             }
 
