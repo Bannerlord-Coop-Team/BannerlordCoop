@@ -1,6 +1,5 @@
 ﻿using Common.Logging;
 using HarmonyLib;
-using GameInterface.Policies;
 using NavalDLC.Missions;
 using NavalDLC.Missions.AI.Behaviors;
 using NavalDLC.Missions.AI.TeamAI;
@@ -107,28 +106,6 @@ internal class NavalShiplessFormationPatch
         instruction.labels.Add(label);
         return label;
     }
-}
-
-// NavalDLC builds its formation behaviours when the first unit arrives.  The engage behaviour assumes that every such
-// formation already has a mission hull, but co-op can briefly add a crew agent before the hull assignment is visible on this
-// client.  Leave the formation without naval behaviours until it has a hull instead of letting the constructor dereference null.
-[HarmonyPatch(typeof(TeamAINavalComponent), nameof(TeamAINavalComponent.OnUnitAddedToFormationForTheFirstTime))]
-[HarmonyPatchCategory(NavalMissionModule.PatchCategory)]
-internal static class NavalShiplessFormationBehaviorPatch
-{
-    [HarmonyPrefix]
-    private static bool Prefix(Formation formation)
-    {
-        if (CallOriginalPolicy.IsOriginalAllowed() || !NavalMissionTracker.IsActiveHere()) return true;
-
-        var shipsLogic = NavalShiplessFormations.ShipsLogic;
-        if (shipsLogic == null || formation?.Team == null) return true;
-
-        bool formationHasShip = NavalShiplessFormations.ShipOf(shipsLogic, formation, out bool lookupKnown) != null;
-        return !ShouldSkip(lookupKnown, formationHasShip);
-    }
-
-    internal static bool ShouldSkip(bool lookupKnown, bool formationHasShip) => lookupKnown && !formationHasShip;
 }
 
 /// <summary>

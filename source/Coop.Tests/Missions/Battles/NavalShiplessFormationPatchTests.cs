@@ -73,31 +73,6 @@ public class NavalShiplessFormationPatchTests
         }
     }
 
-    [Theory]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, false)]
-    [InlineData(false, false, false)]
-    [InlineData(false, true, false)]
-    public void ShiplessFormationBehaviorPatch_SkipsOnlyAKnownShiplessFormation(
-        bool lookupKnown, bool formationHasShip, bool expected)
-    {
-        Assert.Equal(expected, NavalShiplessFormationBehaviorPatch.ShouldSkip(lookupKnown, formationHasShip));
-    }
-
-    [Fact]
-    public void ShiplessFormationBehaviorPatch_BindsToTheNavalTeamCallback()
-    {
-        var harmony = new Harmony("coop.tests.naval.shipless-formation-behavior");
-        try
-        {
-            Assert.Single(harmony.CreateClassProcessor(typeof(NavalShiplessFormationBehaviorPatch)).Patch());
-        }
-        finally
-        {
-            harmony.UnpatchAll(harmony.Id);
-        }
-    }
-
     // R48 review: the three naval behaviours whose weight reads the formation's hull unchecked are all patched.
     [Fact]
     public void BehaviorWeightPatch_TargetsTheThreeUncheckedWeights()

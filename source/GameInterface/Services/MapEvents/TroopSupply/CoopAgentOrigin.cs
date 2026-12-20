@@ -26,6 +26,9 @@ public class CoopAgentOrigin : IAgentOriginBase
     // The CoopTroopSupplier this origin was supplied from, or null for origins built outside a supplier
     // (puppets — PuppetSpawner / ReinforcementFielder): those are counted on their owner's client, never here.
     private readonly CoopTroopSupplier _supplier;
+    // AI naval fleets are assigned to the ally team even when their campaign party is under the player's command or army.
+    // Vanilla derives the spawn team from these two flags before it applies the requested ship formation index.
+    private bool forceIndependentTeam;
     // One-shot removal latch (native PartyGroupAgentOrigin's _isRemoved): 0 = standing, 1 = already counted.
     private int _removedLatch;
     private Banner _banner;
@@ -66,6 +69,7 @@ public class CoopAgentOrigin : IAgentOriginBase
     {
         get
         {
+            if (forceIndependentTeam) return false;
             if (_party == null) return false;
             if (_party != PartyBase.MainParty && _party.Owner != Hero.MainHero)
                 return _party.MapFaction?.Leader == Hero.MainHero;
@@ -77,6 +81,7 @@ public class CoopAgentOrigin : IAgentOriginBase
     {
         get
         {
+            if (forceIndependentTeam) return false;
             MobileParty mobileParty;
             Army army;
             if (_party != null && (mobileParty = _party.MobileParty) != null && (army = mobileParty.Army) != null
@@ -89,6 +94,9 @@ public class CoopAgentOrigin : IAgentOriginBase
             return false;
         }
     }
+
+    /// <summary>Marks this supplied troop for an AI naval fleet so vanilla selects the fleet's ally team at spawn.</summary>
+    public void ForceIndependentTeam() => forceIndependentTeam = true;
 
     public uint FactionColor => _party?.MapFaction != null
         ? _party.MapFaction.Color

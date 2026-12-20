@@ -3,9 +3,11 @@ using Common;
 using Common.Messaging;
 using Coop.Api.Messaging;
 using Common.Network;
+using Common.Util;
 #if DEBUG
 using GameInterface.Services.MapEvents.NavalScenarios;
 #endif
+using GameInterface.Services.MapEvents.TroopSupply;
 using HarmonyLib;
 using Missions;
 using Missions.Battles;
@@ -25,6 +27,19 @@ namespace Coop.Tests.Missions.Battles;
 
 public class NavalNpcFleetSpawnerTests
 {
+    [Fact]
+    public void NavalAiOrigin_ForceIndependentTeamDisablesVanillaPlayerCommandChecks()
+    {
+        var origin = ObjectHelper.SkipConstructor<CoopAgentOrigin>();
+
+        Assert.False(origin.IsIndependentTeamForced);
+
+        origin.ForceIndependentTeam();
+
+        Assert.False(origin.IsUnderPlayersCommand);
+        Assert.False(origin.IsInSameArmyAsPlayer);
+    }
+
     [Theory]
     [InlineData(false, true, true, 2, NavalNpcFleetSpawner.WaitingForHost)]
     [InlineData(false, false, false, 0, NavalNpcFleetSpawner.WaitingForHost)]
