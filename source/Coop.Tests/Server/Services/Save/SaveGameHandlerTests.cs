@@ -14,6 +14,7 @@ using Moq;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Xunit;
 
 namespace Coop.Tests.Server.Services.Save;
@@ -72,6 +73,18 @@ public class SaveGameHandlerTests
         var written = Assert.Single(messageBroker.Messages.GetMessages<CoopSessionWritten>());
         Assert.Equal(SaveName, written.SaveName);
         Assert.True(written.Success);
+    }
+
+    [Fact]
+    public void GameSaved_StoresTheCampaignIdInTheSession()
+    {
+        var messageBroker = new TestMessageBroker();
+        var saveManager = new StubSaveManager(null!);
+        using var handler = CreateSavingHandler(messageBroker, saveManager);
+
+        messageBroker.Publish(new object(), new GameSaved(SaveName, "Campaign_A"));
+
+        Assert.Equal("Campaign_A", Assert.Single(saveManager.WrittenSessions).CampaignId);
     }
 
     [Fact]
@@ -227,6 +240,32 @@ public class SaveGameHandlerTests
         }
     }
 
+    [Theory]
+    [InlineData("Campaign_A", "Campaign_A")]
+    [InlineData(null, "Campaign_B")]
+    [InlineData("oldSave", "Campaign_B")]
+    [InlineData("Campaign_A", null)]
+    public void GameLoaded_SameOrUnknownCampaign_RestoresTheSessionAndItsRow(string? savedCampaignId, string? loadedCampaignId)
+    {
+        var row = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A");
+        var sidecar = SessionWith(new[] { row }, savedCampaignId);
+        var playerRegistry = new Mock<IPlayerManager>();
+        playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>())).Returns(true);
+        var provider = new Mock<ICoopSessionProvider>();
+        provider.SetupProperty(value => value.CoopSession);
+
+        using var handler = CreateHandler(
+            playerRegistry,
+            new[] { row },
+            loadedCampaignId: loadedCampaignId,
+            provider: provider.Object,
+            sidecar: sidecar);
+
+        playerRegistry.Verify(registry => registry.AddPlayer(row), Times.Once);
+        Assert.Same(sidecar.ClanFinance, provider.Object.CoopSession.ClanFinance);
+        Assert.Equal(savedCampaignId, provider.Object.CoopSession.CampaignId);
+    }
+
     private delegate void TryRestoreCallback(Player input, out Player restored);
 
     // Drives a handler through GameLoaded, then AllGameObjectsRegistered, with the selector returning every row.
@@ -254,7 +293,9 @@ public class SaveGameHandlerTests
         }
 
         var registrationSelector = new Mock<ISavedPlayerRegistrationSelector>();
-        registrationSelector.Setup(selector => selector.Select(It.IsAny<IEnumerable<Player>>())).Returns(rows);
+        registrationSelector
+            .Setup(selector => selector.Select(It.IsAny<IEnumerable<Player>>()))
+            .Returns<IEnumerable<Player>>(saved => saved.ToArray());
 
         var handler = new SaveGameHandler(
             messageBroker,
@@ -311,6 +352,7 @@ public class SaveGameHandlerTests
         public string DefaultPath => string.Empty;
         public string FileType => ".json";
         public List<string> WrittenSaveNames { get; } = new List<string>();
+        public List<ICoopSession> WrittenSessions { get; } = new List<ICoopSession>();
 
         public ICoopSession LoadCoopSession(string saveName) => session;
 
@@ -319,6 +361,7 @@ public class SaveGameHandlerTests
             if (writeFailure != null) throw writeFailure;
 
             WrittenSaveNames.Add(saveName);
+            WrittenSessions.Add(session);
         }
     }
 

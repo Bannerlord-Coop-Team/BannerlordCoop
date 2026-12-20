@@ -136,7 +136,7 @@ internal class SaveGameHandler : IHandler
     private void Handle_GameLoaded(MessagePayload<GameLoaded> obj)
     {
         var loaded = saveManager.LoadCoopSession(obj.What.SaveName);
-        // Checked before the provider sees it, so another campaign's data reaches no reader, join snapshot or next save.
+        // Checked before the provider sees it, so a detected mismatch leaves nothing from the other campaign for readers, the join snapshot or the next save.
         if (loaded != null && !BelongsToLoadedCampaign(loaded, obj.What.CampaignId)) loaded = null;
         var empty = CoopSession.Empty;
 
@@ -191,10 +191,9 @@ internal class SaveGameHandler : IHandler
         var playerCount = loaded.Players?.Length ?? 0;
         if (IsUnknownCampaign(savedCampaignId) || IsUnknownCampaign(loadedCampaignId))
         {
-            if (playerCount > 0)
-                Logger.Warning(
-                    "Restoring the co-op session for save {SaveName} without a campaign check: campaign id saved {SavedCampaignId}, loaded {LoadedCampaignId}",
-                    loaded.UniqueGameId, savedCampaignId, loadedCampaignId);
+            Logger.Warning(
+                "Restoring the co-op session for save {SaveName} ({Count} saved registrations) without a campaign check: campaign id saved {SavedCampaignId}, loaded {LoadedCampaignId}",
+                loaded.UniqueGameId, playerCount, savedCampaignId, loadedCampaignId);
             return true;
         }
 
