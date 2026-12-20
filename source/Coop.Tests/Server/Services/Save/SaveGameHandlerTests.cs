@@ -6,6 +6,7 @@ using Coop.Core.Server.Services.Save.Messages;
 using GameInterface.CoopSessionData;
 using GameInterface.CoopSessionData.Save.Data;
 using GameInterface.Registry.Messages;
+using GameInterface.Services.Clans;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
@@ -249,6 +250,7 @@ public class SaveGameHandlerTests
     {
         var row = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A");
         var sidecar = SessionWith(new[] { row }, savedCampaignId);
+        sidecar.ClanFinance[LiveHeroId] = new ClanFinanceSettings("Clan_One", LiveHeroId, 600);
         var playerRegistry = new Mock<IPlayerManager>();
         playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>())).Returns(true);
         var provider = new Mock<ICoopSessionProvider>();
@@ -262,7 +264,7 @@ public class SaveGameHandlerTests
             sidecar: sidecar);
 
         playerRegistry.Verify(registry => registry.AddPlayer(row), Times.Once);
-        Assert.Same(sidecar.ClanFinance, provider.Object.CoopSession.ClanFinance);
+        Assert.Equal(600, provider.Object.CoopSession.ClanFinance[LiveHeroId].DailyPayment);
         Assert.Equal(savedCampaignId, provider.Object.CoopSession.CampaignId);
     }
 

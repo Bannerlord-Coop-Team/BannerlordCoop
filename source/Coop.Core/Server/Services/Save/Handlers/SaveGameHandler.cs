@@ -188,7 +188,7 @@ internal class SaveGameHandler : IHandler
     private static bool BelongsToLoadedCampaign(ICoopSession loaded, string loadedCampaignId)
     {
         var savedCampaignId = loaded.CampaignId;
-        var playerCount = loaded.Players?.Length ?? 0;
+        var playerCount = loaded.Players?.Count(player => player != null) ?? 0;
         if (IsUnknownCampaign(savedCampaignId) || IsUnknownCampaign(loadedCampaignId))
         {
             Logger.Warning(
