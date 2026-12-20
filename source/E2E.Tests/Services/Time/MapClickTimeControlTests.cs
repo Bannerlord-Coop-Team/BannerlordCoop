@@ -54,7 +54,7 @@ public class MapClickTimeControlTests : IDisposable
         ConnectPlayer();
         SetServerTimeControl(TimeControlEnum.Pause);
 
-        ClickMap(isDoubleClick: false);
+        WithMapScreen(mapScreen => mapScreen.HandleClickTimeChange(isDoubleClick: false));
 
         Server.Call(() => Assert.Equal(TimeControlEnum.Play_1x, Server.Resolve<ITimeControlInterface>().GetTimeControl()));
         foreach (var client in environment.Clients)
@@ -71,7 +71,12 @@ public class MapClickTimeControlTests : IDisposable
         ConnectPlayer();
         SetServerTimeControl(TimeControlEnum.Play_1x);
 
-        ClickMap(isDoubleClick: true);
+        WithMapScreen(mapScreen =>
+        {
+            // Mode 2 would keep normal speed even without the patch.
+            Assert.InRange(TaleWorlds.MountAndBlade.BannerlordConfig.MapDoubleClickBehavior, 0, 1);
+            mapScreen.HandleClickTimeChange(isDoubleClick: true);
+        });
 
         Server.Call(() => Assert.Equal(TimeControlEnum.Play_1x, Server.Resolve<ITimeControlInterface>().GetTimeControl()));
         foreach (var client in environment.Clients)
@@ -81,8 +86,8 @@ public class MapClickTimeControlTests : IDisposable
         }
     }
 
-    // HandleClickTimeChange is the vanilla helper MapScreen's map and parley clicks call after a travel order
-    private void ClickMap(bool isDoubleClick)
+    // Exercise the Harmony patch without building the map UI.
+    private void WithMapScreen(Action<MapScreen> click)
     {
         // HandleClickTimeChange reads BannerlordConfig, whose static initializer asks the native layer for the system language
         var disabledMethods = new[] { AccessTools.Method(typeof(TaleWorlds.Engine.Utilities), nameof(TaleWorlds.Engine.Utilities.GetSystemLanguage)) };
@@ -90,13 +95,7 @@ public class MapClickTimeControlTests : IDisposable
         Client.Call(() =>
         {
             var mapScreen = (MapScreen)RuntimeHelpers.GetUninitializedObject(typeof(MapScreen));
-            if (isDoubleClick)
-            {
-                // Mode 2 would keep normal speed even without the patch.
-                Assert.InRange(TaleWorlds.MountAndBlade.BannerlordConfig.MapDoubleClickBehavior, 0, 1);
-            }
-
-            mapScreen.HandleClickTimeChange(isDoubleClick);
+            click(mapScreen);
 
             Assert.False(AllowedThread.IsThisThreadAllowed());
         }, disabledMethods);
