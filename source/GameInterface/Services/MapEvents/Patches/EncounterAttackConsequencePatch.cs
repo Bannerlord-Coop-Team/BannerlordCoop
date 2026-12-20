@@ -9,11 +9,14 @@ using HarmonyLib;
 using Helpers;
 using Serilog;
 using System;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Siege;
+using TaleWorlds.Core;
 
 namespace GameInterface.Services.MapEvents.Patches;
 
@@ -50,6 +53,14 @@ internal class EncounterAttackConsequencePatch
             Logger.Warning("Client tried to start attack mission, but PlayerEncounter.Battle was null");
             return false;
         }
+
+        // Vanilla resolves an assault immediately when the opposite siege side has no healthy parties. Letting
+        // that branch run sends the resulting victory through the normal authoritative battle-state path.
+        var playerSiege = PlayerSiege.PlayerSiegeEvent;
+        if (battle.IsSiegeAssault && playerSiege != null &&
+            !playerSiege.GetSiegeEventSide(PlayerSiege.PlayerSide.GetOppositeSide())
+                .GetInvolvedPartiesForEventType().Any(party => party.NumberOfHealthyMembers > 0))
+            return true;
 
         // Naval village raids are single player for now, so vanilla opens its ship and troop selection and
         // NavalRaidMissionPatches has the server claim the battle before the mission opens

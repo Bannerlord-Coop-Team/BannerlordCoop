@@ -26,13 +26,16 @@ using GameInterface.Services.Players;
 using GameInterface.Services.SiegeEvents;
 using GameInterface.Services.SiegeEvents.Interfaces;
 using GameInterface.Services.SiegeEvents.Messages;
+using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using Helpers;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -548,6 +551,53 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
     }
 
     [Fact]
+    public void EmptySiegeDefense_LeadAssaultResolvesToSettlementTaken()
+    {
+        var (settlementId, partyId, mapEventId) = CreateEmptyDefenderAssault();
+        var client = Clients.First();
+        var observer = Clients.Last();
+        StageEmptyDefenderAssaultClient(client, settlementId, partyId);
+
+        client.NetworkSentMessages.Clear();
+        observer.NetworkSentMessages.Clear();
+        using var menuSwitches = CreateMenuSwitchRecorder();
+        PlayerEncounterState? encounterState = null;
+        var blockedDelivery = AccessTools.Method(
+            typeof(E2E.Tests.Environment.TestNetworkRouter),
+            nameof(E2E.Tests.Environment.TestNetworkRouter.SendReliablePayload),
+            new[] { typeof(LiteNetLib.NetPeer), typeof(LiteNetLib.NetPeer), typeof(byte[]) });
+        MapEvent? localBattle = null;
+        client.Call(() =>
+        {
+            Assert.NotNull(PlayerSiege.PlayerSiegeEvent);
+            Assert.True(PlayerEncounter.Battle.IsSiegeAssault);
+            Assert.Equal(BattleSideEnum.Attacker, PlayerEncounter.Current.PlayerSide);
+            localBattle = PlayerEncounter.Battle;
+
+            var attack = AccessTools.Method(typeof(MenuHelper), nameof(MenuHelper.EncounterAttackConsequence));
+            attack.Invoke(null, new object[] { new MenuCallbackArgs(Campaign.Current.CurrentMenuContext, null) });
+            Assert.Equal(BattleState.AttackerVictory, localBattle.BattleState);
+            encounterState = PlayerEncounter.Current?.EncounterState;
+        }, BattleResultDisabledMethods
+            .Append(AccessTools.Method(typeof(BeHostileAction), nameof(BeHostileAction.ApplyEncounterHostileAction)))
+            .Append(blockedDelivery)
+            .ToList());
+
+        var battleStateRequest = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkChangeBattleState>());
+        Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkStartAttackMission>());
+        Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkStartSiegeMission>());
+        Assert.Empty(observer.NetworkSentMessages.GetMessages<NetworkStartAttackMission>());
+        Assert.Empty(observer.NetworkSentMessages.GetMessages<NetworkStartSiegeMission>());
+        Assert.True(menuSwitches.MenusFor(client).LastOrDefault() == "menu_settlement_taken",
+            $"menu={menuSwitches.MenusFor(client).LastOrDefault()} encounterState={encounterState}");
+
+        Server.SimulateMessage(client.NetPeer, battleStateRequest, markGameThread: true);
+        AssertMapEventRemoved(Server, mapEventId);
+        foreach (var instance in Clients)
+            AssertMapEventRemoved(instance, mapEventId);
+    }
+
+    [Fact]
     public void OrderAttackFallback_PreservesVisibilityLeaveTypeAndText()
     {
         var battle = CreateServerMapEvent();
@@ -1013,6 +1063,98 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         {
             AssertPartyState(client, woundedPartyId, expectMapEvent: false, expectCamp: false);
         }
+    }
+
+    private (string settlementId, string partyId, string mapEventId) CreateEmptyDefenderAssault()
+    {
+        var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        var townId = TestEnvironment.CreateRegisteredObject<Town>();
+        var ownerPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        string? mapEventId = null;
+        TestEnvironment.AssertField<Town, bool>(nameof(Town._isCastle), true, townId);
+
+        var disabled = MapEventDisabledMethods.Concat(SiegeCreationDisabledMethods)
+            .Append(AccessTools.Method(typeof(DefaultCombatSimulationModel), nameof(DefaultCombatSimulationModel.GetSettlementAdvantage)))
+            .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddMapEventParties)))
+            .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddInsideSettlementParties)))
+            .ToList();
+        Server.Call(() =>
+        {
+            var settlement = Server.GetRegisteredObject<Settlement>(settlementId);
+            var owner = Server.GetRegisteredObject<MobileParty>(ownerPartyId);
+            var party = Server.GetRegisteredObject<MobileParty>(partyId);
+            CreateReplicableSiegeEvent(settlement, party);
+            settlement.SetSettlementComponent(Server.GetRegisteredObject<Town>(townId));
+            Assert.True(Server.ObjectManager.TryGetId(owner.ActualClan, out var ownerClanId));
+            TestEnvironment.AssertReferenceField<Town, Clan>(nameof(Town._ownerClan), townId, ownerClanId);
+            VillageHostileFactionStanceHelper.ApplyWarStance(owner.MapFaction, party.MapFaction);
+            SiegeAssaultEventComponent.CreateSiegeAssaultMapEvent(party.Party, settlement.Party);
+        }, disabled);
+
+        foreach (var instance in Clients.Append(Server))
+        {
+            instance.Call(() =>
+            {
+                var settlement = instance.GetRegisteredObject<Settlement>(settlementId);
+                var party = instance.GetRegisteredObject<MobileParty>(partyId);
+                foreach (var mapEventParty in settlement.Party.MapEvent.DefenderSide.Parties)
+                {
+                    mapEventParty.Party.MemberRoster.Clear();
+                    mapEventParty._roster.Clear();
+                }
+
+                Assert.Empty(settlement.Party.MapEvent.DefenderSide.Parties
+                    .SelectMany(mapEventParty => mapEventParty.Troops)
+                    .Where(troop => !troop.IsWounded && !troop.IsKilled));
+                party._besiegerCamp = settlement.SiegeEvent.BesiegerCamp;
+            });
+        }
+
+        string? heroId = null;
+        string? clanId = null;
+        string? characterObjectId = null;
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(partyId);
+            Assert.True(Server.ObjectManager.TryGetId(party.Party.MapEvent, out mapEventId));
+            Assert.True(Server.ObjectManager.TryGetId(party.LeaderHero, out heroId));
+            Assert.True(Server.ObjectManager.TryGetId(party.ActualClan, out clanId));
+            Assert.True(Server.ObjectManager.TryGetId(party.LeaderHero.CharacterObject, out characterObjectId));
+        });
+
+        RegisterAsPlayerParty("PlayerOne", heroId!, partyId, clanId!, characterObjectId!);
+        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), "PlayerOne");
+        return (settlementId, partyId, mapEventId!);
+    }
+
+    private static void AssertMapEventRemoved(EnvironmentInstance instance, string mapEventId)
+    {
+        instance.Call(() =>
+            Assert.False(instance.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _),
+                $"MapEvent {mapEventId} should be finalized/removed on {instance.GetType().Name}"));
+    }
+
+    private void StageEmptyDefenderAssaultClient(EnvironmentInstance client, string settlementId, string partyId)
+    {
+        client.Call(() =>
+        {
+            var party = client.GetRegisteredObject<MobileParty>(partyId);
+            var settlement = client.GetRegisteredObject<Settlement>(settlementId);
+            Campaign.Current.MainParty = party;
+            Game.Current.PlayerTroop = party.LeaderHero.CharacterObject;
+            Campaign.Current.MapStateData ??= new MapStateData();
+            var starter = new CampaignGameStarter(Campaign.Current.GameMenuManager, Campaign.Current.ConversationManager);
+            starter.AddGameMenu("encounter", "Encounter", new EncounterGameMenuBehavior().game_menu_encounter_on_init);
+            starter.AddGameMenu("menu_settlement_taken", "Settlement taken", _ => { });
+            var state = Game.Current.GameStateManager.CreateState<MapState>();
+            state._menuContext = Game.Current.ObjectManager.CreateObject<MenuContext>();
+            state._menuContext.GameMenu = Campaign.Current.GameMenuManager.GetGameMenu("encounter");
+            Game.Current.GameStateManager._gameStates.Add(state);
+            PlayerEncounter.Init();
+            PlayerEncounter.Current.EncounterState = PlayerEncounterState.Wait;
+            Assert.Same(settlement.Party.MapEvent, PlayerEncounter.Battle);
+        });
     }
 
     private void SetMapEventType(string mapEventId, MapEvent.BattleTypes battleType)
