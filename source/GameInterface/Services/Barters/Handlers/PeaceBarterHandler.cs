@@ -104,7 +104,6 @@ internal sealed class PeaceBarterHandler : IHandler
         Hero playerHero = null;
         BarterPlayerContext playerContext = null;
         var mutationApplied = false;
-        var mapPartyHoldAcquired = false;
         try
         {
             if (!TryResolveContext(
@@ -140,27 +139,6 @@ internal sealed class PeaceBarterHandler : IHandler
             {
                 Reject(peer, request, playerHero.Gold, "The peace offer is not acceptable.");
                 return;
-            }
-
-            // A client-side conversation, such as Telepathy, does not create the server hold. Acquire
-            // one after the offer is validated so this request remains exclusive while it is applied.
-            if ((PeaceConversationContext)request.Context == PeaceConversationContext.MapParty &&
-                !conversationPartyTracker.TryGetEngagement(peer, out _))
-            {
-                if (!objectManager.TryGetId(playerParty, out var playerPartyId) ||
-                    !ConversationPartyHold.TryEngage(
-                        conversationPartyTracker,
-                        peer,
-                        playerPartyId,
-                        targetParty.MobileParty,
-                        request.ContextId,
-                        engagerIsDefender: false))
-                {
-                    Reject(peer, request, playerHero.Gold, NetworkPeaceBarterResult.InactiveEncounterReason);
-                    return;
-                }
-
-                mapPartyHoldAcquired = true;
             }
 
             try
@@ -206,8 +184,6 @@ internal sealed class PeaceBarterHandler : IHandler
         }
         finally
         {
-            if (mapPartyHoldAcquired)
-                ConversationPartyHold.EndEngagement(conversationPartyTracker, peer);
             playerContext?.Dispose();
         }
     }
@@ -261,10 +237,17 @@ internal sealed class PeaceBarterHandler : IHandler
                 targetPartyBase.LeaderHero != targetHero ||
                 playerMobileParty.MapEvent != null ||
                 targetPartyBase.MobileParty.MapEvent != null ||
-                !objectManager.TryGetId(playerParty, out var playerPartyId) ||
-                (conversationPartyTracker.TryGetEngagement(peer, out var engagement) &&
-                 (engagement.PartyId != request.ContextId ||
-                  engagement.EngagerPartyId != playerPartyId)))
+                !objectManager.TryGetId(playerParty, out var playerPartyId))
+            {
+                reason = NetworkPeaceBarterResult.InactiveEncounterReason;
+                return false;
+            }
+
+            // A client-only conversation, such as Telepathy, has no server hold, so a missing engagement is allowed.
+            var heldByOtherPlayer = conversationPartyTracker.IsEngagedByOther(request.ContextId, peer);
+            var engagedElsewhere = conversationPartyTracker.TryGetEngagement(peer, out var engagement) &&
+                (engagement.PartyId != request.ContextId || engagement.EngagerPartyId != playerPartyId);
+            if (heldByOtherPlayer || engagedElsewhere)
             {
                 reason = NetworkPeaceBarterResult.InactiveEncounterReason;
                 return false;
