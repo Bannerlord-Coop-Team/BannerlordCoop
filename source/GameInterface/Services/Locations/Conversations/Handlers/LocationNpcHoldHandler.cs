@@ -2,6 +2,7 @@ using Common;
 using Common.Logging;
 using Coop.Api.Messaging;
 using GameInterface.Services.Locations.Messages.Conversation;
+using GameInterface.Services.Locations.Patches;
 using GameInterface.Services.ObjectManager;
 using Serilog;
 using System.Linq;
@@ -80,15 +81,13 @@ internal class LocationNpcHoldHandler : IHandler
             {
                 if (entry?.Character != character) continue;
 
-                foreach (var agent in mission.Agents)
-                {
-                    if (agent.Origin != entry.AgentOrigin) continue;
+                var agent = LocationCharacterGuardPatches.FindBoundAgent(mission, entry);
+                if (agent == null) continue;
 
-                    agent.SetIsAIPaused(paused);
-                    Logger.Information("[LocationNpc] {Action} NPC {Character} for a remote conversation",
-                        paused ? "Held" : "Released", characterId);
-                    return;
-                }
+                agent.SetIsAIPaused(paused);
+                Logger.Information("[LocationNpc] {Action} NPC {Character} for a remote conversation",
+                    paused ? "Held" : "Released", characterId);
+                return;
             }
         }, context: nameof(SetNpcPaused));
     }
