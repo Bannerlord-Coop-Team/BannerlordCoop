@@ -135,7 +135,7 @@ public class SaveGameHandlerTests
 
         using var handler = CreateHandler(
             playerRegistry,
-            new[] { first, second },
+            SessionWith(new[] { first, second }),
             configureBroker: broker => broker.Subscribe<SavedPlayerRegistrationsRestored>(
                 _ => order.Add("restored")));
 
@@ -167,7 +167,7 @@ public class SaveGameHandlerTests
 
         using var handler = CreateHandler(
             playerRegistry,
-            new[] { first, broken, third },
+            SessionWith(new[] { first, broken, third }),
             restorer: restorer.Object);
 
         Assert.Collection(registered,
@@ -191,7 +191,7 @@ public class SaveGameHandlerTests
         restorer.Setup(value => value.TryRestore(declined, out declined)).Returns(false);
         restorer.Setup(value => value.TryRestore(next, out restored)).Returns(true);
 
-        using var handler = CreateHandler(playerRegistry, new[] { declined, next }, restorer: restorer.Object);
+        using var handler = CreateHandler(playerRegistry, SessionWith(new[] { declined, next }), restorer: restorer.Object);
 
         Assert.Same(restored, Assert.Single(registered));
     }
@@ -205,9 +205,8 @@ public class SaveGameHandlerTests
 
         using var handler = CreateHandler(
             playerRegistry,
-            new[] { row },
+            SessionWith(new[] { row }, "Campaign_A"),
             configureBroker: broker => broker.Subscribe<SavedPlayerRegistrationsRestored>(_ => restored++),
-            savedCampaignId: "Campaign_A",
             loadedCampaignId: "Campaign_B");
 
         playerRegistry.Verify(registry => registry.AddPlayer(It.IsAny<Player>()), Times.Never);
@@ -219,19 +218,20 @@ public class SaveGameHandlerTests
     {
         var row = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A");
         var sidecar = SessionWith(new[] { row }, "Campaign_A");
+        sidecar.ClanFinance[LiveHeroId] = new ClanFinanceSettings("Clan_One", LiveHeroId, 600);
         var provider = new Mock<ICoopSessionProvider>();
         provider.SetupProperty(value => value.CoopSession);
 
         using var handler = CreateHandler(
             new Mock<IPlayerManager>(),
-            new[] { row },
-            savedCampaignId: "Campaign_A",
+            sidecar,
             loadedCampaignId: "Campaign_B",
-            provider: provider.Object,
-            sidecar: sidecar);
+            provider: provider.Object);
 
+        provider.VerifySet(value => value.CoopSession = It.IsAny<ICoopSession>(), Times.Once);
         var session = provider.Object.CoopSession;
         Assert.Empty(session.Players);
+        Assert.Empty(session.ClanFinance);
         Assert.Null(session.CampaignId);
         // Every per-player block must be a fresh one, never the other campaign's instance.
         foreach (var property in typeof(ICoopSession).GetProperties())
@@ -258,10 +258,9 @@ public class SaveGameHandlerTests
 
         using var handler = CreateHandler(
             playerRegistry,
-            new[] { row },
+            sidecar,
             loadedCampaignId: loadedCampaignId,
-            provider: provider.Object,
-            sidecar: sidecar);
+            provider: provider.Object);
 
         playerRegistry.Verify(registry => registry.AddPlayer(row), Times.Once);
         Assert.Equal(600, provider.Object.CoopSession.ClanFinance[LiveHeroId].DailyPayment);
@@ -270,16 +269,14 @@ public class SaveGameHandlerTests
 
     private delegate void TryRestoreCallback(Player input, out Player restored);
 
-    // Drives a handler through GameLoaded, then AllGameObjectsRegistered, with the selector returning every row.
+    // Drives a handler through GameLoaded, then AllGameObjectsRegistered, with the selector returning every row it is given.
     private static SaveGameHandler CreateHandler(
         Mock<IPlayerManager> playerRegistry,
-        Player[] rows,
+        ICoopSession sidecar,
         Action<TestMessageBroker>? configureBroker = null,
         IPlayerPartyRestorer? restorer = null,
-        string? savedCampaignId = null,
         string? loadedCampaignId = null,
-        ICoopSessionProvider? provider = null,
-        ICoopSession? sidecar = null)
+        ICoopSessionProvider? provider = null)
     {
         var messageBroker = new TestMessageBroker();
         configureBroker?.Invoke(messageBroker);
@@ -301,7 +298,7 @@ public class SaveGameHandlerTests
 
         var handler = new SaveGameHandler(
             messageBroker,
-            new StubSaveManager(sidecar ?? SessionWith(rows, savedCampaignId)),
+            new StubSaveManager(sidecar),
             provider ?? new Mock<ICoopSessionProvider>().Object,
             playerRegistry.Object,
             restorer,

@@ -12,11 +12,11 @@ namespace GameInterface.Services.Save.Patches;
 [HarmonyPatch(typeof(Game), "Save")]
 class SavePatches
 {
-    static bool Prefix(Game __instance, ref string saveName)
+    internal static bool Prefix(Game __instance, ref string saveName)
     {
         if (ModInformation.IsServer)
         {
-            MessageBroker.Instance.Publish(__instance, new GameSaved(saveName, Campaign.Current?.UniqueGameId));
+            MessageBroker.Instance.Publish(__instance, new GameSaved(saveName, (__instance.GameType as Campaign)?.UniqueGameId));
         }
 
         return true;

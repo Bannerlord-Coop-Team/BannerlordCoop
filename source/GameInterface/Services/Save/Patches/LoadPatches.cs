@@ -12,7 +12,7 @@ namespace GameInterface.Services.Save.Patches;
 [HarmonyPatch(typeof(SaveManager), "Load", new Type[] { typeof(string), typeof(ISaveDriver), typeof(bool) })]
 internal class LoadPatches
 {
-    static void Postfix(Game __instance, ref LoadResult __result, ref string saveName)
+    internal static void Postfix(Game __instance, ref LoadResult __result, ref string saveName)
     {
         if (__result.Successful)
         {
