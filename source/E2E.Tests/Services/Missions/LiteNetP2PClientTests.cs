@@ -130,7 +130,7 @@ public class LiteNetP2PClientTests
         relayNetwork
             .Setup(network => network.SendAll(It.IsAny<IPacket>()))
             .Callback<IPacket>(packet => routeOrder.Enqueue(
-                serializer.Deserialize(((RelayPacket)packet).Payload) is NetworkMissionRelayBarrier ? "barrier" : "relay"));
+                serializer.Deserialize(((RelayPacket)packet).Payload) is NetworkMissionDirectStreamStarted ? "barrier" : "relay"));
         missionContext
             .Setup(context => context.MapPeer(controllerId, It.IsAny<NetPeer>()))
             .Callback<string, NetPeer>((_, _) => routeOrder.Enqueue("map"));
@@ -248,21 +248,19 @@ public class LiteNetP2PClientTests
     }
 
     [Fact]
-    public void DirectSpawnAfterRelayMarker_IsCountedBeforeFallbackDeployment()
+    public void PromotionBeforeRelayStartsAndCountsDirectStream()
     {
         using var link = new PromotionFixture();
-        link.Promote();
-        link.DeliverRelay();
-        link.DeliverDirect();
-        link.SendSecondSpawn();
+        link.ConnectDirect();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
         link.DeliverDirect();
 
         link.FallBack();
-        link.Send(new NetworkBattleDeploymentFinished("sender"));
-        link.RelayDelivery = Task.Run(link.DeliverRelay);
+        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
+        link.DeliverRelay();
 
-        Assert.True(link.RelayDelivery.Wait(TimeSpan.FromSeconds(5)));
-        link.AssertAppliedOrder("spawn", "second spawn", "deployment");
+        link.AssertOrder("deployment", "activation");
+        Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
     }
 
     [Fact]
@@ -391,6 +389,7 @@ public class LiteNetP2PClientTests
         if (awaitingMembership) link.AnnounceSender();
 
         link.AssertOrder("spawn", "second spawn", "deployment");
+        Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
     }
 
     [Theory]
@@ -457,7 +456,7 @@ public class LiteNetP2PClientTests
         link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
         link.DeliverDirect();
         Assert.True(link.ReceiverContext.TryGetPeer("sender", out _));
-        link.AdvanceDirectWait(LiteNetP2PClient.RelayBarrierTimeout);
+        link.AdvanceDirectWait(LiteNetP2PClient.RelayMarkerTimeout);
         link.Receiver.Update(TimeSpan.Zero);
 
         Assert.False(link.ReceiverContext.TryGetPeer("sender", out _));
@@ -473,7 +472,7 @@ public class LiteNetP2PClientTests
         using var link = new PromotionFixture();
         link.Promote();
         link.Send(new NetworkBattleDeploymentFinished("sender"));
-        link.AdvanceDirectWait(LiteNetP2PClient.RelayBarrierTimeout);
+        link.AdvanceDirectWait(LiteNetP2PClient.RelayMarkerTimeout);
         link.DeliverDirect();
         link.Receiver.Update(TimeSpan.Zero);
         link.DeliverRelay();
@@ -571,6 +570,13 @@ public class LiteNetP2PClientTests
                     new ReliableMessageBatcher<string>(serializer), () => new ReceivePathDiagnostics());
         }
 
+        public void ConnectDirect()
+        {
+            GetPendingPeerControllers(sender)[outgoing] = "receiver";
+            GetPeerCredentials(sender)[outgoing] = receiverCredential;
+            sender.OnPeerConnected(outgoing);
+        }
+
         public void Promote()
         {
             Send(codec.Encode(new[] { first }, SpawnBatchPurpose.Deployment).Single());
@@ -578,10 +584,10 @@ public class LiteNetP2PClientTests
             GetPendingPeerControllers(sender)[outgoing] = "receiver";
             GetPeerCredentials(sender)[outgoing] = receiverCredential;
             sender.OnPeerConnected(outgoing);
-            var marker = serializer.Deserialize<NetworkMissionRelayBarrier>(Assert.Single(direct));
+            var marker = serializer.Deserialize<NetworkMissionDirectStreamStarted>(Assert.Single(direct));
             Assert.NotEqual(Guid.Empty, marker.Id);
             Assert.Equal("sender", marker.ControllerId);
-            Assert.Equal(marker.Id, serializer.Deserialize<NetworkMissionRelayBarrier>(forwarded.Last().Payload).Id);
+            Assert.Equal(marker.Id, serializer.Deserialize<NetworkMissionDirectStreamStarted>(forwarded.Last().Payload).Id);
         }
 
         public void AnnounceSender() =>
@@ -600,7 +606,7 @@ public class LiteNetP2PClientTests
             int DirectCount() => direct.Count + directReconnect.Count;
 
             int CountRelayedMessages() =>
-                forwarded.Count(packet => serializer.Deserialize(packet.Payload) is not NetworkMissionRelayBarrier &&
+                forwarded.Count(packet => serializer.Deserialize(packet.Payload) is not NetworkMissionDirectStreamStarted &&
                     serializer.Deserialize(packet.Payload) is not NetworkMissionDirectStreamEnded);
         }
 
@@ -674,20 +680,8 @@ public class LiteNetP2PClientTests
 
         public void AssertOrder(params string[] expected)
         {
-            int previousThread = GameThread.Instance.GameThreadId;
-            GameThread.Instance.MarkGameThread();
-            try
-            {
-                Receiver.Update(TimeSpan.Zero);
-                GameThread.Instance.Update(TimeSpan.Zero);
-                GameThread.Instance.Update(TimeSpan.Zero);
-                Assert.Equal(expected, published);
-                Assert.Equal(expected, applied);
-            }
-            finally
-            {
-                GameThread.Instance.RestoreGameThread(previousThread);
-            }
+            AssertAppliedOrder(expected);
+            Assert.Equal(expected, published);
         }
 
         public void AssertAppliedOrder(params string[] expected)
