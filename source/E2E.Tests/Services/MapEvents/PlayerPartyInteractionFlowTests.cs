@@ -4371,8 +4371,11 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         Server.PumpGameThread();
     }
 
-    [Fact]
-    public void NpcPeaceBarter_ActiveHostileEncounter_AppliesPaymentPeaceAndReleasesConversation()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NpcPeaceBarter_ActiveHostileEncounter_AppliesPaymentPeaceAndHandlesConversationHold(
+        bool serverHoldsConversation)
     {
         const int initialPlayerGold = 1_000_000;
         const int initialTargetGold = 40;
@@ -4399,14 +4402,23 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             targetHero.Gold = initialTargetGold;
             VillageHostileFactionStanceHelper.ApplyWarStance(playerHero.MapFaction, targetHero.MapFaction);
             Assert.True(FactionManager.IsAtWarAgainstFaction(playerHero.MapFaction, targetHero.MapFaction));
-            targetParty.SetMoveEngageParty(playerParty, MobileParty.NavigationType.Default);
-            Assert.True(ConversationPartyHold.TryEngage(
-                Server.Resolve<ConversationPartyTracker>(),
-                client.NetPeer,
-                playerPartyId,
-                targetParty,
-                targetPartyId,
-                engagerIsDefender: true));
+            Assert.True(targetParty.IsActive);
+            Assert.Equal(targetHero, targetParty.LeaderHero);
+            if (serverHoldsConversation)
+            {
+                targetParty.SetMoveEngageParty(playerParty, MobileParty.NavigationType.Default);
+                Assert.True(ConversationPartyHold.TryEngage(
+                    Server.Resolve<ConversationPartyTracker>(),
+                    client.NetPeer,
+                    playerPartyId,
+                    targetParty,
+                    targetPartyId,
+                    engagerIsDefender: true));
+            }
+            else
+            {
+                Assert.False(Server.Resolve<ConversationPartyTracker>().TryGetEngagement(client.NetPeer, out _));
+            }
         });
         TestEnvironment.FlushCoalescer();
 
