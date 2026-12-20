@@ -29,7 +29,7 @@ internal sealed class ServerPoller
         return new ServerPoller(() => broker.Publish(peer, message));
     }
 
-    /// <summary>Drains the request and holds its game-thread action on THold until the poller exits.</summary>
+    /// <summary>Drains the request and holds its game-thread action on THold until the poller exits on its 2 s deadline.</summary>
     public static ServerPoller ReceiveHeldOn<TRequest, THold>(EnvironmentInstance server, NetPeer peer, TRequest request)
         where TRequest : IMessage
         where THold : IMessage
@@ -42,7 +42,7 @@ internal sealed class ServerPoller
         var broker = server.Resolve<IMessageBroker>();
         broker.Subscribe<THold>(Hold);
         // The poller's wait starts when it queues the action, so a short deadline could expire before DrainNext claims it.
-        // The longest active limit wins, and the held poller still times out on it, within TryJoin's wait.
+        // The held poller still times out on it, within TryJoin's wait.
         using var claimMargin = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), HeldDeadline);
         try
         {

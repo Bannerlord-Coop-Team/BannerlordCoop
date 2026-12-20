@@ -65,8 +65,7 @@ public class ExpiredClientRequestTests : MapEventTestBase
         Server.NetworkSentMessages.Clear();
         Server.Call(() =>
         {
-            using (ServerPoller.LimitDeadline())
-                ServerPoller.ReceiveHeldOn<NetworkMapEventFinalizeAttempted, MapEventFinalized>(Server, client.NetPeer, request).AssertReturned();
+            ServerPoller.ReceiveHeldOn<NetworkMapEventFinalizeAttempted, MapEventFinalized>(Server, client.NetPeer, request).AssertReturned();
 
             RunQueuedActions(Server);
         }, MapEventDisabledMethods);
@@ -156,7 +155,6 @@ public class ExpiredClientRequestTests : MapEventTestBase
         Server.NetworkSentMessages.Clear();
         Server.Call(() =>
         {
-            using var shortTimeout = ServerPoller.LimitDeadline();
             var party = Server.GetRegisteredObject<MobileParty>(partyId).Party;
             // The add comes after the join claims the reply. Hold it until the poller times out to check that the claim wins.
             ServerPoller.ReceiveHeldOn<NetworkRequestJoinBattle, MapEventPartyBattlePartyAdded>(Server, client.NetPeer, request)
@@ -203,8 +201,7 @@ public class ExpiredClientRequestTests : MapEventTestBase
         Server.NetworkSentMessages.Clear();
         Server.Call(() =>
         {
-            using (ServerPoller.LimitDeadline())
-                ServerPoller.ReceiveHeldOn<NetworkRequestLeaveBattle, PartyBehaviorChangeAttempted>(Server, client.NetPeer, request).AssertReturned();
+            ServerPoller.ReceiveHeldOn<NetworkRequestLeaveBattle, PartyBehaviorChangeAttempted>(Server, client.NetPeer, request).AssertReturned();
 
             RunQueuedActions(Server);
         }, LeaveDisabledMethods());
@@ -242,8 +239,7 @@ public class ExpiredClientRequestTests : MapEventTestBase
         Server.NetworkSentMessages.Clear();
         Server.Call(() =>
         {
-            using (ServerPoller.LimitDeadline())
-                ServerPoller.ReceiveHeldOn<NetworkEndPlayerCaptivityAttempted, PlayerPartyReleasedFromCaptivity>(Server, client.NetPeer, request).AssertReturned();
+            ServerPoller.ReceiveHeldOn<NetworkEndPlayerCaptivityAttempted, PlayerPartyReleasedFromCaptivity>(Server, client.NetPeer, request).AssertReturned();
 
             RunQueuedActions(Server);
         }, ReleaseDisabledMethods());

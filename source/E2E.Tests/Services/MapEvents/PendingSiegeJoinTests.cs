@@ -93,7 +93,6 @@ public class PendingSiegeJoinTests : MapEventTestBase
             party.CurrentSettlement = settlement;
             Assert.Same(settlement, party.CurrentSettlement);
 
-            using var deadline = ServerPoller.LimitDeadline();
             // Stall validation so the poller rejects before the siege exit and attach.
             ServerPoller.ReceiveHeldOn<NetworkRequestJoinBattle, BattleJoinAccepted>(
                 Server, join.Client.NetPeer, join.Request).AssertTimedOut();
