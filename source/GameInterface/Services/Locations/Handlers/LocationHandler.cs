@@ -141,7 +141,7 @@ public class LocationHandler : IHandler
     {
         if (objectManager.TryGetIdWithLogging(payload.What.Location, out var locationId) == false) return;
 
-        network.SendAll(new NetworkRemoveAllLocationCharacters(locationId));
+        network.SendAll(new NetworkRemoveAllLocationCharacters(locationId, payload.What.EntryIds));
     }
 
     private void Handle_LocationSpecialItemAdded(MessagePayload<LocationSpecialItemAdded> payload)
@@ -216,15 +216,17 @@ public class LocationHandler : IHandler
 
     private void Handle_NetworkRemoveAllLocationCharacters(MessagePayload<NetworkRemoveAllLocationCharacters> payload)
     {
-        var locationId = payload.What.LocationId;
+        var clear = payload.What;
 
         GameThread.RunSafe(() =>
         {
-            if (!objectManager.TryGetObjectWithLogging(locationId, out Location location)) return;
+            // Like an exact removal, so a spawn record in flight cannot rebuild a cleared NPC. The server's ids
+            // come first, before the lookup, so this also covers an NPC whose add failed on this client.
+            foreach (var clearedId in clear.EntryIds ?? Array.Empty<string>()) roster.RecordRemoved(clearedId);
+            if (!objectManager.TryGetObjectWithLogging(clear.LocationId, out Location location)) return;
 
             foreach (var entry in location.GetCharacterList())
             {
-                // Like an exact removal, so a spawn record in flight cannot rebuild a cleared NPC.
                 var entryId = roster.GetEntryId(entry);
                 if (entryId != null) roster.RecordRemoved(entryId);
                 roster.Unregister(entry);

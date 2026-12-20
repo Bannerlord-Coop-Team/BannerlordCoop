@@ -314,11 +314,21 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         peer.Instance.Call(() => Assert.Same(survivor, Assert.Single(peer.Location.GetCharacterList())));
     }
 
-    [Fact]
-    public void ServerClearBeforeDelayedInitialSpawn_PeerDoesNotRebuildEntry()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ServerClearBeforeDelayedInitialSpawn_PeerDoesNotRebuildEntry(bool peerAddFailed)
     {
-        // The peer still lists this NPC, so the clear, which carries no ids, can record its id there.
         var (host, peer, serverLocation, removed, removedId) = EnterWithUnsentSpawnOfLastNpc();
+        // A peer whose add failed never listed this NPC, so only the clear's server ids can record its removal.
+        if (peerAddFailed)
+        {
+            peer.Instance.Call(() =>
+            {
+                peer.Location._characterList.Remove(removed);
+                peer.Instance.Resolve<ILocationNpcRoster>().Unregister(removed);
+            });
+        }
 
         Server.Call(() => serverLocation.RemoveAllCharacters());
         // The clear reached the peer before the host's spawn record.

@@ -130,7 +130,10 @@ internal class LocationCharacterListPatches
         // entries are rebuilt from the roster snapshot on the next settlement entry.
         if (ModInformation.IsClient) return true;
 
-        MessageBroker.Instance.Publish(__instance, new AllLocationCharactersRemoved(__instance));
+        var entryIds = ContainerProvider.TryResolve<ILocationNpcRoster>(out var roster)
+            ? __instance.GetCharacterList().Select(roster.GetEntryId).Where(id => id != null).ToArray()
+            : Array.Empty<string>();
+        MessageBroker.Instance.Publish(__instance, new AllLocationCharactersRemoved(__instance, entryIds));
 
         return true;
     }
