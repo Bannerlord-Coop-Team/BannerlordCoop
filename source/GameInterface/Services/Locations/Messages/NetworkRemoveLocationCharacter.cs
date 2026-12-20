@@ -16,7 +16,7 @@ public readonly struct NetworkRemoveLocationCharacter : ICommand
     // Set for an exact removal; CharacterId is then null.
     [ProtoMember(3)]
     public readonly string EntryId;
-    // The sender's agent is already gone, so receivers skip the mission notify.
+    // The mission host's agent is already gone and peers' puppets leave with its despawn message, so no receiver runs the mission notify.
     [ProtoMember(4)]
     public readonly bool AgentAlreadyRemoved;
 

@@ -38,6 +38,7 @@ internal class LocationCharacterGuardPatches
         __state = null;
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
         if (ModInformation.IsServer) return true;
+        if (locationCharacter?.Character?.IsHero == true && !IsLocalPlayerPartyCharacter(locationCharacter)) return false;
 
         // Moving between two locations removes the NPC from the source without killing it.
         if (fromLocation != null && toLocation != null &&
@@ -46,7 +47,7 @@ internal class LocationCharacterGuardPatches
             __state = authority.BeginPassageMove(locationCharacter);
         }
 
-        return locationCharacter?.Character?.IsHero != true || IsLocalPlayerPartyCharacter(locationCharacter);
+        return true;
     }
 
     [HarmonyPatch(typeof(LocationComplex), nameof(LocationComplex.ChangeLocation))]

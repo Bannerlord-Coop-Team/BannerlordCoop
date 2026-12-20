@@ -34,7 +34,7 @@ public interface ILocationNpcRoster : IGameAbstraction
     /// <summary>Removes one server NPC by entry id and publishes the confirmed removal.</summary>
     bool TryRemoveMissionNpc(Location location, string entryId);
 
-    /// <summary>Remembers a server-removed entry id, so a late puppet record cannot bring that NPC back.</summary>
+    /// <summary>Remembers a server-removed entry id, so a late puppet record cannot bring that NPC back. Ignores a missing id.</summary>
     void RecordRemoved(string entryId);
     bool WasRemoved(string entryId);
 }
@@ -136,7 +136,10 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
         return true;
     }
 
-    public void RecordRemoved(string entryId) => removedEntryIds.Add(entryId);
+    public void RecordRemoved(string entryId)
+    {
+        if (!string.IsNullOrEmpty(entryId)) removedEntryIds.Add(entryId);
+    }
 
     public bool WasRemoved(string entryId) => removedEntryIds.Contains(entryId);
 }

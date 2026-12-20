@@ -182,6 +182,7 @@ internal abstract class TestComponentBase
         RegisterMock<IServerMapEventFinalizer>(builder);
         // LocationHostHandler (MissionModule, auto-activated) needs its registry the same way.
         RegisterMock<ILocationHostRegistry>(builder);
+        // ServerLocationCharacterRemovalHandler (Coop.Core) needs the NPC roster.
         RegisterMock<ILocationNpcRoster>(builder);
         // AgentHitSoundFixtureHandler (MissionModule, auto-activated in DEBUG) needs the args factory,
         // which the real containers get from GameInterfaceModule.

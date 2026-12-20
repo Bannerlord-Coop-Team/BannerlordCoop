@@ -54,6 +54,7 @@ public class LocationCharacterListSyncTests : IDisposable
             var locationCharacter = Assert.Single(location.GetCharacterList());
             var roster = client.Resolve<ILocationNpcRoster>();
             Assert.Equal(entryId, roster.GetEntryId(locationCharacter));
+            // Each instance keeps its own roster, so the server's entry object is unknown here.
             Assert.Null(roster.GetEntryId(serverEntry));
             Assert.True(client.ObjectManager.TryGetId(locationCharacter.Character, out var clientCharacterId));
             Assert.Equal(characterId, clientCharacterId);

@@ -187,7 +187,7 @@ public class LocationHandler : IHandler
         GameThread.RunSafe(() =>
         {
             // Recorded before the lookup, so a miss still stops a spawn record in flight from rebuilding it.
-            if (removal.EntryId != null) roster.RecordRemoved(removal.EntryId);
+            roster.RecordRemoved(removal.EntryId);
             if (!objectManager.TryGetObjectWithLogging(removal.LocationId, out Location location)) return;
             LocationCharacter entry;
             if (removal.EntryId != null)
@@ -227,8 +227,7 @@ public class LocationHandler : IHandler
 
             foreach (var entry in location.GetCharacterList())
             {
-                var entryId = roster.GetEntryId(entry);
-                if (entryId != null) roster.RecordRemoved(entryId);
+                roster.RecordRemoved(roster.GetEntryId(entry));
                 roster.Unregister(entry);
             }
 

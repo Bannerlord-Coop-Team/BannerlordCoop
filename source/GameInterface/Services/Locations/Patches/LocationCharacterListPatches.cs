@@ -1,7 +1,6 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
-using Common.Util;
 using GameInterface.Policies;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Locations.Messages;
@@ -130,9 +129,9 @@ internal class LocationCharacterListPatches
         // entries are rebuilt from the roster snapshot on the next settlement entry.
         if (ModInformation.IsClient) return true;
 
-        var entryIds = ContainerProvider.TryResolve<ILocationNpcRoster>(out var roster)
-            ? __instance.GetCharacterList().Select(roster.GetEntryId).Where(id => id != null).ToArray()
-            : Array.Empty<string>();
+        var entryIds = Array.Empty<string>();
+        if (ContainerProvider.TryResolve<ILocationNpcRoster>(out var roster))
+            entryIds = __instance.GetCharacterList().Select(roster.GetEntryId).Where(id => id != null).ToArray();
         MessageBroker.Instance.Publish(__instance, new AllLocationCharactersRemoved(__instance, entryIds));
 
         return true;

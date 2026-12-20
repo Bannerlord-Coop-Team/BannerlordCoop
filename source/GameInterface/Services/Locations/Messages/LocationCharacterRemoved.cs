@@ -13,7 +13,7 @@ public readonly struct LocationCharacterRemoved : IEvent
     public readonly CharacterObject Character;
     // Picks this NPC among others of its template; null for heroes and NPCs never sent.
     public readonly string EntryId;
-    // The sender's agent is already gone, so receivers skip the mission notify.
+    // The mission host's agent is already gone and peers' puppets leave with its despawn message, so no receiver runs the mission notify.
     public readonly bool AgentAlreadyRemoved;
 
     public LocationCharacterRemoved(Location location, CharacterObject character, string entryId,
