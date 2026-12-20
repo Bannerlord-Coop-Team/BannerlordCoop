@@ -24,12 +24,11 @@ namespace GameInterface.Tests.Services.Save;
 public class CampaignIdPatchesTests
 {
     private const string SaveName = nameof(CampaignIdPatchesTests);
-    private static LoadResult? nextLoad;
+    private const string LoadedCampaignId = "Campaign_Root";
 
     [Fact]
     public void Load_PublishesTheCampaignIdOfTheLoadedRoot()
     {
-        nextLoad = new LoadResult { Root = GameOf("Campaign_Root"), Successful = true };
         var load = AccessTools.Method(typeof(SaveManager), nameof(SaveManager.Load), new[] { typeof(string), typeof(ISaveDriver), typeof(bool) });
         var published = new List<GameLoaded>();
         Action<MessagePayload<GameLoaded>> capture = payload => { if (payload.What.SaveName == SaveName) published.Add(payload.What); };
@@ -43,7 +42,7 @@ public class CampaignIdPatchesTests
             MessageBroker.Instance.Unsubscribe(capture);
         }
 
-        Assert.Equal("Campaign_Root", Assert.Single(published).CampaignId);
+        Assert.Equal(LoadedCampaignId, Assert.Single(published).CampaignId);
     }
 
     [Fact]
@@ -88,7 +87,7 @@ public class CampaignIdPatchesTests
     // Hands back the prepared result in place of reading a save, so the real postfix sees a loaded root.
     private static bool SkipLoad(ref LoadResult __result)
     {
-        __result = nextLoad!;
+        __result = new LoadResult { Root = GameOf(LoadedCampaignId), Successful = true };
         return false;
     }
 
