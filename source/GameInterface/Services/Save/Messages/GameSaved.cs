@@ -7,7 +7,7 @@ public record GameSaved : IEvent
     public string SaveName { get; }
     public string CampaignId { get; }
 
-    public GameSaved(string saveName, string campaignId = null)
+    public GameSaved(string saveName, string campaignId)
     {
         SaveName = saveName;
         CampaignId = campaignId;

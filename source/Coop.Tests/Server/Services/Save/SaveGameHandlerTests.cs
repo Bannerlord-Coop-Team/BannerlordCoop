@@ -85,7 +85,7 @@ public class SaveGameHandlerTests
         using var handler = CreateSavingHandler(messageBroker, saveManager);
 
         // TestMessageBroker does not catch subscriber exceptions, so a leaked throw fails here.
-        messageBroker.Publish(new object(), new GameSaved(SaveName));
+        messageBroker.Publish(new object(), new GameSaved(SaveName, campaignId: null));
 
         var written = Assert.Single(messageBroker.Messages.GetMessages<CoopSessionWritten>());
         Assert.Equal(SaveName, written.SaveName);
@@ -101,7 +101,7 @@ public class SaveGameHandlerTests
         playerRegistry.SetupGet(registry => registry.Players).Throws(new InvalidOperationException("registry changed"));
         using var handler = CreateSavingHandler(messageBroker, saveManager, playerRegistry.Object);
 
-        messageBroker.Publish(new object(), new GameSaved(SaveName));
+        messageBroker.Publish(new object(), new GameSaved(SaveName, campaignId: null));
 
         Assert.Empty(saveManager.WrittenSaveNames);
         var written = Assert.Single(messageBroker.Messages.GetMessages<CoopSessionWritten>());

@@ -8,7 +8,7 @@ public record GameLoaded : IEvent
     // The loaded campaign's UniqueGameId; null when the publisher doesn't know it.
     public string CampaignId { get; }
 
-    public GameLoaded(string saveName, string campaignId = null)
+    public GameLoaded(string saveName, string campaignId)
     {
         SaveName = saveName;
         CampaignId = campaignId;
