@@ -213,6 +213,7 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         using var fixture = new MissionEngineFixture();
         EnterBattleMission(fixture, host, "host", mapEventId);
         var successorMission = EnterBattleMission(fixture, successor, "successor", mapEventId);
+        Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId)));
 
         Server.SimulateMessage(host.NetPeer, new NetworkMissionLeft("host", mapEventId));
         host.Call(() => host.Resolve<INetwork>().SendAll(new NetworkMapEventFinalizeAttempted(mapEventId)),
@@ -231,6 +232,7 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         using var fixture = new MissionEngineFixture();
         EnterBattleMission(fixture, host, "host", mapEventId);
         var successorMission = EnterBattleMission(fixture, successor, "successor", mapEventId);
+        Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId)));
 
         // Finalize uses the campaign message path while MissionLeft uses the mission relay. Deliver the finalize
         // first to model the ordering that left the migrated host's party attached to a destroyed map event.
@@ -245,6 +247,7 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
         AssertHost(Server, mapEventId, "successor");
         Assert.False(successorMission.EndMissionCalled);
+        Server.Call(() => Assert.True(ServerBattleModeArbiter.ReleaseMission(mapEventId)));
     }
 
     private void FinalizeOnServer(string mapEventId)

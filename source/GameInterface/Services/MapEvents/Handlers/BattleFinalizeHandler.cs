@@ -9,11 +9,11 @@ using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
+using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MobileParties.Data;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
-using GameInterface.Services.Missions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
@@ -79,7 +79,6 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
     private readonly IPlayerManager playerManager;
     private readonly ISiegeMapEventLeaderReconciler siegeMapEventLeaderReconciler;
     private readonly IBattleHostRetentionPolicy retentionPolicy;
-    private readonly IMissionMembershipRegistry missionMembership;
 
     public BattleFinalizeHandler(
         IMessageBroker messageBroker,
@@ -92,8 +91,7 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
         IBattleHostRegistry hostRegistry,
         IPlayerManager playerManager,
         ISiegeMapEventLeaderReconciler siegeMapEventLeaderReconciler,
-        IBattleHostRetentionPolicy retentionPolicy,
-        IMissionMembershipRegistry missionMembership = null)
+        IBattleHostRetentionPolicy retentionPolicy)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
@@ -106,7 +104,6 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
         this.playerManager = playerManager;
         this.siegeMapEventLeaderReconciler = siegeMapEventLeaderReconciler;
         this.retentionPolicy = retentionPolicy;
-        this.missionMembership = missionMembership;
 
         messageBroker.Subscribe<MapEventFinalizeAttempted>(Handle_MapEventFinalizeAttempted);
         messageBroker.Subscribe<NetworkMapEventFinalizeAttempted>(Handle_NetworkMapEventFinalizeAttempted);
@@ -165,7 +162,9 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
         // finalize while its MissionLeft is still in flight. Keep that request with the battle instead of destroying
         // the map event under the remaining mission members; the completion handler applies it once the instance is
         // empty if no result arrives.
-        if (requester != null && missionMembership?.IsInstanceOccupied(payload.What.MapEventId) == true)
+        if (requester != null &&
+            objectManager.TryGetObject<MapEvent>(payload.What.MapEventId, out var occupiedMapEvent) &&
+            MapEventPatches.HasOccupiedBattleMission(occupiedMapEvent))
         {
             if (playerManager.TryGetPlayer(requester, out var activePlayer))
             {
