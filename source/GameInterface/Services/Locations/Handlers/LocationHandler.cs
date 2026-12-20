@@ -349,7 +349,7 @@ public class LocationHandler : IHandler
                         "Removing synced entry {EntryId} from {Location}: character {Character} is unregistered",
                         removed.EntryId, locationId, removed.Entry.Character?.StringId);
                 }
-                LocationCharacterListPatches.RemoveEntry(roster, location, removed.Entry);
+                LocationCharacterListPatches.RemoveEntry(roster, location, removed.Entry, notifyMission: true);
             }
 
             foreach (var missing in toAdd)

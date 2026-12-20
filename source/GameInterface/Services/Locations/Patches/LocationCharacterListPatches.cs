@@ -251,7 +251,7 @@ internal class LocationCharacterListPatches
 
     /// <summary>Removes an entry; call on the game thread in an AllowedThread scope. With notifyMission it also
     /// notifies a running location mission; callers pass false when the agent is already gone.</summary>
-    internal static void RemoveEntry(ILocationNpcRoster roster, Location location, LocationCharacter entry, bool notifyMission = true)
+    internal static void RemoveEntry(ILocationNpcRoster roster, Location location, LocationCharacter entry, bool notifyMission)
     {
         // Unregistered last, because the mission's fade inside ChangeLocation reads the entry id.
         try
