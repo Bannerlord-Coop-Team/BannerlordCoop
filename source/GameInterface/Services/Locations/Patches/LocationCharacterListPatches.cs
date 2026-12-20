@@ -109,6 +109,7 @@ internal class LocationCharacterListPatches
         return false;
     }
 
+    /// <summary>What a client does with a synced NPC's removal: run vanilla's removal, block it, skip it, or ask the server.</summary>
     internal enum MissionRemoval { RunOriginal, BlockNonHost, AlreadyGone, Request }
 
     internal static MissionRemoval DecideMissionRemoval(ILocationNpcAuthorityState authority,
