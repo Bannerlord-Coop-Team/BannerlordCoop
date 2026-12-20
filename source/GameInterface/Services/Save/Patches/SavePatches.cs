@@ -12,7 +12,7 @@ namespace GameInterface.Services.Save.Patches;
 [HarmonyPatch(typeof(Game), "Save")]
 class SavePatches
 {
-    internal static bool Prefix(Game __instance, ref string saveName)
+    static bool Prefix(Game __instance, ref string saveName)
     {
         if (ModInformation.IsServer)
         {

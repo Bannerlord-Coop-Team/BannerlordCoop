@@ -186,37 +186,21 @@ public class SaveGameHandlerTests
     }
 
     [Fact]
-    public void AllGameObjectsRegistered_SessionFromAnotherCampaign_RegistersNoRowAndStillReportsRestored()
+    public void GameLoaded_SessionFromAnotherCampaign_ProviderGetsNothingFromIt()
     {
-        var row = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A");
+        var (sidecar, provider) = CampaignCase("Campaign_A");
         var playerRegistry = new Mock<IPlayerManager>();
         var restored = 0;
 
         using var handler = CreateHandler(
             playerRegistry,
-            SessionWith(new[] { row }, "Campaign_A"),
-            configureBroker: broker => broker.Subscribe<SavedPlayerRegistrationsRestored>(_ => restored++),
-            loadedCampaignId: "Campaign_B");
-
-        playerRegistry.Verify(registry => registry.AddPlayer(It.IsAny<Player>()), Times.Never);
-        Assert.Equal(1, restored);
-    }
-
-    [Fact]
-    public void GameLoaded_SessionFromAnotherCampaign_ProviderGetsNothingFromIt()
-    {
-        var row = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A");
-        var sidecar = SessionWith(new[] { row }, "Campaign_A");
-        sidecar.ClanFinance[LiveHeroId] = new ClanFinanceSettings("Clan_One", LiveHeroId, 600);
-        var provider = new Mock<ICoopSessionProvider>();
-        provider.SetupProperty(value => value.CoopSession);
-
-        using var handler = CreateHandler(
-            new Mock<IPlayerManager>(),
             sidecar,
+            configureBroker: broker => broker.Subscribe<SavedPlayerRegistrationsRestored>(_ => restored++),
             loadedCampaignId: "Campaign_B",
             provider: provider.Object);
 
+        playerRegistry.Verify(registry => registry.AddPlayer(It.IsAny<Player>()), Times.Never);
+        Assert.Equal(1, restored);
         provider.VerifySet(value => value.CoopSession = It.IsAny<ICoopSession>(), Times.Once);
         var session = provider.Object.CoopSession;
         Assert.Empty(session.Players);
@@ -237,13 +221,9 @@ public class SaveGameHandlerTests
     [InlineData("Campaign_A", null)]
     public void GameLoaded_SameOrUnknownCampaign_RestoresTheSessionAndItsRow(string? savedCampaignId, string? loadedCampaignId)
     {
-        var row = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A");
-        var sidecar = SessionWith(new[] { row }, savedCampaignId);
-        sidecar.ClanFinance[LiveHeroId] = new ClanFinanceSettings("Clan_One", LiveHeroId, 600);
+        var (sidecar, provider) = CampaignCase(savedCampaignId);
         var playerRegistry = new Mock<IPlayerManager>();
         playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>())).Returns(true);
-        var provider = new Mock<ICoopSessionProvider>();
-        provider.SetupProperty(value => value.CoopSession);
 
         using var handler = CreateHandler(
             playerRegistry,
@@ -251,7 +231,7 @@ public class SaveGameHandlerTests
             loadedCampaignId: loadedCampaignId,
             provider: provider.Object);
 
-        playerRegistry.Verify(registry => registry.AddPlayer(row), Times.Once);
+        playerRegistry.Verify(registry => registry.AddPlayer(sidecar.Players[0]), Times.Once);
         Assert.Equal(600, provider.Object.CoopSession.ClanFinance[LiveHeroId].DailyPayment);
         Assert.Equal(savedCampaignId, provider.Object.CoopSession.CampaignId);
     }
@@ -351,6 +331,16 @@ public class SaveGameHandlerTests
             WrittenSaveNames.Add(saveName);
             WrittenSessions.Add(session);
         }
+    }
+
+    // One saved row and a clan payment from the given campaign, and a provider that keeps what the handler sets.
+    private static (CoopSession Sidecar, Mock<ICoopSessionProvider> Provider) CampaignCase(string? campaignId)
+    {
+        var sidecar = SessionWith(new[] { new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A") }, campaignId);
+        sidecar.ClanFinance[LiveHeroId] = new ClanFinanceSettings("Clan_One", LiveHeroId, 600);
+        var provider = new Mock<ICoopSessionProvider>();
+        provider.SetupProperty(value => value.CoopSession);
+        return (sidecar, provider);
     }
 
     private static CoopSession SessionWith(Player[] players, string? campaignId = null)
