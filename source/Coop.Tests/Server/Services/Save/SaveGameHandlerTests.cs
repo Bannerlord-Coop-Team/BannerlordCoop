@@ -62,22 +62,7 @@ public class SaveGameHandlerTests
     }
 
     [Fact]
-    public void GameSaved_WritesSessionAndReportsWritten()
-    {
-        var messageBroker = new TestMessageBroker();
-        var saveManager = new StubSaveManager(null!);
-        using var handler = CreateSavingHandler(messageBroker, saveManager);
-
-        messageBroker.Publish(new object(), new GameSaved(SaveName));
-
-        Assert.Equal(new[] { SaveName }, saveManager.WrittenSaveNames);
-        var written = Assert.Single(messageBroker.Messages.GetMessages<CoopSessionWritten>());
-        Assert.Equal(SaveName, written.SaveName);
-        Assert.True(written.Success);
-    }
-
-    [Fact]
-    public void GameSaved_StoresTheCampaignIdInTheSession()
+    public void GameSaved_WritesSessionWithCampaignIdAndReportsWritten()
     {
         var messageBroker = new TestMessageBroker();
         var saveManager = new StubSaveManager(null!);
@@ -85,7 +70,11 @@ public class SaveGameHandlerTests
 
         messageBroker.Publish(new object(), new GameSaved(SaveName, "Campaign_A"));
 
+        Assert.Equal(new[] { SaveName }, saveManager.WrittenSaveNames);
         Assert.Equal("Campaign_A", Assert.Single(saveManager.WrittenSessions).CampaignId);
+        var written = Assert.Single(messageBroker.Messages.GetMessages<CoopSessionWritten>());
+        Assert.Equal(SaveName, written.SaveName);
+        Assert.True(written.Success);
     }
 
     [Fact]

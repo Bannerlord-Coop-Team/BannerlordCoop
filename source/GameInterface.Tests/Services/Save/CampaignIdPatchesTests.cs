@@ -13,6 +13,9 @@ using Xunit;
 
 namespace GameInterface.Tests.Services.Save;
 
+/// <summary>
+/// Checks that the save and load patches put the campaign's own id on GameSaved and GameLoaded.
+/// </summary>
 [Collection(ModInformationRoleCollection.Name)]
 public class CampaignIdPatchesTests
 {
