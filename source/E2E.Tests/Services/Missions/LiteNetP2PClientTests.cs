@@ -233,18 +233,21 @@ public class LiteNetP2PClientTests
     }
 
     [Fact]
-    public void RelayMarkerBeforeDirectMarker_WithUnorderedPayloadBuffered_AppliesDirectDeployment()
+    public void DirectSpawnAfterRelayMarker_IsCountedBeforeFallbackDeployment()
     {
-        using var link = new PromotionFixture(awaitingMembership: true);
+        using var link = new PromotionFixture();
         link.Promote();
-        link.Send(new NetworkBattleDeploymentFinished("sender"));
-        link.DeliverReliableUnordered();
         link.DeliverRelay();
-        link.AnnounceSender();
         link.DeliverDirect();
-        link.Receiver.Update(TimeSpan.Zero);
+        link.SendSecondSpawn();
+        link.DeliverDirect();
 
-        link.AssertOrder("spawn", "deployment");
+        link.FallBack();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.RelayDelivery = Task.Run(link.DeliverRelay);
+
+        Assert.True(link.RelayDelivery.Wait(TimeSpan.FromSeconds(5)));
+        link.AssertAppliedOrder("spawn", "second spawn", "deployment");
     }
 
     [Fact]
@@ -303,6 +306,25 @@ public class LiteNetP2PClientTests
     }
 
     [Fact]
+    public void DirectStreamEnd_WhenPayloadsNeverArrive_RejectsTheStream()
+    {
+        using var link = new PromotionFixture();
+        link.Receiver.StreamEndTimeout = TimeSpan.FromMilliseconds(50);
+        link.Promote();
+        link.DeliverRelay();
+        link.DeliverDirect();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.FallBack();
+        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
+
+        Task relay = Task.Run(link.DeliverRelay);
+
+        Assert.True(relay.Wait(TimeSpan.FromSeconds(5)));
+        Assert.True(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
+        link.AssertAppliedOrder("spawn");
+    }
+
+    [Fact]
     public void DirectStreamEnd_WaitsForAConcurrentDirectUpdateBeforeRelayingTheNextUpdate()
     {
         using var link = new PromotionFixture();
@@ -341,6 +363,28 @@ public class LiteNetP2PClientTests
         link.DisconnectReceiver();
 
         link.AssertOrder("spawn", "deployment", "activation");
+    }
+
+    [Fact]
+    public void SteamRouteDropDuringDirectDecode_RejectsTheStream()
+    {
+        using var link = new PromotionFixture();
+        link.Promote();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverRelay();
+        link.AfterDeserialize = decoded =>
+        {
+            if (decoded is NetworkBattleDeploymentFinished) link.DropSteamRoute();
+        };
+
+        link.DeliverDirect();
+        link.DisconnectReceiver();
+        link.FallBack();
+        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
+        link.DeliverRelay();
+
+        Assert.True(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
+        link.AssertAppliedOrder("spawn");
     }
 
     [Theory]
@@ -536,8 +580,24 @@ public class LiteNetP2PClientTests
             messages = new MessagePacketHandler(ReceiverBroker, packets, serializer);
             relayHandler = new ClientRelayPacketHandler(packets, messages, ReceiverBroker, ReceiverContext,
                 serializer, Mock.Of<IBattleBenchmarkRecorder>(), () => now, Mock.Of<Serilog.ILogger>());
-            sender = CreateClient(senderBroker, senderContext, senderId, relay.Object);
-            Receiver = CreateClient(ReceiverBroker, ReceiverContext, receiverId, Mock.Of<IRelayNetwork>(), receiverSteamBridge.Object);
+            sender = CreateClient(senderBroker, senderContext, senderId, serializer, relay.Object);
+            var receiverSerializer = new Mock<ICommonSerializer>();
+            receiverSerializer.Setup(value => value.Serialize(It.IsAny<object>()))
+                .Returns<object>(serializer.Serialize);
+            receiverSerializer.Setup(value => value.Deserialize(It.IsAny<byte[]>()))
+                .Returns<byte[]>(data =>
+                {
+                    object decoded = serializer.Deserialize(data);
+                    AfterDeserialize?.Invoke(decoded);
+                    return decoded;
+                });
+            Receiver = CreateClient(
+                ReceiverBroker,
+                ReceiverContext,
+                receiverId,
+                receiverSerializer.Object,
+                Mock.Of<IRelayNetwork>(),
+                receiverSteamBridge.Object);
             Receiver.GetTimestamp = () => timestamp;
             outgoing.Tag = direct;
             sender.ConnectToInstance(Instance);
@@ -563,11 +623,12 @@ public class LiteNetP2PClientTests
                 MessageBroker broker,
                 MissionContext context,
                 IControllerIdProvider id,
+                ICommonSerializer clientSerializer,
                 IRelayNetwork network,
                 ISteamMissionBridge steam = null) =>
-                new(Mock.Of<INetworkConfig>(config => config.IsTunneled), network, context, serializer, broker,
+                new(Mock.Of<INetworkConfig>(config => config.IsTunneled), network, context, clientSerializer, broker,
                     packets, messages, id, steam ?? Mock.Of<ISteamMissionBridge>(), Mock.Of<IMovementPacketCompressor>(),
-                    new ReliableMessageBatcher<string>(serializer), () => new ReceivePathDiagnostics());
+                    new ReliableMessageBatcher<string>(clientSerializer), () => new ReceivePathDiagnostics());
         }
 
         public void ConnectDirect()
@@ -662,6 +723,7 @@ public class LiteNetP2PClientTests
             Receiver.OnNetworkReceive(incoming, reader, 0, DeliveryMethod.ReliableUnordered);
         }
 
+        public Action<object> AfterDeserialize { get; set; }
         public Action BeforeSpawnRecord { get; set; }
         public Action BeforeDeploymentRecord { get; set; }
         public Task RelayDelivery { get; set; }

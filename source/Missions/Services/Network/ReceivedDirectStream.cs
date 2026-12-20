@@ -59,13 +59,13 @@ internal sealed class ReceivedDirectStream
     public static DirectStreamResult EvaluateDirectStream(
         NetworkMissionDirectStreamEnded ended,
         ReceivedDirectStream direct,
-        bool relayMarkerReceived)
+        bool relayMarkerWithoutStream)
     {
         if (direct != null && direct.RelayMarkerReceived &&
             direct.Published == ended.PayloadCount)
             return DirectStreamResult.Complete;
 
-        if (ended.PayloadCount == 0 && relayMarkerReceived)
+        if (ended.PayloadCount == 0 && relayMarkerWithoutStream)
             return DirectStreamResult.NothingSent;
 
         return DirectStreamResult.Incomplete;
