@@ -9,6 +9,7 @@ namespace E2E.Tests.Util;
 internal sealed class ServerPoller
 {
     private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan HeldDeadline = TimeSpan.FromSeconds(2);
     private readonly Thread thread;
     private Exception? failure;
 
@@ -40,6 +41,9 @@ internal sealed class ServerPoller
 
         var broker = server.Resolve<IMessageBroker>();
         broker.Subscribe<THold>(Hold);
+        // The poller's wait starts when it queues the action, so a short deadline could expire before DrainNext claims it.
+        // The longest active limit wins, and the held poller still times out on it, within TryJoin's wait.
+        using var claimMargin = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), HeldDeadline);
         try
         {
             poller = Receive(server, peer, request);

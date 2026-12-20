@@ -90,7 +90,7 @@ public class PendingSiegeJoinTests : MapEventTestBase
             var mapEvent = Server.GetRegisteredObject<MapEvent>(join.Request.MapEventId);
             var party = Server.GetRegisteredObject<MobileParty>(join.MobilePartyId);
             var settlement = Assert.IsType<Settlement>(mapEvent.MapEventSettlement);
-            using (new AllowedThread()) party.CurrentSettlement = settlement;
+            party.CurrentSettlement = settlement;
             Assert.Same(settlement, party.CurrentSettlement);
 
             using var deadline = ServerPoller.LimitDeadline();

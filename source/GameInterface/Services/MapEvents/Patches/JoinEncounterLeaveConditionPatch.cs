@@ -9,7 +9,7 @@ using TaleWorlds.CampaignSystem.Party;
 namespace GameInterface.Services.MapEvents.Patches;
 
 /// <summary>
-/// Hides join_encounter leave options on a client while a join request for that battle awaits the server reply.
+/// Hides the join_encounter and join_siege_event leave options on a client while a join request for that battle awaits the server reply.
 /// </summary>
 [HarmonyPatch]
 internal class JoinEncounterLeaveConditionPatch

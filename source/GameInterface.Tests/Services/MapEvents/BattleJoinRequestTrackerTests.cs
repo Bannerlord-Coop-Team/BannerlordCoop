@@ -20,7 +20,7 @@ public class BattleJoinRequestTrackerTests
         var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
         Assert.True(tracker.TryStart(party, battle, "request", encounter));
 
-        Assert.False(tracker.TryStart(party, battle, "second-request", encounter));
+        Assert.False(tracker.TryStart(party, ObjectHelper.SkipConstructor<MapEvent>(), "second-request", encounter));
         Assert.False(tracker.TryComplete("other-request", out _));
         Assert.True(tracker.TryGetPendingJoin(party, out _));
 
