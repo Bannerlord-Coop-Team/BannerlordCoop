@@ -26,7 +26,7 @@ internal class MissionAgentHandlerFadeoutPatch
             return false;
         }
 
-        // No agent was spawned from this entry. A synced NPC's template match could be another NPC, so vanilla's
+        // No live agent is bound to this entry. A synced NPC's template match could be another NPC, so vanilla's
         // template match runs only for entries without an entry id, such as heroes.
         return roster.GetEntryId(locationCharacter) == null;
     }

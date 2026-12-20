@@ -208,7 +208,7 @@ public class LocationHandler : IHandler
 
             using (new AllowedThread())
             {
-                // The host's agent is already gone and a peer's puppet leaves with the host's despawn message, so there is nothing to fade.
+                // With AgentAlreadyRemoved the host's agent is already gone and a peer's puppet leaves with the host's despawn message, so there is nothing to fade.
                 LocationCharacterListPatches.RemoveEntry(roster, location, entry, notifyMission: !removal.AgentAlreadyRemoved);
             }
         }, context: nameof(Handle_NetworkRemoveLocationCharacter));

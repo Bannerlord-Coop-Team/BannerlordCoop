@@ -203,7 +203,7 @@ internal class LocationCharacterListPatches
 
     /// <summary>Adds an entry unless the roster holds its id; call on the game thread in an AllowedThread scope.
     /// An ownerless location adds to the list directly, since vanilla AddCharacter dereferences the owner complex
-    /// for heroes; an owned one uses ChangeLocation, which also spawns the arrival into a running mission.</summary>
+    /// for heroes; an owned one uses ChangeLocation, which also passes the arrival to a running mission at that location.</summary>
     internal static void AddEntry(ILocationNpcRoster roster, Location location, LocationCharacter locationCharacter, string entryId)
     {
         if (IsLocalPrisonBreakLocation(location)) return;
@@ -252,8 +252,9 @@ internal class LocationCharacterListPatches
         roster.Unregister(entry);
     }
 
-    /// <summary>Removes an entry; call on the game thread in an AllowedThread scope. With notifyMission it also
-    /// notifies a running location mission; callers pass false when the agent is already gone.</summary>
+    /// <summary>Removes an entry; call on the game thread in an AllowedThread scope. With notifyMission it uses
+    /// vanilla's ChangeLocation where it can, which passes the exit to a running mission at that location; callers pass
+    /// false when the agent is already gone.</summary>
     internal static void RemoveEntry(ILocationNpcRoster roster, Location location, LocationCharacter entry, bool notifyMission)
     {
         // Unregistered last, because the mission's fade inside ChangeLocation reads the entry id.

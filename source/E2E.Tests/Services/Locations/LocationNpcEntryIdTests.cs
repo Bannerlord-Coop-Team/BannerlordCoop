@@ -295,8 +295,8 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
     {
         var (host, peer, serverLocation, removed, removedId) = EnterWithUnsentSpawnOfLastNpc();
         LocationCharacter survivor = null!;
-        // The add and the removal share one ordered stream, so a peer lacks this NPC only after its add failed.
-        // Only the exact removal carries the id that stops the host's late spawn record from rebuilding it.
+        // The fixture drops this NPC from the peer's list, as a failed add would, and the server removal arrives before the
+        // host's spawn record. Only the exact removal carries the id that stops that late record from rebuilding it.
         peer.Instance.Call(() =>
         {
             survivor = peer.Location.GetCharacterList().First();
@@ -453,7 +453,8 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             It.IsAny<LocationCharacter>(), host.Location, null), Times.Never);
     }
 
-    // The host's mission runs vanilla's fade for a server removal and records each entry whose fade returned.
+    // The host's mission runs the game's fade, with Coop's fade patch, for a server removal and records each entry
+    // whose fade returned.
     private (SettlementClientFixture host, Location serverLocation, List<LocationCharacter> entries,
         List<LocationCharacter> faded) EnterMissionWithVanillaFade()
     {
