@@ -66,7 +66,7 @@ public class FieldBattleScenePatchTests : MapEventTestBase
     }
 
     /// <summary>
-    /// Runs <paramref name="action"/> on <paramref name="client"/> with its map event at an unshared position where only its patch lookup returns <see cref="RequesterPatch"/>.
+    /// Runs <paramref name="action"/> on <paramref name="client"/> with its map event at an unshared position and a patch lookup that returns <see cref="RequesterPatch"/> only there.
     /// </summary>
     private T WithClientPatchAtBattle<T>(EnvironmentInstance client, string mapEventId, Func<T> action)
     {
