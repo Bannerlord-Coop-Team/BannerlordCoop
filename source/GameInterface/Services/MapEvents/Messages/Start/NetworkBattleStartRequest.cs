@@ -26,8 +26,7 @@ internal readonly struct NetworkBattleStartRequest : ICommand
     public readonly string AttackerPartyId;
 
     /// <summary>
-    /// Scene index of the requester's map patch at the battle position, or null when it sent none.
-    /// <see cref="MapPatch"/> rebuilds the patch.
+    /// Scene index of the requester's map patch at the battle position, or null when it sent none; <see cref="MapPatch"/> rebuilds it.
     /// </summary>
     [ProtoMember(5)]
     public readonly int? MapPatchSceneIndex;

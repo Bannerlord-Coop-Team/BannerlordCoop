@@ -96,8 +96,7 @@ internal class BattleStartCoordinator : IHandler
     }
 
     /// <summary>
-    /// The map patch at the battle's synced position, so every requester sends the same one.
-    /// Null when the map event isn't found.
+    /// The map patch at the battle's synced position, so every requester sends the same one; null when the map event isn't found.
     /// </summary>
     private MapPatchData? GetMapPatch(string mapEventId)
     {

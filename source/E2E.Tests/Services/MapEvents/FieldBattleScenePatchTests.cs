@@ -15,8 +15,7 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.MapEvents;
 
 /// <summary>
-/// The dedicated server's map scene has no battle terrain index map, so its own map patch lookup is always default.
-/// The field battle scene then comes from the patch the requesting client sends.
+/// The dedicated server's map has no battle terrain index map, so the field battle scene comes from the requesting client's patch.
 /// </summary>
 public class FieldBattleScenePatchTests : MapEventTestBase
 {
@@ -67,8 +66,7 @@ public class FieldBattleScenePatchTests : MapEventTestBase
     }
 
     /// <summary>
-    /// Runs <paramref name="action"/> on <paramref name="client"/> with its map event moved to a position no party
-    /// shares and a map scene whose patch lookup returns <see cref="RequesterPatch"/> only at that position.
+    /// Runs <paramref name="action"/> on <paramref name="client"/> with its map event at an unshared position where only its patch lookup returns <see cref="RequesterPatch"/>.
     /// </summary>
     private T WithClientPatchAtBattle<T>(EnvironmentInstance client, string mapEventId, Func<T> action)
     {
@@ -98,8 +96,7 @@ public class FieldBattleScenePatchTests : MapEventTestBase
     }
 
     /// <summary>
-    /// Runs <paramref name="action"/> with a server map scene whose patch lookup returns <paramref name="serverPatch"/>
-    /// and a scene list of a land index 0 scene and a land index 5 scene.
+    /// Runs <paramref name="action"/> with a server patch lookup returning <paramref name="serverPatch"/> and land index 0 and 5 scenes.
     /// </summary>
     private T WithServerScenes<T>(MapPatchData serverPatch, Func<T> action)
     {

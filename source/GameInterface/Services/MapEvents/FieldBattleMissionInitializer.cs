@@ -55,9 +55,7 @@ internal class FieldBattleMissionInitializer : IBattleMissionInitializer
     }
 
     /// <summary>
-    /// The dedicated server's map scene has no battle terrain index map, so its lookup returns the default patch
-    /// wherever the battle is. Then the requester's patch is used instead, the one its own map finds at the battle.
-    /// Null when the server's patch is the default and the requester sent none.
+    /// A default server patch (a dedicated server's map has no battle terrain index map) gives way to the requester's; null if it sent none.
     /// </summary>
     internal static MapPatchData? ChooseMapPatch(MapPatchData serverPatch, MapPatchData? requesterPatch) =>
         serverPatch.Equals(default(MapPatchData)) ? requesterPatch : serverPatch;
