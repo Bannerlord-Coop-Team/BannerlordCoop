@@ -115,8 +115,11 @@ public class ServerModule : CommonModule
         // Withholds world broadcasts from a peer until it has the transfer save and has entered the
         // campaign. AutoActivate so it subscribes to connection lifecycle events before any peer joins.
         builder.RegisterType<ConnectionMessageQueue>().As<IConnectionMessageQueue>().InstancePerLifetimeScope().AutoActivate();
-        // One instance per server, so every join shares one cached copy of each list.
+        // One instance per server, so joins and the coop.access commands share one cached copy of each list.
         builder.RegisterType<PlayerAccessControl>().As<IPlayerAccessControl>().InstancePerLifetimeScope();
+        builder.RegisterType<PlayerAccessCommands.ListCommand>().As<ICoopCommand>().InstancePerDependency();
+        builder.RegisterType<PlayerAccessCommands.AddCommand>().As<ICoopCommand>().InstancePerDependency();
+        builder.RegisterType<PlayerAccessCommands.RemoveCommand>().As<ICoopCommand>().InstancePerDependency();
 
         builder.RegisterType<MissionManager>()
             .As<IMissionManager>()

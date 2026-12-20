@@ -37,7 +37,7 @@ When the `.json` is missing, the log shows `Co-op session JSON was not found at 
 
 Both files sit in the same folder as `mod-config.json`, the first that applies in the list above. When none applies, the server uses `..\..\..\server-data`, relative to the folder that holds the server program.
 
-When the server reads a list file, the log shows `Player access list loaded from <path> (<n> id(s))`. A missing whitelist is an empty list and logs no such line. So is a missing blacklist when there is no old `steam-bans.json` either. Otherwise the server reads that file in its place, as below, and logs that file's path when the read works, or the can't be read line below when it doesn't. A file that can't be read logs `Player access list could not be read from <path>; keeping the previous list` when it first fails, and again for a failure after a read worked or with a new path or cause. The same read failure repeated logs only at Debug level.
+The server creates a file the first time a `coop.access` command changes it, and needs write access to the folder. When the server reads a list file, the log shows `Player access list loaded from <path> (<n> id(s))`. A missing whitelist is an empty list and logs no such line. So is a missing blacklist when there is no old `steam-bans.json` either. Otherwise the server reads that file in its place, as below, and logs that file's path when the read works, or the can't be read line below when it doesn't. A file that can't be read logs `Player access list could not be read from <path>; keeping the previous list` when it first fails, and again for a failure after a read worked or with a new path or cause. The same read failure repeated logs only at Debug level. An add or remove refused because the file can't be read still logs an error each time.
 
 While `player-blacklist.json` is missing, the server reads the old `steam-bans.json` as the blacklist, from the first that applies:
 
@@ -45,7 +45,7 @@ While `player-blacklist.json` is missing, the server reads the old `steam-bans.j
 2. `steam-bans.json` in the folder named by `COOP_DATA_DIR`.
 3. `..\..\..\server-data\steam-bans.json`, relative to the folder that holds the server program.
 
-See [Player blacklist and whitelist](PlayerAccessLists.md) for the file format and how `steam-bans.json` is read.
+See [Player blacklist and whitelist](PlayerAccessLists.md) for the file format, the console commands and how `steam-bans.json` is carried over.
 
 ## Setting the variables
 
@@ -55,5 +55,5 @@ See [Player blacklist and whitelist](PlayerAccessLists.md) for the file format a
 - On Windows, set them as User variables of the account that runs the server, or as System variables. On Linux the names are case-sensitive.
 - The server uses the values it was started with. Restart it after a change. When you host from the game, fully exit the game and Steam, then start them again.
 - Setting, changing or removing a variable does not move your files. Copy what the variable moves to the new folder first: `mod-config.json`, `player-blacklist.json` and `player-whitelist.json` for either folder variable, `steam-bans.json` for `COOP_DATA_DIR` while `player-blacklist.json` doesn't exist yet, and each save's `.json` for `BANNERLORD_USER_DIR`. Otherwise the server starts on template settings, the lists are empty, nobody is banned, or returning players go to character creation.
-- The server creates the folders for `mod-config.json` and the session `.json` when they are missing, and needs write access to them.
+- The server creates the folders for `mod-config.json`, the player lists and the session `.json` when they are missing, and needs write access to them.
 - In a container, point the variables at a mounted volume. Files in the container's own filesystem are lost when it is recreated.
