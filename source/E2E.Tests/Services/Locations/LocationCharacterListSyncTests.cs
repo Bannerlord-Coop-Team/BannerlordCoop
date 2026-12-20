@@ -242,6 +242,10 @@ public class LocationCharacterListSyncTests : IDisposable
         var locationId = TestEnvironment.CreateRegisteredObject<Location>();
         TestEnvironment.AddCharacterToLocation(locationId, TestEnvironment.CreateSyncedCharacter());
         Assert.True(client.ObjectManager.TryGetObject<Location>(locationId, out var location));
+        var roster = client.Resolve<ILocationNpcRoster>();
+        string listedId = null;
+        client.Call(() => listedId = roster.GetEntryId(location.GetCharacterList().Single()));
+        Assert.NotNull(listedId);
         client.Call(() => Assert.True(client.ObjectManager.Remove(location)));
         bool? registered = null;
         void Register(MessagePayload<DeferredLocationRegistration> _)
@@ -264,6 +268,8 @@ public class LocationCharacterListSyncTests : IDisposable
         }
 
         Assert.Empty(location.GetCharacterList());
+        // No server ids came, so only the receiver's own roster can record this removal.
+        client.Call(() => Assert.True(roster.WasRemoved(listedId)));
     }
 
     [Fact]
