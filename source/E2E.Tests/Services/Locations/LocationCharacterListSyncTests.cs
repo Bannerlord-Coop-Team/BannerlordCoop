@@ -255,7 +255,7 @@ public class LocationCharacterListSyncTests : IDisposable
         messages.Subscribe<DeferredLocationRegistration>(Register);
         try
         {
-            // Both arrive on the poll thread; the location is registered only when the game thread runs.
+            // Both are delivered off the game thread, so the location is registered only when the game thread is pumped.
             client.SimulateMessage(this, new DeferredLocationRegistration(), markGameThread: false);
             client.SimulateMessage(this, new NetworkRemoveAllLocationCharacters(locationId, entryIds: null), markGameThread: false);
             Assert.Single(location.GetCharacterList());

@@ -34,7 +34,8 @@ public interface ILocationNpcRoster : IGameAbstraction
     /// <summary>Removes one server NPC by entry id and publishes the confirmed removal.</summary>
     bool TryRemoveMissionNpc(Location location, string entryId);
 
-    /// <summary>Remembers a server-removed entry id, so a late puppet record cannot bring that NPC back. Ignores a missing id.</summary>
+    /// <summary>Remembers an entry id that a removal or clear took off this machine, so a late puppet record cannot bring
+    /// that NPC back. Ignores a missing id.</summary>
     void RecordRemoved(string entryId);
     bool WasRemoved(string entryId);
 }
@@ -44,7 +45,7 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
 {
     private readonly IMessageBroker messageBroker;
     private readonly ConditionalWeakTable<LocationCharacter, SyncedEntry> syncedCharacters = new();
-    // Server-removed ids. They come from a counter, so a removed id is never issued again.
+    // Ids recorded by a removal or clear. The server issues ids from a counter, so a recorded id is never issued again.
     private readonly HashSet<string> removedEntryIds = new();
     private long nextEntryId;
 

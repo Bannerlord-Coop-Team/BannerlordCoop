@@ -318,7 +318,8 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
     public void ServerClearBeforeDelayedInitialSpawn_PeerDoesNotRebuildEntry()
     {
         var (host, peer, serverLocation, removed, removedId) = EnterWithUnsentSpawnOfLastNpc();
-        // A peer whose add failed never listed this NPC, so only the clear's server ids can record its removal.
+        // The fixture drops this NPC from the peer's list, as a failed add would, so only the clear's server ids can record
+        // its removal.
         peer.Instance.Call(() =>
         {
             peer.Location._characterList.Remove(removed);
