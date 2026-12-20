@@ -64,6 +64,29 @@ public sealed class OwnedProcessFactoryTests
         await observed.WaitForExitAsync(timeout.Token);
     }
 
+    [Fact]
+    public async Task OwnedProcessIsToldToShowItsWindowWithoutActivatingIt()
+    {
+        string evidence = Path.Combine(Path.GetTempPath(), "CoopStartupTest-" + Guid.NewGuid().ToString("N") + ".txt");
+        // STARTUPINFOW on x64: dwFlags is at byte 60 and wShowWindow at byte 64.
+        using var owned = new OwnedProcessFactory().Start(Script(
+            "$native = Add-Type -PassThru -Name Startup -Namespace CoopTest -MemberDefinition " +
+            "'[DllImport(\"kernel32.dll\")] public static extern void GetStartupInfoW(byte[] info);'; " +
+            "$info = New-Object byte[] 104; $native::GetStartupInfoW($info); " +
+            $"[IO.File]::WriteAllText('{evidence}', [string]($info[60] -band 1) + ',' + [BitConverter]::ToInt16($info, 64))"));
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            while (owned.IsAlive) await Task.Delay(50, timeout.Token);
+            Assert.Equal("1,4", File.ReadAllText(evidence));
+        }
+        finally
+        {
+            await owned.StopAsync(TimeSpan.Zero);
+            File.Delete(evidence);
+        }
+    }
+
     [Theory]
     [InlineData("plain", "\"plain\"")]
     [InlineData("with spaces", "\"with spaces\"")]
