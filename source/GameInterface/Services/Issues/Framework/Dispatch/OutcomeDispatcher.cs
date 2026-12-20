@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Policies;
@@ -273,7 +273,7 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
 
                 // Native capture takes the hero out of their party before it raises its event, so use the registered party
                 if (!ownerResolver.TryResolveOwnerParty(issue, out var ownerParty)) ownerParty = ownerHero.PartyBelongedTo;
-                using (new MainHeroSubstitutionScope(ownerHero, ownerParty))
+                using (new MainHeroSubstitutionScope(ownerHero, ownerParty, clearPartyIfMissing: true))
                 {
                     listener((TQuest)issue.IssueQuest);
                 }

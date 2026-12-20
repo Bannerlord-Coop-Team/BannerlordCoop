@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Heroes.Patches;
 using System;
 using System.Linq;

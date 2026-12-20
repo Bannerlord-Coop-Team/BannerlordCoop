@@ -109,8 +109,14 @@ internal sealed class LesserNobleRevoltWorldEventService : ILesserNobleRevoltWor
     {
         dispatcher.RunAsOwners<Quest>(quest =>
         {
+            // A captive owner with no party cannot be the attacker, and vanilla's PartyBase.MainParty would throw.
+            if (MobileParty.MainParty == null)
+            {
+                return;
+            }
+
             if (quest.IsOngoing && quest._lesserNobleParty != null &&
-                attackerParty == MobileParty.MainParty?.Party &&
+                attackerParty == MobileParty.MainParty.Party &&
                 defenderParty == quest._lesserNobleParty.Party)
             {
                 RecordOwnerBattle(quest, Hero.MainHero, mapEvent);

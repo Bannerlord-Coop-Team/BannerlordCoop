@@ -1,10 +1,11 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.PacketHandlers;
 using Common.Serialization;
 using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
+using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Surrogates;
 using HarmonyLib;
@@ -144,6 +145,50 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 Assert.Empty(peer.Mission.Shell._missilesDictionary);
                 Assert.Single(peer.Items.GetAll());
                 Assert.Equal(0, native.ReconstructedMissiles);
+            });
+        });
+    }
+
+    [Fact]
+    public void ThrowingOutcomeApply_FinishesTheReplayInsteadOfHoldingItUntilExpiry()
+    {
+        RunClients((shooter, peer, native) =>
+        {
+            NetworkAgentShoot firstShot = shooter.Shoot(7);
+            NetworkAgentShoot secondShot = shooter.Shoot(8);
+            peer.Receive(firstShot);
+            peer.Receive(secondShot);
+            peer.Spawner.IsReady = false;
+            NetworkMissileOutcome[] outcomes = Array.Empty<NetworkMissileOutcome>();
+            shooter.Instance.Call(() =>
+            {
+                shooter.Contact(shooter.Mission.Shell._missilesDictionary[7],
+                    Mission.MissileCollisionReaction.Stick, Frame(false));
+                shooter.Contact(shooter.Mission.Shell._missilesDictionary[8],
+                    Mission.MissileCollisionReaction.Stick, Frame(false));
+                outcomes = shooter.Network.NetworkSentMessages.GetMessages<NetworkMissileOutcome>().ToArray();
+            });
+            Assert.Equal(2, outcomes.Length);
+            peer.Receive(outcomes[0]);
+            peer.Receive(outcomes[1]);
+            peer.Instance.Call(() =>
+            {
+                peer.Handler.DrainPendingShots();
+                peer.Spawner.IsReady = true;
+                peer.Spawner.ThrowOnSpawn = true;
+                peer.Handler.DrainPendingShots();
+                Assert.Single(peer.Items.GetAll());
+                Assert.Equal(1, peer.Spawner.SpawnCount);
+                peer.Spawner.ThrowOnSpawn = false;
+                peer.Handler.DrainPendingShots();
+                Assert.Equal(1, peer.Spawner.SpawnCount);
+                peer.Receive(outcomes[0]);
+                peer.Receive(outcomes[1]);
+                peer.Receive(firstShot);
+                peer.Receive(secondShot);
+                peer.Handler.DrainPendingShots();
+                Assert.Single(peer.Items.GetAll());
+                Assert.Equal(1, peer.Spawner.SpawnCount);
             });
         });
     }
@@ -1101,7 +1146,8 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         });
     }
 
-    private void RunClients(Action<Client, Client, NativeFixture> test, bool realParenting = false, INavalShipEngine? shipEngine = null)
+    private void RunClients(Action<Client, Client, NativeFixture> test, bool realParenting = false,
+        INavalShipEngine? shipEngine = null, bool bufferVictim = false)
     {
         using var engine = new MissionEngineFixture();
         using var native = new NativeFixture();
@@ -1127,7 +1173,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         Guid victimId = Guid.NewGuid();
         Client? shooter = null;
         Client? peer = null;
-        first.Call(() => shooter = new Client(first, engine, native, item!, shooterId, victimId, shipEngine));
+        first.Call(() => shooter = new Client(first, engine, native, item!, shooterId, victimId, shipEngine, bufferVictim));
         second.Call(() => peer = new Client(second, engine, native, item!, shooterId, victimId, shipEngine));
         native.ApplyProductPatches();
         try { test(shooter!, peer!, native); }
@@ -1202,7 +1248,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => Call(targetMethod!, args!);
     }
 
-    private sealed class Client : IDisposable
+    private sealed partial class Client : IDisposable
     {
         private readonly ItemObject shield = MissileShotReplayTests.CreateItem("missile_outcome_shield",
             WeaponClass.LargeShield, WeaponFlags.HasHitPoints | WeaponFlags.CanBlockRanged, usingTableau: false);
@@ -1221,11 +1267,13 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         public NetworkShipRegistry Ships { get; } = new();
         public RecordingSpawner Spawner { get; }
         public MissileHandler Handler { get; }
-        private readonly WeaponDropHandler drops;
+        public WeaponDropHandler Drops { get; }
+        public IDeathDropTracker DeathDrops { get; }
         private readonly WeaponPickupHandler pickups;
+        private readonly Mock<IWeaponDropClock> clock = new();
 
         public Client(EnvironmentInstance instance, MissionEngineFixture engine, NativeFixture native,
-            ItemObject item, Guid shooterId, Guid victimId, INavalShipEngine? shipEngine)
+            ItemObject item, Guid shooterId, Guid victimId, INavalShipEngine? shipEngine, bool bufferVictim = false)
         {
             this.native = native;
             Instance = instance;
@@ -1246,7 +1294,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             HoldShield(EquipmentIndex.Weapon1);
             var agents = instance.Resolve<INetworkAgentRegistry>();
             Assert.True(agents.TryRegisterAgent("shooter", shooterId, Shooter));
-            Assert.True(agents.TryRegisterAgent("peer", victimId, Victim));
+            if (!bufferVictim) Assert.True(agents.TryRegisterAgent("peer", victimId, Victim));
             MBObjectManager.Instance.RegisterObject(item);
             var weapon = new MissionWeapon(item, null, null);
             weapon.Amount = 1;
@@ -1260,8 +1308,13 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             IWeaponDropWorldItemSpawner spawner = native.RealParenting ? new WeaponDropWorldItemSpawner() : Spawner;
             Handler = new MissileHandler(Network, Broker, agents, new MissileOrientationCodec(), spawner, Items,
                 new MissionObjectPath(), instance.Resolve<IAgentVisualActionAccessor>(), shipEngine);
-            drops = new WeaponDropHandler(agents, Items, Broker, Network, instance.Resolve<IObjectManager>(), spawner);
-            pickups = new WeaponPickupHandler(agents, Items, Network, Broker, instance.Resolve<IObjectManager>());
+            DeathDrops = instance.Resolve<IDeathDropTracker>();
+            clock.SetupGet(c => c.UtcNow).Returns(() => DateTime.UtcNow);
+            Drops = new WeaponDropHandler(agents, Items, Broker, Network, instance.Resolve<IObjectManager>(), spawner,
+                instance.Resolve<IControllerIdProvider>(), DeathDrops, clock.Object);
+            // The controller id lets this client ask the host for a resync, as the production handler can.
+            pickups = new WeaponPickupHandler(agents, Items, Network, Broker, instance.Resolve<IObjectManager>(),
+                instance.Resolve<IControllerIdProvider>());
             var controller = ObjectHelper.SkipConstructor<CoopBattleController>();
             var component = new Mock<ICoopMissionComponent>();
             component.SetupGet(value => value.MissileHandler).Returns(Handler);
@@ -1330,7 +1383,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         public void Dispose()
         {
             Handler.Dispose();
-            drops.Dispose();
+            Drops.Dispose();
             pickups.Dispose();
         }
     }
@@ -1343,6 +1396,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         public Dictionary<SpawnedItemEntity, MatrixFrame> LocalFrames { get; } = new();
         public int SpawnCount { get; private set; }
         public bool IsReady { get; set; } = true;
+        public bool ThrowOnSpawn { get; set; }
         public RecordingSpawner(NativeFixture native) => this.native = native;
         public bool IsPresent(SpawnedItemEntity item) => Frames.ContainsKey(item);
         public bool IsRemoved(SpawnedItemEntity item) => !Frames.ContainsKey(item);
@@ -1357,6 +1411,11 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             float remainingLifeTime, MatrixFrame frame, out SpawnedItemEntity item, MissionObject? parent = null,
             GameEntity? attachmentParent = null)
         {
+            if (ThrowOnSpawn)
+            {
+                ThrowOnSpawn = false;
+                throw new InvalidOperationException("Spawn failed");
+            }
             SpawnCount++;
             item = ObjectHelper.SkipConstructor<SpawnedItemEntity>();
             item._weapon = weapon;
@@ -1499,6 +1558,11 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                     entities[entity] = item;
                     scripts[pointer].Add(item);
                     Mission.Current._missionObjects.Add(item);
+                    return null;
+                case "Remove":
+                    RemovedEntities.Add(entities.Keys.Single(value => value.Pointer == pointer));
+                    foreach (SpawnedItemEntity removed in scripts[pointer].OfType<SpawnedItemEntity>())
+                        removed._ownerGameEntity = null;
                     return null;
                 case "GetSkeleton": return null;
                 case "GetBodyFlags": return (uint)0;

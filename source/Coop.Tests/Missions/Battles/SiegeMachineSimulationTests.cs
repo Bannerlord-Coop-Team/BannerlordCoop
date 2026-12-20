@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Tests.Utils;
 using Missions;
 using Moq;
@@ -346,6 +346,68 @@ public class SiegeMachineSimulationTests : IDisposable
             SiegeMissionAuthorityGate.IsLocalAuthority = previousHost;
             SiegeMissionAuthorityGate.ResetClaimedMachines();
         }
+    }
+
+    [Fact]
+    public void SnapshotsReceivedWhileLoading_ApplyOnceAfterStartup_EvenWhenOneMachineFails()
+    {
+        using var mission = new MissionCurrentScope().AsSiegeBattle();
+        mission.SetState(Mission.State.Initializing);
+        using var broker = new TestMessageBroker();
+        var weaponPresentation = new Mock<IRangedSiegeWeaponPresentation>();
+        using var replicator = CreateReplica("us", false, 5, broker, new List<IMessage>(),
+            weaponPresentation: weaponPresentation.Object);
+        var first = AddMachine<ManagedStonePile>(21);
+        var weapon = AddMachine<Ballista>(22);
+        var last = AddMachine<ManagedStonePile>(23);
+        const RangedSiegeWeapon.WeaponState reloading = RangedSiegeWeapon.WeaponState.Reloading;
+        weaponPresentation.Setup(p => p.PlayWeaponStateAnimation(weapon, reloading))
+            .Throws(new InvalidOperationException("Native animation unavailable"));
+
+        bool previousKnown = SiegeMissionAuthorityGate.IsAuthorityKnown;
+        bool previousHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        SiegeMissionAuthorityGate.IsAuthorityKnown = false;
+        SiegeMissionAuthorityGate.IsLocalAuthority = false;
+        try
+        {
+            broker.Publish(this, Snapshot(first, ammo: 4));
+            broker.Publish(this, Snapshot(weapon, weaponState: (int)reloading));
+            broker.Publish(this, Snapshot(last, ammo: 7));
+            GameThread.Run(() => { }, blocking: true);
+            Assert.Equal(0, first.AmmoCount);
+            Assert.Equal(0, last.AmmoCount);
+
+            mission.SetState(Mission.State.Continuing);
+            GameThread.RunSafe(() => replicator.Tick(0.25f), blocking: true);
+            Assert.Equal(4, first.AmmoCount);
+            Assert.Equal(7, last.AmmoCount);
+
+            GameThread.Run(() =>
+            {
+                first.SetAmmo(2);
+                replicator.Tick(0.25f);
+            }, blocking: true);
+            Assert.Equal(2, first.AmmoCount);
+            weaponPresentation.Verify(p => p.PlayWeaponStateAnimation(weapon, reloading), Times.Once);
+        }
+        finally
+        {
+            SiegeMissionAuthorityGate.IsAuthorityKnown = previousKnown;
+            SiegeMissionAuthorityGate.IsLocalAuthority = previousHost;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+        }
+
+        T AddMachine<T>(int id) where T : UsableMachine
+        {
+            var machine = Uninitialized<T>();
+            AccessTools.Property(typeof(MissionObject), nameof(MissionObject.Id)).SetValue(machine, new MissionObjectId(id, false));
+            ((ICollection<MissionObject>)mission.Instance.MissionObjects).Add(machine);
+            return machine;
+        }
+
+        NetworkSiegeMachineState Snapshot(UsableMachine machine, int ammo = -1, int weaponState = -1) =>
+            new(machine.Id.Id, -1f, -1, -1, -1, -1f, false, weaponState, -1000f, -1000f,
+                hostEpoch: 5, stoneAmmo: ammo, senderControllerId: "host");
     }
 
     private static T ReadField<T>(SiegeMachineStateReplicator replicator, string name) =>
@@ -1069,7 +1131,8 @@ public class SiegeMachineSimulationTests : IDisposable
     }
 
     private static SiegeMachineStateReplicator CreateReplica(string controller, bool isHost, int hostEpoch,
-        TestMessageBroker broker, List<IMessage> messages, List<IMessage> joinerMessages = null)
+        TestMessageBroker broker, List<IMessage> messages, List<IMessage> joinerMessages = null,
+        IRangedSiegeWeaponPresentation? weaponPresentation = null)
     {
         var session = new Mock<IBattleSession>();
         session.SetupGet(value => value.OwnControllerId).Returns(controller);
@@ -1083,7 +1146,7 @@ public class SiegeMachineSimulationTests : IDisposable
             network.Setup(value => value.Send("joiner", It.IsAny<IMessage>()))
                 .Callback<string, IMessage>((_, message) => joinerMessages.Add(message));
         return new SiegeMachineStateReplicator(network.Object, broker, session.Object,
-            Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(), Mock.Of<IRangedSiegeWeaponPresentation>(),
+            Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(), weaponPresentation ?? Mock.Of<IRangedSiegeWeaponPresentation>(),
             Mock.Of<ISiegeLadderPresentation>());
     }
 

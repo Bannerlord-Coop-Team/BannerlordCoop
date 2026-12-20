@@ -1,6 +1,6 @@
 ﻿using System;
 using System.Linq;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using Missions;
@@ -71,6 +71,53 @@ public partial class MovementTrafficTests
 
             MovementPacket delivered = Assert.Single(MovementPacketsTo(network, "placed"));
             Assert.Equal(farX + 5f, Assert.Single(delivered.Agents).Position.X);
+        });
+    }
+
+    [Fact]
+    public void PollMovement_FarMountedRiderKeepsTheMountRate()
+    {
+        using var fixture = new MissionEngineFixture();
+        var peer = Clients.First();
+        SetControllerId(peer, "owner");
+
+        peer.Call(() =>
+        {
+            var mock = fixture.CreateMission(peer);
+            var broker = peer.Resolve<IMessageBroker>();
+            broker.Publish(this, new NetworkMissionPeerEntered("placed", "battle"));
+
+            var registry = peer.Resolve<INetworkAgentRegistry>();
+            var component = peer.Resolve<ICoopMissionComponent>();
+            var network = Assert.IsType<MockBattleNetwork>(peer.Resolve<IBattleNetwork>());
+            IAgentMovementHandler handler = component.AgentMovementHandler;
+
+            Agent focus = SpawnRider(mock);
+            Guid focusId = Guid.NewGuid();
+            Assert.True(registry.TryRegisterAgent("placed", focusId, 2, focus));
+            Agent farRider = SpawnRider(mock);
+            Assert.True(AgentMirror.TryGet(farRider, out var mirror));
+            float farX = MovementDistanceBands.FarDistance + 100f;
+            mirror.Position = new Vec3(farX, 0f, 0f);
+            mock.SpawnMount(farRider);
+            Assert.True(registry.TryRegisterAgent("owner", Guid.NewGuid(), 1, farRider));
+
+            handler.Configure(MovementCadenceProfile.Battle);
+            broker.Publish(this, new NetworkMovementReceiverCap("placed", 40, 1, 1024 * 1024, focusId));
+
+            handler.PollMovement(0f);
+            network.DirectPacketSends.Clear();
+
+            // The ridden horse moves in its rider's pose, so the rider gets the 20 Hz mount floor, not 10 Hz.
+            for (int i = 1; i <= 4; i++)
+            {
+                mirror.Position = new Vec3(farX + i, 0f, 0f);
+                handler.PollMovement(0.025f);
+            }
+
+            AgentData[] sent = MovementPacketsTo(network, "placed").SelectMany(packet => packet.Agents).ToArray();
+            Assert.Equal(new[] { farX + 2f, farX + 4f }, sent.Select(data => data.Position.X));
+            Assert.All(sent, data => Assert.NotNull(data.MountData));
         });
     }
 

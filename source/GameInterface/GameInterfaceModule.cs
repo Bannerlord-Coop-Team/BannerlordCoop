@@ -1,4 +1,5 @@
-﻿using GameInterface.Services.CharacterObjects;
+﻿using GameInterface.Services.AdvancedStart;
+using GameInterface.Services.CharacterObjects;
 using GameInterface.Services.Clans;
 using GameInterface.Services.Heroes.RomanceFlow;
 using GameInterface.Services.UI.CoopOptions.Providers.UITab;
@@ -8,6 +9,7 @@ using Autofac.Core.Registration;
 using Autofac.Core.Resolving.Pipeline;
 using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using Common.Logging;
 using Common.PacketHandlers;
 using GameInterface.AutoSync;
@@ -15,7 +17,10 @@ using GameInterface.Configuration;
 using GameInterface.Registry;
 using GameInterface.Serialization;
 using GameInterface.Services;
+using GameInterface.Services.Addons;
+using GameInterface.Services.Addons.Commands;
 using GameInterface.Services.Villages;
+using GameInterface.Services.Settlements;
 using GameInterface.Services.Armies;
 using GameInterface.Services.Alleys;
 using GameInterface.Services.Bandits;
@@ -41,6 +46,7 @@ using GameInterface.Services.Locations.Conversations;
 using GameInterface.Services.Locations.Hosting;
 using GameInterface.Services.MapEventParties;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Logging;
 #if DEBUG
@@ -110,8 +116,6 @@ public class GameInterfaceModule : Module
     // TODO move to config
     public const string HarmonyId = "Bannerlord.Coop";
 
-    internal const string CoopNavalAssemblyName = "Coop.Naval";
-
     // GameInterface's War Sails types that the scanning registrations skip while NavalDLC co-op is off. Load registers its
     // naval patch category, naval registries and explicit naval registrations behind ModInformation.IsNavalEnabled instead.
     internal static readonly Type[] NavalOnlyTypes =
@@ -169,6 +173,8 @@ public class GameInterfaceModule : Module
             .Where(type => type.IsClass &&
                            !type.IsAbstract &&
                            typeof(ICoopCommand).IsAssignableFrom(type) &&
+                           // AddonAssemblyModule registers it with the addon list it needs
+                           type != typeof(AddonListCommand) &&
                            ShouldRegister(type))
             .As(type => type.GetInterfaces()
                 .Where(interfaceType => interfaceType != typeof(ICoopCommand)))
@@ -194,6 +200,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<RomanceRetryCooldown>().As<IRomanceRetryCooldown>().InstancePerDependency();
         builder.RegisterType<Services.Crime.CrimeRatingService>().As<Services.Crime.ICrimeRatingService>().InstancePerDependency();
         builder.RegisterType<PlayerManager>().As<IPlayerManager>().SingleInstance();
+        builder.RegisterType<RelativeCreator>().As<IRelativeCreator>().InstancePerDependency();
         builder.RegisterType<HideoutPreparation>().As<IHideoutPreparation>().InstancePerDependency();
         builder.RegisterType<TradeSettlement>().As<ITradeSettlement>().InstancePerDependency();
         builder.RegisterType<TournamentMatchResultBuilder>().As<ITournamentMatchResultBuilder>().InstancePerDependency();
@@ -214,6 +221,15 @@ public class GameInterfaceModule : Module
         builder.RegisterType<BugReportSubmissionConsent>().As<IBugReportSubmissionConsent>().InstancePerDependency();
         builder.RegisterType<UIOptionsTabProvider>().As<ICoopOptionsTabProvider>().InstancePerDependency();
         builder.RegisterType<NetworkOptionsTabProvider>().As<ICoopOptionsTabProvider>().InstancePerDependency();
+        foreach (var startType in VanillaAdvancedStartType.All)
+            builder.RegisterInstance(startType).As<IAdvancedStartType>();
+        builder.RegisterAssemblyTypes(typeof(GameInterfaceModule).Assembly)
+            .Where(type => type.IsClass &&
+                           !type.IsAbstract &&
+                           typeof(IAdvancedStartModifier).IsAssignableFrom(type) &&
+                           ShouldRegister(type))
+            .As<IAdvancedStartModifier>()
+            .InstancePerDependency();
         builder.RegisterType<LocalMovementBandwidth>().As<ILocalMovementBandwidth>().InstancePerDependency();
         // Only naval battle services use it. Also in the server container, which never opens a naval battle; the patch
         // itself refuses to install on a server.
@@ -246,6 +262,8 @@ public class GameInterfaceModule : Module
         builder.RegisterType<ConversationRestartContextTracker>().As<IConversationRestartContextTracker>().SingleInstance();
         builder.RegisterType<BattleHostRegistry>().As<IBattleHostRegistry>().SingleInstance();
         builder.RegisterType<BattleHostRetentionPolicy>().As<IBattleHostRetentionPolicy>().InstancePerDependency();
+        // The handler keeps which map events it finalized, so the service is that same instance.
+        builder.Register(context => context.Resolve<BattleFinalizeHandler>()).As<IServerMapEventFinalizer>();
         if (ModInformation.IsNavalEnabled)
         {
             builder.RegisterInstance(new HarmonyPatchCategoryRegistration(typeof(GameInterface).Assembly, GameInterface.HARMONY_NAVAL_CATEGORY));
@@ -345,6 +363,9 @@ public class GameInterfaceModule : Module
         builder.RegisterType<OfflineFactionProtection>().As<IOfflineFactionProtection>().InstancePerDependency();
         // Scoped so the election's redirect and the AddDecision gate share one scope.
         builder.RegisterType<RedirectedOfferProposerScope>().As<IRedirectedOfferProposerScope>().InstancePerLifetimeScope();
+        builder.RegisterType<OfflineWarProtection>().As<IOfflineWarProtection>().InstancePerDependency();
+        // Single instance so the hot AI targeting patch resolves it from the container's cache.
+        builder.RegisterType<OfflineSiegeAndRaidProtection>().As<IOfflineSiegeAndRaidProtection>().SingleInstance();
         builder.RegisterType<ClientClanStrengthRefresher>().As<IClientClanStrengthRefresher>().InstancePerDependency();
         builder.RegisterType<MainPartyBattleRewardsCache>().As<IMainPartyBattleRewardsCache>().SingleInstance();
         builder.RegisterType<PlayerEncounterCleanup>().As<IPlayerEncounterCleanup>().InstancePerDependency();

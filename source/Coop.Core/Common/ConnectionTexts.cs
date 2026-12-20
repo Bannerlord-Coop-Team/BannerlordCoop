@@ -18,4 +18,12 @@ public static class ConnectionTexts
         "Another co-op session is still starting; try joining again shortly");
     public static TextObject ServerRestarting => new TextObject("{=str_coop_connection_server_restarting}" +
         "The server is restarting. Try again in a few minutes.");
+
+    /// <summary>The connecting screen's line while a waking server reports its boot progress.</summary>
+    public static TextObject WakingServer(byte progress)
+    {
+        var text = new TextObject("{=str_coop_connection_waking_server}Waking Server {PROGRESS}%");
+        text.SetTextVariable("PROGRESS", progress);
+        return text;
+    }
 }

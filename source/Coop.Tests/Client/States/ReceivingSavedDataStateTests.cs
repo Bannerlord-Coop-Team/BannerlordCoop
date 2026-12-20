@@ -1,5 +1,5 @@
 ﻿using Autofac;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Core.Client;
 using Coop.Core.Client.Messages;
 using Coop.Core.Client.States;
@@ -56,7 +56,7 @@ namespace Coop.Tests.Client.States
                 new AgingPlayerData(new()),
                 new NavalPlayerData(new(), new(), new(), new()),
                 new AttachmentIdMap(new(), new()),
-                new ServerOptions(new()));
+                new ServerOptions(new(), false));
 
         [Fact]
         public void StateEntered_Shows_LoadingProgressMessage()

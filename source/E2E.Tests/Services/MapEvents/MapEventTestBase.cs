@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using E2E.Tests.Environment;
@@ -57,9 +57,9 @@ public abstract class MapEventTestBase : IDisposable
     /// </summary>
     protected IReadOnlyList<MethodBase> MapEventDisabledMethods { get; }
 
-    protected MapEventTestBase(ITestOutputHelper output)
+    protected MapEventTestBase(ITestOutputHelper output, Action<Autofac.ContainerBuilder>? configureDependencies = null)
     {
-        TestEnvironment = new E2ETestEnvironment(output);
+        TestEnvironment = new E2ETestEnvironment(output, configureDependencies: configureDependencies);
 
         MapEventDisabledMethods = new List<MethodBase>
         {

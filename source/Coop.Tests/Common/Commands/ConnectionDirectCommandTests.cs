@@ -1,6 +1,7 @@
 ﻿#if DEBUG
 using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using Common.Network;
 using Common.PacketHandlers;
 using Common.Serialization;

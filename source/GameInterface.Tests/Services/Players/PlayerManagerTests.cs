@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using Coop.Tests.Mocks;
 using GameInterface.Services.Entity;
@@ -849,6 +849,32 @@ public class PlayerManagerTests
         Assert.Null(unknownPeerHero);
         Assert.False(playerManager.TryGetSenderHero(new object(), out var notAPeerHero));
         Assert.Null(notAPeerHero);
+    }
+
+    // Player.ClanId lags a coop clan join, so the hero's clan wins and the registered clan is only the fallback.
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    public void HasConnectedPlayer_MatchesTheCurrentClan(bool heroResolves, bool heroInClan, bool expectHeroClan)
+    {
+        var playerManager = CreatePlayerManager(out var objectManager);
+        var player = new Player(ControllerId, HeroId, PartyId, "RegisteredClan", string.Empty);
+        var heroClan = ObjectHelper.SkipConstructor<Clan>();
+        var registeredClan = ObjectHelper.SkipConstructor<Clan>();
+        var hero = ObjectHelper.SkipConstructor<Hero>();
+        hero._clan = heroInClan ? heroClan : null;
+        // Without the logging lookups AddPlayer registers no controlled objects, so nothing leaks into PlayerObjects.
+        objectManager.Setup(o => o.TryGetObject(HeroId, out hero)).Returns(heroResolves);
+        objectManager.Setup(o => o.TryGetObject(player.ClanId, out registeredClan)).Returns(true);
+        Assert.True(playerManager.AddPlayer(player));
+        Clan expected = expectHeroClan ? heroClan : registeredClan;
+
+        Assert.False(playerManager.HasConnectedPlayer(clan => clan == expected), "a disconnected player counted");
+
+        Assert.True(playerManager.TrySetPeer(player, new TestNetwork().CreatePeer()));
+        Assert.True(playerManager.HasConnectedPlayer(clan => clan == expected));
+        Assert.False(playerManager.HasConnectedPlayer(clan => clan != expected));
     }
 
     // Registration resolves with logging, the hold check and RemovePlayer resolve without it.

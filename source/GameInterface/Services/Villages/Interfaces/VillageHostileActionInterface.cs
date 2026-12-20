@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.GameDebug.Messages;
@@ -9,6 +9,8 @@ using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.PlayerCaptivityService.Messages;
+using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.TroopRosters.Data;
 using GameInterface.Services.Villages.Data;
 using GameInterface.Services.Villages.Messages;
@@ -50,6 +52,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
 
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
+    private readonly ISettlementInterface settlementInterface;
     private readonly ConcurrentDictionary<string, MapEventStartApproval> approvedMapEventStarts = new ConcurrentDictionary<string, MapEventStartApproval>();
     private readonly ConcurrentDictionary<string, bool> pendingHostileActionSettlements = new ConcurrentDictionary<string, bool>();
     private readonly ConcurrentDictionary<string, CampaignTime> forceActionCooldowns = new ConcurrentDictionary<string, CampaignTime>();
@@ -57,12 +60,16 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     private long nextForceTransferSeq;
     private readonly ConditionalWeakTable<MapEvent, AppliedForceActionOutcomeState> appliedForceActionOutcomes = new ConditionalWeakTable<MapEvent, AppliedForceActionOutcomeState>();
 
-    public VillageHostileActionInterface(IMessageBroker messageBroker, IObjectManager objectManager)
+    public VillageHostileActionInterface(
+        IMessageBroker messageBroker,
+        IObjectManager objectManager,
+        ISettlementInterface settlementInterface)
     {
         if (messageBroker == null) throw new ArgumentNullException(nameof(messageBroker));
         if (objectManager == null) throw new ArgumentNullException(nameof(objectManager));
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
+        this.settlementInterface = settlementInterface;
     }
 
     public void Dispose()
@@ -164,9 +171,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         }
         else
         {
-            // The visit was set up with the party already in the village, which vanilla reads as defending it
-            encounter.PlayerSide = playerSide;
-            encounter.OpponentSide = playerSide.GetOppositeSide();
+            settlementInterface.SetEncounterSides(encounter, playerSide);
         }
 
         GameMenu.SwitchToMenu("encounter");

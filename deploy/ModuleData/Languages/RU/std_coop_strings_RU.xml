@@ -99,6 +99,27 @@ Enrolled competitors:
     <string id="coop_tournament_unsupported" text="Кооперативные турниры поддерживают только стандартный боевой турнир Bannerlord v1.4.7." /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
     <string id="coop_tournament_watch_match" text="Смотреть" /> <!-- Watch -->
     <string id="coop_vassalage_rejected" text="Не удалось заключить вассальный договор." /> <!-- The vassalage agreement could not be completed. -->
+    <string id="str_coop_advanced_start_category" text="Дополнения Coop" /> <!-- Co-op Extras -->
+    <string id="str_coop_advanced_start_default_description" text="Присоединиться к серверу со стандартным стартом песочницы." /> <!-- Join the server with the standard sandbox start. -->
+    <string id="str_coop_advanced_start_default_off" text="Хост предлагает этот старт, только если нельзя выбрать никакой другой." /> <!-- The host only offers this start when no other start can be picked. -->
+    <string id="str_coop_advanced_start_kingdom_missing" text="Этого королевства нет в этом мире." /> <!-- This kingdom isn't part of this world. -->
+    <string id="str_coop_advanced_start_kingdom_ruled" text="Этим королевством уже правит другой игрок." /> <!-- Another player already rules this kingdom. -->
+    <string id="str_coop_advanced_start_leave_confirm" text="Покинуть" /> <!-- Leave -->
+    <string id="str_coop_advanced_start_leave_text" text="Ваш новый персонаж будет потерян, и вы вернетесь в главное меню." /> <!-- Your new character will be lost and you will return to the main menu. -->
+    <string id="str_coop_advanced_start_leave_title" text="Покинуть сервер?" /> <!-- Leave the server? -->
+    <string id="str_coop_advanced_start_locked_text" text="Нельзя выбрать: {OPTION}. {REASON}" /> <!-- {OPTION} can't be picked. {REASON} -->
+    <string id="str_coop_advanced_start_locked_title" text="Стартовая настройка недоступна" /> <!-- Starting option not available -->
+    <string id="str_coop_advanced_start_no_kingdom" text="В этом мире нет королевства, подходящего для этого старта." /> <!-- No kingdom in this world can take this start. -->
+    <string id="str_coop_advanced_start_not_applied" text="Не удалось применить вашу стартовую настройку." /> <!-- Your starting option couldn't be applied. -->
+    <string id="str_coop_advanced_start_options_description" text="Выберите один из стартов, разрешенных хостом на этом сервере." /> <!-- Pick from the starts the host allows on this server. -->
+    <string id="str_coop_advanced_start_options_note" text="Старты, меняющие мир, например правление королевством, можно выбрать только до первого возобновления кампании." /> <!-- Starts that change the world, like ruling a kingdom, can only be picked before the campaign is first resumed. -->
+    <string id="str_coop_advanced_start_resume_confirm" text="Начать" /> <!-- Start -->
+    <string id="str_coop_advanced_start_resume_text" text="Когда время пойдет, игроки, присоединившиеся позже, больше не смогут выбрать стартовые настройки, меняющие мир. Убедитесь, что все желающие уже присоединились." /> <!-- Once time starts, players who join later can no longer pick starting options that change the world. Make sure everyone who wants one has joined first. -->
+    <string id="str_coop_advanced_start_resume_title" text="Начать кампанию?" /> <!-- Start the campaign? -->
+    <string id="str_coop_advanced_start_resume_wait" text="Подождать" /> <!-- Wait -->
+    <string id="str_coop_advanced_start_siblings" text="Братья и сестры" /> <!-- Siblings -->
+    <string id="str_coop_advanced_start_siblings_description" text="Начните с этим числом взрослых братьев и сестер в вашем отряде." /> <!-- Start with this many adult brothers and sisters in your party. -->
+    <string id="str_coop_advanced_start_world_started" text="Доступно только до первого возобновления кампании." /> <!-- Only available before the campaign is first resumed. -->
     <string id="str_coop_arena_coming_soon" text="СКОРО" /> <!-- COMING SOON -->
     <string id="str_coop_army_cannot_invite_player" text="Нельзя пригласить игрока в свою армию." /> <!-- You cannot invite a player to your army. -->
     <string id="str_coop_art_of_trade_purchase_refused" text="У вас больше не хватало золота на покупку товаров, поэтому сделка отменена." /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
@@ -365,6 +386,7 @@ The server may be running an incompatible version of the mod. -->
     <string id="str_coop_connection_waiting_for_save_data" text="Ожидание данных сохранения хоста..." /> <!-- Waiting for host save data... -->
     <string id="str_coop_connection_waiting_for_save_data_remaining" text="Ожидание данных сохранения хоста... Осталось пакетов: {COUNT}" /> <!-- Waiting for host save data... {COUNT} save packets remaining -->
     <string id="str_coop_connection_waiting_for_server_load" text="Ожидание загрузки сохранения кампании сервером..." /> <!-- Waiting for the server to load the campaign save... -->
+    <string id="str_coop_connection_waking_server" text="Пробуждение сервера {PROGRESS}%" /> <!-- Waking Server {PROGRESS}% -->
     <string id="str_coop_crashreport_body" text="Включить режим автоматических отчетов о сбоях Bannerlord? Полный отчет может включать память процесса, журналы, файлы конфигурации и ваше последнее сохранение. BannerlordCoop отдельно хранит локальную диагностику сбоев и никогда ее не загружает. Его ZIP-архив для передачи включает дамп памяти, если Bannerlord его создает, но не включает сохранения и файлы конфигурации." /> <!-- Enable Bannerlord's automatic crash-report mode? A full report may include process memory, logs, configuration files, and your newest save. BannerlordCoop separately keeps local crash diagnostics and never uploads them. Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files. -->
     <string id="str_coop_crashreport_enable" text="Включить" /> <!-- Enable -->
     <string id="str_coop_crashreport_title" text="Автоматические отчеты о сбоях" /> <!-- Automatic Crash Reports -->
@@ -685,6 +707,7 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_normal" text="Обычная" /> <!-- Normal -->
     <string id="str_coop_time_map_mode_paused" text="Пауза" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="Время карты: {MODE}" /> <!-- Map Time: {MODE} -->
+    <string id="str_coop_trade_or_peace_request" text="Давайте обсудим торговлю или мир." /> <!-- Let us discuss trade or peace. -->
     <string id="str_coop_unstuck_awaiting_captivity_release" text="Ожидание освобождения из плена сервером; локальное состояние будет восстановлено при освобождении." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="Локальное состояние поселения/встречи сброшено." /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="Не удалось сбросить локальную встречу: {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->

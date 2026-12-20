@@ -333,7 +333,7 @@ E2E.Tests.Services.Missions.SiegeLadderAuthorityPatchTests	0.16
 E2E.Tests.Services.Missions.Tournaments.TournamentCombatInfrastructureTests	0.06
 E2E.Tests.Services.Missions.Tournaments.TournamentDamageAuthorityTests	0.10
 E2E.Tests.Services.Missions.Tournaments.TournamentDamageReplayTests	1.28
-E2E.Tests.Services.Missions.Tournaments.TournamentKnockoutOrderingTests	1.31
+E2E.Tests.Services.Missions.Tournaments.TournamentKnockoutTests	1.31
 E2E.Tests.Services.Missions.Tournaments.TournamentManifestAuthorityTests	0.00
 E2E.Tests.Services.Missions.Tournaments.TournamentMessageSequenceLedgerTests	0.11
 E2E.Tests.Services.Missions.Tournaments.TournamentMigrationMirrorTests	1.16

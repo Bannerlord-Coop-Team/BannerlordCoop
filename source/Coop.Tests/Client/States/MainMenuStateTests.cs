@@ -1,6 +1,6 @@
 ﻿using Autofac;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Session.Messages;
 using Coop.Core.Client;
 using Coop.Core.Client.Messages;
@@ -107,6 +107,17 @@ namespace Coop.Tests.Client.States
 
             overlayMock.Verify(x => x.Hide(), Times.Once);
             loadingInterfaceMock.Verify(x => x.HideLoadingScreen(), Times.Never);
+        }
+
+        [Fact]
+        public void ServerLoadProgress_WhileDialing_ShowsWakingServerOnTheConnectingScreen()
+        {
+            var state = StartDialing();
+
+            state.Handle_ServerLoadProgressReceived(Payload(new ServerLoadProgressReceived(42)));
+
+            loadingInterfaceMock.Verify(x => x.SetLoadingMessage(joinAttempt.Title,
+                It.Is<TextObject>(text => text.ToString() == "Waking Server 42%")), Times.Once);
         }
 
         [Fact]

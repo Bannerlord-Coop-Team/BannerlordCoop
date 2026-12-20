@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.PacketHandlers;
 using Common.Util;
@@ -323,6 +323,8 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         public readonly bool IsPriority;
 
         public float Speed => IsMount ? MountData.MountSpeed : AgentData.Speed;
+        // A loose horse's own stream, or a rider's, which carries the ridden horse's pose.
+        public bool CarriesHorse => IsMount || AgentData.MountData != null;
 
         public CapturedMovement(
             CoopAgentInfo agentInfo,
@@ -1124,7 +1126,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
             {
                 lastState.DistanceBand = distanceBands.Classify(distance, captured.Speed, focusSpeed, lastState.DistanceBand);
                 float secondsSinceLastSend = totalSimulationTime - lastState.LastSentTime;
-                if (distanceBands.IsHeld(lastState.DistanceBand, captured.IsMount, secondsSinceLastSend)) continue;
+                if (distanceBands.IsHeld(lastState.DistanceBand, captured.CarriesHorse, secondsSinceLastSend)) continue;
             }
 
             MarkMovementPending(recipient, agentId);

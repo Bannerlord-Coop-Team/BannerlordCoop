@@ -116,6 +116,28 @@ public class ModConfigTests : IDisposable
     }
 
     [Fact]
+    public void ShippedTemplate_OffersEveryAdvancedStartOption()
+    {
+        File.Copy(ShippedTemplatePath, ConfigPath);
+
+        var config = NewModConfig().Data;
+
+        Assert.True(config.AdvancedStart.Enabled);
+        Assert.True(config.AdvancedStart.UnknownKeys == null || config.AdvancedStart.UnknownKeys.Count == 0);
+        Assert.True(config.AdvancedStart.Default);
+        Assert.True(config.AdvancedStart.Outlaw);
+        Assert.True(config.AdvancedStart.Beggar);
+        Assert.True(config.AdvancedStart.Trader);
+        Assert.True(config.AdvancedStart.Mercenary);
+        Assert.True(config.AdvancedStart.Vassal);
+        Assert.True(config.AdvancedStart.King);
+        Assert.True(config.AdvancedStart.FleetAdmiral);
+        Assert.True(config.AdvancedStart.MerchantVenturer);
+        Assert.True(config.AdvancedStart.PersonalShip);
+        Assert.Equal(AdvancedStartConfigData.DefaultMaxSiblings, config.AdvancedStart.MaxSiblings);
+    }
+
+    [Fact]
     public void LegacyNetworkBlock_IsIgnoredWithoutBreakingOtherSettings()
     {
         File.WriteAllText(ConfigPath, @"{

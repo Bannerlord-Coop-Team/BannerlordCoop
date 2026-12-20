@@ -65,10 +65,16 @@ public abstract class AutoRegistryBase<T> : IAutoRegistry<T> where T : class
 
     protected readonly IObjectManager objectManager;
     public AutoRegistryBase(ILogger logger, IAutoRegistryFactory autoRegistryFactory, IObjectManager objectManager)
+        : this(logger, objectManager)
+    {
+        autoRegistryFactory.AddRegistry(this);
+    }
+
+    // For a subclass whose Constructors need its own constructor to run first, so it adds itself to the factory afterwards.
+    protected AutoRegistryBase(ILogger logger, IObjectManager objectManager)
     {
         Logger = logger;
         this.objectManager = objectManager;
-        autoRegistryFactory.AddRegistry(this);
     }
 
     /// <inheritdoc/>

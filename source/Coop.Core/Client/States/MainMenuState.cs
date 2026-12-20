@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Session.Messages;
 using Coop.Core.Client.Messages;
@@ -69,12 +69,14 @@ public class MainMenuState : ClientStateBase
         loadingInterface.HideLoadingScreen();
         messageBroker.Subscribe<NetworkConnected>(Handle_NetworkConnected);
         messageBroker.Subscribe<CancelJoinAttempt>(Handle_CancelJoinAttempt);
+        messageBroker.Subscribe<ServerLoadProgressReceived>(Handle_ServerLoadProgressReceived);
     }
 
     public override void Dispose()
     {
         messageBroker.Unsubscribe<NetworkConnected>(Handle_NetworkConnected);
         messageBroker.Unsubscribe<CancelJoinAttempt>(Handle_CancelJoinAttempt);
+        messageBroker.Unsubscribe<ServerLoadProgressReceived>(Handle_ServerLoadProgressReceived);
 
         if (connected) return;
 
@@ -124,6 +126,13 @@ public class MainMenuState : ClientStateBase
             Logger.Error(e, "Starting module validation failed after connecting");
             AbandonJoin(ValidationStartFailedNotice);
         }
+    }
+
+    internal void Handle_ServerLoadProgressReceived(MessagePayload<ServerLoadProgressReceived> obj)
+    {
+        if (!shown || connected || cancelling) return;
+
+        loadingInterface.SetLoadingMessage(joinAttempt.Title, ConnectionTexts.WakingServer(obj.What.Progress));
     }
 
     internal void Handle_CancelJoinAttempt(MessagePayload<CancelJoinAttempt> obj)

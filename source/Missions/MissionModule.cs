@@ -1,7 +1,7 @@
 ﻿using Autofac;
 using Common;
 using Common.BattleBenchmark;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.Logging;
 using Common.Network.Session;
 using Common.Serialization;
@@ -54,7 +54,7 @@ public class MissionModule : Module
     internal const string AgentVoicePatchCategory = "CoopAgentVoicePatches";
     internal const string WeaponDropPatchCategory = "CoopWeaponDropPatches";
     internal const string WeaponPickupPatchCategory = "CoopWeaponPickupPatches";
-    internal const string PilotSeatPatchCategory = "CoopPilotSeatPatches";
+    internal const string StationUsePatchCategory = "CoopStationUsePatches";
     internal const string HideoutPatchCategory = "CoopHideoutPatches";
 
     protected override void Load(ContainerBuilder builder)
@@ -347,6 +347,8 @@ public class MissionModule : Module
         builder.RegisterType<WeaponDropWorldItemSpawner>()
             .As<IWeaponDropWorldItemSpawner>()
             .InstancePerDependency();
+        builder.RegisterType<DeathDropTracker>().As<IDeathDropTracker>().InstancePerDependency();
+        builder.RegisterType<WeaponDropClock>().As<IWeaponDropClock>().InstancePerDependency();
         builder.RegisterType<WeaponDropHandler>().As<IWeaponDropHandler>().InstancePerDependency();
         builder.RegisterType<WeaponPickupHandler>().As<IWeaponPickupHandler>().InstancePerDependency();
         builder.RegisterType<ShieldDamageHandler>().As<IShieldDamageHandler>().InstancePerDependency();
@@ -383,6 +385,6 @@ public class MissionModule : Module
             WeaponPickupPatchCategory);
         yield return new HarmonyPatchCategoryRegistration(
             typeof(ReplicatedPilotPointPatch).Assembly,
-            PilotSeatPatchCategory);
+            StationUsePatchCategory);
     }
 }

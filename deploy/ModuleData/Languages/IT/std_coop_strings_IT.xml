@@ -99,6 +99,27 @@ Enrolled competitors:
     <string id="coop_tournament_unsupported" text="I tornei cooperativi supportano solo il torneo di combattimento standard di Bannerlord v1.4.7." /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
     <string id="coop_tournament_watch_match" text="Guarda" /> <!-- Watch -->
     <string id="coop_vassalage_rejected" text="Non è stato possibile completare l'accordo di vassallaggio." /> <!-- The vassalage agreement could not be completed. -->
+    <string id="str_coop_advanced_start_category" text="Extra co-op" /> <!-- Co-op Extras -->
+    <string id="str_coop_advanced_start_default_description" text="Unisciti al server con l'inizio standard della modalità sandbox." /> <!-- Join the server with the standard sandbox start. -->
+    <string id="str_coop_advanced_start_default_off" text="L'host offre questo inizio solo quando non è possibile sceglierne un altro." /> <!-- The host only offers this start when no other start can be picked. -->
+    <string id="str_coop_advanced_start_kingdom_missing" text="Questo regno non fa parte di questo mondo." /> <!-- This kingdom isn't part of this world. -->
+    <string id="str_coop_advanced_start_kingdom_ruled" text="Un altro giocatore governa già questo regno." /> <!-- Another player already rules this kingdom. -->
+    <string id="str_coop_advanced_start_leave_confirm" text="Abbandona" /> <!-- Leave -->
+    <string id="str_coop_advanced_start_leave_text" text="Il tuo nuovo personaggio andrà perso e tornerai al menu principale." /> <!-- Your new character will be lost and you will return to the main menu. -->
+    <string id="str_coop_advanced_start_leave_title" text="Abbandonare il server?" /> <!-- Leave the server? -->
+    <string id="str_coop_advanced_start_locked_text" text="Non è possibile scegliere {OPTION}. {REASON}" /> <!-- {OPTION} can't be picked. {REASON} -->
+    <string id="str_coop_advanced_start_locked_title" text="Opzione di avvio non disponibile" /> <!-- Starting option not available -->
+    <string id="str_coop_advanced_start_no_kingdom" text="Nessun regno in questo mondo è adatto a questo inizio." /> <!-- No kingdom in this world can take this start. -->
+    <string id="str_coop_advanced_start_not_applied" text="Non è stato possibile applicare la tua opzione di avvio." /> <!-- Your starting option couldn't be applied. -->
+    <string id="str_coop_advanced_start_options_description" text="Scegli tra gli inizi che l'host consente su questo server." /> <!-- Pick from the starts the host allows on this server. -->
+    <string id="str_coop_advanced_start_options_note" text="Gli inizi che cambiano il mondo, come governare un regno, si possono scegliere solo prima che la campagna venga ripresa per la prima volta." /> <!-- Starts that change the world, like ruling a kingdom, can only be picked before the campaign is first resumed. -->
+    <string id="str_coop_advanced_start_resume_confirm" text="Avvia" /> <!-- Start -->
+    <string id="str_coop_advanced_start_resume_text" text="Quando il tempo inizierà a scorrere, i giocatori che si uniranno in seguito non potranno più scegliere opzioni di avvio che cambiano il mondo. Assicurati che tutti quelli che ne vogliono una si siano già uniti." /> <!-- Once time starts, players who join later can no longer pick starting options that change the world. Make sure everyone who wants one has joined first. -->
+    <string id="str_coop_advanced_start_resume_title" text="Avviare la campagna?" /> <!-- Start the campaign? -->
+    <string id="str_coop_advanced_start_resume_wait" text="Aspetta" /> <!-- Wait -->
+    <string id="str_coop_advanced_start_siblings" text="Fratelli e sorelle" /> <!-- Siblings -->
+    <string id="str_coop_advanced_start_siblings_description" text="Inizia con questo numero di fratelli e sorelle adulti nel tuo gruppo." /> <!-- Start with this many adult brothers and sisters in your party. -->
+    <string id="str_coop_advanced_start_world_started" text="Disponibile solo prima che la campagna venga ripresa per la prima volta." /> <!-- Only available before the campaign is first resumed. -->
     <string id="str_coop_arena_coming_soon" text="PROSSIMAMENTE" /> <!-- COMING SOON -->
     <string id="str_coop_army_cannot_invite_player" text="Non puoi invitare un giocatore nel tuo esercito." /> <!-- You cannot invite a player to your army. -->
     <string id="str_coop_art_of_trade_purchase_refused" text="Non avevi più l'oro per acquistare le merci, quindi l'affare è saltato." /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
@@ -365,6 +386,7 @@ The server may be running an incompatible version of the mod. -->
     <string id="str_coop_connection_waiting_for_save_data" text="In attesa dei dati di salvataggio dell'host..." /> <!-- Waiting for host save data... -->
     <string id="str_coop_connection_waiting_for_save_data_remaining" text="In attesa dei dati di salvataggio dell'host... {COUNT} pacchetti di salvataggio rimanenti" /> <!-- Waiting for host save data... {COUNT} save packets remaining -->
     <string id="str_coop_connection_waiting_for_server_load" text="In attesa che il server carichi il salvataggio della campagna..." /> <!-- Waiting for the server to load the campaign save... -->
+    <string id="str_coop_connection_waking_server" text="Risveglio del server {PROGRESS}%" /> <!-- Waking Server {PROGRESS}% -->
     <string id="str_coop_crashreport_body" text="Attivare la modalità di segnalazione automatica degli arresti anomali di Bannerlord? Una segnalazione completa può includere la memoria del processo, i log, i file di configurazione e il tuo salvataggio più recente. BannerlordCoop conserva separatamente diagnostiche locali degli arresti anomali e non le carica mai. Il suo ZIP condivisibile include un dump di memoria quando Bannerlord ne crea uno, ma esclude salvataggi e file di configurazione." /> <!-- Enable Bannerlord's automatic crash-report mode? A full report may include process memory, logs, configuration files, and your newest save. BannerlordCoop separately keeps local crash diagnostics and never uploads them. Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files. -->
     <string id="str_coop_crashreport_enable" text="Attiva" /> <!-- Enable -->
     <string id="str_coop_crashreport_title" text="Segnalazioni automatiche degli arresti anomali" /> <!-- Automatic Crash Reports -->
@@ -685,6 +707,7 @@ Continue at your own risk. -->
     <string id="str_coop_time_map_mode_normal" text="Normale" /> <!-- Normal -->
     <string id="str_coop_time_map_mode_paused" text="In pausa" /> <!-- Paused -->
     <string id="str_coop_time_map_time_label" text="Ora della mappa: {MODE}" /> <!-- Map Time: {MODE} -->
+    <string id="str_coop_trade_or_peace_request" text="Parliamo di commercio o di pace." /> <!-- Let us discuss trade or peace. -->
     <string id="str_coop_unstuck_awaiting_captivity_release" text="In attesa del rilascio dalla prigionia da parte del server; lo stato locale verrà ripristinato dalla procedura di rilascio." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
     <string id="str_coop_unstuck_cleared_local_encounter" text="Stato locale di insediamento/incontro azzerato." /> <!-- Cleared the local settlement/encounter state. -->
     <string id="str_coop_unstuck_encounter_cleanup_failed" text="Impossibile azzerare l'incontro locale: {ERROR}" /> <!-- Failed to clear the local encounter: {ERROR} -->

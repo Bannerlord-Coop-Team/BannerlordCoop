@@ -118,14 +118,14 @@ namespace GameInterface.Services.Kingdoms.Extentions
             return this._chosenOutcome;
         }
 
-        public DecisionOutcome ChooseCallToWarRefusal()
+        /// <summary>
+        /// Makes the given outcome the election's choice, as a ruler's pick would.
+        /// </summary>
+        public DecisionOutcome ChooseOutcome(DecisionOutcome outcome)
         {
             this.DetermineOfficialSupport();
-            this._chosenOutcome = this._possibleOutcomes.FirstOrDefault(outcome =>
-                outcome is ProposeCallToWarAgreementDecision.ProposeCallToWarAgreementDecisionOutcome { ShouldCallToWar: false }
-                || outcome is AcceptCallToWarAgreementDecision.AcceptCallToWarAgreementDecisionOutcome { ShouldAcceptCallToWar: false });
-
-            return this._chosenOutcome ?? this.ChooseOutcomeWithCurrentVotes();
+            this._chosenOutcome = outcome;
+            return outcome;
         }
 
         public void ApplyChosenOutcomeCoop()
@@ -174,11 +174,7 @@ namespace GameInterface.Services.Kingdoms.Extentions
             }
 
             Kingdom proposingKingdom = peaceDecision.Kingdom;
-            bool offerAlreadyPending = playerKingdom.UnresolvedDecisions
-                .OfType<MakePeaceKingdomDecision>()
-                .Any(existing => existing._isProposedByOpponent
-                                 && existing.FactionToMakePeaceWith == proposingKingdom);
-            if (offerAlreadyPending || playerKingdom.RulingClan == null)
+            if (HasPendingPlayerPeaceOffer(playerKingdom, proposingKingdom) || playerKingdom.RulingClan == null)
             {
                 return true;
             }
@@ -193,6 +189,15 @@ namespace GameInterface.Services.Kingdoms.Extentions
 
             AddRedirectedOffer(playerKingdom, playerDecision, peaceDecision.ProposerClan);
             return true;
+        }
+
+        // One open offer per proposing kingdom, so a repeated NPC peace vote doesn't stack offers on the player kingdom.
+        internal static bool HasPendingPlayerPeaceOffer(Kingdom playerKingdom, Kingdom proposingKingdom)
+        {
+            return playerKingdom.UnresolvedDecisions
+                .OfType<MakePeaceKingdomDecision>()
+                .Any(existing => existing._isProposedByOpponent
+                                 && existing.FactionToMakePeaceWith == proposingKingdom);
         }
 
         internal static bool IsPendingPlayerPeaceOffer(KingdomDecision decision)

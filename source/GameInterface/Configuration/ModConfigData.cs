@@ -40,6 +40,61 @@ public sealed class ModConfigData
 
     public VoiceConfigData Voice { get; set; } = new VoiceConfigData();
 
+    public AdvancedStartConfigData AdvancedStart { get; set; } = new AdvancedStartConfigData();
+
+    [JsonExtensionData]
+    public IDictionary<string, JToken> UnknownKeys { get; set; }
+}
+
+/// <summary>
+/// The "advancedStart" block: which advanced starting options a joining player
+/// is offered after character creation. Read by AdvancedStartInterface on the server.
+/// Every key after Enabled is an option in the window, and a missing key offers it. false hides an option,
+/// except Default, which stays listed but locked. MaxSiblings is a number, and 0 hides it.
+/// </summary>
+public sealed class AdvancedStartConfigData
+{
+    internal const int DefaultMaxSiblings = 3;
+    internal const int SiblingsCap = 10;
+
+    /// <summary>false: joining players never see the starting options window. Defaults to true.</summary>
+    [ManagedConfigOption(Label = "Offer advanced starting options", AvailableSince = "0.1.10")]
+    public bool? Enabled { get; set; }
+
+    /// <summary>false: the default start is only offered while no other start type can be picked.</summary>
+    [ManagedConfigOption(Label = "Offer the default start", AvailableSince = "0.1.10")]
+    public bool? Default { get; set; }
+
+    [ManagedConfigOption(Label = "Offer the outlaw start", AvailableSince = "0.1.10")]
+    public bool? Outlaw { get; set; }
+
+    [ManagedConfigOption(Label = "Offer the beggar start", AvailableSince = "0.1.10")]
+    public bool? Beggar { get; set; }
+
+    [ManagedConfigOption(Label = "Offer the trader start", AvailableSince = "0.1.10")]
+    public bool? Trader { get; set; }
+
+    [ManagedConfigOption(Label = "Offer the mercenary start", AvailableSince = "0.1.10")]
+    public bool? Mercenary { get; set; }
+
+    [ManagedConfigOption(Label = "Offer the vassal start", AvailableSince = "0.1.10")]
+    public bool? Vassal { get; set; }
+
+    [ManagedConfigOption(Label = "Offer the king start", AvailableSince = "0.1.10")]
+    public bool? King { get; set; }
+
+    [ManagedConfigOption(Label = "Offer the fleet admiral start (War Sails)", AvailableSince = "0.1.10")]
+    public bool? FleetAdmiral { get; set; }
+
+    [ManagedConfigOption(Label = "Offer the merchant venturer start (War Sails)", AvailableSince = "0.1.10")]
+    public bool? MerchantVenturer { get; set; }
+
+    [ManagedConfigOption(Label = "Offer a personal ship (War Sails)", AvailableSince = "0.1.10")]
+    public bool? PersonalShip { get; set; }
+
+    [ManagedConfigOption(Label = "Maximum siblings", AvailableSince = "0.1.10", Min = 0, Max = SiblingsCap)]
+    public int? MaxSiblings { get; set; }
+
     [JsonExtensionData]
     public IDictionary<string, JToken> UnknownKeys { get; set; }
 }
@@ -151,6 +206,8 @@ public sealed class ModOptionsData
 
     [ManagedConfigOption(Label = "Block AI diplomacy against offline players", AvailableSince = "0.1.10")]
     public bool? BlockAiDiplomacyOnOfflinePlayers { get; set; }
+    [ManagedConfigOption(Label = "Block AI sieges and raids by and against offline players", AvailableSince = "0.1.10")]
+    public bool? BlockAiSiegesAndRaidsForOfflinePlayers { get; set; }
 
     [ManagedConfigOption(Label = "Time for AI parties to join player battles (hours)", AvailableSince = "0.1.2", Min = DisabledAiJoinWindowHours)]
     public int? PlayerBattleAiJoinWindowHours { get; set; }

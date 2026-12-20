@@ -260,6 +260,27 @@ public class TournamentMissionRulesTests
             npcAgentId, manifest, snapshot, "fighter"));
     }
 
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    public void IsMountOfDepartedRider_OnlyMatchesHorseWhoseRiderIsUnregistered(
+        bool askAboutMount,
+        bool riderRegistered,
+        bool expected)
+    {
+        Guid riderId = Guid.NewGuid();
+        Guid mountId = Guid.NewGuid();
+        var spawn = new TournamentAgentSpawnData(
+            riderId, "human", "human-character", 22, "blue", 2, null, "fighter",
+            null, default, default, 100, mountId, null, 0, null, 90);
+
+        bool result = TournamentRuntimeAuthority.IsMountOfDepartedRider(
+            spawn, askAboutMount ? mountId : riderId, id => riderRegistered && id == riderId);
+
+        Assert.Equal(expected, result);
+    }
+
     [Fact]
     public void MountedManifest_RoundTripsExactMountIdentityAndRejectsNullAgentArrays()
     {

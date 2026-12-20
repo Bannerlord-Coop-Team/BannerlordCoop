@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents;
 using Missions.Agents.Handlers;
 using Missions.Agents;
@@ -29,8 +29,7 @@ public interface IMissileHandler : IHandler
     void DrainPendingShots();
     bool IsReconstructionPending(Guid agentId, long shotSequence);
     bool TryGetLocalShot(int missileIndex, out Guid agentId, out long shotSequence);
-    void RecordImpactHint(Guid attackerAgentId, long shotSequence, Guid victimAgentId,
-        bool isMountFallback, Vec3 impactVelocity);
+    void RecordImpactHint(NetworkMissileImpactHint hint);
     Guid PrepareCollision(Mission.Missile missile, ref Mission.MissileCollisionReaction reaction);
     void ReportCollision(Guid worldItemId, Mission.Missile missile, Mission.MissileCollisionReaction reaction,
         MatrixFrame frame, Agent victim, bool shield, sbyte boneIndex, MissionObject parent);
@@ -109,6 +108,7 @@ public partial class MissileHandler : IMissileHandler
         messageBroker.Subscribe<MissileItemSpawnedOnCorpse>(Handle_MissileItemSpawnedOnCorpse);
         messageBroker.Subscribe<MissileRemoved>(Handle_MissileRemoved);
         messageBroker.Subscribe<NetworkMissileOutcome>(ReceiveOutcome);
+        messageBroker.Subscribe<NetworkMissileImpactHint>(Handle_NetworkMissileImpactHint);
         messageBroker.Subscribe<MissilePhysicsSettled>(HandlePhysicsSettled);
     }
 
@@ -126,6 +126,7 @@ public partial class MissileHandler : IMissileHandler
         messageBroker.Unsubscribe<MissileItemSpawnedOnCorpse>(Handle_MissileItemSpawnedOnCorpse);
         messageBroker.Unsubscribe<MissileRemoved>(Handle_MissileRemoved);
         messageBroker.Unsubscribe<NetworkMissileOutcome>(ReceiveOutcome);
+        messageBroker.Unsubscribe<NetworkMissileImpactHint>(Handle_NetworkMissileImpactHint);
         messageBroker.Unsubscribe<MissilePhysicsSettled>(HandlePhysicsSettled);
         pendingReconstructions.Clear();
         impactHints.Clear();
@@ -205,7 +206,7 @@ public partial class MissileHandler : IMissileHandler
     public void DrainPendingShots()
     {
         if (replayOutcomes.Count > 0 || pendingOutcomes.Count > 0 || bouncingItems.Count > 0)
-            GameThread.RunSafe(() => PruneOutcomes(DateTime.UtcNow));
+            PruneOutcomes(DateTime.UtcNow);
         int count = pendingShots.Count;
         for (int i = 0; i < count && pendingShots.TryDequeue(out var pending); i++)
         {
@@ -335,17 +336,19 @@ public partial class MissileHandler : IMissileHandler
             return new Guid(md5.ComputeHash(input));
     }
 
-    public void RecordImpactHint(Guid attackerAgentId, long shotSequence, Guid victimAgentId,
-        bool isMountFallback, Vec3 impactVelocity)
+    private void Handle_NetworkMissileImpactHint(MessagePayload<NetworkMissileImpactHint> payload) =>
+        RecordImpactHint(payload.What);
+
+    public void RecordImpactHint(NetworkMissileImpactHint hint)
     {
-        var key = (attackerAgentId, shotSequence);
-        if (disposed || attackerAgentId == Guid.Empty || shotSequence == 0
+        var key = (hint.AttackerAgentId, hint.MissileShotSequence);
+        if (disposed || hint.AttackerAgentId == Guid.Empty || hint.MissileShotSequence == 0
             || !pendingReconstructions.ContainsKey(key))
         {
             return;
         }
 
-        impactHints.TryAdd(key, new ImpactHint(victimAgentId, isMountFallback, impactVelocity));
+        impactHints.TryAdd(key, new ImpactHint(hint.VictimAgentId, hint.IsMount, hint.ImpactVelocity));
         if (!pendingReconstructions.ContainsKey(key))
             impactHints.TryRemove(key, out _);
     }

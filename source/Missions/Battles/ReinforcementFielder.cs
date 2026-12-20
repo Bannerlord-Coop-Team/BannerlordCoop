@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
@@ -18,9 +18,8 @@ using TaleWorlds.MountAndBlade;
 namespace Missions.Battles;
 
 /// <summary>
-/// Fields newly-owned reserve parties after a server refresh when no agents arrived to adopt. The local spawn
-/// pipeline registers and broadcasts them, attributes casualties, assigns formations, and orders the formations
-/// the local player does not command to charge.
+/// Fields newly-owned reserve parties after a server refresh when no agents arrived to adopt, then registers,
+/// broadcasts and attributes them, and orders the formations they join.
 /// </summary>
 public interface IReinforcementFielder : IDisposable
 {
@@ -62,6 +61,7 @@ public class ReinforcementFielder : IReinforcementFielder
     private readonly IAgentFormationAssigner formationAssigner;
     private readonly ICasualtyAttributionMap casualties;
     private readonly IBattleAgentBudget agentBudget;
+    private readonly IBattleTeamResolver teamResolver;
 
     /// <summary>Reserve state captured before the promoted host requests its expanded ownership.</summary>
     private sealed class MigrationReserveSnapshot
@@ -111,7 +111,8 @@ public class ReinforcementFielder : IReinforcementFielder
         IBattleDeploymentCoordinator deployment,
         IAgentFormationAssigner formationAssigner,
         ICasualtyAttributionMap casualties,
-        IBattleAgentBudget agentBudget)
+        IBattleAgentBudget agentBudget,
+        IBattleTeamResolver teamResolver)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
@@ -121,6 +122,7 @@ public class ReinforcementFielder : IReinforcementFielder
         this.formationAssigner = formationAssigner;
         this.casualties = casualties;
         this.agentBudget = agentBudget;
+        this.teamResolver = teamResolver;
 
         messageBroker.Subscribe<BattleHostMigrated>(Handle_BattleHostMigrated);
         messageBroker.Subscribe<NetworkBattleReserveOwnershipExpanded>(Handle_ReserveOwnershipExpanded);
@@ -333,13 +335,14 @@ public class ReinforcementFielder : IReinforcementFielder
         var mission = Mission.Current;
         var spawnLogic = mission.GetMissionBehavior<DefaultBattleMissionAgentSpawnLogic>();
         if (spawnLogic == null || !TryGetSuppliers(out var defenderSupplier, out var attackerSupplier)) return;
-        if (defenderSupplier.BattleSize <= 0 || defenderSupplier.BattleSize != attackerSupplier.BattleSize) return;
+        int battleSize = defenderSupplier.BattleSize;
+        if (battleSize <= 0 || battleSize != attackerSupplier.BattleSize) return;
 
         var settings = spawnLogic.SpawnSettings;
         var targets = RecoveryTargets.Calculate(
             defenderSupplier.SideTotalTroops,
             attackerSupplier.SideTotalTroops,
-            defenderSupplier.BattleSize,
+            battleSize,
             settings.MaximumBattleSideRatio,
             settings.DefenderAdvantageFactor);
         int defenderOwnedTarget = defenderSupplier.OwnedShareOf(targets.Defenders);
@@ -347,22 +350,29 @@ public class ReinforcementFielder : IReinforcementFielder
 
         CountActiveOwnedHumans(out var activeOwnedDefenders, out var activeOwnedAttackers);
         CountActiveHumans(out var activeDefenders, out var activeAttackers);
+        // One room serves both sides: the side targets sum to at most battleSize, so it only limits a side whose opponent is over target.
+        int battleSizeRoom = agentBudget.RemainingBattleSizeSlots(mission, battleSize);
         var joinedFormations = new Dictionary<Formation, bool>();
         int defenderAvailable = AvailableRecoverySlots(
-            defenderOwnedTarget, activeOwnedDefenders, targets.Defenders, activeDefenders);
+            defenderOwnedTarget, activeOwnedDefenders, targets.Defenders, activeDefenders, battleSizeRoom);
         int attackerAvailable = AvailableRecoverySlots(
-            attackerOwnedTarget, activeOwnedAttackers, targets.Attackers, activeAttackers);
+            attackerOwnedTarget, activeOwnedAttackers, targets.Attackers, activeAttackers, battleSizeRoom);
         int spawned = FieldRecoverySide(BattleSideEnum.Defender, defenderAvailable, joinedFormations,
             spawnLogic.GetSpawnHorses(BattleSideEnum.Defender));
         spawned += FieldRecoverySide(BattleSideEnum.Attacker, attackerAvailable, joinedFormations,
             spawnLogic.GetSpawnHorses(BattleSideEnum.Attacker));
 
-        ChargeFormations(joinedFormations, out var delegated, out var keptPlayerOrders, out var chargedNew);
+        if (spawned == 0)
+            return;
 
-        if (spawned > 0)
-            Logger.Information("[BattleSync] Fielded {Count} reserve troop(s) toward owned targets Defender={Def}, Attacker={Atk}; " +
-                "formations delegated={Delegated}, keptPlayerOrders={Kept}, chargedNew={ChargedNew}",
-                spawned, defenderOwnedTarget, attackerOwnedTarget, delegated, keptPlayerOrders, chargedNew);
+        var actionCounts = ChargeFormations(joinedFormations);
+        Logger.Information("[BattleSync] Fielded {Count} reserve troop(s) toward owned targets Defender={Def}, Attacker={Atk}; " +
+            "formations delegated={Delegated}, keptPlayerOrders={Kept}, keptAllyOrders={KeptAlly}, chargedNew={ChargedNew}",
+            spawned, defenderOwnedTarget, attackerOwnedTarget,
+            actionCounts[(int)JoinedFormationAction.DelegateAndCharge],
+            actionCounts[(int)JoinedFormationAction.KeepPlayerOrder],
+            actionCounts[(int)JoinedFormationAction.KeepAllyOrder],
+            actionCounts[(int)JoinedFormationAction.ChargeWithoutDelegating]);
     }
 
     private void CountActiveOwnedHumans(out int defenders, out int attackers)
@@ -393,20 +403,22 @@ public class ReinforcementFielder : IReinforcementFielder
         }
     }
 
-    internal static int AvailableRecoverySlots(int ownedTarget, int activeOwned, int sideTarget, int activeSide)
-        => Math.Max(0, Math.Min(ownedTarget - activeOwned, sideTarget - activeSide));
+    // Fills up to the tightest of the owner's target, the side's target and the battle size left by active humans.
+    internal static int AvailableRecoverySlots(int ownedTarget, int activeOwned, int sideTarget, int activeSide,
+        int battleSizeRoom)
+        => Math.Max(0, Math.Min(battleSizeRoom, Math.Min(ownedTarget - activeOwned, sideTarget - activeSide)));
 
     // Round-robin by party so every missing army party gets represented before one large reserve consumes the
     // whole side's active allocation. Exhausted parties leave the queue; the rest refill future casualty slots.
     // joinedFormations maps each formation this batch reached to whether it was empty before the batch.
     // sideSpawnsHorses is the side's native spawn setting: a siege assault spawns everyone on foot (#4650).
-    private int FieldRecoverySide(BattleSideEnum side, int available, Dictionary<Formation, bool> joinedFormations,
+    internal int FieldRecoverySide(BattleSideEnum side, int available, Dictionary<Formation, bool> joinedFormations,
         bool sideSpawnsHorses)
     {
         if (available <= 0) return 0;
 
-        var team = BattleTeams.Resolve(side);
-        if (team == null) return 0;
+        var mainTeam = BattleTeams.Resolve(side);
+        if (mainTeam == null) return 0;
 
         int sideIndex = (int)side;
         var parties = recoveryParties[sideIndex];
@@ -440,7 +452,8 @@ public class ReinforcementFielder : IReinforcementFielder
             }
             else if (origin != null)
             {
-                var agent = SpawnReinforcementTroop(Mission.Current, team, origin, sideSpawnsHorses);
+                var team = teamResolver.ResolveReinforcementTeam(mainTeam, origin);
+                var agent = SpawnReinforcementTroop(Mission.Current, mainTeam, team, origin, sideSpawnsHorses);
                 var formation = agent?.Formation;
                 if (formation != null)
                     RecordJoinedFormation(joinedFormations, formation, formation.CountOfUnits);
@@ -601,15 +614,28 @@ public class ReinforcementFielder : IReinforcementFielder
         DelegateAndCharge,
         ChargeWithoutDelegating,
         KeepPlayerOrder,
+        KeepAllyOrder,
     }
 
-    // The host fields its own side's troops on its PlayerTeam, where it is usually the general. Delegating those
-    // formations turns Delegate Command on for every batch, and native BeforeSetOrder only turns it off again
-    // until the next batch, so a formation the player commands keeps its order.
-    internal static JoinedFormationAction ClassifyJoinedFormation(
-        bool onLocalPlayerTeam, bool localCommanderActive, bool isAIControlled, bool wasEmptyBeforeBatch)
+    /// <summary>Which team a joined formation is on, seen from the local player.</summary>
+    internal enum JoinedTeam
     {
-        if (!onLocalPlayerTeam || !localCommanderActive || isAIControlled)
+        Player,
+        PlayerAlly,
+        Other,
+    }
+
+    // The host fields its own and its army's troops on its PlayerTeam, where it is usually the general.
+    // Delegating those formations turns Delegate Command on for every batch, and native BeforeSetOrder only turns
+    // it off again until the next batch, so a formation the player commands keeps its order.
+    internal static JoinedFormationAction ClassifyJoinedFormation(
+        JoinedTeam team, bool localCommanderActive, bool isAIControlled, bool wasEmptyBeforeBatch)
+    {
+        // The ally team's AI already orders an occupied formation, so a Charge every batch would override it; an empty
+        // one's first troops still need an order.
+        if (team == JoinedTeam.PlayerAlly && !wasEmptyBeforeBatch)
+            return JoinedFormationAction.KeepAllyOrder;
+        if (team != JoinedTeam.Player || !localCommanderActive || isAIControlled)
             return JoinedFormationAction.DelegateAndCharge;
 
         return wasEmptyBeforeBatch
@@ -620,43 +646,51 @@ public class ReinforcementFielder : IReinforcementFielder
     // SetControlledByAI alone leaves a formation idle without an active behavior, so it always comes with a
     // Charge. A player formation that was empty only gets the Charge so its new troops engage.
     internal static JoinedFormationAction ApplyJoinedFormation(
-        Formation formation, bool onLocalPlayerTeam, bool localCommanderActive, bool wasEmptyBeforeBatch)
+        Formation formation, JoinedTeam team, bool localCommanderActive, bool wasEmptyBeforeBatch)
     {
-        var action = ClassifyJoinedFormation(
-            onLocalPlayerTeam, localCommanderActive, formation.IsAIControlled, wasEmptyBeforeBatch);
+        var action = ClassifyJoinedFormation(team, localCommanderActive, formation.IsAIControlled, wasEmptyBeforeBatch);
         if (action == JoinedFormationAction.DelegateAndCharge)
             formation.SetControlledByAI(true);
-        if (action != JoinedFormationAction.KeepPlayerOrder)
+        if (action is JoinedFormationAction.DelegateAndCharge or JoinedFormationAction.ChargeWithoutDelegating)
             formation.SetMovementOrder(MovementOrder.MovementOrderCharge);
         return action;
     }
 
-    private static void ChargeFormations(
-        Dictionary<Formation, bool> joinedFormations,
-        out int delegated,
-        out int keptPlayerOrders,
-        out int chargedNew)
+    // Both flags are true only when PlayerAllyTeam is stale and equals PlayerTeam: an occupied formation then keeps the
+    // ally team's order and an empty one follows the player team's rules.
+    internal static JoinedTeam ResolveJoinedTeam(bool onPlayerTeam, bool onPlayerAllyTeam, bool wasEmptyBeforeBatch)
     {
-        delegated = 0;
-        keptPlayerOrders = 0;
-        chargedNew = 0;
+        if (onPlayerTeam && onPlayerAllyTeam)
+            return wasEmptyBeforeBatch ? JoinedTeam.Player : JoinedTeam.PlayerAlly;
+        if (onPlayerAllyTeam)
+            return JoinedTeam.PlayerAlly;
+        if (onPlayerTeam)
+            return JoinedTeam.Player;
+        return JoinedTeam.Other;
+    }
 
+    // One count per JoinedFormationAction, indexed by the action.
+    private static int[] ChargeFormations(Dictionary<Formation, bool> joinedFormations)
+    {
+        var counts = new int[Enum.GetValues(typeof(JoinedFormationAction)).Length];
         var playerTeam = Mission.Current.PlayerTeam;
+        var allyTeam = Mission.Current.PlayerAllyTeam;
         bool localCommanderActive = Agent.Main != null && Agent.Main.IsActive();
         foreach (var pair in joinedFormations)
         {
             var formation = pair.Key;
-            var action = ApplyJoinedFormation(
-                formation, formation.Team == playerTeam, localCommanderActive, wasEmptyBeforeBatch: pair.Value);
-            if (action == JoinedFormationAction.DelegateAndCharge) delegated++;
-            else if (action == JoinedFormationAction.KeepPlayerOrder) keptPlayerOrders++;
-            else chargedNew++;
+            var team = ResolveJoinedTeam(formation.Team == playerTeam, formation.Team == allyTeam,
+                wasEmptyBeforeBatch: pair.Value);
+            counts[(int)ApplyJoinedFormation(formation, team, localCommanderActive, wasEmptyBeforeBatch: pair.Value)]++;
         }
+
+        return counts;
     }
 
-    // [Host, game thread] Spawn one reinforcement troop AI-controlled. With no InitialPosition set, the engine
-    // positions it at the side's reinforcement spawn frame; we then drop it into its troop-class formation.
-    private Agent SpawnReinforcementTroop(Mission mission, Team team, CoopAgentOrigin origin, bool sideSpawnsHorses)
+    // [Host, game thread] Spawn one reinforcement troop AI-controlled. The engine positions it at its team's
+    // reinforcement spawn frame unless the main team's is set below; we then drop it into its troop-class formation.
+    private Agent SpawnReinforcementTroop(Mission mission, Team mainTeam, Team team, CoopAgentOrigin origin,
+        bool sideSpawnsHorses)
     {
         var character = (CharacterObject)origin.Troop;
         var equipment = character.IsHero ? character.HeroObject.BattleEquipment : character.Equipment;
@@ -673,6 +707,16 @@ public class ReinforcementFielder : IReinforcementFielder
         buildData.NoHorses(!sideSpawnsHorses);
         buildData.ClothingColor1(origin.FactionColor);
         buildData.ClothingColor2(origin.FactionColor2);
+        // A planned ally team spawns at its own reinforcement frame. One with no reinforcement plan (the spawn path
+        // fielded no troops for it) would fall back to the scene origin, so it spawns at the main team's frame instead.
+        // CoopEmptyTeamDeploymentPatch forces IsPlanMade true for that team, not IsReinforcementPlanMade.
+        if (team != mainTeam && mission.GetDeploymentPlan<DefaultMissionDeploymentPlan>(out var plan)
+            && !plan.IsReinforcementPlanMade(team))
+        {
+            mission.GetFormationSpawnFrame(mainTeam, FormationClass.NumberOfAllFormations, isReinforcement: true,
+                out var position, out var direction);
+            buildData.InitialPosition(position.GetGroundVec3()).InitialDirection(direction);
+        }
 
         var agent = mission.SpawnAgent(buildData);
         agent.FadeIn();

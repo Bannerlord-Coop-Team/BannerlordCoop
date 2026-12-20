@@ -1,6 +1,7 @@
 ﻿using Common;
 using Autofac;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Serialization;
 using Coop.Core.Common.Configuration;

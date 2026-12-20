@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using ProtoBuf;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
@@ -17,6 +17,7 @@ internal readonly struct NetworkStartAttackMission : ICommand
     [ProtoMember(3)]
     public readonly AtmosphereInfo AtmosphereOnCampaign;
 
+    /// <summary>The original mission initiator (the raid initiator for hideouts), kept for lifecycle logs. <see cref="WoundedEntryPartyId"/> controls wounded entry.</summary>
     [ProtoMember(4)]
     public readonly string InitiatingPartyId;
 
@@ -29,8 +30,12 @@ internal readonly struct NetworkStartAttackMission : ICommand
     [ProtoMember(7)]
     public readonly bool IsDirectAssault;
 
+    /// <summary>The party allowed to enter while wounded: the requester, or the raid initiator for hideouts.</summary>
+    [ProtoMember(8)]
+    public readonly string WoundedEntryPartyId;
+
     public NetworkStartAttackMission(string mapEventId, MissionInitializerRecord missionInitializer,
-        string initiatingPartyId, bool isHideout = false, bool isDirectAssault = false)
+        string initiatingPartyId, string woundedEntryPartyId, bool isHideout = false, bool isDirectAssault = false)
     {
         MapEventId = mapEventId;
         RandomTerrainSeed = missionInitializer.RandomTerrainSeed;
@@ -39,5 +44,6 @@ internal readonly struct NetworkStartAttackMission : ICommand
         MissionInitializer = missionInitializer;
         IsHideout = isHideout;
         IsDirectAssault = isDirectAssault;
+        WoundedEntryPartyId = woundedEntryPartyId;
     }
 }
