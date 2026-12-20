@@ -336,6 +336,48 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         peer.Instance.Call(() => Assert.Empty(peer.Location.GetCharacterList()));
     }
 
+    [Fact]
+    public void PeerClearOfLocalPassageMove_LaterSnapshotLetsThatNpcSpawn()
+    {
+        var otherId = CreateRegisteredObject<Location>();
+        var (host, _, partyIds) = EnterMissionWithSyncedNpcs(1, "A", "B");
+        var peer = EnterLocation(Clients.Last(), host.InstanceId);
+        var roster = peer.Instance.Resolve<ILocationNpcRoster>();
+        string movedId = null!;
+        peer.Instance.Call(() =>
+        {
+            // Moves the NPC the way LocationPuppetRosterBinder mirrors a passage move; the server keeps it in the first location.
+            var moved = Assert.Single(peer.Location.GetCharacterList());
+            movedId = roster.GetEntryId(moved);
+            Assert.True(peer.Location._characterList.Remove(moved));
+            var other = peer.Instance.GetRegisteredObject<Location>(otherId);
+            other._characterList ??= new List<LocationCharacter>();
+            other._characterList.Add(moved);
+        });
+        Assert.NotNull(movedId);
+
+        // The server's second location is empty, so the clear names no ids and only the peer's own list records the NPC.
+        Server.Call(() => Server.GetRegisteredObject<Location>(otherId).RemoveAllCharacters());
+        peer.Instance.Call(() => Assert.True(roster.WasRemoved(movedId)));
+
+        // Another visitor's snapshot still lists the NPC in the first location.
+        var snapshot = BroadcastRosterSnapshot(peer, partyIds[1]);
+        Assert.Contains(snapshot.Entries, entry => entry.EntryId == movedId);
+        peer.Instance.SimulateMessage(this, snapshot);
+        host.Instance.Call(() => Mission.Current.SpawnAgent(host.Location.GetCharacterList().Single().GetAgentBuildData()
+            .Controller(AgentControllerType.AI).Team(host.Mission.DefenderTeam.Shell)));
+        host.Tick(0f);
+        DrainNetwork();
+
+        peer.Instance.Call(() =>
+        {
+            var entry = Assert.Single(peer.Location.GetCharacterList());
+            Assert.Equal(movedId, roster.GetEntryId(entry));
+            Assert.Single(Mission.Current.Agents, agent => agent.Origin == entry.AgentOrigin);
+            Assert.False(roster.WasRemoved(movedId));
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

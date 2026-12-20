@@ -208,7 +208,8 @@ public class LocationHandler : IHandler
 
             using (new AllowedThread())
             {
-                // With AgentAlreadyRemoved the host's agent is already gone, so this skips the mission notify and the host's despawn message fades a peer's puppet.
+                // With AgentAlreadyRemoved the host's agent is already gone, so this skips the mission notify; a peer's puppet is
+                // left to the host's despawn message, not to this removal.
                 LocationCharacterListPatches.RemoveEntry(roster, location, entry, notifyMission: !removal.AgentAlreadyRemoved);
             }
         }, context: nameof(Handle_NetworkRemoveLocationCharacter));
@@ -225,9 +226,10 @@ public class LocationHandler : IHandler
             foreach (var clearedId in clear.EntryIds ?? Array.Empty<string>()) roster.RecordRemoved(clearedId);
             if (!objectManager.TryGetObjectWithLogging(clear.LocationId, out Location location)) return;
 
+            // This list can hold an NPC that a local passage move brought here while the server keeps it elsewhere.
             foreach (var entry in location.GetCharacterList())
             {
-                roster.RecordRemoved(roster.GetEntryId(entry));
+                roster.RecordLocallyCleared(roster.GetEntryId(entry));
                 roster.Unregister(entry);
             }
 

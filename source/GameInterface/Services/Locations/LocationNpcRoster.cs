@@ -17,11 +17,15 @@ public interface ILocationNpcRoster : IGameAbstraction
     string AssignEntryId(LocationCharacter entry);
     string GetEntryId(LocationCharacter entry);
     bool IsSynced(LocationCharacter entry);
+
+    /// <summary>Registers an entry the server added or listed, and forgets its id if only a local clear recorded it.</summary>
     void Register(LocationCharacter entry, string entryId);
 
     /// <summary>Registers a rebuilt puppet entry that an older snapshot must not remove.</summary>
     void RegisterUnconfirmed(LocationCharacter entry, string entryId);
     bool IsUnconfirmed(LocationCharacter entry);
+
+    /// <summary>Confirms an entry the server listed, and forgets its id if only a local clear recorded it.</summary>
     void Confirm(LocationCharacter entry);
 
     void Unregister(LocationCharacter entry);
@@ -34,9 +38,13 @@ public interface ILocationNpcRoster : IGameAbstraction
     /// <summary>Removes one server NPC by entry id and publishes the confirmed removal.</summary>
     bool TryRemoveMissionNpc(Location location, string entryId);
 
-    /// <summary>Remembers an entry id that a removal or clear took off this machine, so a late puppet record cannot bring
-    /// that NPC back. Ignores a missing id.</summary>
+    /// <summary>Remembers an entry id that a server removal or clear named, so a late puppet record cannot bring that NPC
+    /// back. Ignores a missing id.</summary>
     void RecordRemoved(string entryId);
+
+    /// <summary>Remembers an entry id that a clear found only in this machine's list. A local passage move can leave the
+    /// server's NPC in another location, so a later server add or snapshot row with that id forgets it. Ignores a missing id.</summary>
+    void RecordLocallyCleared(string entryId);
     bool WasRemoved(string entryId);
 }
 
@@ -45,8 +53,10 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
 {
     private readonly IMessageBroker messageBroker;
     private readonly ConditionalWeakTable<LocationCharacter, SyncedEntry> syncedCharacters = new();
-    // Ids recorded by a removal or clear. The server issues ids from a counter, so a recorded id is never issued again.
+    // Ids a server removal or clear named. The server issues ids from a counter, so these ids are never issued again.
     private readonly HashSet<string> removedEntryIds = new();
+    // Ids a clear found in this machine's list; Register and Confirm forget them once the server lists the id again.
+    private readonly HashSet<string> locallyClearedIds = new();
     private long nextEntryId;
 
     public LocationNpcRoster(IMessageBroker messageBroker)
@@ -87,6 +97,7 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
     {
         syncedCharacters.Remove(entry);
         syncedCharacters.Add(entry, new SyncedEntry(entryId, unconfirmed: false));
+        locallyClearedIds.Remove(entryId);
     }
 
     public void RegisterUnconfirmed(LocationCharacter entry, string entryId)
@@ -101,7 +112,10 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
     public void Confirm(LocationCharacter entry)
     {
         if (syncedCharacters.TryGetValue(entry, out var synced))
+        {
             synced.Unconfirmed = false;
+            locallyClearedIds.Remove(synced.EntryId);
+        }
     }
 
     public void Unregister(LocationCharacter entry)
@@ -142,5 +156,10 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
         if (!string.IsNullOrEmpty(entryId)) removedEntryIds.Add(entryId);
     }
 
-    public bool WasRemoved(string entryId) => removedEntryIds.Contains(entryId);
+    public void RecordLocallyCleared(string entryId)
+    {
+        if (!string.IsNullOrEmpty(entryId)) locallyClearedIds.Add(entryId);
+    }
+
+    public bool WasRemoved(string entryId) => removedEntryIds.Contains(entryId) || locallyClearedIds.Contains(entryId);
 }
