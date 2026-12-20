@@ -1,6 +1,7 @@
 ﻿using Coop.Api.Messaging;
 using Common;
 using Common.BattleBenchmark;
+using Common.Messaging;
 using Common.Logging;
 using Common.Util;
 using System.Net.Sockets;
@@ -325,6 +326,25 @@ public class LiteNetP2PClientTests
         link.AssertOrder("spawn", "deployment", "activation");
     }
 
+    [Fact]
+    public void SteamRouteDropDuringDirectDrain_AppliesTheRemainingUpdatesInOrder()
+    {
+        using var link = new PromotionFixture(awaitingMembership: true);
+        link.Promote();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
+        link.DeliverReliableUnordered();
+        link.DeliverRelay();
+        link.AnnounceSender();
+        link.DeliverDirect();
+        link.BeforeDeploymentRecord = link.DropSteamRoute;
+
+        link.Receiver.Update(TimeSpan.Zero);
+        link.DisconnectReceiver();
+
+        link.AssertOrder("spawn", "deployment", "activation");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -373,10 +393,12 @@ public class LiteNetP2PClientTests
         link.AssertOrder("spawn", "second spawn", "deployment");
     }
 
-    [Fact]
-    public void Fallback_WhenRelayMarkerArrivesFirst_RejectsAnIncompleteDirectStream()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Fallback_WhenRelayMarkerArrivesFirst_RejectsAnIncompleteDirectStream(bool awaitingMembership)
     {
-        using var link = new PromotionFixture();
+        using var link = new PromotionFixture(awaitingMembership);
         link.Promote();
         link.SendSecondSpawn();
         link.DeliverRelay();
@@ -384,6 +406,7 @@ public class LiteNetP2PClientTests
         link.FallBack();
         link.Send(new NetworkBattleDeploymentFinished("sender"));
         link.DeliverRelay();
+        if (awaitingMembership) link.AnnounceSender();
         link.DeliverDirect();
 
         link.AssertOrder("spawn");
@@ -477,6 +500,7 @@ public class LiteNetP2PClientTests
         private readonly NetPeer incoming = NetPeerExtensions.CreatePeer(92);
         private readonly NetPeer outgoingReconnect = NetPeerExtensions.CreatePeer(93);
         private readonly NetPeer incomingReconnect = NetPeerExtensions.CreatePeer(94);
+        private readonly Mock<ISteamMissionBridge> receiverSteamBridge = new();
         private readonly Guid senderCredential = Guid.NewGuid();
         private readonly Guid receiverCredential = Guid.NewGuid();
         private readonly List<byte[]> direct = new();
@@ -514,7 +538,7 @@ public class LiteNetP2PClientTests
             relayHandler = new ClientRelayPacketHandler(packets, messages, ReceiverBroker, ReceiverContext,
                 serializer, Mock.Of<IBattleBenchmarkRecorder>(), () => now, Mock.Of<Serilog.ILogger>());
             sender = CreateClient(senderBroker, senderContext, senderId, relay.Object);
-            Receiver = CreateClient(ReceiverBroker, ReceiverContext, receiverId, Mock.Of<IRelayNetwork>());
+            Receiver = CreateClient(ReceiverBroker, ReceiverContext, receiverId, Mock.Of<IRelayNetwork>(), receiverSteamBridge.Object);
             Receiver.GetTimestamp = () => timestamp;
             outgoing.Tag = direct;
             sender.ConnectToInstance(Instance);
@@ -526,6 +550,7 @@ public class LiteNetP2PClientTests
             if (!awaitingMembership) AnnounceSender();
             GetPendingPeerControllers(Receiver)[incoming] = "sender";
             GetPeerCredentials(Receiver)[incoming] = senderCredential;
+            GetPeerSteamIds(Receiver)[incoming] = 12345;
             Receiver.OnPeerConnected(incoming);
 
             ReceiverBroker.Subscribe<NetworkSpawnBattleAgents>(OnSpawn);
@@ -535,9 +560,14 @@ public class LiteNetP2PClientTests
             previousThread = GameThread.Instance.GameThreadId;
             queue = GameThread.ActivateQueue(new GameThread.QueueContext());
 
-            LiteNetP2PClient CreateClient(MessageBroker broker, MissionContext context, IControllerIdProvider id, IRelayNetwork network) =>
+            LiteNetP2PClient CreateClient(
+                MessageBroker broker,
+                MissionContext context,
+                IControllerIdProvider id,
+                IRelayNetwork network,
+                ISteamMissionBridge steam = null) =>
                 new(Mock.Of<INetworkConfig>(config => config.IsTunneled), network, context, serializer, broker,
-                    packets, messages, id, Mock.Of<ISteamMissionBridge>(), Mock.Of<IMovementPacketCompressor>(),
+                    packets, messages, id, steam ?? Mock.Of<ISteamMissionBridge>(), Mock.Of<IMovementPacketCompressor>(),
                     new ReliableMessageBatcher<string>(serializer), () => new ReceivePathDiagnostics());
         }
 
@@ -593,6 +623,11 @@ public class LiteNetP2PClientTests
         }
 
         public void DisconnectReceiver() => Receiver.OnPeerDisconnected(incoming, default);
+
+        public void DropSteamRoute()
+        {
+            receiverSteamBridge.Raise(bridge => bridge.PeerDisconnected += null, 12345UL);
+        }
 
         public void DeliverRelay()
         {
@@ -801,6 +836,14 @@ public class LiteNetP2PClientTests
             "peerCredentials",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
         return Assert.IsType<Dictionary<NetPeer, Guid>>(field.GetValue(client));
+    }
+
+    private static Dictionary<NetPeer, ulong> GetPeerSteamIds(LiteNetP2PClient client)
+    {
+        FieldInfo field = typeof(LiteNetP2PClient).GetField(
+            "peerSteamIds",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        return Assert.IsType<Dictionary<NetPeer, ulong>>(field.GetValue(client));
     }
 
     private sealed class PromotionRaceBatcher : IReliableMessageBatcher<string>, IDisposable

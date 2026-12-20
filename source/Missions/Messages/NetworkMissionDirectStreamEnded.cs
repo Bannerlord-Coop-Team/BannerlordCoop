@@ -1,11 +1,11 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using ProtoBuf;
 using System;
 
 namespace Missions.Messages;
 
 /// <summary>
-/// Marks the end of a direct ordered stream and reports how many payloads it carried.
+/// Marks the end of a direct stream and reports how many ordered payloads followed its start marker.
 /// </summary>
 [ProtoContract]
 internal readonly struct NetworkMissionDirectStreamEnded : IEvent
