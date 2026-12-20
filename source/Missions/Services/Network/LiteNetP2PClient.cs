@@ -2066,6 +2066,31 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         try
         {
             object received = serializer.Deserialize(serializedPacket);
+            lock (peerGate)
+            {
+                // Admission can change while deserialization is blocked, so do not dispatch a
+                // payload that was invalidated by a credential, departure or mission transition.
+                if (generation.HasValue && (instanceId == null || generation.Value != instanceGeneration)) return;
+                if (streamId.HasValue)
+                {
+                    if (!pendingReliablePayloads.TryGetValue(peer, out var releasing) ||
+                        releasing.WaitingStream is not ReceivedDirectStream releasingStream ||
+                        releasingStream.Id != streamId)
+                        return;
+                    controllerId = releasingStream.ControllerId;
+                }
+                else if (generation.HasValue &&
+                    (!mappedPeerControllers.TryGetValue(peer, out var currentController) ||
+                     currentController != controllerId)) return;
+
+                if (controllerId != null && missionContext.IsUpdateStreamIncomplete(controllerId)) return;
+                if (deliveryMethod == DeliveryMethod.ReliableOrdered && controllerId != null)
+                {
+                    direct = receivedDirectStreams.Values.FirstOrDefault(stream =>
+                        stream.ControllerId == controllerId && ReferenceEquals(peer, stream.Peer));
+                }
+            }
+
             battleBenchmark?.RecordPayloadReceived(received, serializedPacket.Length);
             lock (peerGate)
             {
