@@ -2066,7 +2066,6 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         try
         {
             object received = serializer.Deserialize(serializedPacket);
-            battleBenchmark?.RecordPayloadReceived(received, serializedPacket.Length);
             lock (peerGate)
             {
                 // Admission can change while deserialization is blocked, so do not dispatch a
@@ -2085,6 +2084,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                      currentController != controllerId)) return;
 
                 if (controllerId != null && missionContext.IsUpdateStreamIncomplete(controllerId)) return;
+                battleBenchmark?.RecordPayloadReceived(received, serializedPacket.Length);
                 if (battleBenchmark?.IsRecording == true && mappedPeerControllers.TryGetValue(peer, out string sender))
                     battleBenchmark.RecordReliableMessagesReceived(sender, received, serializedPacket.Length);
                 if (deliveryMethod == DeliveryMethod.ReliableOrdered && controllerId != null)
