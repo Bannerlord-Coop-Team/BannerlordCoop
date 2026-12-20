@@ -52,19 +52,9 @@ public class MapClickTimeControlTests : IDisposable
     {
         ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { MapClickChangesTime = true });
         ConnectPlayer();
-        PauseServer();
+        SetServerTimeControl(TimeControlEnum.Pause);
 
-        // HandleClickTimeChange reads BannerlordConfig, whose static initializer asks the native layer for the system language
-        var disabledMethods = new[] { AccessTools.Method(typeof(TaleWorlds.Engine.Utilities), nameof(TaleWorlds.Engine.Utilities.GetSystemLanguage)) };
-
-        // HandleClickTimeChange is the vanilla helper MapScreen's map and parley clicks call after a travel order
-        Client.Call(() =>
-        {
-            var mapScreen = (MapScreen)RuntimeHelpers.GetUninitializedObject(typeof(MapScreen));
-            mapScreen.HandleClickTimeChange(isDoubleClick: false);
-
-            Assert.False(AllowedThread.IsThisThreadAllowed());
-        }, disabledMethods);
+        ClickMap(isDoubleClick: false);
 
         Server.Call(() => Assert.Equal(TimeControlEnum.Play_1x, Server.Resolve<ITimeControlInterface>().GetTimeControl()));
         foreach (var client in environment.Clients)
@@ -72,6 +62,38 @@ public class MapClickTimeControlTests : IDisposable
             var change = Assert.Single(client.InternalMessages.GetMessages<NetworkChangeTimeControlMode>());
             Assert.Equal(TimeControlEnum.Play_1x, change.NewControlMode);
         }
+    }
+
+    [Fact]
+    public void MapDoubleClick_WhilePlaying_DoesNotFastForwardServer()
+    {
+        ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { MapClickChangesTime = true });
+        ConnectPlayer();
+        SetServerTimeControl(TimeControlEnum.Play_1x);
+
+        ClickMap(isDoubleClick: true);
+
+        Server.Call(() => Assert.Equal(TimeControlEnum.Play_1x, Server.Resolve<ITimeControlInterface>().GetTimeControl()));
+        foreach (var client in environment.Clients)
+        {
+            Assert.DoesNotContain(client.InternalMessages.GetMessages<NetworkChangeTimeControlMode>(),
+                change => change.NewControlMode == TimeControlEnum.Play_2x);
+        }
+    }
+
+    // HandleClickTimeChange is the vanilla helper MapScreen's map and parley clicks call after a travel order
+    private void ClickMap(bool isDoubleClick)
+    {
+        // HandleClickTimeChange reads BannerlordConfig, whose static initializer asks the native layer for the system language
+        var disabledMethods = new[] { AccessTools.Method(typeof(TaleWorlds.Engine.Utilities), nameof(TaleWorlds.Engine.Utilities.GetSystemLanguage)) };
+
+        Client.Call(() =>
+        {
+            var mapScreen = (MapScreen)RuntimeHelpers.GetUninitializedObject(typeof(MapScreen));
+            mapScreen.HandleClickTimeChange(isDoubleClick);
+
+            Assert.False(AllowedThread.IsThisThreadAllowed());
+        }, disabledMethods);
     }
 
     // A connected player keeps the no-players unpause policy from holding the pause.
@@ -93,13 +115,13 @@ public class MapClickTimeControlTests : IDisposable
         environment.ConnectRegisteredPlayer(Client, ControllerId);
     }
 
-    private void PauseServer()
+    private void SetServerTimeControl(TimeControlEnum mode)
     {
         Server.Call(() =>
         {
             previousTimeMode ??= Campaign.Current.TimeControlMode;
-            Server.Resolve<ITimeControlInterface>().ServerSetTimeControl(TimeControlEnum.Pause);
-            Assert.Equal(TimeControlEnum.Pause, Server.Resolve<ITimeControlInterface>().GetTimeControl());
+            Server.Resolve<ITimeControlInterface>().ServerSetTimeControl(mode);
+            Assert.Equal(mode, Server.Resolve<ITimeControlInterface>().GetTimeControl());
         });
 
         foreach (var client in environment.Clients)
