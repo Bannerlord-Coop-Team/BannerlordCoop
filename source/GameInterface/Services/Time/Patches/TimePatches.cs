@@ -190,8 +190,8 @@ internal class AllowTimeControlFromHotKeysPatches
 
 /// <summary>
 /// Sends the time changes vanilla makes for a travel or parley click to the server as time requests, like the time controls do.
-/// <see cref="MapScreen.HandleClickTimeChange"/> resumes time, and <see cref="MapScreen.HandleMouse"/> drops a
-/// single click's fast forward back to play once the double click window runs out.
+/// <see cref="MapScreen.HandleClickTimeChange"/> resumes time, and <see cref="MapScreen.HandleMouse"/> drops a fast forward
+/// that was already running back to play once a click's double click window runs out.
 /// </summary>
 [HarmonyPatch(typeof(MapScreen))]
 internal class AllowTimeControlFromMapClickPatches
