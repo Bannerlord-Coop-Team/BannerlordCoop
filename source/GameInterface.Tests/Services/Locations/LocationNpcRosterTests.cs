@@ -7,7 +7,7 @@ using Xunit;
 
 namespace GameInterface.Tests.Services.Locations;
 
-/// <summary>Checks how the NPC roster records and forgets removed entry ids.</summary>
+/// <summary>Checks that confirming an NPC forgets a local clear's record of its id.</summary>
 public class LocationNpcRosterTests
 {
     [Fact]

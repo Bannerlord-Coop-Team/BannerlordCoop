@@ -361,7 +361,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         Server.Call(() => Server.GetRegisteredObject<Location>(otherId).RemoveAllCharacters());
         peer.Instance.Call(() => Assert.True(roster.WasRemoved(movedId)));
 
-        // The peer's party entering again makes the server send one snapshot, which still lists the NPC in the first location.
+        // The server sends one snapshot, which still lists the moved NPC in the first location.
         var snapshot = BroadcastRosterSnapshot(peer, partyIds[1]);
         Assert.Contains(snapshot.Entries, entry => entry.EntryId == movedId);
         LocationCharacter restored = null!;
