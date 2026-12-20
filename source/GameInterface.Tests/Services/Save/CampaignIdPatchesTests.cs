@@ -84,15 +84,16 @@ public class CampaignIdPatchesTests
         }
     }
 
-    // Hands back the prepared result in place of reading a save, so the real postfix sees a loaded root.
-    private static bool SkipLoad(ref LoadResult __result)
+    // Hands back the prepared result in place of reading this test's save, so the real postfix sees a loaded root.
+    private static bool SkipLoad(string saveName, ref LoadResult __result)
     {
+        if (saveName != SaveName) return true;
         __result = new LoadResult { Root = GameOf(LoadedCampaignId), Successful = true };
         return false;
     }
 
-    // Skips native serialization; the save patch's prefix has already run.
-    private static bool SkipSave() => false;
+    // Skips native serialization of this test's save; the save patch's prefix has already run.
+    private static bool SkipSave(string saveName) => saveName != SaveName;
 
     private static Game GameOf(string campaignId)
     {

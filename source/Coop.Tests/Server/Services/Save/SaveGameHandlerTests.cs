@@ -186,7 +186,7 @@ public class SaveGameHandlerTests
     }
 
     [Fact]
-    public void GameLoaded_SessionFromAnotherCampaign_ProviderGetsNothingFromIt()
+    public void GameLoaded_SessionFromAnotherCampaign_DropsSessionRegistersNoPlayersAndReportsRestored()
     {
         var (sidecar, provider) = CampaignCase("Campaign_A");
         var playerRegistry = new Mock<IPlayerManager>();
