@@ -213,14 +213,16 @@ internal class LocationCharacterGuardPatches
     internal static bool IsBoundToLiveAgent(LocationCharacter locationCharacter)
     {
         var mission = Mission.Current;
-        if (mission == null) return false;
+        return mission != null && FindBoundAgent(mission, locationCharacter) != null;
+    }
 
+    internal static Agent FindBoundAgent(Mission mission, LocationCharacter entry)
+    {
         foreach (var agent in mission.Agents)
         {
-            if (agent.Origin == locationCharacter.AgentOrigin)
-                return true;
+            if (agent.Origin == entry.AgentOrigin) return agent;
         }
-        return false;
+        return null;
     }
 
     // On clients an ambient NPC's origin isn't always in the location's character list, so vanilla's

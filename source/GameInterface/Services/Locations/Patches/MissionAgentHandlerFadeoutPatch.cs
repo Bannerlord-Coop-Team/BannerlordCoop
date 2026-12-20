@@ -19,10 +19,9 @@ internal class MissionAgentHandlerFadeoutPatch
         var state = mission.CurrentState;
         if (state == Mission.State.EndingNextFrame || state == Mission.State.Over) return true;
 
-        foreach (var agent in mission.Agents)
+        var agent = LocationCharacterGuardPatches.FindBoundAgent(mission, locationCharacter);
+        if (agent != null)
         {
-            if (agent.Origin != locationCharacter.AgentOrigin) continue;
-
             agent.FadeOut(hideInstantly: false, hideMount: true);
             return false;
         }

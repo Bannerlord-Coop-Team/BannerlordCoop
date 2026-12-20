@@ -60,20 +60,20 @@ internal sealed class ServerLocationCharacterRemovalHandler : IHandler
 
             if (!LocationInstanceId.TryDerive(objectManager, party.CurrentSettlement, location, out var instanceId))
             {
-                Logger.Debug("Ignoring NPC removal: cannot derive mission instance for {Player} at {Location}",
+                Logger.Information("Ignoring NPC removal: cannot derive mission instance for {Player} at {Location}",
                     player.ControllerId, request.LocationId);
                 return;
             }
             if (!hostRegistry.TryGet(instanceId, out var host))
             {
-                Logger.Debug("Ignoring NPC removal: no host for {Instance}", instanceId);
+                Logger.Information("Ignoring NPC removal: no host for {Instance}", instanceId);
                 return;
             }
             bool isMember = missionManager.TryGetControllers(instanceId, out var members) &&
                 members.Contains(player.ControllerId);
             if (!isMember)
             {
-                Logger.Debug("Ignoring NPC removal: {Player} is not in mission {Instance}",
+                Logger.Information("Ignoring NPC removal: {Player} is not in mission {Instance}",
                     player.ControllerId, instanceId);
                 return;
             }
@@ -86,7 +86,7 @@ internal sealed class ServerLocationCharacterRemovalHandler : IHandler
 
             if (!roster.TryRemoveMissionNpc(location, request.EntryId))
             {
-                Logger.Debug("No synced NPC {Entry} in {Instance}", request.EntryId, instanceId);
+                Logger.Information("Ignoring NPC removal: no synced NPC {Entry} in {Instance}", request.EntryId, instanceId);
             }
         }, context: nameof(Handle_NetworkRequestRemoveLocationCharacter));
     }
