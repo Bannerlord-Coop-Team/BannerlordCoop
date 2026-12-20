@@ -135,10 +135,9 @@ internal class SaveGameHandler : IHandler
     private ICoopSession savedSession;
     private void Handle_GameLoaded(MessagePayload<GameLoaded> obj)
     {
-        var loaded = saveManager.LoadCoopSession(obj.What.SaveName);
         // Drop the sidecar before the provider gets the session, so a detected mismatch leaves nothing
         // for readers, the join snapshot or the next save.
-        if (loaded != null && IsFromAnotherCampaign(loaded, obj.What)) loaded = null;
+        var loaded = DropIfFromAnotherCampaign(saveManager.LoadCoopSession(obj.What.SaveName), obj.What);
         var empty = CoopSession.Empty;
 
         savedSession = new CoopSession(
@@ -166,6 +165,35 @@ internal class SaveGameHandler : IHandler
         coopSessionProvider.CoopSession = savedSession;
     }
 
+    // Object ids like Hero_Player repeat across campaigns, so a row from another campaign's sidecar
+    // can bind a player to the wrong hero. Returns null when the sidecar belongs to another campaign.
+    private static ICoopSession DropIfFromAnotherCampaign(ICoopSession loaded, GameLoaded loadedGame)
+    {
+        if (loaded == null) return null;
+
+        var savedCampaignId = loaded.CampaignId;
+        var loadedCampaignId = loadedGame.CampaignId;
+        var playerCount = loaded.Players?.Count(player => player != null) ?? 0;
+        if (IsUnknownCampaign(savedCampaignId) || IsUnknownCampaign(loadedCampaignId))
+        {
+            Logger.Warning(
+                "Restoring the co-op session for save {SaveName} ({Count} saved registrations) without a campaign check: campaign id saved {SavedCampaignId}, loaded {LoadedCampaignId}",
+                loadedGame.SaveName, playerCount, savedCampaignId, loadedCampaignId);
+            return loaded;
+        }
+
+        if (savedCampaignId == loadedCampaignId) return loaded;
+
+        Logger.Error(
+            "Dropped the co-op session for save {SaveName} ({Count} saved registrations and all player data): it belongs to campaign {SavedCampaignId}, not the loaded campaign {LoadedCampaignId}",
+            loadedGame.SaveName, playerCount, savedCampaignId, loadedCampaignId);
+        return null;
+    }
+
+    // Sidecars written before the campaign id was stored have none, and saves older than 1.2.2 have
+    // none until the game's OnLoad callback names them "oldSave".
+    private static bool IsUnknownCampaign(string campaignId) => string.IsNullOrEmpty(campaignId) || campaignId == "oldSave";
+
     private void Handle_AllGameObjectsRegistered(MessagePayload<AllGameObjectsRegistered> obj)
     {
         // savedSession is only set by GameLoaded; hosting a NEW campaign never loads a save, so
@@ -184,33 +212,6 @@ internal class SaveGameHandler : IHandler
 
         messageBroker.Publish(this, new SavedPlayerRegistrationsRestored());
     }
-
-    // Object ids like Hero_Player repeat across campaigns, so a row from another campaign's sidecar
-    // can bind a player to the wrong hero.
-    private static bool IsFromAnotherCampaign(ICoopSession loaded, GameLoaded loadedGame)
-    {
-        var savedCampaignId = loaded.CampaignId;
-        var loadedCampaignId = loadedGame.CampaignId;
-        var playerCount = loaded.Players?.Count(player => player != null) ?? 0;
-        if (IsUnknownCampaign(savedCampaignId) || IsUnknownCampaign(loadedCampaignId))
-        {
-            Logger.Warning(
-                "Restoring the co-op session for save {SaveName} ({Count} saved registrations) without a campaign check: campaign id saved {SavedCampaignId}, loaded {LoadedCampaignId}",
-                loadedGame.SaveName, playerCount, savedCampaignId, loadedCampaignId);
-            return false;
-        }
-
-        if (savedCampaignId == loadedCampaignId) return false;
-
-        Logger.Error(
-            "Dropped the co-op session for save {SaveName} ({Count} saved registrations and all player data): it belongs to campaign {SavedCampaignId}, not the loaded campaign {LoadedCampaignId}",
-            loadedGame.SaveName, playerCount, savedCampaignId, loadedCampaignId);
-        return true;
-    }
-
-    // Sidecars written before the campaign id was stored have none, and saves older than 1.2.2 have
-    // none until the game's OnLoad callback names them "oldSave".
-    private static bool IsUnknownCampaign(string campaignId) => string.IsNullOrEmpty(campaignId) || campaignId == "oldSave";
 
     private bool TryRestoreRow(Player player, out Player registration)
     {
