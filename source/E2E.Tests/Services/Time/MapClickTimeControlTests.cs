@@ -90,6 +90,12 @@ public class MapClickTimeControlTests : IDisposable
         Client.Call(() =>
         {
             var mapScreen = (MapScreen)RuntimeHelpers.GetUninitializedObject(typeof(MapScreen));
+            if (isDoubleClick)
+            {
+                // Mode 2 would keep normal speed even without the patch.
+                Assert.InRange(TaleWorlds.MountAndBlade.BannerlordConfig.MapDoubleClickBehavior, 0, 1);
+            }
+
             mapScreen.HandleClickTimeChange(isDoubleClick);
 
             Assert.False(AllowedThread.IsThisThreadAllowed());
