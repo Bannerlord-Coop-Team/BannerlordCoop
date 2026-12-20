@@ -202,7 +202,7 @@ internal class AllowTimeControlFromMapClickPatches
     [HarmonyPrefix]
     private static void Prefix(ref bool isDoubleClick, out AllowedThread __state)
     {
-        // A vanilla double click fast forwards, which here would speed up the map for every player
+        // A vanilla double click can start fast forward, which would speed up the map for every player
         isDoubleClick = false;
         __state = AllowMapClickTimeChange();
     }
