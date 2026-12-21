@@ -225,7 +225,7 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void HostFinalizeRacesMissionLeave_StaysPendingUntilTheBattleConcludes()
+    public void HostFinalizeArrivesBeforeItsMissionLeave_EndsTheBattleOnceTheMissionEmpties()
     {
         var (mapEventId, _) = SetupCoopBattle(ControllerIds);
         var (host, successor) = (Clients.First(), Clients.Last());
@@ -247,7 +247,10 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
         AssertHost(Server, mapEventId, "successor");
         Assert.False(successorMission.EndMissionCalled);
-        Server.Call(() => Assert.True(ServerBattleModeArbiter.ReleaseMission(mapEventId)));
+
+        Server.SimulateMessage(successor.NetPeer, new NetworkMissionLeft("successor", mapEventId));
+
+        Server.Call(() => Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
     }
 
     private void FinalizeOnServer(string mapEventId)
