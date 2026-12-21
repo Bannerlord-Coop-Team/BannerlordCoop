@@ -94,7 +94,7 @@ public class CoopAgentOrigin : IAgentOriginBase
         }
     }
 
-    /// <summary>Marks this supplied troop for an AI naval fleet so vanilla selects the fleet's ally team at spawn.</summary>
+    /// <summary>Crew of an AI hull must be marked before it spawns, so vanilla puts it on the fleet's ally team.</summary>
     public void ForceIndependentTeam() => forceIndependentTeam = true;
 
     public uint FactionColor => _party?.MapFaction != null

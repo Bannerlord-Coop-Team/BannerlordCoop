@@ -1,5 +1,6 @@
 ﻿using GameInterface.Services.MapEvents.TroopSupply;
 using Common.Util;
+using Coop.Tests.Server.Services.MobileParties;
 using HarmonyLib;
 using Missions.Battles;
 using Moq;
@@ -8,13 +9,13 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Xunit;
 
 namespace Coop.Tests.Missions.Battles;
 
+[Collection(nameof(CampaignCurrentCollection))]
 public class NavalMigrationReserveFielderTests
 {
     private const string Host = "host";
@@ -58,31 +59,22 @@ public class NavalMigrationReserveFielderTests
     [Fact]
     public void Tick_MarksRecoveredCrewIndependentBeforeQueueingItOnAnAiHull()
     {
-        var previousCampaign = Campaign.Current;
-        var campaign = ObjectHelper.SkipConstructor<Campaign>();
-        var mainParty = ObjectHelper.SkipConstructor<MobileParty>();
-        var party = ObjectHelper.SkipConstructor<PartyBase>();
-        mainParty.Party = party;
-        party.MobileParty = mainParty;
-        campaign.MainParty = mainParty;
-        Campaign.Current = campaign;
-        try
-        {
-            var harness = new Harness(isHost: true);
-            var hull = harness.AddAiHull(Pirates);
-            var origin = new CoopAgentOrigin(new CharacterObject(), party, 0, null, new UniqueTroopDescriptor(1), Pirates);
-            Assert.True(origin.IsUnderPlayersCommand);
-            harness.Recover(origin);
+        using var campaignScope = new MainPartyCampaignScope();
+        var army = ObjectHelper.SkipConstructor<Army>();
+        army.LeaderParty = campaignScope.MainParty;
+        campaignScope.MainParty._army = army;
+        var harness = new Harness(isHost: true);
+        var hull = harness.AddAiHull(Pirates);
+        var origin = new CoopAgentOrigin(new CharacterObject(), campaignScope.Party, 0, null, new UniqueTroopDescriptor(1), Pirates);
+        Assert.True(origin.IsUnderPlayersCommand);
+        Assert.True(origin.IsInSameArmyAsPlayer);
+        harness.Recover(origin);
 
-            harness.Fielder.Tick();
+        harness.Fielder.Tick();
 
-            Assert.False(origin.IsUnderPlayersCommand);
-            Assert.Same(origin, Assert.Single(harness.Queued[hull]));
-        }
-        finally
-        {
-            Campaign.Current = previousCampaign;
-        }
+        Assert.False(origin.IsUnderPlayersCommand);
+        Assert.False(origin.IsInSameArmyAsPlayer);
+        Assert.Same(origin, Assert.Single(harness.Queued[hull]));
     }
 
     [Fact]

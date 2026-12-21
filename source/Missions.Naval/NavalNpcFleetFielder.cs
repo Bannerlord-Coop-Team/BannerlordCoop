@@ -295,13 +295,15 @@ public class NavalNpcFleetFielder : INavalNpcFleetFielder
             for (int index = partyIds.Count - 1; index >= 0 && troops.Count < maximum; index--)
             {
                 var origin = supplier.SupplyOneTroopFromParty(partyIds[index]);
-                if (origin == null) partyIds.RemoveAt(index);
-                else
+                if (origin == null)
                 {
-                    // Keep AI crew off PlayerTeam while the hull reserve is queued.
-                    origin.ForceIndependentTeam();
-                    troops.Add(origin);
+                    partyIds.RemoveAt(index);
+                    continue;
                 }
+
+                // Spawning this crew on PlayerTeam can put it in a shipless formation and crash the naval AI.
+                origin.ForceIndependentTeam();
+                troops.Add(origin);
             }
         }
 
