@@ -493,6 +493,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
             mapEvent,
             party.MobileParty,
             encounter,
+            deferredCleanup?.Encounter,
             deferredCleanup?.BattleSimulation);
     }
 

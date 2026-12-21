@@ -91,20 +91,27 @@ internal static class ConversationPartyHold
     private static void HoldParty(MobileParty party, bool preserveSettlementRoute)
     {
         var ai = party.Ai;
-
-        // A besieger is already stationary; SetMoveModeHold clears BesiegeSettlement and vanilla evicts it next tick.
-        if (party.BesiegerCamp == null && preserveSettlementRoute)
-        {
-            // SetMoveModeHold clears the route's destination, so change only the short-term behavior.
-            party.MoveTargetPoint = party.Position;
-            ai.SetAiBehavior(AiBehavior.Hold, null, party.Position);
-        }
-        else if (party.BesiegerCamp == null)
-            party.SetMoveModeHold();
+        StopMovement(party, preserveSettlementRoute);
 
         // Some parties can still choose a new behavior with their AI disabled.
         ai.DoNotMakeNewDecisions = true;
         ai.DisableAi();
+    }
+
+    private static void StopMovement(MobileParty party, bool preserveSettlementRoute)
+    {
+        // A besieger is already stationary; SetMoveModeHold clears BesiegeSettlement and vanilla evicts it next tick.
+        if (party.BesiegerCamp != null) return;
+
+        if (!preserveSettlementRoute)
+        {
+            party.SetMoveModeHold();
+            return;
+        }
+
+        // SetMoveModeHold clears the route's destination, so change only the short-term behavior.
+        party.MoveTargetPoint = party.Position;
+        party.Ai.SetAiBehavior(AiBehavior.Hold, null, party.Position);
     }
 
     /// <summary>Ends the given player's engagement and releases the held party, if any.</summary>
@@ -122,7 +129,6 @@ internal static class ConversationPartyHold
 
         if (!tracker.TryEndEngagement(
                 engagerKey,
-                out _,
                 out var engagement,
                 out var shouldReleaseParty,
                 requestId,

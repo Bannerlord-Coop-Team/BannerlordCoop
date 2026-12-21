@@ -18,7 +18,10 @@ public interface IServerJoinAdmission
     /// <summary>Closes admission for the restart countdown after a running <see cref="TryAdmit"/> returns.</summary>
     void Close();
 
-    /// <summary>Waits for an in-flight registration and returns the owner-held fence if admission was open.</summary>
+    /// <summary>
+    /// Waits for an in-flight registration, then closes admission. Disposing the hold lifts only this closure, not the
+    /// countdown's. Returns null when admission was already closed.
+    /// </summary>
     IDisposable TryCloseForEmptyStop();
 
     /// <summary>Runs <paramref name="register"/> only while admission is open, and holds off <see cref="Close"/> until it returns.</summary>

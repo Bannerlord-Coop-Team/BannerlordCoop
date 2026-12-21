@@ -205,13 +205,11 @@ internal sealed class ConversationPartyTracker : IHandler
     /// <summary>Ends <paramref name="engagerKey"/>'s engagement, returning the engaged party for release.</summary>
     public bool TryEndEngagement(
         object engagerKey,
-        out string partyId,
         out Engagement engagement,
         out bool shouldReleaseParty,
         string expectedRequestId = null,
         bool requireRequestIdMatch = false)
     {
-        partyId = null;
         engagement = default;
         shouldReleaseParty = false;
 
@@ -221,7 +219,7 @@ internal sealed class ConversationPartyTracker : IHandler
         {
             if (!engagements.TryGetValue(engagerKey, out engagement)) return false;
             if (requireRequestIdMatch && engagement.RequestId != expectedRequestId) return false;
-            var endedPartyId = partyId = engagement.PartyId;
+            var endedPartyId = engagement.PartyId;
             engagements.Remove(engagerKey);
             shouldReleaseParty = !engagements.Values.Any(x => x.PartyId == endedPartyId);
             isEmpty = engagements.Count == 0;

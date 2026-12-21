@@ -71,7 +71,7 @@ public class StopIfEmptyCommandTests
         Assert.Equal("The dedicated host is not serving.", secondStop.Output);
         Assert.Equal(1, saves);
 
-        // The mock marks a requested save as not serving. A failed save restores serving so retry can be tested.
+        // The host keeps serving after a failed save. The mock doesn't restore that itself.
         serving = true;
         finishSave!(false);
         Assert.NotNull(completion);
