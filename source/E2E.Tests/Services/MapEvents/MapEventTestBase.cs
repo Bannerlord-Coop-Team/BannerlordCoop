@@ -1288,4 +1288,23 @@ public abstract class MapEventTestBase : IDisposable
         states._gameStates.Add(states.CreateState<InventoryState>());
         return false;
     }
+
+    /// <summary>Adds a menu with vanilla's own options, read from the menus the behavior registers, because some callbacks are lambdas.</summary>
+    protected static CampaignGameStarter AddVanillaMenu(EncounterGameMenuBehavior behavior, string menuId,
+        params (string OptionId, string Text, bool IsLeave)[] options)
+    {
+        var vanillaMenus = new GameMenuManager();
+        behavior.AddGameMenus(new CampaignGameStarter(vanillaMenus, Campaign.Current.ConversationManager));
+        var vanillaOptions = vanillaMenus.GetGameMenu(menuId).MenuOptions;
+
+        var starter = new CampaignGameStarter(Campaign.Current.GameMenuManager, Campaign.Current.ConversationManager);
+        starter.AddGameMenu(menuId, menuId, _ => { });
+        foreach (var (optionId, text, isLeave) in options)
+        {
+            var vanilla = vanillaOptions.Single(option => option.IdString == optionId);
+            starter.AddGameMenuOption(menuId, optionId, text, vanilla.OnCondition, vanilla.OnConsequence, isLeave: isLeave);
+        }
+
+        return starter;
+    }
 }

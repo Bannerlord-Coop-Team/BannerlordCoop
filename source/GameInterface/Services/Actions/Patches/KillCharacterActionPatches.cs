@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans.Extensions;
+using GameInterface.Services.Heroes;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.HeirSelection.Messages;
 using GameInterface.Services.Heroes.Patches;
@@ -20,6 +21,7 @@ using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.Core;
+using KillCharacterActionDetail = TaleWorlds.CampaignSystem.Actions.KillCharacterAction.KillCharacterActionDetail;
 
 namespace GameInterface.Services.Actions.Patches;
 
@@ -37,6 +39,9 @@ internal class KillCharacterActionPatches
     public static bool ApplyInternalPrefix(Hero victim, Hero killer, KillCharacterAction.KillCharacterActionDetail actionDetail, bool showNotification, bool isForced = false)
     {
         if (ModInformation.IsClient) return false;
+
+        bool isExecution = actionDetail is KillCharacterActionDetail.Executed or KillCharacterActionDetail.ExecutionAfterMapEvent;
+        if (isExecution && !HeroExecutionRules.IsExecutable(victim, out _)) return false;
 
         if (!victim.CanDie(actionDetail) && !isForced) return false;
 
