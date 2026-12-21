@@ -126,7 +126,7 @@ public class PlayerAccessCommandsTests
         accessControl.VerifyNoOtherCalls();
     }
 
-    // A line break in a reason is shown as \r or \n, so the "c" after it can't pass for another listed id.
+    // A Windows line break in a reason is shown as the text \r\n, so the "c" after it can't pass for another listed id.
     [Fact]
     public void List_ShowsEachIdWithItsReasonOrSaysTheListIsEmpty()
     {
