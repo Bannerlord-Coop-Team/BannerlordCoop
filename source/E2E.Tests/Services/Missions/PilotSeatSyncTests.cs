@@ -1,6 +1,6 @@
 ﻿using Common.Serialization;
 using Common.PacketHandlers;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using HarmonyLib;
 using GameInterface;
 using GameInterface.Services.MapEvents;

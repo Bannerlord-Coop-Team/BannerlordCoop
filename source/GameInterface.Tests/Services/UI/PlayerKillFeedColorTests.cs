@@ -1,6 +1,7 @@
 ﻿using GameInterface.Services.UI.CoopOptions.Providers.UITab;
 using Common;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Players;

@@ -1,4 +1,4 @@
-﻿using Common.Commands;
+﻿using Coop.Api.Commands;
 using GameInterface.Services.Armies.Extensions;
 using GameInterface.Services.PartyBases.Extensions;
 using GameInterface.Utils.Commands;

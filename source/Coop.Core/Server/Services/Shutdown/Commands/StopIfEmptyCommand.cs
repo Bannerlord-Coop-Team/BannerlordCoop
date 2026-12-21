@@ -1,5 +1,6 @@
 ﻿using Common.Commands;
 using Common.Logging;
+using Coop.Api.Commands;
 using Coop.Core.Server.Connections;
 using Serilog;
 using System;
@@ -58,7 +59,7 @@ internal sealed class StopIfEmptyCommand : ICoopCommand
                 return Failed("The dedicated host refused the shutdown save.");
 
             Logger.Information("Maintenance stop accepted for server run {ServerRunId}", serverRunId);
-            return new CoopCommandResult(Reply("stopping", peers), completion);
+            return new DeferredCoopCommandResult(Reply("stopping", peers), completion);
         }
         finally
         {

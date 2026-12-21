@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Messages;
@@ -120,6 +120,13 @@ public class SettlementPopulationTrackerTests : SettlementTestEnvironment
         NetworkLocationRosterSnapshot snapshot = Assert.Single(
             Server.NetworkSentMessages.GetMessages<NetworkLocationRosterSnapshot>());
         Assert.DoesNotContain(snapshot.Entries, entry => entry.CharacterId == characterId);
+        // A hero has no entry id, so the server's removal names the character instead.
+        NetworkRemoveLocationCharacter removal = Assert.Single(
+            Server.NetworkSentMessages.GetMessages<NetworkRemoveLocationCharacter>());
+        Assert.Equal(ids[1], removal.LocationId);
+        Assert.Equal(characterId, removal.CharacterId);
+        Assert.Null(removal.EntryId);
+        Assert.False(removal.AgentAlreadyRemoved);
         Server.Call(() => Assert.Null(
             Server.GetRegisteredObject<Settlement>(ids[0]).LocationComplex.GetLocationOfCharacter(
                 Server.GetRegisteredObject<Hero>(heroId))));

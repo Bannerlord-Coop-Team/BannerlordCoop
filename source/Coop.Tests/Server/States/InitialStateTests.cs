@@ -1,5 +1,5 @@
 ﻿using Autofac;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Core.Server;
 using Coop.Core.Server.Services.Save;
 using Coop.Core.Server.States;

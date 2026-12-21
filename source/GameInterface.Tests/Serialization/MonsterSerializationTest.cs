@@ -9,7 +9,7 @@ using GameInterface.Services.Monsters;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Tests.Bootstrap;
 using GameInterface.Tests.Bootstrap.Modules;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Moq;
 using Serilog;

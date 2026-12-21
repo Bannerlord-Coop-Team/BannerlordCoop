@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Issues.Framework.Interface;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
