@@ -263,19 +263,17 @@ internal sealed class PlayerAccessControl : IPlayerAccessControl
         return kicked;
     }
 
-    /// <summary>The players connected under <paramref name="controllerId"/>, an id
+    /// <summary>The peers connected under <paramref name="controllerId"/>, an id
     /// <see cref="ControllerIdListFormat.Normalize"/> returned, with the id each one sent.</summary>
     private IEnumerable<(string ControllerId, NetPeer Peer)> ConnectedPlayers(string controllerId)
     {
-        // A player is registered under the id they sent, which the lists match once trimmed, so each registration is
-        // matched that way.
-        foreach (var player in playerManager.Players)
+        // A player is registered under the id they sent, which the lists match once trimmed. A second join under one id
+        // keeps the first peer connected, so every connected peer is matched, not only the newest.
+        foreach (var (peer, player) in playerManager.GetConnectedPeers())
         {
             if (ControllerIdListFormat.Normalize(player.ControllerId) != controllerId) continue;
-            if (playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out NetPeer peer))
-            {
-                yield return (player.ControllerId, peer);
-            }
+
+            yield return (player.ControllerId, peer);
         }
     }
 }

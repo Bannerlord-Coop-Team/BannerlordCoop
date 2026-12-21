@@ -252,6 +252,30 @@ public class PlayerManagerTests
         Assert.False(playerManager.IsConnected(player));
     }
 
+    // A second join under one controller id leaves the earlier peer connected, so it is listed with the current one.
+    [Fact]
+    public void GetConnectedPeers_ListsAnEarlierPeerStillConnected()
+    {
+        var playerManager = CreatePlayerManager(out _);
+        var player = new Player(ControllerId, HeroId, PartyId, string.Empty, string.Empty);
+        var network = new TestNetwork();
+        var earlierPeer = network.CreatePeer();
+        var currentPeer = network.CreatePeer();
+        Assert.True(playerManager.AddPlayer(player));
+        Assert.True(playerManager.TrySetPeer(player, earlierPeer));
+        Assert.True(playerManager.TrySetPeer(player, currentPeer));
+
+        var bindings = playerManager.GetConnectedPeers();
+
+        Assert.Equal(2, bindings.Count);
+        Assert.Contains(bindings, binding => ReferenceEquals(binding.Peer, earlierPeer) && ReferenceEquals(binding.Player, player));
+        Assert.Contains(bindings, binding => ReferenceEquals(binding.Peer, currentPeer) && ReferenceEquals(binding.Player, player));
+
+        currentPeer.Disconnect();
+
+        Assert.Same(earlierPeer, Assert.Single(playerManager.GetConnectedPeers()).Peer);
+    }
+
     [Fact]
     public void IsConnected_SupersededRegistration_ReturnsFalse()
     {
