@@ -35,9 +35,9 @@ Edit the lists from the server console. The list name is `blacklist` or `whiteli
 - `coop.access.remove <list> <controller_id>` removes an id.
 - `coop.server.kick <controller_id> [reason]` disconnects every connected player with that id and shows them the reason if you give one. It changes neither list, so the usual join checks decide whether they can come back.
 
-A reason can be at most 100 characters. Put it in double quotes when it has spaces, such as `coop.access.add blacklist 76561198000000042 "Spamming chat"`. Inside the quotes, write a double quote as `\"` and a backslash as `\\`. A double quote without its backslash ends the reason, and if that leaves a quote open the command is refused.
+A reason can be at most 100 characters, so the server never has to cut it. Put it in double quotes when it has spaces, such as `coop.access.add blacklist 76561198000000042 "Spamming chat"`. Inside the quotes, write a double quote as `\"` and a backslash as `\\`. A double quote without its backslash starts or ends the quotes and is left out of the reason, and a quote left open refuses the command. Spaces around the reason are trimmed. `coop.access.list` shows a line break in a reason as `\n`.
 
-When an add or remove changes a list, that player is disconnected if they are online and no longer allowed to play. A command saves the file again with only `controllerIds` and the names and reasons of listed ids, so anything else, such as a `steamIds` list or a name for an id that isn't listed, is removed.
+When an add or remove changes a list, that player is disconnected if they are online and no longer allowed to play. A command that changes a list saves the file again with only `controllerIds` and the names and reasons of listed ids, so anything else, such as a `steamIds` list or a name for an id that isn't listed, is removed.
 
 Each join checks the blacklist first and, if it lets the player in, the whitelist while it is on. A list is read again once its last modified time changed, its last read failed or, for the blacklist, `player-blacklist.json` was created or deleted, so you can also edit them by hand without a restart. `coop.access.add` and `coop.access.remove` read the file again first once their arguments are accepted. A hand edit does not disconnect anyone who is already online.
 

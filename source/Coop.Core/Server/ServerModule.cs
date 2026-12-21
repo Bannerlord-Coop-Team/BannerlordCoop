@@ -117,6 +117,7 @@ public class ServerModule : CommonModule
         builder.RegisterType<ConnectionMessageQueue>().As<IConnectionMessageQueue>().InstancePerLifetimeScope().AutoActivate();
         // One instance per server, so joins and the coop.access commands share one cached copy of each list.
         builder.RegisterType<PlayerAccessControl>().As<IPlayerAccessControl>().InstancePerLifetimeScope();
+        builder.RegisterType<PlayerAccessCommandRules>().As<IPlayerAccessCommandRules>().InstancePerDependency();
         builder.RegisterType<PlayerAccessCommands.ListCoopCommand>().As<ICoopCommand>().InstancePerDependency();
         builder.RegisterType<PlayerAccessCommands.AddCoopCommand>().As<ICoopCommand>().InstancePerDependency();
         builder.RegisterType<PlayerAccessCommands.RemoveCoopCommand>().As<ICoopCommand>().InstancePerDependency();

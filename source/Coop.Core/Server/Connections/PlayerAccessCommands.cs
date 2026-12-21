@@ -17,9 +17,10 @@ public static class PlayerAccessCommands
     private static readonly IExpectedArgs ControllerIdArg =
         new ExpectedArgs("controller_id", "The player's controller id, for example a Steam64 id.", isRequired: true);
 
-    // The console reads \" inside double quotes as a quote and \\ as a backslash, so any reason can be typed.
+    // The console joins one double-quoted value and reads \" in it as a quote and \\ as a backslash.
     private static readonly string ReasonRules =
-        $"At most {DisconnectReasons.MaxDetailLength} characters. Write a double quote in it as \\\" and a backslash as \\\\.";
+        "Put it in double quotes if it has spaces, and write a double quote in it as \\\" and a backslash as \\\\. " +
+        $"At most {DisconnectReasons.MaxDetailLength} characters, so the server never cuts it.";
 
     private static readonly IExpectedArgs BanReasonArg = new ExpectedArgs(
         "reason",
@@ -31,63 +32,16 @@ public static class PlayerAccessCommands
         "Why the player is kicked, shown to them. " + ReasonRules,
         isRequired: false);
 
-    // Longer than the client reads with its code, so it is refused rather than cut.
-    private static CoopCommandResult? RefuseLongReason(string? reason) =>
-        reason != null && reason.Length > DisconnectReasons.MaxDetailLength
-            ? CoopCommandResult.Fail($"A reason can be at most {DisconnectReasons.MaxDetailLength} characters.")
-            : null;
-
-    private static CoopCommandResult UnknownList(string value) =>
-        CoopCommandResult.Fail($"Unknown list '{value}'. Use blacklist or whitelist.");
-
-    private static string ListName(PlayerAccessList list) => list == PlayerAccessList.Blacklist ? "blacklist" : "whitelist";
-
-    private static bool TryParseList(string value, out PlayerAccessList list)
-    {
-        switch (value.ToLowerInvariant())
-        {
-            case "blacklist":
-                list = PlayerAccessList.Blacklist;
-                return true;
-            case "whitelist":
-                list = PlayerAccessList.Whitelist;
-                return true;
-            default:
-                list = default;
-                return false;
-        }
-    }
-
-    private static CoopCommandResult Describe(
-        PlayerAccessChange change,
-        PlayerAccessList list,
-        string controllerId,
-        string done,
-        string already)
-    {
-        switch (change)
-        {
-            case PlayerAccessChange.Changed:
-                return CoopCommandResult.Ok(done);
-            case PlayerAccessChange.Unchanged:
-                return CoopCommandResult.Ok(already);
-            case PlayerAccessChange.InvalidId:
-                return CoopCommandResult.Fail($"'{controllerId}' is not a controller id.");
-            case PlayerAccessChange.Failed:
-                return CoopCommandResult.Fail($"The {ListName(list)} file could not be read or saved. The server log says why.");
-            default:
-                throw new ArgumentOutOfRangeException(nameof(change), change, "Not a player access change");
-        }
-    }
-
     // coop.access.list <blacklist|whitelist>
     public sealed class ListCoopCommand : ICoopCommand
     {
         private readonly IPlayerAccessControl accessControl;
+        private readonly IPlayerAccessCommandRules rules;
 
-        public ListCoopCommand(IPlayerAccessControl accessControl)
+        public ListCoopCommand(IPlayerAccessControl accessControl, IPlayerAccessCommandRules rules)
         {
             this.accessControl = accessControl;
+            this.rules = rules;
         }
 
         public string Prefix => PlayerAccessCommands.Prefix;
@@ -102,16 +56,21 @@ public static class PlayerAccessCommands
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
-            if (!TryParseList(args[0], out PlayerAccessList list)) return UnknownList(args[0]);
+            if (!rules.TryParseList(args[0], out PlayerAccessList list)) return rules.UnknownList(args[0]);
 
             IReadOnlyList<PlayerAccessEntry>? entries = accessControl.GetEntries(list);
-            if (entries == null) return CoopCommandResult.Fail($"The {ListName(list)} file could not be read. The server log says why.");
+            string listName = rules.ListName(list);
+            if (entries == null) return CoopCommandResult.Fail($"The {listName} file could not be read. The server log says why.");
+            if (entries.Count == 0) return CoopCommandResult.Ok($"The {listName} is empty.");
 
-            string output = entries.Count == 0
-                ? $"The {ListName(list)} is empty."
-                : string.Join(Environment.NewLine, entries.Select(entry =>
-                    entry.Reason == null ? entry.ControllerId : $"{entry.ControllerId}  Reason: {entry.Reason}"));
-            return CoopCommandResult.Ok(output);
+            return CoopCommandResult.Ok(string.Join(Environment.NewLine, entries.Select(entry =>
+            {
+                if (entry.Reason == null) return entry.ControllerId;
+
+                // A reason keeps its line breaks, so they are shown as \n and each id stays on its own line.
+                string reason = entry.Reason.Replace("\r", "\\r").Replace("\n", "\\n");
+                return $"{entry.ControllerId}  Reason: {reason}";
+            })));
         }
     }
 
@@ -119,10 +78,12 @@ public static class PlayerAccessCommands
     public sealed class AddCoopCommand : ICoopCommand
     {
         private readonly IPlayerAccessControl accessControl;
+        private readonly IPlayerAccessCommandRules rules;
 
-        public AddCoopCommand(IPlayerAccessControl accessControl)
+        public AddCoopCommand(IPlayerAccessControl accessControl, IPlayerAccessCommandRules rules)
         {
             this.accessControl = accessControl;
+            this.rules = rules;
         }
 
         public string Prefix => PlayerAccessCommands.Prefix;
@@ -139,15 +100,15 @@ public static class PlayerAccessCommands
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
-            if (!TryParseList(args[0], out PlayerAccessList list)) return UnknownList(args[0]);
+            if (!rules.TryParseList(args[0], out PlayerAccessList list)) return rules.UnknownList(args[0]);
 
             string? reason = args.Count > 2 ? args[2] : null;
             if (reason != null && list != PlayerAccessList.Blacklist)
                 return CoopCommandResult.Fail("A reason can only be given for the blacklist.");
-            if (RefuseLongReason(reason) is CoopCommandResult refused) return refused;
+            if (rules.RefuseLongReason(reason) is CoopCommandResult refused) return refused;
 
-            string listName = ListName(list);
-            return Describe(
+            string listName = rules.ListName(list);
+            return rules.Describe(
                 accessControl.Add(list, args[1], reason),
                 list,
                 args[1],
@@ -160,10 +121,12 @@ public static class PlayerAccessCommands
     public sealed class RemoveCoopCommand : ICoopCommand
     {
         private readonly IPlayerAccessControl accessControl;
+        private readonly IPlayerAccessCommandRules rules;
 
-        public RemoveCoopCommand(IPlayerAccessControl accessControl)
+        public RemoveCoopCommand(IPlayerAccessControl accessControl, IPlayerAccessCommandRules rules)
         {
             this.accessControl = accessControl;
+            this.rules = rules;
         }
 
         public string Prefix => PlayerAccessCommands.Prefix;
@@ -180,10 +143,10 @@ public static class PlayerAccessCommands
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
-            if (!TryParseList(args[0], out PlayerAccessList list)) return UnknownList(args[0]);
+            if (!rules.TryParseList(args[0], out PlayerAccessList list)) return rules.UnknownList(args[0]);
 
-            string listName = ListName(list);
-            return Describe(
+            string listName = rules.ListName(list);
+            return rules.Describe(
                 accessControl.Remove(list, args[1]),
                 list,
                 args[1],
@@ -197,10 +160,12 @@ public static class PlayerAccessCommands
     public sealed class KickCoopCommand : ICoopCommand
     {
         private readonly IPlayerAccessControl accessControl;
+        private readonly IPlayerAccessCommandRules rules;
 
-        public KickCoopCommand(IPlayerAccessControl accessControl)
+        public KickCoopCommand(IPlayerAccessControl accessControl, IPlayerAccessCommandRules rules)
         {
             this.accessControl = accessControl;
+            this.rules = rules;
         }
 
         public string Prefix => "coop.server";
@@ -218,7 +183,7 @@ public static class PlayerAccessCommands
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
             string? reason = args.Count > 1 ? args[1] : null;
-            if (RefuseLongReason(reason) is CoopCommandResult refused) return refused;
+            if (rules.RefuseLongReason(reason) is CoopCommandResult refused) return refused;
 
             if (ControllerIdListFormat.Normalize(args[0]) == null) return CoopCommandResult.Fail($"'{args[0]}' is not a controller id.");
 

@@ -16,6 +16,8 @@ public class PlayerAccessCommandsTests
 {
     private const string PlayerId = "76561198000000042";
 
+    private static readonly PlayerAccessCommandRules Rules = new PlayerAccessCommandRules();
+
     private readonly Mock<IPlayerAccessControl> accessControl = new Mock<IPlayerAccessControl>(MockBehavior.Strict);
 
     [Theory]
@@ -26,7 +28,7 @@ public class PlayerAccessCommandsTests
     {
         accessControl.Setup(control => control.Add(PlayerAccessList.Blacklist, PlayerId, null)).Returns(change);
 
-        CoopCommandResult result = new PlayerAccessCommands.AddCoopCommand(accessControl.Object)
+        CoopCommandResult result = new PlayerAccessCommands.AddCoopCommand(accessControl.Object, Rules)
             .ProcessCommand(Args("Blacklist", PlayerId));
 
         Assert.Equal(succeeded, result.Succeeded);
@@ -42,7 +44,7 @@ public class PlayerAccessCommandsTests
         const string badId = "765611980\u000100000042";
         accessControl.Setup(control => control.Add(PlayerAccessList.Blacklist, badId, null)).Returns(PlayerAccessChange.InvalidId);
 
-        CoopCommandResult result = new PlayerAccessCommands.AddCoopCommand(accessControl.Object)
+        CoopCommandResult result = new PlayerAccessCommands.AddCoopCommand(accessControl.Object, Rules)
             .ProcessCommand(Args("blacklist", badId));
 
         Assert.False(result.Succeeded);
@@ -84,11 +86,11 @@ public class PlayerAccessCommandsTests
     }
 
     [Fact]
-    public void Add_LongestReason_IsSavedAndALongerOneIsRefused()
+    public void Add_LongestReason_IsPassedOnAndALongerOneIsRefused()
     {
         string longest = new string('x', 100);
         accessControl.Setup(control => control.Add(PlayerAccessList.Blacklist, PlayerId, longest)).Returns(PlayerAccessChange.Changed);
-        var command = new PlayerAccessCommands.AddCoopCommand(accessControl.Object);
+        var command = new PlayerAccessCommands.AddCoopCommand(accessControl.Object, Rules);
 
         Assert.True(command.ProcessCommand(Args("blacklist", PlayerId, longest)).Succeeded);
         CoopCommandResult tooLong = command.ProcessCommand(Args("blacklist", PlayerId, longest + "x"));
@@ -103,7 +105,7 @@ public class PlayerAccessCommandsTests
     [Fact]
     public void Add_ReasonOnTheWhitelist_IsRefused()
     {
-        CoopCommandResult result = new PlayerAccessCommands.AddCoopCommand(accessControl.Object)
+        CoopCommandResult result = new PlayerAccessCommands.AddCoopCommand(accessControl.Object, Rules)
             .ProcessCommand(Args("whitelist", PlayerId, "Friend"));
 
         Assert.False(result.Succeeded);
@@ -116,7 +118,7 @@ public class PlayerAccessCommandsTests
     {
         accessControl.Setup(control => control.Remove(PlayerAccessList.Whitelist, PlayerId)).Returns(PlayerAccessChange.Changed);
 
-        CoopCommandResult result = new PlayerAccessCommands.RemoveCoopCommand(accessControl.Object)
+        CoopCommandResult result = new PlayerAccessCommands.RemoveCoopCommand(accessControl.Object, Rules)
             .ProcessCommand(Args("WHITELIST", PlayerId));
 
         Assert.True(result.Succeeded);
@@ -125,19 +127,20 @@ public class PlayerAccessCommandsTests
         accessControl.VerifyNoOtherCalls();
     }
 
+    // A line break in a reason is shown as \r or \n, so the "c" after it can't pass for another listed id.
     [Fact]
     public void List_ShowsEachIdWithItsReasonOrSaysTheListIsEmpty()
     {
         accessControl.SetupSequence(control => control.GetEntries(PlayerAccessList.Whitelist))
-            .Returns(new[] { new PlayerAccessEntry("a", null), new PlayerAccessEntry("b", "Spamming chat") })
+            .Returns(new[] { new PlayerAccessEntry("a", null), new PlayerAccessEntry("b", "Spamming chat\r\nc") })
             .Returns(Array.Empty<PlayerAccessEntry>());
-        var command = new PlayerAccessCommands.ListCoopCommand(accessControl.Object);
+        var command = new PlayerAccessCommands.ListCoopCommand(accessControl.Object, Rules);
 
         CoopCommandResult listed = command.ProcessCommand(Args("whitelist"));
         CoopCommandResult empty = command.ProcessCommand(Args("whitelist"));
 
         Assert.True(listed.Succeeded);
-        Assert.Equal("a" + Environment.NewLine + "b  Reason: Spamming chat", listed.Output);
+        Assert.Equal("a" + Environment.NewLine + "b  Reason: Spamming chat\\r\\nc", listed.Output);
         Assert.True(empty.Succeeded);
         Assert.Equal("The whitelist is empty.", empty.Output);
     }
@@ -148,7 +151,7 @@ public class PlayerAccessCommandsTests
     {
         accessControl.Setup(control => control.GetEntries(PlayerAccessList.Blacklist)).Returns((IReadOnlyList<PlayerAccessEntry>?)null);
 
-        CoopCommandResult result = new PlayerAccessCommands.ListCoopCommand(accessControl.Object)
+        CoopCommandResult result = new PlayerAccessCommands.ListCoopCommand(accessControl.Object, Rules)
             .ProcessCommand(Args("blacklist"));
 
         Assert.False(result.Succeeded);
@@ -158,7 +161,7 @@ public class PlayerAccessCommandsTests
     [Fact]
     public void Remove_UnknownList_FailsWithoutChangingAnything()
     {
-        CoopCommandResult result = new PlayerAccessCommands.RemoveCoopCommand(accessControl.Object)
+        CoopCommandResult result = new PlayerAccessCommands.RemoveCoopCommand(accessControl.Object, Rules)
             .ProcessCommand(Args("greylist", PlayerId));
 
         Assert.False(result.Succeeded);
@@ -172,7 +175,7 @@ public class PlayerAccessCommandsTests
     {
         accessControl.Setup(control => control.Kick(PlayerId, "AFK")).Returns(kicked);
 
-        CoopCommandResult result = new PlayerAccessCommands.KickCoopCommand(accessControl.Object)
+        CoopCommandResult result = new PlayerAccessCommands.KickCoopCommand(accessControl.Object, Rules)
             .ProcessCommand(Args(PlayerId, "AFK"));
 
         Assert.Equal(succeeded, result.Succeeded);
@@ -186,7 +189,7 @@ public class PlayerAccessCommandsTests
     [InlineData(PlayerId, 101, "A reason can be at most 100 characters.")]
     public void Kick_InvalidIdOrTooLongAReason_KicksNobody(string controllerId, int reasonLength, string output)
     {
-        CoopCommandResult result = new PlayerAccessCommands.KickCoopCommand(accessControl.Object)
+        CoopCommandResult result = new PlayerAccessCommands.KickCoopCommand(accessControl.Object, Rules)
             .ProcessCommand(Args(controllerId, new string('x', reasonLength)));
 
         Assert.False(result.Succeeded);
@@ -202,8 +205,8 @@ public class PlayerAccessCommandsTests
         var registry = new CoopCommandRegistry(
             new ICoopCommand[]
             {
-                new PlayerAccessCommands.AddCoopCommand(accessControl.Object),
-                new PlayerAccessCommands.KickCoopCommand(accessControl.Object),
+                new PlayerAccessCommands.AddCoopCommand(accessControl.Object, Rules),
+                new PlayerAccessCommands.KickCoopCommand(accessControl.Object, Rules),
             },
             new LoggerConfiguration().CreateLogger());
         Assert.True(new CoopCommandArgsFactory().TryFromConsoleTokens(tokens, out ICoopCommandArgs args, out _));
