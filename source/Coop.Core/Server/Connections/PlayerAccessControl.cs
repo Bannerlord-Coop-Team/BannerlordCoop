@@ -98,16 +98,22 @@ internal sealed class PlayerAccessControl : IPlayerAccessControl
     private readonly IModConfig modConfig;
     private readonly IPlayerManager playerManager;
     private readonly IPeerTerminator peerTerminator;
+    private readonly IDisconnectReasonFormat reasonFormat;
     private readonly ControllerIdListFile blacklist;
     private readonly ControllerIdListFile whitelist;
     private int unreadBlacklistLogged;
     private int unreadWhitelistLogged;
 
-    public PlayerAccessControl(IModConfig modConfig, IPlayerManager playerManager, IPeerTerminator peerTerminator)
+    public PlayerAccessControl(
+        IModConfig modConfig,
+        IPlayerManager playerManager,
+        IPeerTerminator peerTerminator,
+        IDisconnectReasonFormat reasonFormat)
         : this(
             modConfig,
             playerManager,
             peerTerminator,
+            reasonFormat,
             () => modConfig.DataDirectory ?? ServerDataDirectory(AppContext.BaseDirectory),
             ResolveLegacyBanPathFromEnvironment)
     {
@@ -118,12 +124,14 @@ internal sealed class PlayerAccessControl : IPlayerAccessControl
         IModConfig modConfig,
         IPlayerManager playerManager,
         IPeerTerminator peerTerminator,
+        IDisconnectReasonFormat reasonFormat,
         Func<string> resolveDirectory,
         Func<string?> resolveLegacyBanPath)
     {
         this.modConfig = modConfig;
         this.playerManager = playerManager;
         this.peerTerminator = peerTerminator;
+        this.reasonFormat = reasonFormat;
         blacklist = new ControllerIdListFile(() => Path.Combine(resolveDirectory(), BlacklistFileName), resolveLegacyBanPath);
         whitelist = new ControllerIdListFile(() => Path.Combine(resolveDirectory(), WhitelistFileName), resolveLegacyPath: null);
     }
@@ -177,7 +185,7 @@ internal sealed class PlayerAccessControl : IPlayerAccessControl
         Logger.Warning("Controller {ControllerId} is {Denial}; disconnecting the peer", controllerId, denial);
         string reason = denial switch
         {
-            PlayerAccessDenial.Blacklisted => DisconnectReasons.WithDetail(DisconnectReasons.PlayerBlacklisted, banReason),
+            PlayerAccessDenial.Blacklisted => reasonFormat.WithDetail(DisconnectReasons.PlayerBlacklisted, banReason),
             PlayerAccessDenial.ListUnreadable => DisconnectReasons.AccessListUnreadable,
             PlayerAccessDenial.NotWhitelisted => DisconnectReasons.NotWhitelisted,
             _ => throw new ArgumentOutOfRangeException(nameof(denial), denial, "Not a reason to disconnect"),
