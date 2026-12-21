@@ -1,7 +1,8 @@
 ﻿using Autofac;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Core.Client;
 using Coop.Core.Client.States;
+using Coop.Tests.Extensions;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.GameState.Messages;
 using GameInterface.Services.UI.Interfaces;
@@ -45,23 +46,23 @@ namespace Coop.Tests.Client.States
             // Assert
             Assert.IsType<CampaignState>(clientLogic.State);
             loadingInterfaceMock.Verify(x => x.SetLoadingMessage(
-                "Loading Host Campaign",
-                "Registering campaign objects..."), Times.Once);
+                TextArg.Rendered("Loading Host Campaign"),
+                TextArg.Rendered("Registering campaign objects...")), Times.Once);
             loadingInterfaceMock.Verify(x => x.SetLoadingMessage(
-                "Loading Host Campaign",
-                "Applying synced object lifetimes..."), Times.Once);
+                TextArg.Rendered("Loading Host Campaign"),
+                TextArg.Rendered("Applying synced object lifetimes...")), Times.Once);
             loadingInterfaceMock.Verify(x => x.SetLoadingMessage(
-                "Loading Host Campaign",
-                "Creating remote player heroes..."), Times.Once);
+                TextArg.Rendered("Loading Host Campaign"),
+                TextArg.Rendered("Creating remote player heroes...")), Times.Once);
             loadingInterfaceMock.Verify(x => x.SetLoadingMessage(
-                "Loading Host Campaign",
-                "Registering player control..."), Times.Once);
+                TextArg.Rendered("Loading Host Campaign"),
+                TextArg.Rendered("Registering player control...")), Times.Once);
             loadingInterfaceMock.Verify(x => x.SetLoadingMessage(
-                "Loading Host Campaign",
-                "Switching to your hero..."), Times.Once);
+                TextArg.Rendered("Loading Host Campaign"),
+                TextArg.Rendered("Switching to your hero...")), Times.Once);
             loadingInterfaceMock.Verify(x => x.SetLoadingMessage(
-                "Loading Host Campaign",
-                "Entering campaign..."), Times.Once);
+                TextArg.Rendered("Loading Host Campaign"),
+                TextArg.Rendered("Entering campaign...")), Times.Once);
         }
 
         [Fact]

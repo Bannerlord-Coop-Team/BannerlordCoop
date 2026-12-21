@@ -3,17 +3,53 @@ using System.Linq;
 
 namespace GameInterface.Services.Tournaments.Handlers;
 
+#if DEBUG
+/// <summary>Applies the ordered winners selected by the debug command.</summary>
+internal interface ITournamentMatchSimulation
+{
+    TournamentMutationStatus TryResolveMatch(
+        TournamentSessionSnapshot snapshot,
+        TournamentSimulationInput input,
+        string[] winnerTeamIds,
+        out TournamentSessionSnapshot advanced);
+}
+
+internal sealed partial class TournamentSessionHandler : ITournamentMatchSimulation
+{
+    TournamentMutationStatus ITournamentMatchSimulation.TryResolveMatch(
+        TournamentSessionSnapshot snapshot,
+        TournamentSimulationInput input,
+        string[] winnerTeamIds,
+        out TournamentSessionSnapshot advanced)
+    {
+        advanced = snapshot;
+        var status = sessionRegistry.TryForceSimulation(snapshot.SessionId, snapshot.Revision, out var simulating);
+        if (status != TournamentMutationStatus.Applied && status != TournamentMutationStatus.NoChange)
+            return status;
+
+        if (status == TournamentMutationStatus.Applied)
+            BroadcastSnapshot(simulating);
+
+        var result = matchResultBuilder.Build(
+            simulating, input, winnerTeamIds, ++simulationSequence);
+        return TryAdvanceSimulatedMatch(simulating, simulating.HostControllerId, result, out advanced);
+    }
+}
+#endif
+
 internal sealed partial class TournamentSessionHandler
 {
     private const int MaximumSimulationMatches = 64;
     private long simulationSequence;
 
-    private TournamentSessionSnapshot SimulateCurrentMatchAndAdvance(
+    private TournamentMutationStatus SimulateCurrentMatchAndAdvance(
         TournamentSessionSnapshot snapshot,
-        string submittingControllerId)
+        string submittingControllerId,
+        out TournamentSessionSnapshot advanced)
     {
+        advanced = snapshot;
         if (snapshot == null)
-            return snapshot;
+            return TournamentMutationStatus.Rejected;
 
         Logger.Information(
             "[Tournament] Simulating match session={SessionId}, match={MatchId}, revision={Revision}, bracketRevision={BracketRevision}, bracket={Bracket}",
@@ -22,19 +58,55 @@ internal sealed partial class TournamentSessionHandler
             snapshot.Revision,
             snapshot.BracketRevision,
             DescribeBracket(snapshot.Rounds));
-        bool simulated = tournamentGameInterface.TrySimulateCurrentMatchUnbiased(
-            snapshot, ++simulationSequence, out var result);
-        TournamentBracketUpdate bracket = null;
-        bool advanced = simulated && tournamentGameInterface.TryAdvanceBracket(snapshot, result, out bracket);
-        if (!advanced)
+        if (!sessionRegistry.TryGetSimulationInput(snapshot.SessionId, snapshot.Revision, out var input))
         {
             Logger.Warning(
-                "[Tournament] Failed to simulate or advance match session={SessionId}, match={MatchId}, simulated={Simulated}, bracket={Bracket}",
+                "[Tournament] Could not get simulation input session={SessionId}, match={MatchId}, revision={Revision}",
                 snapshot.SessionId,
                 snapshot.CurrentMatchId,
-                simulated,
+                snapshot.Revision);
+            return TournamentMutationStatus.Rejected;
+        }
+
+        if (!input.HasEnoughEligibleTeams)
+        {
+            Logger.Warning(
+                "[Tournament] Too few teams after forfeits session={SessionId}, match={MatchId}, revision={Revision}, eligibleTeams={EligibleTeams}, winnerTeamsNeeded={WinnerTeamCount}",
+                snapshot.SessionId,
+                snapshot.CurrentMatchId,
+                snapshot.Revision,
+                input.EligibleTeams.Length,
+                input.WinnerTeamCount);
+            return TournamentMutationStatus.Rejected;
+        }
+
+        if (!tournamentGameInterface.TrySimulateCurrentMatchUnbiased(
+                snapshot, input, out var winnerTeamIds))
+        {
+            Logger.Warning(
+                "[Tournament] Failed to simulate match session={SessionId}, match={MatchId}, bracket={Bracket}",
+                snapshot.SessionId,
+                snapshot.CurrentMatchId,
                 DescribeBracket(snapshot.Rounds));
-            return snapshot;
+            return TournamentMutationStatus.Rejected;
+        }
+
+        var result = matchResultBuilder.Build(snapshot, input, winnerTeamIds, ++simulationSequence);
+        return TryAdvanceSimulatedMatch(snapshot, submittingControllerId, result, out advanced);
+    }
+
+    private TournamentMutationStatus TryAdvanceSimulatedMatch(
+        TournamentSessionSnapshot snapshot,
+        string submittingControllerId,
+        TournamentMatchResultData result,
+        out TournamentSessionSnapshot changed)
+    {
+        changed = snapshot;
+        if (!tournamentGameInterface.TryAdvanceBracket(snapshot, result, out var bracket))
+        {
+            Logger.Warning("[Tournament] Failed to advance simulated match session={SessionId}, match={MatchId}",
+                snapshot.SessionId, snapshot.CurrentMatchId);
+            return TournamentMutationStatus.Rejected;
         }
 
         Logger.Information(
@@ -64,7 +136,8 @@ internal sealed partial class TournamentSessionHandler
             bracket.CurrentMatchId,
             bracket.WinnerSlotId,
             bracket.IsCompleted,
-            out var changed);
+            out var applied,
+            out var disconnectedLosers);
         if (status != TournamentMutationStatus.Applied)
         {
             Logger.Warning(
@@ -72,20 +145,18 @@ internal sealed partial class TournamentSessionHandler
                 snapshot.SessionId,
                 snapshot.CurrentMatchId,
                 status);
-            return snapshot;
+            return status;
         }
 
+        changed = applied;
         Logger.Information(
             "[Tournament] Applied simulated bracket update session={SessionId}, nextMatch={NextMatchId}, revision={Revision}, bracketRevision={BracketRevision}",
             changed.SessionId,
             changed.CurrentMatchId,
             changed.Revision,
             changed.BracketRevision);
-        ResolveBets(snapshot, bracket.MatchWinnerSlotIds);
-        BroadcastSnapshot(changed);
-        if (bracket.IsCompleted)
-            CompleteTournament(changed);
-        return changed;
+        PublishAppliedMatchResult(snapshot, changed, bracket.MatchWinnerSlotIds, disconnectedLosers);
+        return status;
     }
 
     private static string DescribeBracket(TournamentRoundData[] rounds)
@@ -121,10 +192,8 @@ internal sealed partial class TournamentSessionHandler
                 return;
             }
 
-            string hostControllerId = snapshot.HostControllerId;
-            TournamentSessionSnapshot previous = snapshot;
-            snapshot = SimulateCurrentMatchAndAdvance(snapshot, hostControllerId);
-            if (snapshot.Revision == previous.Revision)
+            var simulationStatus = SimulateCurrentMatchAndAdvance(snapshot, snapshot.HostControllerId, out snapshot);
+            if (simulationStatus != TournamentMutationStatus.Applied)
                 return;
             simulatedMatches++;
         }

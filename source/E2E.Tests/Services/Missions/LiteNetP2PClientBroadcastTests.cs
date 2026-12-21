@@ -1,5 +1,5 @@
 ﻿using Common.BattleBenchmark;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Data;
 using Common.Network.Session;
@@ -123,7 +123,7 @@ public class LiteNetP2PClientBroadcastTests
             Guid.Empty,
             inflictedDamage: value,
             BoneBodyPartType.Head,
-            deathAction: value);
+            hasKillFeedContext: true);
     }
 
     /// <summary>Counts <see cref="Serialize"/> calls and forwards everything to a real serializer.</summary>

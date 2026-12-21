@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network;
 using E2E.Tests.Environment.Instance;
 using GameInterface.Services.MapEvents;
@@ -122,7 +122,7 @@ public class FieldBattleOpenRefusedTests : MissionTestEnvironment
     private void EnterBattleWithMembership(EnvironmentInstance client, string controllerId, string mapEventId)
     {
         EnterBattle(client, mapEventId);
-        Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(controllerId, mapEventId));
+        Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(controllerId, mapEventId, 0));
     }
 
     private void SendResult(EnvironmentInstance client, string mapEventId, BattleState state)

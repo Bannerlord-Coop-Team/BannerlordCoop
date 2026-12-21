@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Services.Companions.Data;
 using TaleWorlds.CampaignSystem;
 using static TaleWorlds.CampaignSystem.CampaignBehaviors.CompanionGrievanceBehavior;

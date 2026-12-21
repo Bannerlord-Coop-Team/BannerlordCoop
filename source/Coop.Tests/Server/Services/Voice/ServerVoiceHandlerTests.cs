@@ -1,7 +1,7 @@
 ﻿using Common;
 using Common.Network.Messages;
 using Common.Network;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Voice;
 using GameInterface.Services.UI.CoopOptions;
 using System.Collections.Generic;
@@ -46,7 +46,7 @@ public partial class ServerVoiceHandlerTests : IDisposable
 
     public ServerVoiceHandlerTests()
     {
-        players = new PlayerManager(Mock.Of<ILogger>(), objects.Object, Mock.Of<IControllerIdProvider>());
+        players = new PlayerManager(Mock.Of<ILogger>(), objects.Object, Mock.Of<IControllerIdProvider>(), broker);
         missions = new MissionManager(players);
         var clock = new Mock<IVoiceClock>();
         clock.SetupGet(x => x.Milliseconds).Returns(() => now);

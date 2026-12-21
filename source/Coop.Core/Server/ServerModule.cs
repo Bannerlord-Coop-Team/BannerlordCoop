@@ -1,8 +1,8 @@
 ﻿using Autofac;
 using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.LogicStates;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Network.Session;
@@ -19,12 +19,15 @@ using Coop.Core.Server.Connections;
 using Coop.Core.Server.Policies;
 using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Instances.Handlers;
+using Coop.Core.Server.Services.Instances.Relay;
 using Coop.Core.Server.Services.Kingdoms;
 using Coop.Core.Server.Services.MobileParties;
 using Coop.Core.Server.Services.Save;
 using Coop.Core.Server.Services.Session;
 using Coop.Core.Server.Services.Settlements;
 using Coop.Core.Server.Services.Shutdown;
+using Coop.Core.Server.Services.ServerLoad;
+using Coop.Core.Server.Services.ServerLoad.Commands;
 using Coop.Core.Server.Services.Shutdown.Commands;
 using Coop.Core.Server.Services.SiegeEvents;
 using Coop.Core.Server.Services.Telemetry;
@@ -45,12 +48,21 @@ namespace Coop.Core.Server;
 /// </summary>
 public class ServerModule : CommonModule
 {
+    private readonly ISavedServerStop savedServerStop;
+
     // Coop.Core's War Sails server handlers, left unregistered while NavalDLC co-op is off like GameInterface's naval types.
     internal static readonly Type[] NavalOnlyTypes =
     {
         typeof(ServerBattleShipFateHandler),
         typeof(ServerNavalNpcFleetAttemptHandler),
     };
+
+    public ServerModule() : this(null) { }
+
+    internal ServerModule(ISavedServerStop savedServerStop)
+    {
+        this.savedServerStop = savedServerStop;
+    }
 
     protected override void Load(ContainerBuilder builder)
     {
@@ -76,8 +88,14 @@ public class ServerModule : CommonModule
         builder.RegisterType<CoopServer>().As<ICoopServer>().As<INetwork>().As<INetEventListener>().InstancePerLifetimeScope();
         builder.RegisterType<UdpBindDiagnostics>().As<IUdpBindDiagnostics>().InstancePerDependency();
         builder.RegisterType<SendCoalescer>().As<ISendCoalescer>().InstancePerLifetimeScope();
+        builder.RegisterType<PartyBehaviorSendTracker>().As<IPartyBehaviorSendTracker>().InstancePerLifetimeScope();
+        builder.RegisterType<SettlementRejectionMessageTracker>()
+            .As<ISettlementRejectionMessageTracker>()
+            .InstancePerLifetimeScope();
         builder.RegisterType<CoopSaveManager>().As<ICoopSaveManager>().InstancePerLifetimeScope();
+        builder.RegisterType<LoadedSaveRepairer>().As<ILoadedSaveRepairer>().InstancePerDependency();
         builder.RegisterType<SavedPlayerRegistrationSelector>().As<ISavedPlayerRegistrationSelector>().InstancePerDependency();
+        builder.RegisterType<JoinSaveTransfer>().As<IJoinSaveTransfer>().InstancePerDependency();
         builder.RegisterType<JoinCampaignBaselineSender>()
             .As<IJoinCampaignBaselineSender>()
             .InstancePerDependency();
@@ -103,6 +121,7 @@ public class ServerModule : CommonModule
             .As<IMissionManager>()
             .As<IMissionMembershipRegistry>()
             .InstancePerLifetimeScope();
+        builder.RegisterType<RelayDropLog>().As<IRelayDropLog>().InstancePerLifetimeScope();
         builder.RegisterType<BattleCompletionTracker>().As<IBattleCompletionTracker>().InstancePerDependency();
         builder.RegisterType<NavalBattleMemberResolver>().As<INavalBattleMemberResolver>().InstancePerDependency();
         builder.RegisterType<SettlementEncounterDistanceValidator>()
@@ -113,16 +132,24 @@ public class ServerModule : CommonModule
 
         // Graceful restart, in Release too.
         builder.RegisterType<ServerJoinAdmission>().As<IServerJoinAdmission>().InstancePerLifetimeScope();
+        // Join hold the hosting controller sets on a listening server; the external waker covers the cold start.
+        builder.RegisterType<ServerLoadProgress>().As<IServerLoadProgress>().InstancePerLifetimeScope();
+        builder.RegisterType<SetLoadProgressCommand>().As<ICoopCommand>().InstancePerDependency();
         // AutoActivate so it sees the GameLoaded save name.
         builder.RegisterType<ServerShutdownCoordinator>()
             .As<IServerShutdownCoordinator>()
             .InstancePerLifetimeScope()
             .AutoActivate();
         builder.RegisterType<ServerShutdownCommand.ShutdownCoopCommand>().As<ICoopCommand>().InstancePerDependency();
+        // Only the dedicated host supplies the saved exit capability.
+        if (savedServerStop != null)
+        {
+            builder.RegisterInstance(savedServerStop).As<ISavedServerStop>().ExternallyOwned();
+            builder.RegisterType<StopIfEmptyCommand>().As<ICoopCommand>().InstancePerLifetimeScope();
+        }
 
         // Pauses time while a peer's packet queue is overloaded (slow client catching up). Constructed
         // as a CoopServer dependency, so it registers its unpause policy when the server is built.
-        builder.RegisterType<PeerTerminator>().As<IPeerTerminator>().InstancePerDependency();
         builder.RegisterType<OverloadedPeerManager>().As<IOverloadedPeerManager>().InstancePerLifetimeScope().AutoActivate();
 
         // Drops a silent battle host with a successor waiting; CoopServer runs it each Update.

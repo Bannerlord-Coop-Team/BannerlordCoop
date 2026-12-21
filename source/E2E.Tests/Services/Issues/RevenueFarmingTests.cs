@@ -1,6 +1,6 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Messages;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;

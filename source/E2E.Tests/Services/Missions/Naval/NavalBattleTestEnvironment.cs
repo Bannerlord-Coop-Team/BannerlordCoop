@@ -1,6 +1,6 @@
 ﻿using Autofac;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Messages;
 using Common.Util;
 using E2E.Tests.Environment;
@@ -131,7 +131,7 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
             if (lateJoiners.Contains(id)) continue;
 
             EnterBattle(client, battle.MapEventId);
-            Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(id, battle.MapEventId));
+            Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(id, battle.MapEventId, 0));
         }
         var members = playerIds.Except(lateJoiners).ToArray();
         AssertHost(Server, battle.MapEventId, members[0], members.Skip(1).ToArray());
@@ -499,6 +499,7 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
     {
         private readonly IMessageBroker broker;
         private readonly HashSet<string> members;
+        private readonly HashSet<string> incompleteStreams = new();
 
         public NavalMissionMembers(IMessageBroker broker, IEnumerable<string> members)
         {
@@ -510,6 +511,8 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
         }
 
         public IReadOnlyCollection<string> ControllersInMission => members.ToArray();
+
+        public int Generation { get; private set; }
 
         public void Enter(string controllerId) => members.Add(controllerId);
 
@@ -526,13 +529,24 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
 
         public void RemovePeer(LiteNetLib.NetPeer peer) { }
 
+        public void MarkUpdateStreamIncomplete(string controllerId) => incompleteStreams.Add(controllerId);
+
+        public bool HasIncompleteUpdateStreams => incompleteStreams.Count > 0;
+
+        public bool IsUpdateStreamIncomplete(string controllerId) => incompleteStreams.Contains(controllerId);
+
         public bool TryGetPeer(string controllerId, out LiteNetLib.NetPeer netPeer)
         {
             netPeer = null!;
             return false;
         }
 
-        public void EndInstance() => members.Clear();
+        public void EndInstance()
+        {
+            members.Clear();
+            incompleteStreams.Clear();
+            Generation++;
+        }
 
         public void Dispose()
         {
@@ -571,6 +585,8 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
                 RecoveredReserve.Clear();
                 return recovered;
             });
+            reinforcements.Setup(fielder => fielder.HasMigrationReserve(It.IsAny<BattleSideEnum>()))
+                .Returns(() => RecoveredReserve.Count > 0);
             Services = instance.Resolve<INavalBattleServicesFactory>().Create(
                 controller.Context with { ReinforcementFielder = reinforcements.Object, MissionContext = members }, engine,
                 engine, AsyncAgentTick);

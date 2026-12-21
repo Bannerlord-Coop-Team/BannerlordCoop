@@ -1,7 +1,8 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Messages;
 using Common.Tests.Utils;
+using Coop.Api;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Players.Handlers;
@@ -179,7 +180,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var objectManager = new Mock<IObjectManager>();
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.HeroId, out hero)).Returns(true);
-        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider());
+        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider(), Mock.Of<IMessageBroker>());
         Assert.True(playerManager.AddPlayer(player));
         Assert.True(playerManager.TrySetPeer(player, supersededPeer));
         Assert.True(playerManager.TrySetPeer(player, currentPeer));
@@ -207,7 +208,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var objectManager = new Mock<IObjectManager>();
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.HeroId, out hero)).Returns(true);
-        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider());
+        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider(), Mock.Of<IMessageBroker>());
         Assert.True(playerManager.AddPlayer(player));
         Assert.True(playerManager.TrySetPeer(player, earlierPeer));
 
@@ -371,7 +372,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void PlayerDisconnected_PublishesConnectionStateChangedWhetherPartyExists(bool partyExists)
+    public void PlayerDisconnected_PublishesConnectionStateChangedAndPlayerLeftWhetherPartyExists(bool partyExists)
     {
         var peer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
         var player = CreatePlayer();
@@ -393,6 +394,8 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         objectManager.Verify(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party), Times.Once);
         playerManager.Verify(manager => manager.ClearPeer(peer), Times.Once);
         Assert.Single(broker.GetMessagesFromType<PlayerConnectionStateChanged>());
+        var playerLeft = Assert.Single(broker.GetMessagesFromType<PlayerLeft>());
+        Assert.Equal(player.HeroId, playerLeft.HeroId);
     }
 
     [Fact]
@@ -479,7 +482,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
 
         var objectManager = new Mock<IObjectManager>();
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
-        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider());
+        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider(), Mock.Of<IMessageBroker>());
         Assert.True(playerManager.AddPlayer(player));
         Assert.True(playerManager.TrySetPeer(player, stalePeer));
         Assert.True(playerManager.TrySetPeer(player, currentPeer));
@@ -514,7 +517,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var oldPeer = network.CreatePeer();
         var objectManager = new Mock<IObjectManager>();
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
-        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider());
+        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider(), Mock.Of<IMessageBroker>());
         Assert.True(playerManager.AddPlayer(player));
         Assert.True(playerManager.TrySetPeer(player, oldPeer));
 

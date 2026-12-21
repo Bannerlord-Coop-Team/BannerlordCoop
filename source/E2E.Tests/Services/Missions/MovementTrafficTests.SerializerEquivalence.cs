@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.PacketHandlers;
 using Common.Serialization;
 using Common.Tests.Serialization;
@@ -182,6 +182,7 @@ public partial class MovementTrafficTests
         int payloadBudget = LiteNetP2PClient.CalculateMaxRelayPayloadBytes(
             serializer,
             EquivalenceScope,
+            EquivalenceRecipient,
             EquivalenceRecipient,
             LiteNetP2PClient.SafeSinglePacketBytes);
         run.Frames.Add($"payload budget {payloadBudget}");

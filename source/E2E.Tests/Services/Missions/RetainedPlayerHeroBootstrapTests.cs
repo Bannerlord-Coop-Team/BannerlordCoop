@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Util;
 using HarmonyLib;
 using E2E.Tests.Environment.MockEngine;
@@ -136,8 +136,7 @@ public class RetainedPlayerHeroBootstrapTests : MissionTestEnvironment
             AccessTools.Field(typeof(DefaultBattleMissionAgentSpawnLogic), "_phases").SetValue(spawnLogic,
                 new[] { new List<MissionSpawnPhase> { phase }, new List<MissionSpawnPhase>() });
             AccessTools.Field(typeof(CoopBattleMissionSpawnHandler), "_missionAgentSpawnLogic").SetValue(spawnHandler, spawnLogic);
-            AccessTools.Method(typeof(CoopBattleMissionSpawnHandler), "ClampPhasesToOwnedShare")
-                .Invoke(spawnHandler, new object[] { BattleSideEnum.Defender, supplier });
+            spawnHandler.ClampPhasesToOwnedShare(BattleSideEnum.Defender, supplier.CaptureAllocationSnapshot());
             Assert.Equal(0, phase.InitialSpawnNumber);
             Assert.Equal(0, phase.TotalSpawnNumber);
             Assert.Equal(0, phase.RemainingSpawnNumber);

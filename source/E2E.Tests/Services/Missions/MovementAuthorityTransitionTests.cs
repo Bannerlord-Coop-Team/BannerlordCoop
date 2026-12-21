@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network;
 using Common.Serialization;
 using Common.PacketHandlers;
@@ -398,10 +398,11 @@ public class MovementAuthorityTransitionTests : MissionTestEnvironment
     private static AgentMovementHandler CreateHandler(EnvironmentInstance observer, IRelayNetwork relay) => new(
         observer.Resolve<IBattleNetwork>(), observer.Resolve<IPacketManager>(),
         observer.Resolve<IMessageBroker>(), observer.Resolve<INetworkAgentRegistry>(),
-        observer.Resolve<IControllerIdProvider>(), observer.Resolve<IAgentEquipmentApplier>(),
+        observer.Resolve<IControllerIdProvider>(),
         observer.Resolve<IMovementBatchSender>(), observer.Resolve<IPuppetMountStateRepairer>(),
         observer.Resolve<IAgentVisualActionAccessor>(), observer.Resolve<IMovementRateController>(),
-        observer.Resolve<IMovementPriorityScheduler>(), observer.Resolve<IMissionContext>(),
+        observer.Resolve<IMovementPriorityScheduler>(), observer.Resolve<IMovementDistanceBands>(),
+        observer.Resolve<IMissionContext>(),
         observer.Resolve<INavalDeckMovementProbe>(),
         observer.Resolve<ILocationNpcAuthorityState>(), relay);
 

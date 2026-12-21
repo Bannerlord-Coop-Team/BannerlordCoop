@@ -1,7 +1,7 @@
 ﻿using Autofac;
 using Common;
 using Common.BattleBenchmark;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.Logging;
 using Common.Network.Session;
 using Common.Serialization;
@@ -54,7 +54,7 @@ public class MissionModule : Module
     internal const string AgentVoicePatchCategory = "CoopAgentVoicePatches";
     internal const string WeaponDropPatchCategory = "CoopWeaponDropPatches";
     internal const string WeaponPickupPatchCategory = "CoopWeaponPickupPatches";
-    internal const string PilotSeatPatchCategory = "CoopPilotSeatPatches";
+    internal const string StationUsePatchCategory = "CoopStationUsePatches";
     internal const string HideoutPatchCategory = "CoopHideoutPatches";
 
     protected override void Load(ContainerBuilder builder)
@@ -69,6 +69,7 @@ public class MissionModule : Module
         builder.RegisterType<ReceivePathDiagnostics>().As<IReceivePathDiagnostics>().InstancePerDependency();
         builder.RegisterType<SiegeGateHitApplier>().As<ISiegeGateHitApplier>().InstancePerDependency();
         builder.RegisterType<RangedSiegeWeaponPresentation>().As<IRangedSiegeWeaponPresentation>().InstancePerDependency();
+        builder.RegisterType<SiegeLadderPresentation>().As<ISiegeLadderPresentation>().InstancePerDependency();
         builder.RegisterType<MissionObjectPath>().As<IMissionObjectPath>().InstancePerDependency();
         base.Load(builder);
 
@@ -101,6 +102,9 @@ public class MissionModule : Module
             .InstancePerDependency();
         builder.RegisterType<MovementPriorityScheduler>()
             .As<IMovementPriorityScheduler>()
+            .InstancePerDependency();
+        builder.RegisterType<MovementDistanceBands>()
+            .As<IMovementDistanceBands>()
             .InstancePerDependency();
         builder.RegisterType<MovementTrafficBudgetFactory>()
             .As<IMovementTrafficBudgetFactory>()
@@ -160,6 +164,9 @@ public class MissionModule : Module
         // Per mission component, so hull identities never leak into the next mission.
         builder.RegisterType<NetworkShipRegistry>().As<INetworkShipRegistry>().InstancePerDependency();
         builder.RegisterType<BattleTeamResolver>().As<IBattleTeamResolver>().InstancePerDependency();
+        builder.RegisterType<OwnedFormationReplicatorFactory>()
+            .As<IOwnedFormationReplicatorFactory>()
+            .InstancePerDependency();
         builder.RegisterType<BattlePlayerPartyResolver>().As<IBattlePlayerPartyResolver>().InstancePerDependency();
         builder.RegisterType<GuardedHitWindow>()
             .As<IGuardedHitWindow>()
@@ -318,7 +325,6 @@ public class MissionModule : Module
         builder.RegisterType<MissileHandler>().As<IMissileHandler>().InstancePerDependency();
         builder.RegisterType<MissileOrientationCodec>().As<IMissileOrientationCodec>().InstancePerDependency();
         builder.RegisterType<MissilePickupArbiter>().As<IMissilePickupArbiter>().InstancePerDependency();
-        builder.RegisterType<AgentEquipmentApplier>().As<IAgentEquipmentApplier>().InstancePerDependency();
         builder.RegisterType<NavalDeckMovementProbe>().As<INavalDeckMovementProbe>().InstancePerDependency();
         builder.RegisterType<AgentMovementHandler>().As<IAgentMovementHandler>().InstancePerDependency();
         builder.RegisterType<AgentVisualActionAccessor>()
@@ -341,13 +347,14 @@ public class MissionModule : Module
         builder.RegisterType<WeaponDropWorldItemSpawner>()
             .As<IWeaponDropWorldItemSpawner>()
             .InstancePerDependency();
+        builder.RegisterType<DeathDropTracker>().As<IDeathDropTracker>().InstancePerDependency();
+        builder.RegisterType<WeaponDropClock>().As<IWeaponDropClock>().InstancePerDependency();
         builder.RegisterType<WeaponDropHandler>().As<IWeaponDropHandler>().InstancePerDependency();
         builder.RegisterType<WeaponPickupHandler>().As<IWeaponPickupHandler>().InstancePerDependency();
         builder.RegisterType<ShieldDamageHandler>().As<IShieldDamageHandler>().InstancePerDependency();
         builder.RegisterType<CombatHitPresentationHandler>()
             .As<ICombatHitPresentationHandler>()
             .InstancePerDependency();
-        //builder.RegisterType<AgentDamageHandler>().As<IAgentDamageHandler>().InstancePerDependency();
         builder.RegisterType<AgentDeathHandler>().As<IAgentDeathHandler>().InstancePerDependency();
     }
 
@@ -378,6 +385,6 @@ public class MissionModule : Module
             WeaponPickupPatchCategory);
         yield return new HarmonyPatchCategoryRegistration(
             typeof(ReplicatedPilotPointPatch).Assembly,
-            PilotSeatPatchCategory);
+            StationUsePatchCategory);
     }
 }

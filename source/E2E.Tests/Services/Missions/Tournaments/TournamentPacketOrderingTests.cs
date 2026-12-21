@@ -1,5 +1,5 @@
 ﻿using System.Reflection;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.Tournaments.Data;
 using Missions;

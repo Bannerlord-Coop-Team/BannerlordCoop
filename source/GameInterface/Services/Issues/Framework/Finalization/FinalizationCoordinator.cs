@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.Heroes.Patches;
@@ -38,15 +38,12 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
     private readonly IPlayerManager playerManager;
     private readonly IControllerIdProvider controller;
     private readonly IAlternativeSolutionCommitments commitments;
-    private readonly ConditionalWeakTable<IssueBase, object> announcedIssues = new();
-    private readonly object announcedIssuesLock = new();
     private readonly ConditionalWeakTable<IssueBase, OwnerIdentity> ownerIdentities = new();
     private readonly object ownerIdentitiesLock = new();
-    private readonly ConditionalWeakTable<IssueBase, NetPeer> ownerPeers = new();
-    private readonly object ownerPeersLock = new();
+    private readonly IIssueJournalPeerCache journalPeers;
     private readonly IIssueConversationGuard conversationGuard;
     private readonly IQuestSolutionAcceptCoordinator acceptCoordinator;
-    private readonly ITextObjectComparer textComparer;
+    private readonly IOwnerQuestJournalReplayer journalReplayer;
 
     public FinalizationCoordinator(
         IMessageBroker messageBroker,
@@ -55,11 +52,12 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         IIssueResolver issueResolver,
         IIssueOwnershipRegistry ownership,
         IPlayerManager playerManager,
+        IIssueJournalPeerCache journalPeers,
         IControllerIdProvider controller,
         IAlternativeSolutionCommitments commitments,
         IIssueConversationGuard conversationGuard,
         IQuestSolutionAcceptCoordinator acceptCoordinator,
-        ITextObjectComparer textComparer)
+        IOwnerQuestJournalReplayer journalReplayer)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -67,11 +65,12 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         this.issueResolver = issueResolver;
         this.ownership = ownership;
         this.playerManager = playerManager;
+        this.journalPeers = journalPeers;
         this.controller = controller;
         this.commitments = commitments;
         this.conversationGuard = conversationGuard;
         this.acceptCoordinator = acceptCoordinator;
-        this.textComparer = textComparer;
+        this.journalReplayer = journalReplayer;
 
         messageBroker.Subscribe<QuestOutcomeRequested>(Handle_QuestOutcomeRequested);
         messageBroker.Subscribe<QuestBranchRequested>(Handle_QuestBranchRequested);
@@ -234,15 +233,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         if (issue.IsSolvingWithAlternative) return;
         var giverId = TryGetRememberedOwnerId(issue);
         if (string.IsNullOrEmpty(giverId) && !objectManager.TryGetIdWithLogging(issue.IssueOwner, out giverId)) return;
-        NetPeer peer;
-        if (ownership.TryGetOwner(giverId, issue.StringId, out var owner) && playerManager.TryGetPeer(owner, out peer))
-        {
-        }
-        else
-        {
-            lock (ownerPeersLock)
-                if (!ownerPeers.TryGetValue(issue, out peer) || peer.ConnectionState != ConnectionState.Connected) return;
-        }
+        if (!journalPeers.TryGetRecipient(issue, giverId, out var peer)) return;
         if (issue.IssueQuest != null && issueResolver.TryResolve(giverId, issue.StringId,
             out _, out _, out var descriptor) && descriptor is ISuppressEndingJournalSnapshotDescriptor)
             return;
@@ -267,64 +258,32 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
                 !Campaign.Current.QuestManager.Quests.Contains(quest))) return;
             if (!data.IsQuestJournal && (quest != null || issue.IsSolvingWithAlternative)) return;
 
-            using (new AllowedThread())
-            using (new QuestJournalReplay())
+            if (quest == null)
             {
-                if (quest != null)
-                {
-                    var logs = data.Logs ?? Array.Empty<IssueJournalEntry>();
-                    if (descriptor is ISpecializedEndingJournalDescriptor)
-                    {
-                        var remaining = quest.JournalEntries.ToList();
-                        foreach (var log in logs)
-                        {
-                            var matches = remaining.Where(existing =>
-                                existing.Type == log.Type && existing.Range == log.Range &&
-                                textComparer.SameText(existing.LogText, log.Text) && textComparer.SameText(existing.TaskName, log.TaskName)).ToArray();
-                            if (matches.Length == 0)
-                                matches = remaining.Where(existing =>
-                                    existing.Type == log.Type && existing.Range == log.Range &&
-                                    textComparer.SameKey(existing.LogText, log.Text) && textComparer.SameKey(existing.TaskName, log.TaskName)).ToArray();
-                            var existing = matches.FirstOrDefault(entry => entry.LogTime.NumTicks == log.Time.NumTicks);
-                            if (existing == null && matches.Length == 1) existing = matches[0];
-                            if (existing == null && matches.Length > 0)
-                            {
-                                Logger.Warning("Ambiguous specialized journal row for {issue}; using journal order", data.IssueId);
-                                existing = matches[0];
-                            }
-                            if (existing != null)
-                            {
-                                existing.UpdateCurrentProgress(Math.Max(existing.CurrentProgress, log.Progress));
-                                remaining.Remove(existing);
-                            }
-                            else if (matches.Length == 0)
-                            {
-                                quest._journalEntries.Add(log.ToJournalLog());
-                            }
-                        }
-                    }
-                    else
-                    {
-                        quest._journalEntries.Clear();
-                        foreach (var log in logs)
-                            quest._journalEntries.Add(log.ToJournalLog());
-                    }
-                    CampaignEventDispatcher.Instance.OnQuestLogAdded(quest, true);
-                }
-                else
-                {
-                    var existing = issue.JournalEntries.Where(log => log.LogText != null)
-                        .GroupBy(log => log.LogText.ToString()).ToDictionary(group => group.Key, group => group.Count());
-                    foreach (var log in data.Logs ?? Array.Empty<IssueJournalEntry>())
-                    {
-                        if (log.Text == null) continue;
-                        var key = log.Text.ToString();
-                        if (existing.TryGetValue(key, out var count) && count > 0) existing[key] = count - 1;
-                        else issue.AddLog(log.ToJournalLog());
-                    }
-                }
+                MergeIssueJournal(issue, data.Logs);
+                return;
             }
+
+            if (descriptor is ISpecializedEndingJournalDescriptor)
+                journalReplayer.Merge(quest, data.IssueId, data.Logs);
+            else
+                journalReplayer.Replace(quest, data.Logs);
         }, context: nameof(FinalizationCoordinator));
+    }
+
+    private static void MergeIssueJournal(IssueBase issue, IssueJournalEntry[] entries)
+    {
+        using var allowed = new AllowedThread();
+        using var replay = new QuestJournalReplay();
+        var existing = issue.JournalEntries.Where(log => log.LogText != null)
+            .GroupBy(log => log.LogText.ToString()).ToDictionary(group => group.Key, group => group.Count());
+        foreach (var log in entries ?? Array.Empty<IssueJournalEntry>())
+        {
+            if (log.Text == null) continue;
+            var key = log.Text.ToString();
+            if (existing.TryGetValue(key, out var count) && count > 0) existing[key] = count - 1;
+            else issue.AddLog(log.ToJournalLog());
+        }
     }
 
     // Server only.
@@ -352,14 +311,8 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
             return;
         }
 
-        lock (announcedIssuesLock)
-        {
-            if (announcedIssues.TryGetValue(issue, out _)) return;
-            announcedIssues.Add(issue, new object());
-        }
-
         commitments.ReturnForIssue(issueOwnerId, issue.StringId);
-        ownership.Remove(issueOwnerId);
+        ownership.Remove(issueOwnerId, issue.StringId);
 
         network.SendAll(new NetworkIssueFinalized(issueOwnerId, issue.StringId, payload.What.Outcome));
     }
@@ -367,13 +320,13 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
     private void RememberOwnerIdentity(MessagePayload<QuestSolutionAcceptedOnServer> payload)
     {
         if (ModInformation.IsClient) return;
-        RememberOwnerIdentity(payload.What.IssueOwnerId, payload.What.IssueId, payload.What.ControllerId);
+        RememberOwnerIdentity(payload.What.IssueOwnerId, payload.What.IssueId);
     }
 
     private void RememberOwnerIdentity(MessagePayload<AlternativeSolutionAcceptedOnServer> payload)
     {
         if (ModInformation.IsClient) return;
-        RememberOwnerIdentity(payload.What.IssueOwnerId, payload.What.IssueId, payload.What.ControllerId);
+        RememberOwnerIdentity(payload.What.IssueOwnerId, payload.What.IssueId);
     }
 
     private void Handle_IssueOwnerChanged(MessagePayload<IssueOwnerChanged> payload)
@@ -388,7 +341,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         }
     }
 
-    private void RememberOwnerIdentity(string issueOwnerId, string issueId, string controllerId)
+    private void RememberOwnerIdentity(string issueOwnerId, string issueId)
     {
         if (!issueResolver.TryResolve(issueOwnerId, issueId, out _, out var issue, out _))
         {
@@ -400,12 +353,6 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
             ownerIdentities.Remove(issue);
             ownerIdentities.Add(issue, new OwnerIdentity(issueOwnerId));
         }
-        if (playerManager.TryGetPeer(controllerId, out var peer))
-            lock (ownerPeersLock)
-            {
-                ownerPeers.Remove(issue);
-                ownerPeers.Add(issue, peer);
-            }
     }
 
     private string TryGetRememberedOwnerId(IssueBase issue)

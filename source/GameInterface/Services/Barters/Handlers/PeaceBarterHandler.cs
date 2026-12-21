@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using GameInterface.Services.Barters.Messages;
@@ -30,6 +30,7 @@ namespace GameInterface.Services.Barters.Handlers;
 internal sealed class PeaceBarterHandler : IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<PeaceBarterHandler>();
+    private const string CannotNegotiateReason = "That lord cannot negotiate this peace agreement.";
 
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
@@ -38,6 +39,7 @@ internal sealed class PeaceBarterHandler : IHandler
     private readonly ConversationPartyTracker conversationPartyTracker;
     private readonly ILocationConversationTracker locationConversationTracker;
     private readonly IBarterClientPresentation barterClientPresentation;
+    private readonly IPrisonerCustody prisonerCustody;
     private readonly ISendCoalescer sendCoalescer;
 
     public PeaceBarterHandler(
@@ -48,6 +50,7 @@ internal sealed class PeaceBarterHandler : IHandler
         ConversationPartyTracker conversationPartyTracker,
         ILocationConversationTracker locationConversationTracker,
         IBarterClientPresentation barterClientPresentation,
+        IPrisonerCustody prisonerCustody,
         ISendCoalescer sendCoalescer = null)
     {
         this.messageBroker = messageBroker;
@@ -57,6 +60,7 @@ internal sealed class PeaceBarterHandler : IHandler
         this.conversationPartyTracker = conversationPartyTracker;
         this.locationConversationTracker = locationConversationTracker;
         this.barterClientPresentation = barterClientPresentation;
+        this.prisonerCustody = prisonerCustody;
         this.sendCoalescer = sendCoalescer;
 
         messageBroker.Subscribe<NetworkRequestPeaceBarter>(HandleRequest);
@@ -220,6 +224,12 @@ internal sealed class PeaceBarterHandler : IHandler
         }
 
         var context = (PeaceConversationContext)request.Context;
+        if (targetHero.IsPrisoner && context != PeaceConversationContext.PlayerPartyPrisoner)
+        {
+            reason = CannotNegotiateReason;
+            return false;
+        }
+
         if (context == PeaceConversationContext.MapParty)
         {
             if (!objectManager.TryGetObject(request.ContextId, out PartyBase targetPartyBase) ||
@@ -227,10 +237,17 @@ internal sealed class PeaceBarterHandler : IHandler
                 targetPartyBase.LeaderHero != targetHero ||
                 playerMobileParty.MapEvent != null ||
                 targetPartyBase.MobileParty.MapEvent != null ||
-                !objectManager.TryGetId(playerParty, out var playerPartyId) ||
-                !conversationPartyTracker.TryGetEngagement(peer, out var engagement) ||
-                engagement.PartyId != request.ContextId ||
-                engagement.EngagerPartyId != playerPartyId)
+                !objectManager.TryGetId(playerParty, out var playerPartyId))
+            {
+                reason = NetworkPeaceBarterResult.InactiveEncounterReason;
+                return false;
+            }
+
+            // A client-only conversation, such as Telepathy, has no server hold, so a missing engagement is allowed.
+            var heldByOtherPlayer = conversationPartyTracker.IsEngagedByOther(request.ContextId, peer);
+            var engagedElsewhere = conversationPartyTracker.TryGetEngagement(peer, out var engagement) &&
+                (engagement.PartyId != request.ContextId || engagement.EngagerPartyId != playerPartyId);
+            if (heldByOtherPlayer || engagedElsewhere)
             {
                 reason = NetworkPeaceBarterResult.InactiveEncounterReason;
                 return false;
@@ -256,6 +273,14 @@ internal sealed class PeaceBarterHandler : IHandler
                 targetHero.CurrentSettlement != settlement)
             {
                 reason = "The peace settlement conversation is no longer active.";
+                return false;
+            }
+        }
+        else if (context == PeaceConversationContext.PlayerPartyPrisoner)
+        {
+            if (!prisonerCustody.IsHeldByRequester(request.ContextId, playerParty, targetHero))
+            {
+                reason = "That lord is no longer your prisoner.";
                 return false;
             }
         }
@@ -286,13 +311,15 @@ internal sealed class PeaceBarterHandler : IHandler
             return false;
         }
 
-        if (targetHero.IsPrisoner ||
-            targetClan.IsRebelClan ||
+        var minorFactionAtConstantWar = targetClan.IsMinorFaction &&
+            Campaign.Current.Models.DiplomacyModel.IsAtConstantWar(targetFaction, playerFaction);
+        var bothInKingdoms = targetClan.Kingdom != null && playerClan.Kingdom != null;
+        if (targetClan.IsRebelClan ||
             targetClan.IsUnderMercenaryService ||
-            (targetClan.IsMinorFaction && Campaign.Current.Models.DiplomacyModel.IsAtConstantWar(targetFaction, playerFaction)) ||
-            (targetClan.Kingdom != null && playerClan.Kingdom != null))
+            minorFactionAtConstantWar ||
+            bothInKingdoms)
         {
-            reason = "That lord cannot negotiate this peace agreement.";
+            reason = CannotNegotiateReason;
             return false;
         }
 

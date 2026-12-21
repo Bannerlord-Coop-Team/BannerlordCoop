@@ -18,6 +18,8 @@ public interface INetworkAgentRegistry : IDisposable
     // Raised after the registry lock is released, on the thread that made the change.
     event Action<CoopAgentInfo> AgentBecameLocallyControlled;
     event Action<CoopAgentInfo> AgentRemoved;
+    /// <summary>Raised when an id's cosmetic agent ends: deletion, or a new registration takes the id or the agent.</summary>
+    event Action<Guid> CosmeticAgentForgotten;
     event Action AgentsCleared;
 
     /// <summary>Clears all data.</summary>
@@ -47,6 +49,10 @@ public interface INetworkAgentRegistry : IDisposable
     // Routed damage relies on this to resolve dead attackers and victims.
     bool TryGetCosmeticAgent(Guid agentId, out Agent agent);
     bool TryGetCosmeticAgentId(Agent agent, out Guid agentId);
+    // Also gives the authority it last had and whether it is still registered, which a native drop after
+    // deregistration needs.
+    bool TryGetCosmeticAgentInfo(
+        Agent agent, out CoopAgentInfo agentInfo, out bool locallyControlled, out bool registered);
     void ForgetCosmeticAgent(Agent agent);
     bool TryGetAgentInfo(string movementScopeId, ushort movementId, out CoopAgentInfo agentInfo);
     bool TryGetHeroAgentInfo(Hero hero, out CoopAgentInfo agentInfo);
@@ -82,7 +88,7 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
     private readonly object gate = new();
     private readonly Dictionary<Agent, CoopAgentInfo> AgentToInfo = new();
     private readonly Dictionary<Guid, CoopAgentInfo> IdToInfo = new();
-    private readonly Dictionary<Agent, Guid> cosmeticAgentIds = new();
+    private readonly Dictionary<Agent, CoopAgentInfo> cosmeticAgentInfo = new();
     private readonly Dictionary<Guid, Agent> cosmeticAgents = new();
     private readonly Dictionary<(string Scope, ushort MovementId), CoopAgentInfo> MovementIdToInfo = new();
     private readonly Dictionary<string, List<CoopAgentInfo>> ControllerAgentMap = new();
@@ -90,6 +96,7 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
 
     public event Action<CoopAgentInfo> AgentBecameLocallyControlled;
     public event Action<CoopAgentInfo> AgentRemoved;
+    public event Action<Guid> CosmeticAgentForgotten;
     public event Action AgentsCleared;
 
     public NetworkAgentRegistry(IControllerIdProvider controllerIdProvider)
@@ -106,7 +113,7 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
         {
             AgentToInfo.Clear();
             IdToInfo.Clear();
-            cosmeticAgentIds.Clear();
+            cosmeticAgentInfo.Clear();
             cosmeticAgents.Clear();
             MovementIdToInfo.Clear();
             ControllerAgentMap.Clear();
@@ -212,6 +219,8 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
             movementId,
             authorityRevision);
 
+        Agent previousAgent;
+        CoopAgentInfo previousInfo;
         lock (gate)
         {
             bool nativeAgentCollision = AgentToInfo.TryGetValue(agent, out var existingByAgent);
@@ -248,11 +257,11 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
 
             AgentToInfo[agent] = agentInfo;
             IdToInfo[agentId] = agentInfo;
-            if (cosmeticAgents.TryGetValue(agentId, out var previousAgent))
-                cosmeticAgentIds.Remove(previousAgent);
-            if (cosmeticAgentIds.TryGetValue(agent, out Guid previousId))
-                cosmeticAgents.Remove(previousId);
-            cosmeticAgentIds[agent] = agentId;
+            if (cosmeticAgents.TryGetValue(agentId, out previousAgent))
+                cosmeticAgentInfo.Remove(previousAgent);
+            if (cosmeticAgentInfo.TryGetValue(agent, out previousInfo))
+                cosmeticAgents.Remove(previousInfo.AgentId);
+            cosmeticAgentInfo[agent] = agentInfo;
             cosmeticAgents[agentId] = agent;
             if (movementId != 0)
                 MovementIdToInfo[(movementScopeId, movementId)] = agentInfo;
@@ -266,6 +275,8 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
             controlledAgents.Add(agentInfo);
         }
 
+        if (previousAgent != null) CosmeticAgentForgotten?.Invoke(agentId);
+        if (previousInfo != null) CosmeticAgentForgotten?.Invoke(previousInfo.AgentId);
         if (controllerId == controllerIdProvider.ControllerId)
             AgentBecameLocallyControlled?.Invoke(agentInfo);
         return true;
@@ -348,17 +359,36 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
     public bool TryGetCosmeticAgentId(Agent agent, out Guid agentId)
     {
         lock (gate)
-            return cosmeticAgentIds.TryGetValue(agent, out agentId);
+        {
+            bool found = cosmeticAgentInfo.TryGetValue(agent, out var info);
+            agentId = info?.AgentId ?? Guid.Empty;
+            return found;
+        }
+    }
+
+    public bool TryGetCosmeticAgentInfo(
+        Agent agent, out CoopAgentInfo agentInfo, out bool locallyControlled, out bool registered)
+    {
+        lock (gate)
+        {
+            agentInfo = null;
+            bool found = agent != null && cosmeticAgentInfo.TryGetValue(agent, out agentInfo);
+            locallyControlled = found && IsLocallyControlled(agentInfo);
+            registered = found && AgentToInfo.ContainsKey(agent);
+            return found;
+        }
     }
 
     public void ForgetCosmeticAgent(Agent agent)
     {
+        CoopAgentInfo info;
         lock (gate)
         {
-            if (!cosmeticAgentIds.TryGetValue(agent, out Guid agentId)) return;
-            cosmeticAgentIds.Remove(agent);
-            cosmeticAgents.Remove(agentId);
+            if (!cosmeticAgentInfo.TryGetValue(agent, out info)) return;
+            cosmeticAgentInfo.Remove(agent);
+            cosmeticAgents.Remove(info.AgentId);
         }
+        CosmeticAgentForgotten?.Invoke(info.AgentId);
     }
 
     /// <inheritdoc/>
@@ -409,7 +439,7 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
             if (!IdToInfo.TryGetValue(agentId, out var stored))
                 return false;
 
-            return stored.CurrentAuthority == controllerIdProvider.ControllerId;
+            return IsLocallyControlled(stored);
         }
     }
 
@@ -420,9 +450,11 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
             if (!AgentToInfo.TryGetValue(agent, out var stored))
                 return false;
 
-            return stored.CurrentAuthority == controllerIdProvider.ControllerId;
+            return IsLocallyControlled(stored);
         }
     }
+
+    private bool IsLocallyControlled(CoopAgentInfo info) => info.CurrentAuthority == controllerIdProvider.ControllerId;
 
     public bool RemoveController(string controllerId)
     {
@@ -660,7 +692,6 @@ public class CoopAgentInfo
         return true;
     }
 
-    internal bool UsesActionEquipment { get; set; }
     internal volatile StandingPoint ReplicatedPilotPoint;
 
     public Agent Agent { get; }
@@ -690,7 +721,6 @@ public class CoopAgentInfo
     {
         authoritativeEquipment = default;
         hasAuthoritativeEquipment = false;
-        UsesActionEquipment = false;
     }
 
     internal CoopAgentInfo(

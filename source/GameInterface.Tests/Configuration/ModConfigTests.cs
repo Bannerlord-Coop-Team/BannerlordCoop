@@ -4,6 +4,7 @@ using GameInterface.Services.Modules;
 using Newtonsoft.Json.Linq;
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Xunit;
 
@@ -46,6 +47,39 @@ public class ModConfigTests : IDisposable
 
     private IModConfig NewModConfig() => new ModConfig(tempDir);
 
+    [Theory]
+    [InlineData("mapMaximumDistance", 0f, true)]
+    [InlineData("mapMaximumDistance", 0.5f, false)]
+    [InlineData("sceneMaximumDistance", 0f, true)]
+    [InlineData("sceneMaximumDistance", 0.5f, false)]
+    public void PublishedVoiceDistancePairMatchesTheGameAtTheCutoff(string maximumKey, float aboveFull, bool resetsToDefaults)
+    {
+        var catalog = JObject.Parse(File.ReadAllText(ManagedConfigCatalogTests.CatalogPath));
+        var voice = catalog["options"]!.Where(option => (string?)option["group"] == "voice")
+            .ToDictionary(option => (string)option["key"]!);
+        string fullKey = (string)voice[maximumKey]["greaterThan"]!;
+        float full = (float)voice[fullKey]["default"]!;
+
+        var distances = new JObject { ["mapMaximumDistance"] = 31, ["sceneMaximumDistance"] = 72 };
+        distances[fullKey] = full;
+        distances[maximumKey] = full + aboveFull;
+        File.WriteAllText(ConfigPath, new JObject { ["voice"] = distances }.ToString());
+
+        var ranges = NewModConfig().Data.Voice.ToRanges();
+        if (resetsToDefaults)
+        {
+            // An invalid pair also resets the valid edit in the other pair.
+            var defaults = new Common.Voice.VoiceRanges();
+            Assert.Equal(defaults.MapMaximum, ranges.MapMaximum);
+            Assert.Equal(defaults.SceneMaximum, ranges.SceneMaximum);
+        }
+        else
+        {
+            Assert.Equal((float)distances["mapMaximumDistance"]!, ranges.MapMaximum);
+            Assert.Equal((float)distances["sceneMaximumDistance"]!, ranges.SceneMaximum);
+        }
+    }
+
     [Fact]
     public void MissingFile_IsSeededFromTheShippedTemplate()
     {
@@ -79,6 +113,28 @@ public class ModConfigTests : IDisposable
         Assert.True(config.UnknownKeys == null || config.UnknownKeys.Count == 0);
         Assert.True(config.Difficulty.UnknownKeys == null || config.Difficulty.UnknownKeys.Count == 0);
         Assert.True(config.ModOptions.UnknownKeys == null || config.ModOptions.UnknownKeys.Count == 0);
+    }
+
+    [Fact]
+    public void ShippedTemplate_OffersEveryAdvancedStartOption()
+    {
+        File.Copy(ShippedTemplatePath, ConfigPath);
+
+        var config = NewModConfig().Data;
+
+        Assert.True(config.AdvancedStart.Enabled);
+        Assert.True(config.AdvancedStart.UnknownKeys == null || config.AdvancedStart.UnknownKeys.Count == 0);
+        Assert.True(config.AdvancedStart.Default);
+        Assert.True(config.AdvancedStart.Outlaw);
+        Assert.True(config.AdvancedStart.Beggar);
+        Assert.True(config.AdvancedStart.Trader);
+        Assert.True(config.AdvancedStart.Mercenary);
+        Assert.True(config.AdvancedStart.Vassal);
+        Assert.True(config.AdvancedStart.King);
+        Assert.True(config.AdvancedStart.FleetAdmiral);
+        Assert.True(config.AdvancedStart.MerchantVenturer);
+        Assert.True(config.AdvancedStart.PersonalShip);
+        Assert.Equal(AdvancedStartConfigData.DefaultMaxSiblings, config.AdvancedStart.MaxSiblings);
     }
 
     [Fact]
@@ -234,7 +290,8 @@ public class ModConfigTests : IDisposable
         Assert.Equal(LordDefectionRetryMode.Vanilla, options.LordDefectionRetries);
         Assert.True(options.ShowPlayerNameplates);
         Assert.True(options.CoopClansEnabled);
-        Assert.False(options.EnableHeroExecutions);
+        Assert.True(options.EnableHeroExecutions);
+        Assert.True(options.EnablePlayerClanMemberExecutions);
         Assert.False(options.BlockAiWarDeclarationsOnOfflinePlayers);
         Assert.Equal(ClansAfterKingdomDestructionMode.Vanilla, options.ClansAfterKingdomDestruction);
         Assert.Empty(options.PreferredBattleHosts);
@@ -448,7 +505,7 @@ public class ModConfigTests : IDisposable
         }
     }
 
-    // War Sails isn't officially supported, so the shipped template and an absent key both leave it off.
+    // War Sails is opt-in, so the shipped template and an absent key both leave it off.
     [Fact]
     public void ShippedTemplate_ShipsWarSailsOff()
     {

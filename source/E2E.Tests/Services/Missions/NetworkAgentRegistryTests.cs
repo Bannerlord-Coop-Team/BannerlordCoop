@@ -26,8 +26,15 @@ public class NetworkAgentRegistryTests
     public void CosmeticIdentity_SurvivesDeregistrationUntilDeletionOrReset(bool reset)
     {
         var (registry, agent, id) = RegisterAgent("owner", "owner");
+        Assert.True(registry.TryGetCosmeticAgentInfo(agent, out _, out _, out bool registered));
+        Assert.True(registered);
         Assert.True(registry.RemoveAgent(id));
         Assert.False(registry.TryGetAgentInfo(id, out _));
+        Assert.True(registry.TryGetCosmeticAgentInfo(
+            agent, out var cosmeticInfo, out bool locallyControlled, out registered));
+        Assert.Equal(id, cosmeticInfo.AgentId);
+        Assert.True(locallyControlled);
+        Assert.False(registered);
         Assert.True(registry.TryGetCosmeticAgent(id, out var corpse));
         Assert.Same(agent, corpse);
         Assert.True(registry.TryGetCosmeticAgentId(agent, out Guid cosmeticId));
@@ -223,12 +230,10 @@ public class NetworkAgentRegistryTests
             EquipmentIndex.Weapon2,
             0));
 
-        info.UsesActionEquipment = true;
 
         Assert.True(registry.TryTransferAuthority("me", id));
 
         Assert.False(info.TryGetAuthoritativeEquipment(out _));
-        Assert.False(info.UsesActionEquipment);
     }
 
     [Fact]

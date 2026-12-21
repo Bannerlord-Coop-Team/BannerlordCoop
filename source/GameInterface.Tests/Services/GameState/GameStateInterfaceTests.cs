@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.GameState.Messages;
 using GameInterface.Services.Modules;
@@ -99,7 +99,7 @@ public class GameStateInterfaceTests
     public void LoadGame_NavalMismatch_RefusesBeforeTheForcedLoad(bool orStartNew)
     {
         var saveCheck = new Mock<INavalSaveCompatibility>();
-        saveCheck.Setup(check => check.GetHostRefusal("vanilla", new[] { "Native", "Sandbox" })).Returns("refused");
+        saveCheck.Setup(check => check.GetHostRefusal("vanilla", new[] { "Native", "Sandbox" })).Returns(new TextObject("refused"));
         var loading = new Mock<ILoadingInterface>();
         var forcedLoads = new List<SaveGameFileInfo>();
         var gameStateInterface = new GameStateInterface(Mock.Of<IMessageBroker>(), () => { },

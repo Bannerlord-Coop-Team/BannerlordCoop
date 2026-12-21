@@ -1,7 +1,9 @@
 ﻿using GameInterface.Services.ObjectManager;
+using GameInterface.Localization;
 using System;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents;
 
@@ -10,9 +12,10 @@ namespace GameInterface.Services.MapEvents;
 /// keeping the bookkeeping in <see cref="ConversationPartyTracker"/> and the party's AI state in step.
 /// </summary>
 /// <remarks>
-/// Holding stops a roaming party's current movement (<see cref="MobileParty.SetMoveModeHold"/>) and freezes its
+/// Holding stops a roaming party's current movement and freezes its
 /// decision making (<see cref="MobilePartyAi.DisableAi"/>) so it stays in place while campaign time keeps running
 /// for the other players. Besiegers retain their siege movement state because the camp already keeps them stationary.
+/// Parties following a scripted settlement route keep their destination during the hold.
 /// <c>MobilePartyAi._isDisabled</c> is dynamically synced, so clients see the held state too. A party whose AI was
 /// already disabled (e.g. by a quest) is tracked but left untouched. All methods must run on the game's main thread.
 /// </remarks>
@@ -29,24 +32,24 @@ internal static class ConversationPartyHold
     /// </summary>
     public static void ShowInteractionBlockedMessage()
     {
-        ShowBlockedMessage(
-            ref lastInteractionBlockedMessageUtc,
-            "You cannot interact with the party while another player is interacting with it");
+        var partyBusy = new TextObject("{=str_coop_encounter_party_busy_with_player}You cannot interact with the party while another player is interacting with it");
+        ShowBlockedMessage(ref lastInteractionBlockedMessageUtc, partyBusy);
     }
 
     /// <summary>Shows the local player that the targeted player cannot currently be spoken to.</summary>
     public static void ShowPlayerUnavailableMessage()
     {
-        ShowBlockedMessage(ref lastPlayerUnavailableMessageUtc, "You cannot speak to this player right now");
+        var playerUnavailable = new TextObject("{=str_coop_encounter_player_unavailable}You cannot speak to this player right now");
+        ShowBlockedMessage(ref lastPlayerUnavailableMessageUtc, playerUnavailable);
     }
 
-    private static void ShowBlockedMessage(ref DateTime lastMessageUtc, string message)
+    private static void ShowBlockedMessage(ref DateTime lastMessageUtc, TextObject message)
     {
         var now = DateTime.UtcNow;
         if (now - lastMessageUtc < BlockedMessageCooldown) return;
         lastMessageUtc = now;
 
-        InformationManager.DisplayMessage(new InformationMessage(message));
+        InformationText.Show(message);
     }
 
     /// <summary>
@@ -64,7 +67,9 @@ internal static class ConversationPartyHold
     {
         if (tracker == null || party == null) return false;
 
-        var wasAiDisabled = party.Ai?.IsDisabled != false;
+        var ai = party.Ai;
+        var wasAiDisabled = ai?.IsDisabled != false;
+        var preserveSettlementRoute = ai?.DoNotMakeNewDecisions == true && party.DefaultBehavior == AiBehavior.GoToSettlement;
 
         if (!tracker.TryBeginEngagement(
                 engagerKey,
@@ -72,22 +77,38 @@ internal static class ConversationPartyHold
                 partyId,
                 wasAiDisabled,
                 engagerIsDefender,
-                requestId))
+                requestId,
+                preserveSettlementRoute))
             return false;
 
-        if (!wasAiDisabled)
-        {
-            // A besieger is already stationary; SetMoveModeHold clears BesiegeSettlement and vanilla evicts it next tick.
-            if (party.BesiegerCamp == null)
-                party.SetMoveModeHold();
+        if (wasAiDisabled) return true;
 
-            // Certain parties such as caravans are still able to make new decisions even with their AI disabled
-            // Setting DoNotMakeNewDecisions to true blocks setting new behaviors for these parties
-            party.Ai.DoNotMakeNewDecisions = true;
-            party.Ai.DisableAi();
+        HoldParty(party, preserveSettlementRoute);
+        return true;
+    }
+
+    private static void HoldParty(MobileParty party, bool preserveSettlementRoute)
+    {
+        var ai = party.Ai;
+
+        // A besieger is already stationary; SetMoveModeHold clears BesiegeSettlement and vanilla evicts it next tick.
+        if (party.BesiegerCamp == null)
+        {
+            if (preserveSettlementRoute)
+            {
+                // SetMoveModeHold clears the route's destination, so change only the short-term behavior.
+                party.MoveTargetPoint = party.Position;
+                ai.SetAiBehavior(AiBehavior.Hold, null, party.Position);
+            }
+            else
+            {
+                party.SetMoveModeHold();
+            }
         }
 
-        return true;
+        // Some parties can still choose a new behavior with their AI disabled.
+        ai.DoNotMakeNewDecisions = true;
+        ai.DisableAi();
     }
 
     /// <summary>Ends the given player's engagement and releases the held party, if any.</summary>
@@ -105,7 +126,7 @@ internal static class ConversationPartyHold
 
         if (!tracker.TryEndEngagement(
                 engagerKey,
-                out var partyId,
+                out _,
                 out var engagement,
                 out var shouldReleaseParty,
                 requestId,
@@ -113,7 +134,7 @@ internal static class ConversationPartyHold
             return;
 
         if (shouldReleaseParty)
-            ReleaseParty(tracker.ObjectManager, partyId, engagement.WasAiDisabled);
+            ReleaseParty(tracker.ObjectManager, engagement);
     }
 
     /// <summary>
@@ -172,21 +193,28 @@ internal static class ConversationPartyHold
     }
 
     /// <summary>
-    /// Reverts a hold so the party resumes normal AI at its next behavior re-evaluation. Called on engagement end
-    /// and by <see cref="ConversationPartyTracker.Dispose"/> for holds that outlive the session.
+    /// Queues the scripted settlement route to resume or lets the party rethink its behavior at the next hourly tick.
+    /// Called on engagement end and by <see cref="ConversationPartyTracker.Dispose"/>.
     /// </summary>
-    public static void ReleaseParty(IObjectManager objectManager, string partyId, bool wasAiDisabled)
+    public static void ReleaseParty(IObjectManager objectManager, ConversationPartyTracker.Engagement engagement)
     {
-        if (wasAiDisabled) return;
+        if (engagement.WasAiDisabled) return;
         if (objectManager == null) return;
 
         // The party may no longer resolve, e.g. it was destroyed in a battle the conversation escalated into.
-        if (!objectManager.TryGetObject(partyId, out PartyBase partyBase)) return;
+        if (!objectManager.TryGetObject(engagement.PartyId, out PartyBase partyBase)) return;
 
         var ai = partyBase.MobileParty?.Ai;
         if (ai == null) return;
 
         ai.EnableAi();
+        if (engagement.PreserveSettlementRoute)
+        {
+            // The route was already decision-locked before the conversation. Keep the lock and reapply the route.
+            ai.ForceDefaultBehaviorUpdate();
+            return;
+        }
+
         ai.DoNotMakeNewDecisions = false;
         ai.RethinkAtNextHourlyTick = true;
     }

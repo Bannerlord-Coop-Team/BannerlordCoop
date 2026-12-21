@@ -5,6 +5,7 @@ using Common.Serialization;
 using Coop.Tests.Extensions;
 using Coop.Core.Common.Network;
 using LiteNetLib;
+using Missions.Messages;
 using Moq;
 using System;
 using System.Diagnostics;
@@ -81,8 +82,8 @@ public class CoopNetworkBaseTests
             received = reader.GetRemainingBytes();
             reader.Recycle();
         };
-        var serverTransport = new NetManager(serverListener);
-        var clientTransport = new NetManager(new EventBasedNetListener());
+        var serverTransport = new NetManager(serverListener) { ChannelsCount = network.AppliedChannelsCount };
+        var clientTransport = new NetManager(new EventBasedNetListener()) { ChannelsCount = network.AppliedChannelsCount };
 
         try
         {
@@ -97,6 +98,58 @@ public class CoopNetworkBaseTests
             serializer.Verify(value => value.Serialize(It.IsAny<object>()), Times.Once);
             recorder.Verify(value => value.RecordSent("76561198000000042", true, received!.Length,
                 server.GetMaxSinglePacketSize(DeliveryMethod.ReliableOrdered), true), Times.Once);
+        }
+        finally
+        {
+            clientTransport.Stop();
+            serverTransport.Stop();
+        }
+    }
+
+    [Fact]
+    public void Send_CampaignMessageOvertakesARelayedBacklogThatStaysOffTheWorldQueue()
+    {
+        const int relayCount = 1000;
+        const int RelayPayloadBytes = 500;
+        var plain = new ProtoBufSerializer(new SerializableTypeMapper());
+        var config = new Mock<INetworkConfig>();
+        config.SetupGet(value => value.DisconnectTimeout).Returns(TimeSpan.FromSeconds(5));
+        using var cancellation = new CancellationTokenSource();
+        using var network = new TestNetwork(config.Object, plain, new ReliableMessageBatcher<NetPeer>(plain), cancellation);
+
+        var serverListener = new EventBasedNetListener();
+        serverListener.ConnectionRequestEvent += request => request.AcceptIfKey("relay-channel-test");
+        int relaysReceived = 0;
+        int? relaysReceivedBeforeMessage = null;
+        serverListener.NetworkReceiveEvent += (_, reader, _, _) =>
+        {
+            // Told apart by size, not channel, so the order still shows if relays fall back onto channel 0.
+            if (reader.AvailableBytes >= RelayPayloadBytes) relaysReceived++;
+            else relaysReceivedBeforeMessage ??= relaysReceived;
+            reader.Recycle();
+        };
+        var serverTransport = new NetManager(serverListener) { ChannelsCount = network.AppliedChannelsCount };
+        var clientTransport = new NetManager(new EventBasedNetListener()) { ChannelsCount = network.AppliedChannelsCount };
+
+        try
+        {
+            Assert.True(serverTransport.StartInManualMode(IPAddress.Loopback, IPAddress.IPv6Loopback, 0));
+            Assert.True(clientTransport.StartInManualMode(IPAddress.Loopback, IPAddress.IPv6Loopback, 0));
+            NetPeer server = clientTransport.Connect(IPAddress.Loopback.ToString(), serverTransport.LocalPort, "relay-channel-test");
+            PumpUntil(serverTransport, clientTransport, () => server.ConnectionState == ConnectionState.Connected);
+
+            for (int i = 0; i < relayCount; i++)
+                network.Send(server, new RelayPacket(DeliveryMethod.ReliableOrdered, "MapEvent_Created_0000", "76561198000000042", new byte[RelayPayloadBytes]));
+
+            // OverloadedPeerManager pauses campaign time on the channel-0 depth, which the relayed backlog must not reach.
+            Assert.Equal(0, server.GetPacketsCountInReliableQueue(0, true));
+            Assert.Equal(relayCount, server.GetPacketsCountInReliableQueue(CoopNetworkBase.RelayChannel, true));
+
+            network.SendImmediate(server, new NetworkMissionLeft("76561198000000042", "MapEvent_Created_0000"));
+
+            PumpUntil(serverTransport, clientTransport, () => relaysReceivedBeforeMessage != null);
+            Assert.True(relaysReceivedBeforeMessage < relayCount / 2,
+                $"The campaign message waited behind {relaysReceivedBeforeMessage} of {relayCount} relayed packets.");
         }
         finally
         {
@@ -134,7 +187,12 @@ public class CoopNetworkBaseTests
 
         public int AppliedDisconnectTimeout => netManager.DisconnectTimeout;
 
+        public byte AppliedChannelsCount => (byte)netManager.ChannelsCount;
+
         public override int Priority => 0;
+
+        // Sends relays as a client does.
+        protected override bool RecordsRelayRoutes => true;
 
         public override void Start()
         {

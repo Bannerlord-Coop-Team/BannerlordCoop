@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using Common.Util;
 using GameInterface.Services.Kingdoms.Commands;
 using GameInterface.Tests.Bootstrap;

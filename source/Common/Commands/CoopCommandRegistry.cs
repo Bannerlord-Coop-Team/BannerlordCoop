@@ -2,6 +2,8 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using Coop.Api.Commands;
+using System.Linq;
 
 namespace Common.Commands;
 
@@ -21,44 +23,73 @@ public sealed class CoopCommandRegistry : ICoopCommandRegistry
     private readonly ILogger logger;
 
     public CoopCommandRegistry(IEnumerable<ICoopCommand> commands, ILogger logger)
+        : this(commands, Array.Empty<AddonCommand>(), logger)
+    {
+    }
+
+    /// <param name="addonCommands">
+    /// Mods' coop addon commands, added after co-op's own. One that fails to create, is invalid or reuses a registered
+    /// name is reported and skipped instead of stopping co-op.
+    /// </param>
+    public CoopCommandRegistry(IEnumerable<ICoopCommand> commands, IEnumerable<AddonCommand> addonCommands, ILogger logger)
     {
         if (commands == null) throw new ArgumentNullException(nameof(commands));
+        if (addonCommands == null) throw new ArgumentNullException(nameof(addonCommands));
         if (logger == null) throw new ArgumentNullException(nameof(logger));
 
         this.logger = logger;
 
         var commandMap = new Dictionary<string, ICoopCommand>(StringComparer.Ordinal);
         var descriptorMap = new Dictionary<string, CoopCommandDescriptor>(StringComparer.Ordinal);
-        var descriptors = new List<CoopCommandDescriptor>();
         foreach (ICoopCommand command in commands)
         {
             if (command == null)
                 throw new ArgumentException("The command collection cannot contain null values.", nameof(commands));
 
-            IExpectedArgs[] expectedArgs = command.ExpectedArgs;
-            CoopCommandSide side = command.Side;
-            ValidateCommand(command, expectedArgs, side);
-
-            var descriptor = new CoopCommandDescriptor(
-                command.Prefix,
-                command.Name,
-                command.Description,
-                expectedArgs,
-                side);
-            if (commandMap.ContainsKey(descriptor.FullName))
-                throw new InvalidOperationException($"The command '{descriptor.FullName}' is registered more than once.");
-
-            commandMap.Add(descriptor.FullName, command);
-            descriptorMap.Add(descriptor.FullName, descriptor);
-            descriptors.Add(descriptor);
+            AddCommand(command, commandMap, descriptorMap);
         }
 
+        foreach (AddonCommand addonCommand in addonCommands)
+        {
+            try
+            {
+                AddCommand(addonCommand.Create(), commandMap, descriptorMap);
+            }
+            catch (Exception e)
+            {
+                addonCommand.ReportFailure(e);
+            }
+        }
+
+        var descriptors = descriptorMap.Values.ToList();
         descriptors.Sort((first, second) =>
             StringComparer.Ordinal.Compare(first.FullName, second.FullName));
 
         commandsByName = new ReadOnlyDictionary<string, ICoopCommand>(commandMap);
         descriptorsByName = new ReadOnlyDictionary<string, CoopCommandDescriptor>(descriptorMap);
         Commands = descriptors.AsReadOnly();
+    }
+
+    private void AddCommand(
+        ICoopCommand command,
+        Dictionary<string, ICoopCommand> commandMap,
+        Dictionary<string, CoopCommandDescriptor> descriptorMap)
+    {
+        IExpectedArgs[] expectedArgs = command.ExpectedArgs;
+        CoopCommandSide side = command.Side;
+        ValidateCommand(command, expectedArgs, side);
+
+        var descriptor = new CoopCommandDescriptor(
+            command.Prefix,
+            command.Name,
+            command.Description,
+            expectedArgs,
+            side);
+        if (commandMap.ContainsKey(descriptor.FullName))
+            throw new InvalidOperationException($"The command '{descriptor.FullName}' is registered more than once.");
+
+        commandMap.Add(descriptor.FullName, command);
+        descriptorMap.Add(descriptor.FullName, descriptor);
     }
 
     public IReadOnlyList<CoopCommandDescriptor> Commands { get; }

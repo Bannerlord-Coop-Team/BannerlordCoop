@@ -1,7 +1,8 @@
-﻿using Common.Commands;
+﻿using Coop.Api.Commands;
 using Autofac;
 using Common;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Logging;
 using Common.Network;
 using GameInterface.Serialization.External;

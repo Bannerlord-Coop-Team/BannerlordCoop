@@ -1,15 +1,17 @@
 ﻿using Autofac;
 using Common.BattleBenchmark;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.ObjectManager;
 using LiteNetLib;
 using Missions.Agents.Handlers;
 using Missions.Battles;
 #if DEBUG
 using Missions.Diagnostics;
+using TaleWorlds.Core;
 #endif
 using Missions.Messages;
+using Missions.Services.Network;
 using Serilog;
 using System;
 using System.Runtime.ExceptionServices;
@@ -35,6 +37,7 @@ public abstract class CoopMissionController : MissionBehavior, IDisposable
     protected readonly IMessageBroker messageBroker;
     protected readonly IObjectManager objectManager;
     protected readonly ICoopMissionComponent coopMissionComponent;
+    protected readonly IMissionContext missionContext;
 
     internal IAgentMovementHandler AgentMovementHandler =>
         coopMissionComponent.AgentMovementHandler;
@@ -47,12 +50,14 @@ public abstract class CoopMissionController : MissionBehavior, IDisposable
         IMessageBroker messageBroker,
         IObjectManager objectManager,
         ICoopMissionComponent coopMissionComponent,
+        IMissionContext missionContext,
         MovementCadenceProfile movementCadenceProfile)
     {
         this.network = network;
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.coopMissionComponent = coopMissionComponent;
+        this.missionContext = missionContext;
         coopMissionComponent.AgentMovementHandler.Configure(movementCadenceProfile);
 
         messageBroker.Subscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEntered);
@@ -63,12 +68,22 @@ public abstract class CoopMissionController : MissionBehavior, IDisposable
     {
         base.OnPreMissionTick(dt);
 
+        if (missionContext.HasIncompleteUpdateStreams)
+        {
+            // Let the mission finish loading before requesting its normal teardown.
+            if (Mission.CurrentState == Mission.State.Continuing) LeaveAfterIncompleteUpdateStream();
+            return;
+        }
+
         // Agent ticking follows OnMissionTick and can replace the retained look before the next collision window.
         // Restore the owner frame before its guard so native collision reads one coherent input.
         coopMissionComponent.AgentMovementHandler.Interpolator
             .ReplayLookDirections();
         coopMissionComponent.AgentActionHandler.ApplyRemoteGuardStates();
     }
+
+    // Called every pre-mission tick until the mission stops, so overrides must be safe to repeat.
+    protected virtual void LeaveAfterIncompleteUpdateStream() => Mission.EndMission();
 
     public override void OnMissionTick(float dt)
     {
@@ -87,8 +102,7 @@ public abstract class CoopMissionController : MissionBehavior, IDisposable
         using (coopMissionComponent.BattleBenchmark.Measure(BattleBenchmarkSection.MovementApply))
             coopMissionComponent.AgentMovementHandler.Interpolator.Tick(dt);
 
-        // Continuous movement setters can replace defend input after the mission boundary. Restore the held
-        // flags without restarting the guard command so native animation keeps its own timeline.
+        // Reapply defend and stance input cleared by movement before the native tick without restarting the guard animation.
         coopMissionComponent.AgentActionHandler.RefreshRemoteGuardStatesAfterMovement();
 
         // Capture the main player's raw defend input before native Agent processing can rewrite it.
@@ -179,9 +193,38 @@ public abstract class CoopMissionController : MissionBehavior, IDisposable
 
     public override void OnRemoveBehavior() => OnEndMissionInternal();
 
+#if DEBUG
+    public override void OnAgentHit(
+        Agent affectedAgent,
+        Agent affectorAgent,
+        in MissionWeapon affectorWeapon,
+        in Blow blow,
+        in AttackCollisionData attackCollisionData)
+    {
+        base.OnAgentHit(affectedAgent, affectorAgent, in affectorWeapon, in blow, in attackCollisionData);
+        if (MissionActionDiagnostics.AnimationTraceEnabled)
+        {
+            MissionActionDiagnostics.RecordAnimationReaction(
+                coopMissionComponent.AgentRegistry, affectedAgent, affectorAgent,
+                attackCollisionData.CollisionResult.ToString(), blow.InflictedDamage);
+        }
+    }
+
+    public override void OnAgentRemoved(Agent affectedAgent, Agent affectorAgent, AgentState agentState, KillingBlow killingBlow)
+    {
+        if (MissionActionDiagnostics.AnimationTraceEnabled)
+        {
+            MissionActionDiagnostics.RecordAnimationReaction(
+                coopMissionComponent.AgentRegistry, affectedAgent, affectorAgent, agentState.ToString(), 0);
+        }
+        base.OnAgentRemoved(affectedAgent, affectorAgent, agentState, killingBlow);
+    }
+#endif
+
     public override void OnAgentDeleted(Agent affectedAgent)
     {
         coopMissionComponent.AgentRegistry.ForgetCosmeticAgent(affectedAgent);
+        coopMissionComponent.MissileHandler.ForgetDeletedAgent(affectedAgent);
         base.OnAgentDeleted(affectedAgent);
     }
 

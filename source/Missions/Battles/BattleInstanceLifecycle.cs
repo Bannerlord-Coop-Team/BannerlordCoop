@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
@@ -121,7 +121,7 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
         network.ConnectToInstance(mapEventId);
         coopMissionComponent.AgentRegistry.Clear();
 
-        relayNetwork.SendAll(new NetworkMissionEntered(session.OwnControllerId, mapEventId));
+        relayNetwork.SendAll(new NetworkMissionEntered(session.OwnControllerId, mapEventId, missionContext.Generation));
         Logger.Information("[Relay] Announced MissionEntered for battle instance {Instance}", mapEventId);
     }
 

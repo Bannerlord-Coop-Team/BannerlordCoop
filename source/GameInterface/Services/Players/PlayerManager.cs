@@ -1,10 +1,13 @@
 ﻿using Common;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players.Data;
+using GameInterface.Services.Players.Messages;
 using LiteNetLib;
 using Serilog;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -31,6 +34,9 @@ public interface IPlayerManager
     /// another registered player holds the replacement's hero or party</returns>
     bool ReplacePlayer(Player registeredPlayer, Player replacementPlayer);
     bool TryGetPlayer(string controllerId, out Player player);
+
+    /// <summary>Resolves the Player registered with the given hero id.</summary>
+    bool TryGetPlayerByHeroId(string heroId, out Player player);
 
     /// <summary>True while <paramref name="player"/> is still its controller's registration, not removed or replaced.</summary>
     bool IsCurrentRegistration(Player player);
@@ -116,8 +122,17 @@ public interface IPlayerManager
     /// <summary>Checks whether this registration has a current connected peer.</summary>
     bool IsConnected(Player player);
 
+    /// <summary>
+    /// Checks whether any connected player's current clan matches <paramref name="clanMatches"/>. Reads the object
+    /// registry, so call it on the game thread.
+    /// </summary>
+    bool HasConnectedPlayer(Func<Clan, bool> clanMatches);
+
     /// <summary>Gets the controller's current peer only while that peer is connected.</summary>
     bool TryGetCurrentConnectedPeer(string controllerId, out NetPeer peer);
+
+    /// <summary>Gets the connected peer of the player whose hero is <paramref name="heroId"/>.</summary>
+    bool TryGetConnectedPeerByHeroId(string heroId, out NetPeer peer);
 
     /// <summary>
     /// Checks whether the given mobileParty's owner is disconnected.
@@ -138,6 +153,7 @@ public class PlayerManager : IPlayerManager
     private readonly ILogger logger;
     private readonly IObjectManager objectManager;
     private readonly IControllerIdProvider controllerIdProvider;
+    private readonly IMessageBroker messageBroker;
     private readonly ConcurrentDictionary<NetPeer, Player> peerToPlayer = new(ReferenceComparer<NetPeer>.Instance);
     private readonly Dictionary<string, NetPeer> controllerToPeer = new();
 
@@ -164,11 +180,16 @@ public class PlayerManager : IPlayerManager
     // no reply and leaving that client on the validation screen until its deadline expired.
     private readonly Dictionary<string, Player> _players = new Dictionary<string, Player>();
 
-    public PlayerManager(ILogger logger, IObjectManager objectManager, IControllerIdProvider controllerIdProvider)
+    public PlayerManager(
+        ILogger logger,
+        IObjectManager objectManager,
+        IControllerIdProvider controllerIdProvider,
+        IMessageBroker messageBroker)
     {
         this.logger = logger;
         this.objectManager = objectManager;
         this.controllerIdProvider = controllerIdProvider;
+        this.messageBroker = messageBroker;
     }
 
     /// <inheritdoc cref="IPlayerManager.AddPlayer(Player)"/>
@@ -432,6 +453,7 @@ public class PlayerManager : IPlayerManager
             RemovePlayerObject<Clan>(player.ControllerId, player.OriginalClanId ?? player.ClanId);
         }
 
+        messageBroker.Publish(this, new PlayerRegistrationRemoved(player.ControllerId, player.CharacterObjectId));
         return true;
     }
 
@@ -485,6 +507,13 @@ public class PlayerManager : IPlayerManager
             // The registry entry is the source of truth, and it also fails once the controller is no longer registered
             return _players.TryGetValue(boundPlayer.ControllerId, out player);
         }
+    }
+
+    /// <inheritdoc cref="IPlayerManager.TryGetPlayerByHeroId(string, out Player)"/>
+    public bool TryGetPlayerByHeroId(string heroId, out Player player)
+    {
+        player = Players.FirstOrDefault(registered => registered.HeroId == heroId);
+        return player != null;
     }
 
     public bool TryGetPlayer(Hero hero, out Player player)
@@ -547,12 +576,39 @@ public class PlayerManager : IPlayerManager
         }
     }
 
+    public bool HasConnectedPlayer(Func<Clan, bool> clanMatches)
+    {
+        foreach (Player player in Players)
+        {
+            if (!IsConnected(player)) continue;
+
+            Clan clan = GetCurrentClan(player);
+            if (clan != null && clanMatches(clan)) return true;
+        }
+
+        return false;
+    }
+
+    // Player.ClanId can lag a coop clan join until the next reconnect or save, so the hero's clan comes first.
+    private Clan GetCurrentClan(Player player)
+    {
+        if (objectManager.TryGetObject(player.HeroId, out Hero hero) && hero.Clan != null) return hero.Clan;
+
+        return objectManager.TryGetObject(player.ClanId, out Clan clan) ? clan : null;
+    }
+
     public bool TryGetCurrentConnectedPeer(string controllerId, out NetPeer peer)
     {
         lock (registrySync)
         {
             return TryGetConnectedPeerUnderLock(controllerId, out peer);
         }
+    }
+
+    public bool TryGetConnectedPeerByHeroId(string heroId, out NetPeer peer)
+    {
+        peer = null;
+        return TryGetPlayerByHeroId(heroId, out var player) && TryGetCurrentConnectedPeer(player.ControllerId, out peer);
     }
 
     private bool TryGetConnectedPeerUnderLock(string controllerId, out NetPeer peer)

@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Coop.Core.Client.Messages;
 using Coop.Core.Server.Services.Save.Messages;
 using GameInterface.Services.Alleys.Messages;

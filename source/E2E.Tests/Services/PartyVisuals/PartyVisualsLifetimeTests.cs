@@ -227,5 +227,38 @@ namespace E2E.Tests.Services.PartyVisuals
                 client.Call(() => CampaignEvents.PartyVisibilityChangedEvent.ClearListeners(this));
             }
         }
+
+        [Fact]
+        public void RecreatedPartyVisual_RefreshesTheClientNameplate()
+        {
+            var server = TestEnvironment.Server;
+            var client = TestEnvironment.Clients.First();
+            var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyId, out var clientParty));
+            var refreshes = 0;
+            // Poller delivery leaves the visual apply queued until the client pumps its game thread.
+            server.Resolve<TestNetworkRouter>().ReceiveContext = TestNetworkReceiveContext.PollerThread;
+
+            client.Call(() => CampaignEvents.PartyVisibilityChangedEvent.AddNonSerializedListener(this, party =>
+            {
+                if (ReferenceEquals(party, clientParty.Party))
+                    refreshes++;
+            }));
+
+            try
+            {
+                var serverParty = server.GetRegisteredObject<MobileParty>(partyId);
+                server.Call(() => server.Resolve<IPartyVisualInterface>().CreateVisual(serverParty));
+                Assert.Equal(0, refreshes);
+
+                client.PumpGameThread();
+
+                Assert.Equal(1, refreshes);
+            }
+            finally
+            {
+                client.Call(() => CampaignEvents.PartyVisibilityChangedEvent.ClearListeners(this));
+            }
+        }
     }
 }
