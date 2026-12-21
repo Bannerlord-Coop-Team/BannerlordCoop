@@ -123,13 +123,23 @@ internal sealed class PlayerAccessControl : IPlayerAccessControl
         // A blacklist that can't be read, with no read since the server started that worked or found it missing, could
         // hold anyone, so nobody joins until it can be read.
         bool blacklisted = blacklist.Contains(id, out string? unreadBlacklist);
-        if (IsUnread(unreadBlacklist, "blacklist", ref unreadBlacklistLogged)) return PlayerAccessDenial.ListUnreadable;
+        if (unreadBlacklist != null)
+        {
+            LogUnreadOnce(unreadBlacklist, "blacklist", ref unreadBlacklistLogged);
+            return PlayerAccessDenial.ListUnreadable;
+        }
+
         if (blacklisted) return PlayerAccessDenial.Blacklisted;
         if (!WhitelistEnabled) return PlayerAccessDenial.None;
 
         // An unread whitelist would refuse every listed player as not on it, so they are told the list can't be read.
         bool whitelisted = whitelist.Contains(id, out string? unreadWhitelist);
-        if (IsUnread(unreadWhitelist, "whitelist", ref unreadWhitelistLogged)) return PlayerAccessDenial.ListUnreadable;
+        if (unreadWhitelist != null)
+        {
+            LogUnreadOnce(unreadWhitelist, "whitelist", ref unreadWhitelistLogged);
+            return PlayerAccessDenial.ListUnreadable;
+        }
+
         return whitelisted ? PlayerAccessDenial.None : PlayerAccessDenial.NotWhitelisted;
     }
 
@@ -156,14 +166,10 @@ internal sealed class PlayerAccessControl : IPlayerAccessControl
         return true;
     }
 
-    private static bool IsUnread(string? unreadPath, string name, ref int logged)
+    private static void LogUnreadOnce(string unreadPath, string name, ref int logged)
     {
-        if (unreadPath == null) return false;
-
         if (Interlocked.Exchange(ref logged, 1) == 0)
             Logger.Error("Player {List} {Path} can't be read, so every join it decides is refused until it is fixed", name, unreadPath);
-
-        return true;
     }
 
     // The dedicated server's server-data folder, three levels above its bin folder.

@@ -587,22 +587,12 @@ public sealed class PlayerAccessControlTests : IDisposable
         Assert.Equal(expected.Where(id => id != SixthId), Create().GetIds(PlayerAccessList.Blacklist));
     }
 
-    // The old reader's lookups never tripped over this broken key, so it can't cost the file's bans.
-    [Fact]
-    public void LegacySteamBans_BrokenKeyTheOldReaderNeverReadKeepsTheBans()
-    {
-        WriteText(LegacyBanFile, "{\"steamIds\":[\"" + PlayerId + "\"],\"controllerId\\ud800\":[]}");
-
-        Assert.Equal(new[] { PlayerId }, Create().GetIds(PlayerAccessList.Blacklist));
-    }
-
-    // A broken key the steamId lookup trips over hides whether the row had an id, and a steamId repeated in an entry
-    // hides one of the two, so the read fails, nothing is saved over the file, and nobody joins until it is fixed.
+    // A key that can't be decoded may be one the reader needs, and a steamId repeated in an entry hides one of the two,
+    // so the read fails, nothing is saved over the file, and nobody joins until it is fixed.
     [Theory]
-    [InlineData("{\"steamIds\":[\"" + PlayerId + "\"],\"entries\":[{\"steamId\":\"" + OtherId + "\",\"steamI\\ud800\":\"Aldric\"}]}")]
+    [InlineData("{\"steamIds\":[\"" + PlayerId + "\"],\"controllerId\\ud800\":[]}")]
+    [InlineData("{\"steamIds\":[\"" + PlayerId + "\"],\"entries\":[{\"steamId\":\"" + OtherId + "\",\"heroNam\\ud800\":\"Aldric\"}]}")]
     [InlineData("{\"steamIds\":[\"" + PlayerId + "\"],\"entries\":[{\"steamId\":\"" + OtherId + "\",\"steamId\":\"" + FourthId + "\"}]}")]
-    // The old entries lookup tripped over this key, which may hide entries, so the read still fails.
-    [InlineData("{\"steamIds\":[],\"e\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\":[{\"steamId\":\"" + PlayerId + "\"}]}")]
     public void LegacySteamBans_BrokenOrRepeatedKeyFailsTheRead(string legacyText)
     {
         WriteText(LegacyBanFile, legacyText);
@@ -614,19 +604,19 @@ public sealed class PlayerAccessControlTests : IDisposable
         Assert.False(File.Exists(BlacklistFile));
     }
 
-    // A broken name key, or a name that isn't text, in a row of steam-bans.json costs that row's name, never the bans.
+    // A name that isn't text in a row of steam-bans.json costs that row's name, never the ban.
     [Fact]
-    public void LegacySteamBans_BrokenNameKeyKeepsEveryBan()
+    public void LegacySteamBans_InvalidHeroNameKeepsTheBan()
     {
         WriteText(LegacyBanFile,
             "{\"steamIds\":[\"" + PlayerId + "\"]," +
-            "\"entries\":[{\"steamId\":\"" + OtherId + "\",\"heroNam\\ud800\":\"Aldric\"}," +
-            "{\"steamId\":\"" + FourthId + "\",\"heroName\":7}]}");
+            "\"entries\":[{\"steamId\":\"" + FourthId + "\",\"heroName\":7}]}");
         var accessControl = Create();
 
-        Assert.Equal(new[] { PlayerId, OtherId, FourthId }, accessControl.GetIds(PlayerAccessList.Blacklist));
+        Assert.Equal(new[] { PlayerId, FourthId }, accessControl.GetIds(PlayerAccessList.Blacklist));
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Blacklist, ThirdId));
-        Assert.Equal(new[] { PlayerId, OtherId, ThirdId, FourthId }, Create().GetIds(PlayerAccessList.Blacklist));
+        Assert.Equal(new[] { PlayerId, ThirdId, FourthId }, Create().GetIds(PlayerAccessList.Blacklist));
+        Assert.Null(ControllerIdListFormat.ParseList(File.ReadAllText(BlacklistFile))[FourthId]);
     }
 
     // steam-bans.json with an empty entries was a valid empty ban list to the old reader, so it still loads empty.

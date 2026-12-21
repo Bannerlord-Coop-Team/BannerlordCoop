@@ -31,7 +31,7 @@ If an edit contains malformed JSON, a top-level key other than `controllerIds`, 
 
 The server reads each list the first time a join needs it after it starts. A list whose file was missing at that first read counts as read. For the blacklist that holds only if the old `steam-bans.json` was missing too or the server read it in its place. A broken file written there later is then such an edit too: the error is logged and the server keeps the last list it read until you fix it. If it has read nothing since that first read, that list is empty, or for the blacklist the bans in `steam-bans.json` if the server read that file. If the blacklist can't be read that first time, nobody can join until you fix it, because it could hold anyone. The same goes for the whitelist while it is on. A player refused because a list can't be read is told the server's player list can't be read, and the log names the file.
 
-A key such as `controllerIds` written twice stops the file from loading. Only `steam-bans.json` reads every copy of `steamIds` and `entries` and combines them. A key repeated inside one entry, such as two `heroName`, stops any file from loading, `steam-bans.json` included, as long as the key is valid text.
+A key such as `controllerIds` written twice stops the file from loading. Only `steam-bans.json` reads every copy of `steamIds` and `entries` and combines them. A key repeated inside one entry, such as two `heroName`, stops any file from loading, `steam-bans.json` included. So does any key that holds an escape such as `\ud800` that isn't a whole character.
 
 ## Moving from steam-bans.json
 

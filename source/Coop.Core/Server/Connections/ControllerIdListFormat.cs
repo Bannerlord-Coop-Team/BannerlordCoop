@@ -79,7 +79,7 @@ internal static class ControllerIdListFormat
     {
         var reader = new ListReader(BadRows.FailTheRead);
         RejectUnknownRootKeys(root);
-        reader.RejectRepeatedKeys(root, "The list");
+        RejectRepeatedKeys(root, "The list");
 
         var result = new Dictionary<string, string?>(StringComparer.Ordinal);
         if (!reader.ReadIds(root, ControllerIdsKey, result)) throw new JsonException("The list has no controllerIds");
@@ -132,13 +132,10 @@ internal static class ControllerIdListFormat
     }
 
     // A top-level steamIds or entries key repeated in steam-bans.json is read in every copy, so no copy hides the ids
-    // in another; a save writes them once to the new file. The lookup runs first so a broken key it trips over still fails the read, and the scan then
-    // skips keys it can't decode.
+    // in another; a save writes them once to the new file.
     private static List<JsonElement> AllValues(JsonElement root, string key)
     {
-        if (!TryGetDecodedProperty(root, key, out _)) return new List<JsonElement>();
-
-        var values = root.EnumerateObject().Where(property => DecodedName(property) == key).Select(property => property.Value).ToList();
+        var values = root.EnumerateObject().Where(property => ReadPropertyName(property) == key).Select(property => property.Value).ToList();
         if (values.Count > 1) Logger.Warning("Player access list has {Count} copies of {Key}; every copy was read", values.Count, key);
 
         return values;
@@ -150,30 +147,35 @@ internal static class ControllerIdListFormat
     {
         foreach (JsonProperty property in root.EnumerateObject())
         {
-            string? name = DecodedName(property);
+            string name = ReadPropertyName(property);
             if (name is not (ControllerIdsKey or SteamIdsKey or EntriesKey))
-                throw new JsonException($"The list has a key it doesn't know: {name ?? "a key that isn't valid UTF-16"}");
+                throw new JsonException($"The list has a key it doesn't know: {name}");
         }
     }
 
-    // Null for a key with a lone UTF-16 surrogate escape, which can't be turned into text.
-    private static string? DecodedName(JsonProperty property)
+    // The reader keeps only the last of two keys with one name, so a repeated key would hide the other, and the read
+    // fails. Every key is decoded here, so a lookup in the object afterwards can't throw.
+    private static void RejectRepeatedKeys(JsonElement value, string what)
     {
-        try { return property.Name; }
-        catch (InvalidOperationException) { return null; }
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (JsonProperty property in value.EnumerateObject())
+        {
+            string name = ReadPropertyName(property);
+            if (!names.Add(name)) throw new JsonException($"{what} has more than one {name}");
+        }
     }
 
-    // A lone UTF-16 surrogate escape in a key throws while a lookup decodes it. The lookup can't say whether what it
-    // wanted is there, so an id could be lost, and the whole read fails instead.
-    private static bool TryGetDecodedProperty(JsonElement value, string key, out JsonElement found)
+    // A key with a lone UTF-16 surrogate escape can't be turned into text and could be one the reader needs, so the
+    // read fails.
+    private static string ReadPropertyName(JsonProperty property)
     {
         try
         {
-            return value.TryGetProperty(key, out found);
+            return property.Name;
         }
         catch (InvalidOperationException exception)
         {
-            throw new JsonException("The list has text that can't be decoded", exception);
+            throw new JsonException("The list has a key that isn't valid text", exception);
         }
     }
 
@@ -216,19 +218,6 @@ internal static class ControllerIdListFormat
         public ListReader(BadRows badRows)
         {
             this.badRows = badRows;
-        }
-
-        // The reader keeps only the last of two keys with one name, so a repeated key would hide the other, and the read
-        // fails. A key that can't be decoded may hide a repeat, so it fails a strict read and is skipped otherwise.
-        public void RejectRepeatedKeys(JsonElement value, string what)
-        {
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (JsonProperty property in value.EnumerateObject())
-            {
-                string? name = DecodedName(property);
-                if (name == null && badRows == BadRows.FailTheRead) throw new JsonException($"{what} has a key that isn't valid UTF-16");
-                if (name != null && !names.Add(name)) throw new JsonException($"{what} has more than one {name}");
-            }
         }
 
         // True when a copy of the key holds an array. A skipped non-array doesn't count, so it can't pass for an empty list.
@@ -305,7 +294,7 @@ internal static class ControllerIdListFormat
 
                 RejectRepeatedKeys(entry, "An entry");
 
-                if (!TryGetDecodedProperty(entry, idKey, out JsonElement idValue) || !TryReadString(idValue, out string? text))
+                if (!entry.TryGetProperty(idKey, out JsonElement idValue) || !TryReadString(idValue, out string? text))
                 {
                     RejectRow($"An entry has no quoted {idKey}");
                     continue;
@@ -327,21 +316,13 @@ internal static class ControllerIdListFormat
             }
         }
 
-        // A name that isn't text, or a broken key that looks like heroName, is a wrong name (RejectName).
+        // A name that isn't quoted text, or holds an escape that isn't a whole character, is a wrong name (RejectName).
         private string? ReadHeroName(JsonElement entry)
         {
-            try
-            {
-                if (!entry.TryGetProperty(HeroNameKey, out JsonElement name) || name.ValueKind == JsonValueKind.Null) return null;
-                if (name.ValueKind == JsonValueKind.String) return name.GetString();
+            if (!entry.TryGetProperty(HeroNameKey, out JsonElement name) || name.ValueKind == JsonValueKind.Null) return null;
+            if (TryReadString(name, out string? text)) return text;
 
-                RejectName($"A {HeroNameKey} must be quoted text");
-            }
-            catch (InvalidOperationException)
-            {
-                RejectName($"A {HeroNameKey} is not valid text");
-            }
-
+            RejectName($"A {HeroNameKey} must be quoted text");
             return null;
         }
 
