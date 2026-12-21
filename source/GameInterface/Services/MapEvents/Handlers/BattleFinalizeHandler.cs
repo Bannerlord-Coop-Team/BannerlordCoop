@@ -160,10 +160,6 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
         if (TryLeaveSharedHideout(requester, payload.What.MapEventId))
             return;
 
-        // Finalize and mission membership use different network paths. A side leader can therefore send vanilla's
-        // finalize while its MissionLeft is still in flight. Keep only that side leader's request with the battle
-        // instead of destroying the map event under the remaining mission members. ServerBattleCompletionHandler
-        // applies it once the instance is empty if no result arrives.
         if (TryRefuseFinalize(requester, payload.What.MapEventId, arrivedAt))
             return;
 
@@ -182,6 +178,8 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
             network.Send(requester, new NetworkMapEventFinalized(payload.What.MapEventId));
     }
 
+    // A refusal gets no reply because NetworkMapEventFinalized would close the client's encounter and exit its menu.
+    // Server-local requests have no requester and always pass these checks.
     private bool TryRefuseFinalize(NetPeer requester, string mapEventId, long arrivedAt)
     {
         if (requester == null)
@@ -189,6 +187,9 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
 
         playerManager.TryGetPlayer(requester, out var requestingPlayer);
 
+        // Finalize and MissionLeft travel different paths, so even the host's finalize can arrive before its leave.
+        // Only a side leader's request is kept. ServerBattleCompletionHandler applies it if the mission empties
+        // without a result.
         if (objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent) &&
             stalledMapEventResolver.HasOccupiedBattleMission(mapEvent))
         {
@@ -198,6 +199,7 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
             return true;
         }
 
+        // If the mission is unoccupied but the battle still has an elected host, only that host may finalize it.
         if (!hostRegistry.TryGet(mapEventId, out var hostAssignment))
             return false;
 

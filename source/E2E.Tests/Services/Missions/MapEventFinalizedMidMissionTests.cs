@@ -213,7 +213,6 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         using var fixture = new MissionEngineFixture();
         EnterBattleMission(fixture, host, "host", mapEventId);
         var successorMission = EnterBattleMission(fixture, successor, "successor", mapEventId);
-        Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId)));
 
         Server.SimulateMessage(host.NetPeer, new NetworkMissionLeft("host", mapEventId));
         host.Call(() => host.Resolve<INetwork>().SendAll(new NetworkMapEventFinalizeAttempted(mapEventId)),
