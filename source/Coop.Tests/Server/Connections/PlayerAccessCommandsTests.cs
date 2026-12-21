@@ -1,7 +1,9 @@
-﻿using Common.Commands;
+﻿using Common;
+using Common.Commands;
 using Coop.Api.Commands;
 using Coop.Core.Server.Connections;
 using Moq;
+using Serilog;
 using System;
 using System.Collections.Generic;
 using Xunit;
@@ -9,6 +11,7 @@ using Xunit;
 namespace Coop.Tests.Server.Connections;
 
 /// <summary>Tests the coop.access and coop.server.kick console commands' parsing and replies.</summary>
+[Collection(ModInformationRoleCollection.Name)]
 public class PlayerAccessCommandsTests
 {
     private const string PlayerId = "76561198000000042";
@@ -46,34 +49,38 @@ public class PlayerAccessCommandsTests
         Assert.Equal("'" + badId + "' is not a controller id.", result.Output);
     }
 
-    // The console joins a quoted reason, reads \" in it as a quote and \\ as a backslash, and keeps braces and other
-    // text as typed.
+    // Through the console and the server's registry, a quoted reason is one argument: \" in it is a quote, \\ a
+    // backslash, and braces and other text stay as typed.
     [Fact]
     public void Add_QuotedReasonFromTheConsole_ReachesTheBlacklistAsTyped()
     {
         const string reason = "Said \"gg {ez}\" in 村 chat \\o/";
         accessControl.Setup(control => control.Add(PlayerAccessList.Blacklist, PlayerId, reason)).Returns(PlayerAccessChange.Changed);
-        Assert.True(new CoopCommandArgsFactory().TryFromConsoleTokens(
-            new[] { "blacklist", PlayerId, "\"Said", "\\\"gg", "{ez}\\\"", "in", "村", "chat", "\\\\o/\"" },
-            out ICoopCommandArgs args,
-            out _));
 
-        CoopCommandResult result = new PlayerAccessCommands.AddCoopCommand(accessControl.Object).ProcessCommand(args);
+        CoopCommandResult result = RunFromConsole(
+            "coop.access.add", "blacklist", PlayerId, "\"Said", "\\\"gg", "{ez}\\\"", "in", "村", "chat", "\\\\o/\"");
 
         Assert.True(result.Succeeded);
         accessControl.Verify(control => control.Add(PlayerAccessList.Blacklist, PlayerId, reason), Times.Once);
+        accessControl.VerifyNoOtherCalls();
     }
 
-    // A quote typed without its backslash ends the quoted reason. Here that leaves a quote open, so the line is
-    // refused and the command never runs with part of the reason.
+    // A kick takes the same quoted reason or none. An unquoted reason is more words than the command takes, so the
+    // registry answers with the usage and nobody is kicked.
     [Fact]
-    public void ConsoleTokens_UnescapedQuoteLeftOpen_IsRefused()
+    public void Kick_FromTheConsole_TakesAQuotedReasonOrNone()
     {
-        Assert.False(new CoopCommandArgsFactory().TryFromConsoleTokens(
-            new[] { "blacklist", PlayerId, "\"Said", "\"gg\"" },
-            out _,
-            out string error));
-        Assert.Equal("Command arguments contain an unterminated double quote.", error);
+        accessControl.Setup(control => control.Kick(PlayerId, "Away too long")).Returns(1);
+        accessControl.Setup(control => control.Kick(PlayerId, null)).Returns(1);
+
+        Assert.True(RunFromConsole("coop.server.kick", PlayerId, "\"Away", "too", "long\"").Succeeded);
+        Assert.True(RunFromConsole("coop.server.kick", PlayerId).Succeeded);
+        CoopCommandResult unquoted = RunFromConsole("coop.server.kick", PlayerId, "Away", "too");
+
+        Assert.Equal("invalid_arguments", unquoted.ErrorCode);
+        accessControl.Verify(control => control.Kick(PlayerId, "Away too long"), Times.Once);
+        accessControl.Verify(control => control.Kick(PlayerId, null), Times.Once);
+        accessControl.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -188,4 +195,28 @@ public class PlayerAccessCommandsTests
     }
 
     private static ICoopCommandArgs Args(params string[] values) => new CoopCommandArgsFactory().FromValues(values);
+
+    // Splits the tokens as the console does and runs the command through the registry on a server.
+    private CoopCommandResult RunFromConsole(string fullName, params string[] tokens)
+    {
+        var registry = new CoopCommandRegistry(
+            new ICoopCommand[]
+            {
+                new PlayerAccessCommands.AddCoopCommand(accessControl.Object),
+                new PlayerAccessCommands.KickCoopCommand(accessControl.Object),
+            },
+            new LoggerConfiguration().CreateLogger());
+        Assert.True(new CoopCommandArgsFactory().TryFromConsoleTokens(tokens, out ICoopCommandArgs args, out _));
+
+        bool wasServer = ModInformation.IsServer;
+        try
+        {
+            ModInformation.IsServer = true;
+            return registry.ProcessCommand(fullName, args);
+        }
+        finally
+        {
+            ModInformation.IsServer = wasServer;
+        }
+    }
 }

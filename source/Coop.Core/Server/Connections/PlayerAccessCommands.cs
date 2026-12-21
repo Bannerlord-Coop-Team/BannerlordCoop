@@ -208,7 +208,8 @@ public static class PlayerAccessCommands
         public string Name => "kick";
 
         public string Description =>
-            "Disconnects every connected player with the controller id. It changes neither list, so they can join again.";
+            "Disconnects every connected player with the controller id. It changes neither list, so the usual join checks " +
+            "decide whether they can come back.";
 
         public CoopCommandSide Side => CoopCommandSide.Server;
 
