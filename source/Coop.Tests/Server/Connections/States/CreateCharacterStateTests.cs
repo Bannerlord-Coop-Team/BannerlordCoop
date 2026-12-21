@@ -362,9 +362,6 @@ namespace Coop.Tests.Server.Connections.States
             serverComponent.Container.Resolve<Mock<IHeroInterface>>().Verify(service => service.SetupServerHero(hero), Times.Never);
             Assert.Empty(serverComponent.TestNetwork.SentNetworkMessages);
             Assert.False(serverComponent.TestNetwork.SentPackets.ContainsKey(playerPeer.Id));
-            // The mocked denial disconnects nobody, so a peer still connected shows the rollback sent no second,
-            // redundant disconnect after the denial's.
-            Assert.NotEqual(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
         }
 
         [Fact]

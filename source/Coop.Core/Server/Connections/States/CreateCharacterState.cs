@@ -149,15 +149,14 @@ public class CreateCharacterState : ConnectionStateBase
             Logger.Warning(
                 "Could not bind peer {Peer} to the new registration for hero {HeroId}; disconnecting the joiner",
                 netPeer.Id, player.HeroId);
-            DeregisterAndRollbackCreation(player, then: () => ConnectionLogic.Peer.Disconnect());
+            DeregisterAndRollbackCreation(player);
             return;
         }
 
-        // A list change between the check above and the bind found no bound peer to disconnect, so check once more. The
-        // denial already disconnected the joiner with its reason, so the rollback adds no second disconnect.
+        // A list change between the check above and the bind found no bound peer to disconnect, so check once more.
         if (playerAccessControl.DisconnectIfDenied(netPeer, controllerId))
         {
-            DeregisterAndRollbackCreation(player, then: null);
+            DeregisterAndRollbackCreation(player);
             return;
         }
 
@@ -227,14 +226,14 @@ public class CreateCharacterState : ConnectionStateBase
             then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.RollbackUnregistered");
     }
 
-    private void DeregisterAndRollbackCreation(Player player, System.Action? then)
+    private void DeregisterAndRollbackCreation(Player player)
     {
         GameThread.RunCleanupSafe(() =>
         {
             // If the registration changed, its replacement or deletion owns the cleanup.
             if (!playerManager.RemovePlayer(player)) return;
             playerCreationRollback.RollbackUnannounced(player);
-        }, then: then, context: "CreateCharacterState.DeregisterAndRollback");
+        }, then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.DeregisterAndRollback");
     }
 
     private bool TryCreatePlayer(string controllerId, Hero hero, out Player player)
