@@ -151,7 +151,7 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
             if (!objectManager.TryGetIdWithLogging(playerHero, out var playerHeroId)) continue;
             if (!AvailableForGrievanceConversation(playerHero)) continue;
 
-            if (!sessionCompanionPlayerDataInterface.TryGetHeroGrievances(playerHeroId, out var heroGrievances)) continue;
+            var heroGrievances = sessionCompanionPlayerDataInterface.GetHeroGrievances(playerHeroId);
 
             foreach (KeyValuePair<Hero, Grievance> heroGrievance in heroGrievances)
             {
@@ -245,7 +245,7 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
                 DecideCompanionGrievances(playerHero, GrievanceType.NoWage);
             }
 
-            if (!sessionCompanionPlayerDataInterface.TryGetHeroGrievances(playerHeroId, out var heroGrievances)) continue;
+            var heroGrievances = sessionCompanionPlayerDataInterface.GetHeroGrievances(playerHeroId);
 
             foreach (KeyValuePair<Hero, Grievance> heroGrievance in heroGrievances)
             {
@@ -270,7 +270,7 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
 
         var nextGrievableTimeForComplaintType = sessionCompanionPlayerDataInterface.GetNextGrievableTimeForComplaintType(playerHeroId, eventType);
         if (nextGrievableTimeForComplaintType.IsFuture || playerHero.PartyBelongedTo?.IsCurrentlyAtSea == true) return;
-        if (!sessionCompanionPlayerDataInterface.TryGetHeroGrievances(playerHeroId, out var heroGrievances)) return;
+        var heroGrievances = sessionCompanionPlayerDataInterface.GetHeroGrievances(playerHeroId);
 
         foreach (Hero hero in playerHero.CompanionsInParty)
         {
@@ -303,7 +303,7 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
     {
         EndPendingConversation(playerHero);
 
-        if (!sessionCompanionPlayerDataInterface.TryGetHeroGrievances(playerHeroId, out var heroGrievances)) return;
+        var heroGrievances = sessionCompanionPlayerDataInterface.GetHeroGrievances(playerHeroId);
         if (!sessionCompanionPlayerDataInterface.TryGetCurrentGrievance(playerHeroId, out var currentGrievance)) return;
 
         if (heroGrievances.TryGetValue(currentGrievance.GrievingHero, out var grievance))

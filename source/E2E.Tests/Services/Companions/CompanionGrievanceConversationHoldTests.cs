@@ -102,7 +102,6 @@ public class CompanionGrievanceConversationHoldTests : SyncTestBase
         }
 
         var sessionData = Server.Resolve<ISessionCompanionPlayerDataInterface>();
-        sessionData.AddPlayerKeys(player.HeroId);
         sessionData.AddHeroGrievance(
             player.HeroId,
             new Grievance(companion, CampaignTime.Now, GrievanceType.NoWage) { HaveGrievance = true });

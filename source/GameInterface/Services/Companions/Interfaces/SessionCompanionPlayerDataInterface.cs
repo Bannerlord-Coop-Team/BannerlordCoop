@@ -10,14 +10,13 @@ namespace GameInterface.Services.Companions.Interfaces;
 public interface ISessionCompanionPlayerDataInterface : IGameAbstraction
 {
     void UpdateGrievance(string playerHeroId, Grievance grievance);
-    bool TryGetHeroGrievances(string playerHeroId, out Dictionary<Hero, Grievance> heroGrievances);
+    Dictionary<Hero, Grievance> GetHeroGrievances(string playerHeroId);
     void AddHeroGrievance(string playerHeroId, Grievance grievance);
     bool TryGetCurrentGrievance(string playerHeroId, out Grievance grievance);
     void SetCurrentGrievance(string playerHeroId, Grievance grievance);
     void ClearCurrentGrievance(string playerHeroId);
     CampaignTime GetNextGrievableTimeForComplaintType(string playerHeroId, GrievanceType type);
     void SetNextGrievableTimeForComplaintType(string playerHeroId, GrievanceType type, CampaignTime time);
-    void AddPlayerKeys(string playerHeroId);
 }
 
 internal class SessionCompanionPlayerDataInterface : ISessionCompanionPlayerDataInterface
@@ -48,11 +47,11 @@ internal class SessionCompanionPlayerDataInterface : ISessionCompanionPlayerData
         heroGrievancesData[grievingHeroId] = grievanceData;
     }
 
-    public bool TryGetHeroGrievances(string playerHeroId, out Dictionary<Hero, Grievance> heroGrievances)
+    public Dictionary<Hero, Grievance> GetHeroGrievances(string playerHeroId)
     {
-        heroGrievances = new Dictionary<Hero, Grievance>();
+        var heroGrievances = new Dictionary<Hero, Grievance>();
 
-        if (!CompanionPlayerData.PlayerHeroGrievances.TryGetValue(playerHeroId, out var heroGrievancesData)) return false;
+        if (!CompanionPlayerData.PlayerHeroGrievances.TryGetValue(playerHeroId, out var heroGrievancesData)) return heroGrievances;
 
         foreach (var heroGrievanceData in heroGrievancesData)
         {
@@ -61,7 +60,7 @@ internal class SessionCompanionPlayerDataInterface : ISessionCompanionPlayerData
             heroGrievances.Add(grievance.GrievingHero, grievance);
         }
 
-        return true;
+        return heroGrievances;
     }
 
     public void AddHeroGrievance(string playerHeroId, Grievance grievance)
@@ -109,7 +108,7 @@ internal class SessionCompanionPlayerDataInterface : ISessionCompanionPlayerData
         CompanionPlayerData.PlayerNextGrievableTimeForComplaintType[playerHeroId][type] = time._numTicks;
     }
 
-    public void AddPlayerKeys(string playerHeroId)
+    private void AddPlayerKeys(string playerHeroId)
     {
         if (!CompanionPlayerData.PlayerHeroGrievances.ContainsKey(playerHeroId))
         {
