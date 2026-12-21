@@ -26,8 +26,7 @@ public class CoopAgentOrigin : IAgentOriginBase
     // The CoopTroopSupplier this origin was supplied from, or null for origins built outside a supplier
     // (puppets — PuppetSpawner / ReinforcementFielder): those are counted on their owner's client, never here.
     private readonly CoopTroopSupplier _supplier;
-    // AI naval fleets are assigned to the ally team even when their campaign party is under the player's command or army.
-    // Vanilla derives the spawn team from these two flags before it applies the requested ship formation index.
+    // Crew of an AI hull: IsUnderPlayersCommand and IsInSameArmyAsPlayer read false, so Mission.GetAgentTeam keeps it off PlayerTeam.
     private bool forceIndependentTeam;
     // One-shot removal latch (native PartyGroupAgentOrigin's _isRemoved): 0 = standing, 1 = already counted.
     private int _removedLatch;

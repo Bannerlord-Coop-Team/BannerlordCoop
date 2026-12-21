@@ -298,9 +298,8 @@ public class NavalNpcFleetFielder : INavalNpcFleetFielder
                 if (origin == null) partyIds.RemoveAt(index);
                 else
                 {
-                    // NavalDLC's SpawnTroop derives the team before it applies Ship.FormationIndex. Keep these origins off
-                    // PlayerTeam so the first unit enters the AI fleet's ship formation and initializes its naval behaviours there.
-                    if (origin is CoopAgentOrigin coopOrigin) coopOrigin.ForceIndependentTeam();
+                    // Keep AI crew off PlayerTeam while the hull reserve is queued.
+                    origin.ForceIndependentTeam();
                     troops.Add(origin);
                 }
             }

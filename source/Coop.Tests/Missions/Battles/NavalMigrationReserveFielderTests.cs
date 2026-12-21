@@ -1,4 +1,5 @@
 ﻿using GameInterface.Services.MapEvents.TroopSupply;
+using Common.Util;
 using HarmonyLib;
 using Missions.Battles;
 using Moq;
@@ -6,6 +7,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Xunit;
@@ -50,6 +53,36 @@ public class NavalMigrationReserveFielderTests
 
         Assert.Equal(4, harness.Queued[pirateHull].Count);
         Assert.Equal(0, harness.Fielder.PendingReserve(BattleSideEnum.Defender));
+    }
+
+    [Fact]
+    public void Tick_MarksRecoveredCrewIndependentBeforeQueueingItOnAnAiHull()
+    {
+        var previousCampaign = Campaign.Current;
+        var campaign = ObjectHelper.SkipConstructor<Campaign>();
+        var mainParty = ObjectHelper.SkipConstructor<MobileParty>();
+        var party = ObjectHelper.SkipConstructor<PartyBase>();
+        mainParty.Party = party;
+        party.MobileParty = mainParty;
+        campaign.MainParty = mainParty;
+        Campaign.Current = campaign;
+        try
+        {
+            var harness = new Harness(isHost: true);
+            var hull = harness.AddAiHull(Pirates);
+            var origin = new CoopAgentOrigin(new CharacterObject(), party, 0, null, new UniqueTroopDescriptor(1), Pirates);
+            Assert.True(origin.IsUnderPlayersCommand);
+            harness.Recover(origin);
+
+            harness.Fielder.Tick();
+
+            Assert.False(origin.IsUnderPlayersCommand);
+            Assert.Same(origin, Assert.Single(harness.Queued[hull]));
+        }
+        finally
+        {
+            Campaign.Current = previousCampaign;
+        }
     }
 
     [Fact]

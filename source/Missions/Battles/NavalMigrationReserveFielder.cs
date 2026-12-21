@@ -120,6 +120,9 @@ public class NavalMigrationReserveFielder : INavalMigrationReserveFielder
         var origins = waiting.Where(matches).ToList();
         if (origins.Count == 0) return 0;
 
+        foreach (var origin in origins)
+            origin.ForceIndependentTeam();
+
         int added = engine.AddHullReserve(ship.Hull, origins);
         var queued = new HashSet<CoopAgentOrigin>(origins.Take(added));
         waiting.RemoveAll(queued.Contains);
