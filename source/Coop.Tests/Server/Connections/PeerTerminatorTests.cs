@@ -55,6 +55,9 @@ public class PeerTerminatorTests
         "AccessListUnreadable",
         "The server's player list can't be read right now.\n" +
         "Ask the server owner.")]
+    [InlineData(
+        "PlayerKicked",
+        "You were kicked from this server.")]
     public void Disconnect_DeliversReasonThroughClientBeforeFinalizing(
         string code,
         string expectedMessage)
@@ -72,13 +75,14 @@ public class PeerTerminatorTests
         RunDisconnect(peer => peer.Disconnect(data), null, "You have been Disconnected");
     }
 
-    // A ban's reason shows below the translated sentence, braces as parentheses. A code with no reason after the colon
+    // A ban's or kick's reason shows below the translated sentence, braces as parentheses. A code with no reason after the colon
     // shows the sentence alone.
     [Theory]
     [InlineData("PlayerBlacklisted:Spamming chat", "You are banned from this server.\nReason: Spamming chat")]
     [InlineData("PlayerBlacklisted:Said {NAME}", "You are banned from this server.\nReason: Said (NAME)")]
     [InlineData("PlayerBlacklisted:", "You are banned from this server.")]
-    public void Disconnect_BanWithAReason_ShowsTheReasonBelowTheSentence(string reason, string expectedMessage)
+    [InlineData("PlayerKicked:AFK", "You were kicked from this server.\nReason: AFK")]
+    public void Disconnect_CodeWithAReason_ShowsTheReasonBelowTheSentence(string reason, string expectedMessage)
     {
         RunDisconnect(peer => new PeerTerminator().Disconnect(peer, reason), reason, expectedMessage);
     }

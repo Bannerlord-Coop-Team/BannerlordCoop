@@ -213,17 +213,28 @@ internal sealed class PlayerAccessControl : IPlayerAccessControl
         PlayerAccessChange result = change(id);
         if (result != PlayerAccessChange.Changed) return result;
 
-        // A change can only deny a player who is online now; one who isn't is checked when they next join. A player is
-        // registered under the id they sent, which the lists match once trimmed, so each registration is matched that way.
-        foreach (var player in playerManager.Players)
+        // A change can only deny a player who is online now; one who isn't is checked when they next join.
+        foreach (var online in ConnectedPlayers(playerManager, id))
         {
-            if (ControllerIdListFormat.Normalize(player.ControllerId) != id) continue;
-            if (playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out NetPeer peer))
-            {
-                DisconnectIfDenied(peer, player.ControllerId);
-            }
+            DisconnectIfDenied(online.Peer, online.ControllerId);
         }
 
         return result;
+    }
+
+    /// <summary>The players connected under <paramref name="controllerId"/>, an id
+    /// <see cref="ControllerIdListFormat.Normalize"/> returned, with the id each one sent.</summary>
+    internal static IEnumerable<(string ControllerId, NetPeer Peer)> ConnectedPlayers(IPlayerManager playerManager, string controllerId)
+    {
+        // A player is registered under the id they sent, which the lists match once trimmed, so each registration is
+        // matched that way.
+        foreach (var player in playerManager.Players)
+        {
+            if (ControllerIdListFormat.Normalize(player.ControllerId) != controllerId) continue;
+            if (playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out NetPeer peer))
+            {
+                yield return (player.ControllerId, peer);
+            }
+        }
     }
 }

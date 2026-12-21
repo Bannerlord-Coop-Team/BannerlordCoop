@@ -172,9 +172,10 @@ namespace Coop.Tests.Autofac
             var logic = container.Resolve<ILogic>();
             Assert.NotNull(logic);
 
-            // The restart command is an operator command, so Release servers have it too.
+            // The restart and kick commands are operator commands, so Release servers have them too.
             var commands = container.Resolve<ICoopCommandRegistry>();
             Assert.True(commands.Contains("coop.server.shutdown"));
+            Assert.True(commands.Contains("coop.server.kick"));
             Assert.False(commands.Contains("coop.hosting.stop_if_empty"));
             Assert.Same(container.Resolve<IServerJoinAdmission>(), container.Resolve<IServerJoinAdmission>());
             Assert.Equal(ServerShutdownPhase.Idle, container.Resolve<IServerShutdownCoordinator>().Phase);

@@ -368,6 +368,7 @@ Ask the server owner to add you. -->
     <string id="str_coop_connection_patch_type_load_failed" text="无法从{NAME} {VERSION}加载类型。" /> <!-- Could not load a type from {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_type_load_failed_at" text="无法从位于{LOCATION}的{NAME} {VERSION}加载类型。" /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_player_blacklisted" text="你已被此服务器封禁。" /> <!-- You are banned from this server. -->
+    <string id="str_coop_connection_player_kicked" text="你已被踢出此服务器。" /> <!-- You were kicked from this server. -->
     <string id="str_coop_connection_preparing_save_data" text="正在准备主机存档数据……" /> <!-- Preparing host save data... -->
     <string id="str_coop_connection_registering_campaign_objects" text="正在注册战役对象……" /> <!-- Registering campaign objects... -->
     <string id="str_coop_connection_registering_player_control" text="正在注册玩家控制权……" /> <!-- Registering player control... -->

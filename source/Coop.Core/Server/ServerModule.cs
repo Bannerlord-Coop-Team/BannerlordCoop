@@ -120,6 +120,7 @@ public class ServerModule : CommonModule
         builder.RegisterType<PlayerAccessCommands.ListCoopCommand>().As<ICoopCommand>().InstancePerDependency();
         builder.RegisterType<PlayerAccessCommands.AddCoopCommand>().As<ICoopCommand>().InstancePerDependency();
         builder.RegisterType<PlayerAccessCommands.RemoveCoopCommand>().As<ICoopCommand>().InstancePerDependency();
+        builder.RegisterType<PlayerAccessCommands.KickCoopCommand>().As<ICoopCommand>().InstancePerDependency();
 
         builder.RegisterType<MissionManager>()
             .As<IMissionManager>()

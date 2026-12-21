@@ -368,6 +368,7 @@ Ask the server owner to add you. -->
     <string id="str_coop_connection_patch_type_load_failed" text="{NAME} {VERSION}에서 형식을 불러올 수 없습니다." /> <!-- Could not load a type from {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_type_load_failed_at" text="{LOCATION}의 {NAME} {VERSION}에서 형식을 불러올 수 없습니다." /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_player_blacklisted" text="이 서버에서 차단되었습니다." /> <!-- You are banned from this server. -->
+    <string id="str_coop_connection_player_kicked" text="이 서버에서 추방되었습니다." /> <!-- You were kicked from this server. -->
     <string id="str_coop_connection_preparing_save_data" text="호스트 저장 데이터를 준비하는 중..." /> <!-- Preparing host save data... -->
     <string id="str_coop_connection_registering_campaign_objects" text="캠페인 객체 등록 중..." /> <!-- Registering campaign objects... -->
     <string id="str_coop_connection_registering_player_control" text="플레이어 제어 등록 중..." /> <!-- Registering player control... -->

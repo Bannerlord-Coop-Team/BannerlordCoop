@@ -17,6 +17,7 @@ internal static class DisconnectReasons
     public const string PlayerBlacklisted = "PlayerBlacklisted";
     public const string NotWhitelisted = "NotWhitelisted";
     public const string AccessListUnreadable = "AccessListUnreadable";
+    public const string PlayerKicked = "PlayerKicked";
 
     /// <summary>The longest owner's reason a code carries, so the longest code with it fits
     /// <see cref="PeerTerminator.MaxReasonLength"/>.</summary>

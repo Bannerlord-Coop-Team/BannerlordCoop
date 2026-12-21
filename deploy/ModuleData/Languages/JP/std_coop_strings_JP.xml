@@ -368,6 +368,7 @@ Ask the server owner to add you. -->
     <string id="str_coop_connection_patch_type_load_failed" text="{NAME} {VERSION}から型を読み込めませんでした。" /> <!-- Could not load a type from {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_type_load_failed_at" text="{LOCATION}にある{NAME} {VERSION}から型を読み込めませんでした。" /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_player_blacklisted" text="あなたはこのサーバーからBANされています。" /> <!-- You are banned from this server. -->
+    <string id="str_coop_connection_player_kicked" text="このサーバーからキックされました。" /> <!-- You were kicked from this server. -->
     <string id="str_coop_connection_preparing_save_data" text="ホストのセーブデータを準備しています..." /> <!-- Preparing host save data... -->
     <string id="str_coop_connection_registering_campaign_objects" text="キャンペーンのオブジェクトを登録しています..." /> <!-- Registering campaign objects... -->
     <string id="str_coop_connection_registering_player_control" text="プレイヤーの操作を登録しています..." /> <!-- Registering player control... -->

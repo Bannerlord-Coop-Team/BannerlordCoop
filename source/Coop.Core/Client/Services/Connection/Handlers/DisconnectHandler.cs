@@ -85,6 +85,8 @@ internal class DisconnectHandler : IHandler
             case DisconnectReasons.NotWhitelisted:
                 return new TextObject("{=str_coop_connection_not_whitelisted}" +
                     "This server only lets in players on its whitelist.\nAsk the server owner to add you.");
+            case DisconnectReasons.PlayerKicked:
+                return WithReason(new TextObject("{=str_coop_connection_player_kicked}You were kicked from this server."), detail);
             case DisconnectReasons.AccessListUnreadable:
                 return new TextObject("{=str_coop_connection_access_list_unreadable}" +
                     "The server's player list can't be read right now.\nAsk the server owner.");

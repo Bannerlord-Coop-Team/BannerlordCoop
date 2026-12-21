@@ -368,6 +368,7 @@ Ask the server owner to add you. -->
     <string id="str_coop_connection_patch_type_load_failed" text="Ein Typ aus {NAME} {VERSION} konnte nicht geladen werden." /> <!-- Could not load a type from {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_type_load_failed_at" text="Ein Typ aus {NAME} {VERSION} konnte unter {LOCATION} nicht geladen werden." /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_player_blacklisted" text="Ihr seid von diesem Server gebannt." /> <!-- You are banned from this server. -->
+    <string id="str_coop_connection_player_kicked" text="Ihr wurdet von diesem Server geworfen." /> <!-- You were kicked from this server. -->
     <string id="str_coop_connection_preparing_save_data" text="Spielstanddaten des Hosts werden vorbereitet..." /> <!-- Preparing host save data... -->
     <string id="str_coop_connection_registering_campaign_objects" text="Kampagnenobjekte werden registriert..." /> <!-- Registering campaign objects... -->
     <string id="str_coop_connection_registering_player_control" text="Spielersteuerung wird registriert..." /> <!-- Registering player control... -->
