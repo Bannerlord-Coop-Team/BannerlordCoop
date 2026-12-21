@@ -1,7 +1,5 @@
-﻿using Common.Network;
-using Coop.Api.Commands;
+﻿using Coop.Api.Commands;
 using Coop.Core.Common.Network;
-using GameInterface.Services.Players;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -198,13 +196,11 @@ public static class PlayerAccessCommands
     // Under coop.server, beside shutdown, since it acts on the running server and leaves the coop.access lists alone.
     public sealed class KickCoopCommand : ICoopCommand
     {
-        private readonly IPlayerManager playerManager;
-        private readonly IPeerTerminator peerTerminator;
+        private readonly IPlayerAccessControl accessControl;
 
-        public KickCoopCommand(IPlayerManager playerManager, IPeerTerminator peerTerminator)
+        public KickCoopCommand(IPlayerAccessControl accessControl)
         {
-            this.playerManager = playerManager;
-            this.peerTerminator = peerTerminator;
+            this.accessControl = accessControl;
         }
 
         public string Prefix => "coop.server";
@@ -223,20 +219,11 @@ public static class PlayerAccessCommands
             string? reason = args.Count > 1 ? args[1] : null;
             if (RefuseLongReason(reason) is CoopCommandResult refused) return refused;
 
-            string? id = ControllerIdListFormat.Normalize(args[0]);
-            if (id == null) return CoopCommandResult.Fail($"'{args[0]}' is not a controller id.");
+            if (ControllerIdListFormat.Normalize(args[0]) == null) return CoopCommandResult.Fail($"'{args[0]}' is not a controller id.");
 
-            string code = DisconnectReasons.WithDetail(DisconnectReasons.PlayerKicked, reason);
-            int kicked = 0;
-            foreach (var online in PlayerAccessControl.ConnectedPlayers(playerManager, id))
-            {
-                peerTerminator.Disconnect(online.Peer, code);
-                kicked++;
-            }
-
-            return kicked == 0
-                ? CoopCommandResult.Fail($"No player with controller id {id} is connected.")
-                : CoopCommandResult.Ok($"Kicked {id}.");
+            return accessControl.Kick(args[0], reason) == 0
+                ? CoopCommandResult.Fail($"No player with controller id {args[0]} is connected.")
+                : CoopCommandResult.Ok($"Kicked {args[0]}.");
         }
     }
 }

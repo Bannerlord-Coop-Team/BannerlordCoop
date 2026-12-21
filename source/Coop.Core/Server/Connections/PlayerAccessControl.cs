@@ -72,6 +72,12 @@ public interface IPlayerAccessControl
     /// When the list changes, a player online with that id is disconnected if they may no longer play.
     /// </summary>
     PlayerAccessChange Remove(PlayerAccessList list, string controllerId);
+
+    /// <summary>
+    /// Disconnects every player online with the id and shows them <paramref name="reason"/> when there is one. Changes
+    /// neither list. Returns how many players were disconnected, which is 0 for an invalid id.
+    /// </summary>
+    int Kick(string controllerId, string? reason);
 }
 
 /// <inheritdoc cref="IPlayerAccessControl"/>
@@ -214,7 +220,7 @@ internal sealed class PlayerAccessControl : IPlayerAccessControl
         if (result != PlayerAccessChange.Changed) return result;
 
         // A change can only deny a player who is online now; one who isn't is checked when they next join.
-        foreach (var online in ConnectedPlayers(playerManager, id))
+        foreach (var online in ConnectedPlayers(id))
         {
             DisconnectIfDenied(online.Peer, online.ControllerId);
         }
@@ -222,9 +228,25 @@ internal sealed class PlayerAccessControl : IPlayerAccessControl
         return result;
     }
 
+    public int Kick(string controllerId, string? reason)
+    {
+        string? id = ControllerIdListFormat.Normalize(controllerId);
+        if (id == null) return 0;
+
+        string code = DisconnectReasons.WithDetail(DisconnectReasons.PlayerKicked, reason);
+        int kicked = 0;
+        foreach (var online in ConnectedPlayers(id))
+        {
+            peerTerminator.Disconnect(online.Peer, code);
+            kicked++;
+        }
+
+        return kicked;
+    }
+
     /// <summary>The players connected under <paramref name="controllerId"/>, an id
     /// <see cref="ControllerIdListFormat.Normalize"/> returned, with the id each one sent.</summary>
-    internal static IEnumerable<(string ControllerId, NetPeer Peer)> ConnectedPlayers(IPlayerManager playerManager, string controllerId)
+    private IEnumerable<(string ControllerId, NetPeer Peer)> ConnectedPlayers(string controllerId)
     {
         // A player is registered under the id they sent, which the lists match once trimmed, so each registration is
         // matched that way.

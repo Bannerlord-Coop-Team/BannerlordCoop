@@ -1,11 +1,6 @@
 ﻿using Common.Commands;
-using Common.Network;
 using Coop.Api.Commands;
 using Coop.Core.Server.Connections;
-using Coop.Tests.Mocks;
-using GameInterface.Services.Players;
-using GameInterface.Services.Players.Data;
-using LiteNetLib;
 using Moq;
 using System;
 using System.Collections.Generic;
@@ -17,8 +12,6 @@ namespace Coop.Tests.Server.Connections;
 public class PlayerAccessCommandsTests
 {
     private const string PlayerId = "76561198000000042";
-    private const string OtherId = "76561198000000043";
-    private const string ThirdId = "76561198000000044";
 
     private readonly Mock<IPlayerAccessControl> accessControl = new Mock<IPlayerAccessControl>(MockBehavior.Strict);
 
@@ -165,68 +158,33 @@ public class PlayerAccessCommandsTests
         Assert.Equal("Unknown list 'greylist'. Use blacklist or whitelist.", result.Output);
     }
 
-    // A kick disconnects each player online under the id, matched once trimmed, with the reason after the code, and
-    // changes no list.
-    [Fact]
-    public void Kick_DisconnectsEachPlayerOnlineWithTheIdAndChangesNoList()
+    [Theory]
+    [InlineData(1, true, "Kicked 76561198000000042.")]
+    [InlineData(0, false, "No player with controller id 76561198000000042 is connected.")]
+    public void Kick_RepliesWithWhetherAnyoneWasOnline(int kicked, bool succeeded, string output)
     {
-        var (playerManager, peerTerminator) = KickSetup(out NetPeer exact, out NetPeer padded);
+        accessControl.Setup(control => control.Kick(PlayerId, "AFK")).Returns(kicked);
 
-        CoopCommandResult result = new PlayerAccessCommands.KickCoopCommand(playerManager.Object, peerTerminator.Object)
+        CoopCommandResult result = new PlayerAccessCommands.KickCoopCommand(accessControl.Object)
             .ProcessCommand(Args(PlayerId, "AFK"));
 
-        Assert.True(result.Succeeded);
-        Assert.Equal("Kicked 76561198000000042.", result.Output);
-        peerTerminator.Verify(terminator => terminator.Disconnect(exact, "PlayerKicked:AFK"), Times.Once);
-        peerTerminator.Verify(terminator => terminator.Disconnect(padded, "PlayerKicked:AFK"), Times.Once);
-        peerTerminator.VerifyNoOtherCalls();
+        Assert.Equal(succeeded, result.Succeeded);
+        Assert.Equal(output, result.Output);
+        accessControl.Verify(control => control.Kick(PlayerId, "AFK"), Times.Once);
         accessControl.VerifyNoOtherCalls();
     }
 
-    [Fact]
-    public void Kick_NoReason_SendsTheCodeAlone()
+    [Theory]
+    [InlineData("765611980\u000100000042", 1, "'765611980\u000100000042' is not a controller id.")]
+    [InlineData(PlayerId, 101, "A reason can be at most 100 characters.")]
+    public void Kick_InvalidIdOrTooLongAReason_KicksNobody(string controllerId, int reasonLength, string output)
     {
-        var (playerManager, peerTerminator) = KickSetup(out NetPeer exact, out _);
+        CoopCommandResult result = new PlayerAccessCommands.KickCoopCommand(accessControl.Object)
+            .ProcessCommand(Args(controllerId, new string('x', reasonLength)));
 
-        new PlayerAccessCommands.KickCoopCommand(playerManager.Object, peerTerminator.Object).ProcessCommand(Args(PlayerId));
-
-        peerTerminator.Verify(terminator => terminator.Disconnect(exact, "PlayerKicked"), Times.Once);
-    }
-
-    [Fact]
-    public void Kick_NobodyOnlineOrTooLongAReason_DisconnectsNobody()
-    {
-        var (playerManager, peerTerminator) = KickSetup(out _, out _);
-        var command = new PlayerAccessCommands.KickCoopCommand(playerManager.Object, peerTerminator.Object);
-
-        CoopCommandResult offline = command.ProcessCommand(Args(OtherId));
-        CoopCommandResult tooLong = command.ProcessCommand(Args(PlayerId, new string('x', 101)));
-
-        Assert.False(offline.Succeeded);
-        Assert.Equal("No player with controller id 76561198000000043 is connected.", offline.Output);
-        Assert.False(tooLong.Succeeded);
-        Assert.Equal("A reason can be at most 100 characters.", tooLong.Output);
-        peerTerminator.VerifyNoOtherCalls();
-    }
-
-    // Two players online under the id, one registered with a trailing no-break space, and one under another id.
-    private static (Mock<IPlayerManager>, Mock<IPeerTerminator>) KickSetup(out NetPeer exact, out NetPeer padded)
-    {
-        var playerManager = new Mock<IPlayerManager>();
-        var players = new List<Player>();
-        playerManager.Setup(manager => manager.Players).Returns(players);
-        exact = AddOnline(playerManager, players, PlayerId, "127.0.0.1");
-        padded = AddOnline(playerManager, players, PlayerId + "\u00a0", "127.0.0.2");
-        AddOnline(playerManager, players, ThirdId, "127.0.0.3");
-        return (playerManager, new Mock<IPeerTerminator>());
-    }
-
-    private static NetPeer AddOnline(Mock<IPlayerManager> playerManager, List<Player> players, string controllerId, string address)
-    {
-        NetPeer peer = new TestNetwork().CreatePeer(address);
-        players.Add(new Player(controllerId, "hero " + controllerId, "party " + controllerId, "clan", "character"));
-        playerManager.Setup(manager => manager.TryGetCurrentConnectedPeer(controllerId, out peer)).Returns(true);
-        return peer;
+        Assert.False(result.Succeeded);
+        Assert.Equal(output, result.Output);
+        accessControl.VerifyNoOtherCalls();
     }
 
     private static ICoopCommandArgs Args(params string[] values) => new CoopCommandArgsFactory().FromValues(values);

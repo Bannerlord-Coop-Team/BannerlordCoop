@@ -517,6 +517,29 @@ public sealed class PlayerAccessControlTests : IDisposable
         peerTerminator.Verify(terminator => terminator.Disconnect(peer, "PlayerBlacklisted:" + reason), Times.Once);
     }
 
+    // A kick disconnects each player online under the id, matched once trimmed, with the reason after the code, and
+    // changes no list.
+    [Fact]
+    public void Kick_DisconnectsEachOnlinePlayerWithTheIdAndChangesNoList()
+    {
+        NetPeer exact = SetUpOnlinePeer(PlayerId);
+        NetPeer padded = SetUpOnlinePeer(PlayerId + "\u00a0");
+        SetUpOnlinePeer(OtherId);
+        var accessControl = Create();
+
+        Assert.Equal(2, accessControl.Kick(" " + PlayerId, "AFK"));
+        Assert.Equal(1, accessControl.Kick(OtherId, null));
+        Assert.Equal(0, accessControl.Kick(ThirdId, "AFK"));
+        Assert.Equal(0, accessControl.Kick("   ", "AFK"));
+
+        peerTerminator.Verify(terminator => terminator.Disconnect(exact, "PlayerKicked:AFK"), Times.Once);
+        peerTerminator.Verify(terminator => terminator.Disconnect(padded, "PlayerKicked:AFK"), Times.Once);
+        peerTerminator.Verify(terminator => terminator.Disconnect(It.IsAny<NetPeer>(), "PlayerKicked"), Times.Once);
+        peerTerminator.VerifyNoOtherCalls();
+        Assert.False(File.Exists(BlacklistFile));
+        Assert.False(File.Exists(WhitelistFile));
+    }
+
     private void AssertDisconnectedOffTheWhitelist(string expectedReason)
     {
         WriteList(WhitelistFile, OtherId);
