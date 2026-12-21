@@ -59,11 +59,11 @@ public static class PlayerAccessCommands
     }
 
     // coop.access.list <blacklist|whitelist>
-    public sealed class ListCommand : ICoopCommand
+    public sealed class ListCoopCommand : ICoopCommand
     {
         private readonly IPlayerAccessControl accessControl;
 
-        public ListCommand(IPlayerAccessControl accessControl)
+        public ListCoopCommand(IPlayerAccessControl accessControl)
         {
             this.accessControl = accessControl;
         }
@@ -93,11 +93,11 @@ public static class PlayerAccessCommands
     }
 
     // coop.access.add <blacklist|whitelist> <controller_id>
-    public sealed class AddCommand : ICoopCommand
+    public sealed class AddCoopCommand : ICoopCommand
     {
         private readonly IPlayerAccessControl accessControl;
 
-        public AddCommand(IPlayerAccessControl accessControl)
+        public AddCoopCommand(IPlayerAccessControl accessControl)
         {
             this.accessControl = accessControl;
         }
@@ -129,11 +129,11 @@ public static class PlayerAccessCommands
     }
 
     // coop.access.remove <blacklist|whitelist> <controller_id>
-    public sealed class RemoveCommand : ICoopCommand
+    public sealed class RemoveCoopCommand : ICoopCommand
     {
         private readonly IPlayerAccessControl accessControl;
 
-        public RemoveCommand(IPlayerAccessControl accessControl)
+        public RemoveCoopCommand(IPlayerAccessControl accessControl)
         {
             this.accessControl = accessControl;
         }

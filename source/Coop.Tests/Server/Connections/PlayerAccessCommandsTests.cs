@@ -23,7 +23,7 @@ public class PlayerAccessCommandsTests
     {
         accessControl.Setup(control => control.Add(PlayerAccessList.Blacklist, PlayerId)).Returns(change);
 
-        CoopCommandResult result = new PlayerAccessCommands.AddCommand(accessControl.Object)
+        CoopCommandResult result = new PlayerAccessCommands.AddCoopCommand(accessControl.Object)
             .ProcessCommand(Args("Blacklist", PlayerId));
 
         Assert.Equal(succeeded, result.Succeeded);
@@ -34,12 +34,12 @@ public class PlayerAccessCommandsTests
 
     // An id with a control character inside gets past the console's argument check, but it is no controller id.
     [Fact]
-    public void Add_AnIdWithAControlCharacter_IsRefused()
+    public void Add_InvalidId_RepliesThatItIsNotAControllerId()
     {
         const string badId = "765611980\u000100000042";
         accessControl.Setup(control => control.Add(PlayerAccessList.Blacklist, badId)).Returns(PlayerAccessChange.InvalidId);
 
-        CoopCommandResult result = new PlayerAccessCommands.AddCommand(accessControl.Object)
+        CoopCommandResult result = new PlayerAccessCommands.AddCoopCommand(accessControl.Object)
             .ProcessCommand(Args("blacklist", badId));
 
         Assert.False(result.Succeeded);
@@ -51,7 +51,7 @@ public class PlayerAccessCommandsTests
     {
         accessControl.Setup(control => control.Remove(PlayerAccessList.Whitelist, PlayerId)).Returns(PlayerAccessChange.Changed);
 
-        CoopCommandResult result = new PlayerAccessCommands.RemoveCommand(accessControl.Object)
+        CoopCommandResult result = new PlayerAccessCommands.RemoveCoopCommand(accessControl.Object)
             .ProcessCommand(Args("WHITELIST", PlayerId));
 
         Assert.True(result.Succeeded);
@@ -66,7 +66,7 @@ public class PlayerAccessCommandsTests
         accessControl.SetupSequence(control => control.GetIds(PlayerAccessList.Whitelist))
             .Returns(new[] { "a", "b" })
             .Returns(Array.Empty<string>());
-        var command = new PlayerAccessCommands.ListCommand(accessControl.Object);
+        var command = new PlayerAccessCommands.ListCoopCommand(accessControl.Object);
 
         CoopCommandResult listed = command.ProcessCommand(Args("whitelist"));
         CoopCommandResult empty = command.ProcessCommand(Args("whitelist"));
@@ -83,7 +83,7 @@ public class PlayerAccessCommandsTests
     {
         accessControl.Setup(control => control.GetIds(PlayerAccessList.Blacklist)).Returns((IReadOnlyList<string>?)null);
 
-        CoopCommandResult result = new PlayerAccessCommands.ListCommand(accessControl.Object)
+        CoopCommandResult result = new PlayerAccessCommands.ListCoopCommand(accessControl.Object)
             .ProcessCommand(Args("blacklist"));
 
         Assert.False(result.Succeeded);
@@ -93,7 +93,7 @@ public class PlayerAccessCommandsTests
     [Fact]
     public void Remove_UnknownList_FailsWithoutChangingAnything()
     {
-        CoopCommandResult result = new PlayerAccessCommands.RemoveCommand(accessControl.Object)
+        CoopCommandResult result = new PlayerAccessCommands.RemoveCoopCommand(accessControl.Object)
             .ProcessCommand(Args("greylist", PlayerId));
 
         Assert.False(result.Succeeded);

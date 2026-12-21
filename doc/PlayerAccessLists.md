@@ -33,7 +33,7 @@ Edit the lists from the server console. The list name is `blacklist` or `whiteli
 - `coop.access.add <list> <controller_id>` adds an id.
 - `coop.access.remove <list> <controller_id>` removes an id.
 
-When an add or remove changes a list, that player is disconnected if they are online and no longer allowed to play.
+When an add or remove changes a list, that player is disconnected if they are online and no longer allowed to play. A command saves the file again with only `controllerIds` and the names of listed ids, so anything else, such as a `steamIds` list or a name for an id that isn't listed, is removed.
 
 Each join checks the blacklist first and, if it lets the player in, the whitelist while it is on. A list is read again once its last modified time changed, its last read failed or, for the blacklist, `player-blacklist.json` was created or deleted, so you can also edit them by hand without a restart. `coop.access.add` and `coop.access.remove` with a valid list name and id always read the file again first. A hand edit does not disconnect anyone who is already online.
 
