@@ -305,7 +305,7 @@ namespace Coop.Tests.Server.Connections.States
         }
 
         [Fact]
-        public void NetworkTransferNewHero_DeniedWhileCreating_DisconnectsBeforeUnpacking()
+        public void NetworkTransferNewHero_DeniedWhileCreating_StopsBeforeUnpacking()
         {
             // Arrange — the player was let in, then blacklisted or taken off the whitelist while creating a hero,
             // when no peer was bound yet for the change to disconnect.

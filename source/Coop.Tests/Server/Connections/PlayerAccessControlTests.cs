@@ -91,8 +91,8 @@ public sealed class PlayerAccessControlTests : IDisposable
     [InlineData("{\"controllerIds\":[],\"steamIds\":\"76561198000000042\"}")]
     [InlineData("{\"controllerIds\":[],\"steamIds\":[\"76561198000000042\",7]}")]
     [InlineData("{\"controllerIds\":[],\"entries\":[{\"controllerId\":\"76561198000000042\",\"heroName\":7}]}")]
-    // Two keys that can't be decoded may be a repeat the lookups never see, so a strictly read file fails on them.
-    [InlineData("{\"controllerIds\":[],\"entries\":[{\"heroNam\\ud800\":\"old\",\"heroNam\\ud800\":\"new\",\"controllerId\":\"76561198000000042\",\"heroName\":\"Aldric\"}]}")]
+    // A key of an entry that can't be decoded may be one the reader needs.
+    [InlineData("{\"controllerIds\":[],\"entries\":[{\"heroNam\\ud800\":\"old\",\"controllerId\":\"76561198000000042\"}]}")]
     // A key repeated inside an entry, where the reader would keep only the last one.
     [InlineData("{\"controllerIds\":[\"76561198000000043\"],\"entries\":[{\"controllerId\":\"76561198000000043\",\"heroName\":\"Aldric\",\"heroName\":\"Brand\"}]}")]
     [InlineData("{\"controllerIds\":[76561198000000043]}")]
