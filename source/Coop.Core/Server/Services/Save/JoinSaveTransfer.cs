@@ -12,7 +12,6 @@ using GameInterface.Services.CampaignService.Data;
 using GameInterface.Services.CampaignService.Interfaces;
 using GameInterface.Services.Caravans;
 using GameInterface.Services.Clans;
-using GameInterface.Services.Companions;
 using GameInterface.Services.Heroes;
 using GameInterface.Services.Heroes.Interfaces;
 using GameInterface.Services.Inventory;
@@ -248,7 +247,6 @@ internal sealed class JoinSaveTransfer : IJoinSaveTransfer
             HeldLootShipIds = heldLootShipIds,
             ViewDataPlayerData = Clone(session?.ViewDataPlayerData),
             BloodFeudPlayerData = Clone(session?.BloodFeudPlayerData),
-            CompanionPlayerData = Clone(session?.CompanionPlayerData),
         };
     }
 
@@ -302,8 +300,7 @@ internal sealed class JoinSaveTransfer : IJoinSaveTransfer
                 chunkIndex == 0 ? snapshot.OrderOfBattlePlayerData : null,
                 chunkIndex == 0 ? snapshot.HeldLootShipIds : null,
                 chunkIndex == 0 ? snapshot.ViewDataPlayerData : null,
-                chunkIndex == 0 ? snapshot.BloodFeudPlayerData : null,
-                chunkIndex == 0 ? snapshot.CompanionPlayerData : null);
+                chunkIndex == 0 ? snapshot.BloodFeudPlayerData : null);
 
             network.SendImmediate(peer, chunkPacket);
         }
@@ -335,6 +332,5 @@ internal sealed class JoinSaveTransfer : IJoinSaveTransfer
         public string[] HeldLootShipIds { get; set; }
         public ViewDataPlayerData ViewDataPlayerData { get; set; }
         public BloodFeudPlayerData BloodFeudPlayerData { get; set; }
-        public CompanionPlayerData CompanionPlayerData { get; set; }
     }
 }

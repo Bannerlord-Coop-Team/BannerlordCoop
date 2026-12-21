@@ -12,9 +12,6 @@ public interface ISessionCompanionPlayerDataInterface : IGameAbstraction
     void UpdateGrievance(string playerHeroId, Grievance grievance);
     Dictionary<Hero, Grievance> GetHeroGrievances(string playerHeroId);
     void AddHeroGrievance(string playerHeroId, Grievance grievance);
-    bool TryGetCurrentGrievance(string playerHeroId, out Grievance grievance);
-    void SetCurrentGrievance(string playerHeroId, Grievance grievance);
-    void ClearCurrentGrievance(string playerHeroId);
     CampaignTime GetNextGrievableTimeForComplaintType(string playerHeroId, GrievanceType type);
     void SetNextGrievableTimeForComplaintType(string playerHeroId, GrievanceType type, CampaignTime time);
 }
@@ -69,29 +66,6 @@ internal class SessionCompanionPlayerDataInterface : ISessionCompanionPlayerData
 
         AddPlayerKeys(playerHeroId);
         CompanionPlayerData.PlayerHeroGrievances[playerHeroId].Add(grievanceData.GrievingHeroId, grievanceData);
-    }
-
-    public bool TryGetCurrentGrievance(string playerHeroId, out Grievance grievance)
-    {
-        grievance = null;
-
-        if (!CompanionPlayerData.PlayerCurrentGrievanceData.TryGetValue(playerHeroId, out var currentGrievanceData)) return false;
-
-        if (!grievanceInterface.TryConvertGrievanceDataToGrievance(currentGrievanceData, out grievance)) return false;
-
-        return true;
-    }
-
-    public void SetCurrentGrievance(string playerHeroId, Grievance grievance)
-    {
-        if (!grievanceInterface.TryConvertGrievanceToGrievanceData(grievance, out var grievanceData)) return;
-
-        CompanionPlayerData.PlayerCurrentGrievanceData[playerHeroId] = grievanceData;
-    }
-
-    public void ClearCurrentGrievance(string playerHeroId)
-    {
-        CompanionPlayerData.PlayerCurrentGrievanceData.Remove(playerHeroId);
     }
 
     public CampaignTime GetNextGrievableTimeForComplaintType(string playerHeroId, GrievanceType type)

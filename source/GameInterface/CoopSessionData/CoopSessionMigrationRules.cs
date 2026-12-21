@@ -60,7 +60,6 @@ internal static class CoopSessionMigrationRules
 
         PreserveWithMigration.Add(AccessTools.Property(typeof(HeroMeetingData), nameof(HeroMeetingData.PlayerLastMeetingTimes)));
 
-        PreserveWithMigration.Add(AccessTools.Property(typeof(CompanionPlayerData), nameof(CompanionPlayerData.PlayerCurrentGrievanceData)));
         PreserveWithMigration.Add(AccessTools.Property(typeof(CompanionPlayerData), nameof(CompanionPlayerData.PlayerHeroGrievances)));
         PreserveWithMigration.Add(AccessTools.Property(typeof(CompanionPlayerData), nameof(CompanionPlayerData.PlayerNextGrievableTimeForComplaintType)));
 

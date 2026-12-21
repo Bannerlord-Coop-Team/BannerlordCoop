@@ -33,7 +33,7 @@ public class CompanionGrievanceConversationHoldTests : SyncTestBase
             grievances.SetClientConversationActive(playerHero, true);
             Assert.True(tracker.IsInOwnPartyConversation(playerPartyId));
 
-            grievances.CompanionGrievanceConsequence(playerHero, player.HeroId);
+            grievances.CompanionGrievanceConsequence(playerHero);
             Assert.False(tracker.IsInOwnPartyConversation(playerPartyId));
         });
     }

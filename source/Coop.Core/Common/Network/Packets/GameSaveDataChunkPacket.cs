@@ -4,7 +4,6 @@ using GameInterface.Services.BloodFeuds;
 using GameInterface.Services.CampaignService.Data;
 using GameInterface.Services.Caravans;
 using GameInterface.Services.Clans;
-using GameInterface.Services.Companions;
 using System.Collections.Generic;
 using GameInterface.Services.Heroes;
 using GameInterface.Services.Inventory;
@@ -103,9 +102,6 @@ public readonly struct GameSaveDataChunkPacket : IPacket
     [ProtoMember(24)]
     public readonly BloodFeudPlayerData BloodFeudPlayerData;
 
-    [ProtoMember(25)]
-    public readonly CompanionPlayerData CompanionPlayerData;
-
     public GameSaveDataChunkPacket(
         int transferId,
         int chunkIndex,
@@ -130,8 +126,7 @@ public readonly struct GameSaveDataChunkPacket : IPacket
         OrderOfBattlePlayerData orderOfBattlePlayerData = null,
         string[] heldLootShipIds = null,
         ViewDataPlayerData viewDataPlayerData = null,
-        BloodFeudPlayerData bloodFeudPlayerData = null,
-        CompanionPlayerData companionPlayerData = null)
+        BloodFeudPlayerData bloodFeudPlayerData = null)
     {
         TransferId = transferId;
         ChunkIndex = chunkIndex;
@@ -157,6 +152,5 @@ public readonly struct GameSaveDataChunkPacket : IPacket
         HeldLootShipIds = heldLootShipIds;
         ViewDataPlayerData = viewDataPlayerData;
         BloodFeudPlayerData = bloodFeudPlayerData;
-        CompanionPlayerData = companionPlayerData;
     }
 }

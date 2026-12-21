@@ -76,6 +76,7 @@ internal class CompanionGrievanceBehaviorPatches
     {
         var message = new GrievanceConsequence(Hero.MainHero, GrievanceConsequenceType.Accept);
         MessageBroker.Instance.Publish(__instance, message);
+        __instance._currentGrievance = null;
 
         return false;
     }
@@ -86,6 +87,7 @@ internal class CompanionGrievanceBehaviorPatches
     {
         var message = new GrievanceConsequence(Hero.MainHero, GrievanceConsequenceType.Repeated);
         MessageBroker.Instance.Publish(__instance, message);
+        __instance._currentGrievance = null;
 
         return false;
     }
@@ -96,6 +98,7 @@ internal class CompanionGrievanceBehaviorPatches
     {
         var message = new GrievanceConsequence(Hero.MainHero, GrievanceConsequenceType.Rejected);
         MessageBroker.Instance.Publish(__instance, message);
+        __instance._currentGrievance = null;
 
         return false;
     }

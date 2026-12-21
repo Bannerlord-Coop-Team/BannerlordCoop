@@ -17,21 +17,15 @@ public class CompanionPlayerData
     [ProtoMember(1)]
     public Dictionary<string, Dictionary<string, GrievanceData>> PlayerHeroGrievances { get; }
 
-    // Dictionary<PlayerHeroId, CurrentGrievanceData>
-    [ProtoMember(2)]
-    public Dictionary<string, GrievanceData> PlayerCurrentGrievanceData { get; }
-
     // Dictionary<PlayerHeroId, Dictionary<GrievanceType, numTicks>>
-    [ProtoMember(3)]
+    [ProtoMember(2)]
     public Dictionary<string, Dictionary<GrievanceType, long>> PlayerNextGrievableTimeForComplaintType { get; }
 
     public CompanionPlayerData(
         Dictionary<string, Dictionary<string, GrievanceData>> playerHeroGrievances,
-        Dictionary<string, GrievanceData> playerCurrentGrievanceData,
         Dictionary<string, Dictionary<GrievanceType, long>> playerNextGrievableTimeForComplaintType)
     {
         PlayerHeroGrievances = playerHeroGrievances;
-        PlayerCurrentGrievanceData = playerCurrentGrievanceData;
         PlayerNextGrievableTimeForComplaintType = playerNextGrievableTimeForComplaintType;
     }
 }

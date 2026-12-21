@@ -70,19 +70,13 @@ public interface ICompanionGrievanceBehaviorInterface : IGameAbstraction
     /// [Server]
     /// Replacement for CompanionGrievanceBehavior.companion_grievance_consequence
     /// </summary>
-    void CompanionGrievanceConsequence(Hero playerHero, string playerHeroId);
+    void CompanionGrievanceConsequence(Hero playerHero);
 
     /// <summary>
     /// [Server]
     /// Replacement for CompanionGrievanceBehavior.companion_grievance_rejected_consequence
     /// </summary>
-    void CompanionGrievanceRejectedConsequence(Hero playerHero, string playerHeroId);
-
-    /// <summary>
-    /// [Client]
-    /// Final part of dialogue consequences used to clear current grievance locally
-    /// </summary>
-    void ClearCurrentGrievance();
+    void CompanionGrievanceRejectedConsequence(Hero playerHero);
 
     /// <summary>
     /// [Server/Client]
@@ -136,7 +130,7 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
             {
                 if (pendingConversation.Grievance.GrievingHero.PartyBelongedTo != playerHero.PartyBelongedTo)
                 {
-                    EndPendingConversation(playerHero);
+                    TryEndPendingConversation(playerHero, out _);
                     continue;
                 }
                 if (pendingConversation.HeldPartyId == null && AvailableForGrievanceConversation(playerHero))
@@ -157,8 +151,6 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
                 var grievance = heroGrievance.Value;
                 if (grievance.GrievingHero.PartyBelongedTo == playerHero.PartyBelongedTo && grievance.HaveGrievance)
                 {
-                    sessionCompanionPlayerDataInterface.SetCurrentGrievance(playerHeroId, grievance);
-
                     // Send message to client to try open a conversation and add to pending conversations
                     messageBroker.Publish(this, new OpenGrievanceConversation(playerHero, grievance));
 
@@ -300,11 +292,9 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
 
     public void CompanionGrievanceAcceptedConsequence(Hero playerHero, string playerHeroId)
     {
-        EndPendingConversation(playerHero);
+        if (!TryEndPendingConversation(playerHero, out var currentGrievance)) return;
 
         var heroGrievances = sessionCompanionPlayerDataInterface.GetHeroGrievances(playerHeroId);
-        if (!sessionCompanionPlayerDataInterface.TryGetCurrentGrievance(playerHeroId, out var currentGrievance)) return;
-
         if (heroGrievances.TryGetValue(currentGrievance.GrievingHero, out var grievance))
         {
             grievance.HasBeenSettled = true;
@@ -314,38 +304,24 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
                 ChangeRelationAction.ApplyRelationChangeBetweenHeroes(playerHero, currentGrievance.GrievingHero, 10, true);
             }
         }
-        sessionCompanionPlayerDataInterface.ClearCurrentGrievance(playerHeroId);
     }
 
-    public void CompanionGrievanceConsequence(Hero playerHero, string playerHeroId)
+    public void CompanionGrievanceConsequence(Hero playerHero)
     {
-        EndPendingConversation(playerHero);
-
-        if (!sessionCompanionPlayerDataInterface.TryGetCurrentGrievance(playerHeroId, out var currentGrievance)) return;
+        if (!TryEndPendingConversation(playerHero, out var currentGrievance)) return;
 
         if (currentGrievance.Count > 1)
         {
             int relationChange = currentGrievance.HasBeenSettled ? -5 : -2;
             ChangeRelationAction.ApplyRelationChangeBetweenHeroes(playerHero, currentGrievance.GrievingHero, relationChange, true);
         }
-        sessionCompanionPlayerDataInterface.ClearCurrentGrievance(playerHeroId);
     }
 
-    public void CompanionGrievanceRejectedConsequence(Hero playerHero, string playerHeroId)
+    public void CompanionGrievanceRejectedConsequence(Hero playerHero)
     {
-        EndPendingConversation(playerHero);
-
-        if (!sessionCompanionPlayerDataInterface.TryGetCurrentGrievance(playerHeroId, out var currentGrievance)) return;
+        if (!TryEndPendingConversation(playerHero, out var currentGrievance)) return;
 
         ChangeRelationAction.ApplyRelationChangeBetweenHeroes(playerHero, currentGrievance.GrievingHero, -15, true);
-        sessionCompanionPlayerDataInterface.ClearCurrentGrievance(playerHeroId);
-    }
-
-    public void ClearCurrentGrievance()
-    {
-        if (!TryGetCompanionGrievanceBehavior(out var companionGrievanceBehavior)) return;
-
-        companionGrievanceBehavior._currentGrievance = null;
     }
 
     private bool AvailableForGrievanceConversation(Hero playerHero)
@@ -372,12 +348,15 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
         return missionMembershipRegistry?.IsControllerInMission(controlledObject.ObjectControllerId) != true;
     }
 
-    private void EndPendingConversation(Hero playerHero)
+    private bool TryEndPendingConversation(Hero playerHero, out Grievance grievance)
     {
-        if (!pendingConversations.TryGetValue(playerHero, out var pendingConversation)) return;
+        grievance = null;
+        if (!pendingConversations.TryGetValue(playerHero, out var pendingConversation)) return false;
 
         pendingConversations.Remove(playerHero);
         conversationPartyTracker.EndOwnPartyConversation(pendingConversation.HeldPartyId);
+        grievance = pendingConversation.Grievance;
+        return true;
     }
 
     public bool TryGetCompanionGrievanceBehavior(out CompanionGrievanceBehavior companionGrievanceBehavior)

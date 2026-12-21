@@ -152,6 +152,6 @@ public class CoopSession : ICoopSession
         IncidentsPlayerData = incidentsPlayerData ?? new IncidentsPlayerData(new(), new(), new(), new(), new());
         ViewDataPlayerData = viewDataPlayerData ?? new ViewDataPlayerData(new());
         BloodFeudPlayerData = bloodFeudPlayerData ?? new BloodFeudPlayerData(new(), new(), new());
-        CompanionPlayerData = companionPlayerData ?? new CompanionPlayerData(new(), new(), new());
+        CompanionPlayerData = companionPlayerData ?? new CompanionPlayerData(new(), new());
     }
 }

@@ -7,7 +7,6 @@ using GameInterface.Services.Companions.Interfaces;
 using GameInterface.Services.Companions.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
-using LiteNetLib;
 using Serilog;
 using TaleWorlds.CampaignSystem;
 
@@ -45,8 +44,6 @@ internal class CompanionGrievanceBehaviorHandler : IHandler
 
         messageBroker.Subscribe<GrievanceConsequence>(Handle_GrievanceConsequence);
         messageBroker.Subscribe<NetworkGrievanceConsequence>(Handle_NetworkGrievanceConsequence);
-
-        messageBroker.Subscribe<NetworkClearCurrentGrievance>(Handle_NetworkClearCurrentGrievance);
     }
 
     public void Dispose()
@@ -57,8 +54,6 @@ internal class CompanionGrievanceBehaviorHandler : IHandler
 
         messageBroker.Unsubscribe<GrievanceConsequence>(Handle_GrievanceConsequence);
         messageBroker.Unsubscribe<NetworkGrievanceConsequence>(Handle_NetworkGrievanceConsequence);
-
-        messageBroker.Unsubscribe<NetworkClearCurrentGrievance>(Handle_NetworkClearCurrentGrievance);
     }
 
     private void Handle_OpenGrievanceConversation(MessagePayload<OpenGrievanceConversation> obj)
@@ -123,21 +118,12 @@ internal class CompanionGrievanceBehaviorHandler : IHandler
                     companionGrievanceBehaviorInterface.CompanionGrievanceAcceptedConsequence(mainHero, data.MainHeroId);
                     break;
                 case GrievanceConsequenceType.Repeated:
-                    companionGrievanceBehaviorInterface.CompanionGrievanceConsequence(mainHero, data.MainHeroId);
+                    companionGrievanceBehaviorInterface.CompanionGrievanceConsequence(mainHero);
                     break;
                 case GrievanceConsequenceType.Rejected:
-                    companionGrievanceBehaviorInterface.CompanionGrievanceRejectedConsequence(mainHero, data.MainHeroId);
+                    companionGrievanceBehaviorInterface.CompanionGrievanceRejectedConsequence(mainHero);
                     break;
             }
-            network.Send(obj.Who as NetPeer, new NetworkClearCurrentGrievance());
-        });
-    }
-
-    private void Handle_NetworkClearCurrentGrievance(MessagePayload<NetworkClearCurrentGrievance> obj)
-    {
-        GameThread.RunSafe(() =>
-        {
-            companionGrievanceBehaviorInterface.ClearCurrentGrievance();
         });
     }
 }

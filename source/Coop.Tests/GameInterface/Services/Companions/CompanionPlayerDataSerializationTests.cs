@@ -49,8 +49,6 @@ public class CompanionPlayerDataSerializationTests
         {
             ["companion_1"] = new GrievanceData(true, "companion_1", 78691296244235L, GrievanceType.NoWage, false, 2),
         };
-        data.PlayerCurrentGrievanceData["Hero_Player1"] =
-            new GrievanceData(true, "companion_1", 78691296244235L, GrievanceType.NoWage, false, 2);
         data.PlayerNextGrievableTimeForComplaintType["Hero_Player1"] = new()
         {
             [GrievanceType.VillageRaided] = 78691300000000L,
@@ -61,7 +59,6 @@ public class CompanionPlayerDataSerializationTests
     private static void AssertMatchesCreatedSession(CompanionPlayerData data)
     {
         AssertGrievance(data.PlayerHeroGrievances["Hero_Player1"]["companion_1"]);
-        AssertGrievance(data.PlayerCurrentGrievanceData["Hero_Player1"]);
         Assert.Equal(78691300000000L, data.PlayerNextGrievableTimeForComplaintType["Hero_Player1"][GrievanceType.VillageRaided]);
     }
 

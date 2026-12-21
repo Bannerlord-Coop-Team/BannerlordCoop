@@ -24,9 +24,6 @@ internal readonly struct NetworkGrievanceConsequence : ICommand
 }
 
 [ProtoContract(SkipConstructor = true)]
-internal readonly struct NetworkClearCurrentGrievance : ICommand { }
-
-[ProtoContract(SkipConstructor = true)]
 internal readonly struct NetworkOpenGrievanceConversation : ICommand
 {
     [ProtoMember(1)]
