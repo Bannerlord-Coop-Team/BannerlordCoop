@@ -20,7 +20,7 @@ public static class PlayerAccessCommands
     // The console joins one double-quoted value and reads \" in it as a quote and \\ as a backslash.
     private static readonly string ReasonRules =
         "Put it in double quotes if it has spaces, and write a double quote in it as \\\" and a backslash as \\\\. " +
-        $"At most {DisconnectReasons.MaxDetailLength} characters, so the server never cuts it.";
+        $"At most {DisconnectReasons.MaxDetailLength} characters, many emoji counting as two, so the server never cuts it.";
 
     private static readonly IExpectedArgs BanReasonArg = new ExpectedArgs(
         "reason",
