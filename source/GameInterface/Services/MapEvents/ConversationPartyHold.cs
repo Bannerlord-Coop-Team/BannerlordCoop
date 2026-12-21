@@ -1,4 +1,4 @@
-using GameInterface.Services.ObjectManager;
+﻿using GameInterface.Services.ObjectManager;
 using GameInterface.Localization;
 using System;
 using TaleWorlds.CampaignSystem;
@@ -98,7 +98,8 @@ internal static class ConversationPartyHold
         ai.DisableAi();
     }
 
-    /// <summary>Stops the party in place, keeping its settlement route when asked to.</summary>`r`n    private static void StopMovement(MobileParty party, bool preserveSettlementRoute)
+    /// <summary>Stops the party in place, keeping its settlement route when asked to.</summary>
+    private static void StopMovement(MobileParty party, bool preserveSettlementRoute)
     {
         // A besieger is already stationary; SetMoveModeHold clears BesiegeSettlement and vanilla evicts it next tick.
         if (party.BesiegerCamp != null) return;
