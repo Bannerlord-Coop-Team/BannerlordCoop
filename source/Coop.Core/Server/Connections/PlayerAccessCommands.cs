@@ -115,7 +115,7 @@ public static class PlayerAccessCommands
                 $"Added {args[1]} to the {listName}.",
                 reason == null
                     ? $"{args[1]} is already on the {listName}."
-                    : $"{args[1]} is already on the {listName}, so its reason is unchanged. Remove it and add it again to change the reason.");
+                    : $"{args[1]} is already on the {listName}, so its reason is unchanged. To change it, edit its reason in the blacklist file.");
         }
     }
 

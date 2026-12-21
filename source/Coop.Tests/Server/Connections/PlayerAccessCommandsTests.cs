@@ -76,7 +76,7 @@ public class PlayerAccessCommandsTests
 
         Assert.True(result.Succeeded);
         Assert.Equal(
-            "76561198000000042 is already on the blacklist, so its reason is unchanged. Remove it and add it again to change the reason.",
+            "76561198000000042 is already on the blacklist, so its reason is unchanged. To change it, edit its reason in the blacklist file.",
             result.Output);
     }
 
