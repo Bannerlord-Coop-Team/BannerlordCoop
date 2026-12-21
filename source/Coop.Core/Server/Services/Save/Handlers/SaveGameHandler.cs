@@ -124,7 +124,8 @@ internal class SaveGameHandler : IHandler
             current?.StatisticsPlayerData ?? empty.StatisticsPlayerData,
             current?.IncidentsPlayerData ?? empty.IncidentsPlayerData,
             current?.ViewDataPlayerData ?? empty.ViewDataPlayerData,
-            current?.BloodFeudPlayerData ?? empty.BloodFeudPlayerData);
+            current?.BloodFeudPlayerData ?? empty.BloodFeudPlayerData,
+            current?.CompanionPlayerData ?? empty.CompanionPlayerData);
 
         coopSessionProvider.CoopSession = session;
 
@@ -156,7 +157,8 @@ internal class SaveGameHandler : IHandler
             loaded?.StatisticsPlayerData ?? empty.StatisticsPlayerData,
             loaded?.IncidentsPlayerData ?? empty.IncidentsPlayerData,
             loaded?.ViewDataPlayerData ?? empty.ViewDataPlayerData,
-            loaded?.BloodFeudPlayerData ?? empty.BloodFeudPlayerData);
+            loaded?.BloodFeudPlayerData ?? empty.BloodFeudPlayerData,
+            loaded?.CompanionPlayerData ?? empty.CompanionPlayerData);
 
         coopSessionProvider.CoopSession = savedSession;
     }

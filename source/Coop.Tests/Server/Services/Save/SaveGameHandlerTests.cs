@@ -75,6 +75,39 @@ public class SaveGameHandlerTests
     }
 
     [Fact]
+    public void GameSaved_KeepsCompanionData()
+    {
+        var messageBroker = new TestMessageBroker();
+        var sessionProvider = new CoopSessionProvider();
+        var companionData = sessionProvider.CoopSession.CompanionPlayerData;
+        using var handler = CreateSavingHandler(messageBroker, new StubSaveManager(null!), sessionProvider: sessionProvider);
+
+        messageBroker.Publish(new object(), new GameSaved(SaveName));
+
+        Assert.Same(companionData, sessionProvider.CoopSession.CompanionPlayerData);
+    }
+
+    [Fact]
+    public void GameLoaded_KeepsCompanionData()
+    {
+        var messageBroker = new TestMessageBroker();
+        var loaded = CoopSession.Empty;
+        var sessionProvider = new CoopSessionProvider();
+        using var handler = new SaveGameHandler(
+            messageBroker,
+            new StubSaveManager(loaded),
+            sessionProvider,
+            new Mock<IPlayerManager>().Object,
+            null!,
+            new Mock<INetwork>().Object,
+            null!);
+
+        messageBroker.Publish(new object(), new GameLoaded(SaveName));
+
+        Assert.Same(loaded.CompanionPlayerData, sessionProvider.CoopSession.CompanionPlayerData);
+    }
+
+    [Fact]
     public void GameSaved_SessionWriteThrows_ReportsNotWritten()
     {
         var messageBroker = new TestMessageBroker();
@@ -225,7 +258,8 @@ public class SaveGameHandlerTests
     private static SaveGameHandler CreateSavingHandler(
         TestMessageBroker messageBroker,
         StubSaveManager saveManager,
-        IPlayerManager? playerRegistry = null)
+        IPlayerManager? playerRegistry = null,
+        ICoopSessionProvider? sessionProvider = null)
     {
         if (playerRegistry == null)
         {
@@ -237,7 +271,7 @@ public class SaveGameHandlerTests
         return new SaveGameHandler(
             messageBroker,
             saveManager,
-            new Mock<ICoopSessionProvider>().Object,
+            sessionProvider ?? new Mock<ICoopSessionProvider>().Object,
             playerRegistry,
             null!,
             new Mock<INetwork>().Object,

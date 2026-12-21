@@ -21,6 +21,7 @@ internal class CompanionsInitializationHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
     private readonly ISessionCompanionPlayerDataInterface sessionCompanionPlayerDataInterface;
+    private readonly IGrievanceInterface grievanceInterface;
 
     private CompanionPlayerData companionPlayerData;
 
@@ -28,12 +29,14 @@ internal class CompanionsInitializationHandler : IHandler
         IMessageBroker messageBroker,
         IObjectManager objectManager,
         INetwork network,
-        ISessionCompanionPlayerDataInterface sessionCompanionPlayerDataInterface)
+        ISessionCompanionPlayerDataInterface sessionCompanionPlayerDataInterface,
+        IGrievanceInterface grievanceInterface)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.network = network;
         this.sessionCompanionPlayerDataInterface = sessionCompanionPlayerDataInterface;
+        this.grievanceInterface = grievanceInterface;
 
         messageBroker.Subscribe<InitializeClientCompanionData>(Handle_InitializeClientCompanionData);
         messageBroker.Subscribe<PlayerHeroChanged>(Handle_PlayerHeroChanged);
@@ -75,19 +78,10 @@ internal class CompanionsInitializationHandler : IHandler
 
     private Grievance GetCurrentGrievance(string playerHeroId)
     {
-        Grievance grievance = null;
-
         // Null and key check for players without existing companion data
-        if (companionPlayerData?.PlayerCurrentGrievanceData?.TryGetValue(playerHeroId, out var grievanceData) != true) return grievance;
+        if (companionPlayerData?.PlayerCurrentGrievanceData?.TryGetValue(playerHeroId, out var grievanceData) != true) return null;
 
-        if (!objectManager.TryGetObjectWithLogging<Hero>(grievanceData.GrievingHeroId, out var grievingHero)) return grievance;
-
-        grievance = new Grievance(grievingHero, new CampaignTime(grievanceData.NumTicks), grievanceData.grievanceType)
-        {
-            HasBeenSettled = grievanceData.HasBeenSettled,
-            Count = grievanceData.Count,
-            HaveGrievance = grievanceData.HaveGrievance
-        };
+        grievanceInterface.TryConvertGrievanceDataToGrievance(grievanceData, out var grievance);
 
         return grievance;
     }

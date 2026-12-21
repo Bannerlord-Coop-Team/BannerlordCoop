@@ -8,6 +8,7 @@ using GameInterface.Services.BloodFeuds;
 using GameInterface.Services.CampaignService.Data;
 using GameInterface.Services.Caravans;
 using GameInterface.Services.Clans;
+using GameInterface.Services.Companions;
 using System.Collections.Generic;
 using GameInterface.Services.Heroes;
 using GameInterface.Services.Inventory;
@@ -132,7 +133,8 @@ internal class GameSaveDataPacketHandler : IPacketHandler
             completedTransfer.OrderOfBattlePlayerData,
             completedTransfer.HeldLootShipIds,
             completedTransfer.ViewDataPlayerData,
-            completedTransfer.BloodFeudPlayerData));
+            completedTransfer.BloodFeudPlayerData,
+            completedTransfer.CompanionPlayerData));
     }
 
     private sealed class PendingTransfer
@@ -163,6 +165,7 @@ internal class GameSaveDataPacketHandler : IPacketHandler
             HeldLootShipIds = firstChunk.HeldLootShipIds;
             ViewDataPlayerData = firstChunk.ViewDataPlayerData;
             BloodFeudPlayerData = firstChunk.BloodFeudPlayerData;
+            CompanionPlayerData = firstChunk.CompanionPlayerData;
         }
 
         public int TransferId { get; }
@@ -186,6 +189,7 @@ internal class GameSaveDataPacketHandler : IPacketHandler
         public string[] HeldLootShipIds { get; }
         public ViewDataPlayerData ViewDataPlayerData { get; }
         public BloodFeudPlayerData BloodFeudPlayerData { get; }
+        public CompanionPlayerData CompanionPlayerData { get; }
 
         public bool TryAdd(GameSaveDataChunkPacket chunk)
         {

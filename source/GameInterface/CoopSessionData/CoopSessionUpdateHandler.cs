@@ -5,6 +5,7 @@ using GameInterface.CoopSessionData.Messages;
 using GameInterface.Services.Alleys.Messages;
 using GameInterface.Services.BloodFeuds.Messages;
 using GameInterface.Services.Caravans.Messages;
+using GameInterface.Services.Companions.Messages;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.Inventory.Messages;
 using GameInterface.Services.Inventory.TradeSkills.Messages;
@@ -60,5 +61,6 @@ internal class CoopSessionUpdateHandler : IHandler
         messageBroker.Publish(this, new InitializeClientOrderOfBattleData(session.OrderOfBattlePlayerData));
         messageBroker.Publish(this, new InitializeClientViewData(session.ViewDataPlayerData));
         messageBroker.Publish(this, new InitializeClientBloodFeudData(session.BloodFeudPlayerData));
+        messageBroker.Publish(this, new InitializeClientCompanionData(session.CompanionPlayerData));
     }
 }
