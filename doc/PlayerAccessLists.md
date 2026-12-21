@@ -15,13 +15,14 @@ Both files use the same format. Each id is a controller id, which is the Steam64
   "entries": [
     {
       "controllerId": "76561198000000042",
-      "heroName": "Example player"
+      "heroName": "Example player",
+      "reason": "Spamming chat"
     }
   ]
 }
 ```
 
-Only the ids in `controllerIds` are on the list, and each list file must have it. The `entries` array is optional and keeps display names for administration tools, so a name whose id isn't in `controllerIds` is ignored. A `steamIds` list next to `controllerIds` is ignored too. Both must still be well formed: a `steamIds` that isn't a list of quoted ids, or a `heroName` that isn't text or `null`, such as a number, stops the file from loading. A `heroName` can be left out.
+Only the ids in `controllerIds` are on the list, and each list file must have it. The `entries` array is optional and keeps display names for administration tools, so a name whose id isn't in `controllerIds` is ignored. On the blacklist an entry can also keep a `reason`, which a banned player sees under "You are banned from this server." when they are refused. Only its first 100 characters are sent, and braces show as parentheses. A `steamIds` list next to `controllerIds` is ignored too. Both must still be well formed: a `steamIds` that isn't a list of quoted ids, or a `heroName` or `reason` that isn't text or `null`, such as a number, stops the file from loading. A `heroName` and a `reason` can be left out.
 
 A player who doesn't join through Steam can have the controller id `0`, and other such players may have it too. Putting `0` on the blacklist bans every player with that id, and putting it on the whitelist lets all of them past the whitelist, though the blacklist still applies to them.
 

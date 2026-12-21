@@ -113,6 +113,9 @@ public sealed class PlayerAccessControlTests : IDisposable
     [InlineData("{\"controllerIds\":[\"76561198000000043\\u0001\"]}")]
     [InlineData("{\"controllerIds\":[\"76561198000000043\"],\"entries\":[{\"controllerId\":\" \",\"heroName\":\"Aldric\"}]}")]
     [InlineData("{\"controllerIds\":[\"76561198000000043\"],\"entries\":[{\"controllerId\":\"76561198000000043\",\"heroName\":\"\\ud800\"}]}")]
+    // A reason is held to the same rule as a name.
+    [InlineData("{\"controllerIds\":[\"76561198000000043\"],\"entries\":[{\"controllerId\":\"76561198000000043\",\"reason\":7}]}")]
+    [InlineData("{\"controllerIds\":[\"76561198000000043\"],\"entries\":[{\"controllerId\":\"76561198000000043\",\"reason\":\"\\ud800\"}]}")]
     public void BrokenEdit_KeepsTheLastValidListAndIsNotOverwritten(string brokenText)
     {
         WriteList(BlacklistFile, PlayerId);
@@ -137,13 +140,13 @@ public sealed class PlayerAccessControlTests : IDisposable
     {
         WriteText(LegacyBanFile, text);
         var accessControl = Create();
-        Assert.Equal(new[] { PlayerId, OtherId }, accessControl.GetIds(PlayerAccessList.Blacklist));
+        Assert.Equal(new[] { PlayerId, OtherId }, Ids(accessControl.GetEntries(PlayerAccessList.Blacklist)));
 
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Blacklist, ThirdId));
 
         using (JsonDocument saved = JsonDocument.Parse(File.ReadAllText(BlacklistFile)))
             Assert.Single(saved.RootElement.EnumerateObject(), property => property.NameEquals("controllerIds"));
-        Assert.Equal(new[] { PlayerId, OtherId, ThirdId }, Create().GetIds(PlayerAccessList.Blacklist));
+        Assert.Equal(new[] { PlayerId, OtherId, ThirdId }, Ids(Create().GetEntries(PlayerAccessList.Blacklist)));
     }
 
     // A blacklist that can't be read the first time could hold anyone, so nobody joins until it is fixed, and the
@@ -244,7 +247,7 @@ public sealed class PlayerAccessControlTests : IDisposable
         File.WriteAllText(BlacklistFile, "{\"controllerIds\":[\"" + PlayerId + "\",\"" + OtherId + "\"]}", encoding);
         Assert.Equal(encoding.GetPreamble(), File.ReadAllBytes(BlacklistFile).Take(encoding.GetPreamble().Length));
 
-        Assert.Equal(new[] { PlayerId, OtherId }, Create().GetIds(PlayerAccessList.Blacklist));
+        Assert.Equal(new[] { PlayerId, OtherId }, Ids(Create().GetEntries(PlayerAccessList.Blacklist)));
     }
 
     private static Encoding WithAByteOrderMark(string encodingName) => encodingName switch
@@ -307,18 +310,18 @@ public sealed class PlayerAccessControlTests : IDisposable
         {
             // Both failures are a JsonException, so only the message tells the two causes apart.
             WriteText(BlacklistFile, "{\"note\":\"\",\"controllerIds\":[7]}");
-            Assert.Equal(1, ErrorsDuring(() => Assert.Null(list.GetIds())));
-            Assert.Equal(0, ErrorsDuring(() => Assert.Null(list.GetIds())));
+            Assert.Equal(1, ErrorsDuring(() => Assert.Null(Ids(list.GetEntries()))));
+            Assert.Equal(0, ErrorsDuring(() => Assert.Null(Ids(list.GetEntries()))));
 
             WriteText(BlacklistFile, "{\"controllerIds\":[7]}");
-            Assert.Equal(1, ErrorsDuring(() => Assert.Null(list.GetIds())));
+            Assert.Equal(1, ErrorsDuring(() => Assert.Null(Ids(list.GetEntries()))));
 
             WriteList(BlacklistFile, PlayerId);
-            Assert.Equal(0, ErrorsDuring(() => Assert.Equal(new[] { PlayerId }, list.GetIds())));
+            Assert.Equal(0, ErrorsDuring(() => Assert.Equal(new[] { PlayerId }, Ids(list.GetEntries()))));
 
             // The same cause as the last failure, so only the reset on a good read makes it an error again.
             WriteText(BlacklistFile, "{\"controllerIds\":[7]}");
-            Assert.Equal(1, ErrorsDuring(() => Assert.Null(list.GetIds())));
+            Assert.Equal(1, ErrorsDuring(() => Assert.Null(Ids(list.GetEntries()))));
         }
         finally
         {
@@ -338,7 +341,7 @@ public sealed class PlayerAccessControlTests : IDisposable
 
         Assert.Equal(PlayerAccessChange.Failed, accessControl.Add(PlayerAccessList.Blacklist, PlayerId));
         Assert.Equal(PlayerAccessChange.Failed, accessControl.Remove(PlayerAccessList.Blacklist, OtherId));
-        Assert.Null(accessControl.GetIds(PlayerAccessList.Blacklist));
+        Assert.Null(Ids(accessControl.GetEntries(PlayerAccessList.Blacklist)));
         Assert.Equal("{", File.ReadAllText(BlacklistFile));
     }
 
@@ -352,14 +355,14 @@ public sealed class PlayerAccessControlTests : IDisposable
         Assert.Equal(PlayerAccessDenial.Blacklisted, accessControl.CheckAccess(PlayerId));
 
         WriteText(BlacklistFile, "{");
-        Assert.Null(accessControl.GetIds(PlayerAccessList.Blacklist));
+        Assert.Null(Ids(accessControl.GetEntries(PlayerAccessList.Blacklist)));
         File.WriteAllText(BlacklistFile, "{\"controllerIds\":[\"" + OtherId + "\"]}");
         File.SetLastWriteTimeUtc(BlacklistFile, loadedWriteTimeUtc);
 
         Assert.Equal(PlayerAccessDenial.None, accessControl.CheckAccess(PlayerId));
         Assert.Equal(PlayerAccessDenial.Blacklisted, accessControl.CheckAccess(OtherId));
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Blacklist, ThirdId));
-        Assert.Equal(new[] { OtherId, ThirdId }, Create().GetIds(PlayerAccessList.Blacklist));
+        Assert.Equal(new[] { OtherId, ThirdId }, Ids(Create().GetEntries(PlayerAccessList.Blacklist)));
     }
 
     // A change reads the file first, so an edit that kept the loaded write time is never saved over unread.
@@ -370,7 +373,7 @@ public sealed class PlayerAccessControlTests : IDisposable
             "{\"controllerIds\":[\"" + PlayerId + "\",\"" + OtherId + "\"]}");
 
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Blacklist, ThirdId));
-        Assert.Equal(new[] { PlayerId, OtherId, ThirdId }, Create().GetIds(PlayerAccessList.Blacklist));
+        Assert.Equal(new[] { PlayerId, OtherId, ThirdId }, Ids(Create().GetEntries(PlayerAccessList.Blacklist)));
     }
 
     // A remove that read only the cached list would answer "no change" and leave the ban the edit added.
@@ -381,7 +384,7 @@ public sealed class PlayerAccessControlTests : IDisposable
             "{\"controllerIds\":[\"" + PlayerId + "\",\"" + OtherId + "\"]}");
 
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Remove(PlayerAccessList.Blacklist, OtherId));
-        Assert.Equal(new[] { PlayerId }, Create().GetIds(PlayerAccessList.Blacklist));
+        Assert.Equal(new[] { PlayerId }, Ids(Create().GetEntries(PlayerAccessList.Blacklist)));
     }
 
     [Fact]
@@ -484,6 +487,36 @@ public sealed class PlayerAccessControlTests : IDisposable
         AssertDisconnectedOffTheWhitelist("NotWhitelisted");
     }
 
+    [Fact]
+    public void DisconnectIfDenied_BannedWithAReason_SendsTheReasonAfterTheCode()
+    {
+        WriteText(BlacklistFile,
+            "{\"controllerIds\":[\"" + PlayerId + "\"],\"entries\":[{\"controllerId\":\"" + PlayerId + "\",\"reason\":\"Spamming chat\"}]}");
+
+        AssertDisconnectedOffTheWhitelist("PlayerBlacklisted:Spamming chat");
+    }
+
+    // A reason with quotes, a line break, braces and text outside ASCII is saved as JSON text, so it reads back as
+    // written and old id-only rows keep no reason. A reason given for an id already listed changes nothing.
+    [Fact]
+    public void AddWithAReason_SavesItBesideTheIdAndReadsItBack()
+    {
+        const string reason = "Said \"gg ez\"\nthen {griefed} the 村 é twice";
+        WriteList(BlacklistFile, OtherId);
+        var accessControl = Create();
+
+        Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Blacklist, PlayerId, "  " + reason + " "));
+        Assert.Equal(PlayerAccessChange.Unchanged, accessControl.Add(PlayerAccessList.Blacklist, PlayerId, "Other reason"));
+        Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Blacklist, ThirdId, "   "));
+
+        Assert.Equal(
+            new[] { new PlayerAccessEntry(PlayerId, reason), new PlayerAccessEntry(OtherId, null), new PlayerAccessEntry(ThirdId, null) },
+            Create().GetEntries(PlayerAccessList.Blacklist));
+        NetPeer peer = new TestNetwork().CreatePeer();
+        Assert.True(Create().DisconnectIfDenied(peer, PlayerId));
+        peerTerminator.Verify(terminator => terminator.Disconnect(peer, "PlayerBlacklisted:" + reason), Times.Once);
+    }
+
     private void AssertDisconnectedOffTheWhitelist(string expectedReason)
     {
         WriteList(WhitelistFile, OtherId);
@@ -521,12 +554,12 @@ public sealed class PlayerAccessControlTests : IDisposable
         Assert.Equal(legacyText, File.ReadAllText(LegacyBanFile));
         Assert.Equal(
             new[] { PlayerId, OtherId, ThirdId },
-            Create().GetIds(PlayerAccessList.Blacklist));
-        Assert.Equal("Aldric", ControllerIdListFormat.ParseList(File.ReadAllText(BlacklistFile))[OtherId]);
+            Ids(Create().GetEntries(PlayerAccessList.Blacklist)));
+        Assert.Equal("Aldric", ControllerIdListFormat.ParseList(File.ReadAllText(BlacklistFile))[OtherId]!.HeroName);
 
         // steam-bans.json is still there, but the blacklist wins now, so a removed ban stays removed.
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Remove(PlayerAccessList.Blacklist, PlayerId));
-        Assert.Equal(new[] { OtherId, ThirdId }, Create().GetIds(PlayerAccessList.Blacklist));
+        Assert.Equal(new[] { OtherId, ThirdId }, Ids(Create().GetEntries(PlayerAccessList.Blacklist)));
     }
 
     // The old reader read a file with entries and no steamIds, so its bans and names move with the first save.
@@ -542,9 +575,9 @@ public sealed class PlayerAccessControlTests : IDisposable
 
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Blacklist, ThirdId));
 
-        Assert.Equal(new[] { OtherId, ThirdId, FifthId, SixthId }, Create().GetIds(PlayerAccessList.Blacklist));
+        Assert.Equal(new[] { OtherId, ThirdId, FifthId, SixthId }, Ids(Create().GetEntries(PlayerAccessList.Blacklist)));
         var saved = ControllerIdListFormat.ParseList(File.ReadAllText(BlacklistFile));
-        Assert.Equal("Aldric", saved[OtherId]);
+        Assert.Equal("Aldric", saved[OtherId]!.HeroName);
         Assert.Null(saved[FifthId]);
         Assert.Null(saved[SixthId]);
     }
@@ -566,7 +599,7 @@ public sealed class PlayerAccessControlTests : IDisposable
         Assert.Equal(legacyText, File.ReadAllText(LegacyBanFile));
         Assert.Equal(
             new[] { PlayerId, OtherId, FourthId },
-            Create().GetIds(PlayerAccessList.Blacklist));
+            Ids(Create().GetEntries(PlayerAccessList.Blacklist)));
     }
 
     // The old reader read only each row's steamId, so neither an empty controllerIds nor a row's controllerId changes
@@ -582,9 +615,9 @@ public sealed class PlayerAccessControlTests : IDisposable
         var accessControl = Create();
 
         var expected = new[] { PlayerId, OtherId, ThirdId, FourthId, SixthId };
-        Assert.Equal(expected, accessControl.GetIds(PlayerAccessList.Blacklist));
+        Assert.Equal(expected, Ids(accessControl.GetEntries(PlayerAccessList.Blacklist)));
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Remove(PlayerAccessList.Blacklist, SixthId));
-        Assert.Equal(expected.Where(id => id != SixthId), Create().GetIds(PlayerAccessList.Blacklist));
+        Assert.Equal(expected.Where(id => id != SixthId), Ids(Create().GetEntries(PlayerAccessList.Blacklist)));
     }
 
     // A key that can't be decoded may be one the reader needs, and a steamId repeated in an entry hides one of the two,
@@ -598,7 +631,7 @@ public sealed class PlayerAccessControlTests : IDisposable
         WriteText(LegacyBanFile, legacyText);
         var accessControl = Create();
 
-        Assert.Null(accessControl.GetIds(PlayerAccessList.Blacklist));
+        Assert.Null(Ids(accessControl.GetEntries(PlayerAccessList.Blacklist)));
         Assert.Equal(PlayerAccessDenial.ListUnreadable, accessControl.CheckAccess(ThirdId));
         Assert.Equal(PlayerAccessChange.Failed, accessControl.Add(PlayerAccessList.Blacklist, ThirdId));
         Assert.False(File.Exists(BlacklistFile));
@@ -613,9 +646,9 @@ public sealed class PlayerAccessControlTests : IDisposable
             "\"entries\":[{\"steamId\":\"" + FourthId + "\",\"heroName\":7}]}");
         var accessControl = Create();
 
-        Assert.Equal(new[] { PlayerId, FourthId }, accessControl.GetIds(PlayerAccessList.Blacklist));
+        Assert.Equal(new[] { PlayerId, FourthId }, Ids(accessControl.GetEntries(PlayerAccessList.Blacklist)));
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Blacklist, ThirdId));
-        Assert.Equal(new[] { PlayerId, ThirdId, FourthId }, Create().GetIds(PlayerAccessList.Blacklist));
+        Assert.Equal(new[] { PlayerId, ThirdId, FourthId }, Ids(Create().GetEntries(PlayerAccessList.Blacklist)));
         Assert.Null(ControllerIdListFormat.ParseList(File.ReadAllText(BlacklistFile))[FourthId]);
     }
 
@@ -626,7 +659,7 @@ public sealed class PlayerAccessControlTests : IDisposable
         WriteText(LegacyBanFile, "{\"entries\":[]}");
 
         var accessControl = Create();
-        Assert.Equal(Array.Empty<string>(), accessControl.GetIds(PlayerAccessList.Blacklist));
+        Assert.Equal(Array.Empty<string>(), Ids(accessControl.GetEntries(PlayerAccessList.Blacklist)));
         Assert.Equal(PlayerAccessDenial.None, accessControl.CheckAccess(PlayerId));
     }
 
@@ -652,7 +685,7 @@ public sealed class PlayerAccessControlTests : IDisposable
         var accessControl = Create();
 
         Assert.Equal(PlayerAccessDenial.ListUnreadable, accessControl.CheckAccess(OtherId));
-        Assert.Null(accessControl.GetIds(PlayerAccessList.Blacklist));
+        Assert.Null(Ids(accessControl.GetEntries(PlayerAccessList.Blacklist)));
         Assert.Equal(PlayerAccessChange.Failed, accessControl.Add(PlayerAccessList.Blacklist, FourthId));
         Assert.Equal(renamed, File.ReadAllText(BlacklistFile));
     }
@@ -666,7 +699,7 @@ public sealed class PlayerAccessControlTests : IDisposable
 
         Assert.Equal(PlayerAccessDenial.None, accessControl.CheckAccess(PlayerId));
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Blacklist, FourthId));
-        Assert.Equal(new[] { OtherId, FourthId }, Create().GetIds(PlayerAccessList.Blacklist));
+        Assert.Equal(new[] { OtherId, FourthId }, Ids(Create().GetEntries(PlayerAccessList.Blacklist)));
     }
 
     // controllerIds alone says who is listed; a name left in entries must not add back an id removed from it.
@@ -680,7 +713,7 @@ public sealed class PlayerAccessControlTests : IDisposable
 
         Assert.Equal(PlayerAccessDenial.None, accessControl.CheckAccess(PlayerId));
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Blacklist, FourthId));
-        Assert.Equal(new[] { OtherId, FourthId }, Create().GetIds(PlayerAccessList.Blacklist));
+        Assert.Equal(new[] { OtherId, FourthId }, Ids(Create().GetEntries(PlayerAccessList.Blacklist)));
     }
 
     [Fact]
@@ -690,11 +723,11 @@ public sealed class PlayerAccessControlTests : IDisposable
 
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Whitelist, "  player-7  "));
         Assert.Equal(PlayerAccessChange.Unchanged, accessControl.Add(PlayerAccessList.Whitelist, "player-7"));
-        Assert.Equal(new[] { "player-7" }, Create().GetIds(PlayerAccessList.Whitelist));
+        Assert.Equal(new[] { "player-7" }, Ids(Create().GetEntries(PlayerAccessList.Whitelist)));
 
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Remove(PlayerAccessList.Whitelist, "player-7"));
         Assert.Equal(PlayerAccessChange.Unchanged, accessControl.Remove(PlayerAccessList.Whitelist, "player-7"));
-        var ids = Create().GetIds(PlayerAccessList.Whitelist);
+        var ids = Ids(Create().GetEntries(PlayerAccessList.Whitelist));
         Assert.NotNull(ids);
         Assert.Empty(ids);
     }
@@ -945,6 +978,8 @@ public sealed class PlayerAccessControlTests : IDisposable
         playerManager.Setup(manager => manager.TryGetCurrentConnectedPeer(controllerId, out peer)).Returns(true);
         return peer;
     }
+
+    private static string[]? Ids(IReadOnlyList<PlayerAccessEntry>? entries) => entries?.Select(entry => entry.ControllerId).ToArray();
 
     private static void WriteList(string path, params string[] ids)
     {

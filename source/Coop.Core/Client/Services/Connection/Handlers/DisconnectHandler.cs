@@ -61,7 +61,7 @@ internal class DisconnectHandler : IHandler
     {
         if (PeerTerminator.TryReadMessage(serverReason, out string message)) return LiteralText.From(message);
 
-        switch (serverReason)
+        switch (DisconnectReasons.ReadCode(serverReason, out string detail))
         {
             case DisconnectReasons.JoinReplayAppliedTimeout:
                 return new TextObject("{=str_coop_connection_join_replay_timeout}" +
@@ -81,7 +81,7 @@ internal class DisconnectHandler : IHandler
                 return new TextObject("{=str_coop_connection_battle_host_unresponsive}" +
                     "The server lost contact with you while you were hosting a battle, so another player took it over.\nRejoin the campaign to continue.");
             case DisconnectReasons.PlayerBlacklisted:
-                return new TextObject("{=str_coop_connection_player_blacklisted}You are banned from this server.");
+                return WithReason(new TextObject("{=str_coop_connection_player_blacklisted}You are banned from this server."), detail);
             case DisconnectReasons.NotWhitelisted:
                 return new TextObject("{=str_coop_connection_not_whitelisted}" +
                     "This server only lets in players on its whitelist.\nAsk the server owner to add you.");
@@ -95,5 +95,15 @@ internal class DisconnectHandler : IHandler
                 "Connection to the co-op server timed out.\nCheck your internet connection and try joining again.");
 
         return new TextObject("{=str_coop_connection_disconnected}You have been Disconnected");
+    }
+
+    // Only the server owner's reason travels, as written, so the sentence above it stays translated.
+    private static TextObject WithReason(TextObject message, string reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason)) return message;
+
+        return new TextObject("{=str_coop_connection_with_reason}{MESSAGE}\nReason: {REASON}")
+            .SetTextVariable("MESSAGE", message)
+            .SetTextVariable("REASON", LiteralText.From(reason));
     }
 }
