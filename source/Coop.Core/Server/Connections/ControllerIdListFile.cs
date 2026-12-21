@@ -22,8 +22,8 @@ internal sealed class ControllerIdListFile
     private readonly Func<string> resolvePath;
     private readonly Func<string?>? resolveLegacyPath;
 
-    /// <summary>Each listed id and the hero name kept beside it, or null when the file names none.</summary>
-    private Dictionary<string, string?> listed = new Dictionary<string, string?>(StringComparer.Ordinal);
+    /// <summary>Each listed id and the hero name and reason kept beside it, or null when the file keeps neither.</summary>
+    private Dictionary<string, ListedPlayer?> listed = new Dictionary<string, ListedPlayer?>(StringComparer.Ordinal);
 
     /// <summary>The file the list was last read from or saved to, or empty when no file was there.</summary>
     private string loadedPath = string.Empty;
@@ -49,40 +49,54 @@ internal sealed class ControllerIdListFile
         this.resolveLegacyPath = resolveLegacyPath;
     }
 
-    /// <summary>Whether the list holds the id, with <paramref name="unreadPath"/> from the same list state.</summary>
+    /// <summary>Whether the list holds the id, with <paramref name="unreadPath"/> and <paramref name="reason"/> from the
+    /// same list state.</summary>
     /// <param name="controllerId">An id <see cref="ControllerIdListFormat.Normalize"/> returned, or null.</param>
     /// <param name="unreadPath">The file that failed while no read of this list has worked or found no file since start, else null.</param>
-    public bool Contains(string? controllerId, out string? unreadPath)
+    /// <param name="reason">The reason the file keeps for a listed id, else null.</param>
+    public bool Contains(string? controllerId, out string? unreadPath, out string? reason)
     {
         lock (sync)
         {
             Reload();
             unreadPath = readOnce ? null : failedPath;
-            return controllerId != null && listed.ContainsKey(controllerId);
+            reason = null;
+            if (controllerId == null || !listed.TryGetValue(controllerId, out ListedPlayer? entry)) return false;
+
+            reason = entry?.Reason;
+            return true;
         }
     }
 
-    /// <summary>The listed ids in order, or null while the file can't be read.</summary>
-    public IReadOnlyList<string>? GetIds()
+    /// <summary>The listed ids in order with their reasons, or null while the file can't be read.</summary>
+    public IReadOnlyList<PlayerAccessEntry>? GetEntries()
     {
         lock (sync)
         {
             Reload();
             if (failedPath != null) return null;
 
-            return listed.Keys.OrderBy(id => id, StringComparer.Ordinal).ToList();
+            return listed
+                .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+                .Select(entry => new PlayerAccessEntry(entry.Key, entry.Value?.Reason))
+                .ToList();
         }
     }
 
     /// <param name="controllerId">An id that <see cref="ControllerIdListFormat.Normalize"/> already returned.</param>
-    public PlayerAccessChange Add(string controllerId)
+    /// <param name="reason">Kept beside the id when it is added, or null. An id already listed keeps its own.</param>
+    public PlayerAccessChange Add(string controllerId, string? reason)
     {
         lock (sync)
         {
             if (!TryReadBeforeChange()) return PlayerAccessChange.Failed;
             if (listed.ContainsKey(controllerId)) return PlayerAccessChange.Unchanged;
 
-            var next = new Dictionary<string, string?>(listed, StringComparer.Ordinal) { [controllerId] = null };
+            string? keptReason = ControllerIdListFormat.NormalizeReason(reason);
+            var next = new Dictionary<string, ListedPlayer?>(listed, StringComparer.Ordinal)
+            {
+                [controllerId] = keptReason == null ? null : new ListedPlayer(HeroName: null, keptReason),
+            };
             return Save(next);
         }
     }
@@ -95,7 +109,7 @@ internal sealed class ControllerIdListFile
             if (!TryReadBeforeChange()) return PlayerAccessChange.Failed;
             if (!listed.ContainsKey(controllerId)) return PlayerAccessChange.Unchanged;
 
-            var next = new Dictionary<string, string?>(listed, StringComparer.Ordinal);
+            var next = new Dictionary<string, ListedPlayer?>(listed, StringComparer.Ordinal);
             next.Remove(controllerId);
             return Save(next);
         }
@@ -125,9 +139,9 @@ internal sealed class ControllerIdListFile
         string source = resolvePath();
         try
         {
-            if (!TryFindSource(ref source, out Func<string, Dictionary<string, string?>> parse))
+            if (!TryFindSource(ref source, out Func<string, Dictionary<string, ListedPlayer?>> parse))
             {
-                listed = new Dictionary<string, string?>(StringComparer.Ordinal);
+                listed = new Dictionary<string, ListedPlayer?>(StringComparer.Ordinal);
                 loadedPath = string.Empty;
                 loadedWriteTimeUtc = null;
                 failedPath = null;
@@ -166,7 +180,7 @@ internal sealed class ControllerIdListFile
 
     // The list's own file, else steam-bans.json while the own file doesn't exist. False when neither is there. path is
     // set to steam-bans.json before it is checked, so a check that fails is logged against that file.
-    private bool TryFindSource(ref string path, out Func<string, Dictionary<string, string?>> parse)
+    private bool TryFindSource(ref string path, out Func<string, Dictionary<string, ListedPlayer?>> parse)
     {
         parse = ControllerIdListFormat.ParseList;
         if (Exists(path)) return true;
@@ -194,7 +208,7 @@ internal sealed class ControllerIdListFile
         }
     }
 
-    private PlayerAccessChange Save(Dictionary<string, string?> next)
+    private PlayerAccessChange Save(Dictionary<string, ListedPlayer?> next)
     {
         string path = resolvePath();
         try
@@ -223,7 +237,7 @@ internal sealed class ControllerIdListFile
         return PlayerAccessChange.Changed;
     }
 
-    private static void Write(string path, Dictionary<string, string?> listed)
+    private static void Write(string path, Dictionary<string, ListedPlayer?> listed)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";

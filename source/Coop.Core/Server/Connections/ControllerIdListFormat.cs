@@ -9,6 +9,10 @@ using System.Text.Json;
 
 namespace Coop.Core.Server.Connections;
 
+/// <summary>What a list file keeps beside a listed id: the hero name for administration tools and, on the blacklist,
+/// why the player was banned, which a refused player is shown.</summary>
+internal sealed record ListedPlayer(string? HeroName, string? Reason);
+
 /// <summary>
 /// The text of a player list file: the current layout each list is read and saved in, and the blacklist's older
 /// steam-bans.json, which is only read.
@@ -21,6 +25,7 @@ internal static class ControllerIdListFormat
     private const string ControllerIdKey = "controllerId";
     private const string SteamIdKey = "steamId";
     private const string HeroNameKey = "heroName";
+    private const string ReasonKey = "reason";
 
     private static readonly ILogger Logger = LogManager.GetLogger(typeof(ControllerIdListFormat));
 
@@ -31,6 +36,13 @@ internal static class ControllerIdListFormat
         if (string.IsNullOrEmpty(trimmed) || trimmed.Any(char.IsControl)) return null;
 
         return trimmed;
+    }
+
+    /// <summary>Trims the reason, or returns null when nothing is left.</summary>
+    internal static string? NormalizeReason(string? reason)
+    {
+        string? trimmed = reason?.Trim();
+        return string.IsNullOrEmpty(trimmed) ? null : trimmed;
     }
 
     // File.ReadAllText swaps a byte that isn't valid text for U+FFFD, which would silently change an id, so a bad byte
@@ -61,12 +73,12 @@ internal static class ControllerIdListFormat
     // A read that throws keeps the last list, so a save can't overwrite ids the operator wrote but this code can't read.
     // A list's own file is read only in the current layout, so a steam-bans.json renamed to it fails the read unless
     // the whole file fits that layout, a well formed steamIds included, and then its steamIds ban nobody.
-    internal static Dictionary<string, string?> ParseList(string json) => ParseObject(json, ReadCurrentLayout);
+    internal static Dictionary<string, ListedPlayer?> ParseList(string json) => ParseObject(json, ReadCurrentLayout);
 
     // steam-bans.json, read while the blacklist's own file doesn't exist yet.
-    internal static Dictionary<string, string?> ParseLegacyBans(string json) => ParseObject(json, ReadLegacyLayout);
+    internal static Dictionary<string, ListedPlayer?> ParseLegacyBans(string json) => ParseObject(json, ReadLegacyLayout);
 
-    private static Dictionary<string, string?> ParseObject(string json, Func<JsonElement, Dictionary<string, string?>> read)
+    private static Dictionary<string, ListedPlayer?> ParseObject(string json, Func<JsonElement, Dictionary<string, ListedPlayer?>> read)
     {
         using JsonDocument document = JsonDocument.Parse(json);
         JsonElement root = document.RootElement;
@@ -75,27 +87,27 @@ internal static class ControllerIdListFormat
         return read(root);
     }
 
-    private static Dictionary<string, string?> ReadCurrentLayout(JsonElement root)
+    private static Dictionary<string, ListedPlayer?> ReadCurrentLayout(JsonElement root)
     {
         var reader = new ListReader(BadRows.FailTheRead);
         RejectUnknownRootKeys(root);
         RejectRepeatedKeys(root, "The list");
 
-        var result = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var result = new Dictionary<string, ListedPlayer?>(StringComparer.Ordinal);
         if (!reader.ReadIds(root, ControllerIdsKey, result)) throw new JsonException("The list has no controllerIds");
 
         // A steamIds beside controllerIds lists nobody, but a wrong one is still a bad row that fails the read.
-        reader.ReadIds(root, SteamIdsKey, new Dictionary<string, string?>(StringComparer.Ordinal));
+        reader.ReadIds(root, SteamIdsKey, new Dictionary<string, ListedPlayer?>(StringComparer.Ordinal));
         reader.ReadEntries(root, ControllerIdKey, result, EntryNames.NameListedIdsOnly);
         return result;
     }
 
     // Like the old ban reader this skips a wrong row and allows any other root key. Unlike it, it reads every copy of a
     // repeated top-level steamIds or entries key, so a later copy can't hide the bans in an earlier one.
-    private static Dictionary<string, string?> ReadLegacyLayout(JsonElement root)
+    private static Dictionary<string, ListedPlayer?> ReadLegacyLayout(JsonElement root)
     {
         var reader = new ListReader(BadRows.SkipAndLog);
-        var result = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var result = new Dictionary<string, ListedPlayer?>(StringComparer.Ordinal);
         bool hasIds = reader.ReadIds(root, SteamIdsKey, result);
         bool hasEntries = reader.ReadEntries(root, SteamIdKey, result, EntryNames.AddTheirIds);
         // An empty entries is a valid empty ban list, as it was to the old reader, but {} lists nothing.
@@ -104,7 +116,7 @@ internal static class ControllerIdListFormat
         return result;
     }
 
-    internal static byte[] Serialize(Dictionary<string, string?> listed)
+    internal static byte[] Serialize(Dictionary<string, ListedPlayer?> listed)
     {
         var ordered = listed.OrderBy(entry => entry.Key, StringComparer.Ordinal).ToList();
         using var stream = new MemoryStream();
@@ -116,11 +128,12 @@ internal static class ControllerIdListFormat
             writer.WriteEndArray();
 
             writer.WriteStartArray(EntriesKey);
-            foreach (var entry in ordered.Where(entry => entry.Value != null))
+            foreach (var entry in ordered.Where(entry => entry.Value?.HeroName != null || entry.Value?.Reason != null))
             {
                 writer.WriteStartObject();
                 writer.WriteString(ControllerIdKey, entry.Key);
-                writer.WriteString(HeroNameKey, entry.Value);
+                if (entry.Value!.HeroName != null) writer.WriteString(HeroNameKey, entry.Value.HeroName);
+                if (entry.Value.Reason != null) writer.WriteString(ReasonKey, entry.Value.Reason);
                 writer.WriteEndObject();
             }
 
@@ -221,7 +234,7 @@ internal static class ControllerIdListFormat
         }
 
         // True when a copy of the key holds an array. A skipped non-array doesn't count, so it can't pass for an empty list.
-        public bool ReadIds(JsonElement root, string key, Dictionary<string, string?> result)
+        public bool ReadIds(JsonElement root, string key, Dictionary<string, ListedPlayer?> result)
         {
             bool found = false;
             foreach (JsonElement ids in AllValues(root, key))
@@ -240,7 +253,7 @@ internal static class ControllerIdListFormat
         }
 
         // Reads each entry's id from idKey and keeps its name. True when a copy of entries is an array.
-        public bool ReadEntries(JsonElement root, string idKey, Dictionary<string, string?> result, EntryNames names)
+        public bool ReadEntries(JsonElement root, string idKey, Dictionary<string, ListedPlayer?> result, EntryNames names)
         {
             bool found = false;
             foreach (JsonElement entries in AllValues(root, EntriesKey))
@@ -258,7 +271,7 @@ internal static class ControllerIdListFormat
             return found;
         }
 
-        private void ReadIdArray(JsonElement ids, string key, Dictionary<string, string?> result)
+        private void ReadIdArray(JsonElement ids, string key, Dictionary<string, ListedPlayer?> result)
         {
             foreach (JsonElement id in ids.EnumerateArray())
             {
@@ -282,7 +295,7 @@ internal static class ControllerIdListFormat
             }
         }
 
-        private void ReadEntryArray(JsonElement entries, string idKey, Dictionary<string, string?> result, EntryNames names)
+        private void ReadEntryArray(JsonElement entries, string idKey, Dictionary<string, ListedPlayer?> result, EntryNames names)
         {
             foreach (JsonElement entry in entries.EnumerateArray())
             {
@@ -307,22 +320,23 @@ internal static class ControllerIdListFormat
                     continue;
                 }
 
-                // The name is checked even for an id that isn't listed, so in the current layout a bad row fails the
-                // read wherever it is. In steam-bans.json the id stays and only the name is dropped.
-                string? name = ReadHeroName(entry);
+                // The name and reason are checked even for an id that isn't listed, so in the current layout a bad row
+                // fails the read wherever it is. In steam-bans.json the id stays and only the bad text is dropped.
+                string? name = ReadText(entry, HeroNameKey);
+                string? reason = NormalizeReason(ReadText(entry, ReasonKey));
                 if (names == EntryNames.NameListedIdsOnly && !result.ContainsKey(id)) continue;
 
-                result[id] = name;
+                result[id] = new ListedPlayer(name, reason);
             }
         }
 
-        // A name that isn't quoted text, or holds an escape that isn't a whole character, is a wrong name (RejectName).
-        private string? ReadHeroName(JsonElement entry)
+        // A name or reason that isn't quoted text, or holds an escape that isn't a whole character, is wrong (RejectName).
+        private string? ReadText(JsonElement entry, string key)
         {
-            if (!entry.TryGetProperty(HeroNameKey, out JsonElement name) || name.ValueKind == JsonValueKind.Null) return null;
-            if (TryReadString(name, out string? text)) return text;
+            if (!entry.TryGetProperty(key, out JsonElement value) || value.ValueKind == JsonValueKind.Null) return null;
+            if (TryReadString(value, out string? text)) return text;
 
-            RejectName($"A {HeroNameKey} must be quoted text");
+            RejectName($"A {key} must be quoted text");
             return null;
         }
 
@@ -333,12 +347,12 @@ internal static class ControllerIdListFormat
             Logger.Warning("Player access list row skipped: {Problem}", problem);
         }
 
-        // The same rule for a wrong name: where rows are skipped the id stays without it.
+        // The same rule for a wrong name or reason: where rows are skipped the id stays without it.
         private void RejectName(string problem)
         {
             if (badRows == BadRows.FailTheRead) throw new JsonException(problem);
 
-            Logger.Warning("Player access list name dropped, id kept: {Problem}", problem);
+            Logger.Warning("Player access list text dropped, id kept: {Problem}", problem);
         }
     }
 }

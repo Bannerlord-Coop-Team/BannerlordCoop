@@ -6,6 +6,7 @@ using Coop.Core.Client;
 using Coop.Core.Client.Messages;
 using Coop.Core.Client.Services.Connection.Handlers;
 using Coop.Core.Common;
+using Coop.Core.Common.Network;
 using Coop.Core.Server.Connections;
 using Coop.Tests.Extensions;
 using GameInterface.Services.GameState.Interfaces;
@@ -69,6 +70,51 @@ public class PeerTerminatorTests
     public void Disconnect_MissingOrMalformedReasonUsesGenericPopup(byte[] data)
     {
         RunDisconnect(peer => peer.Disconnect(data), null, "You have been Disconnected");
+    }
+
+    // A ban's reason shows below the translated sentence, braces as parentheses. A code with no reason after the colon
+    // shows the sentence alone.
+    [Theory]
+    [InlineData("PlayerBlacklisted:Spamming chat", "You are banned from this server.\nReason: Spamming chat")]
+    [InlineData("PlayerBlacklisted:Said {NAME}", "You are banned from this server.\nReason: Said (NAME)")]
+    [InlineData("PlayerBlacklisted:", "You are banned from this server.")]
+    public void Disconnect_BanWithAReason_ShowsTheReasonBelowTheSentence(string reason, string expectedMessage)
+    {
+        RunDisconnect(peer => new PeerTerminator().Disconnect(peer, reason), reason, expectedMessage);
+    }
+
+    // The longest reason, in characters that take three bytes each, still fits what the client reads.
+    [Fact]
+    public void Disconnect_LongestBanReason_ArrivesWhole()
+    {
+        var detail = new string('村', DisconnectReasons.MaxDetailLength);
+        string reason = DisconnectReasons.WithDetail(DisconnectReasons.PlayerBlacklisted, detail + "cut");
+
+        RunDisconnect(peer => new PeerTerminator().Disconnect(peer, reason),
+            "PlayerBlacklisted:" + detail, "You are banned from this server.\nReason: " + detail);
+    }
+
+    // The emoji is a surrogate pair. A cut that would end on its first half drops the whole emoji instead.
+    [Theory]
+    [InlineData(98, 100)]
+    [InlineData(99, 99)]
+    public void WithDetail_CutsAnOverlongReasonWithoutSplittingACharacter(int lettersBeforeEmoji, int keptLength)
+    {
+        string detail = new string('x', lettersBeforeEmoji) + "😀" + "tail";
+
+        string reason = DisconnectReasons.WithDetail(DisconnectReasons.PlayerBlacklisted, detail);
+
+        Assert.Equal(DisconnectReasons.PlayerBlacklisted, DisconnectReasons.ReadCode(reason, out string? read));
+        Assert.Equal(detail.Substring(0, keptLength), read);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void WithDetail_NoReason_SendsTheCodeAlone(string? detail)
+    {
+        Assert.Equal(DisconnectReasons.PlayerBlacklisted, DisconnectReasons.WithDetail(DisconnectReasons.PlayerBlacklisted, detail));
     }
 
     [Fact]

@@ -392,6 +392,8 @@ The server may be running an incompatible version of the mod. -->
     <string id="str_coop_connection_waiting_for_save_data_remaining" text="호스트 저장 데이터를 기다리는 중... 남은 저장 패킷 {COUNT}개" /> <!-- Waiting for host save data... {COUNT} save packets remaining -->
     <string id="str_coop_connection_waiting_for_server_load" text="서버가 캠페인 저장 파일을 불러오기를 기다리는 중..." /> <!-- Waiting for the server to load the campaign save... -->
     <string id="str_coop_connection_waking_server" text="서버 깨우는 중 {PROGRESS}%" /> <!-- Waking Server {PROGRESS}% -->
+    <string id="str_coop_connection_with_reason" text="{MESSAGE}&#xA;이유: {REASON}" /> <!-- {MESSAGE}
+Reason: {REASON} -->
     <string id="str_coop_crashreport_body" text="Bannerlord의 자동 충돌 보고 모드를 활성화하시겠습니까? 전체 보고서에는 프로세스 메모리, 로그, 설정 파일 및 가장 최근 저장 파일이 포함될 수 있습니다. BannerlordCoop은 별도로 로컬 충돌 진단 정보를 보관하며 절대 업로드하지 않습니다. BannerlordCoop의 공유용 ZIP에는 Bannerlord가 메모리 덤프를 생성한 경우 해당 덤프가 포함되지만, 저장 파일과 설정 파일은 제외됩니다." /> <!-- Enable Bannerlord's automatic crash-report mode? A full report may include process memory, logs, configuration files, and your newest save. BannerlordCoop separately keeps local crash diagnostics and never uploads them. Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files. -->
     <string id="str_coop_crashreport_enable" text="활성화" /> <!-- Enable -->
     <string id="str_coop_crashreport_title" text="자동 충돌 보고" /> <!-- Automatic Crash Reports -->

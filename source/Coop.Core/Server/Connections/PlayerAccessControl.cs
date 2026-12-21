@@ -30,6 +30,9 @@ public enum PlayerAccessDenial
     ListUnreadable,
 }
 
+/// <summary>An id on a player list and the reason the file keeps for it, or null when it keeps none.</summary>
+public sealed record PlayerAccessEntry(string ControllerId, string? Reason);
+
 /// <summary>What adding an id to a list, or removing it, did.</summary>
 public enum PlayerAccessChange
 {
@@ -54,14 +57,15 @@ public interface IPlayerAccessControl
     /// <summary>Disconnects the peer with the matching reason when the controller may not play. True when it did.</summary>
     bool DisconnectIfDenied(NetPeer peer, string controllerId);
 
-    /// <summary>The ids on the list, or null while its file can't be read. The log says why.</summary>
-    IReadOnlyList<string>? GetIds(PlayerAccessList list);
+    /// <summary>The ids on the list in order with their reasons, or null while its file can't be read. The log says why.</summary>
+    IReadOnlyList<PlayerAccessEntry>? GetEntries(PlayerAccessList list);
 
     /// <summary>
-    /// Adds the id and saves the file. An invalid or already listed id, or a file that can't be read, changes nothing.
-    /// When the list changes, a player online with that id is disconnected if they may no longer play.
+    /// Adds the id with an optional <paramref name="reason"/> and saves the file. An invalid or already listed id, or a
+    /// file that can't be read, changes nothing. When the list changes, a player online with that id is disconnected if
+    /// they may no longer play. A banned player is shown the blacklist's reason when they are refused.
     /// </summary>
-    PlayerAccessChange Add(PlayerAccessList list, string controllerId);
+    PlayerAccessChange Add(PlayerAccessList list, string controllerId, string? reason = null);
 
     /// <summary>
     /// Removes the id and saves the file. An invalid or unlisted id, or a file that can't be read, changes nothing.
@@ -116,13 +120,17 @@ internal sealed class PlayerAccessControl : IPlayerAccessControl
     // mod-config.json is read once per session, so turning the whitelist on or off takes effect at the next start.
     private bool WhitelistEnabled => modConfig.Data.ModOptions?.WhitelistEnabled ?? false;
 
-    public PlayerAccessDenial CheckAccess(string controllerId)
+    public PlayerAccessDenial CheckAccess(string controllerId) => CheckAccess(controllerId, out _);
+
+    /// <param name="controllerId">The id the player sent.</param>
+    /// <param name="banReason">The blacklist's reason when the answer is <see cref="PlayerAccessDenial.Blacklisted"/>, else null.</param>
+    private PlayerAccessDenial CheckAccess(string controllerId, out string? banReason)
     {
         string? id = ControllerIdListFormat.Normalize(controllerId);
 
         // A blacklist that can't be read, with no read since the server started that worked or found it missing, could
         // hold anyone, so nobody joins until it can be read.
-        bool blacklisted = blacklist.Contains(id, out string? unreadBlacklist);
+        bool blacklisted = blacklist.Contains(id, out string? unreadBlacklist, out banReason);
         if (unreadBlacklist != null)
         {
             LogUnreadOnce(unreadBlacklist, "blacklist", ref unreadBlacklistLogged);
@@ -133,7 +141,7 @@ internal sealed class PlayerAccessControl : IPlayerAccessControl
         if (!WhitelistEnabled) return PlayerAccessDenial.None;
 
         // An unread whitelist would refuse every listed player as not on it, so they are told the list can't be read.
-        bool whitelisted = whitelist.Contains(id, out string? unreadWhitelist);
+        bool whitelisted = whitelist.Contains(id, out string? unreadWhitelist, out _);
         if (unreadWhitelist != null)
         {
             LogUnreadOnce(unreadWhitelist, "whitelist", ref unreadWhitelistLogged);
@@ -143,21 +151,22 @@ internal sealed class PlayerAccessControl : IPlayerAccessControl
         return whitelisted ? PlayerAccessDenial.None : PlayerAccessDenial.NotWhitelisted;
     }
 
-    public IReadOnlyList<string>? GetIds(PlayerAccessList list) => ListFile(list).GetIds();
+    public IReadOnlyList<PlayerAccessEntry>? GetEntries(PlayerAccessList list) => ListFile(list).GetEntries();
 
-    public PlayerAccessChange Add(PlayerAccessList list, string controllerId) => Change(controllerId, ListFile(list).Add);
+    public PlayerAccessChange Add(PlayerAccessList list, string controllerId, string? reason = null) =>
+        Change(controllerId, id => ListFile(list).Add(id, reason));
 
     public PlayerAccessChange Remove(PlayerAccessList list, string controllerId) => Change(controllerId, ListFile(list).Remove);
 
     public bool DisconnectIfDenied(NetPeer peer, string controllerId)
     {
-        PlayerAccessDenial denial = CheckAccess(controllerId);
+        PlayerAccessDenial denial = CheckAccess(controllerId, out string? banReason);
         if (denial == PlayerAccessDenial.None) return false;
 
         Logger.Warning("Controller {ControllerId} is {Denial}; disconnecting the peer", controllerId, denial);
         string reason = denial switch
         {
-            PlayerAccessDenial.Blacklisted => DisconnectReasons.PlayerBlacklisted,
+            PlayerAccessDenial.Blacklisted => DisconnectReasons.WithDetail(DisconnectReasons.PlayerBlacklisted, banReason),
             PlayerAccessDenial.ListUnreadable => DisconnectReasons.AccessListUnreadable,
             PlayerAccessDenial.NotWhitelisted => DisconnectReasons.NotWhitelisted,
             _ => throw new ArgumentOutOfRangeException(nameof(denial), denial, "Not a reason to disconnect"),
