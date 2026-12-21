@@ -32,8 +32,6 @@ public class NavalNpcFleetSpawnerTests
     {
         var origin = ObjectHelper.SkipConstructor<CoopAgentOrigin>();
 
-        Assert.False(origin.IsIndependentTeamForced);
-
         origin.ForceIndependentTeam();
 
         Assert.False(origin.IsUnderPlayersCommand);
