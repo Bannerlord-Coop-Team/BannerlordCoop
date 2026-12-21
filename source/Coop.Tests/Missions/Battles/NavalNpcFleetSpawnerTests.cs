@@ -7,7 +7,10 @@ using Common.Util;
 #if DEBUG
 using GameInterface.Services.MapEvents.NavalScenarios;
 #endif
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.TroopSupply;
+using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players;
 using HarmonyLib;
 using Missions;
 using Missions.Battles;
@@ -19,7 +22,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using Xunit;
 
@@ -28,14 +35,43 @@ namespace Coop.Tests.Missions.Battles;
 public class NavalNpcFleetSpawnerTests
 {
     [Fact]
-    public void NavalAiOrigin_ForceIndependentTeamDisablesVanillaPlayerCommandChecks()
+    public void PullTroops_MarksPlayerCommandedPartyCrewIndependentBeforeReturningIt()
     {
-        var origin = ObjectHelper.SkipConstructor<CoopAgentOrigin>();
+        var previousCampaign = Campaign.Current;
+        var campaign = ObjectHelper.SkipConstructor<Campaign>();
+        var mainParty = ObjectHelper.SkipConstructor<MobileParty>();
+        var party = ObjectHelper.SkipConstructor<PartyBase>();
+        mainParty.Party = party;
+        party.MobileParty = mainParty;
+        campaign.MainParty = mainParty;
+        Campaign.Current = campaign;
+        try
+        {
+            var mapEventParty = (MapEventParty)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(MapEventParty));
+            mapEventParty.Party = party;
+            var troop = new CharacterObject();
+            var objectManager = new Mock<IObjectManager>();
+            string partyId = "MapEventParty_ai";
+            string troopId = "troop";
+            objectManager.Setup(manager => manager.TryGetId(mapEventParty, out partyId)).Returns(true);
+            objectManager.Setup(manager => manager.TryGetObject<MapEventParty>(partyId, out mapEventParty)).Returns(true);
+            objectManager.Setup(manager => manager.TryGetObject<CharacterObject>(troopId, out troop)).Returns(true);
+            var supplier = new CoopTroopSupplier("battle", BattleSideEnum.Attacker, objectManager.Object, new BattleAgentBudget());
+            supplier.SetReserve(new[] { new PartyReserve(partyId, 0, new[] { new TroopReserveEntry(1, troopId, 0) }) },
+                sideTotal: 1, playerOwnedParties: 0, authoritativeBattleSize: 1000);
+            var fielder = new NavalNpcFleetFielder(Mock.Of<IBattleSession>(), Mock.Of<IBattleShipReplicator>(),
+                Mock.Of<ICoopShipSnapshotBuilder>(), objectManager.Object, Mock.Of<IPlayerManager>(),
+                Mock.Of<INavalLateDeploymentPlanTracker>(), Mock.Of<IBattleTeamResolver>(), Mock.Of<INavalShipBudget>(),
+                Mock.Of<INavalPlayerDeploymentSlotTracker>());
 
-        origin.ForceIndependentTeam();
+            var origin = Assert.Single(fielder.PullTroops(supplier, new MBList<MapEventParty> { mapEventParty }, 1));
 
-        Assert.False(origin.IsUnderPlayersCommand);
-        Assert.False(origin.IsInSameArmyAsPlayer);
+            Assert.False(origin.IsUnderPlayersCommand);
+        }
+        finally
+        {
+            Campaign.Current = previousCampaign;
+        }
     }
 
     [Theory]
