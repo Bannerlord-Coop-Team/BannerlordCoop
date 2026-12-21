@@ -35,13 +35,13 @@ public sealed class PlayerAccessControlTests : IDisposable
         "BannerlordCoop-PlayerAccessControlTests-" + Guid.NewGuid().ToString("N"));
 
     private readonly Mock<IPlayerManager> playerManager = new Mock<IPlayerManager>();
-    private readonly List<Player> registeredPlayers = new List<Player>();
+    private readonly List<(NetPeer Peer, Player Player)> connectedPeers = new List<(NetPeer Peer, Player Player)>();
     private readonly Mock<IPeerTerminator> peerTerminator = new Mock<IPeerTerminator>();
 
     public PlayerAccessControlTests()
     {
         Directory.CreateDirectory(directory);
-        playerManager.Setup(manager => manager.Players).Returns(() => registeredPlayers.ToArray());
+        playerManager.Setup(manager => manager.GetConnectedPeers()).Returns(() => connectedPeers.ToArray());
     }
 
     private string BlacklistFile => Path.Combine(directory, PlayerAccessControl.BlacklistFileName);
@@ -839,24 +839,21 @@ public sealed class PlayerAccessControlTests : IDisposable
     }
 
     // A player's id is kept as sent, so one with a trailing no-break space is still the banned id. A ban disconnects
-    // each player online under that id and nobody else: not a player a hand edit banned, nor an offline one.
+    // each peer online under that id, an earlier join's too, and nobody else: not a player a hand edit banned.
     // An add that changes nothing and a removal that can't read the list disconnect nobody.
     [Fact]
     public void AddToBlacklist_DisconnectsEachOnlinePlayerWithTheIdAndNobodyElse()
     {
-        NetPeer exact = SetUpOnlinePeer(PlayerId);
+        NetPeer earlier = SetUpOnlinePeer(PlayerId);
+        NetPeer exact = BindPeer(connectedPeers[0].Player);
         SetUpOnlinePeer(OtherId);
-        // Its lookup fails and gives no peer, as it does for a player who went offline.
-        string offlineId = "\u00a0" + PlayerId;
-        registeredPlayers.Add(new Player(offlineId, "hero offline", "party offline", "clan", "character"));
-        NetPeer? noPeer = null;
-        playerManager.Setup(manager => manager.TryGetCurrentConnectedPeer(offlineId, out noPeer)).Returns(false);
         NetPeer padded = SetUpOnlinePeer(PlayerId + "\u00a0");
         WriteList(BlacklistFile, OtherId);
         var accessControl = Create();
 
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Blacklist, PlayerId));
 
+        peerTerminator.Verify(terminator => terminator.Disconnect(earlier, "PlayerBlacklisted"), Times.Once);
         peerTerminator.Verify(terminator => terminator.Disconnect(exact, "PlayerBlacklisted"), Times.Once);
         peerTerminator.Verify(terminator => terminator.Disconnect(padded, "PlayerBlacklisted"), Times.Once);
         peerTerminator.VerifyNoOtherCalls();
@@ -988,12 +985,14 @@ public sealed class PlayerAccessControlTests : IDisposable
             resolveLegacyPath ?? (() => LegacyBanFile));
     }
 
-    private NetPeer SetUpOnlinePeer(string controllerId)
+    private NetPeer SetUpOnlinePeer(string controllerId) =>
+        BindPeer(new Player(controllerId, "hero " + controllerId, "party " + controllerId, "clan", "character"));
+
+    private NetPeer BindPeer(Player player)
     {
-        // A peer equals any other with the same address, so each player online gets its own.
-        NetPeer peer = new TestNetwork().CreatePeer("127.0.0." + (registeredPlayers.Count + 1));
-        registeredPlayers.Add(new Player(controllerId, "hero " + controllerId, "party " + controllerId, "clan", "character"));
-        playerManager.Setup(manager => manager.TryGetCurrentConnectedPeer(controllerId, out peer)).Returns(true);
+        // A peer equals any other with the same address, so each connected peer gets its own.
+        NetPeer peer = new TestNetwork().CreatePeer("127.0.0." + (connectedPeers.Count + 1));
+        connectedPeers.Add((peer, player));
         return peer;
     }
 

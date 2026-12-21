@@ -233,14 +233,13 @@ internal sealed class PlayerAccessControl : IPlayerAccessControl
         if (result != PlayerAccessChange.Changed) return result;
 
         // A change can only deny a player who is online now; one who isn't is checked when they next join. A player is
-        // registered under the id they sent, which the lists match once trimmed, so each registration is matched that way.
-        foreach (var player in playerManager.Players)
+        // registered under the id they sent, which the lists match once trimmed. A second join under one id keeps the
+        // first peer connected, so every connected peer is checked, not only the newest.
+        foreach (var (peer, player) in playerManager.GetConnectedPeers())
         {
             if (ControllerIdListFormat.Normalize(player.ControllerId) != id) continue;
-            if (playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out NetPeer peer))
-            {
-                DisconnectIfDenied(peer, player.ControllerId);
-            }
+
+            DisconnectIfDenied(peer, player.ControllerId);
         }
 
         return result;

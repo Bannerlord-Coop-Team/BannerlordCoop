@@ -131,6 +131,10 @@ public interface IPlayerManager
     /// <summary>Gets the controller's current peer only while that peer is connected.</summary>
     bool TryGetCurrentConnectedPeer(string controllerId, out NetPeer peer);
 
+    /// <summary>Every connected peer bound to a player, with that player. Unlike <see cref="TryGetCurrentConnectedPeer"/>
+    /// this includes a superseded peer that is still connected, such as a second join under the same controller id.</summary>
+    IReadOnlyList<(NetPeer Peer, Player Player)> GetConnectedPeers();
+
     /// <summary>Gets the connected peer of the player whose hero is <paramref name="heroId"/>.</summary>
     bool TryGetConnectedPeerByHeroId(string heroId, out NetPeer peer);
 
@@ -602,6 +606,17 @@ public class PlayerManager : IPlayerManager
         lock (registrySync)
         {
             return TryGetConnectedPeerUnderLock(controllerId, out peer);
+        }
+    }
+
+    public IReadOnlyList<(NetPeer Peer, Player Player)> GetConnectedPeers()
+    {
+        lock (registrySync)
+        {
+            return peerToPlayer
+                .Where(binding => binding.Key.ConnectionState == ConnectionState.Connected)
+                .Select(binding => (binding.Key, binding.Value))
+                .ToList();
         }
     }
 
