@@ -91,7 +91,6 @@ public interface ICompanionGrievanceBehaviorInterface : IGameAbstraction
     bool TryGetCompanionGrievanceBehavior(out CompanionGrievanceBehavior companionGrievanceBehavior);
 }
 
-// TODO: Handling for a companion that gets transferred as part of joining another player's clan
 internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehaviorInterface
 {
     private static readonly ILogger Logger = LogManager.GetLogger<CompanionGrievanceBehaviorInterface>();
