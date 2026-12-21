@@ -132,7 +132,7 @@ public interface IPlayerManager
     bool TryGetCurrentConnectedPeer(string controllerId, out NetPeer peer);
 
     /// <summary>Every connected peer bound to a player, with that player. Unlike <see cref="TryGetCurrentConnectedPeer"/>
-    /// this includes a superseded peer that is still connected, such as a second join under the same controller id.</summary>
+    /// this includes the earlier peer still connected after another join under the same controller id.</summary>
     IReadOnlyList<(NetPeer Peer, Player Player)> GetConnectedPeers();
 
     /// <summary>Gets the connected peer of the player whose hero is <paramref name="heroId"/>.</summary>

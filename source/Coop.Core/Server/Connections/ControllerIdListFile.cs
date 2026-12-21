@@ -22,8 +22,8 @@ internal sealed class ControllerIdListFile
     private readonly Func<string> resolvePath;
     private readonly Func<string?>? resolveLegacyPath;
 
-    /// <summary>Each listed id with the entry the file keeps for it, or null when it has none. An entry's name and reason
-    /// are each optional.</summary>
+    /// <summary>Each listed id with the name and reason read or added for it, or null. Either can be null on its own, and
+    /// a save writes an entry only for an id that has one of them.</summary>
     private Dictionary<string, ListedPlayer?> listed = new Dictionary<string, ListedPlayer?>(StringComparer.Ordinal);
 
     /// <summary>The file the list was last read from or saved to, or empty when no file was there.</summary>
