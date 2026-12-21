@@ -27,7 +27,7 @@ internal class GrievanceInterface : IGrievanceInterface
 
         if (!objectManager.TryGetObjectWithLogging<Hero>(data.GrievingHeroId, out var grievingHero)) return false;
 
-        grievance = new Grievance(grievingHero, new CampaignTime(data.NumTicks), data.grievanceType)
+        grievance = new Grievance(grievingHero, new CampaignTime(data.NextGrievanceTimeTicks), data.TypeOfGrievance)
         {
             HasBeenSettled = data.HasBeenSettled,
             Count = data.Count,

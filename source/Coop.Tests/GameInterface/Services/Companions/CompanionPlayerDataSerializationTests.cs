@@ -69,7 +69,7 @@ public class CompanionPlayerDataSerializationTests
     {
         Assert.Equal(
             (true, "companion_1", 78691296244235L, GrievanceType.NoWage, false, 2),
-            (grievance.HaveGrievance, grievance.GrievingHeroId, grievance.NumTicks, grievance.grievanceType, grievance.HasBeenSettled, grievance.Count));
+            (grievance.HaveGrievance, grievance.GrievingHeroId, grievance.NextGrievanceTimeTicks, grievance.TypeOfGrievance, grievance.HasBeenSettled, grievance.Count));
     }
 
     private static T RoundTrip<T>(T message)

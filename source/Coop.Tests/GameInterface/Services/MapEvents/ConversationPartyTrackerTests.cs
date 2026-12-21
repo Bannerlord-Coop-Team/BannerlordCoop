@@ -217,12 +217,12 @@ public class ConversationPartyTrackerTests
         tracker.BeginPvpConversation("player2", "player3");
         tracker.BeginOwnPartyConversation("player4");
 
-        Assert.True(tracker.IsPlayerInConversation("player1"));
-        Assert.True(tracker.IsPlayerInConversation("player2"));
-        Assert.True(tracker.IsPlayerInConversation("player4"));
+        Assert.True(tracker.IsPartyInAnyConversation("player1"));
+        Assert.True(tracker.IsPartyInAnyConversation("player2"));
+        Assert.True(tracker.IsPartyInAnyConversation("player4"));
         // The held AI party is the target, not a player in a conversation
-        Assert.False(tracker.IsPlayerInConversation("lord1"));
-        Assert.False(tracker.IsPlayerInConversation("player5"));
+        Assert.False(tracker.IsPartyInAnyConversation("lord1"));
+        Assert.False(tracker.IsPartyInAnyConversation("player5"));
     }
 
     [Fact]

@@ -1,8 +1,6 @@
-﻿using Common.Logging;
-using GameInterface.CoopSessionData;
+﻿using GameInterface.CoopSessionData;
 using GameInterface.Services.Companions.Data;
 using GameInterface.Services.ObjectManager;
-using Serilog;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using static TaleWorlds.CampaignSystem.CampaignBehaviors.CompanionGrievanceBehavior;
@@ -16,7 +14,7 @@ public interface ISessionCompanionPlayerDataInterface : IGameAbstraction
     void AddHeroGrievance(string playerHeroId, Grievance grievance);
     bool TryGetCurrentGrievance(string playerHeroId, out Grievance grievance);
     void SetCurrentGrievance(string playerHeroId, Grievance grievance);
-    void ClearCurrentGrievance(Hero playerHero);
+    void ClearCurrentGrievance(string playerHeroId);
     CampaignTime GetNextGrievableTimeForComplaintType(string playerHeroId, GrievanceType type);
     void SetNextGrievableTimeForComplaintType(string playerHeroId, GrievanceType type, CampaignTime time);
     void AddPlayerKeys(string playerHeroId);
@@ -24,7 +22,6 @@ public interface ISessionCompanionPlayerDataInterface : IGameAbstraction
 
 internal class SessionCompanionPlayerDataInterface : ISessionCompanionPlayerDataInterface
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<SessionCompanionPlayerDataInterface>();
     private readonly ICoopSessionProvider coopSessionProvider;
     private readonly IObjectManager objectManager;
     private readonly IGrievanceInterface grievanceInterface;
@@ -93,10 +90,8 @@ internal class SessionCompanionPlayerDataInterface : ISessionCompanionPlayerData
         CompanionPlayerData.PlayerCurrentGrievanceData[playerHeroId] = grievanceData;
     }
 
-    public void ClearCurrentGrievance(Hero playerHero)
+    public void ClearCurrentGrievance(string playerHeroId)
     {
-        if (!objectManager.TryGetIdWithLogging(playerHero, out var playerHeroId)) return;
-
         CompanionPlayerData.PlayerCurrentGrievanceData.Remove(playerHeroId);
     }
 
@@ -116,12 +111,6 @@ internal class SessionCompanionPlayerDataInterface : ISessionCompanionPlayerData
 
     public void AddPlayerKeys(string playerHeroId)
     {
-        if (CompanionPlayerData == null)
-        {
-            Logger.Error("CompanionPlayerData was null");
-            return;
-        }
-
         if (!CompanionPlayerData.PlayerHeroGrievances.ContainsKey(playerHeroId))
         {
             CompanionPlayerData.PlayerHeroGrievances[playerHeroId] = new Dictionary<string, GrievanceData>();

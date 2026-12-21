@@ -393,7 +393,7 @@ internal sealed class ConversationPartyTracker : IHandler
     }
 
     /// <summary>True when the player party is engaging an AI party, or is in a PvP or own-party conversation.</summary>
-    public bool IsPlayerInConversation(string playerPartyId)
+    public bool IsPartyInAnyConversation(string playerPartyId)
     {
         if (playerPartyId == null) return false;
 

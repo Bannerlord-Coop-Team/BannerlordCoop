@@ -20,10 +20,10 @@ public class GrievanceData
     public readonly string GrievingHeroId;
 
     [ProtoMember(3)]
-    public readonly long NumTicks;
+    public readonly long NextGrievanceTimeTicks;
 
     [ProtoMember(4)]
-    public readonly GrievanceType grievanceType;
+    public readonly GrievanceType TypeOfGrievance;
 
     [ProtoMember(5)]
     public readonly bool HasBeenSettled;
@@ -34,15 +34,15 @@ public class GrievanceData
     public GrievanceData(
         bool haveGrievance,
         string grievingHeroId,
-        long numTicks,
-        GrievanceType grievanceType,
+        long nextGrievanceTimeTicks,
+        GrievanceType typeOfGrievance,
         bool hasBeenSettled,
         int count)
     {
         HaveGrievance = haveGrievance;
         GrievingHeroId = grievingHeroId;
-        NumTicks = numTicks;
-        this.grievanceType = grievanceType;
+        NextGrievanceTimeTicks = nextGrievanceTimeTicks;
+        TypeOfGrievance = typeOfGrievance;
         HasBeenSettled = hasBeenSettled;
         Count = count;
     }
