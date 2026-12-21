@@ -708,7 +708,7 @@ internal class MapEventPatches
         ContainerProvider.TryResolve<IStalledMapEventResolver>(out var resolver) &&
         resolver.IsBattleModeBusy(mapEvent);
 
-    internal static bool HasOccupiedBattleMission(MapEvent mapEvent) =>
+    private static bool HasOccupiedBattleMission(MapEvent mapEvent) =>
         ContainerProvider.TryResolve<IStalledMapEventResolver>(out var resolver) &&
         resolver.HasOccupiedBattleMission(mapEvent);
 

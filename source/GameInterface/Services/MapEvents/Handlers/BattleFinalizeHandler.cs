@@ -79,6 +79,7 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
     private readonly IPlayerManager playerManager;
     private readonly ISiegeMapEventLeaderReconciler siegeMapEventLeaderReconciler;
     private readonly IBattleHostRetentionPolicy retentionPolicy;
+    private readonly IStalledMapEventResolver stalledMapEventResolver;
 
     public BattleFinalizeHandler(
         IMessageBroker messageBroker,
@@ -91,7 +92,8 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
         IBattleHostRegistry hostRegistry,
         IPlayerManager playerManager,
         ISiegeMapEventLeaderReconciler siegeMapEventLeaderReconciler,
-        IBattleHostRetentionPolicy retentionPolicy)
+        IBattleHostRetentionPolicy retentionPolicy,
+        IStalledMapEventResolver stalledMapEventResolver)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
@@ -104,6 +106,7 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
         this.playerManager = playerManager;
         this.siegeMapEventLeaderReconciler = siegeMapEventLeaderReconciler;
         this.retentionPolicy = retentionPolicy;
+        this.stalledMapEventResolver = stalledMapEventResolver;
 
         messageBroker.Subscribe<MapEventFinalizeAttempted>(Handle_MapEventFinalizeAttempted);
         messageBroker.Subscribe<NetworkMapEventFinalizeAttempted>(Handle_NetworkMapEventFinalizeAttempted);
@@ -164,7 +167,7 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
         // empty if no result arrives.
         if (requester != null &&
             objectManager.TryGetObject<MapEvent>(payload.What.MapEventId, out var occupiedMapEvent) &&
-            MapEventPatches.HasOccupiedBattleMission(occupiedMapEvent))
+            stalledMapEventResolver.HasOccupiedBattleMission(occupiedMapEvent))
         {
             if (playerManager.TryGetPlayer(requester, out var activePlayer))
             {
