@@ -3,6 +3,13 @@ using static TaleWorlds.CampaignSystem.CampaignBehaviors.CompanionGrievanceBehav
 
 namespace GameInterface.Services.Companions.Data;
 
+public enum GrievanceConsequenceType
+{
+    Accept,
+    Repeated,
+    Rejected
+}
+
 [ProtoContract(SkipConstructor = true)]
 public class GrievanceData
 {

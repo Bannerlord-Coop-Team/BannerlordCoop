@@ -6,38 +6,20 @@ using TaleWorlds.CampaignSystem;
 namespace GameInterface.Services.Companions.Messages;
 
 [ProtoContract(SkipConstructor = true)]
-internal readonly struct NetworkAcceptGrievanceConsequence : ICommand
-{
-    [ProtoMember(1)]
-    public readonly string MainHeroId;
-
-    public NetworkAcceptGrievanceConsequence(string mainHeroId)
-    {
-        MainHeroId = mainHeroId;
-    }
-}
-
-[ProtoContract(SkipConstructor = true)]
 internal readonly struct NetworkGrievanceConsequence : ICommand
 {
     [ProtoMember(1)]
     public readonly string MainHeroId;
 
-    public NetworkGrievanceConsequence(string mainHeroId)
+    [ProtoMember(2)]
+    public readonly GrievanceConsequenceType Type;
+
+    public NetworkGrievanceConsequence(
+        string mainHeroId,
+        GrievanceConsequenceType type)
     {
         MainHeroId = mainHeroId;
-    }
-}
-
-[ProtoContract(SkipConstructor = true)]
-internal readonly struct NetworkRejectGrievanceConsequence : ICommand
-{
-    [ProtoMember(1)]
-    public readonly string MainHeroId;
-
-    public NetworkRejectGrievanceConsequence(string mainHeroId)
-    {
-        MainHeroId = mainHeroId;
+        Type = type;
     }
 }
 

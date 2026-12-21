@@ -5,33 +5,17 @@ using static TaleWorlds.CampaignSystem.CampaignBehaviors.CompanionGrievanceBehav
 
 namespace GameInterface.Services.Companions.Messages;
 
-public readonly struct AcceptGrievanceConsequence : IEvent
-{
-    public readonly Hero MainHero;
-
-    public AcceptGrievanceConsequence(Hero mainHero)
-    {
-        MainHero = mainHero;
-    }
-}
-
 public readonly struct GrievanceConsequence : IEvent
 {
     public readonly Hero MainHero;
+    public readonly GrievanceConsequenceType Type;
 
-    public GrievanceConsequence(Hero mainHero)
+    public GrievanceConsequence(
+        Hero mainHero,
+        GrievanceConsequenceType type)
     {
         MainHero = mainHero;
-    }
-}
-
-public readonly struct RejectGrievanceConsequence : IEvent
-{
-    public readonly Hero MainHero;
-
-    public RejectGrievanceConsequence(Hero mainHero)
-    {
-        MainHero = mainHero;
+        Type = type;
     }
 }
 

@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Messaging;
+using GameInterface.Services.Companions.Data;
 using GameInterface.Services.Companions.Interfaces;
 using GameInterface.Services.Companions.Messages;
 using HarmonyLib;
@@ -73,7 +74,7 @@ internal class CompanionGrievanceBehaviorPatches
     [HarmonyPrefix]
     public static bool CompanionGrievanceAcceptedConsequencePrefix(CompanionGrievanceBehavior __instance)
     {
-        var message = new AcceptGrievanceConsequence(Hero.MainHero);
+        var message = new GrievanceConsequence(Hero.MainHero, GrievanceConsequenceType.Accept);
         MessageBroker.Instance.Publish(__instance, message);
 
         return false;
@@ -83,7 +84,7 @@ internal class CompanionGrievanceBehaviorPatches
     [HarmonyPrefix]
     public static bool CompanionGrievanceConsequencePrefix(CompanionGrievanceBehavior __instance)
     {
-        var message = new GrievanceConsequence(Hero.MainHero);
+        var message = new GrievanceConsequence(Hero.MainHero, GrievanceConsequenceType.Repeated);
         MessageBroker.Instance.Publish(__instance, message);
 
         return false;
@@ -93,7 +94,7 @@ internal class CompanionGrievanceBehaviorPatches
     [HarmonyPrefix]
     public static bool CompanionGrievanceRejectedConsequencePrefix(CompanionGrievanceBehavior __instance)
     {
-        var message = new RejectGrievanceConsequence(Hero.MainHero);
+        var message = new GrievanceConsequence(Hero.MainHero, GrievanceConsequenceType.Rejected);
         MessageBroker.Instance.Publish(__instance, message);
 
         return false;

@@ -2,6 +2,7 @@
 using Common.Logging;
 using Common.Messaging;
 using Common.Network;
+using GameInterface.Services.Companions.Data;
 using GameInterface.Services.Companions.Interfaces;
 using GameInterface.Services.Companions.Messages;
 using GameInterface.Services.ObjectManager;
@@ -42,14 +43,8 @@ internal class CompanionGrievanceBehaviorHandler : IHandler
         messageBroker.Subscribe<NetworkOpenGrievanceConversation>(Handle_NetworkOpenGrievanceConversation);
         messageBroker.Subscribe<NetworkConversationOpenedSuccessfully>(Handle_NetworkConversationOpenedSuccessfully);
 
-        messageBroker.Subscribe<AcceptGrievanceConsequence>(Handle_AcceptGrievanceConsequence);
-        messageBroker.Subscribe<NetworkAcceptGrievanceConsequence>(Handle_NetworkAcceptGrievanceConsequence);
-
         messageBroker.Subscribe<GrievanceConsequence>(Handle_GrievanceConsequence);
         messageBroker.Subscribe<NetworkGrievanceConsequence>(Handle_NetworkGrievanceConsequence);
-
-        messageBroker.Subscribe<RejectGrievanceConsequence>(Handle_RejectGrievanceConsequence);
-        messageBroker.Subscribe<NetworkRejectGrievanceConsequence>(Handle_NetworkRejectGrievanceConsequence);
 
         messageBroker.Subscribe<NetworkClearCurrentGrievance>(Handle_NetworkClearCurrentGrievance);
     }
@@ -60,14 +55,8 @@ internal class CompanionGrievanceBehaviorHandler : IHandler
         messageBroker.Unsubscribe<NetworkOpenGrievanceConversation>(Handle_NetworkOpenGrievanceConversation);
         messageBroker.Unsubscribe<NetworkConversationOpenedSuccessfully>(Handle_NetworkConversationOpenedSuccessfully);
 
-        messageBroker.Unsubscribe<AcceptGrievanceConsequence>(Handle_AcceptGrievanceConsequence);
-        messageBroker.Unsubscribe<NetworkAcceptGrievanceConsequence>(Handle_NetworkAcceptGrievanceConsequence);
-
         messageBroker.Unsubscribe<GrievanceConsequence>(Handle_GrievanceConsequence);
         messageBroker.Unsubscribe<NetworkGrievanceConsequence>(Handle_NetworkGrievanceConsequence);
-
-        messageBroker.Unsubscribe<RejectGrievanceConsequence>(Handle_RejectGrievanceConsequence);
-        messageBroker.Unsubscribe<NetworkRejectGrievanceConsequence>(Handle_NetworkRejectGrievanceConsequence);
 
         messageBroker.Unsubscribe<NetworkClearCurrentGrievance>(Handle_NetworkClearCurrentGrievance);
     }
@@ -111,33 +100,11 @@ internal class CompanionGrievanceBehaviorHandler : IHandler
         });
     }
 
-    private void Handle_AcceptGrievanceConsequence(MessagePayload<AcceptGrievanceConsequence> obj)
-    {
-        if (!objectManager.TryGetIdWithLogging(obj.What.MainHero, out var mainHeroId)) return;
-
-        var message = new NetworkAcceptGrievanceConsequence(mainHeroId);
-        network.SendAll(message);
-    }
-
-    private void Handle_NetworkAcceptGrievanceConsequence(MessagePayload<NetworkAcceptGrievanceConsequence> obj)
-    {
-        var data = obj.What;
-
-        GameThread.RunSafe(() =>
-        {
-            if (!playerManager.IsSenderControllingHero(obj.Who, data.MainHeroId)) return;
-            if (!objectManager.TryGetObjectWithLogging<Hero>(data.MainHeroId, out var mainHero)) return;
-
-            companionGrievanceBehaviorInterface.CompanionGrievanceAcceptedConsequence(mainHero, data.MainHeroId);
-            network.Send(obj.Who as NetPeer, new NetworkClearCurrentGrievance());
-        });
-    }
-
     private void Handle_GrievanceConsequence(MessagePayload<GrievanceConsequence> obj)
     {
         if (!objectManager.TryGetIdWithLogging(obj.What.MainHero, out var mainHeroId)) return;
 
-        var message = new NetworkGrievanceConsequence(mainHeroId);
+        var message = new NetworkGrievanceConsequence(mainHeroId, obj.What.Type);
         network.SendAll(message);
     }
 
@@ -150,29 +117,18 @@ internal class CompanionGrievanceBehaviorHandler : IHandler
             if (!playerManager.IsSenderControllingHero(obj.Who, data.MainHeroId)) return;
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.MainHeroId, out var mainHero)) return;
 
-            companionGrievanceBehaviorInterface.CompanionGrievanceConsequence(mainHero, data.MainHeroId);
-            network.Send(obj.Who as NetPeer, new NetworkClearCurrentGrievance());
-        });
-    }
-
-    private void Handle_RejectGrievanceConsequence(MessagePayload<RejectGrievanceConsequence> obj)
-    {
-        if (!objectManager.TryGetIdWithLogging(obj.What.MainHero, out var mainHeroId)) return;
-
-        var message = new NetworkRejectGrievanceConsequence(mainHeroId);
-        network.SendAll(message);
-    }
-
-    private void Handle_NetworkRejectGrievanceConsequence(MessagePayload<NetworkRejectGrievanceConsequence> obj)
-    {
-        var data = obj.What;
-
-        GameThread.RunSafe(() =>
-        {
-            if (!playerManager.IsSenderControllingHero(obj.Who, data.MainHeroId)) return;
-            if (!objectManager.TryGetObjectWithLogging<Hero>(data.MainHeroId, out var mainHero)) return;
-
-            companionGrievanceBehaviorInterface.CompanionGrievanceRejectedConsequence(mainHero, data.MainHeroId);
+            switch (data.Type)
+            {
+                case GrievanceConsequenceType.Accept:
+                    companionGrievanceBehaviorInterface.CompanionGrievanceAcceptedConsequence(mainHero, data.MainHeroId);
+                    break;
+                case GrievanceConsequenceType.Repeated:
+                    companionGrievanceBehaviorInterface.CompanionGrievanceConsequence(mainHero, data.MainHeroId);
+                    break;
+                case GrievanceConsequenceType.Rejected:
+                    companionGrievanceBehaviorInterface.CompanionGrievanceRejectedConsequence(mainHero, data.MainHeroId);
+                    break;
+            }
             network.Send(obj.Who as NetPeer, new NetworkClearCurrentGrievance());
         });
     }
