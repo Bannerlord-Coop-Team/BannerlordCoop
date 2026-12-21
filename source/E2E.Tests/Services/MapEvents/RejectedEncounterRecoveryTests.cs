@@ -54,7 +54,7 @@ public class RejectedEncounterRecoveryTests : MapEventTestBase
 
             Server.Resolve<IMessageBroker>().Publish(
                 this,
-                new PlayerJoinBattleAttempted(party.Party, mapEvent, BattleSideEnum.Attacker));
+                new PlayerJoinBattleAttempted(party.Party, mapEvent, BattleSideEnum.Attacker, PlayerEncounter.Current));
         });
 
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());

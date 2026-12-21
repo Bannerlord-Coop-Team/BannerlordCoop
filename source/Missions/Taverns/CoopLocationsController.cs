@@ -49,7 +49,6 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     private readonly ILocationConversationAgentGuard conversationAgentGuard;
     private readonly ILocationPartyPuppetRegistrar partyPuppetRegistrar;
     private readonly ILocationNpcAuthorityState authorityState;
-    private readonly IMissionContext missionContext;
     internal MissionMapTimeView MapTimeView { get; }
     internal PlayerNameplateMissionView PlayerNameplateView { get; }
 
@@ -62,6 +61,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         IControllerIdProvider controllerIdProvider,
         ILocationHostRegistry hostRegistry,
         ILocationPuppetRosterBinder rosterBinder,
+        ILocationNpcRoster roster,
         ILocationNpcHoldRegistry npcHoldRegistry,
         ILocationConversationAgentGuard conversationAgentGuard,
         IBattleAgentBudget agentBudget,
@@ -80,6 +80,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             messageBroker,
             objectManager,
             coopMissionComponent,
+            missionContext,
             Missions.Agents.Handlers.MovementCadenceProfile.Location)
     {
         MapTimeView = mapTimeView;
@@ -92,7 +93,6 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         this.conversationAgentGuard = conversationAgentGuard;
         this.partyPuppetRegistrar = partyPuppetRegistrar;
         this.authorityState = authorityState;
-        this.missionContext = missionContext;
 
         // Composition-root style (mirrors CoopBattleController): the per-mission session and NPC
         // binding map are SHARED state, so the components are constructed here around single
@@ -110,8 +110,8 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             npcHoldRegistry, conversationAgentGuard);
         npcPuppetSpawner = new LocationPuppetSpawner(
             messageBroker, objectManager, coopMissionComponent, session, conversationAgentGuard,
-            bindingMap, partyAgentMap, rosterBinder, agentBudget, spawnBatchCodec, authorityMigrator, withdrawalState,
-            authorityState);
+            bindingMap, partyAgentMap, rosterBinder, roster, agentBudget, spawnBatchCodec, authorityMigrator,
+            withdrawalState, authorityState);
         populationDirector = new LocationPopulationDirector(
             messageBroker, session, bindingMap, npcPuppetSpawner, authorityState);
 
@@ -515,8 +515,9 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     {
         authorityState.EndMission();
         relayNetwork.SendAll(new NetworkMissionLeft(controllerIdProvider.ControllerId, instanceId));
-        messageBroker.Publish(this, new PlayerLeftLocation());
+        // Stop first: PlayerLeftLocation clears the peer mappings and stream marks the socket still uses.
         network.Stop();
+        messageBroker.Publish(this, new PlayerLeftLocation());
     }
 
     protected override void HandleJoinInfo(NetPeer netPeer, NetworkMissionJoinInfo joinInfo)
