@@ -28,8 +28,7 @@ public class PlayerAccessCommandsTests
     {
         accessControl.Setup(control => control.Add(PlayerAccessList.Blacklist, PlayerId, null)).Returns(change);
 
-        CoopCommandResult result = new PlayerAccessCommands.AddCoopCommand(accessControl.Object, Rules)
-            .ProcessCommand(Args("Blacklist", PlayerId));
+        CoopCommandResult result = RunFromConsole("coop.access.add", "Blacklist", PlayerId);
 
         Assert.Equal(succeeded, result.Succeeded);
         Assert.Equal(output, result.Output);
@@ -67,8 +66,8 @@ public class PlayerAccessCommandsTests
         accessControl.VerifyNoOtherCalls();
     }
 
-    // A kick takes the same quoted reason or none. An unquoted reason is more words than the command takes, so the
-    // registry answers with the usage and nobody is kicked.
+    // A kick takes the same quoted reason or none. An unquoted reason of more than one word is more arguments than the
+    // command takes, so the registry answers with the usage and nobody is kicked.
     [Fact]
     public void Kick_FromTheConsole_TakesAQuotedReasonOrNone()
     {
@@ -199,7 +198,7 @@ public class PlayerAccessCommandsTests
 
     private static ICoopCommandArgs Args(params string[] values) => new CoopCommandArgsFactory().FromValues(values);
 
-    // Splits the tokens as the console does and runs the command through the registry on a server.
+    // Reads the console tokens as the console does and runs the command through the server's registry.
     private CoopCommandResult RunFromConsole(string fullName, params string[] tokens)
     {
         var registry = new CoopCommandRegistry(

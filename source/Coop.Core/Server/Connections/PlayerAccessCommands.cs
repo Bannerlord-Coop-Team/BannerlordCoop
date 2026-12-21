@@ -67,7 +67,7 @@ public static class PlayerAccessCommands
             {
                 if (entry.Reason == null) return entry.ControllerId;
 
-                // A reason keeps its line breaks, so they are shown as \n and each id stays on its own line.
+                // A reason keeps its line breaks, so they are shown as \r and \n and each id stays on its own line.
                 string reason = entry.Reason.Replace("\r", "\\r").Replace("\n", "\\n");
                 return $"{entry.ControllerId}  Reason: {reason}";
             })));
