@@ -11,7 +11,18 @@ namespace Coop.Core.Server.Connections;
 
 /// <summary>What a list file keeps beside a listed id: the hero name for administration tools and, on the blacklist,
 /// why the player was banned, which a refused player is shown.</summary>
-internal sealed record ListedPlayer(string? HeroName, string? Reason);
+internal sealed record ListedPlayer
+{
+    public ListedPlayer(string? heroName, string? reason)
+    {
+        HeroName = heroName;
+        Reason = reason;
+    }
+
+    public string? HeroName { get; }
+
+    public string? Reason { get; }
+}
 
 /// <summary>
 /// The text of a player list file: the current layout each list is read and saved in, and the blacklist's older

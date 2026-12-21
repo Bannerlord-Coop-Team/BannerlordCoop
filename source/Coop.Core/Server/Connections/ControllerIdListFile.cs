@@ -95,7 +95,7 @@ internal sealed class ControllerIdListFile
             string? keptReason = ControllerIdListFormat.NormalizeReason(reason);
             var next = new Dictionary<string, ListedPlayer?>(listed, StringComparer.Ordinal)
             {
-                [controllerId] = keptReason == null ? null : new ListedPlayer(HeroName: null, keptReason),
+                [controllerId] = keptReason == null ? null : new ListedPlayer(heroName: null, keptReason),
             };
             return Save(next);
         }

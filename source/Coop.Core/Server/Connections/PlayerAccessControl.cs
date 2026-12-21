@@ -31,7 +31,18 @@ public enum PlayerAccessDenial
 }
 
 /// <summary>An id on a player list and the reason the file keeps for it, or null when it keeps none.</summary>
-public sealed record PlayerAccessEntry(string ControllerId, string? Reason);
+public sealed record PlayerAccessEntry
+{
+    public PlayerAccessEntry(string controllerId, string? reason)
+    {
+        ControllerId = controllerId;
+        Reason = reason;
+    }
+
+    public string ControllerId { get; }
+
+    public string? Reason { get; }
+}
 
 /// <summary>What adding an id to a list, or removing it, did.</summary>
 public enum PlayerAccessChange
