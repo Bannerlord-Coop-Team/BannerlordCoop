@@ -22,7 +22,8 @@ internal sealed class ControllerIdListFile
     private readonly Func<string> resolvePath;
     private readonly Func<string?>? resolveLegacyPath;
 
-    /// <summary>Each listed id and the hero name and reason kept beside it, or null when the file keeps neither.</summary>
+    /// <summary>Each listed id with the entry the file keeps for it, or null when it has none. An entry's name and reason
+    /// are each optional.</summary>
     private Dictionary<string, ListedPlayer?> listed = new Dictionary<string, ListedPlayer?>(StringComparer.Ordinal);
 
     /// <summary>The file the list was last read from or saved to, or empty when no file was there.</summary>
@@ -49,11 +50,8 @@ internal sealed class ControllerIdListFile
         this.resolveLegacyPath = resolveLegacyPath;
     }
 
-    /// <summary>Whether the list holds the id, with <paramref name="unreadPath"/> and <paramref name="reason"/> from the
-    /// same list state.</summary>
-    /// <param name="controllerId">An id <see cref="ControllerIdListFormat.Normalize"/> returned, or null.</param>
-    /// <param name="unreadPath">The file that failed while no read of this list has worked or found no file since start, else null.</param>
-    /// <param name="reason">The reason the file keeps for a listed id, else null.</param>
+    /// <summary>Whether the list holds the id (from <see cref="ControllerIdListFormat.Normalize"/>, or null), with its
+    /// reason and the file that failed while no read since start worked or found no file, from one list state.</summary>
     public bool Contains(string? controllerId, out string? unreadPath, out string? reason)
     {
         lock (sync)

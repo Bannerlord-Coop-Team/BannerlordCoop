@@ -1,5 +1,6 @@
 ﻿using Common.Logging;
 using Common.Network;
+using Coop.Core.Common.Network;
 using Coop.Core.Server.Connections;
 using Coop.Tests.Mocks;
 using GameInterface.Configuration;
@@ -451,7 +452,8 @@ public sealed class PlayerAccessControlTests : IDisposable
         var modConfig = new Mock<IModConfig>();
         modConfig.Setup(config => config.Data).Returns(new ModConfigData());
         modConfig.Setup(config => config.DataDirectory).Returns(directory);
-        var accessControl = new PlayerAccessControl(modConfig.Object, playerManager.Object, peerTerminator.Object);
+        var accessControl = new PlayerAccessControl(
+            modConfig.Object, playerManager.Object, peerTerminator.Object, new DisconnectReasonFormat());
 
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Whitelist, PlayerId));
         Assert.True(File.Exists(WhitelistFile));
@@ -472,7 +474,7 @@ public sealed class PlayerAccessControlTests : IDisposable
         Assert.True(Directory.Exists(BlacklistFile));
     }
 
-    // The whitelist is on and leaves the player out in both tests, so only the blacklist decides the reason.
+    // The whitelist is on and leaves the player out, so only the blacklist decides the reason.
     [Fact]
     public void DisconnectIfDenied_BannedPlayer_DisconnectsAsBlacklisted()
     {
@@ -506,6 +508,9 @@ public sealed class PlayerAccessControlTests : IDisposable
         var accessControl = Create();
 
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Blacklist, PlayerId, "  " + reason + " "));
+        Assert.Equal(
+            new[] { new PlayerAccessEntry(PlayerId, reason), new PlayerAccessEntry(OtherId, null) },
+            accessControl.GetEntries(PlayerAccessList.Blacklist));
         Assert.Equal(PlayerAccessChange.Unchanged, accessControl.Add(PlayerAccessList.Blacklist, PlayerId, "Other reason"));
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Blacklist, ThirdId, "   "));
 
@@ -561,24 +566,31 @@ public sealed class PlayerAccessControlTests : IDisposable
         peerTerminator.VerifyNoOtherCalls();
     }
 
-    // OtherId is in both steamIds and entries, so its name must survive the steamIds read.
+    // OtherId is in both steamIds and entries, so its name and reason must survive the steamIds read. PlayerId's reason
+    // isn't text, so only that reason is dropped.
     [Fact]
     public void LegacySteamBans_ApplyUntilTheFirstSaveCopiesThemIntoTheBlacklist()
     {
         WriteText(LegacyBanFile,
             "{\"steamIds\":[\"" + PlayerId + "\",\"" + OtherId + "\"]," +
-            "\"entries\":[{\"steamId\":\"" + OtherId + "\",\"heroName\":\"Aldric\"}]}");
+            "\"entries\":[{\"steamId\":\"" + OtherId + "\",\"heroName\":\"Aldric\",\"reason\":\"Griefing\"}," +
+            "{\"steamId\":\"" + PlayerId + "\",\"heroName\":\"Bryn\",\"reason\":7}]}");
         string legacyText = File.ReadAllText(LegacyBanFile);
         var accessControl = Create();
         Assert.Equal(PlayerAccessDenial.Blacklisted, accessControl.CheckAccess(PlayerId));
         Assert.Equal(PlayerAccessDenial.Blacklisted, accessControl.CheckAccess(OtherId));
+        Assert.Equal(
+            new[] { new PlayerAccessEntry(PlayerId, null), new PlayerAccessEntry(OtherId, "Griefing") },
+            accessControl.GetEntries(PlayerAccessList.Blacklist));
 
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Add(PlayerAccessList.Blacklist, ThirdId));
         Assert.Equal(legacyText, File.ReadAllText(LegacyBanFile));
         Assert.Equal(
             new[] { PlayerId, OtherId, ThirdId },
             Ids(Create().GetEntries(PlayerAccessList.Blacklist)));
-        Assert.Equal("Aldric", ControllerIdListFormat.ParseList(File.ReadAllText(BlacklistFile))[OtherId]!.HeroName);
+        var saved = ControllerIdListFormat.ParseList(File.ReadAllText(BlacklistFile));
+        Assert.Equal(new ListedPlayer("Aldric", "Griefing"), saved[OtherId]);
+        Assert.Equal(new ListedPlayer("Bryn", null), saved[PlayerId]);
 
         // steam-bans.json is still there, but the blacklist wins now, so a removed ban stays removed.
         Assert.Equal(PlayerAccessChange.Changed, accessControl.Remove(PlayerAccessList.Blacklist, PlayerId));
@@ -931,7 +943,12 @@ public sealed class PlayerAccessControlTests : IDisposable
             ModOptions = modOptions,
         });
         var accessControl = new PlayerAccessControl(
-            modConfig.Object, playerManager.Object, peerTerminator.Object, () => directory, () => LegacyBanFile);
+            modConfig.Object,
+            playerManager.Object,
+            peerTerminator.Object,
+            new DisconnectReasonFormat(),
+            () => directory,
+            () => LegacyBanFile);
 
         Assert.Equal(PlayerAccessDenial.None, accessControl.CheckAccess(PlayerId));
     }
@@ -989,6 +1006,7 @@ public sealed class PlayerAccessControlTests : IDisposable
             modConfig.Object,
             playerManager.Object,
             peerTerminator.Object,
+            new DisconnectReasonFormat(),
             () => directory,
             resolveLegacyPath ?? (() => LegacyBanFile));
     }

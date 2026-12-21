@@ -24,6 +24,8 @@ namespace Coop.Tests.Server.Connections;
 /// <summary>Verifies that server join failures reach the client disconnect popup over the transport.</summary>
 public class PeerTerminatorTests
 {
+    private static readonly DisconnectReasonFormat ReasonFormat = new DisconnectReasonFormat();
+
     [Theory]
     [InlineData(
         "JoinReplayAppliedTimeout",
@@ -75,12 +77,12 @@ public class PeerTerminatorTests
         RunDisconnect(peer => peer.Disconnect(data), null, "You have been Disconnected");
     }
 
-    // A ban's or kick's reason shows below the translated sentence, braces as parentheses. A code with no reason after the colon
-    // shows the sentence alone.
+    // A ban's or kick's reason shows below the translated sentence, braces as parentheses. Only the first colon ends
+    // the code, so a reason keeps its own.
     [Theory]
     [InlineData("PlayerBlacklisted:Spamming chat", "You are banned from this server.\nReason: Spamming chat")]
     [InlineData("PlayerBlacklisted:Said {NAME}", "You are banned from this server.\nReason: Said (NAME)")]
-    [InlineData("PlayerBlacklisted:", "You are banned from this server.")]
+    [InlineData("PlayerBlacklisted:Chat: repeated spam", "You are banned from this server.\nReason: Chat: repeated spam")]
     [InlineData("PlayerKicked:AFK", "You were kicked from this server.\nReason: AFK")]
     public void Disconnect_CodeWithAReason_ShowsTheReasonBelowTheSentence(string reason, string expectedMessage)
     {
@@ -92,7 +94,7 @@ public class PeerTerminatorTests
     public void Disconnect_LongestBanReason_ArrivesWhole()
     {
         var detail = new string('村', DisconnectReasons.MaxDetailLength);
-        string reason = DisconnectReasons.WithDetail(DisconnectReasons.PlayerBlacklisted, detail + "cut");
+        string reason = ReasonFormat.WithDetail(DisconnectReasons.PlayerBlacklisted, detail + "cut");
 
         RunDisconnect(peer => new PeerTerminator().Disconnect(peer, reason),
             "PlayerBlacklisted:" + detail, "You are banned from this server.\nReason: " + detail);
@@ -106,9 +108,9 @@ public class PeerTerminatorTests
     {
         string detail = new string('x', lettersBeforeEmoji) + "😀" + "tail";
 
-        string reason = DisconnectReasons.WithDetail(DisconnectReasons.PlayerBlacklisted, detail);
+        string reason = ReasonFormat.WithDetail(DisconnectReasons.PlayerBlacklisted, detail);
 
-        Assert.Equal(DisconnectReasons.PlayerBlacklisted, DisconnectReasons.ReadCode(reason, out string? read));
+        Assert.Equal(DisconnectReasons.PlayerBlacklisted, ReasonFormat.ReadCode(reason, out string? read));
         Assert.Equal(detail.Substring(0, keptLength), read);
     }
 
@@ -118,7 +120,7 @@ public class PeerTerminatorTests
     [InlineData("  ")]
     public void WithDetail_NoReason_SendsTheCodeAlone(string? detail)
     {
-        Assert.Equal(DisconnectReasons.PlayerBlacklisted, DisconnectReasons.WithDetail(DisconnectReasons.PlayerBlacklisted, detail));
+        Assert.Equal(DisconnectReasons.PlayerBlacklisted, ReasonFormat.WithDetail(DisconnectReasons.PlayerBlacklisted, detail));
     }
 
     [Fact]
@@ -168,7 +170,7 @@ public class PeerTerminatorTests
         finalizer.InSequence(sequence).Setup(value => value.SetCloseText(TextArg.Rendered(expectedMessage)));
         gameState.InSequence(sequence).Setup(value => value.GoToMainMenu());
         finalizer.InSequence(sequence).Setup(value => value.Finalize(TextArg.Rendered(expectedMessage)));
-        using var handler = new DisconnectHandler(broker, finalizer.Object, gameState.Object);
+        using var handler = new DisconnectHandler(broker, finalizer.Object, gameState.Object, ReasonFormat);
 
         var config = new Mock<INetworkConfig>();
         config.SetupGet(value => value.DisconnectTimeout).Returns(TimeSpan.FromSeconds(5));

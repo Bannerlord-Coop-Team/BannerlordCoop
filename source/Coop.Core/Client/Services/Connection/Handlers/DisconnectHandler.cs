@@ -20,12 +20,18 @@ internal class DisconnectHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly ICoopFinalizer coopFinalizer;
     private readonly IGameStateInterface gameStateInterface;
+    private readonly IDisconnectReasonFormat reasonFormat;
 
-    public DisconnectHandler(IMessageBroker messageBroker, ICoopFinalizer coopFinalizer, IGameStateInterface gameStateInterface)
+    public DisconnectHandler(
+        IMessageBroker messageBroker,
+        ICoopFinalizer coopFinalizer,
+        IGameStateInterface gameStateInterface,
+        IDisconnectReasonFormat reasonFormat)
     {
         this.messageBroker = messageBroker;
         this.coopFinalizer = coopFinalizer;
         this.gameStateInterface = gameStateInterface;
+        this.reasonFormat = reasonFormat;
         messageBroker.Subscribe<NetworkDisconnected>(Handle);
     }
 
@@ -57,11 +63,11 @@ internal class DisconnectHandler : IHandler
         }
     }
 
-    private static TextObject GetDisconnectText(DisconnectReason reason, string serverReason)
+    private TextObject GetDisconnectText(DisconnectReason reason, string serverReason)
     {
         if (PeerTerminator.TryReadMessage(serverReason, out string message)) return LiteralText.From(message);
 
-        switch (DisconnectReasons.ReadCode(serverReason, out string detail))
+        switch (reasonFormat.ReadCode(serverReason, out string detail))
         {
             case DisconnectReasons.JoinReplayAppliedTimeout:
                 return new TextObject("{=str_coop_connection_join_replay_timeout}" +
@@ -99,7 +105,7 @@ internal class DisconnectHandler : IHandler
         return new TextObject("{=str_coop_connection_disconnected}You have been Disconnected");
     }
 
-    // Only the server owner's reason travels, as written, so the sentence above it stays translated.
+    // Only the server owner's trimmed, possibly cut reason travels, so the sentence above it stays translated.
     private static TextObject WithReason(TextObject message, string reason)
     {
         if (string.IsNullOrWhiteSpace(reason)) return message;

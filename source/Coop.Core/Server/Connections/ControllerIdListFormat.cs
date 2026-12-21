@@ -109,7 +109,7 @@ internal static class ControllerIdListFormat
 
         // A steamIds beside controllerIds lists nobody, but a wrong one is still a bad row that fails the read.
         reader.ReadIds(root, SteamIdsKey, new Dictionary<string, ListedPlayer?>(StringComparer.Ordinal));
-        reader.ReadEntries(root, ControllerIdKey, result, EntryNames.NameListedIdsOnly);
+        reader.ReadEntries(root, ControllerIdKey, result, EntryMembership.DescribeListedIdsOnly);
         return result;
     }
 
@@ -120,7 +120,7 @@ internal static class ControllerIdListFormat
         var reader = new ListReader(BadRows.SkipAndLog);
         var result = new Dictionary<string, ListedPlayer?>(StringComparer.Ordinal);
         bool hasIds = reader.ReadIds(root, SteamIdsKey, result);
-        bool hasEntries = reader.ReadEntries(root, SteamIdKey, result, EntryNames.AddTheirIds);
+        bool hasEntries = reader.ReadEntries(root, SteamIdKey, result, EntryMembership.AddEntryIds);
         // An empty entries is a valid empty ban list, as it was to the old reader, but {} lists nothing.
         if (!hasIds && !hasEntries) throw new JsonException("The list has no steamIds or entries");
 
@@ -226,11 +226,11 @@ internal static class ControllerIdListFormat
         SkipAndLog,
     }
 
-    // The current layout names only ids it lists, so a name left behind doesn't add back a removed id.
-    private enum EntryNames
+    // The current layout lists ids only in controllerIds, so an entry left behind doesn't add back a removed id.
+    private enum EntryMembership
     {
-        NameListedIdsOnly,
-        AddTheirIds,
+        DescribeListedIdsOnly,
+        AddEntryIds,
     }
 
     // Reads one list's rows under one rule. In steam-bans.json a wrong row is logged and left out; in a list's own file
@@ -263,8 +263,9 @@ internal static class ControllerIdListFormat
             return found;
         }
 
-        // Reads each entry's id from idKey and keeps its name. True when a copy of entries is an array.
-        public bool ReadEntries(JsonElement root, string idKey, Dictionary<string, ListedPlayer?> result, EntryNames names)
+        // Reads each entry's id from idKey with its name and reason. True when a copy of entries is an array.
+        public bool ReadEntries(
+            JsonElement root, string idKey, Dictionary<string, ListedPlayer?> result, EntryMembership membership)
         {
             bool found = false;
             foreach (JsonElement entries in AllValues(root, EntriesKey))
@@ -276,7 +277,7 @@ internal static class ControllerIdListFormat
                 }
 
                 found = true;
-                ReadEntryArray(entries, idKey, result, names);
+                ReadEntryArray(entries, idKey, result, membership);
             }
 
             return found;
@@ -306,7 +307,8 @@ internal static class ControllerIdListFormat
             }
         }
 
-        private void ReadEntryArray(JsonElement entries, string idKey, Dictionary<string, ListedPlayer?> result, EntryNames names)
+        private void ReadEntryArray(
+            JsonElement entries, string idKey, Dictionary<string, ListedPlayer?> result, EntryMembership membership)
         {
             foreach (JsonElement entry in entries.EnumerateArray())
             {
@@ -335,19 +337,19 @@ internal static class ControllerIdListFormat
                 // fails the read wherever it is. In steam-bans.json the id stays and only the bad text is dropped.
                 string? name = ReadText(entry, HeroNameKey);
                 string? reason = NormalizeReason(ReadText(entry, ReasonKey));
-                if (names == EntryNames.NameListedIdsOnly && !result.ContainsKey(id)) continue;
+                if (membership == EntryMembership.DescribeListedIdsOnly && !result.ContainsKey(id)) continue;
 
                 result[id] = new ListedPlayer(name, reason);
             }
         }
 
-        // A name or reason that isn't quoted text, or holds an escape that isn't a whole character, is wrong (RejectName).
+        // A name or reason that isn't quoted text, or holds an escape that isn't a whole character, is wrong (RejectText).
         private string? ReadText(JsonElement entry, string key)
         {
             if (!entry.TryGetProperty(key, out JsonElement value) || value.ValueKind == JsonValueKind.Null) return null;
             if (TryReadString(value, out string? text)) return text;
 
-            RejectName($"A {key} must be quoted text");
+            RejectText($"A {key} must be quoted text");
             return null;
         }
 
@@ -359,7 +361,7 @@ internal static class ControllerIdListFormat
         }
 
         // The same rule for a wrong name or reason: where rows are skipped the id stays without it.
-        private void RejectName(string problem)
+        private void RejectText(string problem)
         {
             if (badRows == BadRows.FailTheRead) throw new JsonException(problem);
 
