@@ -31,7 +31,7 @@ A player who doesn't join through Steam can have the controller id `0`, and othe
 Edit the lists from the server console. The list name is `blacklist` or `whitelist`.
 
 - `coop.access.list <list>` shows each id on the list, with its reason if it has one.
-- `coop.access.add <list> <controller_id> [reason]` adds an id. On the blacklist you can add a reason, which the player sees when they are refused or disconnected by the ban. A reason can't be given for the whitelist.
+- `coop.access.add <list> <controller_id> [reason]` adds an id. On the blacklist you can add a reason, which the player sees when they are refused or disconnected by the ban. A reason can't be given for the whitelist. If the id is already on the blacklist, its reason stays as it was, so remove it and add it again to change the reason.
 - `coop.access.remove <list> <controller_id>` removes an id.
 - `coop.server.kick <controller_id> [reason]` disconnects every connected player with that id and shows them the reason if you give one. It changes neither list, so the usual join checks decide whether they can come back.
 

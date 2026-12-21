@@ -66,6 +66,20 @@ public class PlayerAccessCommandsTests
         accessControl.VerifyNoOtherCalls();
     }
 
+    // Adding an id that is already banned keeps its old reason, so the reply says the new one was not saved.
+    [Fact]
+    public void Add_AlreadyBannedWithAReason_SaysTheReasonIsUnchanged()
+    {
+        accessControl.Setup(control => control.Add(PlayerAccessList.Blacklist, PlayerId, "Spam")).Returns(PlayerAccessChange.Unchanged);
+
+        CoopCommandResult result = RunFromConsole("coop.access.add", "blacklist", PlayerId, "Spam");
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(
+            "76561198000000042 is already on the blacklist, so its reason is unchanged. Remove it and add it again to change the reason.",
+            result.Output);
+    }
+
     // A kick takes the same quoted reason or none. An unquoted reason of more than one word is more arguments than the
     // command takes, so the registry answers with the usage and nobody is kicked.
     [Fact]
