@@ -169,8 +169,10 @@ internal class PlayerPartyRestorer : IPlayerPartyRestorer
     public bool IsSavedPlayerParty(MobileParty party)
     {
         var owner = party?.LordPartyComponent?.Owner;
-        var players = coopSessionProvider?.CoopSession?.Players;
-        if (owner == null || players == null) return false;
+        if (owner == null || coopSessionProvider == null) return false;
+
+        var players = coopSessionProvider.CoopSession.Players;
+        if (players == null) return false;
 
         return players.Any(player => player != null &&
             Compact(player.HeroId, typeof(Hero)) == owner.StringId);
