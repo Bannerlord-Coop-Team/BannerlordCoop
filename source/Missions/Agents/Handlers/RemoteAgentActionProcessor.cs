@@ -1,4 +1,4 @@
-﻿using Common;
+using Common;
 using Common.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
@@ -39,7 +39,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
     private readonly IBattleHostRegistry battleHostRegistry;
     private readonly IMissionContext missionContext;
     private readonly IAgentVisualActionAccessor agentVisualActionAccessor;
-    private readonly IOrderGestureApplier orderGestureApplier;
+    private readonly IOrderPresentationApplier orderPresentationApplier;
 
     // All receive-side state for one agent stays together so authority changes clear it atomically.
     private readonly Dictionary<Guid, RemoteAgentActionState> _agentStates =
@@ -228,14 +228,14 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         IBattleHostRegistry battleHostRegistry,
         IMissionContext missionContext,
         IAgentVisualActionAccessor agentVisualActionAccessor,
-        IOrderGestureApplier orderGestureApplier)
+        IOrderPresentationApplier orderPresentationApplier)
     {
         this.agentRegistry = agentRegistry;
         this.controllerIdProvider = controllerIdProvider;
         this.battleHostRegistry = battleHostRegistry;
         this.missionContext = missionContext;
         this.agentVisualActionAccessor = agentVisualActionAccessor;
-        this.orderGestureApplier = orderGestureApplier;
+        this.orderPresentationApplier = orderPresentationApplier;
 
         agentRegistry.AgentBecameLocallyControlled += OnAgentBecameLocallyControlled;
         agentRegistry.AgentRemoved += OnAgentRemoved;
@@ -844,9 +844,9 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                     || mountedGuardRearm
                         == MountedGuardRearmPhase.NeutralInputObserved);
         }
+        // New equipment can complete a pending order gesture's weapon match.
         if (action.Data.Equipment.HasValue)
-            // New equipment can complete a pending order gesture's weapon match.
-            orderGestureApplier.RetryOrderGesture(info);
+            orderPresentationApplier.RetryOrderPresentation(info);
 
         state.LastSequence = new RemoteActionSequence(action);
         // A busy seat must not block unrelated equipment or action presentation.

@@ -1,7 +1,7 @@
-﻿using HarmonyLib;
-using Common.Messaging;
+using HarmonyLib;
 using Common.Util;
 using GameInterface;
+using Missions.Agents.Handlers;
 using Missions.Agents.Messages;
 using Missions.Agents.Packets;
 using System;
@@ -20,33 +20,28 @@ namespace Missions.Agents.Patches;
 [HarmonyPatchCategory(MissionModule.AgentVoicePatchCategory)]
 internal static class OrderVoiceContextPatch
 {
-    [ThreadStatic]
-    private static int contextDepth;
-
-    [ThreadStatic]
-    private static OrderScope current;
-
-    internal static bool IsActive => contextDepth > 0;
+    internal static bool IsActive =>
+        ContainerProvider.TryResolve<IOrderVoiceContext>(out var context) && context.IsActive;
 
     [HarmonyPatch(typeof(OrderController), nameof(OrderController.PlayOrderGestures))]
     [HarmonyPrefix]
-    private static void PlayOrderGesturesPrefix(OrderController __instance, OrderType orderType, out OrderScope __state)
+    private static void PlayOrderGesturesPrefix(OrderController __instance, OrderType orderType,
+        out IDisposable __state)
     {
-        // Nested order calls get their own scope; only MakeVoice at this exact depth belongs to this order.
-        __state = current;
-        Enter();
-        current = null;
+        __state = null;
+        if (!ContainerProvider.TryResolve<IOrderVoiceContext>(out var context)) return;
+
         Agent issuer = __instance.Owner;
-        if (AllowedThread.IsThisThreadAllowed() || issuer == null || issuer != Mission.Current?.MainAgent) return;
+        bool capture = !AllowedThread.IsThisThreadAllowed() && issuer != null &&
+            issuer == Mission.Current?.MainAgent;
+        if (capture && (!ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry) ||
+            !registry.IsLocallyControlled(issuer)))
+            capture = false;
+        OrderGestureData? inputs = null;
+        if (capture && AgentEquipmentData.TryReadWieldedWeaponClass(issuer, out var weapon))
+            inputs = new OrderGestureData(orderType, weapon, issuer.HasMount, issuer.GetIsLeftStance());
 
-        // Suppress MakeVoice only when this mission can deliver the issuer's callout.
-        if (!ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry) || !registry.IsLocallyControlled(issuer))
-            return;
-
-        var scope = new OrderScope { Issuer = issuer, Depth = contextDepth };
-        if (AgentEquipmentData.TryReadWieldedWeaponClass(issuer, out var weapon))
-            scope.Inputs = new OrderGestureData(orderType, weapon, issuer.HasMount, issuer.GetIsLeftStance());
-        current = scope;
+        __state = context.BeginOrder(issuer, inputs, capture);
     }
 
     [HarmonyPatch(typeof(OrderController), nameof(OrderController.PlayOrderGestures))]
@@ -61,6 +56,7 @@ internal static class OrderVoiceContextPatch
             yield return codes[i];
             if (i < start || i >= end || !codes[i].Calls(OrderGestureReplayPatch.SetActionChannel)) continue;
 
+            // Copy SetActionChannel's accepted result into the scope and leave the original on the stack for vanilla.
             yield return new CodeInstruction(OpCodes.Dup);
             yield return new CodeInstruction(OpCodes.Call, record);
         }
@@ -68,28 +64,20 @@ internal static class OrderVoiceContextPatch
 
     [HarmonyPatch(typeof(OrderController), nameof(OrderController.PlayOrderGestures))]
     [HarmonyFinalizer]
-    private static void PlayOrderGesturesFinalizer(OrderScope __state, Exception __exception)
+    private static void PlayOrderGesturesFinalizer(IDisposable __state, Exception __exception)
     {
-        var order = current;
-        current = __state;
-        Exit();
-        if (__exception != null || order == null) return;
-
-        if (order.VoiceTypeId != null || order.Gesture.HasValue)
-            MessageBroker.Instance.Publish(order.Issuer,
-                new AgentOrderPresented(order.Issuer, order.VoiceTypeId, order.Gesture));
+        if (ContainerProvider.TryResolve<IOrderVoiceContext>(out var context))
+            context.CompleteOrder(__state, __exception);
     }
 
-    internal static bool TryCaptureVoice(Agent issuer, string voiceTypeId)
-    {
-        if (current == null || current.Issuer != issuer || current.Depth != contextDepth) return false;
-        current.VoiceTypeId = voiceTypeId;
-        return true;
-    }
+    internal static bool TryCaptureVoice(Agent issuer, string voiceTypeId) =>
+        ContainerProvider.TryResolve<IOrderVoiceContext>(out var context) &&
+        context.TryCaptureVoice(issuer, voiceTypeId);
 
     private static void RecordAcceptance(bool accepted)
     {
-        if (accepted && current != null) current.Accepted = true;
+        if (ContainerProvider.TryResolve<IOrderVoiceContext>(out var context))
+            context.RecordAcceptance(accepted);
     }
 
     [HarmonyPatch(typeof(OrderController), nameof(OrderController.PlayFormationSelectedGesture))]
@@ -112,21 +100,13 @@ internal static class OrderVoiceContextPatch
 
     internal static void Enter()
     {
-        contextDepth++;
+        if (ContainerProvider.TryResolve<IOrderVoiceContext>(out var context))
+            context.Enter();
     }
 
     internal static void Exit()
     {
-        contextDepth--;
-    }
-
-    private sealed class OrderScope
-    {
-        internal Agent Issuer;
-        internal int Depth;
-        internal OrderGestureData? Inputs;
-        internal bool Accepted;
-        internal string VoiceTypeId;
-        internal OrderGestureData? Gesture => Accepted ? Inputs : null;
+        if (ContainerProvider.TryResolve<IOrderVoiceContext>(out var context))
+            context.Exit();
     }
 }

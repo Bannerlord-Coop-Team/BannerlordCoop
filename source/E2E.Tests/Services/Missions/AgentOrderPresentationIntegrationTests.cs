@@ -18,6 +18,7 @@ using Missions.Agents.Voice;
 using Missions.Messages;
 using Missions.Services.Network;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using TaleWorlds.Core;
@@ -34,6 +35,7 @@ namespace E2E.Tests.Services.Missions;
 public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
 {
     private const string Sample = "selected-order-clip";
+    private const long PastRetryWindowMilliseconds = 501;
 
     public AgentOrderPresentationIntegrationTests(ITestOutputHelper output) : base(output, 2, ConfigureVoiceCapture) { }
 
@@ -55,11 +57,12 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
         {
             PatchVoiceBoundary(harmony);
             Agent puppet = context.Spawn("remote", out var mirror, out var id);
-            var gesture = new OrderGestureData(OrderType.FollowMe, WeaponClass.Undefined, true, false);
+            var gesture = new OrderGestureData(OrderType.FollowMe, WeaponClass.Undefined,
+                isMounted: true, isLeftStance: false);
             context.Instance.SimulateMessage(this, new NetworkAgentVoicePlayed(id, "Follow", Sample, gesture));
             Assert.Equal(Sample, context.Instance.Resolve<OrderVoiceTestService>().PlayedSample);
 
-            context.Instance.Resolve<TestVoiceClock>().Milliseconds = 501;
+            context.Instance.Resolve<TestVoiceClock>().Milliseconds = PastRetryWindowMilliseconds;
             context.Mission.SpawnMount(puppet);
             context.Component.AgentVoiceHandler.PollVoices();
 
@@ -77,7 +80,8 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
             var id = Guid.NewGuid();
             var handler = context.Component.AgentVoiceHandler;
             var message = new NetworkAgentVoicePlayed(
-                id, null, null, new OrderGestureData(OrderType.FormWider, WeaponClass.Undefined, false, false));
+                id, null, null, new OrderGestureData(OrderType.FormWider, WeaponClass.Undefined,
+                    isMounted: false, isLeftStance: false));
             context.Instance.SimulateMessage(this, message);
             handler.PollVoices();
 
@@ -100,7 +104,8 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
             var service = context.Instance.Resolve<OrderVoiceTestService>();
             var message = new NetworkAgentVoicePlayed(
                 id, "Follow", Sample,
-                new OrderGestureData(OrderType.FollowMe, WeaponClass.Undefined, true, false));
+                new OrderGestureData(OrderType.FollowMe, WeaponClass.Undefined,
+                    isMounted: true, isLeftStance: false));
             context.Instance.SimulateMessage(this, message);
             handler.PollVoices();
 
@@ -131,7 +136,15 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
             missionContext.MapPeer(remote, peer);
             instance.Resolve<IMessageBroker>().Publish(this, new NetworkMissionPeerEntered(remote, "order-battle"));
 
-            Agent puppet = context.Spawn(remote, out var mirror, out var id);
+            var id = Guid.NewGuid();
+            var service = instance.Resolve<OrderVoiceTestService>();
+            instance.SimulateMessage(this, new NetworkAgentVoicePlayed(id, "Infantry", "infantry-callout"));
+            var gesture = new OrderGestureData(OrderType.FollowMe, WeaponClass.Undefined,
+                isMounted: true, isLeftStance: false);
+            instance.SimulateMessage(this, new NetworkAgentVoicePlayed(id, "Follow", Sample, gesture));
+            Assert.Empty(service.PlayedSamples);
+
+            Agent puppet = context.Spawn(remote, id, out var mirror);
             Agent puppetHorse = context.Mission.SpawnMount();
             var horseId = Guid.NewGuid();
             Assert.True(context.Registry.TryRegisterAgent(remote, horseId, puppetHorse));
@@ -142,11 +155,10 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
             sender.MountAgent = null;
             var dismounted = new AgentData(sender);
 
-            var gesture = new OrderGestureData(OrderType.FollowMe, WeaponClass.Undefined, true, false);
-            instance.SimulateMessage(this, new NetworkAgentVoicePlayed(id, null, null, gesture));
-            instance.SimulateMessage(this, new NetworkAgentVoicePlayed(id, "Infantry", "infantry-callout"));
-            Assert.Equal("infantry-callout", instance.Resolve<OrderVoiceTestService>().PlayedSample);
             Assert.Empty(mirror.SetActionChannelIndices);
+            context.Component.AgentVoiceHandler.PollVoices();
+            Assert.Equal(new[] { "infantry-callout", Sample }, service.PlayedSamples);
+            Assert.Equal(2, service.Plays);
 
             var movement = context.Component.AgentMovementHandler;
             movement.HandlePacket(peer, new MovementPacket(new[] { id }, new[] { mounted }, remote, sampleSequence: 1));
@@ -403,6 +415,7 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
     {
         public int Plays { get; private set; }
         public string? PlayedSample { get; private set; }
+        public List<string> PlayedSamples { get; } = new List<string>();
         public bool SampleAvailable { get; set; } = true;
 
         public bool TrySelectClip(string voiceDefinition, string voiceTypeId, out VanillaOrderVoiceClip clip)
@@ -422,6 +435,7 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
         {
             Plays++;
             PlayedSample = clip.SampleName;
+            PlayedSamples.Add(clip.SampleName);
             return true;
         }
 

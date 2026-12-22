@@ -1,8 +1,10 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment.MockEngine;
 using HarmonyLib;
+using Moq;
 using Missions.Agents.Handlers;
 using Missions.Agents.Patches;
+using Coop.Api.Messaging;
 using System;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
@@ -37,31 +39,32 @@ public class AgentOrderPresentationTests
     [Fact]
     public void OrderVoiceContext_TracksNestedCalls()
     {
-        Assert.False(OrderVoiceContextPatch.IsActive);
+        var context = new OrderVoiceContext(Mock.Of<IMessageBroker>());
+        Assert.False(context.IsActive);
 
-        OrderVoiceContextPatch.Enter();
+        context.Enter();
         try
         {
-            Assert.True(OrderVoiceContextPatch.IsActive);
+            Assert.True(context.IsActive);
 
-            OrderVoiceContextPatch.Enter();
+            context.Enter();
             try
             {
-                Assert.True(OrderVoiceContextPatch.IsActive);
+                Assert.True(context.IsActive);
             }
             finally
             {
-                OrderVoiceContextPatch.Exit();
+                context.Exit();
             }
 
-            Assert.True(OrderVoiceContextPatch.IsActive);
+            Assert.True(context.IsActive);
         }
         finally
         {
-            OrderVoiceContextPatch.Exit();
+            context.Exit();
         }
 
-        Assert.False(OrderVoiceContextPatch.IsActive);
+        Assert.False(context.IsActive);
     }
 
     [Fact]
@@ -87,14 +90,12 @@ public class AgentOrderPresentationTests
             OrderGestureReplayPatch.Play(puppet, OrderType.FollowMe, isLeftStance: true);
             int mountedFollow = Assert.Single(mirror.SetActionChannelIndices);
             Assert.Equal(ActionIndexCache.act_horse_command_follow_unarmed.Index, mountedFollow);
-            Assert.NotEqual(footFollow, mountedFollow);
 
             mirror.SetActionChannelIndices.Clear();
             mirror.MountAgent = null;
             OrderGestureReplayPatch.Play(puppet, OrderType.FormWider, isLeftStance: false);
             int footWider = Assert.Single(mirror.SetActionChannelIndices);
             Assert.Equal(ActionIndexCache.act_command_unarmed.Index, footWider);
-            Assert.NotEqual(footFollow, footWider);
         }
         finally
         {

@@ -53,7 +53,8 @@ internal static class OrderGestureReplayPatch
         var codes = instructions.ToList();
         var (start, end) = FindGestureBlock(codes);
 
-        // The issuer already passed the selection guard, and argument 2 carries the issuer's stance.
+        // In the stand-in, arg0 is the issuer, arg1 the order and arg2 the captured stance.
+        // Dropping ldfld Owner makes this.Owner read arg0 directly.
         for (int i = start; i < end; i++)
         {
             var code = codes[i];

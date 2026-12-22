@@ -1,4 +1,4 @@
-﻿using Common;
+using Common;
 using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Util;
@@ -28,7 +28,7 @@ public class AgentVoiceHandler : IAgentVoiceHandler
     private readonly IBattleNetwork network;
     private readonly IMessageBroker messageBroker;
     private readonly IVanillaOrderVoiceService voiceService;
-    private readonly IOrderGestureApplier orderGestureApplier;
+    private readonly IOrderPresentationApplier orderPresentationApplier;
     private readonly Queue<PendingLocalVoice> pendingLocalVoices = new Queue<PendingLocalVoice>();
     private bool disposed;
 
@@ -37,13 +37,13 @@ public class AgentVoiceHandler : IAgentVoiceHandler
         IBattleNetwork network,
         IMessageBroker messageBroker,
         IVanillaOrderVoiceService voiceService,
-        IOrderGestureApplier orderGestureApplier)
+        IOrderPresentationApplier orderPresentationApplier)
     {
         this.agentRegistry = agentRegistry;
         this.network = network;
         this.messageBroker = messageBroker;
         this.voiceService = voiceService;
-        this.orderGestureApplier = orderGestureApplier;
+        this.orderPresentationApplier = orderPresentationApplier;
 
         messageBroker.Subscribe<AgentVoicePlayed>(HandleLocalVoice);
         messageBroker.Subscribe<AgentOrderPresented>(HandleLocalOrder);
@@ -53,52 +53,31 @@ public class AgentVoiceHandler : IAgentVoiceHandler
     private void HandleLocalVoice(MessagePayload<AgentVoicePlayed> payload)
     {
         AgentVoicePlayed voice = payload.What;
-        if (Mission.Current == null || voice.Agent != Mission.Current.MainAgent) return;
-        if (!agentRegistry.IsLocallyControlled(voice.Agent)) return;
-
-        if (!agentRegistry.TryGetAgentInfo(voice.Agent, out var agentInfo))
-        {
-            Logger.Warning("Failed to find the local player agent for order voice {VoiceTypeId}", voice.VoiceTypeId);
-            return;
-        }
-
-        if (!string.IsNullOrEmpty(voice.VoiceTypeId) && voiceService.TrySelectClip(
-                voice.Agent.GetAgentVoiceDefinition(), voice.VoiceTypeId, out var clip))
+        if (!TryCreatePendingLocalVoice(voice.Agent, voice.VoiceTypeId, null, out var presentation)) return;
+        if (presentation.Clip != null)
         {
             voice.Handled = true;
-            pendingLocalVoices.Enqueue(new PendingLocalVoice(
-                voice.Agent, agentInfo.AgentId, voice.VoiceTypeId, clip, null));
+            pendingLocalVoices.Enqueue(presentation);
             return;
         }
 
         // Without an exact clip, formation callouts still have their original MakeVoice call.
-        var presentation = new PendingLocalVoice(voice.Agent, agentInfo.AgentId, voice.VoiceTypeId, null, null);
-        PlayAndSendLocalVoice(presentation, playFallback: false);
+        network.SendAll(new NetworkAgentVoicePlayed(
+            presentation.AgentId, presentation.VoiceTypeId, sampleName: null, gesture: null));
     }
 
     private void HandleLocalOrder(MessagePayload<AgentOrderPresented> payload)
     {
         AgentOrderPresented order = payload.What;
-        if (Mission.Current == null || order.Agent != Mission.Current.MainAgent) return;
-        if (!agentRegistry.IsLocallyControlled(order.Agent)) return;
-
-        if (!agentRegistry.TryGetAgentInfo(order.Agent, out var agentInfo))
+        if (!TryCreatePendingLocalVoice(order.Agent, order.VoiceTypeId, order.Gesture, out var presentation)) return;
+        if (presentation.Clip != null)
         {
-            Logger.Warning("Failed to find the local player agent for order voice {VoiceTypeId}", order.VoiceTypeId);
+            pendingLocalVoices.Enqueue(presentation);
             return;
         }
 
-        if (!string.IsNullOrEmpty(order.VoiceTypeId) && voiceService.TrySelectClip(
-                order.Agent.GetAgentVoiceDefinition(), order.VoiceTypeId, out var clip))
-        {
-            pendingLocalVoices.Enqueue(new PendingLocalVoice(
-                order.Agent, agentInfo.AgentId, order.VoiceTypeId, clip, order.Gesture));
-            return;
-        }
-
-        var presentation = new PendingLocalVoice(
-            order.Agent, agentInfo.AgentId, order.VoiceTypeId, null, order.Gesture);
-        PlayAndSendLocalVoice(presentation, playFallback: true);
+        // The order captured MakeVoice, so the handler plays the vanilla fallback itself.
+        PlayAndSendLocalVoice(presentation);
     }
 
     private void HandleNetworkVoice(MessagePayload<NetworkAgentVoicePlayed> payload)
@@ -112,7 +91,7 @@ public class AgentVoiceHandler : IAgentVoiceHandler
             if (agentRegistry.IsLocallyControlled(voice.AgentId)) return;
 
             // The spawn can be waiting for a team or a free slot when the order arrives.
-            orderGestureApplier.Apply(
+            orderPresentationApplier.Apply(
                 voice.AgentId,
                 voice.Gesture,
                 voice.VoiceTypeId,
@@ -158,7 +137,7 @@ public class AgentVoiceHandler : IAgentVoiceHandler
     public void PollVoices()
     {
         voiceService.Tick();
-        orderGestureApplier.Poll();
+        orderPresentationApplier.Poll();
 
         while (pendingLocalVoices.Count > 0)
         {
@@ -167,11 +146,36 @@ public class AgentVoiceHandler : IAgentVoiceHandler
             if (Mission.Current == null || agent == null || agent.Mission != Mission.Current || !agent.IsActive())
                 continue;
 
-            PlayAndSendLocalVoice(pending, playFallback: true);
+            PlayAndSendLocalVoice(pending);
         }
     }
 
-    private void PlayAndSendLocalVoice(PendingLocalVoice voice, bool playFallback)
+    private bool TryCreatePendingLocalVoice(
+        Agent agent,
+        string voiceTypeId,
+        OrderGestureData? gesture,
+        out PendingLocalVoice presentation)
+    {
+        presentation = null;
+        if (Mission.Current == null || agent != Mission.Current.MainAgent ||
+            !agentRegistry.IsLocallyControlled(agent))
+            return false;
+
+        if (!agentRegistry.TryGetAgentInfo(agent, out var agentInfo))
+        {
+            Logger.Warning("Failed to find the local player agent for order voice {VoiceTypeId}", voiceTypeId);
+            return false;
+        }
+
+        VanillaOrderVoiceClip clip = null;
+        if (!string.IsNullOrEmpty(voiceTypeId))
+            voiceService.TrySelectClip(agent.GetAgentVoiceDefinition(), voiceTypeId, out clip);
+
+        presentation = new PendingLocalVoice(agent, agentInfo.AgentId, voiceTypeId, clip, gesture);
+        return true;
+    }
+
+    private void PlayAndSendLocalVoice(PendingLocalVoice voice)
     {
         string sampleName = null;
         if (voice.Clip != null && voiceService.TryPlay(voice.Agent, voice.Clip))
@@ -180,7 +184,7 @@ public class AgentVoiceHandler : IAgentVoiceHandler
             Logger.Debug("Playing local order voice sample {SampleName} for {VoiceTypeId}",
                 sampleName, voice.VoiceTypeId);
         }
-        else if (playFallback && !string.IsNullOrEmpty(voice.VoiceTypeId))
+        else if (!string.IsNullOrEmpty(voice.VoiceTypeId))
         {
             PlayVanillaVoice(voice.Agent, voice.VoiceTypeId);
         }

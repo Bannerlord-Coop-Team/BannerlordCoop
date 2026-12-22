@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Linq;
 using System.Reflection;
@@ -216,7 +216,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IMissionContext>(),
                 peer.Resolve<INavalDeckMovementProbe>(),
                 peer.Resolve<ILocationNpcAuthorityState>(),
-                Mock.Of<IOrderGestureApplier>());
+                Mock.Of<IOrderPresentationApplier>());
             handler.Configure(MovementCadenceProfile.Battle);
 
             PollMovementWindow(handler, framesPerSecond: 20);
@@ -308,7 +308,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IMissionContext>(),
                 peer.Resolve<INavalDeckMovementProbe>(),
                 peer.Resolve<ILocationNpcAuthorityState>(),
-                Mock.Of<IOrderGestureApplier>());
+                Mock.Of<IOrderPresentationApplier>());
 
             Agent locallyControlledAgent = SpawnRider(mock);
             Agent remoteControlledAgent = SpawnRider(mock);
@@ -453,7 +453,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IMissionContext>(),
                 peer.Resolve<INavalDeckMovementProbe>(),
                 peer.Resolve<ILocationNpcAuthorityState>(),
-                Mock.Of<IOrderGestureApplier>());
+                Mock.Of<IOrderPresentationApplier>());
             Assert.True(registry.TryRegisterAgent(
                 "owner", Guid.NewGuid(), 1, SpawnRider(mock)));
 
@@ -535,7 +535,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IMissionContext>(),
                 peer.Resolve<INavalDeckMovementProbe>(),
                 peer.Resolve<ILocationNpcAuthorityState>(),
-                Mock.Of<IOrderGestureApplier>());
+                Mock.Of<IOrderPresentationApplier>());
             Agent agent = SpawnRider(mock);
             Assert.True(AgentMirror.TryGet(agent, out MirrorAgent mirror));
             Assert.True(registry.TryRegisterAgent("owner", Guid.NewGuid(), 1, agent));
@@ -615,7 +615,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IMissionContext>(),
                 peer.Resolve<INavalDeckMovementProbe>(),
                 peer.Resolve<ILocationNpcAuthorityState>(),
-                Mock.Of<IOrderGestureApplier>());
+                Mock.Of<IOrderPresentationApplier>());
             Agent mainAgent = SpawnRider(mock);
             Agent formationAgent = SpawnRider(mock);
             mock.MainAgent = mainAgent;
@@ -992,7 +992,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IMissionContext>(),
                 peer.Resolve<INavalDeckMovementProbe>(),
                 peer.Resolve<ILocationNpcAuthorityState>(),
-                Mock.Of<IOrderGestureApplier>());
+                Mock.Of<IOrderPresentationApplier>());
             var riderMirrors = new List<MirrorAgent>();
 
             for (int i = 0; i < 18; i++)

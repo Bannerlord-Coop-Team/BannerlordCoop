@@ -1,5 +1,4 @@
 ﻿using Coop.Api.Messaging;
-using Missions.Agents.Packets;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Agents.Messages;

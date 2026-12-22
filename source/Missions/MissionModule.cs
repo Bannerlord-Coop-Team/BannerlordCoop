@@ -1,4 +1,4 @@
-﻿using Autofac;
+using Autofac;
 using Common;
 using Common.BattleBenchmark;
 using Coop.Api.Commands;
@@ -342,9 +342,12 @@ public class MissionModule : Module
             .As<IVanillaOrderVoiceService>()
             .InstancePerDependency();
         // Voice, movement and equipment updates retry the same pending gestures within this mission.
-        builder.RegisterType<OrderGestureApplier>()
-            .As<IOrderGestureApplier>()
-            .InstancePerMatchingLifetimeScope(MissionLifetimeFactory.MissionTag);
+        builder.RegisterType<OrderPresentationApplier>()
+            .As<IOrderPresentationApplier>()
+            .InstancePerLifetimeScope();
+        builder.RegisterType<OrderVoiceContext>()
+            .As<IOrderVoiceContext>()
+            .InstancePerLifetimeScope();
         builder.RegisterType<AgentVoiceHandler>().As<IAgentVoiceHandler>().InstancePerDependency();
         builder.RegisterType<WeaponDropWorldItemSpawner>()
             .As<IWeaponDropWorldItemSpawner>()

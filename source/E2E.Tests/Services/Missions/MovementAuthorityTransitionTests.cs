@@ -1,4 +1,4 @@
-﻿using Coop.Api.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Serialization;
 using Common.PacketHandlers;
@@ -405,7 +405,7 @@ public class MovementAuthorityTransitionTests : MissionTestEnvironment
         observer.Resolve<IMissionContext>(),
         observer.Resolve<INavalDeckMovementProbe>(),
         observer.Resolve<ILocationNpcAuthorityState>(),
-        Mock.Of<IOrderGestureApplier>(), relay);
+        Mock.Of<IOrderPresentationApplier>(), relay);
 
     private static byte[] RelayPayload(IPacket packet, ProtoBufSerializer serializer, MovementPacketCompressor compressor)
     {
