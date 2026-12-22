@@ -107,6 +107,8 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
     private const double MaximumJoinSlowdownRatio = 0.25d;
     private const double ServerRateSmoothingRatio = 0.25d;
     private const float PacingLogDebounceSeconds = MaximumClientLeadSeconds * 2f;
+    // The client fades to a stop, so the log counts a near stop as paused.
+    private const double PausedSpeedRatio = 0.1d;
     private const float MapSecondsPerCampaignDelta = 4320f;
 
     private bool hasServerTime;
@@ -455,7 +457,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
 
         if (isPausedForServer)
         {
-            // Outside join catch-up the slowdown has no limit, so the client can follow as soon as the server moves.
+            // Outside join catch-up the slowdown has no limit, so the client can move once it is back under the pause lead.
             if (joinCatchUpActive && clientLeadTicks > resumeClientLeadTicks)
             {
                 correctionTicksPerSecond = 0d;
@@ -515,7 +517,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         if (correctionTicksPerSecond == 0d) return 0L;
 
         double requestedCorrection = correctionTicksPerSecond * realDt;
-        // Without this limit a slow server can hold a joining client above the lead band, so catch-up never completes.
+        // With this limit a server below 75% speed still pauses a joining client, which brings it back into the lead band.
         double maximumSlowdownTicks = joinCatchUpActive ? localDeltaTicks * MaximumJoinSlowdownRatio : localDeltaTicks;
         requestedCorrection = Math.Max(-maximumSlowdownTicks, Math.Min(localDeltaTicks, requestedCorrection));
 
@@ -535,7 +537,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         bool heartbeatStale)
     {
         if (heartbeatStale) return CampaignTimePacingState.PausedForHeartbeat;
-        if (correctedDeltaTicks == 0L && originalDeltaTicks > 0L) return CampaignTimePacingState.PausedForServer;
+        if (correctedDeltaTicks < originalDeltaTicks * PausedSpeedRatio) return CampaignTimePacingState.PausedForServer;
         if (correctedDeltaTicks < originalDeltaTicks) return CampaignTimePacingState.Slowing;
         if (correctedDeltaTicks > originalDeltaTicks) return CampaignTimePacingState.CatchingUp;
         return CampaignTimePacingState.Normal;

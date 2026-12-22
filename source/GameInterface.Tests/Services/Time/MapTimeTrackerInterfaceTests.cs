@@ -73,7 +73,7 @@ public class MapTimeTrackerInterfaceTests
     }
 
     [Fact]
-    public void PrepareCorrection_ClientFarAheadPausesUntilItReentersResumeBand()
+    public void PrepareCorrection_ClientFarAheadStopsUntilServerCatchesUp()
     {
         var tracker = CreateTrackerWithServerRate();
 
