@@ -1141,7 +1141,7 @@ public class LordBarterSyncTests : MapEventTestBase
     }
 
     [Fact]
-    public void JoinKingdomBarter_KingdomlessTargetJoinsDestination()
+    public void JoinKingdomBarter_KingdomlessTarget_PaysGoldOnceAndJoinsDestination()
     {
         const int initialPlayerGold = 1_000_000;
         const int initialTargetGold = 50;
@@ -2387,7 +2387,7 @@ public class LordBarterSyncTests : MapEventTestBase
         string TargetMobilePartyId,
         string TargetPartyId,
         string DestinationKingdomId,
-        string OriginKingdomId);
+        string? OriginKingdomId);
 
     /// <summary>
     /// A registered player whose clan belongs to the destination kingdom and a target with the requested
@@ -2418,7 +2418,7 @@ public class LordBarterSyncTests : MapEventTestBase
                 Assert.True(instance.ObjectManager.TryGetObject<Hero>(destinationRuler.HeroId, out var destinationRulerHero));
                 Assert.True(instance.ObjectManager.TryGetObject<Hero>(originRuler.HeroId, out var originRulerHero));
                 Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(destinationKingdomId, out var destination));
-                Kingdom origin = null;
+                Kingdom? origin = null;
                 if (originKingdomId != null)
                     Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(originKingdomId, out origin));
 
@@ -2441,21 +2441,24 @@ public class LordBarterSyncTests : MapEventTestBase
                         playerClan._leader = destinationRulerHero;
                     }
 
-                    if (targetOrigin != TargetOrigin.Kingdomless)
+                    switch (targetOrigin)
                     {
-                        targetHero.Clan._kingdom = origin;
-                        origin._clans.Add(targetHero.Clan);
-                    }
-
-                    if (targetOrigin == TargetOrigin.RulesOrigin)
-                    {
-                        origin._rulingClan = targetHero.Clan;
-                    }
-                    else if (targetOrigin == TargetOrigin.ServesOriginRuler)
-                    {
-                        originRulerHero.Clan._kingdom = origin;
-                        origin._clans.Add(originRulerHero.Clan);
-                        origin._rulingClan = originRulerHero.Clan;
+                        case TargetOrigin.RulesOrigin:
+                            targetHero.Clan._kingdom = origin;
+                            origin!._clans.Add(targetHero.Clan);
+                            origin._rulingClan = targetHero.Clan;
+                            break;
+                        case TargetOrigin.ServesOriginRuler:
+                            targetHero.Clan._kingdom = origin;
+                            origin!._clans.Add(targetHero.Clan);
+                            originRulerHero.Clan._kingdom = origin;
+                            origin._clans.Add(originRulerHero.Clan);
+                            origin._rulingClan = originRulerHero.Clan;
+                            break;
+                        case TargetOrigin.Kingdomless:
+                            break;
+                        default:
+                            throw new ArgumentOutOfRangeException(nameof(targetOrigin), targetOrigin, null);
                     }
                 }
             });
