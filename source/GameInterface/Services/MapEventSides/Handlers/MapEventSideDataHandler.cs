@@ -8,6 +8,7 @@ using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.SiegeEvents.Interfaces;
 using Serilog;
 using System;
 using TaleWorlds.CampaignSystem;
@@ -24,6 +25,7 @@ internal class MapEventSideDataHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IMapEventInitializationBarrier initializationBarrier;
     private readonly IEncounterMenuConditionRefresher encounterMenuConditionRefresher;
+    private readonly ISiegeEventInterface siegeEventInterface;
 
     private static readonly ILogger Logger = LogManager.GetLogger<MapEventSideDataHandler>();
 
@@ -32,13 +34,15 @@ internal class MapEventSideDataHandler : IHandler
         INetwork network,
         IObjectManager objectManager,
         IMapEventInitializationBarrier initializationBarrier,
-        IEncounterMenuConditionRefresher encounterMenuConditionRefresher)
+        IEncounterMenuConditionRefresher encounterMenuConditionRefresher,
+        ISiegeEventInterface siegeEventInterface)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
         this.initializationBarrier = initializationBarrier;
         this.encounterMenuConditionRefresher = encounterMenuConditionRefresher;
+        this.siegeEventInterface = siegeEventInterface;
 
         messageBroker.Subscribe<MapEventPartyRemoved>(Handle);
         messageBroker.Subscribe<NetworkRemoveMapEventParty>(Handle);
@@ -191,36 +195,10 @@ internal class MapEventSideDataHandler : IHandler
         if (ModInformation.IsServer)
             return;
 
-        SwitchSallyOutParticipantToEncounterIfNeeded(mapEvent);
+        if (mapEvent.IsSallyOut && MobileParty.MainParty?.MapEvent == mapEvent)
+            siegeEventInterface.AdoptBesiegerEncounter(mapEvent);
         SwitchRaiderToEncounterIfNeeded(mapEvent);
         encounterMenuConditionRefresher.RefreshForMapEvent(mapEvent);
-    }
-
-    private static void SwitchSallyOutParticipantToEncounterIfNeeded(MapEvent mapEvent)
-    {
-        if (!mapEvent.IsSallyOut || MobileParty.MainParty?.MapEvent != mapEvent)
-            return;
-
-        if (PlayerEncounter.Current?._mapEvent != mapEvent)
-        {
-            using (new AllowedThread())
-            {
-                if (PlayerEncounter.Current != null)
-                    PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
-
-                PlayerEncounter.Start();
-                PlayerEncounter.Init();
-            }
-
-            if (PlayerEncounter.Current?._mapEvent != mapEvent)
-                return;
-        }
-
-        var currentMenu = Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId;
-        if (currentMenu == null)
-            GameMenu.ActivateGameMenu("encounter");
-        else if (currentMenu != "encounter")
-            GameMenu.SwitchToMenu("encounter");
     }
 
     private static void SwitchRaiderToEncounterIfNeeded(MapEvent mapEvent)

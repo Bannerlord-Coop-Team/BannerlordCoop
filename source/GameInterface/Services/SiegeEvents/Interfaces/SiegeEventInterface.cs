@@ -187,6 +187,11 @@ public interface ISiegeEventInterface : IGameAbstraction
     void PromptSiegeAssault(MobileParty attackerParty, Settlement settlement);
 
     /// <summary>
+    /// Adopts a replicated sally-out map event as this client's encounter and opens its encounter menu.
+    /// </summary>
+    void AdoptBesiegerEncounter(MapEvent mapEvent);
+
+    /// <summary>
     /// Records the aftermath the server applied so the local settlement-taken menus narrate it, and
     /// releases the capture-menu hold for the settlement (the choice is resolved).
     /// </summary>
@@ -867,18 +872,32 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         var mapEvent = settlement.Party?.MapEvent;
         if (mapEvent == null || !mapEvent.IsSiegeAssault) return;
         if (MobileParty.MainParty.MapEvent == null) return;
-        if (PlayerEncounter.Battle == mapEvent) return;
+        AdoptBesiegerEncounter(mapEvent);
+    }
 
-        using (new AllowedThread())
+    public void AdoptBesiegerEncounter(MapEvent mapEvent)
+    {
+        if (mapEvent == null || MobileParty.MainParty?.MapEvent != mapEvent)
+            return;
+
+        // A replicated sally-out gives the besieger a MapEvent but no PlayerEncounter, and vanilla ignores map input until one is bound.
+        if (PlayerEncounter.Battle != mapEvent)
         {
-            if (PlayerEncounter.Current != null)
+            using (new AllowedThread())
             {
-                PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
-            }
+                if (PlayerEncounter.Current != null)
+                {
+                    // Finish would otherwise finalize the stale encounter's battle.
+                    PlayerEncounter.Current._mapEvent = null;
+                    PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
+                }
 
-            PlayerEncounter.Start();
-            PlayerEncounter.Init();
+                PlayerEncounter.Start();
+                PlayerEncounter.Init();
+            }
         }
+
+        SwitchOrActivateMenu("encounter");
     }
 
     public void PromptLocalAftermathChoice(MobileParty leaderParty, Settlement settlement, Clan previousOwnerClan)
