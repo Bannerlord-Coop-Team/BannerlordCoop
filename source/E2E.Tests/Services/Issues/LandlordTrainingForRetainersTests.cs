@@ -3,10 +3,12 @@ using Common.Logging;
 using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Util;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.LandlordTrainingForRetainers;
 using HarmonyLib;
+using Serilog.Events;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
@@ -50,6 +52,8 @@ public class LandlordTrainingForRetainersTests : IDisposable
         scenario = new QuestScenario(TestEnvironment, giver => new Issue(giver));
         recruitId = RegisterTroop("borrowed_troop");
         veteranId = RegisterTroop("veteran_borrowed_troop");
+
+        LeaveRoomFor(BorrowedTroops, scenario.OwnerPartyId);
     }
 
     public void Dispose()
@@ -59,11 +63,12 @@ public class LandlordTrainingForRetainersTests : IDisposable
     }
 
     [Fact]
-    public void Accept_TheServerGivesTheBorrowedTroopsAndTheGrain()
+    public void Accept_WithRoomForExactlyTheBorrowedTroops_TheServerGivesThemAndTheGrain()
     {
         var serverGrain = GrainIn(Server, scenario.OwnerPartyId);
         var ownerGrain = GrainIn(Owner, scenario.OwnerPartyId);
         var otherGrain = GrainIn(Server, scenario.OtherPartyId);
+        Assert.NotEqual(BorrowedTroops, TroopsByServersOwnDifficulty());
 
         RequestAccept(Owner, Difficulty);
 
@@ -78,6 +83,58 @@ public class LandlordTrainingForRetainersTests : IDisposable
     }
 
     [Fact]
+    public void Accept_WithoutRoomForTheBorrowedTroops_IsRefusedUntilThereIsRoom()
+    {
+        LeaveRoomFor(BorrowedTroops - 1, scenario.OwnerPartyId);
+        var serverGrain = GrainIn(Server, scenario.OwnerPartyId);
+        Assert.NotEqual(BorrowedTroops, TroopsByServersOwnDifficulty());
+
+        Assert.Equal(0, IssueErrorsDuring(() => RequestAccept(Owner, Difficulty)));
+        AssertRefusedAndStillOffered();
+        Assert.Equal(serverGrain, GrainIn(Server, scenario.OwnerPartyId));
+
+        LeaveRoomFor(BorrowedTroops, scenario.OwnerPartyId);
+        RequestAccept(Owner, Difficulty);
+
+        Assert.Equal(QuestScenario.ControllerA, scenario.OwnerOnServer());
+        Assert.Equal(BorrowedTroops, TroopsIn(Server, recruitId, scenario.OwnerPartyId));
+    }
+
+    [Fact]
+    public void Accept_FromAPlayerCapturedBeforeTheRequestArrives_IsRefused()
+    {
+        Server.Call(() => QuestScenario.CaptureOwner(Server, Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId),
+            Server.GetRegisteredObject<MobileParty>(scenario.OtherPartyId), partyRegistered: true));
+
+        Assert.Equal(0, IssueErrorsDuring(() => RequestAccept(Owner, Difficulty)));
+        AssertRefusedAndStillOffered();
+    }
+
+    [Fact]
+    public void Accept_AfterAnotherPlayersStartFailed_ChecksRoomForThisPlayersTroops()
+    {
+        // 3 + ceiling(17 * 0.25), fewer than the first player would borrow
+        const float otherDifficulty = 0.25f;
+        const int otherTroops = 8;
+        LeaveRoomFor(otherTroops, scenario.OtherPartyId);
+
+        // Any listener to this event, another mod's too, can throw once the first player's quest is made
+        Server.Call(() =>
+        {
+            using (new ThrowingMethodsScope(AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnIssueUpdated))))
+            {
+                RequestAccept(Owner, Difficulty);
+            }
+        });
+        AssertRefusedAndStillOffered();
+
+        RequestAccept(scenario.ClientB, otherDifficulty);
+
+        Assert.Equal(QuestScenario.ControllerB, scenario.OwnerOnServer());
+        Assert.Equal(otherTroops, TroopsIn(Server, recruitId, scenario.OtherPartyId));
+    }
+
+    [Fact]
     public void Accept_OnTheOwnersClient_KeepsVanillasStepsWithoutGivingAgain()
     {
         // With the recruits already in the party, progress read from the wrong troop type would not be zero
@@ -85,7 +142,7 @@ public class LandlordTrainingForRetainersTests : IDisposable
         var ownerGrain = GrainIn(Owner, scenario.OwnerPartyId);
         var quest = (Quest)scenario.AttachQuest(Owner, NewQuest);
 
-        var lockErrors = CountLogs(() => AcceptOnOwner(quest), message =>
+        var lockErrors = CountLogs(LogEventLevel.Verbose, () => AcceptOnOwner(quest), message =>
             message.Contains("Client updated managed") && message.Contains(nameof(CharacterObject._characterRestrictionFlags)));
 
         Owner.Call(() =>
@@ -124,7 +181,11 @@ public class LandlordTrainingForRetainersTests : IDisposable
         TestEnvironment.FlushCoalescer();
     }
 
-    private static int CountLogs(Action action, Func<string, bool> matches)
+    // An accept that throws ends in a refusal too, but logs an error naming the issue
+    private static int IssueErrorsDuring(Action action) =>
+        CountLogs(LogEventLevel.Error, action, message => message.Contains(QuestScenario.IssueId));
+
+    private static int CountLogs(LogEventLevel minimumLevel, Action action, Func<string, bool> matches)
     {
         var count = 0;
         Action<string> countMatches = message =>
@@ -132,7 +193,7 @@ public class LandlordTrainingForRetainersTests : IDisposable
             if (matches(message))
                 Interlocked.Increment(ref count);
         };
-        OutputSinkManager.AddLogCallback(countMatches);
+        OutputSinkManager.AddLogCallback(countMatches, minimumLevel);
 
         try
         {
@@ -144,6 +205,42 @@ public class LandlordTrainingForRetainersTests : IDisposable
         }
 
         return Volatile.Read(ref count);
+    }
+
+    private void AssertRefusedAndStillOffered()
+    {
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAcceptRejected>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAccepted>());
+        Assert.Equal(0, TroopsIn(Server, recruitId, scenario.OwnerPartyId));
+        Server.Call(() =>
+        {
+            var issue = Server.GetRegisteredObject<Hero>(scenario.NotableId).Issue;
+
+            Assert.False(Server.Resolve<IIssueOwnershipRegistry>().TryGetOwner(scenario.NotableId, QuestScenario.IssueId, out _));
+            Assert.True(issue.IsOngoingWithoutQuest);
+            Assert.Null(issue.IssueQuest);
+        });
+    }
+
+    // Set where vanilla caches the limit, which it keeps until the roster changes
+    private void LeaveRoomFor(int troops, string partyId)
+    {
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(partyId).Party;
+            party._cachedPartyMemberSizeLimit = party.MemberRoster.TotalManCount + troops;
+            party._partyMemberSizeLastCheckVersion = party.MemberRoster.VersionNo;
+        });
+    }
+
+    // What the room check would count if it didn't use the requesting player's difficulty
+    private int TroopsByServersOwnDifficulty()
+    {
+        var count = 0;
+
+        Server.Call(() => count = ((Issue)Server.GetRegisteredObject<Hero>(scenario.NotableId).Issue).BorrowedTroopCount);
+
+        return count;
     }
 
     private int TroopsIn(EnvironmentInstance instance, string troopId, string partyId)

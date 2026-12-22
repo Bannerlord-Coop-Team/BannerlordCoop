@@ -244,7 +244,13 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
             !issue.IsOngoingWithoutQuest ||
             (issue.GetType().Name == "TheConquestOfSettlementIssue" &&
                 !conversationTracker.TryGet(data.IssueOwnerId, player.ControllerId, data.IssueId)) ||
-            !acceptPreconditions.CanTake(issue, playerHero, player.ControllerId) ||
+            !acceptPreconditions.CanTake(issue, playerHero, player.ControllerId))
+        {
+            Reject(peer, data);
+            return;
+        }
+
+        if (!StrategyCanAccept(descriptor, issue, playerHero, data.DifficultyMultiplier) ||
             !ownership.TrySetOwner(data.IssueOwnerId, data.IssueId, player.ControllerId))
         {
             Reject(peer, data);
@@ -252,6 +258,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
         }
 
         var dueTime = issue.IssueDueTime;
+        var storedDifficulty = issue._issueDifficultyMultiplier;
 
         try
         {
@@ -272,7 +279,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
         {
             Logger.Error(e, "Starting the quest of {issue} failed", data.IssueId);
             ownership.Remove(data.IssueOwnerId);
-            OfferAgain(issue, dueTime);
+            OfferAgain(issue, dueTime, storedDifficulty);
             Reject(peer, data);
             return;
         }
@@ -290,8 +297,37 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
             data.IssueOwnerId, data.IssueId, player.ControllerId));
     }
 
+    // Checked as the accepting player and with their difficulty, like the quest that would start
+    private static bool StrategyCanAccept(IQuestTypeDescriptor descriptor, IssueBase issue, Hero playerHero, float difficultyMultiplier)
+    {
+        if (descriptor.QuestSolutionAcceptStrategy is not IQuestSolutionAcceptPrecondition precondition)
+        {
+            return true;
+        }
+
+        try
+        {
+            using (new MainHeroSubstitutionScope(playerHero, playerHero.PartyBelongedTo))
+            using (new IssueDifficultyOverride(difficultyMultiplier))
+            {
+                if (precondition.CanAccept(issue, playerHero))
+                {
+                    return true;
+                }
+            }
+
+            Logger.Information("Refused {issue} for {hero} because of its accept strategy's own precondition", issue.StringId, playerHero.StringId);
+        }
+        catch (Exception e)
+        {
+            Logger.Error(e, "Checking whether {hero} can accept {issue} failed", playerHero.StringId, issue.StringId);
+        }
+
+        return false;
+    }
+
     // Undoes a half-finished accept on the server, so the refused client's reopened offer can still be taken
-    private void OfferAgain(IssueBase issue, CampaignTime dueTime)
+    private void OfferAgain(IssueBase issue, CampaignTime dueTime, float storedDifficulty)
     {
         try
         {
@@ -302,6 +338,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
             issue._issueState = IssueBase.IssueState.Ongoing;
             issue.IsTriedToSolveBefore = false;
             issue.IssueDueTime = dueTime;
+            issue._issueDifficultyMultiplier = storedDifficulty;
 
             if (strayQuest != null && strayQuest.IsOngoing)
             {
