@@ -5,12 +5,16 @@ using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
+using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.LandlordTrainingForRetainers;
 using HarmonyLib;
+using Helpers;
+using SandBox.GauntletUI.Map;
 using Serilog.Events;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Library;
 using TaleWorlds.ObjectSystem;
@@ -21,7 +25,7 @@ using Quest = TaleWorlds.CampaignSystem.Issues.LandlordTrainingForRetainersIssue
 namespace E2E.Tests.Services.Issues;
 
 /// <summary>
-/// The server lends the recruits and grain; the owner's client starts the quest, locks both troop types and logs progress.
+/// The server lends the recruits and grain and runs the owner's choices; the owner's client starts the quest, locks both troop types and logs progress.
 /// </summary>
 public class LandlordTrainingForRetainersTests : IDisposable
 {
@@ -48,7 +52,7 @@ public class LandlordTrainingForRetainersTests : IDisposable
     public LandlordTrainingForRetainersTests(ITestOutputHelper output)
     {
         TestEnvironment = new E2ETestEnvironment(output, configureDependencies: builder =>
-            builder.RegisterType<AcceptOnlyDescriptor>().As<IQuestTypeDescriptor>().SingleInstance());
+            builder.RegisterType<StandInDescriptor>().As<IQuestTypeDescriptor>().SingleInstance());
         scenario = new QuestScenario(TestEnvironment, giver => new Issue(giver));
         recruitId = RegisterTroop("borrowed_troop");
         veteranId = RegisterTroop("veteran_borrowed_troop");
@@ -295,21 +299,234 @@ public class LandlordTrainingForRetainersTests : IDisposable
         return quest;
     }
 
+    // The owner's three choices about the borrowed troops: send the veterans back, keep them, or lose every troop
+
+    private static readonly MethodBase[] CharacterLinks = AccessTools.GetDeclaredMethods(typeof(StringHelpers))
+        .Where(method => method.Name == nameof(StringHelpers.SetCharacterProperties))
+        .ToArray<MethodBase>();
+
+    [Theory]
+    [InlineData(12, 5, 2)]
+    [InlineData(7, 3, 1)]
+    [InlineData(6, 1, 1)]
+    public void SendingTheVeteransBack_RewardsTheOwnerByHowManyReturn(int veterans, int relation, int renown)
+    {
+        RequestAccept(Owner, Difficulty);
+        Train(veterans);
+        var quest = scenario.QuestOf(Server);
+        var before = OwnerGoldAndRenown();
+        using var endings = RecordEndings();
+
+        RequestChoice(LandlordTrainingForRetainersBranch.TroopsSentBack);
+        TestEnvironment.FlushCoalescer();
+
+        Assert.Equal(new[] { nameof(QuestBase.CompleteQuestWithSuccess) }, endings.CallsFor(Server));
+        Assert.Equal(relation, quest.RelationshipChangeWithQuestGiver);
+        Assert.Equal((before.Gold + quest.RewardGold, before.Renown + renown), OwnerGoldAndRenown());
+        Assert.Equal(0, TroopsIn(Server, veteranId, scenario.OwnerPartyId));
+        Assert.Equal(0, TroopsIn(Server, recruitId, scenario.OwnerPartyId));
+        Assert.Equal(0, TroopsIn(Owner, veteranId, scenario.OwnerPartyId));
+    }
+
+    [Fact]
+    public void KeepingTheVeterans_FailsTheQuestAndLeavesThemWithTheOwner()
+    {
+        RequestAccept(Owner, Difficulty);
+        Train(5);
+        using var endings = RecordEndings();
+
+        RequestChoice(LandlordTrainingForRetainersBranch.TroopsKept);
+
+        Assert.Equal(new[] { nameof(QuestBase.CompleteQuestWithFail) }, endings.CallsFor(Server));
+        Assert.Equal(-10, scenario.QuestOf(Server).RelationshipChangeWithQuestGiver);
+        Assert.Equal(5, TroopsIn(Server, veteranId, scenario.OwnerPartyId));
+    }
+
+    [Fact]
+    public void LosingEveryBorrowedTroop_FailsTheQuest()
+    {
+        RequestAccept(Owner, Difficulty);
+        ChangeOwnerTroops(recruitId, -BorrowedTroops);
+        using var endings = RecordEndings();
+
+        RequestChoice(LandlordTrainingForRetainersBranch.TroopsLost);
+
+        Assert.Equal(new[] { nameof(QuestBase.CompleteQuestWithFail) }, endings.CallsFor(Server));
+        Assert.Equal(-5, scenario.QuestOf(Server).RelationshipChangeWithQuestGiver);
+    }
+
+    [Theory]
+    [InlineData((int)LandlordTrainingForRetainersBranch.TroopsSentBack)]
+    [InlineData((int)LandlordTrainingForRetainersBranch.TroopsKept)]
+    [InlineData((int)LandlordTrainingForRetainersBranch.TroopsLost)]
+    public void AChoiceTheServersOwnTroopCountDoesNotAllow_IsRefused(int branch)
+    {
+        // Right after the accept the owner has every recruit and no veteran, which rules out all three choices
+        RequestAccept(Owner, Difficulty);
+        using var endings = RecordEndings();
+
+        RequestChoice((LandlordTrainingForRetainersBranch)branch);
+
+        Assert.Empty(endings.CallsFor(Server));
+        Assert.Equal(BorrowedTroops, TroopsIn(Server, recruitId, scenario.OwnerPartyId));
+    }
+
+    [Fact]
+    public void LosingEveryBorrowedTroop_WhileAVeteranRemains_IsRefused()
+    {
+        RequestAccept(Owner, Difficulty);
+        Train(BorrowedTroops);
+        using var endings = RecordEndings();
+
+        RequestChoice(LandlordTrainingForRetainersBranch.TroopsLost);
+
+        Assert.Empty(endings.CallsFor(Server));
+    }
+
+    [Fact]
+    public void AChoiceWhileTheOwnersPartyIsInABattle_IsRefused()
+    {
+        var enemyPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        RequestAccept(Owner, Difficulty);
+        Train(BorrowedTroops);
+        Server.Call(() =>
+        {
+            var mapEvent = GameObjectCreator.CreateInitializedObject<MapEvent>();
+            mapEvent.MapEventVisual = ObjectHelper.SkipConstructor<GauntletMapEventVisual>();
+            mapEvent.Initialize(Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).Party,
+                Server.GetRegisteredObject<MobileParty>(enemyPartyId).Party, new FieldBattleEventComponent(mapEvent));
+            mapEvent.MapEventVisual = null;
+        }, new[] { AccessTools.Method(typeof(GauntletMapEventVisual), nameof(GauntletMapEventVisual.Initialize)) });
+        using var endings = RecordEndings();
+
+        RequestChoice(LandlordTrainingForRetainersBranch.TroopsSentBack);
+
+        Assert.Empty(endings.CallsFor(Server));
+        Assert.Equal(BorrowedTroops, TroopsIn(Server, veteranId, scenario.OwnerPartyId));
+    }
+
+    [Theory]
+    [InlineData((int)LandlordTrainingForRetainersBranch.TroopsSentBack, nameof(QuestBase.CompleteQuestWithSuccess))]
+    [InlineData((int)LandlordTrainingForRetainersBranch.TroopsKept, nameof(QuestBase.CompleteQuestWithFail))]
+    public void AChoiceInThePopupOnTheOwnersClient_IsRunByTheServerOnly(int branch, string ending)
+    {
+        RequestAccept(Owner, Difficulty);
+        Train(4);
+        var quest = (Quest)scenario.AttachQuest(Owner, NewQuest);
+        AcceptOnOwner(quest);
+        using var endings = RecordEndings();
+
+        Owner.Call(() =>
+        {
+            switch ((LandlordTrainingForRetainersBranch)branch)
+            {
+                case LandlordTrainingForRetainersBranch.TroopsSentBack:
+                    quest.CompleteQuestSuccessfully();
+                    break;
+                case LandlordTrainingForRetainersBranch.TroopsKept:
+                    quest.EpicFail();
+                    break;
+            }
+        }, CharacterLinks);
+
+        var request = Assert.Single(Owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
+        Assert.Equal((byte)branch, request.Proof);
+        Assert.Equal(new[] { ending }, endings.CallsFor(Server));
+        Assert.Equal(0, quest.RelationshipChangeWithQuestGiver);
+    }
+
+    [Fact]
+    public void TheOwnersClientFindingEveryBorrowedTroopGone_HasTheServerFailTheQuest()
+    {
+        RequestAccept(Owner, Difficulty);
+        ChangeOwnerTroops(recruitId, -BorrowedTroops);
+        var quest = (Quest)scenario.AttachQuest(Owner, NewQuest);
+        AcceptOnOwner(quest);
+        using var endings = RecordEndings();
+
+        Owner.Call(() => quest.HourlyTick(), CharacterLinks);
+
+        var request = Assert.Single(Owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
+        Assert.Equal((byte)LandlordTrainingForRetainersBranch.TroopsLost, request.Proof);
+        Assert.Equal(new[] { nameof(QuestBase.CompleteQuestWithFail) }, endings.CallsFor(Server));
+        Assert.Equal(0, quest.RelationshipChangeWithQuestGiver);
+    }
+
+    [Fact]
+    public void ASettlementLeaveAppliedOnTheOwnersClient_BeforeItsTroopsArrive_DoesNotFailTheQuestThere()
+    {
+        var quest = (Quest)scenario.AttachQuest(Owner, NewQuest);
+        AcceptOnOwner(quest);
+
+        Owner.Call(() =>
+        {
+            // A client applies the server's settlement leaves under AllowedThread, and vanilla's listener looks for lost troops on each
+            using (new AllowedThread())
+            {
+                quest.OnSettlementLeft(null, null);
+            }
+        }, CharacterLinks);
+
+        Assert.Empty(Owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
+        Assert.Equal(0, quest.RelationshipChangeWithQuestGiver);
+    }
+
+    // Vanilla's endings are recorded and skipped, so a test sees what the choice decided without the quest's cleanup
+    private static MethodCallRecorder RecordEndings() => new(
+        AccessTools.Method(typeof(QuestBase), nameof(QuestBase.CompleteQuestWithSuccess)),
+        AccessTools.Method(typeof(QuestBase), nameof(QuestBase.CompleteQuestWithFail)));
+
+    // The request the owner's client sends for its choice
+    private void RequestChoice(LandlordTrainingForRetainersBranch branch)
+    {
+        Server.Call(() => Server.SimulateMessage(Owner.NetPeer,
+            new RequestQuestBranch(scenario.NotableId, QuestScenario.IssueId, (byte)branch)), CharacterLinks);
+    }
+
+    private void Train(int veterans)
+    {
+        ChangeOwnerTroops(recruitId, -veterans);
+        ChangeOwnerTroops(veteranId, veterans);
+    }
+
+    // Changes the server's count, which the owner's client then mirrors
+    private void ChangeOwnerTroops(string troopId, int change)
+    {
+        Server.Call(() => Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).MemberRoster
+            .AddToCounts(Server.GetRegisteredObject<CharacterObject>(troopId), change));
+        TestEnvironment.FlushCoalescer();
+    }
+
+    private (int Gold, float Renown) OwnerGoldAndRenown()
+    {
+        (int, float) rewards = default;
+
+        Server.Call(() =>
+        {
+            var owner = Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+            rewards = (owner.Gold, owner.Clan.Renown);
+        });
+
+        return rewards;
+    }
+
     // Stands in for the quest's own descriptor, which would turn the quest on in game
-    private class AcceptOnlyDescriptor : IQuestTypeDescriptor
+    private class StandInDescriptor : IQuestTypeDescriptor
     {
         public Type IssueType => typeof(Issue);
         public ICreationCaptureStrategy CreationCaptureStrategy { get; }
         public IQuestSolutionAcceptStrategy QuestSolutionAcceptStrategy { get; }
         public IAlternativeSolutionAcceptStrategy AlternativeSolutionAcceptStrategy => null!;
-        public IFinalizationProofStrategy FinalizationProofStrategy => null!;
+        public IFinalizationProofStrategy FinalizationProofStrategy { get; }
 
-        public AcceptOnlyDescriptor(
+        public StandInDescriptor(
             LandlordTrainingForRetainersCreationCaptureStrategy creationCaptureStrategy,
-            LandlordTrainingForRetainersQuestSolutionAcceptStrategy questSolutionAcceptStrategy)
+            LandlordTrainingForRetainersQuestSolutionAcceptStrategy questSolutionAcceptStrategy,
+            LandlordTrainingForRetainersFinalizationProofStrategy finalizationProofStrategy)
         {
             CreationCaptureStrategy = creationCaptureStrategy;
             QuestSolutionAcceptStrategy = questSolutionAcceptStrategy;
+            FinalizationProofStrategy = finalizationProofStrategy;
         }
     }
 }
