@@ -8,6 +8,7 @@ namespace Missions.Agents.Packets
     [ProtoContract(SkipConstructor = true)]
     public readonly struct AgentEquipmentData : IEquatable<AgentEquipmentData>
     {
+        // Unarmed reports true with Undefined; false means the wielded slot could not be read.
         internal static bool TryReadWieldedWeaponClass(Agent agent, out WeaponClass weaponClass)
         {
             weaponClass = WeaponClass.Undefined;
@@ -15,10 +16,9 @@ namespace Missions.Agents.Packets
             if (index < EquipmentIndex.WeaponItemBeginSlot) return true;
 
             var equipment = agent.Equipment;
-            if (index >= EquipmentIndex.NumAllWeaponSlots || equipment?._weaponSlots == null
-                || equipment._weaponSlots.Length <= (int)index) return false;
+            if (!HasWeaponSlot(equipment, index)) return false;
 
-            var weapon = equipment[index];
+            var weapon = agent.WieldedWeapon;
             if (weapon.IsEmpty) return true;
             var primary = weapon.Item.PrimaryWeapon;
             if (primary == null) return false;
@@ -234,12 +234,16 @@ namespace Missions.Agents.Packets
 
         private static string GetItemId(MissionEquipment equipment, EquipmentIndex index)
         {
-            if (index < EquipmentIndex.WeaponItemBeginSlot || index >= EquipmentIndex.NumAllWeaponSlots
-                || equipment?._weaponSlots == null || equipment._weaponSlots.Length <= (int)index)
-            {
-                return string.Empty;
-            }
+            if (!HasWeaponSlot(equipment, index)) return string.Empty;
             return equipment[index].Item?.StringId ?? string.Empty;
+        }
+
+        private static bool HasWeaponSlot(MissionEquipment equipment, EquipmentIndex index)
+        {
+            return index >= EquipmentIndex.WeaponItemBeginSlot
+                && index < EquipmentIndex.NumAllWeaponSlots
+                && equipment?._weaponSlots != null
+                && equipment._weaponSlots.Length > (int)index;
         }
 
         public void Apply(Agent agent)
@@ -311,13 +315,7 @@ namespace Missions.Agents.Packets
 
         private static int GetUsageIndex(MissionEquipment equipment, EquipmentIndex index)
         {
-            if (index < EquipmentIndex.WeaponItemBeginSlot ||
-                index >= EquipmentIndex.NumAllWeaponSlots ||
-                equipment?._weaponSlots == null ||
-                equipment._weaponSlots.Length <= (int)index)
-            {
-                return 0;
-            }
+            if (!HasWeaponSlot(equipment, index)) return 0;
 
             MissionWeapon weapon = equipment[index];
             return weapon.Item != null &&
@@ -329,13 +327,7 @@ namespace Missions.Agents.Packets
 
         internal static int GetSafeUsageIndex(MissionEquipment equipment, EquipmentIndex index, int usageIndex)
         {
-            if (index < EquipmentIndex.WeaponItemBeginSlot ||
-                index >= EquipmentIndex.NumAllWeaponSlots ||
-                equipment?._weaponSlots == null ||
-                equipment._weaponSlots.Length <= (int)index)
-            {
-                return 0;
-            }
+            if (!HasWeaponSlot(equipment, index)) return 0;
 
             MissionWeapon weapon = equipment[index];
             return weapon.Item != null && usageIndex >= 0 && usageIndex < weapon.WeaponsCount

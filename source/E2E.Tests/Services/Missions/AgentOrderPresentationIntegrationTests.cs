@@ -90,7 +90,7 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void MountedOrderBeforeRegistration_PlaysVoiceAtOnceAndPoseAfterMount()
+    public void MountedOrderBeforeRegistration_PlaysVoiceOnRegistrationAndPoseAfterMount()
     {
         RunScenario((context, harmony) =>
         {
@@ -267,7 +267,7 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
             Assert.Single(mirror.SetActionChannelIndices);
             Assert.False(OrderVoiceContextPatch.IsActive);
             context.Component.AgentVoiceHandler.PollVoices();
-            Assert.Empty(context.Instance.InternalMessages.GetMessages<AgentVoicePlayed>());
+            Assert.Empty(context.Instance.InternalMessages.GetMessages<AgentOrderPresented>());
             Assert.Empty(context.Network.NetworkSentMessages.GetMessages<NetworkAgentVoicePlayed>());
         });
     }
@@ -298,7 +298,7 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
             var voiceHandler = context.Component.AgentVoiceHandler;
 
             controller.PlayOrderGestures(order);
-            Assert.Single(context.Instance.InternalMessages.GetMessages<AgentVoicePlayed>());
+            Assert.Single(context.Instance.InternalMessages.GetMessages<AgentOrderPresented>());
             Assert.Equal(expectedSentBeforeTick,
                 context.Network.NetworkSentMessages.GetMessageCount<NetworkAgentVoicePlayed>());
             voiceHandler.PollVoices();

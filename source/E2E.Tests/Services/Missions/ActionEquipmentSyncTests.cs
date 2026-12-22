@@ -97,7 +97,6 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
             context.Network.NetworkSentPackets.Packets.Clear();
 
             mirror.Action1Index = ActionIndexCache.act_command_unarmed.Index;
-            Assert.NotEqual(ActionIndexCache.act_none.Index, mirror.Action1Index);
             context.Component.AgentActionHandler.PollActionsAfterNativeTick();
             Assert.Empty(context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
 

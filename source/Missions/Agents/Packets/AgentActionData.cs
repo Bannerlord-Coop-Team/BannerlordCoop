@@ -458,8 +458,7 @@ namespace Missions.Agents.Packets
             ActionChannels actionChannels,
             Agent.MovementControlFlag defendFlags,
             Agent.GuardMode guardMode,
-            int guardReactionChannel = -1,
-            bool omitOrderGesture = false)
+            int guardReactionChannel = -1)
             : this(
                 agent,
                 actionChannels,
@@ -468,8 +467,7 @@ namespace Missions.Agents.Packets
                 guardReactionChannel,
                 GetCurrentActionSpeed(agent, 0),
                 GetCurrentActionSpeed(agent, 1),
-                AgentEquipmentData.TryCapture(agent, out var equipment) ? equipment : (AgentEquipmentData?)null,
-                omitOrderGesture: omitOrderGesture)
+                AgentEquipmentData.TryCapture(agent, out var equipment) ? equipment : (AgentEquipmentData?)null)
         {
         }
 

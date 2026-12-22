@@ -32,6 +32,7 @@ internal static class OrderVoiceContextPatch
     [HarmonyPrefix]
     private static void PlayOrderGesturesPrefix(OrderController __instance, OrderType orderType, out OrderScope __state)
     {
+        // Nested order calls get their own scope; only MakeVoice at this exact depth belongs to this order.
         __state = current;
         Enter();
         current = null;
@@ -42,7 +43,10 @@ internal static class OrderVoiceContextPatch
         if (!ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry) || !registry.IsLocallyControlled(issuer))
             return;
 
-        current = new OrderScope { Issuer = issuer, Order = orderType, Depth = contextDepth };
+        var scope = new OrderScope { Issuer = issuer, Depth = contextDepth };
+        if (AgentEquipmentData.TryReadWieldedWeaponClass(issuer, out var weapon))
+            scope.Inputs = new OrderGestureData(orderType, weapon, issuer.HasMount, issuer.GetIsLeftStance());
+        current = scope;
     }
 
     [HarmonyPatch(typeof(OrderController), nameof(OrderController.PlayOrderGestures))]
@@ -51,11 +55,9 @@ internal static class OrderVoiceContextPatch
     {
         var codes = instructions.ToList();
         var (start, end) = OrderGestureReplayPatch.FindGestureBlock(codes);
-        var snapshot = AccessTools.Method(typeof(OrderVoiceContextPatch), nameof(SnapshotGesture));
         var record = AccessTools.Method(typeof(OrderVoiceContextPatch), nameof(RecordAcceptance));
         for (int i = 0; i < codes.Count; i++)
         {
-            if (i == start) yield return new CodeInstruction(OpCodes.Call, snapshot).MoveLabelsFrom(codes[i]);
             yield return codes[i];
             if (i < start || i >= end || !codes[i].Calls(OrderGestureReplayPatch.SetActionChannel)) continue;
 
@@ -75,7 +77,7 @@ internal static class OrderVoiceContextPatch
 
         if (order.VoiceTypeId != null || order.Gesture.HasValue)
             MessageBroker.Instance.Publish(order.Issuer,
-                new AgentVoicePlayed(order.Issuer, order.VoiceTypeId, order.Gesture));
+                new AgentOrderPresented(order.Issuer, order.VoiceTypeId, order.Gesture));
     }
 
     internal static bool TryCaptureVoice(Agent issuer, string voiceTypeId)
@@ -83,13 +85,6 @@ internal static class OrderVoiceContextPatch
         if (current == null || current.Issuer != issuer || current.Depth != contextDepth) return false;
         current.VoiceTypeId = voiceTypeId;
         return true;
-    }
-
-    private static void SnapshotGesture()
-    {
-        var order = current;
-        if (order != null && AgentEquipmentData.TryReadWieldedWeaponClass(order.Issuer, out var weapon))
-            order.Inputs = new OrderGestureData(order.Order, weapon, order.Issuer.HasMount, order.Issuer.GetIsLeftStance());
     }
 
     private static void RecordAcceptance(bool accepted)
@@ -128,7 +123,6 @@ internal static class OrderVoiceContextPatch
     private sealed class OrderScope
     {
         internal Agent Issuer;
-        internal OrderType Order;
         internal int Depth;
         internal OrderGestureData? Inputs;
         internal bool Accepted;

@@ -1991,6 +1991,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                     SyncMountState(agent, riderScope, data);
                 if (!ReferenceEquals(previousMount, agent.MountAgent))
                 {
+                    // Same-drain mount changes can complete a pending order gesture before the next poll.
                     orderGestureApplier.RetryOrderGesture(agentInfo);
                     if (previousMount != null)
                         UpdateRemoteSyntheticMountTurn(previousMount, null);

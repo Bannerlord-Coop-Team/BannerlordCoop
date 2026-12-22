@@ -53,7 +53,7 @@ internal static class OrderGestureReplayPatch
         var codes = instructions.ToList();
         var (start, end) = FindGestureBlock(codes);
 
-        // The issuer already passed the selection guard, and the stand-in receives the issuer as argument 0.
+        // The issuer already passed the selection guard, and argument 2 carries the issuer's stance.
         for (int i = start; i < end; i++)
         {
             var code = codes[i];
@@ -64,15 +64,15 @@ internal static class OrderGestureReplayPatch
             }
             else if (code.Calls(GetIsLeftStance))
             {
-                code.opcode = OpCodes.Pop;
-                code.operand = null;
-                yield return code;
-                code = new CodeInstruction(OpCodes.Ldarg_2);
+                yield return new CodeInstruction(OpCodes.Pop).MoveLabelsFrom(code);
+                yield return new CodeInstruction(OpCodes.Ldarg_2);
+                continue;
             }
 
             yield return code;
         }
 
+        // Return before the acknowledgment loop.
         var exit = codes[end];
         exit.opcode = OpCodes.Ret;
         exit.operand = null;

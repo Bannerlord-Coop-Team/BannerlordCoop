@@ -845,6 +845,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                         == MountedGuardRearmPhase.NeutralInputObserved);
         }
         if (action.Data.Equipment.HasValue)
+            // New equipment can complete a pending order gesture's weapon match.
             orderGestureApplier.RetryOrderGesture(info);
 
         state.LastSequence = new RemoteActionSequence(action);
