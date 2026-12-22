@@ -10,7 +10,7 @@ using Quest = TaleWorlds.CampaignSystem.Issues.LandlordTrainingForRetainersIssue
 namespace GameInterface.Services.Issues.Quests.LandlordTrainingForRetainers;
 
 /// <summary>
-/// Runs the owner's choice about the borrowed troops on the server, when the server's own count of them allows it.
+/// Decides from the server's own count of the borrowed troops whether the owner's choice or a timeout may end the quest.
 /// </summary>
 internal class LandlordTrainingForRetainersFinalizationProofStrategy : IFinalizationProofStrategy, IOwnerPartyRequiredFinalizationProofStrategy
 {
@@ -52,6 +52,24 @@ internal class LandlordTrainingForRetainersFinalizationProofStrategy : IFinaliza
     {
         quest._questGivenChar = MBObjectManager.Instance.GetObject<CharacterObject>(LandlordTrainingForRetainersTroopIds.Recruit);
         quest._questTargetChar = MBObjectManager.Instance.GetObject<CharacterObject>(LandlordTrainingForRetainersTroopIds.Veteran);
+    }
+
+    // Vanilla waits for a veteran the owner can still send back. A battle holds it too, because a timeout takes the
+    // borrowed troops out of the fighting party
+    public bool HoldsTimeout(Quest quest)
+    {
+        SetTroopTypes(quest);
+
+        var party = MobileParty.MainParty;
+        var inBattle = party.MapEvent != null;
+        var veterans = party.MemberRoster.GetTroopCount(quest._questTargetChar);
+        if (!inBattle && veterans == 0)
+        {
+            return false;
+        }
+
+        Logger.Debug("Time is up for {quest}, but it stays open: veterans {veterans}, owner in a battle {inBattle}", quest.StringId, veterans, inBattle);
+        return true;
     }
 
     private static bool CanRun(Quest quest, LandlordTrainingForRetainersBranch branch)

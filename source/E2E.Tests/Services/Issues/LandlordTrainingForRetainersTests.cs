@@ -17,7 +17,6 @@ using GameInterface.Services.Villages.Interfaces;
 using GameInterface.Tests.Utils;
 using HarmonyLib;
 using Helpers;
-using SandBox.GauntletUI.Map;
 using Serilog.Events;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
@@ -396,17 +395,9 @@ public class LandlordTrainingForRetainersTests : IDisposable
     [Fact]
     public void AChoiceWhileTheOwnersPartyIsInABattle_IsRefused()
     {
-        var enemyPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         RequestAccept(Owner, Difficulty);
         Train(BorrowedTroops);
-        Server.Call(() =>
-        {
-            var mapEvent = GameObjectCreator.CreateInitializedObject<MapEvent>();
-            mapEvent.MapEventVisual = ObjectHelper.SkipConstructor<GauntletMapEventVisual>();
-            mapEvent.Initialize(Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).Party,
-                Server.GetRegisteredObject<MobileParty>(enemyPartyId).Party, new FieldBattleEventComponent(mapEvent));
-            mapEvent.MapEventVisual = null;
-        }, new[] { AccessTools.Method(typeof(GauntletMapEventVisual), nameof(GauntletMapEventVisual.Initialize)) });
+        SetOwnerInBattle(Server, true);
         using var endings = RecordEndings();
 
         RequestChoice(LandlordTrainingForRetainersBranch.TroopsSentBack);
@@ -422,8 +413,7 @@ public class LandlordTrainingForRetainersTests : IDisposable
     {
         RequestAccept(Owner, Difficulty);
         Train(4);
-        var quest = (Quest)scenario.AttachQuest(Owner, NewQuest);
-        AcceptOnOwner(quest);
+        var quest = StartOnOwner();
         using var endings = RecordEndings();
 
         Owner.Call(() =>
@@ -450,8 +440,7 @@ public class LandlordTrainingForRetainersTests : IDisposable
     {
         RequestAccept(Owner, Difficulty);
         ChangeOwnerTroops(recruitId, -BorrowedTroops);
-        var quest = (Quest)scenario.AttachQuest(Owner, NewQuest);
-        AcceptOnOwner(quest);
+        var quest = StartOnOwner();
         using var endings = RecordEndings();
 
         Owner.Call(() => quest.HourlyTick(), CharacterLinks);
@@ -465,8 +454,7 @@ public class LandlordTrainingForRetainersTests : IDisposable
     [Fact]
     public void ASettlementLeaveAppliedOnTheOwnersClient_BeforeItsTroopsArrive_DoesNotFailTheQuestThere()
     {
-        var quest = (Quest)scenario.AttachQuest(Owner, NewQuest);
-        AcceptOnOwner(quest);
+        var quest = StartOnOwner();
 
         Owner.Call(() =>
         {
@@ -544,9 +532,7 @@ public class LandlordTrainingForRetainersTests : IDisposable
     {
         LeaveRoomFor(BorrowedTroops, scenario.OtherPartyId);
         RequestAccept(scenario.ClientB, Difficulty);
-        var quest = (Quest)scenario.AttachQuest(Owner, NewQuest);
-        quest._taskList = new MBList<QuestTaskBase>();
-        AcceptOnOwner(quest);
+        var quest = StartOnOwner();
 
         RequestAccept(Owner, Difficulty);
 
@@ -752,8 +738,7 @@ public class LandlordTrainingForRetainersTests : IDisposable
     public void AWarOrAKingdomChange_SeenByTheQuestOnTheOwnersClient_IsLeftToTheServer(bool kingdomChange)
     {
         SettleTheGiver();
-        var quest = (Quest)scenario.AttachQuest(Owner, NewQuest);
-        AcceptOnOwner(quest);
+        var quest = StartOnOwner();
         // First, because the framework's own patch on a client skips what comes after it
         using var endings = new MethodCallRecorder(Priority.First,
             AccessTools.Method(typeof(QuestBase), nameof(QuestBase.CompleteQuestWithCancel)));
@@ -802,8 +787,7 @@ public class LandlordTrainingForRetainersTests : IDisposable
     public void ARaidOnTheGiversVillage_SeenByTheQuestOnTheOwnersClient_IsLeftToTheServer()
     {
         var villageId = SettleTheGiver();
-        var quest = (Quest)scenario.AttachQuest(Owner, NewQuest);
-        AcceptOnOwner(quest);
+        var quest = StartOnOwner();
 
         Owner.Call(() => quest.OnMapEventStarted(HostileActOn(Owner, villageId, MapEvent.BattleTypes.Raid), PartyBase.MainParty, null),
             CharacterLinks);
@@ -883,6 +867,115 @@ public class LandlordTrainingForRetainersTests : IDisposable
 
             return mapEvent;
         }
+    }
+
+    // The hours of the owner's client, and a timeout, which the server decides as the owner
+
+    [Fact]
+    public void WhenTimeIsUp_WithAVeteranInTheParty_TheQuestStaysOpenUntilItIsGone()
+    {
+        RequestAccept(Owner, Difficulty);
+        Train(1);
+        StartOnOwner(overdue: true);
+        using var inquiries = new InquiryRecorder();
+
+        TickOwner();
+
+        Assert.Empty(inquiries.Shown);
+        Assert.Equal(IssueOutcome.QuestTimeOut, Assert.Single(Owner.NetworkSentMessages.GetMessages<RequestQuestOutcome>()).Outcome);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.Equal(BorrowedTroops - 1, TroopsIn(Server, recruitId, scenario.OwnerPartyId));
+
+        ChangeOwnerTroops(veteranId, -1);
+        TickOwner();
+
+        Assert.Equal(IssueOutcome.QuestTimeOut, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+    }
+
+    [Fact]
+    public void WhenTimeIsUp_WithoutAVeteran_TheServerRunsTheTimeout_AndTheOwnersClientOnlyEndsItsQuest()
+    {
+        var normalTroopId = GiveTheGiversCultureATroop();
+        RequestAccept(Owner, Difficulty);
+        Train(1);
+        var quest = StartOnOwner(overdue: true);
+        var serverQuest = scenario.QuestOf(Server);
+        var power = 0f;
+        Server.Call(() =>
+        {
+            power = serverQuest.QuestGiver.Power;
+            // Lost since the last roster update the owner's client got
+            Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).MemberRoster
+                .AddToCounts(Server.GetRegisteredObject<CharacterObject>(veteranId), -1);
+        });
+
+        Owner.Call(() => Campaign.Current.QuestManager.HourlyTick(), CharacterLinks);
+
+        // Vanilla would keep the quest open for the veteran this client still shows
+        Assert.Equal(1, TroopsIn(Owner, veteranId, scenario.OwnerPartyId));
+        Assert.True(quest.IsFinalized);
+        Assert.Equal(0, quest.RelationshipChangeWithQuestGiver);
+        Assert.Equal(IssueOutcome.QuestTimeOut, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        Assert.Equal(-5, serverQuest.RelationshipChangeWithQuestGiver);
+        Server.Call(() => Assert.Equal(power - 10f, Server.GetRegisteredObject<Hero>(scenario.NotableId).Power));
+        // Taken back, not turned into normal troops
+        Assert.Equal(0, TroopsIn(Server, recruitId, scenario.OwnerPartyId));
+        Assert.Equal(0, TroopsIn(Server, normalTroopId, scenario.OwnerPartyId));
+    }
+
+    [Fact]
+    public void WhenTimeIsUp_WhileTheOwnersPartyIsInABattle_TheServerWaitsForTheBattleToEnd()
+    {
+        RequestAccept(Owner, Difficulty);
+        StartOnOwner(overdue: true);
+        SetOwnerInBattle(Server, true);
+
+        TickOwner();
+
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+
+        SetOwnerInBattle(Server, false);
+        TickOwner();
+
+        Assert.Equal(IssueOutcome.QuestTimeOut, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+    }
+
+    // The quest the owner's client started when its player accepted, due as given instead of at the test quest's zero
+    private Quest StartOnOwner(bool overdue = false)
+    {
+        var quest = (Quest)scenario.AttachQuest(Owner, NewQuest);
+        quest._taskList = new MBList<QuestTaskBase>();
+        AcceptOnOwner(quest);
+        Owner.Call(() =>
+        {
+            using (new AllowedThread())
+            {
+                quest.QuestDueTime = overdue ? CampaignTime.Now - CampaignTime.Hours(1) : CampaignTime.Never;
+            }
+        });
+
+        return quest;
+    }
+
+    // An hour passing on the owner's client
+    private void TickOwner()
+    {
+        Owner.Call(() => Campaign.Current.QuestManager.HourlyTick(), CharacterLinks);
+        TestEnvironment.PumpAndFlush();
+    }
+
+    private void SetOwnerInBattle(EnvironmentInstance instance, bool inBattle)
+    {
+        instance.Call(() =>
+        {
+            var side = ObjectHelper.SkipConstructor<MapEventSide>();
+            AccessTools.Field(typeof(MapEventSide), nameof(MapEventSide._mapEvent)).SetValue(side, ObjectHelper.SkipConstructor<MapEvent>());
+
+            using (new AllowedThread())
+            {
+                instance.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).Party._mapEventSide = inBattle ? side : null;
+            }
+        });
     }
 
     // Stands in for the quest's own descriptor, which would turn the quest on in game

@@ -303,7 +303,7 @@ public class BattleSimulationEncounterTests : MapEventTestBase
                     scoreboard.ExecuteQuitAction();
                     Assert.False(simulation.IsPlayerRetreated);
                     Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkCancelBattleSimulation>());
-                    Assert.Single(inquiries.Items).AffirmativeAction();
+                    Assert.Single(inquiries.Shown).AffirmativeAction();
                     Assert.True(simulation.IsPlayerRetreated);
                     Assert.False(mapState.IsSimulationActive);
                     Assert.Single(client.NetworkSentMessages.GetMessages<NetworkCancelBattleSimulation>());
@@ -440,20 +440,5 @@ public class BattleSimulationEncounterTests : MapEventTestBase
             var mapState = Game.Current.GameStateManager.GameStates.OfType<MapState>().Single();
             Assert.Equal("prisoner_wait", mapState.MenuContext?.GameMenu?.StringId);
         }, MapEventDisabledMethods);
-    }
-
-    private sealed class InquiryRecorder : IDisposable
-    {
-        private readonly EventInfo showInquiry = typeof(InformationManager).GetEvent("OnShowInquiry");
-        private readonly Action<InquiryData, bool, bool> record;
-        public List<InquiryData> Items { get; } = new();
-
-        public InquiryRecorder()
-        {
-            record = (inquiry, _, _) => Items.Add(inquiry);
-            showInquiry.AddEventHandler(null, record);
-        }
-
-        public void Dispose() => showInquiry.RemoveEventHandler(null, record);
     }
 }
