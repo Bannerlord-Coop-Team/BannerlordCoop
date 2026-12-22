@@ -122,10 +122,10 @@ public partial class BattleBlockingSyncTests : MissionTestEnvironment
             3731 => "act_usage_mangonel_big_shoot",
             3732 => "act_usage_mangonel_big_reload",
             3733 => "act_usage_mangonel_reload_2_idle",
-            1001 => "act_walk_forward",
-            1002 => "act_idle",
-            1003 => "act_turn_1h",
-            1004 => "act_walk_forward_1h",
+            WalkForward => "act_walk_forward",
+            Idle => "act_idle",
+            Turn => "act_turn_1h",
+            WalkWithWeapon => "act_walk_forward_1h",
             _ => __result,
         };
     }

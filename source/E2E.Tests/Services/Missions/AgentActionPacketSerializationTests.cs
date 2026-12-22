@@ -106,7 +106,8 @@ public class AgentActionPacketSerializationTests
         {
             var action = new AgentActionData(owner, new AgentActionData.ActionChannels(owner),
                 Agent.MovementControlFlag.None, Agent.GuardMode.None,
-                footLocomotion: AgentActionData.FootLocomotionChannels.Channel0);
+                footLocomotion: AgentActionData.FootLocomotionChannels.Channel0
+                    | AgentActionData.FootLocomotionChannels.Captured);
             return serializer.Serialize(
                 new AgentActionPacket("owner", new[] { agentId }, new[] { action }, new[] { 1L }));
         }
@@ -166,8 +167,10 @@ public class AgentActionPacketSerializationTests
         var action = new AgentActionData(owner, new AgentActionData.ActionChannels(owner),
             Agent.MovementControlFlag.DefendBlock | Agent.MovementControlFlag.DefendLeft, Agent.GuardMode.Left,
             guardReactionChannel: -1, action0Speed: null, action1Speed: null, capturedEquipment: null,
-            omittedGuardChannel: 1, footLocomotion: AgentActionData.FootLocomotionChannels.Channel0,
-            crouchMode: true, hasFootState: true);
+            omittedGuardChannel: 1,
+            footLocomotion: AgentActionData.FootLocomotionChannels.Channel0
+                | AgentActionData.FootLocomotionChannels.Captured,
+            crouchMode: true);
 
         AgentActionData result = RoundTrip(action);
 
@@ -176,6 +179,8 @@ public class AgentActionPacketSerializationTests
         Assert.True(result.UsesFootLocomotion(0));
         Assert.False(result.UsesFootLocomotion(1));
         Assert.True(result.HasFootState);
+        Assert.True(result.ShouldReleaseFootChannel(0));
+        Assert.False(result.ShouldReleaseFootChannel(1));
         Assert.True(result.CrouchMode);
         Assert.Null(result.GetActionSnapshot(0));
         Assert.Null(result.GetActionSnapshot(1));

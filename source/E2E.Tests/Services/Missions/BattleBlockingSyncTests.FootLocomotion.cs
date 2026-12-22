@@ -15,19 +15,25 @@ namespace E2E.Tests.Services.Missions;
 
 public partial class BattleBlockingSyncTests
 {
+    private const int WalkForward = 1001;
+    private const int Idle = 1002;
+    private const int Turn = 1003;
+    private const int WalkWithWeapon = 1004;
+    private const int CombatPose = 1500;
+    private const int LeftGuardPose = 202;
     private const Agent.MovementControlFlag LeftGuardFlags =
         Agent.MovementControlFlag.DefendLeft | Agent.MovementControlFlag.DefendBlock;
 
     [Fact]
-    public void FootActionPackets_TurningThenWalkingWithGuardHeld_SendsOnlyTheGuard()
+    public void GuardUpdate_KeepsObserverWalkCycleAndMovement()
     {
         RunFootActionDelivery(1,
             (handler, mirror) =>
             {
-                SetFootAction(mirror, 0, 1003, Agent.ActionCodeType.Other);
-                SetLeftGuardPose(mirror, 202);
+                SetFootAction(mirror, 0, Turn, Agent.ActionCodeType.Other);
+                SetLeftGuardPose(mirror, LeftGuardPose);
                 handler.PollActionsAfterNativeTick();
-                SetFootAction(mirror, 0, 1004, Agent.ActionCodeType.Other);
+                SetFootAction(mirror, 0, WalkWithWeapon, Agent.ActionCodeType.Other);
                 handler.PollActionsAfterNativeTick();
             },
             (context, agent, mirror, packets) =>
@@ -35,6 +41,9 @@ public partial class BattleBlockingSyncTests
                 var packet = Assert.Single(packets);
                 Assert.Equal(Agent.GuardMode.Left, Assert.Single(packet.Actions).GuardMode);
                 context.Component.AgentActionHandler.HandlePacket(null, packet);
+                Assert.Equal(WalkForward, agent.GetCurrentAction(0).Index);
+                Assert.Equal(0.4f, agent.GetCurrentActionProgress(0));
+                Assert.Equal(Agent.MovementControlFlag.Forward | LeftGuardFlags, mirror.MovementFlags);
             }, LeftGuardFlags);
     }
 
@@ -44,13 +53,13 @@ public partial class BattleBlockingSyncTests
         RunFootActionDelivery(1,
             (handler, mirror) =>
             {
-                SetFootAction(mirror, 1, 1500, Agent.ActionCodeType.ReadyMelee);
+                SetFootAction(mirror, 1, CombatPose, Agent.ActionCodeType.ReadyMelee);
                 handler.PollActionsAfterNativeTick();
                 SetFootAction(mirror, 1, -1, Agent.ActionCodeType.Other);
                 mirror.MovementFlags |= LeftGuardFlags;
                 mirror.GuardMode = Agent.GuardMode.Left;
                 handler.PollActionsAfterNativeTick();
-                SetLeftGuardPose(mirror, 202);
+                SetLeftGuardPose(mirror, LeftGuardPose);
                 mirror.CrouchMode = true;
                 handler.PollActionsAfterNativeTick();
             },
@@ -66,7 +75,7 @@ public partial class BattleBlockingSyncTests
                 Assert.True(Assert.Single(packets[2].Actions).UsesNativeGuardPose);
                 handler.HandlePacket(null, packets[2]);
                 handler.ApplyRemoteGuardStates();
-                Assert.Equal(1500, mirror.Action1Index);
+                Assert.Equal(CombatPose, mirror.Action1Index);
                 Assert.Equal(0, mirror.SetWeaponGuardCalls);
 
                 handler.ReplayRemoteGuardReactions();
@@ -78,144 +87,85 @@ public partial class BattleBlockingSyncTests
             }, LeftGuardFlags);
     }
 
-    public enum FootReleaseInterruption
-    {
-        None,
-        RejectedUntilNativeTick,
-        NewerExplicitSnapshot,
-        NewAuthority,
-        RepeatedNativeSnapshots,
-        ExhaustedRetries,
-    }
-
     [Theory]
-    [InlineData(0, Agent.ActionCodeType.ReadyMelee, FootReleaseInterruption.None)]
-    [InlineData(1, Agent.ActionCodeType.Other, FootReleaseInterruption.RejectedUntilNativeTick)]
-    [InlineData(1, Agent.ActionCodeType.Other, FootReleaseInterruption.NewerExplicitSnapshot)]
-    [InlineData(1, Agent.ActionCodeType.Other, FootReleaseInterruption.NewAuthority)]
-    [InlineData(1, Agent.ActionCodeType.Other, FootReleaseInterruption.RepeatedNativeSnapshots)]
-    [InlineData(1, Agent.ActionCodeType.Other, FootReleaseInterruption.ExhaustedRetries)]
-    public void FootActionPackets_ReturnChannelToMovementAfterTheExit(
-        int combatChannel, Agent.ActionCodeType poseType, FootReleaseInterruption interruption)
+    [InlineData(0)]
+    [InlineData(1)]
+    public void FootRelease_ExitReturnsChannelToMovement(int channel)
     {
-        bool rejectRelease = interruption != FootReleaseInterruption.None;
-        bool superseded = interruption == FootReleaseInterruption.NewerExplicitSnapshot;
-        bool transferred = interruption == FootReleaseInterruption.NewAuthority;
-        bool repeatedSnapshots = interruption == FootReleaseInterruption.RepeatedNativeSnapshots;
-        bool exhaustsRetries = interruption == FootReleaseInterruption.ExhaustedRetries;
-        RunFootActionDelivery(combatChannel,
+        RunFootActionDelivery(channel,
             (handler, mirror) =>
             {
-                // The untyped pose rides with the stance change and must get its own handoff on exit.
-                SetFootAction(mirror, combatChannel, 1500, poseType);
-                mirror.CrouchMode = poseType == Agent.ActionCodeType.Other;
+                SetFootAction(mirror, channel, CombatPose, Agent.ActionCodeType.ReadyMelee);
                 handler.PollActionsAfterNativeTick();
-
-                SetFootAction(mirror, combatChannel, 1001, Agent.ActionCodeType.Other);
+                SetFootAction(mirror, channel, WalkForward, Agent.ActionCodeType.Other);
                 handler.PollActionsAfterNativeTick();
-
-                if (superseded)
-                {
-                    SetFootAction(mirror, combatChannel, 1500, poseType);
-                    mirror.CrouchMode = false;
-                    handler.PollActionsAfterNativeTick();
-                }
-                if (repeatedSnapshots || exhaustsRetries)
-                {
-                    mirror.CrouchMode = false;
-                    handler.PollActionsAfterNativeTick();
-                }
-                if (repeatedSnapshots)
-                {
-                    mirror.CrouchMode = true;
-                    handler.PollActionsAfterNativeTick();
-                }
             },
             (context, agent, mirror, packets) =>
             {
                 var handler = context.Component.AgentActionHandler;
-                Assert.Equal(repeatedSnapshots ? 4 : superseded || exhaustsRetries ? 3 : 2, packets.Length);
-                handler.HandlePacket(null, packets[0]);
-                mirror.RejectSetActionChannelWithoutIgnorePriority = true;
-                mirror.SetActionChannelResult = !rejectRelease;
+                Assert.Equal(2, packets.Length);
+                int installed = InstallFootPose(handler, mirror, packets[0], channel);
                 handler.HandlePacket(null, packets[1]);
 
-                if (exhaustsRetries)
-                {
-                    for (int tick = 0; tick < 5; tick++)
-                        handler.ReplayRemoteGuardReactions();
-                    Assert.Equal(1500, agent.GetCurrentAction(combatChannel).Index);
-                    Assert.Equal(4, mirror.SetActionChannelCalls);
-                    mirror.SetActionChannelResult = true;
-                    handler.HandlePacket(null, packets[2]);
-                    Assert.Equal(-1, agent.GetCurrentAction(combatChannel).Index);
-                    Assert.Equal(5, mirror.SetActionChannelCalls);
-                    return;
-                }
-
-                if (rejectRelease)
-                {
-                    Assert.Equal(1500, agent.GetCurrentAction(combatChannel).Index);
-                    if (repeatedSnapshots)
-                    {
-                        handler.HandlePacket(null, packets[2]);
-                        handler.HandlePacket(null, packets[3]);
-                    }
-                    Assert.Equal(2, mirror.SetActionChannelCalls);
-                    mirror.SetActionChannelResult = true;
-                    if (superseded)
-                        handler.HandlePacket(null, packets[2]);
-                    if (transferred)
-                        Assert.True(context.Registry.TryTransferAuthority("new-owner", Assert.Single(packets[0].AgentIds)));
-                    handler.ReplayRemoteGuardReactions();
-                }
-                bool shouldRelease = !superseded && !transferred;
-                Assert.Equal(shouldRelease ? -1 : 1500, agent.GetCurrentAction(combatChannel).Index);
-                Assert.Equal(rejectRelease && shouldRelease ? 3 : 2, mirror.SetActionChannelCalls);
+                Assert.Equal(-1, agent.GetCurrentAction(channel).Index);
+                Assert.Equal(installed + 1, mirror.SetActionChannelCalls);
+                Assert.Equal(-0.2f, mirror.LastSetActionBlendInPeriod);
             });
     }
 
-    public enum FootReleaseDelivery
+    private static int InstallFootPose(IAgentActionHandler handler, MirrorAgent mirror, AgentActionPacket packet, int channel = 1)
     {
-        Overtaken,
-        CrouchAndStandBeforeNativeTick,
-        Buffered,
-        BufferedAfterNativeResumes,
-        BufferedAfterGuardReactionRestarts,
-        BufferedDuringDefendParry,
-        BufferedGuardReleaseRejected,
+        handler.HandlePacket(null, packet);
+        Assert.Equal(CombatPose, channel == 0 ? mirror.Action0Index : mirror.Action1Index);
+        mirror.RejectSetActionChannelWithoutIgnorePriority = true;
+        return mirror.SetActionChannelCalls;
     }
 
-    [Theory]
-    [InlineData(FootReleaseDelivery.Overtaken)]
-    [InlineData(FootReleaseDelivery.CrouchAndStandBeforeNativeTick)]
-    [InlineData(FootReleaseDelivery.Buffered)]
-    [InlineData(FootReleaseDelivery.BufferedAfterNativeResumes)]
-    [InlineData(FootReleaseDelivery.BufferedAfterGuardReactionRestarts)]
-    [InlineData(FootReleaseDelivery.BufferedDuringDefendParry)]
-    [InlineData(FootReleaseDelivery.BufferedGuardReleaseRejected)]
-    public void FootActionPackets_LateExitPreservesCurrentStanceAndNativeActions(FootReleaseDelivery delivery)
+    private static void PlayUntypedPoseAndExit(IAgentActionHandler handler, MirrorAgent mirror)
     {
-        bool retainsGuard = delivery is FootReleaseDelivery.BufferedAfterGuardReactionRestarts
-            or FootReleaseDelivery.BufferedDuringDefendParry or FootReleaseDelivery.BufferedGuardReleaseRejected;
+        // The untyped pose rides with the stance change and needs its own release on exit.
+        SetFootAction(mirror, 1, CombatPose, Agent.ActionCodeType.Other);
+        mirror.CrouchMode = true;
+        handler.PollActionsAfterNativeTick();
+        SetFootAction(mirror, 1, WalkForward, Agent.ActionCodeType.Other);
+        handler.PollActionsAfterNativeTick();
+    }
+
+    private static int RejectFootRelease(IAgentActionHandler handler, MirrorAgent mirror, AgentActionPacket[] packets)
+    {
+        int installed = InstallFootPose(handler, mirror, packets[0]);
+        mirror.SetActionChannelResult = false;
+        handler.HandlePacket(null, packets[1]);
+        Assert.Equal(CombatPose, mirror.Action1Index);
+        Assert.Equal(installed + 1, mirror.SetActionChannelCalls);
+        mirror.SetActionChannelResult = true;
+        return installed;
+    }
+
+    [Fact]
+    public void FootRelease_RejectedRelease_RetriesOnNextNativeTick()
+    {
+        RunFootActionDelivery(1, PlayUntypedPoseAndExit,
+            (context, agent, mirror, packets) =>
+            {
+                var handler = context.Component.AgentActionHandler;
+                Assert.Equal(2, packets.Length);
+                int installed = RejectFootRelease(handler, mirror, packets);
+                handler.ReplayRemoteGuardReactions();
+
+                Assert.Equal(-1, mirror.Action1Index);
+                Assert.Equal(installed + 2, mirror.SetActionChannelCalls);
+            });
+    }
+
+    [Fact]
+    public void FootRelease_NewerExplicitSnapshot_CancelsPendingRelease()
+    {
         RunFootActionDelivery(1,
             (handler, mirror) =>
             {
-                var initialPose = delivery == FootReleaseDelivery.BufferedAfterGuardReactionRestarts
-                    ? Agent.ActionCodeType.BlockedMelee
-                    : retainsGuard ? Agent.ActionCodeType.DefendLeft1h : Agent.ActionCodeType.ReadyMelee;
-                SetFootAction(mirror, 1, 1500, initialPose);
-                if (retainsGuard)
-                {
-                    mirror.MovementFlags |= LeftGuardFlags;
-                    mirror.GuardMode = Agent.GuardMode.Left;
-                }
-                handler.PollActionsAfterNativeTick();
-                mirror.MovementFlags = Agent.MovementControlFlag.Forward;
-                mirror.GuardMode = Agent.GuardMode.None;
-                SetFootAction(mirror, 1, 1001, Agent.ActionCodeType.Other);
-                mirror.CrouchMode = true;
-                handler.PollActionsAfterNativeTick();
+                PlayUntypedPoseAndExit(handler, mirror);
+                SetFootAction(mirror, 1, CombatPose, Agent.ActionCodeType.Other);
                 mirror.CrouchMode = false;
                 handler.PollActionsAfterNativeTick();
             },
@@ -223,86 +173,282 @@ public partial class BattleBlockingSyncTests
             {
                 var handler = context.Component.AgentActionHandler;
                 Assert.Equal(3, packets.Length);
-                AgentActionPacket attackPacket = packets[0];
-                AgentActionPacket crouchExitPacket = packets[1];
-                AgentActionPacket standPacket = packets[2];
-                AgentActionData initialAction = Assert.Single(attackPacket.Actions);
-                Assert.Equal(retainsGuard ? LeftGuardFlags : Agent.MovementControlFlag.None, initialAction.DefendFlags);
-                Assert.Equal(delivery == FootReleaseDelivery.BufferedAfterGuardReactionRestarts, initialAction.GuardActionIsReaction);
-                if (retainsGuard)
-                    Assert.Equal(1, initialAction.GuardActionChannel);
-                handler.HandlePacket(null, attackPacket);
-                mirror.RejectSetActionChannelWithoutIgnorePriority = true;
+                int installed = RejectFootRelease(handler, mirror, packets);
+                handler.HandlePacket(null, packets[2]);
+                handler.ReplayRemoteGuardReactions();
 
-                mirror.EventControlFlags = Agent.EventControlFlag.Kick;
-                bool nativeStillStanding = delivery == FootReleaseDelivery.CrouchAndStandBeforeNativeTick;
-                mirror.CrouchMode = !nativeStillStanding;
-                mirror.ScriptedFlags = Agent.AIScriptedFrameFlags.NoAttack;
-                if (!nativeStillStanding)
-                    mirror.ScriptedFlags |= Agent.AIScriptedFrameFlags.Crouch;
-                Assert.True(Assert.Single(crouchExitPacket.Actions).CrouchMode);
-                Assert.False(Assert.Single(standPacket.Actions).CrouchMode);
-                if (nativeStillStanding)
-                {
-                    handler.HandlePacket(null, crouchExitPacket);
-                    handler.RefreshRemoteGuardStatesAfterMovement();
-                    Assert.Equal(Agent.AIScriptedFrameFlags.NoAttack | Agent.AIScriptedFrameFlags.Crouch, mirror.ScriptedFlags);
-                    Assert.Equal(Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Kick, mirror.EventControlFlags);
-                    handler.HandlePacket(null, standPacket);
-                }
-                else if (delivery == FootReleaseDelivery.Overtaken)
-                {
-                    // A direct update can overtake the exit sent through the relay.
-                    handler.HandlePacket(null, standPacket);
-                    handler.HandlePacket(null, crouchExitPacket);
-                }
-                else
-                {
-                    mirror.IsActive = false;
-                    handler.HandlePacket(null, crouchExitPacket);
-                    handler.HandlePacket(null, standPacket);
-                    Assert.Equal(1500, mirror.Action1Index);
-                    mirror.IsActive = true;
-                    if (delivery == FootReleaseDelivery.BufferedAfterNativeResumes)
-                        SetFootAction(mirror, 1, 1002, Agent.ActionCodeType.Idle);
-                    if (delivery == FootReleaseDelivery.BufferedAfterGuardReactionRestarts)
-                        SetFootAction(mirror, 1, 1500, Agent.ActionCodeType.BlockedMelee, progress: 0.6f);
-                    if (delivery == FootReleaseDelivery.BufferedDuringDefendParry)
-                    {
-                        SetFootAction(mirror, 1, 1500, Agent.ActionCodeType.DefendLeft1h, progress: 0.6f);
-                        mirror.Action1Stage = Agent.ActionStage.DefendParry;
-                    }
-                }
-                bool rejectsGuardRelease = delivery == FootReleaseDelivery.BufferedGuardReleaseRejected;
-                mirror.SetActionChannelResult = !rejectsGuardRelease;
+                Assert.Equal(CombatPose, mirror.Action1Index);
+                Assert.Equal(installed + 1, mirror.SetActionChannelCalls);
+            });
+    }
+
+    [Fact]
+    public void FootRelease_AuthorityTransfer_CancelsPendingRelease()
+    {
+        RunFootActionDelivery(1, PlayUntypedPoseAndExit,
+            (context, agent, mirror, packets) =>
+            {
+                var handler = context.Component.AgentActionHandler;
+                Assert.Equal(2, packets.Length);
+                int installed = RejectFootRelease(handler, mirror, packets);
+                Assert.True(context.Registry.TryTransferAuthority("new-owner", Assert.Single(packets[0].AgentIds)));
+                handler.ReplayRemoteGuardReactions();
+
+                Assert.Equal(CombatPose, mirror.Action1Index);
+                Assert.Equal(installed + 1, mirror.SetActionChannelCalls);
+            });
+    }
+
+    [Fact]
+    public void FootRelease_RepeatedSnapshots_DoNotRestartRetries()
+    {
+        RunFootActionDelivery(1,
+            (handler, mirror) =>
+            {
+                PlayUntypedPoseAndExit(handler, mirror);
+                mirror.CrouchMode = false;
+                handler.PollActionsAfterNativeTick();
+                mirror.CrouchMode = true;
+                handler.PollActionsAfterNativeTick();
+            },
+            (context, agent, mirror, packets) =>
+            {
+                var handler = context.Component.AgentActionHandler;
+                Assert.Equal(4, packets.Length);
+                int installed = RejectFootRelease(handler, mirror, packets);
+                handler.HandlePacket(null, packets[2]);
+                handler.HandlePacket(null, packets[3]);
+                Assert.Equal(installed + 1, mirror.SetActionChannelCalls);
+
+                handler.ReplayRemoteGuardReactions();
+                Assert.Equal(-1, mirror.Action1Index);
+                Assert.Equal(installed + 2, mirror.SetActionChannelCalls);
+            });
+    }
+
+    [Fact]
+    public void FootRelease_StopsRetryingAfterMaxAttempts()
+    {
+        RunFootActionDelivery(1,
+            (handler, mirror) =>
+            {
+                PlayUntypedPoseAndExit(handler, mirror);
+                mirror.CrouchMode = false;
+                handler.PollActionsAfterNativeTick();
+            },
+            (context, agent, mirror, packets) =>
+            {
+                var handler = context.Component.AgentActionHandler;
+                Assert.Equal(3, packets.Length);
+                int installed = InstallFootPose(handler, mirror, packets[0]);
+                mirror.SetActionChannelResult = false;
+                handler.HandlePacket(null, packets[1]);
+                for (int tick = 0; tick < 5; tick++)
+                    handler.ReplayRemoteGuardReactions();
+                Assert.Equal(CombatPose, mirror.Action1Index);
+                Assert.Equal(installed + 3, mirror.SetActionChannelCalls);
+
+                mirror.SetActionChannelResult = true;
+                handler.HandlePacket(null, packets[2]);
+                Assert.Equal(-1, mirror.Action1Index);
+                Assert.Equal(installed + 4, mirror.SetActionChannelCalls);
+            });
+    }
+
+    private static void PlayAttackThenChangeStance(IAgentActionHandler handler, MirrorAgent mirror)
+    {
+        SetFootAction(mirror, 1, CombatPose, Agent.ActionCodeType.ReadyMelee);
+        handler.PollActionsAfterNativeTick();
+        PlayCrouchExitAndStand(handler, mirror);
+    }
+
+    private static void PlayGuardThenChangeStance(IAgentActionHandler handler, MirrorAgent mirror,
+        Agent.ActionCodeType pose = Agent.ActionCodeType.DefendLeft1h)
+    {
+        SetFootAction(mirror, 1, CombatPose, pose);
+        mirror.MovementFlags |= LeftGuardFlags;
+        mirror.GuardMode = Agent.GuardMode.Left;
+        handler.PollActionsAfterNativeTick();
+        mirror.MovementFlags = Agent.MovementControlFlag.Forward;
+        mirror.GuardMode = Agent.GuardMode.None;
+        PlayCrouchExitAndStand(handler, mirror);
+    }
+
+    private static void PlayCrouchExitAndStand(IAgentActionHandler handler, MirrorAgent mirror)
+    {
+        SetFootAction(mirror, 1, WalkForward, Agent.ActionCodeType.Other);
+        mirror.CrouchMode = true;
+        handler.PollActionsAfterNativeTick();
+        mirror.CrouchMode = false;
+        handler.PollActionsAfterNativeTick();
+    }
+
+    private static int InstallBeforeStanceChange(IAgentActionHandler handler, MirrorAgent mirror, AgentActionPacket[] packets)
+    {
+        Assert.Equal(3, packets.Length);
+        Assert.True(Assert.Single(packets[1].Actions).CrouchMode);
+        Assert.False(Assert.Single(packets[2].Actions).CrouchMode);
+        int installed = InstallFootPose(handler, mirror, packets[0]);
+        mirror.EventControlFlags = Agent.EventControlFlag.Kick;
+        mirror.ScriptedFlags = Agent.AIScriptedFrameFlags.NoAttack;
+        return installed;
+    }
+
+    [Fact]
+    public void FootStance_OvertakenCrouchExit_KeepsTheNewerStand()
+    {
+        RunFootActionDelivery(1, PlayAttackThenChangeStance,
+            (context, agent, mirror, packets) =>
+            {
+                var handler = context.Component.AgentActionHandler;
+                int installed = InstallBeforeStanceChange(handler, mirror, packets);
+                mirror.CrouchMode = true;
+                mirror.ScriptedFlags |= Agent.AIScriptedFrameFlags.Crouch;
+
+                // A direct update can overtake the exit sent through the relay.
+                handler.HandlePacket(null, packets[2]);
+                handler.HandlePacket(null, packets[1]);
+                ApplyStandingExit(handler, mirror);
+                Assert.Equal(-1, mirror.Action1Index);
+                Assert.Equal(installed + 1, mirror.SetActionChannelCalls);
+            });
+    }
+
+    [Fact]
+    public void FootStance_StandBeforeNativeTick_CancelsTheQueuedCrouch()
+    {
+        RunFootActionDelivery(1, PlayAttackThenChangeStance,
+            (context, agent, mirror, packets) =>
+            {
+                var handler = context.Component.AgentActionHandler;
+                int installed = InstallBeforeStanceChange(handler, mirror, packets);
+                handler.HandlePacket(null, packets[1]);
+                handler.RefreshRemoteGuardStatesAfterMovement();
+                Assert.Equal(Agent.AIScriptedFrameFlags.NoAttack | Agent.AIScriptedFrameFlags.Crouch, mirror.ScriptedFlags);
+                Assert.Equal(Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Kick, mirror.EventControlFlags);
+
+                handler.HandlePacket(null, packets[2]);
                 handler.ApplyRemoteGuardStates();
                 handler.RefreshRemoteGuardStatesAfterMovement();
-                if (rejectsGuardRelease)
-                {
-                    Assert.Equal(1500, mirror.Action1Index);
-                    Assert.Equal(2, mirror.SetActionChannelCalls);
-                    mirror.SetActionChannelResult = true;
-                    handler.ReplayRemoteGuardReactions();
-                    Assert.Equal(0.4f, mirror.LastSetActionBlendInPeriod);
-                }
-
-                var (expectedAction, expectedWrites) = delivery switch
-                {
-                    FootReleaseDelivery.BufferedAfterNativeResumes => (1002, 1),
-                    FootReleaseDelivery.BufferedAfterGuardReactionRestarts => (1500, 1),
-                    FootReleaseDelivery.BufferedDuringDefendParry => (1500, 1),
-                    FootReleaseDelivery.BufferedGuardReleaseRejected => (-1, 3),
-                    _ => (-1, 2),
-                };
-                Assert.Equal(expectedAction, agent.GetCurrentAction(1).Index);
-                if (expectedAction == 1500)
-                    Assert.Equal(0.6f, mirror.Action1Progress);
-                Assert.Equal(expectedWrites, mirror.SetActionChannelCalls);
                 Assert.Equal(Agent.AIScriptedFrameFlags.NoAttack, mirror.ScriptedFlags);
-                var expectedEvents = Agent.EventControlFlag.Kick;
-                if (!nativeStillStanding)
-                    expectedEvents |= Agent.EventControlFlag.Stand;
-                Assert.Equal(expectedEvents, mirror.EventControlFlags);
+                Assert.Equal(Agent.EventControlFlag.Kick, mirror.EventControlFlags);
+                Assert.Equal(-1, mirror.Action1Index);
+                Assert.Equal(installed + 1, mirror.SetActionChannelCalls);
+            });
+    }
+
+    private static int BufferFootExit(IAgentActionHandler handler, MirrorAgent mirror, AgentActionPacket[] packets)
+    {
+        int installed = InstallBeforeStanceChange(handler, mirror, packets);
+        mirror.CrouchMode = true;
+        mirror.ScriptedFlags |= Agent.AIScriptedFrameFlags.Crouch;
+        mirror.IsActive = false;
+        handler.HandlePacket(null, packets[1]);
+        handler.HandlePacket(null, packets[2]);
+        Assert.Equal(CombatPose, mirror.Action1Index);
+        mirror.IsActive = true;
+        return installed;
+    }
+
+    private static void ApplyStandingExit(IAgentActionHandler handler, MirrorAgent mirror)
+    {
+        handler.ApplyRemoteGuardStates();
+        handler.RefreshRemoteGuardStatesAfterMovement();
+        Assert.Equal(Agent.AIScriptedFrameFlags.NoAttack, mirror.ScriptedFlags);
+        Assert.Equal(Agent.EventControlFlag.Kick | Agent.EventControlFlag.Stand, mirror.EventControlFlags);
+    }
+
+    [Fact]
+    public void BufferedFootExit_ReleasesTheInstalledAttack()
+    {
+        RunFootActionDelivery(1, PlayAttackThenChangeStance,
+            (context, agent, mirror, packets) =>
+            {
+                var handler = context.Component.AgentActionHandler;
+                int installed = BufferFootExit(handler, mirror, packets);
+                ApplyStandingExit(handler, mirror);
+                Assert.Equal(-1, mirror.Action1Index);
+                Assert.Equal(installed + 1, mirror.SetActionChannelCalls);
+            });
+    }
+
+    [Fact]
+    public void BufferedFootExit_PreservesResumedNativeAction()
+    {
+        RunFootActionDelivery(1, PlayAttackThenChangeStance,
+            (context, agent, mirror, packets) =>
+            {
+                var handler = context.Component.AgentActionHandler;
+                int installed = BufferFootExit(handler, mirror, packets);
+                SetFootAction(mirror, 1, Idle, Agent.ActionCodeType.Idle);
+                ApplyStandingExit(handler, mirror);
+                Assert.Equal(Idle, mirror.Action1Index);
+                Assert.Equal(installed, mirror.SetActionChannelCalls);
+            });
+    }
+
+    [Fact]
+    public void BufferedFootExit_PreservesRestartedGuardReaction()
+    {
+        RunFootActionDelivery(1,
+            (handler, mirror) => PlayGuardThenChangeStance(handler, mirror, Agent.ActionCodeType.BlockedMelee),
+            (context, agent, mirror, packets) =>
+            {
+                var handler = context.Component.AgentActionHandler;
+                var reaction = Assert.Single(packets[0].Actions);
+                Assert.True(reaction.GuardActionIsReaction);
+                Assert.Equal(LeftGuardFlags, reaction.DefendFlags);
+                Assert.Equal(1, reaction.GuardActionChannel);
+                int installed = BufferFootExit(handler, mirror, packets);
+                SetFootAction(mirror, 1, CombatPose, Agent.ActionCodeType.BlockedMelee, progress: 0.6f);
+                ApplyStandingExit(handler, mirror);
+                Assert.Equal(CombatPose, mirror.Action1Index);
+                Assert.Equal(0.6f, mirror.Action1Progress);
+                Assert.Equal(installed, mirror.SetActionChannelCalls);
+            });
+    }
+
+    [Fact]
+    public void BufferedFootExit_PreservesDefendParry()
+    {
+        RunFootActionDelivery(1,
+            (handler, mirror) => PlayGuardThenChangeStance(handler, mirror),
+            (context, agent, mirror, packets) =>
+            {
+                var handler = context.Component.AgentActionHandler;
+                int installed = BufferFootExit(handler, mirror, packets);
+                SetFootAction(mirror, 1, CombatPose, Agent.ActionCodeType.DefendLeft1h, progress: 0.6f);
+                mirror.Action1Stage = Agent.ActionStage.DefendParry;
+                ApplyStandingExit(handler, mirror);
+                Assert.Equal(CombatPose, mirror.Action1Index);
+                Assert.Equal(0.6f, mirror.Action1Progress);
+                Assert.Equal(installed, mirror.SetActionChannelCalls);
+            });
+    }
+
+    [Fact]
+    public void BufferedFootExit_RejectedGuardRelease_RetriesWithGuardBlend()
+    {
+        RunFootActionDelivery(1,
+            (handler, mirror) => PlayGuardThenChangeStance(handler, mirror),
+            (context, agent, mirror, packets) =>
+            {
+                var handler = context.Component.AgentActionHandler;
+                var guard = Assert.Single(packets[0].Actions);
+                Assert.Equal(LeftGuardFlags, guard.DefendFlags);
+                Assert.False(guard.GuardActionIsReaction);
+                Assert.Equal(1, guard.GuardActionChannel);
+                int installed = BufferFootExit(handler, mirror, packets);
+                mirror.SetActionChannelResult = false;
+                ApplyStandingExit(handler, mirror);
+                Assert.Equal(CombatPose, mirror.Action1Index);
+                Assert.Equal(installed + 1, mirror.SetActionChannelCalls);
+
+                mirror.SetActionChannelResult = true;
+                handler.ReplayRemoteGuardReactions();
+                Assert.Equal(0.4f, mirror.LastSetActionBlendInPeriod);
+                Assert.Equal(-1, mirror.Action1Index);
+                Assert.Equal(installed + 2, mirror.SetActionChannelCalls);
             });
     }
 
@@ -330,7 +476,7 @@ public partial class BattleBlockingSyncTests
             {
                 var context = new BlockingSyncContext(fixture, owner);
                 SpawnRegisteredAgent(context, "owner", agentId, AgentControllerType.Player, out MirrorAgent mirror);
-                SetFootAction(mirror, nativeChannel, 1001, Agent.ActionCodeType.Other, progress: 0.7f);
+                SetFootAction(mirror, nativeChannel, WalkForward, Agent.ActionCodeType.Other, progress: 0.7f);
                 mirror.MovementFlags = Agent.MovementControlFlag.Forward;
                 playOwner(context.Component.AgentActionHandler, mirror);
                 payloads = context.Network.SerializedPacketSends
@@ -343,7 +489,7 @@ public partial class BattleBlockingSyncTests
             {
                 var context = new BlockingSyncContext(fixture, observer);
                 Agent agent = SpawnRegisteredAgent(context, "owner", agentId, AgentControllerType.None, out MirrorAgent mirror);
-                SetFootAction(mirror, nativeChannel, 1002, Agent.ActionCodeType.Idle, progress: 0.4f);
+                SetFootAction(mirror, nativeChannel, WalkForward, Agent.ActionCodeType.Other, progress: 0.4f);
                 mirror.MovementFlags = Agent.MovementControlFlag.Forward;
                 var serializer = observer.Resolve<ICommonSerializer>();
                 AgentActionPacket[] packets = payloads
@@ -356,7 +502,7 @@ public partial class BattleBlockingSyncTests
                 Assert.Equal(0f, nativeChannel == 0 ? attack.Action0Progress : attack.Action1Progress);
                 Assert.Equal((uint)attack.DefendFlags, attack.MovementFlag);
                 checkObserver(context, agent, mirror, packets);
-                Assert.Equal(1002, agent.GetCurrentAction(nativeChannel).Index);
+                Assert.Equal(WalkForward, agent.GetCurrentAction(nativeChannel).Index);
                 Assert.Equal(0.4f, agent.GetCurrentActionProgress(nativeChannel));
                 Assert.Equal(Agent.MovementControlFlag.Forward | expectedDefendFlags, mirror.MovementFlags);
             });
@@ -397,7 +543,7 @@ public partial class BattleBlockingSyncTests
         {
             var context = new BlockingSyncContext(fixture, owner);
             SpawnRegisteredAgent(context, "owner", agentId, AgentControllerType.Player, out MirrorAgent mirror);
-            mirror.Action0Index = 1001;
+            mirror.Action0Index = WalkForward;
             mirror.Action0CodeType = Agent.ActionCodeType.Idle;
             mirror.CrouchMode = true;
             mirror.EventControlFlags = Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Kick;
@@ -405,7 +551,7 @@ public partial class BattleBlockingSyncTests
             handler.PollActionsAfterNativeTick();
             context.Network.SerializedPacketSends.Clear();
 
-            SetFootAction(mirror, 1, 1500, Agent.ActionCodeType.Other);
+            SetFootAction(mirror, 1, CombatPose, Agent.ActionCodeType.Other);
             handler.CatchUpJoiner("joiner");
             Assert.Equal("joiner", Assert.Single(context.Network.SerializedPacketSends).ControllerId);
 
@@ -419,7 +565,7 @@ public partial class BattleBlockingSyncTests
         {
             var context = new BlockingSyncContext(fixture, observer);
             SpawnRegisteredAgent(context, "owner", agentId, AgentControllerType.None, out MirrorAgent mirror);
-            mirror.Action0Index = 1002;
+            mirror.Action0Index = Idle;
             var serializer = observer.Resolve<ICommonSerializer>();
             var catchUp = Assert.IsType<AgentActionPacket>(serializer.Deserialize<IPacket>(payloads[0]));
             var release = Assert.IsType<AgentActionPacket>(serializer.Deserialize<IPacket>(payloads[1]));
@@ -433,7 +579,7 @@ public partial class BattleBlockingSyncTests
             var crouchFlags = Agent.AIScriptedFrameFlags.NoAttack | Agent.AIScriptedFrameFlags.Crouch;
             Assert.Equal(crouchFlags, mirror.ScriptedFlags);
             Assert.Equal(Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Kick, mirror.EventControlFlags);
-            Assert.Equal(1500, mirror.Action1Index);
+            Assert.Equal(CombatPose, mirror.Action1Index);
 
             // Account for native consumption of the stance event on a headless puppet.
             mirror.CrouchMode = true;
@@ -443,7 +589,7 @@ public partial class BattleBlockingSyncTests
             Assert.Equal(crouchFlags, mirror.ScriptedFlags);
             Assert.Equal(Agent.EventControlFlag.Kick, mirror.EventControlFlags);
             Assert.Equal(-1, mirror.Action1Index);
-            Assert.Equal(1002, mirror.Action0Index);
+            Assert.Equal(Idle, mirror.Action0Index);
             Assert.Equal(2, mirror.SetActionChannelCalls);
         });
     }

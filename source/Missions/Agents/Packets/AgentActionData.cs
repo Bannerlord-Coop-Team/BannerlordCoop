@@ -17,7 +17,6 @@ namespace Missions.Agents.Packets
     {
         internal const Agent.MovementControlFlag DefendMovementFlagsMask =
             Agent.MovementControlFlag.DefendMask | Agent.MovementControlFlag.DefendBlock;
-        private const byte HasFootStateFlag = 4;
         private const Agent.EventControlFlag StanceEvents =
             Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Stand;
 
@@ -28,6 +27,7 @@ namespace Missions.Agents.Packets
             None = 0,
             Channel0 = 1,
             Channel1 = 2,
+            Captured = 4,
         }
 
         internal static bool CaptureCrouchMode(Agent agent) =>
@@ -98,7 +98,7 @@ namespace Missions.Agents.Packets
             actionCode >= 0
             && NameCache.Describe(actionCode, GetActionNameWithCode(actionCode))?.IsOrderGesture == true;
 
-        internal static bool HasFootLocomotionName(int actionCode) =>
+        internal static bool IsFootLocomotionAction(int actionCode) =>
             actionCode >= 0
             && NameCache.Describe(actionCode, GetActionNameWithCode(actionCode))?.IsFootLocomotion == true;
 
@@ -338,6 +338,17 @@ namespace Missions.Agents.Packets
         internal static bool IsDefendingParry(Agent agent, int channel, Agent.ActionCodeType actionType) =>
             IsDefendingAction(actionType) && agent.GetCurrentActionStage(channel) == Agent.ActionStage.DefendParry;
 
+        internal static bool IsGuardReaction(Agent agent, int channel)
+        {
+            ActionIndexCache action = agent.GetCurrentAction(channel);
+            if (action == ActionIndexCache.act_none)
+                return false;
+
+            Agent.ActionCodeType actionType = agent.GetCurrentActionType(channel);
+            return IsGuardReactionAction(actionType)
+                || IsDefendingParry(agent, channel, actionType);
+        }
+
         internal static (int Action, int Presentation) SelectGuardChannels(
             ActionChannels channels, bool isMounted, int selectedChannel = -1)
         {
@@ -470,20 +481,18 @@ namespace Missions.Agents.Packets
             Agent.GuardMode guardMode,
             int guardReactionChannel = -1,
             FootLocomotionChannels footLocomotion = FootLocomotionChannels.None,
-            bool? crouchMode = null,
-            bool hasFootState = false)
+            bool? crouchMode = null)
             : this(
                 agent,
                 actionChannels,
                 defendFlags,
                 guardMode,
                 guardReactionChannel,
-                (footLocomotion & FootLocomotionChannels.Channel0) == 0 ? GetCurrentActionSpeed(agent, 0) : (float?)null,
-                (footLocomotion & FootLocomotionChannels.Channel1) == 0 ? GetCurrentActionSpeed(agent, 1) : (float?)null,
+                GetCurrentActionSpeed(agent, 0),
+                GetCurrentActionSpeed(agent, 1),
                 AgentEquipmentData.TryCapture(agent, out var equipment) ? equipment : (AgentEquipmentData?)null,
                 footLocomotion: footLocomotion,
-                crouchMode: crouchMode,
-                hasFootState: hasFootState)
+                crouchMode: crouchMode)
         {
         }
 
@@ -499,8 +508,7 @@ namespace Missions.Agents.Packets
             AgentEquipmentData? capturedEquipment,
             int omittedGuardChannel = -1,
             FootLocomotionChannels footLocomotion = FootLocomotionChannels.None,
-            bool? crouchMode = null,
-            bool hasFootState = false)
+            bool? crouchMode = null)
         {
             Equipment = capturedEquipment;
             bool isPlayerControlled =
@@ -518,7 +526,7 @@ namespace Missions.Agents.Packets
                 }
             }
 
-            FootState = (byte)((byte)footLocomotion | (hasFootState ? HasFootStateFlag : 0));
+            FootState = (byte)footLocomotion;
             MovementFlag = (uint)GetDefendMovementFlags(defendFlags);
             EventFlag = (uint)(agent.EventControlFlags & ~StanceEvents);
             CrouchMode = crouchMode ?? CaptureCrouchMode(agent);
@@ -557,8 +565,7 @@ namespace Missions.Agents.Packets
             Agent agent,
             IAgentVisualActionAccessor visualActionAccessor,
             bool suppressMountedGuardActionTransition = false,
-            bool neutralizeMountedGuardDirection = false,
-            Action<int, int> onActionApplied = null)
+            bool neutralizeMountedGuardDirection = false)
         {
             Agent.MovementControlFlag movementFlags = (Agent.MovementControlFlag)MovementFlag;
             // Older senders can still include stance events in the serialized flags.
@@ -570,7 +577,7 @@ namespace Missions.Agents.Packets
             }
             // Apply held input before action transitions so an explicit guard direction remains the final native command.
             ApplyDefendMovementFlags(agent, movementFlags);
-            return ApplyActionChannels(agent, visualActionAccessor, onActionApplied, suppressMountedGuardActionTransition);
+            return ApplyActionChannels(agent, visualActionAccessor, suppressMountedGuardActionTransition);
         }
 
         // False leaves the stance queued until the puppet can accept it.
@@ -610,7 +617,6 @@ namespace Missions.Agents.Packets
         internal (ActionIndexCache? Channel0, ActionIndexCache? Channel1) ApplyActionChannels(
             Agent agent,
             IAgentVisualActionAccessor visualActionAccessor,
-            Action<int, int> onActionApplied,
             bool suppressMountedGuardActionTransition = false)
         {
             // Install action transitions, but let an unchanged native action advance on its local timeline.
@@ -622,7 +628,6 @@ namespace Missions.Agents.Packets
                 Action0Progress,
                 Action0Flag,
                 Action0Speed,
-                onActionApplied,
                 suppressMountedGuardActionTransition);
             var appliedAction1 = ApplyActionChannel(
                 agent,
@@ -632,7 +637,6 @@ namespace Missions.Agents.Packets
                 Action1Progress,
                 Action1Flag,
                 Action1Speed,
-                onActionApplied,
                 suppressMountedGuardActionTransition);
             return (appliedAction0, appliedAction1);
         }
@@ -645,7 +649,6 @@ namespace Missions.Agents.Packets
             float actionProgress,
             ulong actionFlag,
             float? actionSpeed,
-            Action<int, int> onActionApplied,
             bool suppressMountedGuardActionTransition)
         {
             bool suppressTransition =
@@ -712,8 +715,6 @@ namespace Missions.Agents.Packets
                 additionalFlags: actionFlags,
                 actionSpeed: resolvedActionSpeed,
                 startProgress: actionProgress);
-            if (applied)
-                onActionApplied?.Invoke(channel, action.Index);
             return applied ? action : null;
         }
 
@@ -927,7 +928,8 @@ namespace Missions.Agents.Packets
         [ProtoMember(18)]
         public AgentPilotSeatData? PilotSeat { get; private set; }
 
-        // StateFlags already assigns bit 32 to an omitted native guard pose.
+        // Bits 1 and 2 identify channels left to movement, bit 4 marks captured foot state. Three bits do not fit
+        // in the two free StateFlags bits, and older senders leave this field at zero.
         [ProtoMember(19)]
         private byte FootState { get; set; }
 
@@ -948,19 +950,24 @@ namespace Missions.Agents.Packets
             return snapshot;
         }
 
-        internal bool UsesFootLocomotion(int channel) => channel switch
+        private static bool UsesFootLocomotion(FootLocomotionChannels state, int channel) => channel switch
         {
-            0 => (FootState & (byte)FootLocomotionChannels.Channel0) != 0,
-            1 => (FootState & (byte)FootLocomotionChannels.Channel1) != 0,
+            0 => (state & FootLocomotionChannels.Channel0) != 0,
+            1 => (state & FootLocomotionChannels.Channel1) != 0,
             _ => false,
         };
 
-        // An empty on-foot snapshot releases a replicated clip while letting local movement continue.
-        internal bool ShouldReleaseFootChannel(int channel) =>
-            UsesFootLocomotion(channel)
-            || (HasFootState && GetActionSnapshot(channel)?.Index == ActionIndexCache.act_none.Index);
+        internal bool UsesFootLocomotion(int channel) => UsesFootLocomotion((FootLocomotionChannels)FootState, channel);
 
-        internal bool HasFootState => (FootState & HasFootStateFlag) != 0;
+        internal bool HasFootState => (FootState & (byte)FootLocomotionChannels.Captured) != 0;
+
+        // An omitted guard has no snapshot. Only an explicit act_none or a movement channel releases a clip.
+        internal bool ShouldReleaseFootChannel(int channel) =>
+            ReleasesFootChannel((FootLocomotionChannels)FootState, channel, GetActionSnapshot(channel)?.Index);
+
+        internal static bool ReleasesFootChannel(FootLocomotionChannels state, int channel, int? actionIndex) =>
+            UsesFootLocomotion(state, channel)
+            || ((state & FootLocomotionChannels.Captured) != 0 && actionIndex == ActionIndexCache.act_none.Index);
 
         [ProtoIgnore]
         public bool CrouchMode

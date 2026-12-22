@@ -5,9 +5,8 @@ using System.Collections.Concurrent;
 namespace Missions.Agents.Packets
 {
     /// <summary>
-    /// Remembers what the native animation tables answered for an action code (name, siege usage and order gesture
-    /// classification, resolved index) so the per-frame action poll skips the reflective native call after the first
-    /// sighting. Codes are fixed once the action sets load, and a null name is never stored.
+    /// Caches action names, resolved indices and the siege usage, order gesture and foot locomotion classifications.
+    /// Action codes are fixed once the action sets load. A null name is never cached.
     /// </summary>
     internal sealed class ActionNameCache
     {
@@ -19,7 +18,7 @@ namespace Missions.Agents.Packets
                 Name = name;
                 IsRangedSiegeUsage = AgentActionHandler.IsRangedSiegeUsage(name);
                 IsOrderGesture = AgentActionHandler.IsOrderGesture(name);
-                IsFootLocomotion = AgentActionHandler.IsOrdinaryFootLocomotionName(name);
+                IsFootLocomotion = AgentActionHandler.IsFootLocomotion(name);
             }
 
             internal string Name { get; }

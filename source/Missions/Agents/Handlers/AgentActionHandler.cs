@@ -322,12 +322,12 @@ public class AgentActionHandler : IAgentActionHandler
         bool crouchMode = AgentActionData.CaptureCrouchMode(agent);
         bool crouchChanged = hadState ? state.CrouchMode != crouchMode : crouchMode;
         bool isMounted = agent.HasMount;
-        var (footLocomotion, hasFootState) = CaptureFootLocomotion(agent, actionChannels);
-        bool releasesFootChannel = hasFootState
-            && ((state.HasPublishedAction0 && (footLocomotion.HasFlag(AgentActionData.FootLocomotionChannels.Channel0)
-                    || actionChannels.Channel0.Index == ActionIndexCache.act_none.Index))
-                || (state.HasPublishedAction1 && (footLocomotion.HasFlag(AgentActionData.FootLocomotionChannels.Channel1)
-                    || actionChannels.Channel1.Index == ActionIndexCache.act_none.Index)));
+        AgentActionData.FootLocomotionChannels footLocomotion = CaptureFootLocomotion(agent, actionChannels);
+        bool releasesFootChannel =
+            (state.HasPublishedAction0 && AgentActionData.ReleasesFootChannel(
+                footLocomotion, 0, actionChannels.Channel0.Index))
+            || (state.HasPublishedAction1 && AgentActionData.ReleasesFootChannel(
+                footLocomotion, 1, actionChannels.Channel1.Index));
         bool retainInputBoundary =
             afterNativeTick
             && isPlayerControlled
@@ -587,8 +587,7 @@ public class AgentActionHandler : IAgentActionHandler
             equipment,
             omittedGuardChannel,
             footLocomotion,
-            crouchMode,
-            hasFootState);
+            crouchMode);
         // A settled guard omission can leave the previous replicated pose installed.
         if (omittedGuardChannel != 0)
             state.HasPublishedAction0 = actionData.GetActionSnapshot(0) is { Index: >= 0 };
@@ -671,20 +670,19 @@ public class AgentActionHandler : IAgentActionHandler
                     && !hasEquipment)
                     continue;
 
-                var (footLocomotion, hasFootState) = CaptureFootLocomotion(agent, actionChannels);
+                AgentActionData.FootLocomotionChannels footLocomotion = CaptureFootLocomotion(agent, actionChannels);
                 int omittedGuardChannel = GetNativeHeldGuardChannel(agent, actionChannels, defendFlags, guardMode, observedGuard);
                 var snapshot = new AgentActionData(agent, actionChannels, defendFlags, guardMode,
                     guardReactionChannel: -1,
-                    action0Speed: omittedGuardChannel == 0 || footLocomotion.HasFlag(AgentActionData.FootLocomotionChannels.Channel0)
+                    action0Speed: omittedGuardChannel == 0
                         ? null : AgentActionData.GetCurrentActionSpeed(agent, 0),
-                    action1Speed: omittedGuardChannel == 1 || footLocomotion.HasFlag(AgentActionData.FootLocomotionChannels.Channel1)
+                    action1Speed: omittedGuardChannel == 1
                         ? null : AgentActionData.GetCurrentActionSpeed(agent, 1),
                     capturedEquipment: hasEquipment ? equipment : null,
                     omittedGuardChannel: omittedGuardChannel,
                     footLocomotion: footLocomotion,
-                    crouchMode: crouchMode,
-                    hasFootState: hasFootState);
-                // A joiner can acquire another override. Only a broadcast hands it back for every peer.
+                    crouchMode: crouchMode);
+                // Catch-up reaches only the joiner, so only a broadcast can clear an override for every peer.
                 state.HasPublishedAction0 |= snapshot.GetActionSnapshot(0) is { Index: >= 0 };
                 state.HasPublishedAction1 |= snapshot.GetActionSnapshot(1) is { Index: >= 0 };
                 _localAgentStates[info.AgentId] = state;
@@ -873,26 +871,26 @@ public class AgentActionHandler : IAgentActionHandler
         remoteActionProcessor.Receive((AgentActionPacket)packet);
     }
 
-    private (AgentActionData.FootLocomotionChannels Channels, bool HasFootState) CaptureFootLocomotion(
+    private AgentActionData.FootLocomotionChannels CaptureFootLocomotion(
         Agent agent, AgentActionData.ActionChannels actionChannels)
     {
         if (!agent.IsHuman || agent.HasMount || locationAuthorityState.IsCoopLocationMissionActive
             || agent.CurrentlyUsedGameObject != null)
-            return default;
+            return AgentActionData.FootLocomotionChannels.None;
 
-        var channels = AgentActionData.FootLocomotionChannels.None;
-        if (IsOrdinaryFootLocomotion(actionChannels.Channel0))
+        var channels = AgentActionData.FootLocomotionChannels.Captured;
+        if (IsFootLocomotionChannel(actionChannels.Channel0))
             channels |= AgentActionData.FootLocomotionChannels.Channel0;
-        if (IsOrdinaryFootLocomotion(actionChannels.Channel1))
+        if (IsFootLocomotionChannel(actionChannels.Channel1))
             channels |= AgentActionData.FootLocomotionChannels.Channel1;
-        return (channels, true);
+        return channels;
     }
 
-    private static bool IsOrdinaryFootLocomotion(AgentActionData.ActionChannel action) =>
+    private static bool IsFootLocomotionChannel(AgentActionData.ActionChannel action) =>
         action.Index >= 0 && (action.Type == Agent.ActionCodeType.Idle
-            || (action.Type == Agent.ActionCodeType.Other && AgentActionData.HasFootLocomotionName(action.Index)));
+            || (action.Type == Agent.ActionCodeType.Other && AgentActionData.IsFootLocomotionAction(action.Index)));
 
-    internal static bool IsOrdinaryFootLocomotionName(string actionName) =>
+    internal static bool IsFootLocomotion(string actionName) =>
         actionName == "act_idle"
         || actionName.StartsWith("act_walk_", StringComparison.Ordinal)
         || actionName.StartsWith("act_run_", StringComparison.Ordinal)
