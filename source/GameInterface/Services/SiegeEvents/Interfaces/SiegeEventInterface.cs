@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Util;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.SiegeEvents.Handlers;
@@ -879,6 +880,12 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
             PlayerEncounter.Start();
             PlayerEncounter.Init();
         }
+
+        // The normal encounter menu hides Attack against an empty defense. Resume the leader's vanilla
+        // assault consequence after adopting the event so the victory replicates with patches active.
+        if (mapEvent.AttackerSide.LeaderParty == PartyBase.MainParty && mapEvent.IsRunningSiegeAssault() &&
+            mapEvent.HasEmptyOpposingSiegeSide())
+            SwitchOrActivateMenu("assault_town");
     }
 
     public void PromptLocalAftermathChoice(MobileParty leaderParty, Settlement settlement, Clan previousOwnerClan)

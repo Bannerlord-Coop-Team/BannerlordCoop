@@ -4,6 +4,7 @@ using System.Linq;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 
@@ -39,6 +40,13 @@ public static class MapEventExtensions
     /// <summary>Whether a siege assault is still being fought, with no result applied to it yet.</summary>
     public static bool IsRunningSiegeAssault(this MapEvent mapEvent)
         => mapEvent.IsSiegeAssault && !mapEvent.IsFinalized && mapEvent.BattleState == BattleState.None;
+
+    /// <summary>Vanilla resolves the encounter without a mission when the opposing siege side has no healthy troops.</summary>
+    public static bool HasEmptyOpposingSiegeSide(this MapEvent mapEvent)
+        => mapEvent.IsSiegeAssault && PlayerSiege.PlayerSiegeEvent is { } siege &&
+            mapEvent.MapEventSettlement == siege.BesiegedSettlement &&
+            !siege.GetSiegeEventSide(PlayerSiege.PlayerSide.GetOppositeSide())
+                .GetInvolvedPartiesForEventType().Any(party => party.NumberOfHealthyMembers > 0);
 
     /// <summary>Whether a siege assault is still fought at its walls.</summary>
     public static bool IsSiegeWallsStage(this MapEvent mapEvent)
