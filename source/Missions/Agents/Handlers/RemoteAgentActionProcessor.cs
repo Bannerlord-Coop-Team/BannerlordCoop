@@ -840,6 +840,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         int guardActionChannel =
             GetGuardActionChannel(action.Data);
         RemoteGuardState previousGuard = state.RetainedGuard;
+        RemoteActionSequence? previousSequence = state.LastSequence;
         MountedGuardRearmPhase mountedGuardRearm =
             GetMountedGuardRearmPhase(
                 agent,
@@ -865,7 +866,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                         == MountedGuardRearmPhase.NeutralInputObserved);
         }
         state.ObserveAppliedActions(action.Data, appliedActions);
-        var releases = StartFootChannelReleases(action, state);
+        var releases = StartFootChannelReleases(action, state, previousSequence);
         state.LastSequence = new RemoteActionSequence(action);
         // A busy seat must not block unrelated equipment or action presentation.
         if (!pilotSeatReady)
@@ -1096,7 +1097,8 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         (FootRelease Channel0, FootRelease Channel1) releases = default,
         int endedReactionChannel = -1)
     {
-        // A channel returning to movement gets one clear, with retries if the guard release is rejected.
+        // ApplyFootChannelReleases owns clears for channels whose foot release started or is pending.
+        // Clear only the remaining channels here.
         if (state.RetainedGuard != null)
         {
             if (releases.Channel0 == FootRelease.None)
@@ -1267,29 +1269,29 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         && !AgentActionData.IsGuardReactionAction(actionType);
 
     private void ClearRetainedGuardAction(
-        Agent agent, int channel, ref ActionOverride action, bool ownerEndedMountedReaction)
+        Agent agent, int channel, ref ActionOverride installed, bool ownerEndedMountedReaction)
     {
-        if (!action.IsGuardPresentation) return;
+        if (!installed.IsGuardPresentation) return;
 
-        var installed = action;
-        action = default;
-        if (CanReleaseAction(agent, channel, installed, ownerEndedMountedReaction))
-            ReleaseActionChannel(agent, channel, installed);
+        var retained = installed;
+        installed = default;
+        if (CanReleaseAction(agent, channel, retained, ownerEndedMountedReaction))
+            ReleaseActionChannel(agent, channel, retained);
     }
 
     private bool CanReleaseAction(
-        Agent agent, int channel, ActionOverride action, bool ownerEndedMountedReaction = false)
+        Agent agent, int channel, ActionOverride installed, bool ownerEndedMountedReaction = false)
     {
         ActionIndexCache current = agent.GetCurrentAction(channel);
-        if (current.Index != action.Index)
+        if (current.Index != installed.Index)
         {
             // A retained guard can still be visible on the skeleton after the agent channel clears.
-            return action.IsGuardPresentation && current == ActionIndexCache.act_none
-                && agentVisualActionAccessor.IsActionVisible(agent, channel, new ActionIndexCache(action.Index.Value));
+            return installed.IsGuardPresentation && current == ActionIndexCache.act_none
+                && agentVisualActionAccessor.IsActionVisible(agent, channel, new ActionIndexCache(installed.Index.Value));
         }
 
         if (ownerEndedMountedReaction) return true;
-        if (action.IsGuardPresentation && agent.GetCurrentActionStage(channel) == Agent.ActionStage.DefendParry)
+        if (installed.IsGuardPresentation && agent.GetCurrentActionStage(channel) == Agent.ActionStage.DefendParry)
             return false;
         return !AgentActionData.IsGuardReaction(agent, channel);
     }

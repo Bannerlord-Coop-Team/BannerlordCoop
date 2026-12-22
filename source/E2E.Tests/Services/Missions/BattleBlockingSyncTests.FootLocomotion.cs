@@ -104,7 +104,7 @@ public partial class BattleBlockingSyncTests
             {
                 var handler = context.Component.AgentActionHandler;
                 Assert.Equal(2, packets.Length);
-                int installed = InstallFootPose(handler, mirror, packets[0], channel);
+                int installed = InstallFootPoseRequiringIgnorePriority(handler, mirror, packets[0], channel);
                 handler.HandlePacket(null, packets[1]);
 
                 Assert.Equal(-1, agent.GetCurrentAction(channel).Index);
@@ -113,7 +113,8 @@ public partial class BattleBlockingSyncTests
             });
     }
 
-    private static int InstallFootPose(IAgentActionHandler handler, MirrorAgent mirror, AgentActionPacket packet, int channel = 1)
+    private static int InstallFootPoseRequiringIgnorePriority(
+        IAgentActionHandler handler, MirrorAgent mirror, AgentActionPacket packet, int channel = 1)
     {
         handler.HandlePacket(null, packet);
         Assert.Equal(CombatPose, channel == 0 ? mirror.Action0Index : mirror.Action1Index);
@@ -133,7 +134,7 @@ public partial class BattleBlockingSyncTests
 
     private static int RejectFootRelease(IAgentActionHandler handler, MirrorAgent mirror, AgentActionPacket[] packets)
     {
-        int installed = InstallFootPose(handler, mirror, packets[0]);
+        int installed = InstallFootPoseRequiringIgnorePriority(handler, mirror, packets[0]);
         mirror.SetActionChannelResult = false;
         handler.HandlePacket(null, packets[1]);
         Assert.Equal(CombatPose, mirror.Action1Index);
@@ -240,7 +241,7 @@ public partial class BattleBlockingSyncTests
             {
                 var handler = context.Component.AgentActionHandler;
                 Assert.Equal(3, packets.Length);
-                int installed = InstallFootPose(handler, mirror, packets[0]);
+                int installed = InstallFootPoseRequiringIgnorePriority(handler, mirror, packets[0]);
                 mirror.SetActionChannelResult = false;
                 handler.HandlePacket(null, packets[1]);
                 for (int tick = 0; tick < 5; tick++)
@@ -288,7 +289,7 @@ public partial class BattleBlockingSyncTests
         Assert.Equal(3, packets.Length);
         Assert.True(Assert.Single(packets[1].Actions).CrouchMode);
         Assert.False(Assert.Single(packets[2].Actions).CrouchMode);
-        int installed = InstallFootPose(handler, mirror, packets[0]);
+        int installed = InstallFootPoseRequiringIgnorePriority(handler, mirror, packets[0]);
         mirror.EventControlFlags = Agent.EventControlFlag.Kick;
         mirror.ScriptedFlags = Agent.AIScriptedFrameFlags.NoAttack;
         return installed;

@@ -965,6 +965,8 @@ namespace Missions.Agents.Packets
         internal bool ShouldReleaseFootChannel(int channel) =>
             ReleasesFootChannel((FootLocomotionChannels)FootState, channel, GetActionSnapshot(channel)?.Index);
 
+        internal bool PublishesActionOn(int channel) => GetActionSnapshot(channel) is { Index: >= 0 };
+
         internal static bool ReleasesFootChannel(FootLocomotionChannels state, int channel, int? actionIndex) =>
             UsesFootLocomotion(state, channel)
             || ((state & FootLocomotionChannels.Captured) != 0 && actionIndex == ActionIndexCache.act_none.Index);

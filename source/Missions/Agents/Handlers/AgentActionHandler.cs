@@ -323,11 +323,6 @@ public class AgentActionHandler : IAgentActionHandler
         bool crouchChanged = hadState ? state.CrouchMode != crouchMode : crouchMode;
         bool isMounted = agent.HasMount;
         AgentActionData.FootLocomotionChannels footLocomotion = CaptureFootLocomotion(agent, actionChannels);
-        bool releasesFootChannel =
-            (state.HasPublishedAction0 && AgentActionData.ReleasesFootChannel(
-                footLocomotion, 0, actionChannels.Channel0.Index))
-            || (state.HasPublishedAction1 && AgentActionData.ReleasesFootChannel(
-                footLocomotion, 1, actionChannels.Channel1.Index));
         bool retainInputBoundary =
             afterNativeTick
             && isPlayerControlled
@@ -470,6 +465,11 @@ public class AgentActionHandler : IAgentActionHandler
             state.HasAction1PublishedSpeed,
             state.Action1Speed,
             out bool action1SpeedChanged);
+        bool releasesFootChannel =
+            (state.HasPublishedAction0 && AgentActionData.ReleasesFootChannel(
+                footLocomotion, 0, actionChannels.Channel0.Index))
+            || (state.HasPublishedAction1 && AgentActionData.ReleasesFootChannel(
+                footLocomotion, 1, actionChannels.Channel1.Index));
         bool shouldPublishState = defendChanged || guardChanged || guardedMountStateChanged
             || guardedControllerRoleChanged || publishMountedGuardPose || crouchChanged
             || equipmentChanged || pilotSeatChanged || releasesFootChannel;
@@ -590,9 +590,9 @@ public class AgentActionHandler : IAgentActionHandler
             crouchMode);
         // A settled guard omission can leave the previous replicated pose installed.
         if (omittedGuardChannel != 0)
-            state.HasPublishedAction0 = actionData.GetActionSnapshot(0) is { Index: >= 0 };
+            state.HasPublishedAction0 = actionData.PublishesActionOn(0);
         if (omittedGuardChannel != 1)
-            state.HasPublishedAction1 = actionData.GetActionSnapshot(1) is { Index: >= 0 };
+            state.HasPublishedAction1 = actionData.PublishesActionOn(1);
         state.SentGuardReaction = hasGuardReaction;
         state.AwaitingMountedGuardPose = awaitingMountedGuardPose;
         _localAgentStates[info.AgentId] = state;
@@ -683,8 +683,8 @@ public class AgentActionHandler : IAgentActionHandler
                     footLocomotion: footLocomotion,
                     crouchMode: crouchMode);
                 // Catch-up reaches only the joiner, so only a broadcast can clear an override for every peer.
-                state.HasPublishedAction0 |= snapshot.GetActionSnapshot(0) is { Index: >= 0 };
-                state.HasPublishedAction1 |= snapshot.GetActionSnapshot(1) is { Index: >= 0 };
+                state.HasPublishedAction0 |= snapshot.PublishesActionOn(0);
+                state.HasPublishedAction1 |= snapshot.PublishesActionOn(1);
                 _localAgentStates[info.AgentId] = state;
 
                 (ids ??= new List<Guid>()).Add(info.AgentId);
@@ -874,6 +874,8 @@ public class AgentActionHandler : IAgentActionHandler
     private AgentActionData.FootLocomotionChannels CaptureFootLocomotion(
         Agent agent, AgentActionData.ActionChannels actionChannels)
     {
+        // Only ordinary human agents outside coop location missions, without mounts or game-object
+        // control, use native foot locomotion.
         if (!agent.IsHuman || agent.HasMount || locationAuthorityState.IsCoopLocationMissionActive
             || agent.CurrentlyUsedGameObject != null)
             return AgentActionData.FootLocomotionChannels.None;

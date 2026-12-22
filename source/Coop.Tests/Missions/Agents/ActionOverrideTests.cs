@@ -7,7 +7,7 @@ namespace Coop.Tests.Missions.Agents;
 public class ActionOverrideTests
 {
     [Fact]
-    public void RepeatedRequests_PreserveTheBudgetUntilTheThirdFailure()
+    public void RepeatedRequests_PreserveBudget_AndClearedClipCanRestart()
     {
         var action = new RemoteAgentActionProcessor.ActionOverride(42, isGuardPresentation: true);
         Assert.True(action.TryStartRelease());

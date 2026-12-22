@@ -61,12 +61,12 @@ public partial class RemoteAgentActionProcessor
     }
 
     private static (FootRelease Channel0, FootRelease Channel1) StartFootChannelReleases(
-        RemoteAction action, RemoteAgentActionState state)
+        RemoteAction action, RemoteAgentActionState state, RemoteActionSequence? previousSequence)
     {
         // A settled guard omitted by the same owner leaves a pending attack release intact.
         int omittedGuardChannel = -1;
         if (action.Data.HasFootState && action.Data.UsesNativeGuardPose
-            && state.LastSequence is RemoteActionSequence previous && previous.HasSameAuthority(action))
+            && previousSequence is RemoteActionSequence previous && previous.HasSameAuthority(action))
         {
             omittedGuardChannel = action.Data.GuardActionChannel;
         }
@@ -108,13 +108,13 @@ public partial class RemoteAgentActionProcessor
         using var allowed = new AllowedThread();
         foreach (Guid agentId in _pendingFootReleaseAgentIds)
         {
-            if (!_agentStates.TryGetValue(agentId, out var state)
-                || state.LastSequence is not RemoteActionSequence latest
-                || !TryGetCurrentRemoteTarget(agentId, latest.ControllerId, latest.BattleHostEpoch,
-                    latest.AuthorityRevision, out var info))
+            RemoteAgentActionState state = _agentStates[agentId];
+            RemoteActionSequence latest = state.LastSequence.Value;
+            if (!TryGetCurrentRemoteTarget(agentId, latest.ControllerId, latest.BattleHostEpoch,
+                latest.AuthorityRevision, out var info))
             {
-                state?.Channel0Override.CancelRelease();
-                state?.Channel1Override.CancelRelease();
+                state.Channel0Override.CancelRelease();
+                state.Channel1Override.CancelRelease();
                 (completed ??= new List<Guid>()).Add(agentId);
                 continue;
             }
@@ -129,30 +129,30 @@ public partial class RemoteAgentActionProcessor
         if (completed != null) _pendingFootReleaseAgentIds.ExceptWith(completed);
     }
 
-    private void TryReleaseFootChannel(Agent agent, int channel, ref ActionOverride action)
+    private void TryReleaseFootChannel(Agent agent, int channel, ref ActionOverride installed)
     {
-        if (!action.IsReleasing) return;
+        if (!installed.IsReleasing) return;
 
         // A guard reaction can restart independently with the same index.
-        if (!CanReleaseAction(agent, channel, action))
+        if (!CanReleaseAction(agent, channel, installed))
         {
-            action = default;
+            installed = default;
             return;
         }
 
-        bool cleared = ReleaseActionChannel(agent, channel, action);
-        if (action.RecordResult(cleared))
+        bool cleared = ReleaseActionChannel(agent, channel, installed);
+        if (installed.RecordResult(cleared))
             Logger.Warning("Failed to release action {Action} on channel {Channel} for agent {AgentIndex}",
-                action.Index, channel, agent.Index);
+                installed.Index, channel, agent.Index);
     }
 
-    private bool ReleaseActionChannel(Agent agent, int channel, ActionOverride action)
+    private bool ReleaseActionChannel(Agent agent, int channel, ActionOverride installed)
     {
-        var (releaseFlags, blendInPeriod, forceFaceMorphRestart) = action.IsGuardPresentation
+        var (releaseFlags, blendInPeriod, forceFaceMorphRestart) = installed.IsGuardPresentation
             ? (AnimFlags.anf_restart, RetainedGuardReleaseBlendPeriod, false)
             : ((AnimFlags)0, NativeActionBlendPeriod, true);
 #if DEBUG
-        string traceName = action.IsGuardPresentation ? "retained-guard-release" : "foot-locomotion-release";
+        string traceName = installed.IsGuardPresentation ? "retained-guard-release" : "foot-locomotion-release";
         if (MissionActionDiagnostics.AnimationTraceEnabled)
         {
             Guid diagnosticAgentId =
