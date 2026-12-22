@@ -210,7 +210,7 @@ public class SaveGameHandlerTests
         var handler = new SaveGameHandler(
             messageBroker,
             new StubSaveManager(SessionWith(rows)),
-            new Mock<ICoopSessionProvider>().Object,
+            new CoopSessionProvider(),
             playerRegistry.Object,
             restorer,
             new Mock<INetwork>().Object,

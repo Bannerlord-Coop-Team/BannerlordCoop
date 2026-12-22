@@ -7,6 +7,7 @@ using E2E.Tests.Util;
 using GameInterface.CoopSessionData.Save.Data;
 using GameInterface.Registry.Messages;
 using GameInterface.Services.Heroes.Messages;
+using GameInterface.Services.MobileParties.Patches;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
@@ -112,8 +113,10 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
     [Fact]
     public void DedicatedServerRestart_CaptiveArmyMember_LeavesArmyWithoutLosingItsParty()
     {
-        var saved = RunFirstServerLifetime();
         var server = StartServer().Server;
+        var saved = new Player(ControllerId, "Hero_Captive", "MobileParty_Stale", "Clan_Captive", "Character_Captive");
+        SavePlayerRows(server, saved);
+
         server.Call(() =>
         {
             // GameLoaded loads the session before the registry phase, which is the ordering used by a dedicated server restart.
@@ -141,7 +144,7 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
             var leader = GameObjectCreator.CreateInitializedObject<MobileParty>();
             var captor = GameObjectCreator.CreateInitializedObject<MobileParty>();
             var party = GameObjectCreator.CreateInitializedObject<MobileParty>();
-            party.StringId = ObjectManager.Compact(saved.MobilePartyId, typeof(MobileParty));
+            party.StringId = "Reassociated";
             var hero = party.LordPartyComponent.Owner;
             hero.StringId = ObjectManager.Compact(saved.HeroId, typeof(Hero));
             party.Army = new Army(kingdom, leader, Army.ArmyTypes.Patrolling);
@@ -171,10 +174,31 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         var server = environment.Server;
         var claim = new Player(ControllerId, "Hero_Claimed", "Party_Claimed", "Clan_Claimed", "Character_Claimed");
         var secondClaim = new Player(OtherControllerId, claim.HeroId, claim.MobilePartyId, claim.ClanId, claim.CharacterObjectId);
+        SavePlayerRows(server, claim, secondClaim);
+
+        RegisterRecreatedPlayerGraph(server, claim);
+        server.Call(() =>
+        {
+            Assert.True(server.ObjectManager.TryGetObject<MobileParty>(claim.MobilePartyId, out var party));
+            var broker = server.Resolve<IMessageBroker>();
+            broker.Publish(this, new GameLoaded(saveName));
+            Assert.False(DisbandPartyActionPatches.PrefixStartDisband(party));
+
+            broker.Publish(this, new AllGameObjectsRegistered());
+            Assert.True(DisbandPartyActionPatches.PrefixStartDisband(party));
+
+            var playerManager = server.Resolve<IPlayerManager>();
+            Assert.False(playerManager.TryGetPlayer(ControllerId, out _));
+            Assert.False(playerManager.TryGetPlayer(OtherControllerId, out _));
+        });
+    }
+
+    private void SavePlayerRows(EnvironmentInstance server, params Player[] players)
+    {
         var empty = CoopSession.Empty;
         server.Resolve<ICoopSaveManager>().SaveCoopSession(saveName, new CoopSession(
             saveName,
-            new[] { claim, secondClaim },
+            players,
             empty.CraftingPlayerData,
             empty.WorkshopPlayerData,
             empty.CaravansPlayerData,
@@ -185,16 +209,6 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
             empty.HeroMeetingData,
             empty.AgingPlayerData,
             empty.NavalPlayerData));
-
-        RegisterRecreatedPlayerGraph(server, claim);
-        RestoreSavedPlayers(server);
-
-        server.Call(() =>
-        {
-            var playerManager = server.Resolve<IPlayerManager>();
-            Assert.False(playerManager.TryGetPlayer(ControllerId, out _));
-            Assert.False(playerManager.TryGetPlayer(OtherControllerId, out _));
-        });
     }
 
     /// <summary>
@@ -275,6 +289,7 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
             using (new AllowedThread())
             {
                 party = GameObjectCreator.CreateInitializedObject<MobileParty>();
+                party.LordPartyComponent.Owner.StringId = ObjectManager.Compact(savedIds.HeroId, typeof(Hero));
             }
 
             var hero = party.LordPartyComponent.Owner;

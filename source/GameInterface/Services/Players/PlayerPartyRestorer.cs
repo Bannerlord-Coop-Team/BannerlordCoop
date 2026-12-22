@@ -1,5 +1,4 @@
 ﻿using Common.Logging;
-using GameInterface.CoopSessionData;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players.Data;
@@ -12,16 +11,12 @@ using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Party.PartyComponents;
-using static GameInterface.Services.ObjectManager.ObjectManager;
 
 namespace GameInterface.Services.Players;
 
 public interface IPlayerPartyRestorer
 {
     bool TryRestore(Player player, out Player restoredPlayer);
-
-    /// <summary>True when the party's owner is still named by a saved player row.</summary>
-    bool IsSavedPlayerParty(MobileParty party);
 
     /// <summary>True if the campaign still gives <paramref name="party"/> to <paramref name="hero"/>: the hero owns it, or
     /// the hero is dead and waiting for heir selection, and none of <paramref name="playerHeroes"/> owns the party now.</summary>
@@ -40,13 +35,9 @@ internal class PlayerPartyRestorer : IPlayerPartyRestorer
     private readonly Func<IEnumerable<MobileParty>> getParties;
     private readonly Func<Hero, MobileParty> createRecoveryParty;
     private readonly Action<MobileParty> removeRecoveryParty;
-    private readonly ICoopSessionProvider coopSessionProvider;
 
-    public PlayerPartyRestorer(
-        IObjectManager objectManager,
-        IAutoRegistryFactory autoRegistryFactory,
-        ICoopSessionProvider coopSessionProvider = null)
-        : this(objectManager, autoRegistryFactory, () => MobileParty.All, CreateRecoveryParty, RemoveParty, coopSessionProvider)
+    public PlayerPartyRestorer(IObjectManager objectManager, IAutoRegistryFactory autoRegistryFactory)
+        : this(objectManager, autoRegistryFactory, () => MobileParty.All, CreateRecoveryParty, RemoveParty)
     {
     }
 
@@ -55,15 +46,13 @@ internal class PlayerPartyRestorer : IPlayerPartyRestorer
         IAutoRegistryFactory autoRegistryFactory,
         Func<IEnumerable<MobileParty>> getParties,
         Func<Hero, MobileParty> createRecoveryParty,
-        Action<MobileParty> removeRecoveryParty,
-        ICoopSessionProvider coopSessionProvider = null)
+        Action<MobileParty> removeRecoveryParty)
     {
         this.objectManager = objectManager;
         this.autoRegistryFactory = autoRegistryFactory;
         this.getParties = getParties;
         this.createRecoveryParty = createRecoveryParty;
         this.removeRecoveryParty = removeRecoveryParty;
-        this.coopSessionProvider = coopSessionProvider;
     }
 
     public bool TryRestore(Player player, out Player restoredPlayer)
@@ -164,18 +153,6 @@ internal class PlayerPartyRestorer : IPlayerPartyRestorer
 
         restoredPlayer = WithRegisteredIds(player, heroId, partyId, clanId, characterObjectId);
         return true;
-    }
-
-    public bool IsSavedPlayerParty(MobileParty party)
-    {
-        var owner = party?.LordPartyComponent?.Owner;
-        if (owner == null || coopSessionProvider == null) return false;
-
-        var players = coopSessionProvider.CoopSession.Players;
-        if (players == null) return false;
-
-        return players.Any(player => player != null &&
-            Compact(player.HeroId, typeof(Hero)) == owner.StringId);
     }
 
     /// <inheritdoc/>

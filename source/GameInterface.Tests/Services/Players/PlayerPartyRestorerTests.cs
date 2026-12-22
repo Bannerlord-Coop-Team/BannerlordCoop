@@ -1,6 +1,4 @@
-﻿using GameInterface.CoopSessionData;
-using GameInterface.CoopSessionData.Save.Data;
-using GameInterface.Registry.Auto;
+﻿using GameInterface.Registry.Auto;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
@@ -85,24 +83,6 @@ public class PlayerPartyRestorerTests
         restorer.Restore(hero, party);
 
         Assert.Same(party, hero.PartyBelongedTo);
-    }
-
-    [Fact]
-    public void IsSavedPlayerParty_MatchesOwnerWhenSavedPartyIdIsStale()
-    {
-        var (hero, party, _, _) = CreatePlayerGraph();
-        hero.StringId = "SavedHero";
-        var saved = new Player("Controller", "Hero_SavedHero", "MobileParty_Stale", "Clan_Saved", "Character_Saved");
-        var session = new Mock<ICoopSession>();
-        session.SetupGet(value => value.Players).Returns(new[] { saved });
-        var provider = new Mock<ICoopSessionProvider>();
-        provider.SetupGet(value => value.CoopSession).Returns(session.Object);
-        var restorer = new PlayerPartyRestorer(
-            Mock.Of<IObjectManager>(),
-            Mock.Of<IAutoRegistryFactory>(),
-            provider.Object);
-
-        Assert.True(restorer.IsSavedPlayerParty(party));
     }
 
     [Fact]

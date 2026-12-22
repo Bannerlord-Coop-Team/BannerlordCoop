@@ -5,7 +5,6 @@ using HarmonyLib;
 using Serilog;
 using System;
 using System.Runtime.CompilerServices;
-using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Party;
 
@@ -21,19 +20,16 @@ internal class DisbandPartyActionPatches
     public static bool PrefixStartDisband(MobileParty disbandParty)
     {
         if (disbandParty == null) return true;
-        if (!disbandParty.IsPlayerParty() && !IsSavedPlayerParty(disbandParty)) return true;
+        if (!disbandParty.IsPlayerParty())
+        {
+            // OnGameLoadFinished disbands leaderless army members before the server registers the players.
+            if (!ContainerProvider.TryResolve<ISavedPlayerPartyMatcher>(out var matcher)) return true;
+            if (!matcher.IsSavedPlayerParty(disbandParty)) return true;
+        }
 
         Logger.Warning("Blocked DisbandPartyAction.StartDisband for player party {StringId}", disbandParty.StringId);
 
         return false;
-    }
-
-    // On a dedicated server OnGameLoadFinished disbands leaderless army members before the player registry
-    // is populated. Match the owner through the saved row so a stale party id can still be reassociated.
-    private static bool IsSavedPlayerParty(MobileParty party)
-    {
-        return ContainerProvider.TryResolve<IPlayerPartyRestorer>(out var restorer) &&
-            restorer.IsSavedPlayerParty(party);
     }
 
     // Vanilla StartDisband without the prefix above, for coop.debug.mobileparty.start_disband
