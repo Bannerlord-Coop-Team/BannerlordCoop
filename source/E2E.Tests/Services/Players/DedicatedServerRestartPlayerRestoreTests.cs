@@ -114,14 +114,13 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
     public void DedicatedServerRestart_CaptiveArmyMember_LeavesArmyWithoutLosingItsParty()
     {
         var server = StartServer().Server;
-        var saved = new Player(ControllerId, "Hero_Captive", "MobileParty_Stale", "Clan_Captive", "Character_Captive");
+        var (saved, party, aiParty) = CreateParkedCaptiveArmyMember(server);
         SavePlayerRows(server, saved);
 
         server.Call(() =>
         {
             // GameLoaded loads the session before the registry phase, which is the ordering used by a dedicated server restart.
             server.Resolve<IMessageBroker>().Publish(this, new GameLoaded(saveName));
-            var party = CreateParkedCaptiveArmyMember(saved, out var aiParty);
 
             Assert.False(server.Resolve<IPlayerManager>().TryGetPlayer(ControllerId, out _));
             Assert.Contains(party, MobileParty.All);
@@ -135,33 +134,42 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         });
     }
 
-    /// <summary>Creates the unregistered captive army member and an empty AI member used to exercise vanilla load cleanup.</summary>
-    private static MobileParty CreateParkedCaptiveArmyMember(Player saved, out MobileParty emptyAiMember)
+    /// <summary>Creates a registered captive party whose saved row has a stale party id, plus an empty AI member.</summary>
+    private static (Player Saved, MobileParty Party, MobileParty EmptyAiMember) CreateParkedCaptiveArmyMember(
+        EnvironmentInstance server)
     {
-        using (new AllowedThread())
+        Player saved = null;
+        MobileParty party = null;
+        MobileParty emptyAiMember = null;
+        server.Call(() =>
         {
             var kingdom = Kingdom.CreateKingdom("army_kingdom");
             var leader = GameObjectCreator.CreateInitializedObject<MobileParty>();
             var captor = GameObjectCreator.CreateInitializedObject<MobileParty>();
-            var party = GameObjectCreator.CreateInitializedObject<MobileParty>();
-            party.StringId = "Reassociated";
-            var hero = party.LordPartyComponent.Owner;
-            hero.StringId = ObjectManager.Compact(saved.HeroId, typeof(Hero));
-            party.Army = new Army(kingdom, leader, Army.ArmyTypes.Patrolling);
-            party.AttachedTo = leader;
-            hero.ChangeState(Hero.CharacterStates.Prisoner);
-            hero.PartyBelongedToAsPrisoner = captor.Party;
-            hero.PartyBelongedTo = null;
-            party.ChangePartyLeader(null);
-            party.MemberRoster.Clear();
-            party.IsActive = false;
-
+            party = GameObjectCreator.CreateInitializedObject<MobileParty>();
             emptyAiMember = GameObjectCreator.CreateInitializedObject<MobileParty>();
-            emptyAiMember.Army = party.Army;
-            emptyAiMember.RemovePartyLeader();
-            emptyAiMember.MemberRoster.Clear();
-            return party;
-        }
+            var hero = party.LordPartyComponent.Owner;
+            Assert.True(server.ObjectManager.TryGetId(hero, out var heroId));
+            Assert.True(server.ObjectManager.TryGetId(hero.Clan, out var clanId));
+            Assert.True(server.ObjectManager.TryGetId(hero.CharacterObject, out var characterObjectId));
+            saved = new Player(ControllerId, heroId, "MobileParty_Stale", clanId, characterObjectId);
+
+            using (new AllowedThread())
+            {
+                party.Army = new Army(kingdom, leader, Army.ArmyTypes.Patrolling);
+                party.AttachedTo = leader;
+                hero.ChangeState(Hero.CharacterStates.Prisoner);
+                hero.PartyBelongedToAsPrisoner = captor.Party;
+                hero.PartyBelongedTo = null;
+                party.ChangePartyLeader(null);
+                party.MemberRoster.Clear();
+                party.IsActive = false;
+                emptyAiMember.Army = party.Army;
+                emptyAiMember.RemovePartyLeader();
+                emptyAiMember.MemberRoster.Clear();
+            }
+        });
+        return (saved, party, emptyAiMember);
     }
 
     /// <summary>
@@ -182,10 +190,7 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
             Assert.True(server.ObjectManager.TryGetObject<MobileParty>(claim.MobilePartyId, out var party));
             var broker = server.Resolve<IMessageBroker>();
             broker.Publish(this, new GameLoaded(saveName));
-            Assert.False(DisbandPartyActionPatches.PrefixStartDisband(party));
-
             broker.Publish(this, new AllGameObjectsRegistered());
-            Assert.True(DisbandPartyActionPatches.PrefixStartDisband(party));
 
             var playerManager = server.Resolve<IPlayerManager>();
             Assert.False(playerManager.TryGetPlayer(ControllerId, out _));
@@ -193,6 +198,30 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         });
     }
 
+    /// <summary>Refused saved rows protect a party only until registration finishes.</summary>
+    [Fact]
+    public void DedicatedServerRestart_RefusedSavedRow_StopsProtectingItsPartyOnceRegistrationEnds()
+    {
+        var environment = StartServer();
+        var server = environment.Server;
+        var claim = new Player(ControllerId, "Hero_Claimed", "Party_Claimed", "Clan_Claimed", "Character_Claimed");
+        var secondClaim = new Player(OtherControllerId, claim.HeroId, claim.MobilePartyId, claim.ClanId, claim.CharacterObjectId);
+        SavePlayerRows(server, claim, secondClaim);
+
+        RegisterRecreatedPlayerGraph(server, claim);
+        server.Call(() =>
+        {
+            Assert.True(server.ObjectManager.TryGetObject<MobileParty>(claim.MobilePartyId, out var party));
+            var broker = server.Resolve<IMessageBroker>();
+            broker.Publish(this, new GameLoaded(saveName));
+            Assert.False(DisbandPartyActionPatches.PrefixStartDisband(party));
+
+            broker.Publish(this, new AllGameObjectsRegistered());
+            Assert.True(DisbandPartyActionPatches.PrefixStartDisband(party));
+        });
+    }
+
+    /// <summary>Writes a session json holding only these player rows.</summary>
     private void SavePlayerRows(EnvironmentInstance server, params Player[] players)
     {
         var empty = CoopSession.Empty;
