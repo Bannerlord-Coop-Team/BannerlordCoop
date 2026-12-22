@@ -15,7 +15,6 @@ using Coop.Lib.NoHarmony;
 #if DEBUG
 using Coop.LiveTesting;
 #endif
-using Coop.UI.LoadGameUI;
 using GameInterface.Localization;
 using GameInterface;
 using GameInterface.Services.Addons;
@@ -580,22 +579,9 @@ namespace Coop
                     },
                     () => { return (false, new TextObject("")); }
                 );
-#else
-            CoopCampaign = new InitialStateOption(
-                    "CoOp Campaign",
-                    HostSandboxText,
-                    9990,
-                    () =>
-                    {
-                        ScreenManager.PushScreen(
-                            ViewCreatorManager.CreateScreenView<CoopLoadScreen>(
-                                new object[] { }));
-                    },
-                    () => { return (false, new TextObject("")); }
-                );
-#endif
 
             Module.CurrentModule.AddInitialStateOption(CoopCampaign);
+#endif
 
 #if !DEBUG
             JoinCoopGame =
