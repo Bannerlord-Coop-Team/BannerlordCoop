@@ -1,4 +1,5 @@
 ﻿using GameInterface.Services.Time.Interfaces;
+using System;
 using Xunit;
 
 namespace GameInterface.Tests.Services.Time;
@@ -68,7 +69,7 @@ public class MapTimeTrackerInterfaceTests
 
         tracker.PrepareCorrection(250L, 10L);
 
-        Assert.Equal(-1L, tracker.GetTickCorrection(10L, 0.05f));
+        Assert.Equal(-2L, tracker.GetTickCorrection(10L, 0.05f));
     }
 
     [Fact]
@@ -84,6 +85,88 @@ public class MapTimeTrackerInterfaceTests
         tracker.PrepareCorrection(250L, 10L);
 
         Assert.Equal(0L, tracker.GetTickCorrection(10L, 0.05f));
+    }
+
+    [Theory]
+    [InlineData(210L, false)]
+    [InlineData(230L, true)]
+    public void PrepareCorrection_JoiningClientStaysPausedUntilResumeBandOrJoinEnds(long localTicks, bool joinEnds)
+    {
+        // At 200 ticks per second the lead band is 70 ticks. The pause starts above 210 and ends at 52.5.
+        var tracker = CreateJoinTracker(100L);
+        for (int frame = 0; frame < 5; frame++)
+        {
+            tracker.GetTickCorrection(10L, 0.05f);
+        }
+
+        tracker.BeginCorrection(150L, 1000L);
+        tracker.PrepareCorrection(420L, 10L);
+        Assert.Equal(-10L, tracker.GetTickCorrection(10L, 0.05f));
+        tracker.PrepareCorrection(220L, 10L);
+        Assert.Equal(-10L, tracker.GetTickCorrection(10L, 0.05f));
+
+        if (joinEnds) tracker.EndCampaignJoinCatchUp();
+        tracker.PrepareCorrection(localTicks, 10L);
+
+        Assert.Equal(0L, tracker.GetTickCorrection(10L, 0.05f));
+    }
+
+    [Theory]
+    [InlineData(126L, 126L)]
+    [InlineData(100L, 100L)]
+    [InlineData(200L, 0L)]
+    public void PrepareCorrection_SlowOrStallingServerNeverPausesClient(long firstServerDelta, long secondServerDelta)
+    {
+        var tracker = CreateSynchronizedTracker();
+        long localTicks = 100L;
+        long serverTicks = 100L;
+
+        for (int heartbeat = 0; heartbeat < 120; heartbeat++)
+        {
+            serverTicks += heartbeat % 2 == 0 ? firstServerDelta : secondServerDelta;
+
+            Assert.True(RunHeartbeat(tracker, ref localTicks, serverTicks) > 0L);
+        }
+    }
+
+    [Fact]
+    public void PrepareCorrection_ClientStopsWithServerAndFollowsWhenItMovesAgain()
+    {
+        var tracker = CreateSynchronizedTracker();
+        long localTicks = 100L;
+
+        for (int heartbeat = 0; heartbeat < 40; heartbeat++)
+        {
+            RunHeartbeat(tracker, ref localTicks, 100L);
+        }
+
+        long stoppedLocalTicks = localTicks;
+        RunHeartbeat(tracker, ref localTicks, 100L);
+
+        Assert.Equal(stoppedLocalTicks, localTicks);
+
+        RunHeartbeat(tracker, ref localTicks, 300L);
+        RunHeartbeat(tracker, ref localTicks, 500L);
+
+        Assert.True(localTicks > stoppedLocalTicks);
+    }
+
+    [Theory]
+    [InlineData(280L, 0L)]
+    [InlineData(420L, -10L)]
+    [InlineData(700L, -30L)]
+    [InlineData(850L, -40L)]
+    public void PrepareCorrection_ClientSlowsInProportionToLeadUntilStop(long clientLeadTicks, long expectedCorrection)
+    {
+        // At 800 ticks per second the lead band is 280 ticks and the client stops at 840.
+        const long serverTicks = 300L;
+        var tracker = CreateSynchronizedTracker();
+        long localTicks = 100L;
+        RunHeartbeat(tracker, ref localTicks, serverTicks);
+
+        tracker.PrepareCorrection(serverTicks + clientLeadTicks, 40L);
+
+        Assert.Equal(expectedCorrection, tracker.GetTickCorrection(40L, 0.05f));
     }
 
     [Fact]
@@ -172,8 +255,8 @@ public class MapTimeTrackerInterfaceTests
     {
         var tracker = CreateJoinTracker(120L);
         AssertJoinStatus(tracker, 120L, 10L, false, false);
-        tracker.BeginCorrection(130L, 1000L);
-        AssertJoinStatus(tracker, 130L, 10L, true, false);
+        tracker.BeginCorrection(120L, 1000L);
+        AssertJoinStatus(tracker, 120L, 10L, true, false);
     }
 
     [Fact]
@@ -245,6 +328,56 @@ public class MapTimeTrackerInterfaceTests
     }
 
     [Fact]
+    public void CompleteCampaignJoinBaseline_LateFirstHeartbeatFromSlowServerStillCompletesJoin()
+    {
+        var tracker = CreateJoinTracker(100L);
+        long localTicks = 100L;
+        long serverTicks = 100L;
+
+        // The first three heartbeats never arrive.
+        for (int frame = 0; frame < 15; frame++)
+        {
+            localTicks += 40L + tracker.GetTickCorrection(40L, 0.05f);
+        }
+        serverTicks += 300L;
+
+        bool completed = false;
+        for (int heartbeat = 0; heartbeat < 40 && !completed; heartbeat++)
+        {
+            serverTicks += 100L;
+            RunHeartbeat(tracker, ref localTicks, serverTicks);
+            completed = tracker.TryCompleteCampaignJoinCatchUp(localTicks, 40L, out bool refreshRequired);
+            Assert.False(refreshRequired);
+        }
+
+        Assert.True(completed);
+    }
+
+    [Fact]
+    public void EndCampaignJoinCatchUp_IgnoresOlderHeartbeatsThenLiftsJoinSlowdownLimit()
+    {
+        const float frameSeconds = 0.0625f;
+        var tracker = CreateJoinTracker(100L);
+        Assert.False(tracker.BeginCorrection(80L, 1000L));
+        tracker.EndCampaignJoinCatchUp();
+        Assert.False(tracker.BeginCorrection(90L, 1000L));
+        Assert.False(tracker.BeginCorrection(100L, 1000L));
+
+        for (int frame = 0; frame < 5; frame++)
+        {
+            tracker.GetTickCorrection(40L, frameSeconds);
+        }
+
+        Assert.False(tracker.BeginCorrection(200L, 1000L));
+        tracker.PrepareCorrection(840L, 40L);
+        Assert.Equal(-37L, tracker.GetTickCorrection(40L, frameSeconds));
+
+        Assert.True(tracker.BeginCorrection(150L, 1000L));
+        Assert.True(tracker.TryConsumeHardSync(out long hardSyncTicks));
+        Assert.Equal(150L, hardSyncTicks);
+    }
+
+    [Fact]
     public void GetTickCorrection_BeforeFirstHeartbeatLeavesSimulationUnchanged()
     {
         var tracker = new MapTimeTrackerInterface();
@@ -271,6 +404,25 @@ public class MapTimeTrackerInterfaceTests
         tracker.PrepareCorrection(150L, 100L);
 
         Assert.Equal(0L, tracker.GetTickCorrection(100L, 1f));
+    }
+
+    // Runs five 40 tick frames, then delivers a heartbeat. Returns the fewest ticks a frame applied, at most 40.
+    private static long RunHeartbeat(MapTimeTrackerInterface tracker, ref long localTicks, long serverTicks)
+    {
+        const long vanillaDeltaTicks = 40L;
+        long slowestDeltaTicks = vanillaDeltaTicks;
+
+        for (int frame = 0; frame < 5; frame++)
+        {
+            localTicks += vanillaDeltaTicks;
+            tracker.PrepareCorrection(localTicks, vanillaDeltaTicks);
+            long correctionTicks = tracker.GetTickCorrection(vanillaDeltaTicks, 0.05f);
+            localTicks += correctionTicks;
+            slowestDeltaTicks = Math.Min(slowestDeltaTicks, vanillaDeltaTicks + correctionTicks);
+        }
+
+        Assert.False(tracker.BeginCorrection(serverTicks, 1000L));
+        return slowestDeltaTicks;
     }
 
     private static MapTimeTrackerInterface CreateSynchronizedTracker()
