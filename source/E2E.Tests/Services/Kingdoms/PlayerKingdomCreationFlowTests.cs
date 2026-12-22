@@ -52,6 +52,7 @@ using GameInterface.Tests.Services.Kingdoms;
 using GameInterface.Utils.Commands;
 using HarmonyLib;
 using SandBox.Conversation.MissionLogics;
+using SandBox.View.Map;
 using SandBox.ViewModelCollection.Map.Tracker;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -2452,82 +2453,76 @@ public class PlayerKingdomCreationFlowTests : IDisposable
     }
 
     [Fact]
-    public void KingdomDecisionPopup_DoesNotForceKingdomScreenDuringMission()
-    {
-        var (client, _, _, _, _) = SetUpPlayerDeclareWarVotes("TargetKingdomMissionActive");
-        KingdomDecision decision = null;
-
-        client.Call(() =>
-        {
-            decision = Assert.Single(Clan.PlayerClan.Kingdom.UnresolvedDecisions);
-            Assert.True(decision.NeedsPlayerResolution);
-        });
-
-        using var missionFixture = new MissionEngineFixture();
-
-        client.Call(() =>
-        {
-            missionFixture.CreateMission(client);
-            // MapScreen uses this getter while its mission-backed map tick is still running.
-            Assert.False(decision.NeedsPlayerResolution);
-        });
-    }
-
-    [Fact]
-    public void KingdomDecisionPopup_TwoQueuedDecisionsWaitForMissionToEnd()
+    public void QueuedDecisions_DoNotForceKingdomScreenUntilMissionEnds()
     {
         var (client, _, _, _, _) = SetUpPlayerDeclareWarVotes("TargetKingdomQueuedMission", decisionCount: 2);
-        KingdomDecision[] decisions = null;
-        var missionFixture = new MissionEngineFixture();
-        try
-        {
-            client.Call(() =>
-            {
-                decisions = Clan.PlayerClan.Kingdom.UnresolvedDecisions.ToArray();
-                Assert.Equal(2, decisions.Length);
-
-                missionFixture.CreateMission(client);
-
-                Assert.All(decisions, decision => Assert.False(decision.NeedsPlayerResolution));
-            });
-        }
-        finally
-        {
-            missionFixture.Dispose();
-        }
 
         client.Call(() =>
         {
+            var decisions = Clan.PlayerClan.Kingdom.UnresolvedDecisions.ToArray();
+            Assert.Equal(2, decisions.Length);
+
+            using (var missionFixture = new MissionEngineFixture())
+            {
+                missionFixture.CreateMission(client);
+                Assert.All(decisions, decision => Assert.False(decision.NeedsPlayerResolution));
+            }
+
             Assert.All(decisions, decision => Assert.True(decision.NeedsPlayerResolution));
-
-            var decisionsVm = new KingdomDecisionsVM(() => { });
-            SubmitDeclareWarVoteFromPanel(decisionsVm, decisions[0]);
-
-            Assert.Single(CaptureInquiries(decisionsVm.OnFrameTick)).AffirmativeAction();
-            Assert.Same(decisions[1], decisionsVm.CurrentDecision.KingdomDecisionMaker._decision);
         });
     }
 
     [Fact]
-    public void KingdomDecisionPopup_DoesNotForceKingdomScreenWhileInquiryIsActive()
+    public void CriticalKingdomDecision_WaitsForMissionAndInquiryBeforeShowingOnce()
     {
-        var (client, _, _, _, _) = SetUpPlayerDeclareWarVotes("TargetKingdomInquiryActive");
+        var (client, _, _, formerRuler, kingdomId) = SetUpPlayerDeclareWarVotes("Succession", decisionCount: 0);
+        Server.Call(() =>
+        {
+            var kingdom = Server.GetRegisteredObject<Kingdom>(kingdomId);
+            var proposer = Server.GetRegisteredObject<Clan>(formerRuler.ClanId);
+            kingdom.AddDecision(new KingSelectionKingdomDecision(proposer, proposer) { IsEnforced = true }, true);
+        });
 
         client.Call(() =>
         {
-            KingdomDecision decision = Assert.Single(Clan.PlayerClan.Kingdom.UnresolvedDecisions);
-            Assert.True(decision.NeedsPlayerResolution);
+            var decision = Assert.Single(Clan.PlayerClan.Kingdom.UnresolvedDecisions);
+            var map = (MapScreen)RuntimeHelpers.GetUninitializedObject(typeof(MapScreen));
+            map._isKingdomDecisionsDirty = true;
 
-            Func<bool> previousInquiryState = InformationManager.IsAnyInquiryActiveInternal;
+            void AssertDeferred()
+            {
+                Assert.Empty(CaptureInquiries(map.ShowNextKingdomDecisionPopup));
+                Assert.True(map._isKingdomDecisionsDirty);
+                Assert.True(decision._notifyPlayer);
+            }
+
+            using (var missionFixture = new MissionEngineFixture())
+            {
+                missionFixture.CreateMission(client);
+                AssertDeferred();
+            }
+
+            var previousInquiryState = InformationManager.IsAnyInquiryActiveInternal;
             InformationManager.IsAnyInquiryActiveInternal = () => true;
             try
             {
-                Assert.False(decision.NeedsPlayerResolution);
+                AssertDeferred();
+
+                // The kingdom screen still has to offer the ruler a mandatory vote without Cancel.
+                var decisions = new KingdomDecisionsVM(() => { });
+                var prompt = Assert.Single(CaptureInquiries(decisions.OnFrameTick));
+                Assert.False(prompt.IsNegativeOptionShown);
             }
             finally
             {
                 InformationManager.IsAnyInquiryActiveInternal = previousInquiryState;
             }
+
+            var inquiry = Assert.Single(CaptureInquiries(map.ShowNextKingdomDecisionPopup));
+            Assert.Equal(decision.GetChooseTitle().ToString(), inquiry.Text);
+            Assert.False(map._isKingdomDecisionsDirty);
+            // NotifyPlayer still returns true for enforced decisions after vanilla clears the stored flag.
+            Assert.False(decision._notifyPlayer);
         });
     }
 

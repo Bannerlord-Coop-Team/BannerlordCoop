@@ -1,10 +1,11 @@
 ﻿using GameInterface.Services.Clans.Extensions;
 using HarmonyLib;
 using Common;
+using SandBox.View.Map;
 using System.Linq;
 using TaleWorlds.CampaignSystem.Election;
 using TaleWorlds.Library;
-using TaleWorlds.MountAndBlade;
+using TaleWorlds.ScreenSystem;
 
 namespace GameInterface.Services.Kingdoms.Patches;
 
@@ -15,26 +16,21 @@ internal class KingdomDecisionPatches
     [HarmonyPrefix]
     private static bool NeedsPlayerResolutionPrefix(KingdomDecision __instance, ref bool __result)
     {
-        if (!ModInformation.IsClient) return true;
+        if (ModInformation.IsServer) return true;
 
-        // MapScreen keeps ticking behind missions and modal inquiries. Do not let its automatic
-        // kingdom-screen check replace the active siege flow or inquiry.
-        if (Mission.Current != null || InformationManager.IsAnyInquiryActive())
+        // Only the map auto-opens the screen. A kingdom ballot uses this getter to decide whether to allow Cancel.
+        if (KingdomDecisionsVMPatches.IsMissionOrInquiryActive(checkInquiry: ScreenManager.TopScreen is MapScreen))
         {
             __result = false;
             return false;
         }
 
-        if (ContainerProvider.TryResolve<IKingdomDecisionVoteManager>(out var voteManager) &&
-            (voteManager.IsSubmittedDecision(__instance) ||
-             voteManager.ShouldSuppressLocalDecision(__instance)))
-        {
-            // MapScreen otherwise reopens a resolved or submitted vote before its ordered removal.
-            __result = false;
-            return false;
-        }
+        if (!KingdomDecisionsVMPatches.TryGetVoteManager(out var voteManager)) return true;
+        if (!voteManager.IsSubmittedDecision(__instance) && !voteManager.ShouldSuppressLocalDecision(__instance)) return true;
 
-        return true;
+        // MapScreen otherwise reopens a resolved or submitted vote before its ordered removal.
+        __result = false;
+        return false;
     }
 
     [HarmonyPatch(nameof(KingdomDecision.ShouldBeCancelled))]

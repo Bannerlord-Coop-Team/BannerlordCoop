@@ -25,15 +25,15 @@ using TaleWorlds.ScreenSystem;
 
 namespace GameInterface.Services.Kingdoms.Patches
 {
-    [HarmonyPatch(typeof(MapScreen), "ShowNextKingdomDecisionPopup")]
+    /// <summary>Preserves the pending critical decision until the map can show its inquiry.</summary>
+    [HarmonyPatch(typeof(MapScreen), nameof(MapScreen.ShowNextKingdomDecisionPopup))]
     internal class KingdomDecisionPopupPatch
     {
         [HarmonyPrefix]
         private static bool Prefix()
         {
-            // MapScreen remains active while a mission or another modal inquiry owns the client.
-            // Leave the dirty flag set so the popup is retried after that flow ends.
-            return Mission.Current == null && !InformationManager.IsAnyInquiryActive();
+            // Skipping the native call leaves the map's dirty flag set for the next tick.
+            return !KingdomDecisionsVMPatches.IsMissionOrInquiryActive();
         }
     }
 
@@ -51,12 +51,13 @@ namespace GameInterface.Services.Kingdoms.Patches
             __instance.OpenKingdom();
         }
 
-        // Match the native map conditions for opening the kingdom decision screen.
         private static bool CanOpenKingdomScreen(MapScreen mapScreen)
         {
-            if (Mission.Current != null || mapScreen.IsInMenu || mapScreen.IsInBattleSimulation || mapScreen.IsInArmyManagement) return false;
-            if (mapScreen.IsMarriageOfferPopupActive || mapScreen.IsHeirSelectionPopupActive ||
-                InformationManager.IsAnyInquiryActive()) return false;
+            // A pending fief result must wait for the mission or modal inquiry to finish.
+            if (KingdomDecisionsVMPatches.IsMissionOrInquiryActive()) return false;
+
+            if (mapScreen.IsInMenu || mapScreen.IsInBattleSimulation || mapScreen.IsInArmyManagement) return false;
+            if (mapScreen.IsMarriageOfferPopupActive || mapScreen.IsHeirSelectionPopupActive) return false;
             if (mapScreen.IsMapCheatsActive || mapScreen.IsMapIncidentActive || mapScreen.IsOverlayContextMenuEnabled ||
                 mapScreen.EncyclopediaScreenManager.IsEncyclopediaOpen) return false;
 
@@ -191,6 +192,11 @@ namespace GameInterface.Services.Kingdoms.Patches
             IReadOnlyList<string> columns = voteManager.GetDecisionWaitingColumns(currentDecision);
             KingdomDecisionWaitingStatusWidgetPatch.EnsureAttached(__instance);
             KingdomDecisionWaitingStatusWidgetPatch.Refresh(__instance, feedback, columns);
+        }
+
+        internal static bool IsMissionOrInquiryActive(bool checkInquiry = true)
+        {
+            return Mission.Current != null || (checkInquiry && InformationManager.IsAnyInquiryActive());
         }
 
         internal static bool TryGetVoteManager(out IKingdomDecisionVoteManager voteManager)
