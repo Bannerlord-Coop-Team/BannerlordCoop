@@ -1,16 +1,13 @@
 ﻿using Common.Logging;
-using GameInterface.CoopSessionData;
 using GameInterface.Services.MobileParties.Extensions;
-using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players;
 using HarmonyLib;
 using Serilog;
 using System;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Party;
-using static GameInterface.Services.ObjectManager.ObjectManager;
 
 namespace GameInterface.Services.MobileParties.Patches;
 
@@ -24,7 +21,7 @@ internal class DisbandPartyActionPatches
     public static bool PrefixStartDisband(MobileParty disbandParty)
     {
         if (disbandParty == null) return true;
-        if (!disbandParty.IsPlayerParty() && !IsSavedCaptiveParty(disbandParty)) return true;
+        if (!disbandParty.IsPlayerParty() && !IsSavedPlayerParty(disbandParty)) return true;
 
         Logger.Warning("Blocked DisbandPartyAction.StartDisband for player party {StringId}", disbandParty.StringId);
 
@@ -32,18 +29,11 @@ internal class DisbandPartyActionPatches
     }
 
     // On a dedicated server OnGameLoadFinished disbands leaderless army members before the player registry
-    // is populated. The session is already loaded, so match the party and its owner by their saved ids.
-    private static bool IsSavedCaptiveParty(MobileParty party)
+    // is populated. Match the owner through the saved row so a stale party id can still be reassociated.
+    private static bool IsSavedPlayerParty(MobileParty party)
     {
-        if (party.Army == null || party.IsActive) return false;
-        var owner = party.LordPartyComponent?.Owner;
-        if (owner?.IsPrisoner != true) return false;
-        if (!ContainerProvider.TryResolve<IObjectManager>(out var objects) || objects.Contains(party)) return false;
-        if (!ContainerProvider.TryResolve<ICoopSessionProvider>(out var session)) return false;
-
-        return session.CoopSession?.Players?.Any(player => player != null &&
-            Compact(player.MobilePartyId, typeof(MobileParty)) == party.StringId &&
-            Compact(player.HeroId, typeof(Hero)) == owner.StringId) == true;
+        return ContainerProvider.TryResolve<IPlayerPartyRestorer>(out var restorer) &&
+            restorer.IsSavedPlayerParty(party);
     }
 
     // Vanilla StartDisband without the prefix above, for coop.debug.mobileparty.start_disband

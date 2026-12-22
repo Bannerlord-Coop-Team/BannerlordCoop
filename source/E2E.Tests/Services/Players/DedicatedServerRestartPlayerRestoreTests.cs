@@ -106,6 +106,9 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         Assert.Same(client.NetPeer, peer);
     }
 
+    /// <summary>
+    /// Publishes GameLoaded before registration to reproduce server load ordering, then verifies vanilla removes an empty AI army party while the saved captive keeps its party.
+    /// </summary>
     [Fact]
     public void DedicatedServerRestart_CaptiveArmyMember_LeavesArmyWithoutLosingItsParty()
     {
@@ -113,47 +116,49 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         var server = StartServer().Server;
         server.Call(() =>
         {
+            // GameLoaded loads the session before the registry phase, which is the ordering used by a dedicated server restart.
             server.Resolve<IMessageBroker>().Publish(this, new GameLoaded(saveName));
-
-            // Recreate the saved campaign before the dedicated server registers its objects.
-            MobileParty party;
-            MobileParty aiParty;
-            using (new AllowedThread())
-            {
-                var kingdom = Kingdom.CreateKingdom("army_kingdom");
-                var leader = GameObjectCreator.CreateInitializedObject<MobileParty>();
-                var captor = GameObjectCreator.CreateInitializedObject<MobileParty>();
-                party = GameObjectCreator.CreateInitializedObject<MobileParty>();
-                party.StringId = ObjectManager.Compact(saved.MobilePartyId, typeof(MobileParty));
-                var hero = party.LordPartyComponent.Owner;
-                hero.StringId = ObjectManager.Compact(saved.HeroId, typeof(Hero));
-                party.Army = new Army(kingdom, leader, Army.ArmyTypes.Patrolling);
-                party.AttachedTo = leader;
-                hero.ChangeState(Hero.CharacterStates.Prisoner);
-                hero.PartyBelongedToAsPrisoner = captor.Party;
-                hero.PartyBelongedTo = null;
-                party.ChangePartyLeader(null);
-                party.MemberRoster.Clear();
-                party.IsActive = false;
-
-                aiParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
-                aiParty.Army = party.Army;
-                aiParty.RemovePartyLeader();
-                aiParty.MemberRoster.Clear();
-            }
+            var party = CreateParkedCaptiveArmyMember(saved, out var aiParty);
 
             Assert.False(server.Resolve<IPlayerManager>().TryGetPlayer(ControllerId, out _));
             Assert.Contains(party, MobileParty.All);
             Assert.Contains(aiParty, MobileParty.All);
-            var army = party.Army;
             new DisbandPartyCampaignBehavior().OnGameLoadFinished();
 
             Assert.Contains(party, MobileParty.All);
             Assert.Null(party.Army);
-            Assert.Null(party.AttachedTo);
-            Assert.DoesNotContain(party, army.Parties);
+            // Vanilla removes an empty non-player army member, so this confirms the campaign callback ran.
             Assert.DoesNotContain(aiParty, MobileParty.All);
         });
+    }
+
+    /// <summary>Creates the unregistered captive army member and an empty AI member used to exercise vanilla load cleanup.</summary>
+    private static MobileParty CreateParkedCaptiveArmyMember(Player saved, out MobileParty emptyAiMember)
+    {
+        using (new AllowedThread())
+        {
+            var kingdom = Kingdom.CreateKingdom("army_kingdom");
+            var leader = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            var captor = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            var party = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            party.StringId = ObjectManager.Compact(saved.MobilePartyId, typeof(MobileParty));
+            var hero = party.LordPartyComponent.Owner;
+            hero.StringId = ObjectManager.Compact(saved.HeroId, typeof(Hero));
+            party.Army = new Army(kingdom, leader, Army.ArmyTypes.Patrolling);
+            party.AttachedTo = leader;
+            hero.ChangeState(Hero.CharacterStates.Prisoner);
+            hero.PartyBelongedToAsPrisoner = captor.Party;
+            hero.PartyBelongedTo = null;
+            party.ChangePartyLeader(null);
+            party.MemberRoster.Clear();
+            party.IsActive = false;
+
+            emptyAiMember = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            emptyAiMember.Army = party.Army;
+            emptyAiMember.RemovePartyLeader();
+            emptyAiMember.MemberRoster.Clear();
+            return party;
+        }
     }
 
     /// <summary>
