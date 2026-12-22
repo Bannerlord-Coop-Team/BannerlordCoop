@@ -67,6 +67,19 @@ public class NavalShipEngine : INavalShipEngine
     public IReadOnlyList<MissionObject> Hulls =>
         ShipsLogic?.AllShips.Cast<MissionObject>().ToList() ?? new List<MissionObject>();
 
+    public bool ContainsHull(MissionObject hull)
+    {
+        var ships = ShipsLogic?.AllShips;
+        if (ships == null) return false;
+
+        for (int i = 0; i < ships.Count; i++)
+        {
+            if (ReferenceEquals(ships[i], hull)) return true;
+        }
+
+        return false;
+    }
+
     public bool IsDeploymentMode => ShipsLogic?.IsDeploymentMode == true;
 
     // The ship fields written here are the ones CoopShipSnapshotBuilder.Build(data, owner) reads back; keep the two in step.
@@ -724,13 +737,15 @@ public class NavalShipEngine : INavalShipEngine
     public bool IsSeated(Agent agent, UsableMissionObject point) =>
         agent != null && point != null && agent.IsActive() && point.UserAgent == agent && agent.CurrentlyUsedGameObject == point;
 
-    // Re-pinned every tick, because vanilla's seat lock alone lets a seated foreign actor slide.
+    // Re-pinned every tick as vanilla's UsableMissionObject.OnTick pins, because its seat lock alone lets a seated foreign actor
+    // slide. A hook's seat only locks the position, so the puppet keeps its own facing there.
     public void PinToStation(Agent agent, UsableMissionObject point)
     {
-        if (!point.LockUserFrames) return;
+        if (!point.LockUserFrames && !point.LockUserPositions) return;
 
         var frame = point.GetUserFrameForAgent(agent);
-        agent.SetTargetPositionAndDirection(frame.Origin.AsVec2, in frame.Rotation.f);
+        if (point.LockUserFrames) agent.SetTargetPositionAndDirection(frame.Origin.AsVec2, in frame.Rotation.f);
+        else agent.SetTargetPosition(frame.Origin.AsVec2);
     }
 
     public StationSeatPose ReadSeatPose(Agent agent, UsableMissionObject point)
@@ -762,6 +777,9 @@ public class NavalShipEngine : INavalShipEngine
 
     // Vanilla's spawn seating teleports the same way; the seat lock keeps steering the agent's XY and facing afterwards.
     public void PlaceSeatedAgent(Agent agent, Vec3 position) => agent.TeleportToPosition(position);
+
+    // The point entity's current global origin, which the helm's OnPilotAssignedDuringSpawn teleports its pilot to.
+    public Vec3 GetStationPosition(UsableMissionObject point) => point.GameEntity.GetGlobalFrame().origin;
 
     public BattleRopeState[] CaptureRopes(MissionObject hull, Func<MissionObject, Guid> shipIdOf) =>
         ropeRegistry.Capture((MissionShip)hull, shipIdOf);
@@ -850,8 +868,6 @@ public class NavalShipEngine : INavalShipEngine
     }
 
     public string CampaignShipIdOf(MissionObject hull) => snapshots.CampaignShipIdOf(((MissionShip)hull).ShipOrigin as Ship);
-
-    public float ReadMitigatedDamage(MissionObject hull) => snapshots.MitigatedDamageOf(((MissionShip)hull).ShipOrigin as Ship);
 
     // NavalTeamAgents.OnShipRemoved fades a removed hull's crew this way.
     public void WithdrawAgent(Agent agent)

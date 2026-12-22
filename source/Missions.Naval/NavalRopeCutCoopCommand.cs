@@ -1,5 +1,5 @@
 ﻿#if DEBUG
-using Common.Commands;
+using Coop.Api.Commands;
 using Newtonsoft.Json;
 using System;
 using System.Globalization;
@@ -57,6 +57,9 @@ public sealed class NavalRopeCutCoopCommand : ICoopCommand
         if (attachment == null || attachment.AttachmentTarget == null || (attachment.State != RopeState.RopesPulling
             && attachment.State != RopeState.BridgeThrown && attachment.State != RopeState.BridgeConnected))
             return new CoopCommandResult(false, "The station needs a live attached rope or plank to cut.", "command_failed");
+
+        if (hulls.IsCutLooseBlocked(own))
+            return new CoopCommandResult(false, "Vanilla blocks cut loose while an enemy is on this hull or one of its bridges.", "command_failed");
 
         bool hold = args.Count == 2;
         if (hold && !ropes.HoldRemoval(source))

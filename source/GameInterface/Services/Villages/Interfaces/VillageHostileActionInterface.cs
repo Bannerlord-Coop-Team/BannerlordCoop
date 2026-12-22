@@ -1,14 +1,16 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
+using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.TroopRosters.Data;
 using GameInterface.Services.Villages.Data;
 using GameInterface.Services.Villages.Messages;
@@ -32,7 +34,7 @@ using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
-using TaleWorlds.MountAndBlade;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Villages.Interfaces;
 
@@ -50,39 +52,29 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
 
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
+    private readonly ISettlementInterface settlementInterface;
     private readonly ConcurrentDictionary<string, MapEventStartApproval> approvedMapEventStarts = new ConcurrentDictionary<string, MapEventStartApproval>();
     private readonly ConcurrentDictionary<string, bool> pendingHostileActionSettlements = new ConcurrentDictionary<string, bool>();
     private readonly ConcurrentDictionary<string, CampaignTime> forceActionCooldowns = new ConcurrentDictionary<string, CampaignTime>();
     private readonly ConcurrentDictionary<string, PendingForceTransfer> pendingForceTransfers = new ConcurrentDictionary<string, PendingForceTransfer>();
     private long nextForceTransferSeq;
     private readonly ConditionalWeakTable<MapEvent, AppliedForceActionOutcomeState> appliedForceActionOutcomes = new ConditionalWeakTable<MapEvent, AppliedForceActionOutcomeState>();
-    private readonly object deferredForceScreenGate = new object();
-    private DeferredForceScreen deferredForceScreen;
-    // Client-only: a won raid's continuation, waiting for the current encounter to end.
-    private ParkedRaidContinuation parkedRaidContinuation;
-    // Client-only: the encounter a continuation request opened; finished if the server denies it.
-    private PlayerEncounter continuationEncounter;
 
-    public VillageHostileActionInterface(IMessageBroker messageBroker, IObjectManager objectManager)
+    public VillageHostileActionInterface(
+        IMessageBroker messageBroker,
+        IObjectManager objectManager,
+        ISettlementInterface settlementInterface)
     {
         if (messageBroker == null) throw new ArgumentNullException(nameof(messageBroker));
         if (objectManager == null) throw new ArgumentNullException(nameof(objectManager));
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
-
-        messageBroker.Subscribe<CampaignTick>(Handle_CampaignTick);
+        this.settlementInterface = settlementInterface;
     }
 
     public void Dispose()
     {
-        messageBroker.Unsubscribe<CampaignTick>(Handle_CampaignTick);
-        lock (deferredForceScreenGate)
-        {
-            deferredForceScreen = null;
-        }
         pendingForceTransfers.Clear();
-        parkedRaidContinuation = null;
-        continuationEncounter = null;
     }
 
     public void RequestHostileAction(VillageHostileAction action)
@@ -102,7 +94,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     public void ResolveRaidDefenders(MapEvent mapEvent)
     {
         var settlement = mapEvent?.MapEventSettlement;
-        if (ModInformation.IsClient || !mapEvent.IsRaidHostileAction() || mapEvent.IsFinalized ||
+        if (ModInformation.IsClient || !mapEvent.IsLiveRaid() ||
             mapEvent.HasWinner || settlement?.IsVillage != true ||
             mapEvent.DefenderSide.LeaderParty != settlement.Party ||
             !mapEvent.AttackerSide.Parties.Any(party => party.Party.MobileParty?.IsPlayerParty() == true) ||
@@ -116,8 +108,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
             return;
 
         var defenders = mapEvent.DefenderSide.Parties;
-        bool emptyDefenders = defenders.All(party => party.Party.MemberRoster.TotalHealthyCount == 0);
-        if (!emptyDefenders)
+        if (mapEvent.HasDefenderTroops())
         {
             // Match EncounterGameMenuBehavior.ConsiderVillageSurrenderPossibility without a host encounter.
             if (defenders.Any(party => party.Party.MobileParty?.IsLordParty == true))
@@ -152,7 +143,6 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
 
     public void BeginHostileActionPresentation(VillageHostileAction action)
     {
-        continuationEncounter = null;
         var encounter = PlayerEncounter.Current;
         if (encounter == null)
         {
@@ -173,80 +163,18 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
                 break;
         }
 
-        if (encounter._mapEvent == null)
+        var mapEvent = encounter._mapEvent ?? PlayerEncounter.StartBattle();
+        var playerSide = mapEvent?.PlayerSide ?? BattleSideEnum.None;
+        if (playerSide == BattleSideEnum.None)
         {
-            var mapEvent = PlayerEncounter.StartBattle();
-            if (mapEvent == null)
-                Logger.Warning("Village hostile action presentation started without a map event");
+            Logger.Warning("Village hostile action presentation started without a map event holding the main party");
+        }
+        else
+        {
+            settlementInterface.SetEncounterSides(encounter, playerSide);
         }
 
         GameMenu.SwitchToMenu("encounter");
-    }
-
-    public void CloseDeniedRaidContinuation()
-    {
-        var encounter = continuationEncounter;
-        continuationEncounter = null;
-        if (encounter == null || !ReferenceEquals(encounter, PlayerEncounter.Current))
-            return;
-
-        // Leave a live encounter or simulation alone when a denial races its start.
-        if (encounter._mapEvent != null || encounter.BattleSimulation != null)
-            return;
-
-        encounter._stateHandled = true;
-        PlayerEncounter.LeaveEncounter = true;
-        PlayerEncounter.Finish(true);
-    }
-
-    public void ParkRaidContinuation(Settlement settlement)
-    {
-        // Presented from Handle_CampaignTick once the result screens are done and the encounter has ended.
-        parkedRaidContinuation = new ParkedRaidContinuation(settlement, PlayerEncounter.Current);
-    }
-
-    private void PresentParkedRaidContinuation()
-    {
-        var parked = parkedRaidContinuation;
-        if (parked == null)
-            return;
-
-        var settlement = parked.Settlement;
-
-        if (PlayerCaptivity.IsCaptive)
-        {
-            parkedRaidContinuation = null;
-            Logger.Information("Dropping parked raid continuation for {SettlementId}: captive", settlement.StringId);
-            return;
-        }
-
-        var encounter = PlayerEncounter.Current;
-        bool encounterReplaced = encounter != null && parked.Encounter != null &&
-            !ReferenceEquals(encounter, parked.Encounter);
-        if (encounterReplaced)
-        {
-            parkedRaidContinuation = null;
-            Logger.Information("Dropping parked raid continuation for {SettlementId}: encounter replaced", settlement.StringId);
-            return;
-        }
-
-        bool encounterStillOpen = MobileParty.MainParty?.MapEvent != null ||
-            (encounter != null && encounter.EncounterState != PlayerEncounterState.End);
-        if (encounterStillOpen)
-            return;
-
-        parkedRaidContinuation = null;
-
-        StartRaidContinuationEncounter(settlement);
-    }
-
-    private void StartRaidContinuationEncounter(Settlement settlement)
-    {
-        // The map-event teardown clears both parties before this continuation requests fresh approval.
-        PlayerEncounter.Start();
-        PlayerEncounter.Current.SetupFields(PartyBase.MainParty, settlement.Party);
-        continuationEncounter = PlayerEncounter.Current;
-        messageBroker.Publish(this, new VillageHostileActionAttempted(VillageHostileAction.Raid, MobileParty.MainParty, settlement));
     }
 
     public bool CanStartHostileAction(
@@ -411,6 +339,43 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
 
     /// <summary>Vanilla's no-resist consequences return to the village menu before the loot screen.</summary>
     public void ReturnToVillageMenu() => GameMenu.SwitchToMenu("village");
+
+    public ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(MapEvent mapEvent, PartyBase requesterParty)
+    {
+        if (!objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId))
+            return ForceActionConclusionDecision.Ignore;
+
+        if (!mapEvent.IsOpen())
+        {
+            Logger.Debug("Ignoring force-action Continue for closed battle {MapEventId} ({BattleState})", mapEventId, mapEvent.BattleState);
+            return ForceActionConclusionDecision.Ignore;
+        }
+
+        // A joiner who picked Help Attackers can also reach Continue, so any attacking party may conclude.
+        bool requesterIsAttacker = mapEvent.AttackerSide.Parties
+            .Any(party => party.Party == requesterParty);
+        if (!requesterIsAttacker)
+        {
+            Logger.Information("Ignoring force-action Continue from {PartyId}: outside attacker side of battle {MapEventId}", requesterParty.Id, mapEventId);
+            return ForceActionConclusionDecision.Ignore;
+        }
+
+        if (mapEvent.HasDefenderTroops())
+        {
+            Logger.Information("Denied force-action Continue for {MapEventId} from party {PartyId}: healthy defenders remain",
+                mapEventId, requesterParty.Id);
+            return ForceActionConclusionDecision.Deny;
+        }
+
+        if (ServerBattleModeArbiter.IsClaimed(mapEventId))
+        {
+            Logger.Information("Denied force-action Continue for {MapEventId} from party {PartyId}: a battle mode already claimed it",
+                mapEventId, requesterParty.Id);
+            return ForceActionConclusionDecision.Deny;
+        }
+
+        return ForceActionConclusionDecision.Conclude;
+    }
 
     public void ApplyForceActionOutcome(MapEvent mapEvent, VillageHostileAction action)
     {
@@ -930,113 +895,6 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         return IsForceTransferPoolValid(pool.Action, pool.SuppliesItems, pool.TroopId, pool.TroopCount);
     }
 
-    public void OpenForceTransferLootScreen(ForceTransferPoolData pool)
-    {
-        // Opening a loot screen over a live battle mission yanks the game state out
-        // from under the mission and breaks the normal battle-end flow, so park the
-        // pool and open it from CampaignTick once the player has exited the mission.
-        if (IsInMission())
-        {
-            ParkForceTransferScreen(pool);
-            Logger.Information(
-                "ForceTransfer loot screen deferred until mission end (Action={Action}, Settlement={SettlementId}, Request={RequestId})",
-                pool.Action,
-                pool.SettlementId,
-                pool.RequestId);
-            return;
-        }
-
-        OpenForceTransferLootScreenNow(pool);
-    }
-
-    private void Handle_CampaignTick(MessagePayload<CampaignTick> payload)
-    {
-        if (ModInformation.IsServer) return;
-        if (IsInMission()) return;
-
-        PresentParkedRaidContinuation();
-
-        // Always open the earned screen and let the server consume decide. A
-        // gone pool is reported at Done time by the commit validation.
-        if (!TryTakeParkedForceTransferScreen(out var pool))
-            return;
-
-        Logger.Information(
-            "ForceTransfer deferred loot screen opened after mission (Action={Action}, Settlement={SettlementId}, Request={RequestId})",
-            pool.Action,
-            pool.SettlementId,
-            pool.RequestId);
-        OpenForceTransferLootScreenNow(pool);
-    }
-
-    internal void ParkForceTransferScreen(ForceTransferPoolData pool)
-    {
-        lock (deferredForceScreenGate)
-        {
-            // Single slot: a second authorization while one is parked orphans
-            // the first client entry. Kept because collisions need two
-            // authorizations with no eligible tick between, and the newest
-            // reward is the one the player just earned.
-            if (deferredForceScreen != null)
-            {
-                Logger.Warning(
-                    "ForceTransfer deferred screen replaced (OldRequest={OldRequestId}, NewRequest={NewRequestId})",
-                    deferredForceScreen.Pool.RequestId,
-                    pool.RequestId);
-            }
-
-            deferredForceScreen = new DeferredForceScreen(pool);
-        }
-    }
-
-    internal bool HasParkedForceTransferScreen()
-    {
-        lock (deferredForceScreenGate)
-        {
-            return deferredForceScreen != null;
-        }
-    }
-
-    internal bool TryTakeParkedForceTransferScreen(out ForceTransferPoolData pool)
-    {
-        lock (deferredForceScreenGate)
-        {
-            pool = default;
-            if (deferredForceScreen == null) return false;
-
-            pool = deferredForceScreen.Pool;
-            deferredForceScreen = null;
-            return true;
-        }
-    }
-
-    private static bool IsInMission()
-    {
-        return MissionState.Current != null || Mission.Current != null;
-    }
-
-    private sealed class ParkedRaidContinuation
-    {
-        public ParkedRaidContinuation(Settlement settlement, PlayerEncounter encounter)
-        {
-            Settlement = settlement;
-            Encounter = encounter;
-        }
-
-        public Settlement Settlement { get; }
-        public PlayerEncounter Encounter { get; }
-    }
-
-    private sealed class DeferredForceScreen
-    {
-        public DeferredForceScreen(ForceTransferPoolData pool)
-        {
-            Pool = pool;
-        }
-
-        public ForceTransferPoolData Pool { get; }
-    }
-
     private sealed class PendingForceTransfer
     {
         public PendingForceTransfer(ForceTransferPoolData pool, long seq)
@@ -1049,7 +907,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         public long Seq { get; }
     }
 
-    private void OpenForceTransferLootScreenNow(ForceTransferPoolData pool)
+    public void OpenForceTransferLootScreenNow(ForceTransferPoolData pool)
     {
         if (pool.Action == VillageHostileAction.ForceSupplies)
         {
@@ -1085,7 +943,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
                     "ForceTransfer supplies screen denied, dummy roster empty (Settlement={SettlementId}, Request={RequestId})",
                     pool.SettlementId,
                     pool.RequestId);
-                messageBroker.Publish(this, new SendInformationMessage("The village has nothing left to give."));
+                messageBroker.Publish(this, new ShowLocalizedInformation(VillageTexts.NothingLeftToGive));
                 return;
             }
 
@@ -1108,7 +966,8 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
                 !objectManager.TryGetObjectWithLogging<CharacterObject>(pool.TroopId, out var troop) ||
                 !objectManager.TryGetObject<Settlement>(pool.SettlementId, out var settlement))
             {
-                messageBroker.Publish(this, new SendInformationMessage("The village has no recruits left to give."));
+                var noRecruits = new TextObject("{=str_coop_village_no_recruits_left_to_give}The village has no recruits left to give.");
+                messageBroker.Publish(this, new ShowLocalizedInformation(noRecruits));
                 return;
             }
 

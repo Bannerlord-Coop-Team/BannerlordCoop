@@ -1,6 +1,6 @@
 ﻿using Common.Serialization;
 using Common.PacketHandlers;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using HarmonyLib;
 using GameInterface;
 using GameInterface.Services.MapEvents;
@@ -496,6 +496,47 @@ public partial class ActionEquipmentSyncTests
     }
 
     [Fact]
+    public void PilotSeat_LocalHandoffClearsReplicationAndPreservesTheLocalUser()
+    {
+        RunScenario(context =>
+        {
+            using var seats = new PilotSeatFixture(context);
+            var agent = seats.Spawn("owner", out var id);
+            context.Receive(seats.Packet(agent, id, 1));
+            Assert.True(context.Registry.TryGetAgentInfo(id, out var info));
+            Assert.Same(seats.Point, info.ReplicatedPilotPoint);
+
+            Assert.True(context.Registry.TryTransferAuthority("peer", id, 1));
+            Assert.Null(info.ReplicatedPilotPoint);
+            context.Receive(seats.Packet(agent, id, 2, usingSeat: false));
+            Assert.Same(seats.Point, agent.CurrentlyUsedGameObject);
+            Assert.Same(agent, seats.Point.UserAgent);
+        });
+    }
+
+    [Fact]
+    public void PilotSeat_RemovalClearsDeferredUseBeforeTheAgentRegistersAgain()
+    {
+        RunScenario(context =>
+        {
+            using var seats = new PilotSeatFixture(context);
+            var agent = seats.Spawn("owner", out var id);
+            var contender = seats.Spawn("peer", out _);
+            contender.UseGameObject(seats.Point);
+            context.Receive(seats.Packet(agent, id, 5));
+
+            Assert.True(context.Registry.RemoveAgent(id));
+            seats.Register(agent, id, "owner");
+            contender.StopUsingGameObject();
+            context.Component.AgentActionHandler.ApplyRemoteGuardStates();
+            Assert.Null(seats.Point.UserAgent);
+
+            context.Receive(seats.Packet(agent, id, 1));
+            Assert.Same(agent, seats.Point.UserAgent);
+        });
+    }
+
+    [Fact]
     public void PilotSeat_MangonelLoadPointAndUntrackedUseRemainUntouched()
     {
         RunScenario(context =>
@@ -706,7 +747,7 @@ public partial class ActionEquipmentSyncTests
     }
 }
 
-/// <summary>Checks the pilot-seat Harmony category registration; no game instances needed.</summary>
+/// <summary>Checks the station-use Harmony category registration; no game instances needed.</summary>
 public class PilotSeatPatchRegistrationTests
 {
     [Fact]
@@ -714,7 +755,7 @@ public class PilotSeatPatchRegistrationTests
     {
         HarmonyPatchCategoryRegistration registration = Assert.Single(
             MissionModule.CreatePatchCategoryRegistrations(),
-            candidate => candidate.Category == MissionModule.PilotSeatPatchCategory);
+            candidate => candidate.Category == MissionModule.StationUsePatchCategory);
         Assert.Equal(typeof(ReplicatedPilotPointPatch).Assembly, registration.Assembly);
         var harmony = new Harmony($"{nameof(MissionModule_InstallsReplicatedPilotPointGuard)}.{Guid.NewGuid()}");
         var target = AccessTools.Method(typeof(StandingPoint), "TickAux");

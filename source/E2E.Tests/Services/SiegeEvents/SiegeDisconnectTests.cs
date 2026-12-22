@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Messages;
 using Common.Util;
 using Coop.Core.Client.Services.SiegeEvents.Messages;
@@ -173,6 +174,47 @@ public class SiegeDisconnectTests : SiegeTestBase
         }
 
         Server.PumpGameThread();
+    }
+
+    [Fact]
+    public void SiegeLeaderAloneOnBattleSideDisconnects_HandsCampToRemainingPartyWhenItsRemovalEndsTheBattle()
+    {
+        var disconnectedClient = Clients.First();
+        var mapEvent = CreateServerMapEvent();
+        var disconnectedPartyId = mapEvent.AttackerPartyId;
+        RegisterAsPlayerParty("SiegeBattleLeader", TestEnvironment.CreateRegisteredObject<Hero>(), disconnectedPartyId);
+        var (_, remainingPartyId) = CreatePlayerHeroParty("SiegeMember");
+        var siege = SetupSiege(disconnectedPartyId, remainingPartyId);
+        Server.Call(() => Server.GetRegisteredObject<MobileParty>(disconnectedPartyId).IsActive = true);
+
+        DisconnectPlayer(disconnectedClient, "SiegeBattleLeader");
+
+        // The leader is alone on its battle side, so its own removal finalizes the battle
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(disconnectedPartyId);
+            Assert.True(party.IsActive);
+            party.Party.MapEventSide = null;
+        }, MapEventDisabledMethods);
+        Server.PumpGameThread();
+        foreach (var client in Clients)
+            client.PumpGameThread();
+
+        foreach (var instance in Clients.Append(Server))
+        {
+            instance.Call(() =>
+            {
+                var name = instance == Server ? "server" : "client";
+                var disconnectedParty = instance.GetRegisteredObject<MobileParty>(disconnectedPartyId);
+                var remainingParty = instance.GetRegisteredObject<MobileParty>(remainingPartyId);
+                var camp = instance.GetRegisteredObject<BesiegerCamp>(siege.CampId);
+
+                Assert.True(camp.LeaderParty == remainingParty, $"{name}: camp led by {camp.LeaderParty?.StringId}");
+                Assert.Equal(new[] { remainingParty }, camp._besiegerParties);
+                Assert.Null(disconnectedParty.BesiegerCamp);
+                Assert.False(disconnectedParty.IsActive, $"{name}: disconnected party still active");
+            });
+        }
     }
 
     [Theory]
@@ -468,14 +510,17 @@ public class SiegeDisconnectTests : SiegeTestBase
         Assert.Equal(leaderPartyId, prompt.LeaderPartyId);
         Assert.Equal(new[] { leaderPartyId }, prompt.AttackerPartyIds);
         Assert.Equal(new[] { defenderPartyId }, prompt.DefenderPartyIds);
+        Assert.False(prompt.InterruptedActiveAssault);
     }
 
     [Theory]
-    [InlineData(SiegeTerminationRole.AttackerLeader, null, true)]
-    [InlineData(SiegeTerminationRole.AttackerMember, "army_wait", false)]
-    [InlineData(SiegeTerminationRole.Defender, "siege_attacker_left", false)]
+    [InlineData(SiegeTerminationRole.AttackerLeader, "menu_siege_strategies", null, true)]
+    [InlineData(SiegeTerminationRole.AttackerMember, "menu_siege_strategies", "army_wait", false)]
+    [InlineData(SiegeTerminationRole.Defender, "menu_siege_strategies", "siege_attacker_left", false)]
+    [InlineData(SiegeTerminationRole.Defender, "request_meeting_with_besiegers", "siege_attacker_left", false)]
     public void SiegeTerminationPrompt_UsesRoleAppropriateMenuDisposition(
         SiegeTerminationRole role,
+        string startingMenu,
         string? expectedMenu,
         bool expectExit)
     {
@@ -484,7 +529,7 @@ public class SiegeDisconnectTests : SiegeTestBase
         var leaderPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
 
-        ConfigureTerminationClient(client, mainPartyId, leaderPartyId, settlementId, role);
+        ConfigureTerminationClient(client, mainPartyId, leaderPartyId, settlementId, role, startingMenu);
 
         using var menuExit = new MethodCallRecorder(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)));
         using var menuSwitch = new MethodCallRecorder(
@@ -523,7 +568,8 @@ public class SiegeDisconnectTests : SiegeTestBase
             mainPartyId,
             mainPartyId,
             settlementId,
-            SiegeTerminationRole.AttackerLeader);
+            SiegeTerminationRole.AttackerLeader,
+            startingMenu: "menu_siege_strategies");
         SetMockPlayerEncounter(client);
 
         MockMission mission = null;
@@ -588,7 +634,8 @@ public class SiegeDisconnectTests : SiegeTestBase
             mainPartyId,
             leaderPartyId,
             settlementId,
-            SiegeTerminationRole.None);
+            SiegeTerminationRole.None,
+            startingMenu: "menu_siege_strategies");
 
         using var fixture = new MissionEngineFixture();
         MockMission mission = null;
@@ -626,7 +673,8 @@ public class SiegeDisconnectTests : SiegeTestBase
         string mainPartyId,
         string leaderPartyId,
         string settlementId,
-        SiegeTerminationRole role)
+        SiegeTerminationRole role,
+        string startingMenu)
     {
         client.Call(() =>
         {
@@ -648,7 +696,7 @@ public class SiegeDisconnectTests : SiegeTestBase
             var gameStateManager = Game.Current.GameStateManager;
             var mapState = gameStateManager.CreateState<MapState>();
             var menuContext = ObjectHelper.SkipConstructor<MenuContext>();
-            menuContext.GameMenu = new GameMenu("menu_siege_strategies");
+            menuContext.GameMenu = new GameMenu(startingMenu);
             mapState._menuContext = menuContext;
             gameStateManager._gameStates.Add(mapState);
         });

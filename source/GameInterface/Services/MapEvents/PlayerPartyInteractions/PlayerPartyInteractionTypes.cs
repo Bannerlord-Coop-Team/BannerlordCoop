@@ -55,7 +55,20 @@ public enum PlayerPartyInteractionVassalUnavailableReason
     TargetIsNotKingdomLeader,
     InitiatorHasNoClan,
     InitiatorIsInKingdom,
-    InitiatorClanTierTooLow
+    InitiatorClanTierTooLow,
+    KingdomFull
+}
+
+// Why the server refused a trade both players accepted.
+public enum PlayerPartyTradeRefusedReason
+{
+    None,
+    PartyMissing,
+    LastShipAtSea,
+    MarriageUnavailable,
+    BloodFeudLeaderChanged,
+    BloodFeudEnded,
+    Error
 }
 
 public enum PlayerPartyInteractionMercenaryUnavailableReason
@@ -70,7 +83,8 @@ public enum PlayerPartyInteractionMercenaryUnavailableReason
     ClanIsInKingdom,
     TargetHasNoKingdom,
     IsAtWarWithTarget,
-    IncompatibleWars
+    IncompatibleWars,
+    KingdomFull
 }
 public enum PlayerPartyInteractionProposal
 {

@@ -1,10 +1,11 @@
 # Porting co-op to Bannerlord v1.5.x
 
-This page records what changed between Bannerlord v1.4.8 and v1.5.7 (the branch was ported to v1.5.3,
-then v1.5.4, built unchanged on v1.5.5, was ported to v1.5.6, and now builds against v1.5.7) and how
-co-op follows it on the
-`bannerlord-1.5.x` branch. `development` stays on v1.4.8. Use it to review the port, and as a
-checklist when porting other code that runs against the game, such as the dedicated server. The
+This page records what changed between Bannerlord v1.4.8 and v1.5.7 and how co-op adapted on the
+`bannerlord-1.5.x` branch. The branch was ported to v1.5.3, then v1.5.4, built unchanged on v1.5.5,
+was ported to v1.5.6, and then built against v1.5.7. `development` builds against the game version
+in the [CI image tag](../../.github/workflows/pull_request.yml). Use this page to review the port
+and as a checklist when porting other code that runs against the game, such as the dedicated
+server. The
 epic #3836 tracks the v1.5 work that remains. Each port commit body lists its changes.
 
 ## Engine changes and how co-op follows them
@@ -77,7 +78,8 @@ epic #3836 tracks the v1.5 work that remains. Each port commit body lists its ch
 
 - Executions moved into `ExecutionCampaignBehavior` with a blood feud system, and
   `CharacterRelationCampaignBehavior` no longer handles hero deaths. `ExecutionCampaignBehavior` runs
-  on the server only (`DisableExecutionCampaignBehavior.cs`).
+  on the server only with its blood feuds kept per player in the co-op session
+  (`ExecutionCampaignBehaviorInterface.cs`), and each client mirrors its own feuds into its clans.
 - Several vanilla methods co-op re-implements changed; the port follows them (stealth equipment in
   heir selection, aging and execution marks, kingdom discontinuation, companion removal, companion
   party top-up, execution scenes, blood feud prisoner sales).
@@ -161,7 +163,7 @@ every role (below).
   (`ShipMainPartyPatches.cs`, `ShipPiecesPatches.cs`).
 - `TraitLevelingHelper.OnLordExecuted` is gone; the honor and mercy loss comes from
   `ExecutionCampaignBehavior` starting a blood feud for the main hero, so the `KillCharacterAction`
-  replacement charges a player killer itself (`ApplyExecutionTraitPenalty`).
+  replacement charges a player killer itself, once per feud (`ApplyExecutionTraitPenalty`).
 - `MapTrackerManager.Refresh(party)` adds or removes the tracker (`PlayerMapTracking.cs`).
   `castle_outside` has its own `castle_outside_on_init`, which `SavedMenuLoadPatch.cs` also reads.
 - `MapEventSide` gained ship lists created by field initializers and `OnLoad`, so
@@ -237,11 +239,10 @@ are registered later, at `CampaignReady` (`MapScreen.OnInitialize`), through
 
 ## Known gaps
 
-- Blood feuds are keyed on the player clan, so executions are disabled (`DisableExecutionCampaignBehavior`)
-  and saved feuds are cleared on load (`BloodFeudRepairPatch`) until #3851 tracks them per player.
 - Empty clan parties are keyed on the local main hero. They run on the server only and are not
   multiplayer-aware yet.
-- Naval (War Sails) content stays unsupported, including the set sail and disembark leave paths.
+- War Sails v1.3.7 builds and loads on v1.5.7 (#4602), but sea play hasn't been checked live on v1.5.7
+  yet. Ferries (#4604), hits on another player's ropes (#4607) and naval incidents (#4608) stay off.
 - v1.5 leaves a `BattleWreckage` after a field battle with a winner and at least 15 casualties: a battle
   site on land, a wreckage at sea. `BattleWreckageCampaignBehavior` is disabled on the server and on
   clients (`BattleWreckageCampaignBehaviorPatches`). Co-op's `MBObjectBasePatches.StringIdPrefix` drops
@@ -337,8 +338,6 @@ are registered later, at `CampaignReady` (`MapScreen.OnInitialize`), through
   `LocationPointUseLifecycle`); it needs a two-client tavern check.
 - `CoopTroopSupplier.OnTroopScoreHit` is an empty method nothing calls, still with the v1.5.6
   parameters.
-- N executions from one clan cost N penalties, where vanilla charges once per blood feud; per player
-  feud state does not exist (#3851), and v1.4.8 also charged each execution.
 - Not done yet: a live session with a listen-server host and two clients. CI builds and tests on the
   `bannerlordcoop:v1.5.7` image, which every workflow on this branch pins.
 

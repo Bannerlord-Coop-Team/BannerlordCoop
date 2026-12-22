@@ -58,6 +58,9 @@ public class NavalMigrationReserveFielder : INavalMigrationReserveFielder
 
         foreach (var side in Sides)
         {
+            // Reserve exists only after a host change, so skip the afloat-hull scan when nothing is pending or held.
+            if (pending[(int)side].Count == 0 && !reinforcementFielder.HasMigrationReserve(side)) continue;
+
             var hulls = AfloatHostHulls(side);
             if (hulls.Count == 0) continue;
 
@@ -116,6 +119,10 @@ public class NavalMigrationReserveFielder : INavalMigrationReserveFielder
     {
         var origins = waiting.Where(matches).ToList();
         if (origins.Count == 0) return 0;
+
+        // Recovered troops can be in the new battle host's army, but their AI hull still belongs to the fleet team.
+        foreach (var origin in origins)
+            origin.ForceIndependentTeam();
 
         int added = engine.AddHullReserve(ship.Hull, origins);
         var queued = new HashSet<CoopAgentOrigin>(origins.Take(added));

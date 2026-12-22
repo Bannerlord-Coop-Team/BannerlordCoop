@@ -29,9 +29,13 @@ public sealed class MockMission
     public int InitialPlayerBuildCount { get; private set; }
     public PartyBase MainParty { get; set; }
     public float DamageToPlayerMultiplier { get; set; } = 1f;
+    /// <summary>What <c>Mission.CurrentTime</c> returns for this shell.</summary>
+    public float CurrentTime { get; set; }
     public bool EndMissionCalled { get; set; }
+    public Agent NearbyAgent { get; set; }
     public int AgentFleeingCalls { get; set; }
     public Agent LastFleeingAgent { get; set; }
+    public Formation LastFleeingFormation { get; set; }
     private bool deploymentInProgress;
     public bool DeploymentInProgress
     {
@@ -108,6 +112,8 @@ public sealed class MockMission
         Shell = ObjectHelper.SkipConstructor<Mission>();
         typeof(Mission).GetField("<MissionBehaviors>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)
             .SetValue(Shell, new List<MissionBehavior>());
+        typeof(Mission).GetField("<MissionLogics>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)
+            .SetValue(Shell, new List<MissionLogic>());
         Teams = new Mission.TeamCollection(Shell);
         ByShell.AddOrUpdate(Shell, this);
     }
@@ -154,6 +160,10 @@ public sealed class MockMission
     public bool CloneSpawnEquipmentOnSpawn { get; set; }
 
     public bool DismountRiderOnNextBlow { get; set; }
+
+    /// <summary>While true, <see cref="Mission.SpawnTroop"/> spawns the troop on its side's team instead of reading
+    /// a spawn frame from the scene.</summary>
+    public bool SpawnTroopsOnTeams { get; set; }
 
     /// <summary>Headless replacement for <see cref="Mission.SpawnAgent"/>: mints a skip-ctor agent, mirrors the
     /// build data, assigns a mission-local index, and tracks it.</summary>

@@ -1,4 +1,5 @@
 ﻿using Common.Logging;
+using GameInterface.Services.Save.Data;
 using Serilog;
 using System;
 using System.IO;
@@ -13,9 +14,11 @@ namespace GameInterface.Services.Heroes.Interfaces;
 public interface ISaveInterface : IGameAbstraction
 {
     SaveResults SaveCurrentGame();
+
+    /// <summary>Returns the written campaign and its sidecar. Success only requires the campaign file.</summary>
     SaveResults SaveCurrentGameToFile(string saveName);
-    byte[] ReadSaveFile(string fileName);
-    void DeleteSaveFile(string fileName);
+
+    bool SaveFileExists(string fileName);
 
     /// <summary>True when a campaign's SaveHandler can take a queued save.</summary>
     bool CanQueueSave { get; }
@@ -65,29 +68,36 @@ internal class SaveInterface : ISaveInterface
         if (string.IsNullOrWhiteSpace(saveName))
             throw new ArgumentException("Save name cannot be empty.", nameof(saveName));
 
+        var files = new SaveFileNames(saveName);
+        // GameSaved subscriber failures do not fail the campaign save, so discard the previous sidecar first.
+        DeleteSaveFile(files.SidecarFileName);
+
         var saveDriver = new FileDriver();
         var result = SaveCurrentGame(saveName, saveDriver);
         if (!result.Success) return result;
 
-        var data = ReadSaveFile(saveName + ".sav");
+        var data = ReadSaveFile(files.CampaignFileName);
         if (data == null || data.Length == 0) return ReportSaveFailure("saved game file");
 
-        return new SaveResults(true, data, result.CampaignId);
+        // The dedicated server file helper can throw on reads. Reports can still attach the campaign.
+        try
+        {
+            return new SaveResults(true, data, result.CampaignId, ReadSaveFile(files.SidecarFileName));
+        }
+        catch (Exception exception)
+        {
+            return new SaveResults(true, data, result.CampaignId, null, exception);
+        }
     }
 
-    public byte[] ReadSaveFile(string fileName)
+    public bool SaveFileExists(string fileName) =>
+        FileHelper.FileExists(FileDriver.GetSaveFilePath(fileName));
+
+    private static byte[] ReadSaveFile(string fileName) =>
+        FileHelper.GetFileContent(FileDriver.GetSaveFilePath(fileName));
+
+    private static void DeleteSaveFile(string fileName)
     {
-        if (string.IsNullOrWhiteSpace(fileName))
-            throw new ArgumentException("File name cannot be empty.", nameof(fileName));
-
-        return FileHelper.GetFileContent(FileDriver.GetSaveFilePath(fileName));
-    }
-
-    public void DeleteSaveFile(string fileName)
-    {
-        if (string.IsNullOrWhiteSpace(fileName))
-            throw new ArgumentException("File name cannot be empty.", nameof(fileName));
-
         var path = FileDriver.GetSaveFilePath(fileName);
         FileHelper.DeleteFile(path);
         // FileHelper discards the platform helper's deletion result.
@@ -181,10 +191,17 @@ public class SaveResults
     public bool Success { get; }
     public byte[] Data { get; }
     public string CampaignId { get; }
-    public SaveResults(bool success, byte[] data, string saveId)
+    public byte[] SidecarData { get; }
+    public bool HasSidecar => SidecarData != null && SidecarData.Length > 0;
+    /// <summary>The read failure when the campaign was saved but its sidecar could not be read.</summary>
+    public Exception SidecarReadError { get; }
+
+    public SaveResults(bool success, byte[] data, string saveId, byte[] sidecarData = null, Exception sidecarReadError = null)
     {
         Success = success;
         Data = data;
         CampaignId = saveId;
+        SidecarData = sidecarData;
+        SidecarReadError = sidecarReadError;
     }
 }

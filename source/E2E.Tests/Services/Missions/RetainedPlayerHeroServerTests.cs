@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.TroopSupply;
@@ -36,8 +36,8 @@ public class RetainedPlayerHeroServerTests : MissionTestEnvironment
         Server.Call(() =>
         {
             var players = Server.Resolve<IPlayerManager>();
-            players.SetPeer("holder", clients[0].NetPeer);
-            players.SetPeer("returner", clients[1].NetPeer);
+            players.BindRegisteredPeer("holder", clients[0].NetPeer);
+            players.BindRegisteredPeer("returner", clients[1].NetPeer);
         });
         EnterBattle(clients[0], battleId);
         if (variant == "before-mission-ready")

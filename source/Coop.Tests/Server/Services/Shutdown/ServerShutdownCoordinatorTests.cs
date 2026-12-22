@@ -47,8 +47,8 @@ public class ServerShutdownCoordinatorTests : IDisposable
 
     public ServerShutdownCoordinatorTests()
     {
-        connections.Setup(collection => collection.GetEnumerator())
-            .Returns(() => connectionList.ToList().GetEnumerator());
+        connections.Setup(collection => collection.GetSnapshot())
+            .Returns(() => connectionList.ToArray());
         terminator.Setup(value => value.Disconnect(It.IsAny<NetPeer>(), It.IsAny<string>()))
             .Callback<NetPeer, string>((peer, reason) =>
             {
@@ -136,6 +136,19 @@ public class ServerShutdownCoordinatorTests : IDisposable
 
         Assert.False(joinAdmission.IsOpen);
         Assert.Equal(ServerShutdownPhase.Countdown, coordinator.Phase);
+    }
+
+    [Fact]
+    public void EmptyStopHoldingAdmissionRefusesANewCountdown()
+    {
+        Assert.True(joinAdmission.TryCloseForEmptyStop());
+
+        Assert.False(coordinator.TrySchedule(300, null, out _));
+        Assert.Equal(ServerShutdownPhase.Idle, coordinator.Phase);
+        Assert.Empty(queuedSaves);
+
+        joinAdmission.ReleaseEmptyStop();
+        Assert.True(coordinator.TrySchedule(300, null, out _));
     }
 
     [Fact]

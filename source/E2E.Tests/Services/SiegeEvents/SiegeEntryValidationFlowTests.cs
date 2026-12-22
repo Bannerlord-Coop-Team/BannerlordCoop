@@ -1,10 +1,12 @@
 ﻿using Common;
 using Common.Network;
 using Common.Util;
+using Coop.Core.Client.Services.MobileParties.Handlers;
 using Coop.Core.Client.Services.MobileParties.Messages;
 using GameInterface.Services.MobileParties.Messages;
 using Coop.Core.Client.Services.SiegeEvents.Handlers;
 using Coop.Core.Client.Services.SiegeEvents.Messages;
+using Coop.Core.Server.Services.MobileParties;
 using Coop.Core.Server.Services.MobileParties.Messages;
 using Coop.Core.Server.Services.SiegeEvents.Messages;
 using E2E.Tests.Environment.Instance;
@@ -45,21 +47,8 @@ namespace E2E.Tests.Services.SiegeEvents;
 
 public class SiegeEntryValidationFlowTests : MapEventTestBase
 {
-    private static IReadOnlyList<MethodBase> SiegeCreationDisabledMethods => new[]
-    {
-        AccessTools.Method(
-            typeof(MobileParty),
-            nameof(MobileParty.OnPartyJoinedSiegeInternal)),
-        AccessTools.Method(
-            typeof(BesiegerCamp),
-            nameof(BesiegerCamp.InitializeSiegeEventSide)),
-        AccessTools.Method(
-            typeof(Settlement),
-            nameof(Settlement.InitializeSiegeEventSide)),
-        AccessTools.Method(
-            typeof(ChangeRelationAction),
-            "ApplyInternal"),
-    };
+    private static IEnumerable<MethodBase> SiegeEntryDisabledMethods => SiegeCreationDisabledMethods
+        .Append(AccessTools.Method(typeof(ChangeRelationAction), "ApplyInternal"));
 
     public SiegeEntryValidationFlowTests(ITestOutputHelper output) : base(output)
     {
@@ -72,16 +61,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         var context = CreateEntryContext(client);
         var farPosition = Position(900f, 900f);
 
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(
-                context.PartyId,
-                out var party));
-            using (new AllowedThread())
-            {
-                party.Position = farPosition;
-            }
-        });
+        MoveServerParty(context, farPosition);
 
         client.Call(() => client.Resolve<INetwork>().SendAll(
             new NetworkRequestStartSettlementEncounter(
@@ -287,7 +267,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         var context = CreateEntryContext(client);
         IgnoreEntryResults(client);
 
-        SendBesiegeRequest(client, context, SiegeCreationDisabledMethods);
+        SendBesiegeRequest(client, context, SiegeEntryDisabledMethods);
 
         Assert.True(GetBesiegeApproval().Approved);
         AssertSiegeStarted(context);
@@ -300,7 +280,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         var context = CreateEntryContext(client);
         IgnoreEntryResults(client);
 
-        SendBesiegeRequest(client, context, SiegeCreationDisabledMethods);
+        SendBesiegeRequest(client, context, SiegeEntryDisabledMethods);
 
         SiegeEvent? originalSiege = null;
         Server.Call(() =>
@@ -355,11 +335,11 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
             Assert.True(settlement.SiegeEvent.CanPartyJoinSide(
                 party.Party,
                 BattleSideEnum.Attacker));
-        }, SiegeCreationDisabledMethods);
+        }, SiegeEntryDisabledMethods);
         Server.NetworkSentMessages.Clear();
         IgnoreEntryResults(client);
 
-        SendJoinRequest(client, context, SiegeCreationDisabledMethods);
+        SendJoinRequest(client, context, SiegeEntryDisabledMethods);
 
         var approval = GetJoinApproval();
         Assert.True(approval.Approved);
@@ -391,7 +371,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
                     party.Position = arrivalPosition;
                     party.SetShortTermBehavior(AiBehavior.EngageParty, camp.LeaderParty.Party);
                 }
-            }, SiegeCreationDisabledMethods);
+            }, SiegeEntryDisabledMethods);
         }
         ClearMessages();
 
@@ -424,7 +404,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         client.NetworkSentMessages.Clear();
 
         // Replay the captured native request without the player-local menu continuation.
-        client.Call(() => client.Resolve<INetwork>().SendAll(request), SiegeCreationDisabledMethods);
+        client.Call(() => client.Resolve<INetwork>().SendAll(request), SiegeEntryDisabledMethods);
 
         Assert.True(GetJoinApproval().Approved);
         AssertJoinedSiege(context);
@@ -480,7 +460,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         var context = CreateEntryContext(client);
         foreach (var instance in Clients.Append(Server))
         {
-            instance.Call(() => CreatePresentedTownSiege(instance, context), SiegeCreationDisabledMethods);
+            instance.Call(() => CreatePresentedTownSiege(instance, context), SiegeEntryDisabledMethods);
         }
         ClearMessages();
 
@@ -492,7 +472,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
             Campaign.Current.PlayerEncounter = null;
 
             EncounterManager.StartSettlementEncounter(MobileParty.MainParty, settlement);
-        }, SiegeCreationDisabledMethods);
+        }, SiegeEntryDisabledMethods);
 
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkStartSettlementEncounter>());
 
@@ -511,7 +491,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
             EncounterManager.HandleEncounterForMobileParty(MobileParty.MainParty, 0f);
 
             Assert.Same(encounter, PlayerEncounter.Current);
-        }, SiegeCreationDisabledMethods);
+        }, SiegeEntryDisabledMethods);
 
         Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkStartSettlementEncounter>());
@@ -588,6 +568,68 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
     }
 
     [Fact]
+    public void SettlementArrival_WhileServerPartyIsBehind_RetriesQuietlyUntilServerArrives()
+    {
+        var client = Clients.First();
+        var context = CreateEntryContext(client);
+        long now = 0;
+        client.Resolve<ClientSettlementExitEnterHandler>().Timestamp = () => now;
+        ((SettlementRejectionMessageTracker)Server.Resolve<ISettlementRejectionMessageTracker>()).Timestamp = () => now;
+        long retryDelay = ClientSettlementExitEnterHandler.RejectedEntryRetryTicks;
+        MoveServerParty(context, Position(900f, 900f));
+
+        // The client is at the gate while the server's copy of its party is still on the road.
+        void ArriveAtGate() => client.Call(() =>
+        {
+            var settlement = PrepareClientMenuContext(client, context);
+            client.Resolve<IControllerIdProvider>().SetControllerId("PlayerOne");
+            Campaign.Current.PlayerEncounter = null;
+            EnsureEncounterModel();
+            EngageSettlement(MobileParty.MainParty, settlement, atSea: false);
+
+            EncounterManager.HandleEncounterForMobileParty(MobileParty.MainParty, 0f);
+        }, SiegeEntryDisabledMethods);
+
+        ArriveAtGate();
+
+        Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkSettlementEncounterRejected>());
+        AssertInformationMessage(client, "Unable to enter the settlement: your party is too far from the settlement.");
+
+        ArriveAtGate();
+
+        Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
+
+        now = retryDelay;
+        ArriveAtGate();
+
+        Assert.Equal(2, client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>().Count());
+        Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkSettlementEncounterRejected>().Count());
+        Assert.Single(client.InternalMessages.GetMessages<SendInformationMessage>());
+
+        MoveServerPartyToGate(context);
+        now = 2 * retryDelay;
+        using var activation = new MethodCallRecorder(Priority.Last,
+            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) }));
+        ArriveAtGate();
+
+        Assert.Equal(3, client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>().Count());
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkStartSettlementEncounter>());
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(context.PartyId, out var party));
+            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(context.SettlementId, out var settlement));
+            Assert.Same(settlement, party.CurrentSettlement);
+        });
+        client.Call(() =>
+        {
+            Assert.True(client.ObjectManager.TryGetObject<Settlement>(context.SettlementId, out var settlement));
+            Assert.Same(settlement, PlayerEncounter.EncounterSettlement);
+        });
+        Assert.Equal(new[] { "town_outside" }, activation.MenusFor(client));
+    }
+
+    [Fact]
     public void GenericTownMenu_WithoutBattle_DoesNotRequestEncounterRecovery()
     {
         var client = Clients.First();
@@ -612,6 +654,8 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
     public void RejectedGenericBattleRecovery_RetriesAfterExplicitEntryOrBattleChange(bool explicitEntry, bool differentBattle, bool leaveBattle)
     {
         var client = Clients.First();
+        // A frozen clock never ends a retry wait, so the explicit entry gets out only because a rejected recovery starts none.
+        client.Resolve<ClientSettlementExitEnterHandler>().Timestamp = () => 0;
         var context = CreateEntryContext(client);
         var battle = CreateServerMapEvent();
         var nextBattle = differentBattle ? CreateServerMapEvent() : battle;
@@ -666,7 +710,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
             AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) }));
         using var menuSwitch = new MethodCallRecorder(
             AccessTools.Method(typeof(MenuContext), nameof(MenuContext.SwitchToMenu), new[] { typeof(string) }));
-        var disabledMethods = MapEventDisabledMethods.Concat(SiegeCreationDisabledMethods).ToList();
+        var disabledMethods = MapEventDisabledMethods.Concat(SiegeEntryDisabledMethods).ToList();
         foreach (var instance in Clients.Append(Server))
         {
             instance.Call(() =>
@@ -927,7 +971,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
             {
                 CreatePresentedSiege(party, settlement);
             }
-        }, SiegeCreationDisabledMethods);
+        }, SiegeEntryDisabledMethods);
         Server.NetworkSentMessages.Clear();
         return context;
     }
@@ -1094,6 +1138,19 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
 
     private static CampaignVec2 Position(float x, float y) =>
         new CampaignVec2(new Vec2(x, y), isOnLand: true);
+
+    private void MoveServerParty(EntryContext context, CampaignVec2 position) => Server.Call(() =>
+    {
+        Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(context.PartyId, out var party));
+        using (new AllowedThread()) party.Position = position;
+    });
+
+    private void MoveServerPartyToGate(EntryContext context) => Server.Call(() =>
+    {
+        Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(context.PartyId, out var party));
+        Assert.True(Server.ObjectManager.TryGetObject<Settlement>(context.SettlementId, out var settlement));
+        using (new AllowedThread()) party.Position = settlement.GatePosition;
+    });
 
     private sealed record EntryContext(
         string PartyId,

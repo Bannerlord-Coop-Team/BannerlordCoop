@@ -1,4 +1,5 @@
 ﻿using Common.Commands;
+using Coop.Api.Commands;
 using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
@@ -377,7 +378,7 @@ public class UnstuckCommandServerTests : MapEventTestBase
         Server.Call(() =>
         {
             Server.GetRegisteredObject<Hero>(ids.heroId).SetName(new TextObject(heroName), new TextObject(heroName));
-            Server.Resolve<IPlayerManager>().SetPeer(controllerId, client.NetPeer);
+            Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, client.NetPeer);
         });
 
         client.Call(() =>

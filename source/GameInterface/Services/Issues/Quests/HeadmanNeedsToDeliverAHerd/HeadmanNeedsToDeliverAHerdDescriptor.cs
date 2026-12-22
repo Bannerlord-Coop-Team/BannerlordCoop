@@ -4,23 +4,26 @@ using Issue = TaleWorlds.CampaignSystem.Issues.HeadmanNeedsToDeliverAHerdIssueBe
 
 namespace GameInterface.Services.Issues.Quests.HeadmanNeedsToDeliverAHerd;
 
-internal class HeadmanNeedsToDeliverAHerdDescriptor : IQuestTypeDescriptor
+internal class HeadmanNeedsToDeliverAHerdDescriptor : IQuestTypeDescriptor, ITroopReturnDescriptor
 {
     public Type IssueType => typeof(Issue);
     public ICreationCaptureStrategy CreationCaptureStrategy { get; }
     public IQuestSolutionAcceptStrategy QuestSolutionAcceptStrategy { get; }
     public IAlternativeSolutionAcceptStrategy AlternativeSolutionAcceptStrategy { get; }
     public IFinalizationProofStrategy FinalizationProofStrategy { get; }
+    public ITroopReturnStrategy TroopReturnStrategy { get; }
 
     public HeadmanNeedsToDeliverAHerdDescriptor(
         HeadmanNeedsToDeliverAHerdCreationCaptureStrategy creation,
         HeadmanNeedsToDeliverAHerdQuestSolutionAcceptStrategy accept,
         HeadmanNeedsToDeliverAHerdAlternativeSolutionAcceptStrategy alternative,
-        HeadmanNeedsToDeliverAHerdFinalizationProofStrategy finalization)
+        HeadmanNeedsToDeliverAHerdFinalizationProofStrategy finalization,
+        HeadmanNeedsToDeliverAHerdTroopReturnStrategy troopReturn)
     {
         CreationCaptureStrategy = creation;
         QuestSolutionAcceptStrategy = accept;
         AlternativeSolutionAcceptStrategy = alternative;
         FinalizationProofStrategy = finalization;
+        TroopReturnStrategy = troopReturn;
     }
 }

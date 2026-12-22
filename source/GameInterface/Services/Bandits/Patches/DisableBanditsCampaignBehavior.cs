@@ -21,7 +21,7 @@ internal class BanditSpawnCampaignBehaviorPatches
     {
         // Use default if provided with a negative value
         var multiplier = 1f;
-        if (ModConfigProvider.ModOptions.MaximumLootersMultiplier >= 0)
+        if (ModConfigProvider.ModOptions.MaximumLootersMultiplier >= ModOptionsData.MinimumLooterMultiplier)
             multiplier = ModConfigProvider.ModOptions.MaximumLootersMultiplier;
 
         __result = (int)(__result * multiplier);
@@ -33,7 +33,7 @@ internal class BanditSpawnCampaignBehaviorPatches
     {
         // Use default if provided with a negative value
         var multiplier = 1f;
-        if (ModConfigProvider.ModOptions.MaximumLootersMultiplier >= 0)
+        if (ModConfigProvider.ModOptions.MaximumLootersMultiplier >= ModOptionsData.MinimumLooterMultiplier)
             multiplier = ModConfigProvider.ModOptions.MaximumLootersMultiplier;
 
         __result = (int)(__result * multiplier);
@@ -45,7 +45,7 @@ internal class BanditSpawnCampaignBehaviorPatches
     {
         // Use default if provided with a negative value
         var multiplier = 1f;
-        if (ModConfigProvider.ModOptions.MaximumLootersMultiplier >= 0)
+        if (ModConfigProvider.ModOptions.MaximumLootersMultiplier >= ModOptionsData.MinimumLooterMultiplier)
             multiplier = ModConfigProvider.ModOptions.MaximumLootersMultiplier;
 
         __result *= multiplier;

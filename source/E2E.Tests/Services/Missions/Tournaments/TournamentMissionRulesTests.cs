@@ -1,4 +1,6 @@
 ﻿using Common.Util;
+using E2E.Tests.Environment.MockEngine;
+using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Tournaments;
 using GameInterface.Services.Tournaments.Data;
@@ -11,6 +13,8 @@ using Moq;
 using System.Reflection;
 using SandBox.Missions.MissionLogics;
 using SandBox.Missions.MissionLogics.Arena;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.TournamentGames;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
@@ -20,17 +24,19 @@ namespace E2E.Tests.Services.Missions.Tournaments;
 
 public class TournamentMissionRulesTests
 {
-    private static TournamentContestantData Contestant(
+    internal static TournamentContestantData Contestant(
         string slotId,
         string characterId,
         int seed,
         string controllerId = null,
         bool isHuman = false,
-        bool isReplaced = false)
+        bool isReplaced = false,
+        bool isDisconnected = false)
         => new TournamentContestantData(
-            slotId, characterId, seed, controllerId, slotId, isHuman, isReplaced, false, null);
+            slotId, characterId, seed, controllerId, slotId, isHuman, isReplaced, false, null,
+            isDisconnected: isDisconnected);
 
-    private static TournamentSessionSnapshot Snapshot(
+    internal static TournamentSessionSnapshot Snapshot(
         TournamentContestantData[] contestants,
         TournamentSessionPhase phase = TournamentSessionPhase.LiveMatch,
         long bracketRevision = 4,
@@ -41,17 +47,18 @@ public class TournamentMissionRulesTests
             new TournamentTeamData("red", new[] { "npc" }, 0, false, 1, null),
             new TournamentTeamData("blue", new[] { "human" }, 0, false, 2, null)
         };
+        bool completed = phase == TournamentSessionPhase.Completed;
         var match = new TournamentMatchData(currentMatchId, "round", 1, 1, 1, teams, Array.Empty<string>());
         return new TournamentSessionSnapshot(
             "session", "mission", "town", "scene", "prize",
-            phase, 8, bracketRevision, currentMatchId, "host",
+            phase, 8, bracketRevision, completed ? null : currentMatchId, "host",
             Array.Empty<string>(), contestants, Array.Empty<string>(),
             Array.Empty<TournamentPlayerChoiceData>(),
             new[] { new TournamentRoundData("round", 0, 0, new[] { match }) },
-            0, 0, 0, false, false, null);
+            0, 0, 0, false, completed, null);
     }
 
-    private static TournamentAgentSpawnData Agent(
+    internal static TournamentAgentSpawnData Agent(
         Guid agentId,
         string slotId,
         string characterId,
@@ -62,10 +69,8 @@ public class TournamentMissionRulesTests
         Guid mountId = default,
         string mountCharacterId = "horse-character")
     {
-        // This class runs without a test environment, but the process-wide Harmony patches from earlier
-        // environment-based tests stay applied, and MBObjectBasePatches gates the StringId setter on the
-        // ambient sync policy. AllowedThread makes ItemObject construction run the original regardless of
-        // what container state a previously-run test left behind.
+        // Earlier tests can leave Harmony patches active without a test environment.
+        // Allow ItemObject construction regardless of the ambient sync policy.
         using (new AllowedThread())
         {
             return new TournamentAgentSpawnData(
@@ -191,6 +196,29 @@ public class TournamentMissionRulesTests
         Assert.True(TournamentMatchTransitionRules.RequiresArenaCleanup(previous, updated));
     }
 
+    [Theory]
+    [InlineData(TournamentSessionPhase.LiveMatch, "human", true)]
+    [InlineData(TournamentSessionPhase.SimulatingMatch, "human", true)]
+    [InlineData(TournamentSessionPhase.LiveMatch, "", false)]
+    [InlineData(TournamentSessionPhase.LiveMatch, "earlier-entrant", false)]
+    [InlineData(TournamentSessionPhase.AwaitingChoices, "human", false)]
+    public void CompletedByDisconnect_MatchesFinalEntrantDisconnectState(
+        TournamentSessionPhase previousPhase, string disconnectedSlotId, bool expected)
+    {
+        TournamentContestantData[] Contestants(string disconnectedSlot) => new[]
+        {
+            Contestant("npc", "npc-character", 1),
+            Contestant("human", "human-character", 2, "fighter", true,
+                isDisconnected: disconnectedSlot == "human"),
+            Contestant("earlier-entrant", "earlier-character", 3, "earlier-fighter", true,
+                isDisconnected: disconnectedSlot == "earlier-entrant")
+        };
+        var previous = Snapshot(Contestants(string.Empty), previousPhase);
+        var completed = Snapshot(Contestants(disconnectedSlotId), TournamentSessionPhase.Completed, bracketRevision: 5);
+
+        Assert.Equal(expected, TournamentMatchTransitionRules.CompletedByDisconnect(previous, completed));
+    }
+
     [Fact]
     public void HostRuntime_PreservesLocalHumanOwnerButCorrectsSpectatorPuppets()
     {
@@ -230,6 +258,27 @@ public class TournamentMissionRulesTests
             humanAgentId, manifest, snapshot, "spectator"));
         Assert.True(TournamentRuntimeAuthority.ShouldApplyHostAggregate(
             npcAgentId, manifest, snapshot, "fighter"));
+    }
+
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    public void IsMountOfDepartedRider_OnlyMatchesHorseWhoseRiderIsUnregistered(
+        bool askAboutMount,
+        bool riderRegistered,
+        bool expected)
+    {
+        Guid riderId = Guid.NewGuid();
+        Guid mountId = Guid.NewGuid();
+        var spawn = new TournamentAgentSpawnData(
+            riderId, "human", "human-character", 22, "blue", 2, null, "fighter",
+            null, default, default, 100, mountId, null, 0, null, 90);
+
+        bool result = TournamentRuntimeAuthority.IsMountOfDepartedRider(
+            spawn, askAboutMount ? mountId : riderId, id => riderRegistered && id == riderId);
+
+        Assert.Equal(expected, result);
     }
 
     [Fact]
@@ -292,6 +341,81 @@ public class TournamentMissionRulesTests
     }
 
     [Fact]
+    public void RaiseZeroHealthContestants_BuildsValidManifestWhenContestantHasZeroCampaignHealth()
+    {
+        const int npcCampaignHealth = 63;
+        using var engine = new MissionEngineFixture();
+        TournamentSessionSnapshot snapshot = Snapshot(new[]
+        {
+            Contestant("npc", "npc-character", 11),
+            Contestant("human", "human-character", 22, "host", true)
+        });
+        var objectManager = new ObjectManager(Serilog.Core.Logger.None);
+        var game = ObjectHelper.SkipConstructor<Game>();
+        foreach (TournamentContestantData contestant in snapshot.Contestants)
+        {
+            var hero = ObjectHelper.SkipConstructor<Hero>();
+            hero._health = contestant.IsHuman ? 0 : npcCampaignHealth;
+            var character = ObjectHelper.SkipConstructor<CharacterObject>();
+            character.HeroObject = hero;
+            if (contestant.IsHuman)
+                game.PlayerTroop = character;
+            Assert.True(objectManager.AddExisting(contestant.CharacterId, character));
+        }
+
+        BannerManager.Initialize();
+        var behavior = ObjectHelper.SkipConstructor<CoopTournamentBehavior>();
+        // Hydration reads IsPlayer through Game.Current.PlayerTroop, so hydrate under a game whose player troop is the human contestant.
+        Game previousGame = Game._current;
+        try
+        {
+            Game._current = game;
+            new TournamentNativeBracketHydrator(objectManager).Apply(behavior, snapshot);
+        }
+        finally
+        {
+            Game._current = previousGame;
+        }
+
+        var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
+        fight._currentTournamentAgents = behavior.CurrentMatch.Participants.Select(SpawnTournamentAgent).ToList();
+        fight.RaiseZeroHealthContestants();
+
+        var controllerId = Mock.Of<IControllerIdProvider>(provider => provider.ControllerId == snapshot.HostControllerId);
+        var session = new TournamentMissionSession(controllerId);
+        session.TryApplyState(snapshot.SessionId, snapshot.MissionInstanceId, snapshot.Revision,
+            snapshot.BracketRevision, snapshot.CurrentMatchId, snapshot.HostControllerId, snapshot.SuccessorControllerIds);
+        using var registry = new NetworkAgentRegistry(controllerId);
+        var component = Mock.Of<ICoopMissionComponent>(value => value.AgentRegistry == registry);
+        var builder = new TournamentSpawnManifestBuilder(objectManager, component);
+        TournamentSpawnManifestData manifest = builder.Build(snapshot, behavior, fight, 1, session);
+
+        Assert.NotNull(manifest);
+        Assert.Equal(1f, Assert.Single(manifest.Agents, agent => agent.SlotId == "human").Health);
+        Assert.Equal(npcCampaignHealth, Assert.Single(manifest.Agents, agent => agent.SlotId == "npc").Health);
+    }
+
+    // Headless tests can't run SpawnAgentWithRandomItems, so each mirror agent spawns with its campaign hero's HP.
+    private static Agent SpawnTournamentAgent(TournamentParticipant participant, int index)
+    {
+        var team = ObjectHelper.SkipConstructor<Team>();
+        team.Color = participant.Team.TeamColor;
+        var agent = ObjectHelper.SkipConstructor<Agent>();
+        var mirror = new MirrorAgent
+        {
+            Index = index,
+            Character = participant.Character,
+            Origin = Mock.Of<IAgentOriginBase>(origin => origin.UniqueSeed == participant.Descriptor.UniqueSeed),
+            Team = team,
+            Health = participant.Character.HitPoints,
+            LookDirection = new Vec3(0f, 1f, 0f)
+        };
+        AgentMirror.Bind(agent, mirror);
+        NativeAgentFields.BackForProximityCheck(agent, mirror);
+        return agent;
+    }
+
+    [Fact]
     public void SpawnManifestEquipmentSerialization_DoesNotReadArmorSlotsFromMissionEquipment()
     {
         var builder = new TournamentSpawnManifestBuilder(
@@ -348,6 +472,122 @@ public class TournamentMissionRulesTests
             typeof(PlayerNameplateMissionView),
             typeof(CoopTournamentController)
         }, CoopTournamentLauncher.BehaviorOrder);
+    }
+
+    [Fact]
+    public void IdleTimer_ResetsOnlyOnOpposingContestantContact()
+    {
+        using var engine = new MissionEngineFixture();
+        var red = new MockTeam(BattleSideEnum.Attacker).Shell;
+        var blue = new MockTeam(BattleSideEnum.Defender).Shell;
+        var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
+        fight._match = ObjectHelper.SkipConstructor<TournamentMatch>();
+        Agent fighter = Fighter(red, AgentControllerType.AI);
+        Agent teammate = Fighter(red, AgentControllerType.None);
+        Agent rider = Fighter(blue, AgentControllerType.AI);
+        Agent spectator = Fighter(null, AgentControllerType.None);
+        fight._currentTournamentAgents = new List<Agent> { fighter, teammate, rider };
+
+        Assert.True(AgentMirror.TryGet(fighter, out var fighterState));
+        var mount = ObjectHelper.SkipConstructor<Agent>();
+        AgentMirror.Bind(mount, new MirrorAgent { IsMount = true, RiderAgent = rider });
+
+        void Hit(Agent target, Agent attacker, bool blocked = false) =>
+            fight.OnScoreHit(target, attacker, null, blocked, false, default, default, blocked ? 0f : 5f, 0f, 0f);
+
+        void AdvanceWithoutRetarget()
+        {
+            fight.TickRecovery(CoopTournamentFightMissionController.ReengageAfterSeconds - 1f);
+            Assert.Null(fighterState.TargetAgent);
+        }
+
+        AdvanceWithoutRetarget();
+        Hit(fighter, mount);
+        AdvanceWithoutRetarget();
+        Hit(mount, fighter);
+        AdvanceWithoutRetarget();
+        Hit(fighter, rider, blocked: true);
+        AdvanceWithoutRetarget();
+
+        Hit(fighter, teammate, blocked: true);
+        Hit(fighter, spectator, blocked: true);
+        fight.TickRecovery(1f);
+
+        Assert.Same(rider, fighterState.TargetAgent);
+    }
+
+    [Fact]
+    public void IdleContestants_TargetNearestOpponentOnAnotherTeam()
+    {
+        using var engine = new MissionEngineFixture();
+        var red = new MockTeam(BattleSideEnum.Attacker).Shell;
+        var blue = new MockTeam(BattleSideEnum.Attacker).Shell;
+        var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
+        fight._match = ObjectHelper.SkipConstructor<TournamentMatch>();
+        Agent first = Fighter(red, AgentControllerType.AI);
+        Agent remotePlayer = Fighter(red, AgentControllerType.None);
+        Agent second = Fighter(blue, AgentControllerType.AI);
+        Agent distantOpponent = Fighter(blue, AgentControllerType.AI);
+        fight._currentTournamentAgents = new List<Agent> { first, remotePlayer, distantOpponent, second };
+
+        Assert.True(AgentMirror.TryGet(first, out var firstState));
+        Assert.True(AgentMirror.TryGet(second, out var secondState));
+        Assert.True(AgentMirror.TryGet(remotePlayer, out var playerState));
+        Assert.True(AgentMirror.TryGet(distantOpponent, out var distantOpponentState));
+        playerState.Position = new Vec3(10f, 0f, 0f);
+        distantOpponentState.Position = new Vec3(20f, 0f, 0f);
+
+        fight.TickRecovery(CoopTournamentFightMissionController.ReengageAfterSeconds);
+
+        Assert.Same(second, firstState.TargetAgent);
+        Assert.Same(first, secondState.TargetAgent);
+        Assert.Null(playerState.TargetAgent);
+        Assert.Same(remotePlayer, distantOpponentState.TargetAgent);
+    }
+
+    [Fact]
+    public void SpectatorLeavingDuringFight_OnlyContestantKnockoutsScore()
+    {
+        using var engine = new MissionEngineFixture();
+        BannerManager.Initialize();
+        var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
+        fight.SetAgentRemovalProvider(() => true);
+        fight._match = new TournamentMatch(4, 4, 1, TournamentGame.QualificationMode.TeamScore);
+        fight._currentTournamentAgents = new List<Agent>();
+        for (int seed = 1; seed <= 4; seed++)
+        {
+            fight._match.AddParticipant(new TournamentParticipant(null, new UniqueTroopDescriptor(seed)), true);
+            fight._currentTournamentAgents.Add(Fighter(new MockTeam(BattleSideEnum.Attacker).Shell, AgentControllerType.AI, seed));
+        }
+        fight._aliveTeams = fight._match.Teams.ToList();
+        fight._aliveParticipants = fight._match.Participants.ToList();
+        var spectator = Fighter(null, AgentControllerType.None);
+
+        fight.OnAgentRemoved(spectator, null, AgentState.Routed, default);
+
+        Assert.All(fight._match.Teams, team => Assert.Equal(0, team.Score));
+        Agent knockedOut = fight._currentTournamentAgents[0];
+        Assert.True(AgentMirror.TryGet(knockedOut, out var state));
+        state.IsActive = false;
+        NativeAgentFields.MarkRemoved(knockedOut, AgentState.Unconscious);
+        fight.OnAgentRemoved(knockedOut, fight._currentTournamentAgents[1], AgentState.Unconscious, default);
+
+        Assert.Equal(new[] { 0, 1, 1, 1 }, fight._match.Teams.Select(team => team.Score));
+        Assert.DoesNotContain(knockedOut, fight._currentTournamentAgents);
+    }
+
+    internal static Agent Fighter(Team? team, AgentControllerType controller, int seed = 0)
+    {
+        var agent = ObjectHelper.SkipConstructor<Agent>();
+        var mirror = new MirrorAgent
+        {
+            Team = team!,
+            Controller = controller,
+            Origin = Mock.Of<IAgentOriginBase>(origin => origin.UniqueSeed == seed)
+        };
+        AgentMirror.Bind(agent, mirror);
+        NativeAgentFields.BackForProximityCheck(agent, mirror);
+        return agent;
     }
 
     [Fact]

@@ -1,10 +1,11 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.ObjectManager;
 using Serilog;
@@ -199,19 +200,12 @@ internal class MapEventSideDataHandler : IHandler
         if (!mapEvent.IsRaidHostileAction() || mapEvent.IsActiveSlowVillageRaid())
             return;
 
-        if (MobileParty.MainParty?.MapEvent != mapEvent)
+        // Every client gets every raid's adds, so only a raider attached to this battle switches menus.
+        if (!PlayerEncounter.Current.HasAttachedMainParty(mapEvent))
             return;
 
-        if (PlayerEncounter.Current == null)
-            return;
-
-        var encounterMapEvent = PlayerEncounter.Battle ?? PlayerEncounter.EncounteredBattle ?? MapEvent.PlayerMapEvent;
-        if (encounterMapEvent != mapEvent)
-            return;
-
-        if (Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId != "raiding_village")
-            return;
-
-        GameMenu.SwitchToMenu("encounter");
+        // A defender's add interrupts the looting, so the raider faces it in the encounter menu.
+        if (Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId == "raiding_village")
+            GameMenu.SwitchToMenu("encounter");
     }
 }

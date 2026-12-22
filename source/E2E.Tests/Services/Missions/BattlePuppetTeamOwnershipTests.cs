@@ -4,7 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using E2E.Tests.Environment.MockEngine;
 using E2E.Tests.Util;
@@ -474,7 +474,6 @@ public class BattlePuppetTeamOwnershipTests : MissionTestEnvironment
             var teams = new Mock<IBattleTeamResolver>();
             teams.Setup(t => t.ResolveReplicatedTeam(BattleSideEnum.Defender, false)).Returns(mission.DefenderTeam.Shell);
             var engine = new Mock<INavalShipEngine>();
-            engine.SetupGet(e => e.Hulls).Returns(new List<MissionObject>());
             deployment.SetupGet(d => d.IsTeamSetupOver).Returns(true);
             Formation noFormation = null!;
             engine.Setup(e => e.SpawnForeignHull(It.IsAny<BattleShipSpawnData>(), It.IsAny<Team>(), out noFormation))
@@ -554,7 +553,7 @@ public class BattlePuppetTeamOwnershipTests : MissionTestEnvironment
             teams.Setup(t => t.ResolveReplicatedTeam(BattleSideEnum.Defender, false)).Returns(mission.DefenderTeam.Shell);
             var engine = new Mock<INavalShipEngine>();
             var copy = MissionTestObjects.CreateHull();
-            engine.SetupGet(e => e.Hulls).Returns(new List<MissionObject> { copy });
+            engine.Setup(e => e.ContainsHull(copy)).Returns(true);
             bool initialShipsDeployed = false;
             deployment.SetupGet(d => d.IsTeamSetupOver).Returns(() => initialShipsDeployed);
             Formation noFormation = null!;
@@ -612,10 +611,10 @@ public class BattlePuppetTeamOwnershipTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void FleeingCatchUpRecord_SpawnsPuppetAsRunningAway()
+    public void FleeingCatchUpRecord_SupersedesTheEarlierPendingRegroup()
     {
         using var fixture = new MissionEngineFixture();
-        var (_, partyIds) = SetupCoopBattle("local", "enemy");
+        var (instanceId, partyIds) = SetupCoopBattle("local", "enemy");
         var client = Clients.First();
         var agentId = Guid.NewGuid();
         var characterId = CreateRegisteredObject<CharacterObject>();
@@ -633,20 +632,21 @@ public class BattlePuppetTeamOwnershipTests : MissionTestEnvironment
 
             var deployment = new Mock<IBattleDeploymentCoordinator>();
             deployment.SetupGet(d => d.IsCommitted).Returns(true);
+            var broker = client.Resolve<IMessageBroker>();
             using var applier = new PuppetRoutApplier(
-                client.Resolve<IMessageBroker>(),
+                broker,
                 client.Resolve<ICoopMissionComponent>(),
                 new CasualtyAttributionMap(),
                 new BattleAgentFader());
             using var spawner = new PuppetSpawner(
-                client.Resolve<IMessageBroker>(),
+                broker,
                 client.ObjectManager,
                 client.Resolve<GameInterface.Services.Players.IPlayerManager>(),
                 client.Resolve<ICoopMissionComponent>(),
-                Mock.Of<IBattleSession>(),
+                Mock.Of<IBattleSession>(session => session.InstanceId == instanceId),
                 new CasualtyAttributionMap(),
                 deployment.Object,
-                Mock.Of<IAgentFormationAssigner>(),
+                new AgentFormationAssigner(),
                 new BattleAgentBudget(),
                 client.Resolve<IMissionWeaponDataMapper>(),
                 applier);
@@ -663,14 +663,22 @@ public class BattlePuppetTeamOwnershipTests : MissionTestEnvironment
                 new Equipment(),
                 new BodyProperties(),
                 new MissionEquipmentData(new()),
+                formationIndex: -1,
                 isRunningAway: true);
 
-            client.Resolve<IMessageBroker>().Publish(
-                this, new NetworkSpawnBattleAgents(new[] { record }));
+            broker.Publish(this, new NetworkBattleAgentFormations(instanceId, "host", new[]
+            {
+                new BattleAgentFormationData(agentId, (int)FormationClass.Ranged, 0)
+            }));
+            broker.Publish(this, new NetworkBattleAgentFleeing(agentId, 0));
+            var catchUp = Assert.Single(new BattleAgentSpawnBatchCodec().Encode(new[] { record }, SpawnBatchPurpose.CatchUp));
+            broker.Publish(this, catchUp);
             spawner.DrainPendingPuppets();
+            applier.DrainPendingRouts();
 
             var registry = client.Resolve<INetworkAgentRegistry>();
             Assert.True(registry.TryGetAgentInfo(agentId, out var agentInfo));
+            Assert.Equal(1, mission.AgentFleeingCalls);
             Assert.True(agentInfo.Agent.IsRunningAway);
             Assert.True(AgentMirror.TryGet(agentInfo.Agent, out var mirror));
             Assert.True(mirror.IsActive);

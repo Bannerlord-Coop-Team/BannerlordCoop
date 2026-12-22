@@ -129,8 +129,7 @@ public class NavalNpcFleetFielder : INavalNpcFleetFielder
             count);
         if (count == 0) return "no ship to field";
 
-        int sidePlayers = NavalSideDeploymentSlots.PlayerCountOf(mapEvent.GetMapEventSide(side).Parties.Select(party => party.Party),
-            party => playerManager.Contains(party.MobileParty));
+        int sidePlayers = NavalSideDeploymentSlots.PlayerCountOf(mapEvent, side, playerManager);
         AssignAndSpawnHulls(mission, shipsLogic, navalLogic, planning, side, team, formations.Take(count).ToList(), ships, parties,
             sidePlayers, work);
         if (work.Hulls.Count == 0) return "no hull spawned";
@@ -296,8 +295,15 @@ public class NavalNpcFleetFielder : INavalNpcFleetFielder
             for (int index = partyIds.Count - 1; index >= 0 && troops.Count < maximum; index--)
             {
                 var origin = supplier.SupplyOneTroopFromParty(partyIds[index]);
-                if (origin == null) partyIds.RemoveAt(index);
-                else troops.Add(origin);
+                if (origin == null)
+                {
+                    partyIds.RemoveAt(index);
+                    continue;
+                }
+
+                // Spawning this crew on PlayerTeam can put it in a shipless formation and crash the naval AI.
+                origin.ForceIndependentTeam();
+                troops.Add(origin);
             }
         }
 

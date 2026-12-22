@@ -1,5 +1,5 @@
-﻿using Common.Commands;
-using Common.Messaging;
+﻿using Coop.Api.Commands;
+using Coop.Api.Messaging;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.PrisonBreaks.Interfaces;
 using GameInterface.Services.PrisonBreaks.Messages;
@@ -71,6 +71,8 @@ internal class PrisonBreakDebugCommands
 
             if (!behaviorInterface.IsHeldIn(hero, settlement))
                 return Failed($"{hero.Name} ({hero.StringId}) did not end up in the {settlement.Name} prison.");
+
+            CampaignEventDispatcher.Instance.OnPrisonersChangeInSettlement(settlement, null, hero, false);
 
             return Succeeded($"{hero.Name} ({hero.StringId}) is now a prisoner in {settlement.Name} ({settlement.StringId}).");
         }

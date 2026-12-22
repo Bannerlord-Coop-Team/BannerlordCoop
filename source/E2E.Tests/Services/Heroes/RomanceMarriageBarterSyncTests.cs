@@ -2,8 +2,10 @@
 using Common.Network;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
+using E2E.Tests.Util;
 using GameInterface.Services.Barters;
 using GameInterface.Services.Barters.Messages;
+using GameInterface.Services.Barters.Patches;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.Players;
@@ -513,6 +515,96 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
         Server.PumpGameThread();
     }
 
+    /// <summary>
+    /// Vanilla lists the counterparty's gold even when they have none, capped at 0, so clicking it
+    /// offers 0 gold. That term moves nothing, so the marriage offer is still sent without it and accepted.
+    /// </summary>
+    [Fact]
+    public void PersonalMarriageBarter_CounterpartyGoldOfferedAtZero_IsSentWithoutItAndAccepted()
+    {
+        const int initialPlayerGold = 1_000_000;
+        const int offeredGold = 500_000;
+
+        var client = Clients.First();
+        var player = CreatePartyWithRegisteredLeader();
+        var counterparty = CreatePartyWithRegisteredLeader();
+        var spouseId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var tracker = Server.Resolve<ConversationPartyTracker>();
+
+        RegisterPlayer(client, player.HeroId, player.MobilePartyId);
+        SetMainHero(player.HeroId);
+        Server.Call(() =>
+        {
+            new GoldBarterBehavior().RegisterEvents();
+
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(counterparty.HeroId, out var counterpartyHero));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(spouseId, out var spouse));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(counterparty.MobilePartyId, out var counterpartyParty));
+
+            playerHero.SetBirthDay(CampaignTime.YearsFromNow(-30f));
+            spouse.SetBirthDay(CampaignTime.YearsFromNow(-25f));
+            playerHero.Occupation = Occupation.Lord;
+            spouse.Occupation = Occupation.Lord;
+            spouse.IsFemale = !playerHero.IsFemale;
+            spouse.Clan = counterpartyHero.Clan;
+            playerHero.Gold = initialPlayerGold;
+            counterpartyHero.Gold = 0;
+            Romance.SetRomanticState(playerHero, spouse, Romance.RomanceLevelEnum.CoupleAgreedOnMarriage);
+            Assert.True(ConversationPartyHold.TryEngage(
+                tracker, client.NetPeer, player.PartyId, counterpartyParty, counterparty.PartyId, engagerIsDefender: true));
+        });
+        TestEnvironment.FlushCoalescer();
+        client.NetworkSentMessages.Clear();
+        Server.NetworkSentMessages.Clear();
+
+        try
+        {
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
+                Assert.True(client.ObjectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var playerParty));
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(counterparty.HeroId, out var counterpartyHero));
+                Assert.True(client.ObjectManager.TryGetObject<MobileParty>(counterparty.MobilePartyId, out var counterpartyParty));
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(spouseId, out var spouse));
+
+                var barter = new BarterData(playerHero, counterpartyHero, playerParty.Party, counterpartyParty.Party, null);
+                var marriage = new MarriageBarterable(playerHero, playerParty.Party, spouse, playerHero);
+                marriage.SetIsOffered(true);
+                barter.AddBarterable<OtherBarterGroup>(marriage, isContextDependent: true);
+                // CurrentAmount = 1 is what BarterItemVM sets on every listed barterable.
+                var playerGold = new GoldBarterable(playerHero, counterpartyHero, playerParty.Party, counterpartyParty.Party, initialPlayerGold) { CurrentAmount = offeredGold };
+                var counterpartyGold = new GoldBarterable(counterpartyHero, playerHero, counterpartyParty.Party, playerParty.Party, 0) { CurrentAmount = 1 };
+                Assert.Equal(0, counterpartyGold.CurrentAmount);
+                foreach (var gold in new[] { playerGold, counterpartyGold })
+                {
+                    gold.SetIsOffered(true);
+                    barter.AddBarterable<GoldBarterGroup>(gold);
+                }
+
+                BarterManager.Instance.BeginPlayerBarter(barter);
+                BarterManager.Instance.ApplyAndFinalizePlayerBarter(playerHero, counterpartyHero, barter);
+            });
+            TestEnvironment.FlushCoalescer();
+
+            var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestMarriageBarter>());
+            var term = Assert.Single(request.Terms);
+            Assert.Equal((int)MarriageBarterTermType.Gold, term.Type);
+            Assert.Equal(player.HeroId, term.OwnerHeroId);
+            Assert.Equal(offeredGold, term.Amount);
+            var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMarriageBarterResult>());
+            Assert.True(result.Accepted, result.Reason);
+            Assert.Equal(initialPlayerGold - offeredGold, result.PlayerGold);
+        }
+        finally
+        {
+            client.Call(MarriageBarterPatch.ClearPendingRequest);
+            Server.Call(() => ConversationPartyHold.EndEngagement(tracker, client.NetPeer));
+        }
+
+        Server.PumpGameThread();
+    }
+
     [Theory]
     [InlineData(Romance.RomanceLevelEnum.Untested)]
     [InlineData(Romance.RomanceLevelEnum.FailedInPracticalities)]
@@ -734,6 +826,86 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
         }
     }
 
+    [Fact]
+    public void MarriageBarter_WithAttachedArmyMember_IsAcceptedUnderTheLeaderHold()
+    {
+        const int initialPlayerGold = 1_000_000;
+        const int offeredGold = 500_000;
+
+        var client = Clients.First();
+        var player = CreatePartyWithRegisteredLeader();
+        var leader = CreatePartyWithRegisteredLeader();
+        var member = CreatePartyWithRegisteredLeader();
+        var spouseId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var tracker = Server.Resolve<ConversationPartyTracker>();
+
+        RegisterPlayer(client, player.HeroId, player.MobilePartyId);
+        SetMainHero(player.HeroId);
+        Server.Call(() =>
+        {
+            new GoldBarterBehavior().RegisterEvents();
+
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(member.HeroId, out var memberHero));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(spouseId, out var spouse));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(leader.MobilePartyId, out var leaderParty));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(member.MobilePartyId, out var memberParty));
+            playerHero.SetBirthDay(CampaignTime.YearsFromNow(-30f));
+            spouse.SetBirthDay(CampaignTime.YearsFromNow(-25f));
+            playerHero.Occupation = Occupation.Lord;
+            spouse.Occupation = Occupation.Lord;
+            spouse.IsFemale = !playerHero.IsFemale;
+            spouse.Clan = memberHero.Clan;
+            playerHero.Gold = initialPlayerGold;
+            memberParty.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leaderParty, Army.ArmyTypes.Patrolling);
+            memberParty.AttachedTo = leaderParty;
+            Romance.SetRomanticState(playerHero, spouse, Romance.RomanceLevelEnum.CoupleAgreedOnMarriage);
+            Assert.True(ConversationPartyHold.TryEngage(
+                tracker, client.NetPeer, player.PartyId, leaderParty, leader.PartyId, engagerIsDefender: false));
+        });
+        Server.NetworkSentMessages.Clear();
+
+        try
+        {
+            var requestId = Guid.NewGuid().ToString("N");
+            client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkAuthorizeMarriageBarter(
+                requestId,
+                member.HeroId,
+                MarriageConversationContext.MapParty,
+                member.PartyId,
+                spouseId,
+                player.HeroId)));
+            client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestMarriageBarter(
+                member.HeroId,
+                MarriageConversationContext.MapParty,
+                member.PartyId,
+                spouseId,
+                player.HeroId,
+                new[]
+                {
+                    new MarriageBarterTerm(
+                        MarriageBarterTermType.Gold,
+                        player.HeroId,
+                        objectId: null,
+                        itemModifierId: null,
+                        itemModifierNull: true,
+                        amount: offeredGold),
+                },
+                requestId)));
+            TestEnvironment.FlushCoalescer();
+
+            var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMarriageBarterResult>());
+            Assert.True(result.Accepted);
+            Assert.Null(result.Reason);
+        }
+        finally
+        {
+            Server.Call(() => ConversationPartyHold.EndEngagement(tracker, client.NetPeer));
+        }
+
+        Server.PumpGameThread();
+    }
+
     private (string HeroId, string MobilePartyId, string PartyId) CreatePartyWithRegisteredLeader()
     {
         var mobilePartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
@@ -758,7 +930,7 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
         const string controllerId = "PlayerOne";
         client.Resolve<IControllerIdProvider>().SetControllerId(controllerId);
         RegisterAsPlayerParty(controllerId, heroId, mobilePartyId);
-        Server.Resolve<IPlayerManager>().SetPeer(controllerId, client.NetPeer);
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, client.NetPeer);
     }
 
     private void SetMainHero(string heroId)

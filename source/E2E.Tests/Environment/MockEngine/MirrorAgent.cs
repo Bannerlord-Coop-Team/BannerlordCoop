@@ -22,13 +22,14 @@ public sealed class MirrorAgent
     public int BloodBurstCalls { get; set; }
     public int OnFleeingCalls { get; set; }
     public bool IsAiPaused { get; set; }
-    public int DeathAction { get; set; } = -1;
+    public bool IsAlarmed { get; set; }
     public Vec3 Position { get; set; }
     public int TeleportToPositionCalls { get; set; }
     public int SetTargetPositionCalls { get; set; }
     public int SetTargetPositionAndDirectionCalls { get; set; }
     public int ClearTargetFrameCalls { get; set; }
     public AgentMovementLockedState MovementLockedState { get; set; }
+    public Agent? TargetAgent { get; set; }
     public Vec2 LastTargetPosition { get; set; }
     public Vec3 LastTargetDirection { get; set; }
     public Vec3 RealGlobalVelocity { get; set; }
@@ -75,10 +76,14 @@ public sealed class MirrorAgent
     public int LastWeaponGuardWriteSequence { get; set; }
     public bool ClearLocomotionFlagsOnContinuousStateWrite { get; set; }
     public Agent.EventControlFlag EventControlFlags { get; set; }
+    public Agent.AIScriptedFrameFlags ScriptedFlags { get; set; }
     public bool CrouchMode { get; set; }
+    public bool IsInWater { get; set; }
     public Agent.GuardMode GuardMode { get; set; } = Agent.GuardMode.None;
     public Agent.ActionCodeType Action0CodeType { get; set; } = Agent.ActionCodeType.Idle;
     public Agent.ActionCodeType Action1CodeType { get; set; } = Agent.ActionCodeType.Idle;
+    public int Action0TypeReads { get; set; }
+    public int Action1TypeReads { get; set; }
     public Agent.ActionStage Action0Stage { get; set; } = Agent.ActionStage.None;
     public Agent.ActionStage Action1Stage { get; set; } = Agent.ActionStage.None;
     public Agent.UsageDirection Action0Direction { get; set; } = Agent.UsageDirection.None;
@@ -106,6 +111,7 @@ public sealed class MirrorAgent
     public float Action1Speed { get; set; } = 1f;
     public int GetCurrentActionSpeedCalls { get; set; }
     public int SetCurrentActionSpeedCalls { get; set; }
+    public bool HasVisualEntity { get; set; } = true;
     public bool HasVisualSkeleton { get; set; }
     public int SkeletonAction0Index { get; set; } = -1;
     public int SkeletonAction1Index { get; set; } = -1;

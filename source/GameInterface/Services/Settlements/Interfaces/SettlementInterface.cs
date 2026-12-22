@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Locations;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MobileParties.Messages.Behavior;
@@ -10,6 +10,7 @@ using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
 
 namespace GameInterface.Services.Settlements.Interfaces;
 
@@ -36,6 +37,9 @@ public interface ISettlementInterface : IGameAbstraction
     /// </summary>
     void StartSettlementEncounter(MobileParty party, Settlement settlement);
 
+    /// <summary>Corrects both sides after replicated settlement entry made the visitor a defender.</summary>
+    void SetEncounterSides(PlayerEncounter encounter, BattleSideEnum playerSide);
+
     /// <summary>
     /// Ends the local player's settlement encounter, leaving the way <paramref name="leaveType"/> describes.
     /// </summary>
@@ -45,6 +49,11 @@ public interface ISettlementInterface : IGameAbstraction
     /// Server-only: puts a party that just left a settlement at sea in its port and replicates the position.
     /// </summary>
     void PartySetSail(MobileParty party, Settlement settlement);
+
+    /// <summary>
+    /// Server-only: leaves the port settlement the party is in and sets sail in front of it, the way vanilla's Set sail option does.
+    /// </summary>
+    void PartyLeaveAndSetSail(MobileParty party);
 
     /// <summary>
     /// Server-only: puts a party ashore at a settlement's gate, anchors its fleet in the port and replicates the position.
@@ -91,7 +100,7 @@ internal class SettlementInterface : ISettlementInterface
         bool wasAtSea = party.IsCurrentlyAtSea;
         EnterSettlementAction.ApplyForParty(party, settlement);
 
-        // Sailing into a town puts the party ashore, which the entering player's client doesn't run itself
+        // Publish the forced position after EnterSettlementAction, so it reaches clients after the docked anchor
         if (ModInformation.IsServer && party.IsCurrentlyAtSea != wasAtSea)
         {
             messageBroker.Publish(this, new PartyBehaviorChangeAttempted(party, forcePosition: true, isCurrentlyAtSea: party.IsCurrentlyAtSea));
@@ -121,7 +130,19 @@ internal class SettlementInterface : ISettlementInterface
         if (PlayerEncounter.Current != null) return;
 
         PlayerEncounter.Start();
-        PlayerEncounter.Current.Init(party.Party, settlementParty, settlement);
+        var encounter = PlayerEncounter.Current;
+        encounter.Init(party.Party, settlementParty, settlement);
+
+        // Replicated entry makes SetupFields treat visitors as defenders. Only the retreat needs a correction on entry.
+        // GetDefaultFaceIdle reads the encountered party's Owner only for defenders, and the retreat has no owning clan.
+        if (settlement.SettlementComponent is RetirementSettlementComponent)
+            SetEncounterSides(encounter, BattleSideEnum.Attacker);
+    }
+
+    public void SetEncounterSides(PlayerEncounter encounter, BattleSideEnum playerSide)
+    {
+        encounter.PlayerSide = playerSide;
+        encounter.OpponentSide = playerSide.GetOppositeSide();
     }
 
     public void PartySetSail(MobileParty party, Settlement settlement)
@@ -131,6 +152,15 @@ internal class SettlementInterface : ISettlementInterface
 
         // SetSailAtPosition writes the position directly, so push it and the sea state to clients
         messageBroker.Publish(this, new PartyBehaviorChangeAttempted(party, forcePosition: true, isCurrentlyAtSea: true));
+    }
+
+    public void PartyLeaveAndSetSail(MobileParty party)
+    {
+        var port = party.CurrentSettlement;
+        if (port == null) return;
+
+        PartyLeaveSettlement(party);
+        PartySetSail(party, port);
     }
 
     public void PartyDisembark(MobileParty party, Settlement settlement)
@@ -152,7 +182,7 @@ internal class SettlementInterface : ISettlementInterface
         var mainParty = MobileParty.MainParty;
         var mapEvent = PlayerEncounter.Battle;
         // Only an encounter that owns the raid must wait for server battle teardown.
-        if (ModInformation.IsClient && mapEvent.IsRaidHostileAction() && !mapEvent.IsFinalized)
+        if (ModInformation.IsClient && mapEvent.IsLiveRaid())
             return;
 
         // Mirror the native leave consequence (game_menu_settlement_leave_on_consequence). The party must
@@ -169,6 +199,12 @@ internal class SettlementInterface : ISettlementInterface
             // Setting sail mirrors NavalTransitionCampaignBehavior.SetSail, which leaves from the port instead
             if (leaveType == SettlementLeaveType.SetSail)
                 mainParty.SetSailAtPosition(leftSettlement.PortPosition);
+            // The ferry leaves from the port at sea, which the server also moves the party to
+            else if (leaveType == SettlementLeaveType.Ferry)
+            {
+                mainParty.Position = leftSettlement.PortPosition;
+                mainParty.IsCurrentlyAtSea = true;
+            }
             else if (leaveType == SettlementLeaveType.Disembark)
                 mainParty.DisembarkToPosition(leftSettlement.GatePosition);
             else

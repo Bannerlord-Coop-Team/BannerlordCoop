@@ -1,6 +1,7 @@
 ﻿using Autofac;
 using Common;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using Common.Util;
@@ -21,6 +22,7 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.SiegeEvents.Patches;
 using HarmonyLib;
+using GameInterface.Services.SiegeEvents;
 using Moq;
 using Missions.Battles;
 using Missions.Messages;
@@ -275,8 +277,8 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 new[] { 1f, 1f, 1f },
                 Array.Empty<SiegeEngineState>(),
                 Array.Empty<SiegeEngineState>(),
-                initiatingPartyId: null,
                 settlementId: "e2e-siege-settlement",
+                woundedEntryPartyId: null,
                 isSallyOut: isSallyOut);
         });
     }
@@ -420,9 +422,9 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         EnterBattle(participants[0], battle.MapEventId);
         EnterBattle(participants[1], battle.MapEventId);
         Server.SimulateMessage(participants[0].NetPeer,
-            new NetworkMissionEntered("attacker", battle.MapEventId));
+            new NetworkMissionEntered("attacker", battle.MapEventId, 0));
         Server.SimulateMessage(participants[1].NetPeer,
-            new NetworkMissionEntered("defender", battle.MapEventId));
+            new NetworkMissionEntered("defender", battle.MapEventId, 0));
         BattleState? finalizedState = null;
         Server.Call(() => Server.Resolve<IMessageBroker>().Subscribe<MapEventFinalized>(
             payload => finalizedState = payload.What.MapEvent.BattleState));
@@ -455,9 +457,9 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         EnterBattle(participants[0], battle.MapEventId);
         EnterBattle(participants[1], battle.MapEventId);
         Server.SimulateMessage(participants[0].NetPeer,
-            new NetworkMissionEntered("attacker", battle.MapEventId));
+            new NetworkMissionEntered("attacker", battle.MapEventId, 0));
         Server.SimulateMessage(participants[1].NetPeer,
-            new NetworkMissionEntered("defender", battle.MapEventId));
+            new NetworkMissionEntered("defender", battle.MapEventId, 0));
         BattleState? finalizedState = null;
         Server.Call(() => Server.Resolve<IMessageBroker>().Subscribe<MapEventFinalized>(
             payload => finalizedState = payload.What.MapEvent.BattleState));
@@ -592,8 +594,8 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 new[] { 1f, 0.5f, 0.25f },
                 new[] { attackerEngineState },
                 new[] { defenderEngineState },
-                battle.AttackerPlayerPartyId,
-                settlementId: missionSettlementId,
+                missionSettlementId,
+                woundedEntryPartyId: battle.AttackerPlayerPartyId,
                 isSallyOut: isSiegeAmbush);
             Assert.Same(attackerEngineState, Assert.Single(snapshot.AttackerEngines));
             Assert.Same(defenderEngineState, Assert.Single(snapshot.DefenderEngines));
@@ -607,7 +609,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 client.Resolve<INetwork>(),
                 client.Resolve<IMapEventLogger>(),
                 client.Resolve<IBattleMissionInitializerResolver>(),
-                null!, Mock.Of<IBattleHostRetentionPolicy>());
+                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
 
             try
             {
@@ -618,8 +620,8 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                     new[] { 1f, 0.5f, 0.25f },
                     Array.Empty<SiegeEngineState>(),
                     Array.Empty<SiegeEngineState>(),
-                    battle.AttackerPlayerPartyId,
-                    settlementId: missionSettlementId,
+                    missionSettlementId,
+                    woundedEntryPartyId: battle.AttackerPlayerPartyId,
                     isSallyOut: isSiegeAmbush));
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
 
@@ -880,7 +882,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 client.Resolve<INetwork>(),
                 client.Resolve<IMapEventLogger>(),
                 resolver,
-                null!, Mock.Of<IBattleHostRetentionPolicy>());
+                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
 
             try
             {
@@ -888,7 +890,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 broker.Publish(this, new NetworkStartAttackMission(
                     battle.MapEventId,
                     new MissionInitializerRecord(expectedScene) { RandomTerrainSeed = 1234 },
-                    battle.AttackerPlayerPartyId));
+                    battle.AttackerPlayerPartyId, woundedEntryPartyId: battle.AttackerPlayerPartyId));
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
 

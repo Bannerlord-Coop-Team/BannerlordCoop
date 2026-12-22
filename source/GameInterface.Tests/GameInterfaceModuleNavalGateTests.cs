@@ -1,6 +1,6 @@
 ﻿using Autofac;
 using Common;
-using GameInterface.AutoSync;
+using Coop.Api.AutoSync;
 using GameInterface.Registry.Auto;
 using GameInterface.Services;
 using GameInterface.Services.AnchorPoints;
@@ -15,6 +15,10 @@ using GameInterface.Services.MapEvents.NavalScenarios;
 #endif
 using GameInterface.Services.MobileParties.Patches;
 using GameInterface.Services.PartyVisuals.Patches;
+using GameInterface.Services.Ferries;
+using GameInterface.Services.Ferries.Handlers;
+using GameInterface.Services.Ferries.Interfaces;
+using GameInterface.Services.Ferries.Patches;
 using GameInterface.Services.Rafts.Commands;
 using GameInterface.Services.Rafts.Handlers;
 using GameInterface.Services.Rafts.Interfaces;
@@ -31,8 +35,8 @@ using GameInterface.Services.SiegeEvents.Handlers;
 using GameInterface.Services.SiegeEvents.Patches;
 using GameInterface.Tests.Services.SiegeEvents;
 using GameInterface.Utils;
-using Common.Commands;
-using Common.Messaging;
+using Coop.Api.Commands;
+using Coop.Api.Messaging;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
@@ -68,6 +72,9 @@ public sealed class GameInterfaceModuleNavalGateTests : IDisposable
         typeof(SiegeBlockadeHandler),
         typeof(PlayerRaftFleetInterface),
         typeof(RaftDebugCommands.StrandOnRaftCoopCommand),
+        typeof(PlayerFerryHandler),
+        typeof(PlayerFerryInterface),
+        typeof(PlayerFerryTracker),
         typeof(BattleShipFateLedger),
         typeof(BattleShipFateApplier),
         typeof(NavalNpcFleetAttemptTracker),
@@ -95,7 +102,8 @@ public sealed class GameInterfaceModuleNavalGateTests : IDisposable
         typeof(ShipMainPartyPatches),
         typeof(ShipPiecesPatches),
         typeof(PlayerRaftFleetPatches),
-        typeof(PlayerRaftVisibilityPatches),
+        typeof(PlayerNavalAutoTravelVisibilityPatches),
+        typeof(PlayerFerryStatePatches),
         typeof(AnchorPointPatches),
         typeof(AnchorPointMenuRefreshPatch),
         typeof(PlayerLandSeaTransitionPatches),
@@ -110,7 +118,6 @@ public sealed class GameInterfaceModuleNavalGateTests : IDisposable
         typeof(SiegeBlockadePatches),
         typeof(MobilePartyBlockadeAnchorPatches),
         typeof(NavalMobilePartyVisualManagerPatches),
-        typeof(CastlePortPatches),
 #if DEBUG
         typeof(NavalEngageResetTracePatch),
 #endif

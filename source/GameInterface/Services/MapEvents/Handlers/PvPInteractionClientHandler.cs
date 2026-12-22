@@ -1,9 +1,11 @@
-﻿using Common;
+﻿using GameInterface.Localization;
+using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Conversations;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MobileParties.Extensions;
@@ -18,6 +20,7 @@ using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.MapEvents.Handlers;
@@ -277,8 +280,7 @@ internal class PvPInteractionClientHandler : IHandler
 
         var encounter = PlayerEncounter.Current;
         if (IsMapEventId(encounter?._mapEvent, message.MapEventId) ||
-            IsMapEventId(GetPlayerEncounterBattle(), message.MapEventId) ||
-            IsMapEventId(GetPlayerEncounterEncounteredBattle(), message.MapEventId))
+            IsMapEventId(encounter?.GetEncounteredBattleOrNull(), message.MapEventId))
         {
             if (IsLocalParty(encounter?._attackerParty))
                 party = encounter._attackerParty;
@@ -347,30 +349,6 @@ internal class PvPInteractionClientHandler : IHandler
     private static string FormatIds(string[] ids)
         => ids == null || ids.Length == 0 ? "<none>" : string.Join(",", ids);
 
-    private static MapEvent GetPlayerEncounterBattle()
-    {
-        try
-        {
-            return PlayerEncounter.Battle;
-        }
-        catch (NullReferenceException)
-        {
-            return null;
-        }
-    }
-
-    private static MapEvent GetPlayerEncounterEncounteredBattle()
-    {
-        try
-        {
-            return PlayerEncounter.EncounteredBattle;
-        }
-        catch (NullReferenceException)
-        {
-            return null;
-        }
-    }
-
     /// <summary>The defender was added to the map event (battle started); drop the popup — the battle menu blocks them now.</summary>
     private void Handle_NetworkHidePvpPopup(MessagePayload<NetworkHidePvpPopup> payload)
     {
@@ -396,13 +374,18 @@ internal class PvPInteractionClientHandler : IHandler
             return;
         }
 
-        var name = string.IsNullOrEmpty(attackerName) ? "Another player" : attackerName;
+        TextObject name = PlayerInteractionTexts.PlayerNameOrFallback(attackerName);
+
+        string title = PlayerInteractionTexts.Title.ToString();
+        string body = new TextObject("{=str_coop_interaction_being_interacted}{PLAYER_NAME} is interacting with you, hold on...")
+            .SetTextVariable("PLAYER_NAME", name)
+            .ToString();
 
         // Button-less popup: the defender cannot dismiss it themselves; it is closed programmatically when the
         // interaction ends or the battle starts. Time stays server-authoritative, so the local game is not paused.
         InformationManager.ShowInquiry(new InquiryData(
-            "Interaction",
-            $"{name} is interacting with you, hold on...",
+            title,
+            body,
             false,
             false,
             string.Empty,

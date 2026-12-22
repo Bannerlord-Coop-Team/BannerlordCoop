@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.Barters;
@@ -15,6 +15,7 @@ using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using GameInterface.Services.SiegeEvents;
 using Helpers;
 using LiteNetLib;
 using Serilog;
@@ -61,6 +62,7 @@ internal class BattleMissionStartHandler : IHandler
     private readonly IBattleTroopReserveBuilder reserveBuilder;
     private readonly IBattleHostRetentionPolicy retentionPolicy;
     private readonly HideoutRaidHandler hideoutRaids;
+    private readonly ISiegeKeepRoster keepRoster;
     private static long attackMissionStartSequence;
 
     // Server-side: the complete mission initializer chosen once per map event and reused for late entrants.
@@ -72,6 +74,9 @@ internal class BattleMissionStartHandler : IHandler
     // mission is open so they load the same scene. Evicted with the terrain seed when the event finalizes.
     private readonly ConcurrentDictionary<string, NetworkStartSiegeMission> siegeMissionSnapshots = new ConcurrentDictionary<string, NetworkStartSiegeMission>();
 
+    // Server-side: the initiator of the first attack start sent to participants, cleared on a new claim or event finalization.
+    private readonly ConcurrentDictionary<string, string> missionInitiators = new ConcurrentDictionary<string, string>();
+
     public BattleMissionStartHandler(
         IMessageBroker messageBroker,
         IObjectManager objectManager,
@@ -81,6 +86,7 @@ internal class BattleMissionStartHandler : IHandler
         IBattleMissionInitializerResolver missionInitializerResolver,
         IBattleTroopReserveBuilder reserveBuilder,
         IBattleHostRetentionPolicy retentionPolicy,
+        ISiegeKeepRoster keepRoster,
         HideoutRaidHandler hideoutRaids = null)
     {
         this.messageBroker = messageBroker;
@@ -92,6 +98,7 @@ internal class BattleMissionStartHandler : IHandler
         this.reserveBuilder = reserveBuilder;
         this.retentionPolicy = retentionPolicy;
         this.hideoutRaids = hideoutRaids;
+        this.keepRoster = keepRoster;
 
         messageBroker.Subscribe<NetworkBattleStartRequest>(Handle_NetworkBattleStartRequest);
         messageBroker.Subscribe<NetworkStartAttackMission>(Handle_NetworkStartAttackMission);
@@ -114,6 +121,7 @@ internal class BattleMissionStartHandler : IHandler
         {
             mapEventMissionInitializers.TryRemove(mapEventId, out _);
             siegeMissionSnapshots.TryRemove(mapEventId, out _);
+            missionInitiators.TryRemove(mapEventId, out _);
         }
     }
 
@@ -198,13 +206,21 @@ internal class BattleMissionStartHandler : IHandler
                     return;
                 }
 
-                // The lords-hall stage is not supported: CurrentSiegeState never advances past OnTheWalls in
-                // co-op (SiegeMissionEndPatches), so this only trips on a save that carried the state in.
+                if (mapEvent.IsNavalBattleWithoutShips(attackerMobileParty))
+                {
+                    Logger.Warning("Rejecting attack mission start for map event {MapEventId}: the requesting party has no ships", payload.What.MapEventId);
+                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
+                    return;
+                }
+
+                // A siege in the lord's hall only opens the keep for the players its locked keep roster seated.
                 // Rejected before the arbiter claim so the event stays open for auto-resolve.
                 operation = "validate siege stage";
-                if (mapEvent.IsSiegeAssault && mapEvent.MapEventSettlement?.CurrentSiegeState == Settlement.SiegeState.InTheLordsHall)
+                bool isLordsHall = mapEvent.IsSiegeKeepStage();
+                if (isLordsHall && !keepRoster.IsAdmitted(mapEvent, attackerMobileParty))
                 {
-                    Logger.Error("Rejecting siege mission for {MapEventId}: lords-hall stage is not supported", payload.What.MapEventId);
+                    Logger.Information("Rejecting keep mission for {MapEventId}: the requester has no place in a locked keep roster",
+                        payload.What.MapEventId);
                     network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
                 }
@@ -246,7 +262,8 @@ internal class BattleMissionStartHandler : IHandler
                 operation = "apply attack hostile-action consequences";
                 ApplyClientAttackHostileConsequences(mapEvent, attackerMobileParty.Party);
 
-                if (isNewMissionClaim)
+                // Wounded players were never seated in the keep, and they stay in the siege to see its result.
+                if (isNewMissionClaim && !isLordsHall)
                 {
                     operation = "remove wounded non-initiating players";
                     if (!RemoveWoundedNonInitiatorParties(
@@ -270,13 +287,23 @@ internal class BattleMissionStartHandler : IHandler
                     reserveBuilder.PrepareMissionReserves(mapEvent, attackerMobileParty);
                 }
 
+                if (isNewMissionClaim)
+                    missionInitiators.TryRemove(payload.What.MapEventId, out _);
+
+                string initiatingPartyId;
+                if (hideoutRaid != null)
+                    initiatingPartyId = hideoutRaid.InitiatingPartyId;
+                else if (!missionInitiators.TryGetValue(payload.What.MapEventId, out initiatingPartyId))
+                    initiatingPartyId = payload.What.AttackerPartyId;
+
                 IMessage missionStartMessage;
                 if (hideoutRaid != null)
                 {
                     var initializer = GetOrCreateMissionInitializerSnapshot(payload.What.MapEventId,
                         () => CreateHideoutMissionInitializer(mapEvent, attackerMobileParty, hideoutRaid));
                     missionStartMessage = new NetworkStartAttackMission(payload.What.MapEventId, initializer,
-                        hideoutRaid.InitiatingPartyId, isHideout: true, hideoutRaid.IsDirectAssault);
+                        initiatingPartyId, woundedEntryPartyId: initiatingPartyId,
+                        isHideout: true, isDirectAssault: hideoutRaid.IsDirectAssault);
                 }
                 // Vanilla flips Siege and SiegeOutside as defenders outside the walls join or leave, so a late
                 // joiner gets the mission kind the battle opened with instead of re-reading the live type.
@@ -287,9 +314,11 @@ internal class BattleMissionStartHandler : IHandler
                     operation = "build siege mission snapshot";
                     // A new claim means no mission is open, so re-read the engine and wall damage the last one wrote
                     // back, keeping the siege kind it opened with.
-                    var snapshot = isNewMissionClaim
-                        ? siegeMissionSnapshots[payload.What.MapEventId] = BuildSiegeMissionSnapshot(payload.What.MapEventId, mapEvent)
-                        : siegeMissionSnapshots.GetOrAdd(payload.What.MapEventId, _ => BuildSiegeMissionSnapshot(payload.What.MapEventId, mapEvent));
+                    if (isNewMissionClaim || !siegeMissionSnapshots.TryGetValue(payload.What.MapEventId, out var snapshot))
+                    {
+                        snapshot = BuildSiegeMissionSnapshot(payload.What.MapEventId, mapEvent);
+                        siegeMissionSnapshots[payload.What.MapEventId] = snapshot;
+                    }
                     // Wounded non-initiators were removed above; the client-side eligibility check remains a fallback.
                     missionStartMessage = new NetworkStartSiegeMission(
                         snapshot.MapEventId,
@@ -297,9 +326,10 @@ internal class BattleMissionStartHandler : IHandler
                         snapshot.WallHitPointRatios,
                         snapshot.AttackerEngines,
                         snapshot.DefenderEngines,
-                        payload.What.AttackerPartyId,
                         snapshot.SettlementId,
-                        snapshot.IsSallyOut);
+                        woundedEntryPartyId: payload.What.AttackerPartyId,
+                        isSallyOut: snapshot.IsSallyOut,
+                        isLordsHall: isLordsHall);
                 }
                 else
                 {
@@ -312,7 +342,7 @@ internal class BattleMissionStartHandler : IHandler
                             GetAtmosphereOnCampaign(mapEvent)));
                     missionStartMessage = new NetworkStartAttackMission(
                         payload.What.MapEventId, missionInitializer,
-                        payload.What.AttackerPartyId);
+                        initiatingPartyId, woundedEntryPartyId: payload.What.AttackerPartyId);
                 }
 
                 operation = "snapshot mission participants";
@@ -327,6 +357,10 @@ internal class BattleMissionStartHandler : IHandler
                 operation = "send battle start reply";
                 network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
                 startAccepted = true;
+                // An empty start must leave the initiator unset for the first start that reaches a participant.
+                bool startsAttackMission = missionStartMessage is NetworkStartAttackMission;
+                if (participants.Count > 0 && startsAttackMission)
+                    missionInitiators.TryAdd(payload.What.MapEventId, initiatingPartyId);
 
                 operation = "send mission start";
                 SendMissionStart(participants, missionStartMessage);
@@ -369,7 +403,8 @@ internal class BattleMissionStartHandler : IHandler
         return mapEvent.FindMapEventParty(party.Party) != null;
     }
 
-    // The connected players in the map event that open the mission; a kept naval host waits for the conclusion instead.
+    // The connected players in the map event that open the mission; a kept naval host waits for the conclusion instead,
+    // and a ship-less player in a naval battle is left out.
     private IReadOnlyList<MissionParticipant> GetMissionParticipants(string mapEventId, MapEvent mapEvent)
     {
         var participants = new List<MissionParticipant>();
@@ -388,6 +423,13 @@ internal class BattleMissionStartHandler : IHandler
 
             if (mapEvent.EventType == MapEvent.BattleTypes.Hideout &&
                 hideoutRaids?.IsAdmitted(mapEvent, party) != true)
+                continue;
+
+            if (mapEvent.IsNavalBattleWithoutShips(party))
+                continue;
+
+            // Walls players without a keep place watch for the result instead.
+            if (keepRoster.IsLocked(mapEvent) && !keepRoster.IsAdmitted(mapEvent, party))
                 continue;
 
             participants.Add(new MissionParticipant(
@@ -595,7 +637,7 @@ internal class BattleMissionStartHandler : IHandler
         {
             LogAttackMissionLifecycle("executing queued open", sequence, message.MapEventId);
             OpenAttackMission(message.MapEventId, message.MissionInitializer,
-                message.InitiatingPartyId, sequence, message.IsHideout, message.IsDirectAssault);
+                message.WoundedEntryPartyId, sequence, message.IsHideout, message.IsDirectAssault);
 
             if (MissionState.Current == null)
                 LoadingWindow.DisableGlobalLoadingWindow();
@@ -619,7 +661,7 @@ internal class BattleMissionStartHandler : IHandler
 
         return new NetworkStartSiegeMission(mapEventId, wallLevel,
             settlement.SettlementWallSectionHitPointsRatioList.ToArray(), attackerEngines, defenderEngines,
-            initiatingPartyId: null, settlementId: settlementId, isSallyOut: mapEvent.IsSiegeAmbush);
+            settlementId, woundedEntryPartyId: null, isSallyOut: mapEvent.IsSiegeAmbush);
     }
 
     private void Handle_NetworkStartSiegeMission(MessagePayload<NetworkStartSiegeMission> payload)
@@ -640,9 +682,9 @@ internal class BattleMissionStartHandler : IHandler
 
             objectManager.TryGetId(MobileParty.MainParty, out var localPartyId);
             if (!ShouldOpenBattleMission(Hero.MainHero?.IsWounded == true, localPartyId,
-                    payload.InitiatingPartyId))
+                    payload.WoundedEntryPartyId))
             {
-                Logger.Information("Not opening {Message}: the local player is wounded and another player started the battle", nameof(NetworkStartSiegeMission));
+                Logger.Information("Not opening {Message}: the local party is not the wounded-entry party", nameof(NetworkStartSiegeMission));
                 return;
             }
 
@@ -667,11 +709,19 @@ internal class BattleMissionStartHandler : IHandler
 
             // The scene is the fixed settlement scene keyed by wall level — no terrain seed on the siege
             // path. Mirrors vanilla CreateSandBoxMissionInitializerRecord; atmosphere is client-local,
-            // same tolerance as the field path.
-            string sceneName = settlement.LocationComplex.GetLocationWithId("center").GetSceneName(payload.WallLevel);
+            // same tolerance as the field path. The keep loads the lord's hall the way vanilla's hall menu does.
+            string locationId = "center";
+            string sceneLevels = Campaign.Current.Models.LocationModel.GetUpgradeLevelTag(payload.WallLevel) + " siege";
+            if (payload.IsLordsHall)
+            {
+                locationId = Extensions.MapEventExtensions.LordsHallLocationId;
+                sceneLevels = "siege";
+            }
+
+            string sceneName = settlement.LocationComplex.GetLocationWithId(locationId).GetSceneName(payload.WallLevel);
             var rec = new MissionInitializerRecord(sceneName)
             {
-                SceneLevels = Campaign.Current.Models.LocationModel.GetUpgradeLevelTag(payload.WallLevel) + " siege",
+                SceneLevels = sceneLevels,
                 DamageToFriendsMultiplier = Campaign.Current.Models.DifficultyModel.GetPlayerTroopsReceivedDamageMultiplier(),
                 DamageFromPlayerToFriendsMultiplier = Campaign.Current.Models.DifficultyModel.GetPlayerTroopsReceivedDamageMultiplier(),
                 PlayingInCampaignMode = true,
@@ -679,9 +729,6 @@ internal class BattleMissionStartHandler : IHandler
                 TerrainType = (int)Campaign.Current.MapSceneWrapper.GetFaceTerrainType(MobileParty.MainParty.CurrentNavigationFace),
                 DecalAtlasGroup = 3,
             };
-
-            var attackerWeapons = SiegeEngineStateConverter.ToMissionWeapons(payload.AttackerEngines);
-            var defenderWeapons = SiegeEngineStateConverter.ToMissionWeapons(payload.DefenderEngines);
 
             if (BattleSpawnConfig.Enabled)
             {
@@ -694,8 +741,18 @@ internal class BattleMissionStartHandler : IHandler
             // counts and never attach the coop behaviors, so a missing launcher is a hard error.
             if (ContainerProvider.TryResolve(out ICoopSiegeBattleLauncher siegeLauncher))
             {
-                var mission = siegeLauncher.OpenCoopSiegeBattle(rec, payload.WallHitPointRatios,
-                    attackerWeapons, defenderWeapons, payload.IsSallyOut);
+                Mission mission;
+                if (payload.IsLordsHall)
+                {
+                    mission = siegeLauncher.OpenCoopLordsHallBattle(rec);
+                }
+                else
+                {
+                    var attackerWeapons = SiegeEngineStateConverter.ToMissionWeapons(payload.AttackerEngines);
+                    var defenderWeapons = SiegeEngineStateConverter.ToMissionWeapons(payload.DefenderEngines);
+                    mission = siegeLauncher.OpenCoopSiegeBattle(rec, payload.WallHitPointRatios,
+                        attackerWeapons, defenderWeapons, payload.IsSallyOut);
+                }
                 if (mission != null)
                     spawnGateEngaged = false; // the attached mission lifecycle owns EndBattle from here
                 else
@@ -812,7 +869,7 @@ internal class BattleMissionStartHandler : IHandler
     }
 
     private void OpenAttackMission(string mapEventId, MissionInitializerRecord missionInitializer,
-        string initiatingPartyId, long sequence, bool isHideout = false, bool isDirectAssault = false)
+        string woundedEntryPartyId, long sequence, bool isHideout = false, bool isDirectAssault = false)
     {
         bool spawnGateEngaged = false;
         try
@@ -832,10 +889,10 @@ internal class BattleMissionStartHandler : IHandler
             }
 
             objectManager.TryGetId(MobileParty.MainParty, out var localPartyId);
-            if (!ShouldOpenBattleMission(Hero.MainHero?.IsWounded == true, localPartyId, initiatingPartyId))
+            if (!ShouldOpenBattleMission(Hero.MainHero?.IsWounded == true, localPartyId, woundedEntryPartyId))
             {
-                Logger.Information("Not opening {Message}: the local player is wounded and another player started the battle", nameof(NetworkStartAttackMission));
-                LogAttackMissionLifecycle("rejected wounded non-initiator", sequence, mapEventId);
+                Logger.Information("Not opening {Message}: the local party is not the wounded-entry party", nameof(NetworkStartAttackMission));
+                LogAttackMissionLifecycle("rejected wounded non-requester", sequence, mapEventId);
                 return;
             }
 
@@ -970,9 +1027,9 @@ internal class BattleMissionStartHandler : IHandler
         return !isNavalMapEvent || navalEnabled;
     }
 
-    internal static bool ShouldOpenBattleMission(bool isPlayerWounded, string localPartyId, string initiatingPartyId)
+    internal static bool ShouldOpenBattleMission(bool isPlayerWounded, string localPartyId, string woundedEntryPartyId)
     {
         return !isPlayerWounded ||
-               (localPartyId != null && string.Equals(localPartyId, initiatingPartyId, StringComparison.Ordinal));
+               (localPartyId != null && string.Equals(localPartyId, woundedEntryPartyId, StringComparison.Ordinal));
     }
 }

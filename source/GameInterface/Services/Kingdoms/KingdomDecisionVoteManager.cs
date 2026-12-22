@@ -2,6 +2,7 @@
 using GameInterface.Configuration;
 using Common.Logging;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Kingdoms.Data;
 using GameInterface.Services.Kingdoms.Extentions;
@@ -51,6 +52,9 @@ namespace GameInterface.Services.Kingdoms
         bool ShouldBlockLocalResolution(DecisionItemBaseVM decisionItem);
         void RegisterDecisionItem(DecisionItemBaseVM decisionItem);
         void UnregisterDecisionItem(DecisionItemBaseVM decisionItem);
+        bool TryGetPendingSettlementDecisionResult(out KingdomDecision decision);
+        bool TryShowPendingSettlementDecisionResult(DecisionItemBaseVM item);
+        bool IsShowingSettlementDecisionResult(DecisionItemBaseVM decisionItem);
         bool HandleVoteRequest(string controllerId, KingdomDecisionVoteData voteData);
         void ApplyRemoteVote(string clanId, KingdomDecisionVoteData voteData);
         bool TryResolveDecision(KingdomDecision decision);
@@ -63,7 +67,8 @@ namespace GameInterface.Services.Kingdoms
             int outcomeIndex,
             bool isPlayerDecision,
             string outcomeKey = null,
-            string notificationText = null);
+            string notificationText = null,
+            KingdomDecision.SupportStatus supportStatus = KingdomDecision.SupportStatus.Equal);
         void CloseDecision(string kingdomId, int decisionIndex);
         void ClearDecisionState(string kingdomId, int decisionIndex);
         void ClearDecisionState(Kingdom kingdom, int decisionIndex);
@@ -89,6 +94,7 @@ namespace GameInterface.Services.Kingdoms
         private readonly IKingdomDecisionOutcomeResolver outcomeResolver;
         private readonly IKingdomDecisionOutcomeOrder outcomeOrder;
         private readonly IKingdomDecisionRoundPresentation roundPresentation;
+        private readonly ISettlementDecisionResultPresentation resultPresentation;
         private readonly Timer votingRoundTimer;
         private int isDisposed;
 
@@ -98,7 +104,8 @@ namespace GameInterface.Services.Kingdoms
             IMessageBroker messageBroker,
             IKingdomDecisionOutcomeResolver outcomeResolver,
             IKingdomDecisionOutcomeOrder outcomeOrder,
-            IKingdomDecisionRoundPresentation roundPresentation)
+            IKingdomDecisionRoundPresentation roundPresentation,
+            ISettlementDecisionResultPresentation resultPresentation)
         {
             this.playerManager = playerManager;
             this.objectManager = objectManager;
@@ -106,6 +113,7 @@ namespace GameInterface.Services.Kingdoms
             this.outcomeResolver = outcomeResolver;
             this.outcomeOrder = outcomeOrder;
             this.roundPresentation = roundPresentation;
+            this.resultPresentation = resultPresentation;
 
             if (ModInformation.IsServer)
             {
@@ -120,6 +128,7 @@ namespace GameInterface.Services.Kingdoms
             ActiveDecisionItems.Clear();
             PendingRemoteVotes.Clear();
             PendingRoundStatuses.Clear();
+            resultPresentation.Reset();
         }
 
         public void RegisterDecision(KingdomDecision decision)
@@ -351,7 +360,7 @@ namespace GameInterface.Services.Kingdoms
         {
             if (decisionItem == null) return null;
 
-            string baseTitle = GetBaseDecisionTitle(decisionItem);
+            string baseTitle = roundPresentation.GetBallotTitle(decisionItem);
             int? remainingSeconds = TryGetRemainingSeconds(decisionItem);
             string title = roundPresentation.FormatTitle(baseTitle, remainingSeconds);
             decisionItem.TitleText = title;
@@ -374,6 +383,8 @@ namespace GameInterface.Services.Kingdoms
         {
             if (decision == null || Clan.PlayerClan == null) return false;
             if (Clan.PlayerClan.Kingdom != decision.Kingdom) return false;
+            // A resolve prompt or kingdom tab can outlive the removal, and a ballot for it can never be sent or closed.
+            if (!IsDecisionUnresolved(decision)) return true;
             if (DecisionStates.TryGetValue(decision, out KingdomDecisionVoteState state) && state.IsResolved) return true;
             return !IsLocalPlayerEligible(decision);
         }
@@ -463,7 +474,8 @@ namespace GameInterface.Services.Kingdoms
 
         public void RegisterDecisionItem(DecisionItemBaseVM decisionItem)
         {
-            if (decisionItem == null || ActiveDecisionItems.Contains(decisionItem)) return;
+            if (decisionItem == null || ActiveDecisionItems.Contains(decisionItem) ||
+                resultPresentation.IsShowing(decisionItem)) return;
 
             KingdomDecision decision = decisionItem.KingdomDecisionMaker?._decision;
             if (decision != null)
@@ -493,6 +505,7 @@ namespace GameInterface.Services.Kingdoms
         {
             if (decisionItem == null) return;
             ActiveDecisionItems.Remove(decisionItem);
+            resultPresentation.StopShowing(decisionItem);
         }
 
         public bool HandleVoteRequest(string controllerId, KingdomDecisionVoteData voteData)
@@ -625,7 +638,8 @@ namespace GameInterface.Services.Kingdoms
             int outcomeIndex,
             bool isPlayerDecision,
             string outcomeKey = null,
-            string notificationText = null)
+            string notificationText = null,
+            KingdomDecision.SupportStatus supportStatus = KingdomDecision.SupportStatus.Equal)
         {
             if (!TryGetDecision(kingdomId, decisionIndex, out KingdomDecision decision))
             {
@@ -633,24 +647,94 @@ namespace GameInterface.Services.Kingdoms
                 return;
             }
             KingdomDecisionVoteState state = GetOrCreateState(decision);
-            var voteData = new KingdomDecisionVoteData(
-                kingdomId,
-                decisionIndex,
-                outcomeIndex,
-                (int)Supporter.SupportWeights.StayNeutral,
-                false,
-                true,
-                outcomeKey);
-            if (!outcomeResolver.TryGetOutcome(voteData, state.Election, objectManager, out DecisionOutcome outcome))
+            bool isSettlementResult = decision is SettlementClaimantDecision;
+            // A repeated fief result would queue a second copy of the same screen.
+            if (isSettlementResult && state.IsResolved) return;
+
+            if (!TryGetResolvedOutcome(state, outcomeIndex, outcomeKey, out DecisionOutcome outcome))
             {
                 PublishDecisionNotification(notificationText);
                 return;
             }
 
             state.IsResolved = true;
+            decision.SupportStatusOfFinalDecision = supportStatus;
             CampaignEventDispatcher.Instance.OnKingdomDecisionConcluded(decision, outcome, isPlayerDecision);
             PublishDecisionNotification(notificationText);
+
+            if (isSettlementResult && IsLocalPlayerEligible(decision))
+            {
+                ShowOrQueueSettlementDecisionResult(state, outcomeKey);
+                return;
+            }
+
             CloseDecision(decision);
+        }
+
+        private void ShowOrQueueSettlementDecisionResult(KingdomDecisionVoteState state, string outcomeKey)
+        {
+            KingdomDecision decision = state.Decision;
+            bool shown = false;
+            foreach (DecisionItemBaseVM item in ActiveDecisionItems.ToArray())
+            {
+                if (!item.IsActive || item.KingdomDecisionMaker._decision != decision) continue;
+                if (!resultPresentation.TryShow(item, outcomeKey))
+                {
+                    LogMissingWinner();
+                    continue;
+                }
+
+                ActiveDecisionItems.Remove(item);
+                shown = true;
+            }
+
+            if (!shown)
+            {
+                resultPresentation.Queue(
+                    decision, outcomeKey,
+                    isEligible: () => IsLocalPlayerEligible(decision),
+                    applyQueuedOutcomes: item => ApplyAuthoritativeOutcomes(state, item),
+                    onMissingWinner: LogMissingWinner);
+            }
+
+            void LogMissingWinner()
+            {
+                Logger.Warning(
+                    "Could not show fief winner {OutcomeKey} on the ballot for {KingdomId} decision {DecisionIndex}",
+                    outcomeKey, state.KingdomId, state.DecisionIndex);
+            }
+        }
+
+        private bool TryGetResolvedOutcome(KingdomDecisionVoteState state, int outcomeIndex, string outcomeKey, out DecisionOutcome outcome)
+        {
+            if (state.Decision is SettlementClaimantDecision)
+            {
+                // A local candidate index can point at a different clan when the ballots differ.
+                if (outcomeResolver.TryGetOutcomeByKey(outcomeKey, state.Election, objectManager, out outcome)) return true;
+
+                Logger.Warning("Could not resolve fief winner {OutcomeKey} for {KingdomId} decision {DecisionIndex}",
+                    outcomeKey, state.KingdomId, state.DecisionIndex);
+                return false;
+            }
+
+            var result = new KingdomDecisionVoteData(state.KingdomId, state.DecisionIndex, outcomeIndex,
+                (int)Supporter.SupportWeights.StayNeutral, isAbstain: false, isFinal: true, outcomeKey: outcomeKey);
+            return outcomeResolver.TryGetOutcome(result, state.Election, objectManager, out outcome);
+        }
+
+        public bool TryGetPendingSettlementDecisionResult(out KingdomDecision decision)
+        {
+            return resultPresentation.TryGetPending(out decision);
+        }
+
+        public bool TryShowPendingSettlementDecisionResult(DecisionItemBaseVM item)
+        {
+            return resultPresentation.TryShowPending(item);
+        }
+
+        public bool IsShowingSettlementDecisionResult(DecisionItemBaseVM decisionItem)
+        {
+            return resultPresentation.IsShowing(decisionItem);
         }
 
         public void ClearDecisionState(string kingdomId, int decisionIndex)
@@ -1034,11 +1118,36 @@ namespace GameInterface.Services.Kingdoms
             return false;
         }
 
-        // With no votes both outcomes tie at zero and the first one, calling or joining the war, would win.
-        private static bool IsUnvotedCallToWar(KingdomDecisionVoteState state)
+        // A round can outlive a succession, so the current ruler becomes the chooser and their final vote
+        // the king's pick, superseding the chooser fixed when the round opened.
+        private void RefreshChooser(KingdomDecisionVoteState state)
         {
-            return (state.Decision is ProposeCallToWarAgreementDecision || state.Decision is AcceptCallToWarAgreementDecision)
-                && !state.FinalVotes.Values.Any(vote => !vote.VoteData.IsAbstain);
+            Clan currentRuler = state.Decision.DetermineChooser();
+            if (currentRuler == null || currentRuler == state.Election._chooser) return;
+
+            state.Election._chooser = currentRuler;
+            state.Election._chosenOutcome = null;
+            if (!state.Decision.IsKingsVoteAllowed) return;
+            if (!TryGetClanId(currentRuler, out string rulerClanId)) return;
+            if (!state.FinalVotes.TryGetValue(rulerClanId, out AppliedKingdomDecisionVote rulerVote) || rulerVote.VoteData.IsAbstain) return;
+            if (!outcomeResolver.TryGetOutcome(rulerVote.VoteData, state.Election, objectManager, out DecisionOutcome rulerOutcome)) return;
+
+            state.Election._chosenOutcome = rulerOutcome;
+        }
+
+        // Vanilla only resolves a decision without the player when an AI rules (NeedsPlayerResolution), so an
+        // unvoted decision under a player ruler (current, as the round can outlive a succession) keeps the status quo.
+        private DecisionOutcome ChooseRoundOutcome(KingdomDecisionVoteState state)
+        {
+            bool isUnvotedPlayerRuledDecision = playerManager.Contains(state.Election._chooser)
+                && state.FinalVotes.Values.All(vote => vote.VoteData.IsAbstain);
+            if (isUnvotedPlayerRuledDecision
+                && outcomeResolver.TryGetStatusQuoOutcome(state.Election, out DecisionOutcome statusQuoOutcome))
+            {
+                return state.Election.ChooseOutcome(statusQuoOutcome);
+            }
+
+            return state.Election.ChooseOutcomeWithCurrentVotes();
         }
 
         private void ResolveDecision(KingdomDecisionVoteState state)
@@ -1046,9 +1155,8 @@ namespace GameInterface.Services.Kingdoms
             if (state.IsResolved) return;
 
             state.IsResolved = true;
-            DecisionOutcome chosenOutcome = IsUnvotedCallToWar(state)
-                ? state.Election.ChooseCallToWarRefusal()
-                : state.Election.ChooseOutcomeWithCurrentVotes();
+            RefreshChooser(state);
+            DecisionOutcome chosenOutcome = ChooseRoundOutcome(state);
             int outcomeIndex = GetOutcomeIndex(chosenOutcome, state.Election);
             outcomeResolver.TryGetOutcomeKey(chosenOutcome, objectManager, out string outcomeKey);
             KingdomDecision.SupportStatus supportStatus = GetSupportStatusOfDecisionOutcome(chosenOutcome);
@@ -1112,7 +1220,8 @@ namespace GameInterface.Services.Kingdoms
                 outcomeIndex,
                 true,
                 outcomeKey,
-                notificationText));
+                notificationText,
+                supportStatus));
 
             // A refused call to war on a player kingdom applies nothing, but native OnShowDecision would still offer it to them.
             if (!TryApplyDeclareWarOutcome(state.Decision, outcomeIndex)
@@ -1945,18 +2054,6 @@ namespace GameInterface.Services.Kingdoms
             return Math.Max(
                 0,
                 (int)Math.Ceiling((state.RoundDeadlineUtc.Value - DateTime.UtcNow).TotalSeconds));
-        }
-
-        private static string GetBaseDecisionTitle(DecisionItemBaseVM decisionItem)
-        {
-            KingdomElection election = decisionItem?.KingdomDecisionMaker;
-            KingdomDecision decision = election?._decision;
-            if (decision == null) return decisionItem.TitleText;
-
-            string baseTitle = election._chooser == Clan.PlayerClan
-                ? decision.GetChooseTitle()?.ToString()
-                : decision.GetSupportTitle()?.ToString();
-            return baseTitle ?? string.Empty;
         }
 
         private void ApplyAuthoritativeOutcomes(KingdomDecisionVoteState state, DecisionItemBaseVM decisionItem = null)

@@ -1,7 +1,11 @@
 ﻿using Common;
 using Common.Logging;
+using GameInterface.Configuration;
+using GameInterface.Services.AnchorPoints.Interfaces;
+using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans;
 using GameInterface.Services.Heroes.Extensions;
+using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.MapEvents.Data;
@@ -14,6 +18,7 @@ using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.Naval;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -39,8 +44,12 @@ internal readonly struct PlayerPartyInteractionOutcome
     public readonly TroopRosterElementData[] ResponderOfferedTroops;
     public readonly bool InitiatorOfferedPeace;
     public readonly bool ResponderOfferedPeace;
+    public readonly bool InitiatorOfferedBloodFeudSettlement;
+    public readonly bool ResponderOfferedBloodFeudSettlement;
     public readonly PlayerPartyMarriageOfferData[] InitiatorOfferedMarriages;
     public readonly PlayerPartyMarriageOfferData[] ResponderOfferedMarriages;
+    public readonly string[] InitiatorOfferedShips;
+    public readonly string[] ResponderOfferedShips;
     public readonly PlayerPartyInteractionProposal Proposal;
     public readonly bool IsHostile;
     public readonly string ActorPartyId;
@@ -68,8 +77,12 @@ internal readonly struct PlayerPartyInteractionOutcome
         ResponderOfferedTroops = session.ResponderOfferedTroops ?? Array.Empty<TroopRosterElementData>();
         InitiatorOfferedPeace = session.InitiatorOfferedPeace;
         ResponderOfferedPeace = session.ResponderOfferedPeace;
+        InitiatorOfferedBloodFeudSettlement = session.InitiatorOfferedBloodFeudSettlement;
+        ResponderOfferedBloodFeudSettlement = session.ResponderOfferedBloodFeudSettlement;
         InitiatorOfferedMarriages = session.InitiatorOfferedMarriages ?? Array.Empty<PlayerPartyMarriageOfferData>();
         ResponderOfferedMarriages = session.ResponderOfferedMarriages ?? Array.Empty<PlayerPartyMarriageOfferData>();
+        InitiatorOfferedShips = session.InitiatorOfferedShips ?? Array.Empty<string>();
+        ResponderOfferedShips = session.ResponderOfferedShips ?? Array.Empty<string>();
         Proposal = session.Proposal;
         IsHostile = session.IsHostile;
         ActorPartyId = actorPartyId;
@@ -89,6 +102,9 @@ internal class PlayerPartyInteractionOutcomeHandler
     private readonly IPlayerMarriageRules playerMarriageRules;
     private readonly IPlayerDivorceRules playerDivorceRules;
     private readonly IPlayerMapTracking mapTracking;
+    private readonly IKingdomClanLimit kingdomClanLimit;
+    private readonly IExecutionCampaignBehaviorInterface executionInterface;
+    private readonly IAnchorPointInterface anchorPointInterface;
 
     public PlayerPartyInteractionOutcomeHandler(
         IObjectManager objectManager,
@@ -97,7 +113,10 @@ internal class PlayerPartyInteractionOutcomeHandler
         IClanLeaveRules clanLeaveRules,
         IPlayerMarriageRules playerMarriageRules,
         IPlayerDivorceRules playerDivorceRules,
-        IPlayerMapTracking mapTracking)
+        IPlayerMapTracking mapTracking,
+        IKingdomClanLimit kingdomClanLimit,
+        IExecutionCampaignBehaviorInterface executionInterface,
+        IAnchorPointInterface anchorPointInterface)
     {
         this.objectManager = objectManager;
         this.kingdomMembershipState = kingdomMembershipState;
@@ -106,14 +125,19 @@ internal class PlayerPartyInteractionOutcomeHandler
         this.playerMarriageRules = playerMarriageRules;
         this.playerDivorceRules = playerDivorceRules;
         this.mapTracking = mapTracking;
+        this.kingdomClanLimit = kingdomClanLimit;
+        this.executionInterface = executionInterface;
+        this.anchorPointInterface = anchorPointInterface;
     }
 
-    public bool Handle(PlayerPartyInteractionOutcome outcome)
+    public bool Handle(PlayerPartyInteractionOutcome outcome, out PlayerPartyTradeRefusedReason tradeRefusedReason)
     {
+        tradeRefusedReason = PlayerPartyTradeRefusedReason.None;
         switch (outcome.OutcomeType)
         {
             case PlayerPartyInteractionOutcomeType.TradeAccepted:
-                return HandleTradeAccepted(outcome);
+                tradeRefusedReason = HandleTradeAccepted(outcome);
+                return tradeRefusedReason == PlayerPartyTradeRefusedReason.None;
             case PlayerPartyInteractionOutcomeType.ClanJoinAccepted:
                 return HandleClanJoinAccepted(outcome);
             case PlayerPartyInteractionOutcomeType.VassalAccepted:
@@ -307,6 +331,11 @@ internal class PlayerPartyInteractionOutcomeHandler
                 outcome.ResponderPartyId);
             return false;
         }
+        if (kingdomClanLimit.RefusesJoin(initiatorClan, targetKingdom, asMercenary: false, ModConfigProvider.ModOptions))
+        {
+            Logger.Warning("Rejected player-party vassalage for clan {ClanId} because kingdom {KingdomId} has maxClansPerKingdom clans", initiatorClan.StringId, targetKingdom.StringId);
+            return false;
+        }
         if (initiatorClan.Kingdom == targetKingdom)
         {
             if (!initiatorClan.IsUnderMercenaryService)
@@ -372,13 +401,13 @@ internal class PlayerPartyInteractionOutcomeHandler
         }
     }
 
-    private bool HandleTradeAccepted(PlayerPartyInteractionOutcome outcome)
+    private PlayerPartyTradeRefusedReason HandleTradeAccepted(PlayerPartyInteractionOutcome outcome)
     {
         try
         {
-            bool result = false;
-            RunOnGameThread(() => result = ApplyAcceptedTrade(outcome), "Apply player-party trade");
-            return result;
+            var refusal = PlayerPartyTradeRefusedReason.Error;
+            RunOnGameThread(() => refusal = ApplyAcceptedTrade(outcome), "Apply player-party trade");
+            return refusal;
         }
         catch (Exception e)
         {
@@ -387,7 +416,7 @@ internal class PlayerPartyInteractionOutcomeHandler
                 outcome.SessionId,
                 outcome.InitiatorPartyId,
                 outcome.ResponderPartyId);
-            return false;
+            return PlayerPartyTradeRefusedReason.Error;
         }
     }
 
@@ -489,23 +518,28 @@ internal class PlayerPartyInteractionOutcomeHandler
             outcome.ResponderPartyId);
             return false;
         }
+        if (kingdomClanLimit.RefusesJoin(initiatorClan, targetKingdom, asMercenary: true, ModConfigProvider.ModOptions))
+        {
+            Logger.Warning("Rejected player-party mercenary for clan {ClanId} because kingdom {KingdomId} has maxClansPerKingdom clans", initiatorClan.StringId, targetKingdom.StringId);
+            return false;
+        }
         int awardMultiplier = outcome.MercenaryAwardMultiplier;
         ChangeKingdomAction.ApplyByJoinFactionAsMercenary(initiatorClan, targetKingdom, default, awardMultiplier, true);
         GainKingdomInfluenceAction.ApplyForJoiningFaction(initiatorClan.Leader, 5f);
         return true;
     }
-    private bool ApplyAcceptedTrade(PlayerPartyInteractionOutcome outcome)
+    private PlayerPartyTradeRefusedReason ApplyAcceptedTrade(PlayerPartyInteractionOutcome outcome)
     {
         if (!objectManager.TryGetObject(outcome.InitiatorPartyId, out PartyBase initiatorParty))
         {
             Logger.Warning("Unable to apply player-party trade: initiator party not found. PartyId={PartyId}", outcome.InitiatorPartyId);
-            return false;
+            return PlayerPartyTradeRefusedReason.PartyMissing;
         }
 
         if (!objectManager.TryGetObject(outcome.ResponderPartyId, out PartyBase responderParty))
         {
             Logger.Warning("Unable to apply player-party trade: responder party not found. PartyId={PartyId}", outcome.ResponderPartyId);
-            return false;
+            return PlayerPartyTradeRefusedReason.PartyMissing;
         }
 
         var initiatorOffer = BuildAcceptedOffer(
@@ -514,26 +548,55 @@ internal class PlayerPartyInteractionOutcomeHandler
             outcome.InitiatorOfferedTroops,
             outcome.InitiatorOfferedGold,
             outcome.InitiatorOfferedFiefs,
-            outcome.InitiatorOfferedPrisoners);
+            outcome.InitiatorOfferedPrisoners,
+            outcome.InitiatorOfferedShips);
         var responderOffer = BuildAcceptedOffer(
             responderParty,
             outcome.ResponderOfferedItems,
             outcome.ResponderOfferedTroops,
             outcome.ResponderOfferedGold,
             outcome.ResponderOfferedFiefs,
-            outcome.ResponderOfferedPrisoners);
+            outcome.ResponderOfferedPrisoners,
+            outcome.ResponderOfferedShips);
+
+        // Either party can have gone to sea, or lost ships in a battle, while the trade was open.
+        if (!PlayerPartyShipBarterable.KeepsShipAtSea(initiatorParty, initiatorOffer.Ships.Count, responderOffer.Ships.Count) ||
+            !PlayerPartyShipBarterable.KeepsShipAtSea(responderParty, responderOffer.Ships.Count, initiatorOffer.Ships.Count))
+        {
+            Logger.Warning("Unable to apply player-party trade: a party at sea would be left without a ship. InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
+                outcome.InitiatorPartyId, outcome.ResponderPartyId);
+            return PlayerPartyTradeRefusedReason.LastShipAtSea;
+        }
 
         // Check marriages before applying anything, otherwise a hero offered as a troop has already moved party and fails the check.
         var marriages = new List<(Hero Hero, Hero Spouse)>();
         if (!TryAddMarriages(initiatorParty, responderParty, outcome.InitiatorOfferedMarriages, marriages) ||
-            !TryAddMarriages(responderParty, initiatorParty, outcome.ResponderOfferedMarriages, marriages)) return false;
+            !TryAddMarriages(responderParty, initiatorParty, outcome.ResponderOfferedMarriages, marriages)) return PlayerPartyTradeRefusedReason.MarriageUnavailable;
+
+        // The leaders or the feud can change while the trade is open, so the trade is refused instead of going through without its settlement
+        var feudRefusal = GetBloodFeudRefusal(outcome, initiatorParty, responderParty, out var feudClans);
+        if (feudRefusal != PlayerPartyTradeRefusedReason.None) return feudRefusal;
 
         ApplyOffer(initiatorParty, responderParty, initiatorOffer);
         ApplyOffer(responderParty, initiatorParty, responderOffer);
 
+        // Where each fleet anchors depends on the ships it ends with, so this runs once both offers have moved theirs.
+        if (initiatorOffer.Ships.Count > 0 || responderOffer.Ships.Count > 0)
+        {
+            anchorPointInterface.ResetAnchorIfNoShips(initiatorParty.MobileParty);
+            anchorPointInterface.ResetAnchorIfNoShips(responderParty.MobileParty);
+            anchorPointInterface.AnchorUnanchoredFleetAtNearestPort(initiatorParty.MobileParty);
+            anchorPointInterface.AnchorUnanchoredFleetAtNearestPort(responderParty.MobileParty);
+        }
+
         if (outcome.InitiatorOfferedPeace && outcome.ResponderOfferedPeace)
         {
             ApplyPeace(initiatorParty, responderParty);
+        }
+
+        if (feudClans.HasValue)
+        {
+            executionInterface.SettleBloodFeudByAgreement(feudClans.Value.Initiator, feudClans.Value.Responder);
         }
 
         foreach (var (hero, spouse) in marriages)
@@ -544,7 +607,29 @@ internal class PlayerPartyInteractionOutcomeHandler
             else
                 MarriageAction.Apply(hero, spouse);
         }
-        return true;
+        return PlayerPartyTradeRefusedReason.None;
+    }
+
+    private PlayerPartyTradeRefusedReason GetBloodFeudRefusal(PlayerPartyInteractionOutcome outcome, PartyBase initiatorParty, PartyBase responderParty, out (Clan Initiator, Clan Responder)? feudClans)
+    {
+        feudClans = null;
+        if (!outcome.InitiatorOfferedBloodFeudSettlement || !outcome.ResponderOfferedBloodFeudSettlement) return PlayerPartyTradeRefusedReason.None;
+
+        if (!PlayerPartyBloodFeudBarterable.TryGetLeaderClans(initiatorParty, responderParty, out var initiatorClan, out var responderClan))
+        {
+            Logger.Warning("Unable to apply player-party trade: a party leader no longer leads their clan, so the blood feud can't be settled. InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
+                outcome.InitiatorPartyId, outcome.ResponderPartyId);
+            return PlayerPartyTradeRefusedReason.BloodFeudLeaderChanged;
+        }
+        if (!executionInterface.CanSettleBloodFeudByAgreement(initiatorClan, responderClan))
+        {
+            Logger.Warning("Unable to apply player-party trade: the blood feud it settles ended before acceptance. InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
+                outcome.InitiatorPartyId, outcome.ResponderPartyId);
+            return PlayerPartyTradeRefusedReason.BloodFeudEnded;
+        }
+
+        feudClans = (initiatorClan, responderClan);
+        return PlayerPartyTradeRefusedReason.None;
     }
 
     private bool TryAddMarriages(PartyBase sourceParty, PartyBase targetParty, PlayerPartyMarriageOfferData[] offeredMarriages, List<(Hero Hero, Hero Spouse)> marriages)
@@ -581,7 +666,11 @@ internal class PlayerPartyInteractionOutcomeHandler
         var responderFaction = PlayerPartyPeaceBarterable.GetMapFaction(responderParty);
         if (initiatorFaction == null || responderFaction == null || initiatorFaction == responderFaction) return;
 
-        MakePeaceAction.Apply(initiatorFaction, responderFaction);
+        // Vanilla reads Hero.MainHero.MapFaction before dispatching the peace event.
+        using (new MainHeroSubstitutionScope(initiatorParty.LeaderHero, initiatorParty.MobileParty))
+        {
+            MakePeaceAction.Apply(initiatorFaction, responderFaction);
+        }
     }
 
     private AcceptedTradeOffer BuildAcceptedOffer(
@@ -590,7 +679,8 @@ internal class PlayerPartyInteractionOutcomeHandler
         TroopRosterElementData[] offeredTroops,
         int offeredGold,
         string[] offeredFiefs,
-        TroopRosterElementData[] offeredPrisoners)
+        TroopRosterElementData[] offeredPrisoners,
+        string[] offeredShips)
     {
         var offer = new AcceptedTradeOffer
         {
@@ -601,8 +691,26 @@ internal class PlayerPartyInteractionOutcomeHandler
         AddTroopTransfers(offer, sourceParty, offeredTroops);
         AddFiefTransfers(offer, sourceParty, offeredFiefs);
         AddPrisonerTransfers(offer, sourceParty, offeredPrisoners);
+        AddShipTransfers(offer, sourceParty, offeredShips);
 
         return offer;
+    }
+
+    // A ship sunk, sold or traded away while the trade was open is left out, like an item no longer in the roster.
+    private void AddShipTransfers(AcceptedTradeOffer offer, PartyBase sourceParty, string[] offeredShips)
+    {
+        foreach (var shipId in offeredShips.Distinct())
+        {
+            // Not TryGetObjectWithLogging, because a ship sunk while the trade was open is expected and not an error.
+            if (!objectManager.TryGetObject(shipId, out Ship ship) || ship.Owner != sourceParty || !PlayerPartyShipBarterable.CanOfferShip(ship))
+            {
+                Logger.Warning("Left an offered ship out of a player-party trade because it no longer exists, changed owner or can no longer be traded. ShipId={ShipId}, PartyId={PartyId}",
+                    shipId, sourceParty.Id);
+                continue;
+            }
+
+            offer.Ships.Add(ship);
+        }
     }
 
     private void AddItemTransfers(AcceptedTradeOffer offer, PartyBase sourceParty, ItemRosterElementData[] offeredItems)
@@ -682,6 +790,14 @@ internal class PlayerPartyInteractionOutcomeHandler
         ApplyTroops(sourceParty, destinationParty, offer.Troops);
         ApplyPrisoners(sourceParty, destinationParty, offer.Prisoners);
         ApplyFiefs(destinationParty, offer.Fiefs);
+        ApplyShips(destinationParty, offer.Ships);
+    }
+
+    // The transfer fires OnShipOwnerChanged, where the figurehead patch removes a figurehead that changes clan, like vanilla.
+    private static void ApplyShips(PartyBase destinationParty, List<Ship> ships)
+    {
+        foreach (var ship in ships)
+            ChangeShipOwnerAction.ApplyByTransferring(destinationParty, ship);
     }
 
     private static void ApplyGold(PartyBase sourceParty, PartyBase destinationParty, int amount)
@@ -863,6 +979,7 @@ internal class PlayerPartyInteractionOutcomeHandler
         public List<TroopTransfer> Troops { get; } = new List<TroopTransfer>();
         public List<Settlement> Fiefs { get; } = new List<Settlement>();
         public List<PrisonerTransfer> Prisoners { get; } = new List<PrisonerTransfer>();
+        public List<Ship> Ships { get; } = new List<Ship>();
     }
 
     private readonly struct ItemRequest

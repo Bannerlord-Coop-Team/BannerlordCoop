@@ -15,6 +15,7 @@ namespace GameInterface.Serialization.External
         {
             "<VersionNo>k__BackingField",
             "<TotalValue>k__BackingField",
+            "<TradeGoodsTotalValue>k__BackingField",
             "<TotalFood>k__BackingField",
             "<NumberOfPackAnimals>k__BackingField",
             "<NumberOfMounts>k__BackingField",
@@ -31,6 +32,23 @@ namespace GameInterface.Serialization.External
         protected override void UnpackInternal()
         {
             base.UnpackFields();
+
+            // An item sent as its id is null here when this peer lacks it, so drop it rather than fail the whole unpack
+            int dropped = 0;
+            for (int i = 0; i < Object._count; i++)
+            {
+                if (Object._data[i].EquipmentElement.Item != null) continue;
+                Object._data[i].Clear();
+                dropped++;
+            }
+
+            if (dropped > 0)
+                Logger.Error("Dropped {Count} item roster elements whose item is missing on this peer", dropped);
+
+            ItemRoster.RemoveZeroCountsFromRoster(Object);
+
+            // The cached totals are excluded above, so rebuild them from _data like vanilla's DeserializeFrom does
+            Object.CalculateCachedStats();
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using ProtoBuf;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CraftingSystem;
@@ -40,19 +40,22 @@ public readonly struct CompleteOrderServer : IEvent
     public readonly ItemObject CraftedItem;
     public readonly Hero CompleterHero;
     public readonly Hero MainHero;
+    public readonly ItemModifier WeaponModifier;
 
     public CompleteOrderServer(
         Town town,
         CraftingOrder craftingOrder,
         ItemObject craftedItem,
         Hero completerHero,
-        Hero mainHero)
+        Hero mainHero,
+        ItemModifier weaponModifier)
     {
         Town = town;
         CraftingOrder = craftingOrder;
         CraftedItem = craftedItem;
         CompleterHero = completerHero;
         MainHero = mainHero;
+        WeaponModifier = weaponModifier;
     }
 }
 

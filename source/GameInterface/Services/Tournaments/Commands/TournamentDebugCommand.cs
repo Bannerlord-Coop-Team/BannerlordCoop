@@ -1,9 +1,11 @@
-﻿using Common.Commands;
+﻿using Coop.Api.Commands;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players;
 using GameInterface.Services.Tournaments.Data;
+using GameInterface.Services.Tournaments.Handlers;
 using GameInterface.Services.Tournaments.Messages;
 using GameInterface.Services.Tournaments.UI;
 using GameInterface.Utils.Commands;
@@ -28,6 +30,81 @@ public class TournamentDebugCommand
         new CoopCommandResult(false, output, "command_failed");
 
 #if DEBUG
+    /// <summary>Resolves a pending tournament match through the server's bracket simulation.</summary>
+    internal sealed class ResolveMatchCoopCommand : ICoopCommand
+    {
+        private readonly ICommandObjectResolver resolver;
+        private readonly IObjectManager objectManager;
+        private readonly ITournamentSessionRegistry sessionRegistry;
+        private readonly ITournamentMatchSimulation simulation;
+
+        public ResolveMatchCoopCommand(
+            ICommandObjectResolver resolver,
+            IObjectManager objectManager,
+            ITournamentSessionRegistry sessionRegistry,
+            ITournamentMatchSimulation simulation)
+        {
+            this.resolver = resolver;
+            this.objectManager = objectManager;
+            this.sessionRegistry = sessionRegistry;
+            this.simulation = simulation;
+        }
+
+        public string Prefix => "coop.debug.tournaments";
+        public string Name => "resolve_match";
+        public string Description => "Simulates the current pending match and advances the tournament.";
+        public CoopCommandSide Side => CoopCommandSide.Server;
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("town", "Town name or id."),
+            new ExpectedArgs("winner_controller", "Guarantee this entrant's team advances if present in this match.", false)
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (!resolver.TryResolveTown(args[0], out var town, out var error))
+                return Failed(error);
+            if (!objectManager.TryGetId(town, out var townId))
+                return Failed($"Town {town.StringId} is not registered.");
+
+            if (!sessionRegistry.TryGetByTown(townId, out var snapshot))
+                return Failed($"Town {town.StringId} has no tournament session.");
+
+            bool hasPendingMatch = snapshot.Phase is TournamentSessionPhase.AwaitingChoices
+                or TournamentSessionPhase.SimulatingMatch;
+            if (!hasPendingMatch)
+                return Failed("The tournament has no pending match.");
+            if (!sessionRegistry.TryGetSimulationInput(snapshot.SessionId, snapshot.Revision, out var input))
+                return Failed("Could not get simulation input for the pending match.");
+            if (!input.HasEnoughEligibleTeams)
+                return Failed($"Forfeits leave only {input.EligibleTeams.Length} eligible teams. The match needs {input.WinnerTeamCount}.");
+
+            string preferredSlotId = null;
+            if (args.Count > 1)
+            {
+                string controllerId = args[1];
+                var contestant = snapshot.Contestants.FirstOrDefault(candidate =>
+                    candidate.ControllerId == controllerId && candidate.IsHuman &&
+                    !candidate.IsReplaced && !candidate.IsDisconnected);
+                if (contestant == null)
+                    return Failed($"No connected contestant for {controllerId}.");
+                preferredSlotId = contestant.SlotId;
+            }
+
+            // Put the preferred entrant's eligible team first, then fill the remaining winner slots in bracket order.
+            var winnerTeamIds = input.EligibleTeams
+                .OrderByDescending(team => team.ParticipantSlotIds.Contains(preferredSlotId))
+                .Take(input.WinnerTeamCount)
+                .Select(team => team.TeamId)
+                .ToArray();
+            var status = simulation.TryResolveMatch(snapshot, input, winnerTeamIds, out var advanced);
+            if (status != TournamentMutationStatus.Applied)
+                return Failed($"The authoritative simulation did not advance the bracket ({status}).");
+
+            return Succeeded($"Resolved {snapshot.CurrentMatchId}. Next match: {advanced.CurrentMatchId ?? "none"}.");
+        }
+    }
+
     private const string DanusticaSettlementId = "town_ES1";
     private static DanusticaTournamentFixture fixture;
 
@@ -38,6 +115,60 @@ public class TournamentDebugCommand
         public TournamentGame CreatedGame;
     }
 #endif
+
+    /// <summary>Asks the client running the live bout to pause its AI contestants until idle recovery runs.</summary>
+    public sealed class StallTournamentAiCoopCommand : ICoopCommand
+    {
+        private readonly ICommandObjectResolver resolver;
+        private readonly IObjectManager objectManager;
+        private readonly ITournamentSessionRegistry sessionRegistry;
+        private readonly IPlayerManager playerManager;
+        private readonly INetwork network;
+
+        public StallTournamentAiCoopCommand(
+            ICommandObjectResolver resolver,
+            IObjectManager objectManager,
+            ITournamentSessionRegistry sessionRegistry,
+            IPlayerManager playerManager,
+            INetwork network)
+        {
+            this.resolver = resolver;
+            this.objectManager = objectManager;
+            this.sessionRegistry = sessionRegistry;
+            this.playerManager = playerManager;
+            this.network = network;
+        }
+
+        public string Prefix => "coop.debug.tournaments";
+        public string Name => "stall_ai";
+        public string Description => "Pause AI contestants in the current bout to test idle recovery.";
+        public CoopCommandSide Side => CoopCommandSide.Server;
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("town", "Town name or id.")
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (!resolver.TryResolveTown(args[0], out var town, out var error))
+                return Failed(error);
+            if (!objectManager.TryGetId(town, out var townId))
+                return Failed($"Town {town.StringId} is not registered.");
+
+            if (!sessionRegistry.TryGetByTown(townId, out var snapshot))
+                return Failed($"Town {town.StringId} has no tournament session.");
+
+            if (snapshot.Phase != TournamentSessionPhase.LiveMatch ||
+                !sessionRegistry.TryGetSpawnManifest(snapshot.SessionId, out var manifest))
+                return Failed("Wait until the tournament fight has started.");
+            if (string.IsNullOrEmpty(snapshot.HostControllerId) ||
+                !playerManager.TryGetPeer(snapshot.HostControllerId, out var peer))
+                return Failed("The client running the tournament is disconnected.");
+
+            network.Send(peer, new NetworkStallTournamentAi(snapshot.SessionId, manifest.MatchId));
+            return Succeeded($"Requested an AI stall in {manifest.MatchId}. Check the tournament host's client log.");
+        }
+    }
 
     public sealed class AddTournamentToTownCoopCommand : ICoopCommand
     {
@@ -319,9 +450,9 @@ public class TournamentDebugCommand
                 controller.RequestJoin(townId, null, 0);
                 return Succeeded($"DANUSTICA_TOURNAMENT_JOIN_REQUESTED townId={townId}|sessionId=none|revision=0");
             }
-            if (snapshot.Phase != TournamentSessionPhase.Preparation)
+            if (snapshot.Phase != TournamentSessionPhase.Preparation && !controller.CanResume(townId))
             {
-                return Failed($"Danustica session {snapshot.SessionId} is in phase {snapshot.Phase}, not Preparation.");
+                return Failed($"Danustica session {snapshot.SessionId} is not open to this player.");
             }
 
             controller.RequestJoin(townId, snapshot.SessionId, snapshot.Revision);
@@ -513,8 +644,13 @@ public class TournamentDebugCommand
                 localChoice = TournamentPlayerChoice.Watch.ToString();
         }
 
-        int humans = snapshot.Contestants.Count(contestant =>
-            contestant.IsHuman && !contestant.IsReplaced);
+        var currentRound = snapshot.Rounds.FirstOrDefault(round =>
+            round.Matches.Any(match => match.MatchId == snapshot.CurrentMatchId));
+        var competitors = snapshot.Contestants
+            .Where(contestant => contestant.IsHuman && !contestant.IsReplaced)
+            .Select(contestant =>
+                $"{contestant.ControllerId}/{contestant.SlotId}/{contestant.CharacterId}/{contestant.IsDisconnected}")
+            .ToArray();
         string choices = string.Join(
             ",",
             snapshot.Choices
@@ -523,9 +659,10 @@ public class TournamentDebugCommand
         output.AppendLine(
             $"session={snapshot.SessionId}|phase={snapshot.Phase}|revision={snapshot.Revision}|" +
             $"bracketRevision={snapshot.BracketRevision}|matchId={snapshot.CurrentMatchId ?? "none"}|" +
-            $"host={snapshot.HostControllerId ?? "none"}|localChoice={localChoice}|humans={humans}|" +
+            $"host={snapshot.HostControllerId ?? "none"}|localChoice={localChoice}|humans={competitors.Length}|" +
             $"spectators={snapshot.SpectatorControllerIds.Length}|ready={snapshot.ReadyCount}|" +
-            $"skip={snapshot.SkipCount}|voters={snapshot.VoterCount}|choices={choices}");
+            $"skip={snapshot.SkipCount}|voters={snapshot.VoterCount}|choices={choices}|" +
+            $"roundIndex={currentRound?.RoundIndex ?? -1}|competitors={string.Join(",", competitors)}");
     }
 
     private static void AppendMissionState(StringBuilder output)
@@ -544,10 +681,14 @@ public class TournamentDebugCommand
                 .Where(name => name.IndexOf("Tournament", StringComparison.OrdinalIgnoreCase) >= 0)
                 .OrderBy(name => name, StringComparer.Ordinal));
         TournamentBehavior tournamentBehavior = mission.GetMissionBehavior<TournamentBehavior>();
+        string mainAgentCharacterId = null;
+        if (mission.MainAgent?.Character is CharacterObject character &&
+            ContainerProvider.TryResolve<IObjectManager>(out var objectManager))
+            objectManager.TryGetId(character, out mainAgentCharacterId);
         output.AppendLine(
             $"mission=active|scene={mission.SceneName}|mode={mission.Mode}|" +
             $"ending={mission.IsMissionEnding}|agents={mission.Agents.Count}|" +
-            $"mainAgent={mission.MainAgent?.Name ?? "none"}|" +
+            $"mainAgent={mission.MainAgent?.Name ?? "none"}|mainAgentCharacterId={mainAgentCharacterId ?? "none"}|" +
             $"nativeBracketReady={IsNativeBracketReady(tournamentBehavior)}|" +
             $"tournamentBehaviors={tournamentBehaviors}");
     }

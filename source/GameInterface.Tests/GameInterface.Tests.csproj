@@ -21,8 +21,7 @@
     <DebugType>full</DebugType>
     <Optimize>false</Optimize>
     <OutputPath>bin\Debug\</OutputPath>
-    <!-- TESTER mirrors GameInterface.csproj so NavalFeatureFlagTests checks the flag against the same constant. -->
-    <DefineConstants>DEBUG;TRACE;TESTER</DefineConstants>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
     <PlatformTarget>x64</PlatformTarget>
@@ -54,6 +53,10 @@
          find it, and in this build that assembly's own output dir is the hit. -->
     <Content Include="..\..\deploy\mod-config.default.json">
       <Link>mod-config.default.json</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="$(BannerlordDir)Modules\SandBox\GUI\Prefabs\Barter\BarterScreen.xml">
+      <Link>BarterScreen.xml</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="$(BannerlordDir)Modules\SandBox\GUI\Prefabs\Clan\ClanMembers.xml">
@@ -170,6 +173,9 @@
     <Reference Include="TaleWorlds.MountAndBlade">
       <HintPath>$(BannerlordDir)bin\Win64_Shipping_Client\TaleWorlds.MountAndBlade.dll</HintPath>
     </Reference>
+    <Reference Include="TaleWorlds.MountAndBlade.GauntletUI">
+      <HintPath>$(BannerlordDir)Modules\Native\bin\Win64_Shipping_Client\TaleWorlds.MountAndBlade.GauntletUI.dll</HintPath>
+    </Reference>
     <Reference Include="TaleWorlds.MountAndBlade.Launcher.Library">
       <HintPath>$(BannerlordDir)bin\Win64_Shipping_Client\TaleWorlds.MountAndBlade.Launcher.Library.dll</HintPath>
     </Reference>
@@ -196,6 +202,7 @@
   </ItemGroup>
   <ItemGroup>
     <Publicize Include="SandBox" />
+    <Publicize Include="SandBox.View:SandBox.View.Map.MapScreen.HandleMouse" />
     <Publicize Include="TaleWorlds.CampaignSystem" />
     <Publicize Include="TaleWorlds.CampaignSystem.ViewModelCollection" />
     <Publicize Include="TaleWorlds.Core" />

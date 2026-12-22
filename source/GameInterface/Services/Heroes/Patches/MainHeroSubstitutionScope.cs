@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
@@ -14,7 +14,7 @@ internal sealed class MainHeroSubstitutionScope : IDisposable
     private readonly Clan previousPlayerFaction;
     private readonly Hero previousResolvedMainHero;
 
-    public MainHeroSubstitutionScope(Hero playerHero, MobileParty playerParty)
+    public MainHeroSubstitutionScope(Hero playerHero, MobileParty playerParty, bool clearPartyIfMissing = false)
     {
         game = Game.Current;
         campaign = Campaign.Current;
@@ -29,7 +29,7 @@ internal sealed class MainHeroSubstitutionScope : IDisposable
             game.PlayerTroop = playerHero.CharacterObject;
         if (campaign != null)
         {
-            if (playerParty != null)
+            if (playerParty != null || clearPartyIfMissing)
                 campaign.MainParty = playerParty;
             if (playerHero.Clan != null)
                 campaign.PlayerDefaultFaction = playerHero.Clan;

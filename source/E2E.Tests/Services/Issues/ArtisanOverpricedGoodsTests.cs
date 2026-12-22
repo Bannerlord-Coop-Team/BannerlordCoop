@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Coop.Core.Client.Services.Heroes.Messages;
 using Coop.Core.Server.Connections.Messages;
 using Common;
@@ -764,6 +764,70 @@ public class ArtisanOverpricedGoodsTests : IDisposable
     }
 
     [Fact]
+    public void LordCounterOffer_AThrowAfterVanillaRemovesTheIssueEndsItEverywhere()
+    {
+        var ownerIssue = DecideCounterOfferWithServerThrowAroundRemoval(throwAfterRemoval: true, AcceptCounterOffer);
+
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkLordSolutionRejected>());
+        Assert.Equal(IssueOutcome.LordAcceptedCounterOffer,
+            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        foreach (var instance in Instances)
+            instance.Call(() => Assert.Null(Get<Hero>(instance, scenario.NotableId).Issue));
+        ClientA.Call(() => Assert.False(ClientA.Resolve<ILordSolutionCoordinator>().IsDecisionPending(ownerIssue)));
+    }
+
+    [Fact]
+    public void LordCounterOffer_AThrowBeforeRemovalRejectsTheDecision()
+    {
+        var ownerIssue = DecideCounterOfferWithServerThrowAroundRemoval(throwAfterRemoval: false, AcceptCounterOffer);
+
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordSolutionRejected>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.True(ownerIssue.IsSolvingWithLordSolution);
+        ClientA.Call(() => Assert.False(ClientA.Resolve<ILordSolutionCoordinator>().IsDecisionPending(ownerIssue)));
+    }
+
+    [Fact]
+    public void LordRefusal_AThrowAfterVanillaRemovesTheIssueStillEndsTheServersJournal()
+    {
+        QuestJournalHistoryAssertions.RegisterJournalBehavior(Instances);
+        DecideCounterOfferWithServerThrowAroundRemoval(throwAfterRemoval: true,
+            issue => issue.CompleteIssueWithLordSolutionWithRefuseCounterOffer());
+
+        Assert.Equal(IssueOutcome.LordRefusedCounterOffer,
+            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        Server.Call(() =>
+        {
+            var entry = Assert.Single(Campaign.Current.LogEntryHistory.GameActionLogs.OfType<JournalLogEntry>());
+            Assert.True(entry.IsEnded());
+            Assert.False(entry.IsEndedUnsuccessfully());
+        });
+    }
+
+    private static void AcceptCounterOffer(IssueBase issue) => issue.CompleteIssueWithLordSolutionWithAcceptCounterOffer();
+
+    // The server throws just before or just after vanilla takes the issue out of the IssueManager.
+    private IssueBase DecideCounterOfferWithServerThrowAroundRemoval(bool throwAfterRemoval, Action<IssueBase> decide)
+    {
+        ClientA.Call(() => Get<Hero>(ClientA, scenario.NotableId).Issue.StartIssueWithLordSolution());
+        var ownerIssue = Get<Hero>(ClientA, scenario.NotableId).Issue;
+        var harmony = new Harmony($"lord-solution-throw.{Guid.NewGuid():N}");
+        var throwOnServer = new HarmonyMethod(typeof(ArtisanOverpricedGoodsTests), nameof(ThrowOnServerAccept));
+        harmony.Patch(AccessTools.Method(typeof(IssueManager), nameof(IssueManager.DeactivateIssue)),
+            prefix: throwAfterRemoval ? null : throwOnServer, postfix: throwAfterRemoval ? throwOnServer : null);
+        try
+        {
+            ClientA.Call(() => decide(ownerIssue));
+            environment.FlushCoalescer();
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
+        return ownerIssue;
+    }
+
+    [Fact]
     public void ASecondPlayer_CannotCompleteTheFirstPlayersLordSolution()
     {
         ClientA.Call(() => Get<Hero>(ClientA, scenario.NotableId).Issue.StartIssueWithLordSolution());
@@ -1169,29 +1233,6 @@ public class ArtisanOverpricedGoodsTests : IDisposable
                 Assert.Equal(0, observer.GetBaseHeroRelation(merchant));
             });
         }
-    }
-
-    // The bootstrap stub skips HeroFieldPatches, so this scenario needs the native state transition.
-    private sealed class NativeHeroStateScope : IDisposable
-    {
-        private readonly System.Reflection.MethodInfo target = AccessTools.Method(typeof(Hero), nameof(Hero.ChangeState));
-        private readonly Patch stub;
-        private readonly Harmony harmony;
-
-        public NativeHeroStateScope()
-        {
-            stub = Assert.Single(Harmony.GetPatchInfo(target).Prefixes,
-                patch => patch.PatchMethod.DeclaringType.FullName == "GameInterface.Tests.Bootstrap.Patches.HeroPatches");
-            harmony = new Harmony(stub.owner);
-            harmony.Unpatch(target, stub.PatchMethod);
-        }
-
-        public void Dispose() => harmony.Patch(target, prefix: new HarmonyMethod(stub.PatchMethod)
-        {
-            priority = stub.priority,
-            before = stub.before,
-            after = stub.after,
-        });
     }
 
     private static T Get<T>(EnvironmentInstance instance, string id) where T : class => instance.GetRegisteredObject<T>(id);

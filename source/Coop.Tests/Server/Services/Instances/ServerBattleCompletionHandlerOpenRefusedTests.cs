@@ -5,6 +5,7 @@ using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Instances.Handlers;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.TroopSupply;
@@ -52,7 +53,8 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
         playerManager = new PlayerManager(
             Mock.Of<ILogger>(),
             Mock.Of<IObjectManager>(),
-            Mock.Of<IControllerIdProvider>());
+            Mock.Of<IControllerIdProvider>(),
+            broker);
         missionManager = new MissionManager(playerManager);
 
         var assignment = new BattleHostAssignment(HostControllerId, Array.Empty<string>(), epoch: 1);
@@ -91,7 +93,9 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
             playerManager,
             hostRegistry.Object,
             completionTracker.Object,
-            Mock.Of<IBattleTroopReserveBuilder>());
+            Mock.Of<IBattleTroopReserveBuilder>(),
+            Mock.Of<IStalledMapEventResolver>(),
+            Mock.Of<IServerMapEventFinalizer>());
 
         var hostPeer = RegisterPlayer(HostControllerId, port: 52200);
         Assert.True(missionManager.TryEnterMission(hostPeer, HostControllerId, MapEventId, out _));
@@ -146,7 +150,8 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
     {
         var stalePeer = RegisterPlayer(JoinerControllerId, port: 52205);
         Reserve(stalePeer, MapEventId, JoinerControllerId);
-        playerManager.SetPeer(JoinerControllerId, CreatePeer(52206));
+        Assert.True(playerManager.TryGetPlayer(JoinerControllerId, out var joiner));
+        Assert.True(playerManager.TrySetPeer(joiner, CreatePeer(52206)));
 
         broker.Publish(stalePeer, new NetworkFieldBattleOpenRefused(MapEventId));
         Drain();
@@ -190,9 +195,9 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
     private NetPeer RegisterPlayer(string controllerId, int port)
     {
         var peer = CreatePeer(port);
-        Assert.True(playerManager.AddPlayer(
-            new Player(controllerId, string.Empty, string.Empty, string.Empty, string.Empty)));
-        playerManager.SetPeer(controllerId, peer);
+        var player = new Player(controllerId, string.Empty, string.Empty, string.Empty, string.Empty);
+        Assert.True(playerManager.AddPlayer(player));
+        Assert.True(playerManager.TrySetPeer(player, peer));
         return peer;
     }
 

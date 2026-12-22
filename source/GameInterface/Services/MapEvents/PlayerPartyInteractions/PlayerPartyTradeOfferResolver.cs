@@ -35,6 +35,7 @@ internal class PlayerPartyTradeOfferResolver : IPlayerPartyTradeOfferResolver
         var offeredPrisoners = new HashSet<uint>((offer.OfferedPrisoners ?? Array.Empty<TroopRosterElementData>()).Select(prisoner => prisoner.CharacterId));
         var offeredFiefs = new HashSet<string>(offer.OfferedFiefs ?? Array.Empty<string>());
         var offeredMarriages = new HashSet<(string, string)>((offer.OfferedMarriages ?? Array.Empty<PlayerPartyMarriageOfferData>()).Select(GetMarriageKey));
+        var offeredShips = new HashSet<string>(offer.OfferedShips ?? Array.Empty<string>());
 
         foreach (var item in offeringItems)
         {
@@ -45,6 +46,9 @@ internal class PlayerPartyTradeOfferResolver : IPlayerPartyTradeOfferResolver
                     break;
                 case PlayerPartyPeaceBarterable:
                     yield return (item, offer.OfferedPeace ? 1 : 0);
+                    break;
+                case PlayerPartyBloodFeudBarterable:
+                    yield return (item, offer.OfferedBloodFeudSettlement ? 1 : 0);
                     break;
                 case ItemBarterable itemBarterable when keyResolver.TryResolveItem(itemBarterable, out var itemKey):
                     offeredItems.TryGetValue(GetItemKey(itemKey), out var itemAmount);
@@ -62,6 +66,9 @@ internal class PlayerPartyTradeOfferResolver : IPlayerPartyTradeOfferResolver
                     break;
                 case PlayerPartyMarriageBarterable marriage when keyResolver.TryResolveMarriage(marriage, out var marriageKey):
                     yield return (item, offeredMarriages.Contains(GetMarriageKey(marriageKey)) ? 1 : 0);
+                    break;
+                case PlayerPartyShipBarterable ship when keyResolver.TryResolveShip(ship, out var shipId):
+                    yield return (item, offeredShips.Contains(shipId) ? 1 : 0);
                     break;
             }
         }

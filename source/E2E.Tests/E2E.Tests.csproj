@@ -50,6 +50,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Coop.IntegrationTests\Coop.IntegrationTests.csproj" />
     <ProjectReference Include="..\Coop.Tests\Coop.Tests.csproj" />
+    <ProjectReference Include="..\E2E.TestAddon\E2E.TestAddon.csproj" />
     <ProjectReference Include="..\GameInterface.Tests\GameInterface.Tests.csproj" />
     <ProjectReference Include="..\GameInterface\GameInterface.csproj" />
   </ItemGroup>
@@ -112,6 +113,9 @@
     <Reference Include="TaleWorlds.SaveSystem">
       <HintPath>$(BannerlordDir)bin\Win64_Shipping_Client\TaleWorlds.SaveSystem.dll</HintPath>
     </Reference>
+    <Reference Include="TaleWorlds.ScreenSystem">
+      <HintPath>$(BannerlordDir)bin\Win64_Shipping_Client\TaleWorlds.ScreenSystem.dll</HintPath>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
 	<AssemblyAttribute Include="Xunit.CollectionBehaviorAttribute">
@@ -119,8 +123,16 @@
 	  <_Parameter1_IsLiteral>true</_Parameter1_IsLiteral>
 	</AssemblyAttribute>
   </ItemGroup>
+  <ItemGroup Condition="'$(CoopNavalDlc)' == 'true'">
+    <Reference Include="NavalDLC">
+      <HintPath>$(BannerlordDir)Modules\NavalDLC\bin\Win64_Shipping_Client\NavalDLC.dll</HintPath>
+    </Reference>
+    <Publicize Include="NavalDLC" />
+  </ItemGroup>
 <ItemGroup>
+	<Publicize Include="Coop.Naval" />
 	<Publicize Include="SandBox" />
+	<Publicize Include="SandBox.View:SandBox.View.Map.MapScreen.HandleClickTimeChange" />
 	<Publicize Include="TaleWorlds.CampaignSystem" />
 	<Publicize Include="TaleWorlds.CampaignSystem.ViewModelCollection" />
 	<Publicize Include="TaleWorlds.Core" />

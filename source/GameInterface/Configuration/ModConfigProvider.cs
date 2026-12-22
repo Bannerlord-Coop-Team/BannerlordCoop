@@ -54,9 +54,9 @@ public readonly struct ModOptions
     [ProtoMember(16)]
     public readonly LordDefectionRetryMode LordDefectionRetries { get; } = LordDefectionRetryMode.Vanilla;
     [ProtoMember(17)]  
-    public readonly bool EnableHeroExecutions { get; } = false;
+    public readonly bool EnableHeroExecutions { get; } = true;
     [ProtoMember(18)]
-    public readonly bool EnablePlayerClanMemberExecutions { get; } = false;
+    public readonly bool EnablePlayerClanMemberExecutions { get; } = true;
     [ProtoMember(19)]
     public readonly bool EnablePlayerExecutions { get; } = false;
     [ProtoMember(20)]
@@ -83,8 +83,18 @@ public readonly struct ModOptions
     public readonly int PostBattleAiAmnestySeconds { get; } = 0;
     [ProtoMember(30)]
     public readonly List<string> PreferredBattleHosts { get; } = new();
+    [ProtoMember(31)]
+    public readonly bool PvpBlockLeave { get; } = false;
+    [ProtoMember(32)]
+    public readonly int PvpResponseTimerSeconds { get; } = 0;
     [ProtoMember(33)]
     public readonly bool AllowClientTimeControls { get; } = true;
+    [ProtoMember(34)]
+    public readonly int MaxClansPerKingdom { get; } = 0;
+    [ProtoMember(35)]
+    public readonly bool MaxClansPerKingdomCountsMercenaries { get; } = false;
+    [ProtoMember(36)]
+    public readonly bool MapClickChangesTime { get; } = true;
 
     public ModOptions(ModOptions previous, bool voiceEnabled)
     {
@@ -98,6 +108,7 @@ public readonly struct ModOptions
         FastForwardEnabled = modOptionsData.FastForwardEnabled ?? FastForwardEnabled;
         AutoPauseEnabled = modOptionsData.AutoPauseEnabled ?? AutoPauseEnabled;
         AllowClientTimeControls = modOptionsData.AllowClientTimeControls ?? AllowClientTimeControls;
+        MapClickChangesTime = modOptionsData.MapClickChangesTime ?? MapClickChangesTime;
         ClientsCanUseCheats = modOptionsData.ClientsCanUseCheats ?? ClientsCanUseCheats;
         GoldFoodInfluenceChangeInSettlements = modOptionsData.GoldFoodInfluenceChangeInSettlements ?? GoldFoodInfluenceChangeInSettlements;
         GoldFoodInfluenceChangeInBattles = modOptionsData.GoldFoodInfluenceChangeInBattles ?? GoldFoodInfluenceChangeInBattles;
@@ -125,5 +136,9 @@ public readonly struct ModOptions
         KingdomDecisionVoteTimeoutSeconds = modOptionsData.KingdomDecisionVoteTimeoutSeconds ?? KingdomDecisionVoteTimeoutSeconds;
         ClansAfterKingdomDestruction = modOptionsData.ClansAfterKingdomDestruction ?? ClansAfterKingdomDestruction;
         PreferredBattleHosts = modOptionsData.PreferredBattleHosts?.FindAll(id => id != null) ?? PreferredBattleHosts;
+        PvpBlockLeave = modOptionsData.PvpBlockLeave ?? PvpBlockLeave;
+        PvpResponseTimerSeconds = modOptionsData.PvpResponseTimerSeconds ?? PvpResponseTimerSeconds;
+        MaxClansPerKingdom = modOptionsData.MaxClansPerKingdom ?? MaxClansPerKingdom;
+        MaxClansPerKingdomCountsMercenaries = modOptionsData.MaxClansPerKingdomCountsMercenaries ?? MaxClansPerKingdomCountsMercenaries;
     }
 }

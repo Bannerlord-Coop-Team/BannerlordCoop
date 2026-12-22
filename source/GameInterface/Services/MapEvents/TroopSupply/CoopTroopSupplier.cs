@@ -33,30 +33,32 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     {
         private readonly int[] partyOffsets;
         private readonly int[] partyCounts;
-        private readonly int playerOwnedPartyCount;
         private readonly bool ownsReceiverPlayerParty;
         private readonly int receiverPlayerRank;
         private readonly bool hasPlayerOwnedPartiesBefore;
         private readonly int[] supplyOrders;
 
+        public bool IsPopulated { get; }
+        public int PlayerOwnedPartyCount { get; }
         public long Revision { get; }
         public int BattleSize { get; }
         public int SideTotalTroops { get; }
         public int TotalTroops { get; }
         public int SuppliedTroops { get; }
 
-        internal AllocationSnapshot(long revision, int battleSize, int sideTotalTroops, int totalTroops,
+        internal AllocationSnapshot(bool isPopulated, long revision, int battleSize, int sideTotalTroops, int totalTroops,
             int suppliedTroops,
             int playerOwnedPartyCount, bool ownsReceiverPlayerParty, int receiverPlayerRank,
             bool hasPlayerOwnedPartiesBefore,
             int[] partyOffsets, int[] partyCounts, int[] supplyOrders)
         {
+            IsPopulated = isPopulated;
             Revision = revision;
             BattleSize = battleSize;
             SideTotalTroops = sideTotalTroops;
             TotalTroops = totalTroops;
             SuppliedTroops = suppliedTroops;
-            this.playerOwnedPartyCount = playerOwnedPartyCount;
+            PlayerOwnedPartyCount = playerOwnedPartyCount;
             this.ownsReceiverPlayerParty = ownsReceiverPlayerParty;
             this.receiverPlayerRank = receiverPlayerRank;
             this.hasPlayerOwnedPartiesBefore = hasPlayerOwnedPartiesBefore;
@@ -82,15 +84,15 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             }
             if (TotalTroops >= total) return sideAllocation;
 
-            if (playerOwnedPartyCount > 0)
+            if (PlayerOwnedPartyCount > 0)
             {
-                if (sideAllocation < playerOwnedPartyCount)
+                if (sideAllocation < PlayerOwnedPartyCount)
                     return receiverPlayerRank >= 0 && receiverPlayerRank < sideAllocation ? 1 : 0;
 
                 int apportionmentTotal = hasPlayerOwnedPartiesBefore
-                    ? Math.Max(0, total - playerOwnedPartyCount)
+                    ? Math.Max(0, total - PlayerOwnedPartyCount)
                     : total;
-                int share = ApportionByInterval(sideAllocation - playerOwnedPartyCount, apportionmentTotal);
+                int share = ApportionByInterval(sideAllocation - PlayerOwnedPartyCount, apportionmentTotal);
                 if (ownsReceiverPlayerParty) share += 1;
                 return hasPlayerOwnedPartiesBefore
                     ? Math.Min(share, Math.Min(sideAllocation, TotalTroops))
@@ -326,6 +328,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             }
 
             return new AllocationSnapshot(
+                populated,
                 allocationRevision,
                 battleSize,
                 sideTotalTroops,
@@ -506,8 +509,6 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     /// </summary>
     public int SideTotalTroops { get { lock (gate) { return sideTotalTroops; } } }
 
-    public int PlayerOwnedPartyCount { get { lock (gate) { return playerOwnedPartyCount; } } }
-
     public int BattleSize { get { lock (gate) { return battleSize; } } }
 
     /// <summary>
@@ -516,6 +517,14 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     /// </summary>
     public int OwnedShareOf(int sideAllocation)
         => CaptureAllocationSnapshot().OwnedShareOf(sideAllocation);
+
+    /// <summary>
+    /// Whether a mission that spawns its first wave once can start: both suppliers got their reserve, and the host also
+    /// has every defender it fields, because a promoted host's expanded reserve arrives after its assignment.
+    /// </summary>
+    public static bool ReservesReady(bool authority, CoopTroopSupplier attacker, CoopTroopSupplier defender)
+        => attacker.IsPopulated && defender.IsPopulated &&
+            (!authority || defender.TotalTroops == defender.SideTotalTroops);
 
     public int NumTroopsNotSupplied
     {
@@ -656,7 +665,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     }
 
     /// <summary>Supply the next remaining troop from one party without consuming any other party.</summary>
-    public IAgentOriginBase SupplyOneTroopFromParty(string partyId)
+    public CoopAgentOrigin SupplyOneTroopFromParty(string partyId)
     {
         lock (gate)
         {
@@ -762,7 +771,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
 
     public void OnTroopScoreHit(UniqueTroopDescriptor descriptor, BasicCharacterObject attackedCharacter, int damage, bool isFatal, bool isTeamKill, WeaponComponentData attackerWeapon) { }
 
-    private IAgentOriginBase CreateOrigin(TroopReserveEntry entry, string partyId)
+    private CoopAgentOrigin CreateOrigin(TroopReserveEntry entry, string partyId)
     {
         if (!TryResolveCharacter(entry, out var character))
         {

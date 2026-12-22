@@ -1,9 +1,11 @@
 ﻿using Common.Messaging;
 using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.TroopRosters.Data;
 using GameInterface.Services.Villages.Data;
 using GameInterface.Services.Villages.Interfaces;
+using Moq;
 using System;
 using System.Collections.Generic;
 using Xunit;
@@ -151,7 +153,7 @@ public class ForceTransferTests
     [Fact]
     public void ForceTransferPool_ConsumeOnce_SecondConsumeFails()
     {
-        var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
+        using var subject = CreateSubject();
         var pool = subject.AuthorizeForceTransfer(
             VillageHostileAction.ForceVolunteers, "party", "settlement", null, "imperial_recruit", 8);
 
@@ -163,7 +165,7 @@ public class ForceTransferTests
     [Fact]
     public void ForceTransferPool_WrongParty_ConsumeFailsAndPreservesEntry()
     {
-        var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
+        using var subject = CreateSubject();
         var pool = subject.AuthorizeForceTransfer(
             VillageHostileAction.ForceVolunteers, "party", "settlement", null, "imperial_recruit", 8);
 
@@ -176,7 +178,7 @@ public class ForceTransferTests
     {
         // An earned pool stays valid until consumed one-shot: peek and consume
         // succeed, and a second consume fails.
-        var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
+        using var subject = CreateSubject();
         var pool = subject.AuthorizeForceTransfer(
             VillageHostileAction.ForceVolunteers, "party", "settlement", null, "imperial_recruit", 8);
 
@@ -190,7 +192,7 @@ public class ForceTransferTests
     {
         // A party earns one transfer at a time: a newer authorization drops the
         // older unconsumed pool instead of holding it forever.
-        var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
+        using var subject = CreateSubject();
         var first = subject.AuthorizeForceTransfer(
             VillageHostileAction.ForceVolunteers, "party", "settlement", null, "imperial_recruit", 8);
         var second = subject.AuthorizeForceTransfer(
@@ -204,7 +206,7 @@ public class ForceTransferTests
     [Fact]
     public void ForceTransferPool_DifferentParties_Coexist()
     {
-        var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
+        using var subject = CreateSubject();
         var first = subject.AuthorizeForceTransfer(
             VillageHostileAction.ForceVolunteers, "party-a", "settlement", null, "imperial_recruit", 8);
         var second = subject.AuthorizeForceTransfer(
@@ -222,7 +224,7 @@ public class ForceTransferTests
         // 128 live pools max: authorizing beyond the cap evicts the oldest
         // entries first via a monotonic sequence number, so the newest 128
         // pools stay valid.
-        var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
+        using var subject = CreateSubject();
         var pools = new System.Collections.Generic.List<(string requestId, string partyId)>();
         for (int i = 0; i < 133; i++)
         {
@@ -250,7 +252,7 @@ public class ForceTransferTests
     [Fact]
     public void HasPendingForceTransferForParty_TrueUntilConsumedOrSuperseded()
     {
-        var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
+        using var subject = CreateSubject();
         Assert.False(subject.HasPendingForceTransferForParty("party"));
 
         var pool = subject.AuthorizeForceTransfer(
@@ -270,58 +272,15 @@ public class ForceTransferTests
     [Fact]
     public void ForceTransferPool_UnknownRequest_ConsumeFails()
     {
-        var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
+        using var subject = CreateSubject();
 
         Assert.False(subject.TryConsumeForceTransfer("missing", "party", out _));
     }
 
     [Fact]
-    public void DeferredForceScreen_TakeEmpty_ReturnsFalse()
-    {
-        var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
-
-        Assert.False(subject.TryTakeParkedForceTransferScreen(out _));
-    }
-
-    [Fact]
-    public void DeferredForceScreen_ParkThenTake_ReturnsPoolOnce()
-    {
-        var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
-        var pool = DeferredPool("req-1");
-        subject.ParkForceTransferScreen(pool);
-
-        Assert.True(subject.TryTakeParkedForceTransferScreen(out var taken));
-        Assert.Equal("req-1", taken.RequestId);
-        Assert.False(subject.TryTakeParkedForceTransferScreen(out _));
-    }
-
-    [Fact]
-    public void DeferredForceScreen_ParkReplacesExistingSlot()
-    {
-        var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
-        subject.ParkForceTransferScreen(DeferredPool("req-1"));
-        subject.ParkForceTransferScreen(DeferredPool("req-2"));
-
-        Assert.True(subject.TryTakeParkedForceTransferScreen(out var taken));
-        Assert.Equal("req-2", taken.RequestId);
-    }
-
-    [Fact]
-    public void DeferredForceScreen_ParkedPoolStaysUntilTaken()
-    {
-        // A pool parked while in a mission opens on the first eligible tick.
-        // The server consume decides validity at Done time.
-        var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
-        subject.ParkForceTransferScreen(DeferredPool("req-1"));
-
-        Assert.True(subject.TryTakeParkedForceTransferScreen(out var taken));
-        Assert.Equal("req-1", taken.RequestId);
-    }
-
-    [Fact]
     public void ForceTransferPool_PeekDoesNotConsume_RejectPreservesPool()
     {
-        var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
+        using var subject = CreateSubject();
         var pool = subject.AuthorizeForceTransfer(
             VillageHostileAction.ForceSupplies, "party", "settlement",
             new[] { Item("grain", 5) }, null, 0);
@@ -341,16 +300,9 @@ public class ForceTransferTests
         Assert.True(subject.TryConsumeForceTransfer(pool.RequestId, "party", out _));
     }
 
-    private static ForceTransferPoolData DeferredPool(string requestId)
+    private static VillageHostileActionInterface CreateSubject()
     {
-        return new ForceTransferPoolData(
-            VillageHostileAction.ForceSupplies,
-            "party",
-            "settlement",
-            requestId,
-            Array.Empty<ItemRosterElementData>(),
-            null,
-            0);
+        return new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager(), Mock.Of<ISettlementInterface>());
     }
 
     [Fact]
@@ -769,7 +721,7 @@ public class ForceTransferTests
         public bool AddExisting(string id, object obj) { throw new NotImplementedException(); }
         public bool AddExisting(string id, object obj, uint handle) { throw new NotImplementedException(); }
         public bool AddNewObject(object obj, out string newId) { throw new NotImplementedException(); }
-        public IReadOnlyDictionary<string, uint> GetHandleMap() { throw new NotImplementedException(); }
+        public Dictionary<string, uint> GetHandleMap() { throw new NotImplementedException(); }
         public void SetJoinHandleMap(IReadOnlyDictionary<string, uint> handles) { throw new NotImplementedException(); }
         public void ClearJoinHandleMap() { throw new NotImplementedException(); }
         public bool RunRegistrationTransaction(Func<bool> registerAndValidate) { throw new NotImplementedException(); }

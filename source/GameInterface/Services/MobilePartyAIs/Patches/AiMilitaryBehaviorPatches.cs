@@ -1,5 +1,6 @@
 ﻿using Common;
 using GameInterface.Services.MapEvents.Patches;
+using GameInterface.Services.Settlements;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors.AiBehaviors;
@@ -22,11 +23,21 @@ internal class AiMilitaryBehaviorPatches
 
     // Vanilla skips a settlement last attacked by the main party while DoNotAttackMainPartyUntil runs. Co-op skips it
     // while any attack protection in DefaultMobilePartyAIModelPatches runs against the last attacker, per party or faction.
+    // It also skips a siege or raid that IOfflineSiegeAndRaidProtection pauses, for an offline side as target or attacker.
     [HarmonyPatch(nameof(AiMilitaryBehavior.CheckIfSettlementIsSuitableForMilitaryAction))]
     [HarmonyPostfix]
-    private static void CheckIfSettlementIsSuitableForMilitaryActionPostfix(Settlement settlement, MobileParty mobileParty, ref bool __result)
+    private static void CheckIfSettlementIsSuitableForMilitaryActionPostfix(
+        Settlement settlement,
+        MobileParty mobileParty,
+        Army.ArmyTypes missionType,
+        ref bool __result)
     {
         if (__result && DefaultMobilePartyAIModelPatches.IsAttackPrevented(mobileParty, settlement.LastAttackerParty))
+            __result = false;
+
+        if (__result &&
+            ContainerProvider.TryResolve<IOfflineSiegeAndRaidProtection>(out var offlineProtection) &&
+            offlineProtection.ShouldBlock(settlement, mobileParty, missionType))
             __result = false;
     }
 

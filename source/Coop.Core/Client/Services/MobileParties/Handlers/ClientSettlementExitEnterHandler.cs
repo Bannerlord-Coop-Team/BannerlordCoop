@@ -1,15 +1,18 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using Coop.Core.Client.Services.MobileParties.Messages;
 using GameInterface.Services.MobileParties.Messages;
 using Coop.Core.Server.Services.MobileParties.Messages;
+using GameInterface.Services.Ferries.Interfaces;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Settlements.Interfaces;
+using System;
+using System.Diagnostics;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
@@ -33,25 +36,35 @@ public class ClientSettlementExitEnterHandler : IHandler
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
     private readonly ISettlementInterface settlementInterface;
-    private readonly IHideoutResultEncounter hideoutResultEncounter;
+    private readonly IHideoutEncounterHold hideoutEncounterHold;
+    private readonly IPlayerFerryInterface playerFerryInterface;
     // Local attempts and all response transitions run on the game thread.
     private PendingStart pendingStart;
     private uint pendingLeavePartyId;
     private SettlementLeaveType pendingLeaveType;
     private (MobileParty Party, Settlement Settlement, MapEvent Battle) lastAutomaticRecovery;
+    private (uint PartyId, uint SettlementId, long RejectedAt) lastRejectedStart;
+
+    // The server's copy of a moving party can trail the client's, so the map tick would retry a rejected arrival every round trip.
+    internal static readonly long RejectedEntryRetryTicks = Stopwatch.Frequency;
+
+    internal Func<long> Timestamp { get; set; } = Stopwatch.GetTimestamp;
 
     public ClientSettlementExitEnterHandler(
         IMessageBroker messageBroker,
         INetwork network,
         IObjectManager objectManager,
         ISettlementInterface settlementInterface,
-        IHideoutResultEncounter hideoutResultEncounter)
+        IHideoutEncounterHold hideoutEncounterHold,
+        IPlayerFerryInterface playerFerryInterface = null)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
         this.settlementInterface = settlementInterface;
-        this.hideoutResultEncounter = hideoutResultEncounter;
+        this.hideoutEncounterHold = hideoutEncounterHold;
+        // Only registered while War Sails is on, which is the only time a ferry leave comes back
+        this.playerFerryInterface = playerFerryInterface;
         messageBroker.Subscribe<StartSettlementEncounterAttempted>(Handle);
         messageBroker.Subscribe<EndSettlementEncounterAttempted>(Handle);
         messageBroker.Subscribe<NetworkSettlementEncounterLeaveResult>(Handle);
@@ -94,10 +107,15 @@ public class ClientSettlementExitEnterHandler : IHandler
                 return;
             lastAutomaticRecovery = recovery;
         }
+        else if (lastRejectedStart.PartyId == partyId &&
+            lastRejectedStart.SettlementId == settlementId &&
+            Timestamp() - lastRejectedStart.RejectedAt < RejectedEntryRetryTicks)
+            return;
 
         var request = new NetworkRequestStartSettlementEncounter(partyId, settlementId);
         pendingStart = new PendingStart(
             request,
+            payload.IsAutomaticRecovery,
             pendingLeavePartyId == 0 ? PendingStartState.Sent : PendingStartState.Queued);
 
 #if DEBUG
@@ -180,6 +198,9 @@ public class ClientSettlementExitEnterHandler : IHandler
             if (!IsPendingStart(payload.PartyId, payload.SettlementId, PendingStartState.Sent))
                 return;
 
+            // A rejected automatic recovery must not hold back the explicit entry that may follow it.
+            if (!pendingStart.IsAutomaticRecovery)
+                lastRejectedStart = (payload.PartyId, payload.SettlementId, Timestamp());
             pendingStart = null;
         });
     }
@@ -275,7 +296,12 @@ public class ClientSettlementExitEnterHandler : IHandler
 
         using (new AllowedThread())
         {
+            // The server's leave already cleared CurrentSettlement, so this is usually the encounter's settlement
+            var leftSettlement = MobileParty.MainParty.CurrentSettlement ?? Settlement.CurrentSettlement;
             settlementInterface.EndSettlementEncounter(leaveType);
+
+            if (leaveType == SettlementLeaveType.Ferry && leftSettlement != null)
+                playerFerryInterface?.BoardLocally(leftSettlement);
         }
     }
 
@@ -315,8 +341,8 @@ public class ClientSettlementExitEnterHandler : IHandler
                 settlementInterface.PartyLeaveSettlement(party);
             }
 
-            // Staged hideout loot and the send troops result menu live on the encounter, so closing it here would drop them.
-            if (hideoutResultEncounter.TryKeepThroughLeave(party))
+            // Hideout flows that still use the encounter finish it themselves.
+            if (hideoutEncounterHold.TryKeepThroughLeave(party))
                 return;
 
             CloseStaleMainPartyEncounter(payload.PartyId);
@@ -329,6 +355,10 @@ public class ClientSettlementExitEnterHandler : IHandler
     private void CloseStaleMainPartyEncounter(uint partyId)
     {
         if (!IsMainParty(partyId))
+            return;
+
+        // A leave this client asked for is closed by its reply with the pending leave type, which a ferry needs to board
+        if (pendingLeavePartyId != 0 && pendingLeavePartyId == partyId)
             return;
 
         lastAutomaticRecovery = default;
@@ -374,11 +404,13 @@ public class ClientSettlementExitEnterHandler : IHandler
     private sealed class PendingStart
     {
         public readonly NetworkRequestStartSettlementEncounter Request;
+        public readonly bool IsAutomaticRecovery;
         public PendingStartState State;
 
-        public PendingStart(NetworkRequestStartSettlementEncounter request, PendingStartState state)
+        public PendingStart(NetworkRequestStartSettlementEncounter request, bool isAutomaticRecovery, PendingStartState state)
         {
             Request = request;
+            IsAutomaticRecovery = isAutomaticRecovery;
             State = state;
         }
     }

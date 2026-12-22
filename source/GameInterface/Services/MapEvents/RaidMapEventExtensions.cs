@@ -1,4 +1,4 @@
-using GameInterface.Services.MobileParties.Extensions;
+﻿using GameInterface.Services.MobileParties.Extensions;
 using TaleWorlds.CampaignSystem.MapEvents;
 
 namespace GameInterface.Services.MapEvents;
@@ -21,8 +21,12 @@ public static class RaidMapEventExtensions
 
     public static bool IsVillageHostileAction(this MapEvent mapEvent)
     {
-        return mapEvent.IsRaidHostileAction() ||
-               mapEvent?.Component is ForceVolunteersEventComponent ||
+        return mapEvent.IsRaidHostileAction() || mapEvent.IsForceHostileAction();
+    }
+
+    public static bool IsForceHostileAction(this MapEvent mapEvent)
+    {
+        return mapEvent?.Component is ForceVolunteersEventComponent ||
                mapEvent?.Component is ForceSuppliesEventComponent;
     }
 
@@ -31,14 +35,14 @@ public static class RaidMapEventExtensions
         return mapEvent?.Component is RaidEventComponent;
     }
 
-    public static bool IsVillageHostileActionWithMultiplePlayerParties(this MapEvent mapEvent)
+    public static bool IsLiveRaid(this MapEvent mapEvent)
     {
-        return mapEvent.IsVillageHostileAction() && mapEvent.HasMultiplePlayerParties();
+        return mapEvent.IsRaidHostileAction() && !mapEvent.IsFinalized;
     }
 
     public static bool IsUnsupportedMultiPlayerHostileAction(this MapEvent mapEvent)
     {
-        return mapEvent.IsVillageHostileActionWithMultiplePlayerParties() && !mapEvent.IsRaidHostileAction();
+        return mapEvent.IsForceHostileAction() && mapEvent.HasMultiplePlayerParties();
     }
 
     public static bool IsActiveSlowVillageRaid(this MapEvent mapEvent)
@@ -55,7 +59,7 @@ public static class RaidMapEventExtensions
                !HasDefenderTroops(mapEvent);
     }
 
-    private static bool HasDefenderTroops(MapEvent mapEvent)
+    public static bool HasDefenderTroops(this MapEvent mapEvent)
     {
         return mapEvent.DefenderSide?.TroopCount > 0;
     }

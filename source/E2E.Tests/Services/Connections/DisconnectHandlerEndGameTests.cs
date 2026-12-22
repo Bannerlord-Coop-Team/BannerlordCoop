@@ -45,7 +45,7 @@ public class DisconnectHandlerEndGameTests
 
         Assert.Equal(new[] { "EndGame", "HideLoadingScreen" }, fixture.Order);
         Assert.Single(fixture.Broker.GetMessagesFromType<EndCoopMode>());
-        Assert.Equal(TimeoutText, Assert.Single(fixture.Broker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(TimeoutText, Assert.Single(fixture.Broker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public class DisconnectHandlerEndGameTests
         Assert.True(pollerReturnedDuringEndGame, "the poller kept waiting on EndGame after its session ended");
         Assert.Null(disconnect.Join());
         Assert.Equal(new[] { "EndGame" }, fixture.Order);
-        Assert.Equal(TimeoutText, Assert.Single(fixture.Broker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(TimeoutText, Assert.Single(fixture.Broker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
         Assert.Empty(fixture.Broker.GetMessagesFromType<EndCoopMode>());
     }
 
@@ -115,7 +115,7 @@ public class DisconnectHandlerEndGameTests
         Assert.True(pollerReturnedDuringEndGame, "the poller kept waiting on the hide after its session ended");
         Assert.Null(disconnect.Join());
         Assert.Equal(new[] { "EndGame" }, fixture.Order);
-        Assert.Equal(TimeoutText, Assert.Single(fixture.Broker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal(TimeoutText, Assert.Single(fixture.Broker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
         Assert.Empty(fixture.Broker.GetMessagesFromType<EndCoopMode>());
     }
 
@@ -151,7 +151,7 @@ public class DisconnectHandlerEndGameTests
             {
                 DuringEndGame?.Invoke();
                 order.Enqueue("EndGame");
-            }, Array.Empty<SaveGameFileInfo>, _ => { }, Mock.Of<INavalSaveCompatibility>(), Mock.Of<ILoadingInterface>());
+            }, Array.Empty<SaveGameFileInfo>, _ => { }, loadTransferredSave: _ => { }, Mock.Of<INavalSaveCompatibility>(), Mock.Of<ILoadingInterface>());
             handler = new DisconnectHandler(Broker, new CoopFinalizer(Broker, loadingScreen.Object), gameState);
         }
 

@@ -1,8 +1,9 @@
 ﻿using Autofac;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Util;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.SiegeEvents;
@@ -12,6 +13,8 @@ using System.Collections.Concurrent;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Siege;
@@ -162,7 +165,16 @@ public class MapEventInitializationBarrierTests
             new Mock<INetwork>().Object,
             objectManager.Object,
             new StubSiegeEventGraphSynchronizer(),
+            new StubPlayerEncounterCleanup(),
             new SendCoalescer());
+    }
+
+    private sealed class StubPlayerEncounterCleanup : IPlayerEncounterCleanup
+    {
+        public void EndDestroyedBattleEncounter(
+            MapEvent mapEvent, MobileParty party, PlayerEncounter deferredEncounter, BattleSimulation deferredSimulation)
+        {
+        }
     }
 
     private sealed class StubSiegeEventGraphSynchronizer : ISiegeEventGraphSynchronizer

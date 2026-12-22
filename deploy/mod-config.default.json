@@ -11,6 +11,9 @@
   // password, ports, autosaves) live in the dedicated server's own
   // DedicatedServer\server-config.json instead. Comments and trailing commas
   // are allowed here.
+  // The server adds settings from new mod versions to this file when it loads,
+  // so a deleted setting comes back with its default value. Comment a setting
+  // out with // instead to keep it out of the file.
 
   // Campaign difficulty, applied by the HOSTING side at every boot; joining
   // players inherit the values with the save transfer. These values mirror a
@@ -79,6 +82,38 @@
     // Toggle auto allocation of perks for members of player clans.
     "autoAllocateClanMemberPerks": false
   },
+
+  // Advanced starting options offered to a player creating a new character on join.
+  "advancedStart": {
+    // (Default) true: A joining player picks between the default start and the start types below.
+    // false: The window never shows and everyone gets the default start.
+    "enabled": true,
+
+    // false hides a start type from the window.
+    // When "default" is false it will only be unavailable if at least one other start type is available.
+    // trader, mercenary, vassal, king, fleetAdmiral and merchantVenturer change the world (workshops, fiefs, kingdom rulers, wars)
+    // so they can only be picked before the campaign is first resumed.
+    // fleetAdmiral and merchantVenturer are only offered when War Sails is enabled.
+    "default": true,
+    "outlaw": true,
+    "beggar": true,
+    "trader": true,
+    "mercenary": true,
+    "vassal": true,
+    "king": true,
+    "fleetAdmiral": true,
+    "merchantVenturer": true,
+
+    // War Sails only. Set whether a joining player can tick a personal trade ship on top of whichever start they pick.
+    // (Default) true: Provides a starting ship.
+    // false: Hides the option.
+    "personalShip": true,
+
+    // The most adult brothers and sisters a joining player can start with in their party.
+    // Default is 3, at most 10. Set to 0 to hide the option.
+    "maxSiblings": 3
+  },
+
   "modOptions": {
     // Enables proximity voice for every player. Runtime changes are session-only.
     "voiceEnabled": true,
@@ -103,6 +138,13 @@
     // Players can't resume those pauses themselves. The pauses for catching up and auto pause end on their own,
     // but after the pause for nobody online the host has to start the game again.
     "allowClientTimeControls": true,
+
+    // Toggle clicking the map to travel also changing the game speed, like in singleplayer
+    // (Default) true: Clicking the map while paused works like pressing play.
+    // A double click doesn't fast forward, since that would speed up the map for every player.
+    // false: Map clicks never change the speed. Only the time controls and their hotkeys do.
+    // Only applies when allowClientTimeControls is true.
+    "mapClickChangesTime": true,
 
     // Toggle clients being able to use cheats
     // Vanilla bannerlord commands are always disabled on clients but this disables cheating in troops, equipment, teleporting etc.
@@ -130,6 +172,13 @@
     // true: The server refuses AI war proposals and alliance calls to war against a player-ruled kingdom or an independent player clan while none of its players are online.
     // Existing wars, rebellions, votes already in progress and player-proposed wars are not affected.
     "blockAiWarDeclarationsOnOfflinePlayers": false,
+
+    // Pause AI sieges and raids by and against players who are offline, so they come back to the map as they left it.
+    // (Default) false: AI parties besiege and raid as in vanilla.
+    // true: While no player of a player clan's kingdom is online (or of the clan itself when it has no kingdom), AI parties don't start a siege or raid on that side's towns, castles or villages, and that side's own AI parties don't start one either.
+    // In a kingdom ruled by a player, the AI lords count as part of that side.
+    // Parties already besieging or raiding a fief when the last player logs off carry on.
+    "blockAiSiegesAndRaidsForOfflinePlayers": false,
 
     // Set grace period (hours) for AI parties to be able to join battles involving players.
     // Default is 6, meaning AI parties can only join a player battle within 6 hours of it starting.
@@ -216,13 +265,14 @@
     "lordDefectionRetries": "Vanilla",
 
     // Toggle players being able to execute heroes.
-    // Default is false, meaning all executions are blocked.
-    "enableHeroExecutions": false,
+    // When false all executions are blocked.
+    // Default is true.
+    "enableHeroExecutions": true,
 
     // Toggle players being able to execute each others' clan members.
     // This includes player companions and family members.
-    // Default is false and won't have any effect if enableHeroExecutions is false.
-    "enablePlayerClanMemberExecutions": false,
+    // Default is true and won't have any effect if enableHeroExecutions is false.
+    "enablePlayerClanMemberExecutions": true,
 
     // Toggle players being able to execute each other.
     // WARNING: The only requirement for doing this is having another player as prisoner.
@@ -254,10 +304,35 @@
     // e.g. ["76561198000000001", "76561198000000002"]
     "preferredBattleHosts": [],
 
-    // Toggle War Sails (NavalDLC) co-op on a dedicated server. War Sails is not officially supported yet.
+    // Stop a player caught by an enemy player from leaving.
+    // (Default) false: The caught player can pick "I must leave now." whenever the meeting offers it.
+    // true: When the two players' factions are at war as the meeting starts, the caught player isn't offered "I must leave now." and the server ignores it.
+    // A trade can still be cancelled, and Leave comes back if the two make peace during the meeting, except while answering a hostile demand, which never offers Leave.
+    // If the other player then does nothing for 30 seconds (or pvpResponseTimerSeconds when set), the caught player goes free.
+    "pvpBlockLeave": false,
+
+    // Set how many real seconds a player has to answer in a meeting with another player.
+    // (Default) 0: Off. A player can wait as long as they like, except that with pvpBlockLeave on a caught player goes free after the other player does nothing for 30 seconds.
+    // Above 0: A caught player who doesn't answer a demand in time gets the battle, as if they picked refuse, while the two are at war.
+    // Any other unanswered meeting just ends, so the timer never starts a war. A player who caught someone and does nothing for this long lets them go.
+    // Values from 1 to 9 count as 10. The time starts again after every answer. Trades are never timed.
+    "pvpResponseTimerSeconds": 0,
+
+    // Set the most clans one kingdom may have, so one kingdom can't take every clan on a big server.
+    // (Default) 0: No limit.
+    // Above 0: The ruling clan counts too. A full kingdom can't take a player as a vassal, and its ruler can't recruit another lord or make a companion a lord.
+    // The player who asked is told why. Clans already in a kingdom always stay, and new kingdoms and rebellions work as before.
+    "maxClansPerKingdom": 0,
+
+    // Count mercenary clans toward maxClansPerKingdom.
+    // (Default) false: Mercenaries don't count, so a full kingdom can still hire them and a player can still sign on as one.
+    // true: Mercenaries count, and a full kingdom can't take on another mercenary either.
+    "maxClansPerKingdomCountsMercenaries": false,
+
+    // Toggle War Sails (NavalDLC) co-op on a dedicated server.
     // Only the dedicated server reads this. Hosting in game and joining follow the launcher's NavalDLC setting.
     // (Default) false: the dedicated server runs without NavalDLC.
-    // true: the dedicated server runs with NavalDLC. Needs a save made with it and a tester build.
+    // true: the dedicated server runs with NavalDLC and needs a save made with it enabled.
     "warSails": false
   }
 }

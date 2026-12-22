@@ -117,10 +117,10 @@ public class AutoSyncBuilder
             assemblies.Add(Assembly.Load(asm.FullName));
         }
 
-        // A target method can live in an assembly GameInterface doesnt reference, such as NavalDLC
-        assemblies.AddRange(autoSyncRegistry.Registrations.Values
-            .SelectMany(item => item.TargetMethods.Concat(item.CategorizedTargetMethods.Values.SelectMany(methods => methods)))
-            .Select(method => method.DeclaringType.Assembly)
+        // The generated code can name types from assemblies GameInterface doesnt reference, such as NavalDLC or a coop addon's own class
+        assemblies.AddRange(autoSyncRegistry.Registrations
+            .SelectMany(registration => TypesNamedBy(registration.Key, registration.Value))
+            .SelectMany(AssembliesOf)
             .Distinct()
             .ToList());
 
@@ -217,5 +217,39 @@ public class AutoSyncBuilder
             // compile reports the missing identity explicitly).
             return false;
         }
+    }
+
+    private static IEnumerable<Type> TypesNamedBy(Type type, AutoSyncRegistryItem item)
+    {
+        yield return type;
+
+        foreach (var field in item.Fields)
+            yield return field.Value.FieldType;
+
+        foreach (var property in item.Properties)
+            yield return property.Value.PropertyType;
+
+        foreach (var method in item.TargetMethods)
+            yield return method.DeclaringType;
+
+        foreach (var method in item.CategorizedTargetMethods.Values.SelectMany(methods => methods))
+            yield return method.DeclaringType;
+    }
+
+    // The assemblies the generated code needs to name a type: its own, its base types' and its element or generic arguments'.
+    private static IEnumerable<Assembly> AssembliesOf(Type type)
+    {
+        if (type.HasElementType) return AssembliesOf(type.GetElementType());
+
+        var assemblies = new List<Assembly>();
+        for (var current = type; current != null; current = current.BaseType)
+        {
+            assemblies.Add(current.Assembly);
+        }
+
+        if (type.IsGenericType)
+            assemblies.AddRange(type.GetGenericArguments().SelectMany(AssembliesOf));
+
+        return assemblies;
     }
 }

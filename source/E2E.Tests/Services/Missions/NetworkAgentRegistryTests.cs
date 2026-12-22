@@ -4,6 +4,8 @@ using Missions;
 using Missions.Agents.Packets;
 using Moq;
 using System;
+using System.Collections.Generic;
+using System.Threading;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 
@@ -24,8 +26,15 @@ public class NetworkAgentRegistryTests
     public void CosmeticIdentity_SurvivesDeregistrationUntilDeletionOrReset(bool reset)
     {
         var (registry, agent, id) = RegisterAgent("owner", "owner");
+        Assert.True(registry.TryGetCosmeticAgentInfo(agent, out _, out _, out bool registered));
+        Assert.True(registered);
         Assert.True(registry.RemoveAgent(id));
         Assert.False(registry.TryGetAgentInfo(id, out _));
+        Assert.True(registry.TryGetCosmeticAgentInfo(
+            agent, out var cosmeticInfo, out bool locallyControlled, out registered));
+        Assert.Equal(id, cosmeticInfo.AgentId);
+        Assert.True(locallyControlled);
+        Assert.False(registered);
         Assert.True(registry.TryGetCosmeticAgent(id, out var corpse));
         Assert.Same(agent, corpse);
         Assert.True(registry.TryGetCosmeticAgentId(agent, out Guid cosmeticId));
@@ -160,6 +169,33 @@ public class NetworkAgentRegistryTests
     }
 
     [Fact]
+    public void ReturnRetainedPlayer_NotifiesOnceAfterCommittingRiderAndMountTogether()
+    {
+        var (registry, _, riderId) = RegisterAgent("host", "me");
+        Guid mountId = Guid.NewGuid();
+        Assert.True(registry.TryRegisterAgent("host", mountId, ObjectHelper.SkipConstructor<Agent>()));
+        var notified = new List<Guid>();
+        registry.AgentBecameLocallyControlled += info =>
+        {
+            // A separate reader detects a notification made under the reentrant registry lock.
+            bool committed = false;
+            var reader = new Thread(() =>
+                committed = registry.IsLocallyControlled(riderId) && registry.IsLocallyControlled(mountId))
+            {
+                IsBackground = true,
+            };
+            reader.Start();
+            Assert.True(reader.Join(TimeSpan.FromSeconds(5)));
+            Assert.True(committed);
+            notified.Add(info.AgentId);
+        };
+
+        Assert.True(registry.TryReturnRetainedPlayer("host", "me", riderId, 0, mountId, 0));
+        Assert.True(registry.TryReturnRetainedPlayer("host", "me", riderId, 0, mountId, 0));
+        Assert.Equal(new[] { riderId, mountId }, notified);
+    }
+
+    [Fact]
     public void TransferAuthority_ReindexesControllerLists()
     {
         var (registry, _, id) = RegisterAgent(ownerControllerId: "host", localControllerId: "me");
@@ -194,12 +230,10 @@ public class NetworkAgentRegistryTests
             EquipmentIndex.Weapon2,
             0));
 
-        info.UsesActionEquipment = true;
 
         Assert.True(registry.TryTransferAuthority("me", id));
 
         Assert.False(info.TryGetAuthoritativeEquipment(out _));
-        Assert.False(info.UsesActionEquipment);
     }
 
     [Fact]

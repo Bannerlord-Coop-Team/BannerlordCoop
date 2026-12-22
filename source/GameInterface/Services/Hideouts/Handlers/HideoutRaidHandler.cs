@@ -1,11 +1,14 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
+using GameInterface.Localization;
 using GameInterface.Services.Barters;
 using GameInterface.Services.Hideouts.Messages;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Leave;
+using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using Helpers;
@@ -25,7 +28,7 @@ using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
-using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Hideouts.Handlers;
 
@@ -39,13 +42,15 @@ internal sealed class HideoutRaidHandler : IHandler
     private readonly INetworkConfig configuration;
     private readonly IHideoutTroopSelection troopSelection;
     private readonly IHideoutPreparation preparation;
+    private readonly ITroopSelectionEntries selectionEntries;
     private readonly HideoutCampaignConsequencesHandler consequences;
     private readonly Dictionary<MapEvent, HideoutRaidState> raids = new();
     private readonly ConcurrentDictionary<string, PendingEntry> pendingEntries = new();
 
     public HideoutRaidHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager,
         IPlayerManager playerManager, INetworkConfig configuration, IHideoutTroopSelection troopSelection,
-        HideoutCampaignConsequencesHandler consequences, IHideoutPreparation preparation)
+        HideoutCampaignConsequencesHandler consequences, IHideoutPreparation preparation,
+        ITroopSelectionEntries selectionEntries)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -55,6 +60,7 @@ internal sealed class HideoutRaidHandler : IHandler
         this.troopSelection = troopSelection;
         this.consequences = consequences;
         this.preparation = preparation;
+        this.selectionEntries = selectionEntries;
         messageBroker.Subscribe<NetworkHideoutRaidEntryRequest>(HandleRequest);
         messageBroker.Subscribe<NetworkHideoutRaidEntryReply>(HandleReply);
         messageBroker.Subscribe<MapEventFinalized>(HandleFinalized);
@@ -80,7 +86,7 @@ internal sealed class HideoutRaidHandler : IHandler
 
     internal void OpenTroopSelection(MenuCallbackArgs args, bool isDirectAssault)
     {
-        var settlement = Settlement.CurrentSettlement ?? PlayerEncounter.EncounteredBattle?.MapEventSettlement;
+        var settlement = Settlement.CurrentSettlement ?? PlayerEncounter.Current.GetEncounteredBattleOrNull()?.MapEventSettlement;
         if (settlement?.IsHideout != true) return;
         if (MobileParty.MainParty.CurrentSettlement != settlement)
         {
@@ -93,16 +99,14 @@ internal sealed class HideoutRaidHandler : IHandler
             EncounterManager.StartSettlementEncounter(MobileParty.MainParty, settlement);
             return;
         }
-        if (!RequestBlocking(settlement, isDirectAssault, true, Array.Empty<HideoutTroopSelectionEntry>(), out var reply))
+        if (!RequestBlocking(settlement, isDirectAssault, true, Array.Empty<TroopSelectionEntry>(), out var reply))
             return;
 
         var behavior = Campaign.Current.GetCampaignBehavior<HideoutCampaignBehavior>();
         if (behavior == null) return;
         if (reply.IsAdmitted || (reply.IsJoining && reply.RemainingTroops == 0))
         {
-            var heroOnly = TroopRoster.CreateDummyTroopRoster();
-            heroOnly.AddToCounts(Hero.MainHero.CharacterObject, 1);
-            StartRaid(behavior, heroOnly, reply.IsDirectAssault);
+            StartRaid(behavior, selectionEntries.CreateHeroOnlyRoster(Hero.MainHero), reply.IsDirectAssault);
             return;
         }
 
@@ -117,16 +121,9 @@ internal sealed class HideoutRaidHandler : IHandler
 
     internal void StartRaid(HideoutCampaignBehavior behavior, TroopRoster selected, bool isDirectAssault)
     {
-        if (selected == null) return;
-        var troops = new List<HideoutTroopSelectionEntry>();
-        foreach (var element in selected.GetTroopRoster())
-        {
-            if (element.Number <= 0) continue;
-            if (!objectManager.TryGetIdWithLogging(element.Character, out var characterId)) return;
-            troops.Add(new HideoutTroopSelectionEntry(characterId, element.Number));
-        }
+        if (selected == null || !selectionEntries.TryCreateEntries(selected, out var troops)) return;
 
-        if (!RequestBlocking(Settlement.CurrentSettlement, isDirectAssault, false, troops.ToArray(), out var reply))
+        if (!RequestBlocking(Settlement.CurrentSettlement, isDirectAssault, false, troops, out var reply))
             return;
 
         MapEvent mapEvent = null;
@@ -136,7 +133,9 @@ internal sealed class HideoutRaidHandler : IHandler
             Campaign.Current.MapEventManager.MapEvents.Contains(mapEvent),
             DateTime.UtcNow + configuration.ObjectCreationTimeout))
         {
-            ShowFailure("The hideout battle has not finished synchronizing. Try joining again.");
+            var notSynchronizedText = new TextObject("{=str_coop_hideout_battle_not_synchronized}" +
+                "The hideout battle has not finished synchronizing. Try joining again.");
+            InformationText.Show(notSynchronizedText);
             return;
         }
 
@@ -145,11 +144,15 @@ internal sealed class HideoutRaidHandler : IHandler
         if (!ContainerProvider.TryResolve<BattleStartCoordinator>(out var coordinator) ||
             !objectManager.TryGetIdWithLogging(MobileParty.MainParty, out var partyId) ||
             !coordinator.RequestBlocking(BattleStartMode.Mission, reply.MapEventId, partyId))
-            ShowFailure("Unable to open the hideout mission. You can try joining the attack again.");
+        {
+            var openFailedText = new TextObject("{=str_coop_hideout_mission_open_failed}" +
+                "Unable to open the hideout mission. You can try joining the attack again.");
+            InformationText.Show(openFailedText);
+        }
     }
 
     private bool RequestBlocking(Settlement settlement, bool isDirectAssault, bool queryOnly,
-        HideoutTroopSelectionEntry[] troops, out NetworkHideoutRaidEntryReply reply)
+        TroopSelectionEntry[] troops, out NetworkHideoutRaidEntryReply reply)
     {
         reply = default;
         if (ModInformation.IsServer || settlement?.IsHideout != true ||
@@ -163,20 +166,24 @@ internal sealed class HideoutRaidHandler : IHandler
             if (!GameThread.WaitWhilePumping(() => pending.Completed.IsSet,
                     DateTime.UtcNow + configuration.ObjectCreationTimeout))
             {
-                ShowFailure("The server has not answered the hideout request. Try again.");
+                var noAnswerText = new TextObject("{=str_coop_hideout_server_no_answer}The server has not answered the hideout request. Try again.");
+                InformationText.Show(noAnswerText);
                 return false;
             }
             reply = pending.Reply;
-            if (!reply.Accepted) ShowFailure(reply.Reason ?? "Unable to join this hideout attack.");
-            return reply.Accepted;
+            if (reply.Accepted) return true;
+
+            // The server still sends its own reason text; only the fallback is localized here.
+            var fallback = new TextObject("{=str_coop_hideout_join_failed}Unable to join this hideout attack.");
+            TextObject reason = LiteralText.OrFallback(reply.Reason, fallback);
+            InformationText.Show(reason);
+            return false;
         }
         finally
         {
             pendingEntries.TryRemove(requestId, out _);
         }
     }
-
-    private static void ShowFailure(string reason) => InformationManager.DisplayMessage(new InformationMessage(reason));
 
     private void HandleReply(MessagePayload<NetworkHideoutRaidEntryReply> payload)
     {
@@ -223,7 +230,7 @@ internal sealed class HideoutRaidHandler : IHandler
             return Reject(request, "Your party is already in another battle.");
         if (party.Party.MapEventSide != null && !ReferenceEquals(party.Party.MapEventSide, mapEvent?.AttackerSide))
             return Reject(request, "Your party is already fighting against this attack.");
-        if (!joining && (!settlement.Hideout.IsInfested || !settlement.Hideout.NextPossibleAttackTime.IsPast))
+        if (!joining && !preparation.CanBeAttacked(settlement))
             return Reject(request, "This hideout cannot be attacked yet.");
         if (!joining && preparation.GetState(settlement, party) == HideoutEntryState.Waiting)
             return Reject(request, $"Waiting for {preparation.GetAttackLeader(settlement)?.Name} to set up their attack.");

@@ -1,9 +1,10 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.CoopSessionData;
+using GameInterface.Localization;
 using GameInterface.Services.Actions.Patches;
 using GameInterface.Services.CampaignService.Statistics.Interfaces;
 using GameInterface.Services.Heroes.HeirSelection.Interfaces;
@@ -21,6 +22,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Players.Handlers;
 
@@ -157,9 +159,9 @@ internal class PlayerDeletionHandler : IHandler
 
     private void RetirePlayer(NetPeer peer)
     {
-        if (!playerManager.TryGetPlayer(peer, out var player))
+        if (!playerManager.TryGetCurrentPlayer(peer, out var player))
         {
-            Logger.Warning("Retirement request from peer {PeerId} with no registered player", peer.Id);
+            Logger.Warning("Retirement request from peer {PeerId} with no current registered player", peer.Id);
             return;
         }
 
@@ -203,11 +205,11 @@ internal class PlayerDeletionHandler : IHandler
 
     private void DeletePlayer(NetPeer peer, string requestedHeroId, bool keepConnected)
     {
-        if (!playerManager.TryGetPlayer(peer, out var player))
+        if (!playerManager.TryGetCurrentPlayer(peer, out var player))
         {
-            // Never kick here: a peer without a player may be mid-join, and its request is at
+            // Never kick here: a peer without a current player may be mid-join or superseded, and its request is at
             // worst a no-op.
-            Logger.Warning("Delete request from peer {PeerId} with no registered player", peer.Id);
+            Logger.Warning("Delete request from peer {PeerId} with no current registered player", peer.Id);
             network.Send(peer, new NetworkDeletePlayerDenied("No registered player found for this connection."));
             return;
         }
@@ -413,15 +415,19 @@ internal class PlayerDeletionHandler : IHandler
     {
         if (ModInformation.IsServer) return;
 
-        var reason = payload.What.Reason ?? "The server denied the delete request.";
+        string serverReason = payload.What.Reason;
 
-        // Network handlers run on the poller thread; the display is UI work.
+        // Network handlers run on the poller thread; the display and its text are game-thread work.
         GameThread.RunSafe(() =>
         {
-            messageBroker.Publish(this, new PlayerDeleteDenied(reason));
-            ShowMessage($"[DeletePlayer] {reason}");
+            messageBroker.Publish(this, new PlayerDeleteDenied(serverReason));
+            var fallback = new TextObject("{=str_coop_player_delete_denied}The server denied the delete request.");
+            TextObject deniedLine = new TextObject("{=str_coop_player_delete_denied_line}[DeletePlayer] {REASON}")
+                .SetTextVariable("REASON", LiteralText.OrFallback(serverReason, fallback));
+            InformationText.Show(deniedLine);
         }, context: nameof(PlayerDeletionHandler));
     }
+
 
     private static void TryStep(string step, Action apply)
     {
@@ -434,18 +440,6 @@ internal class PlayerDeletionHandler : IHandler
             // The registration is already gone and the peer kicked; a failed world-side step must
             // not abort the rest of the teardown.
             Logger.Error(e, "Player teardown step {Step} failed", step);
-        }
-    }
-
-    private static void ShowMessage(string text)
-    {
-        try
-        {
-            InformationManager.DisplayMessage(new InformationMessage(text));
-        }
-        catch (Exception e)
-        {
-            Logger.Error(e, "Failed to display the delete player message");
         }
     }
 }

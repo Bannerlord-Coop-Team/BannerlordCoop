@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 #if DEBUG
 using GameInterface.Services.MapEvents.NavalScenarios;

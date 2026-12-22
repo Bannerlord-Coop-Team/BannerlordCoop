@@ -4,19 +4,11 @@ using System;
 using System.Collections.Concurrent;
 using System.Linq;
 using System.Reflection;
+using Coop.Api.Messaging;
 
 namespace Common.Messaging;
 
-public interface IMessageBroker : IDisposable
-{
-    void Publish<T>(object source, T message) where T : IMessage;
-
-    void Subscribe<T>(Action<MessagePayload<T>> subscription) where T : IMessage;
-
-    void Unsubscribe<T>(Action<MessagePayload<T>> subscription) where T : IMessage;
-}
-
-public class MessageBroker : IMessageBroker
+public class MessageBroker : IMessageBroker, IDisposable
 {
     private static readonly ILogger Logger = LogManager.GetLogger<MessageBroker>();
     protected static MessageBroker instance;
@@ -100,6 +92,10 @@ public class MessageBroker : IMessageBroker
         }
     }
 
+    /// <summary>
+    /// Subscribes weakly, after every existing subscriber; a subscription added while <typeparamref name="T"/> is being
+    /// published also receives that publish.
+    /// </summary>
     public virtual void Subscribe<T>(Action<MessagePayload<T>> subscription) where T : IMessage
     {
         var handler = new WeakDelegate(subscription);

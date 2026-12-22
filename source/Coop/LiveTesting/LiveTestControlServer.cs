@@ -8,7 +8,9 @@ using Coop.Core.Client;
 using Coop.Core.Common.Commands;
 using Coop.Core.Server;
 using GameInterface;
+using GameInterface.Services.GameDebug.Commands;
 using GameInterface.Services.LiveTesting;
+using GameInterface.Services.UI;
 using GameInterface.Services.UI.CoopOptions;
 using GameInterface.Services.Players;
 using Serilog;
@@ -60,7 +62,6 @@ namespace Coop.LiveTesting
         private readonly string endpointDirectory;
         private readonly string endpointRegistrationPath;
         private int shutdownScheduled;
-        private int deferredClientJoinAttempted;
         private bool trackedRenderingEnabled = true;
         private bool renderStateTrackable = true;
         private int renderToggleCount;
@@ -101,8 +102,8 @@ namespace Coop.LiveTesting
                 Pid = processId,
                 ProcessStartedUtc = processStartedUtc,
                 Role = isServer ? "server" : "client",
-                PlatformId = ReadArgument(arguments, "/platformId"),
-                RunToken = NormalizeRunToken(ReadArgument(arguments, "/cooptestrun")),
+                PlatformId = LiveTestProtocol.ReadArgument(arguments, "/platformId"),
+                RunToken = LiveTestProtocol.GetRunToken(arguments),
             };
             if (processInfo.RunToken == null)
                 throw new InvalidOperationException("A valid /cooptestrun token is required for live testing.");
@@ -117,9 +118,6 @@ namespace Coop.LiveTesting
                 endpointDirectory,
                 processId.ToString(CultureInfo.InvariantCulture) + ".json");
         }
-
-        public static bool IsEnabled(string[] arguments) =>
-            NormalizeRunToken(ReadArgument(arguments, "/cooptestrun")) != null;
 
         public void Start()
         {
@@ -331,6 +329,10 @@ namespace Coop.LiveTesting
                     else if (string.Equals(command, "coop.debug.connection.report_build", StringComparison.Ordinal))
                     {
                         output = JoinBuildDebugCommands.ReportBuild(arguments);
+                    }
+                    else if (string.Equals(command, "coop.debug.character_creation.skip", StringComparison.Ordinal))
+                    {
+                        output = CharacterCreationDebugCommands.Skip(arguments);
                     }
 
                     if (output != null)
@@ -725,41 +727,34 @@ namespace Coop.LiveTesting
 
             return ExecuteOnGameThread(request, () =>
             {
-                if (Volatile.Read(ref deferredClientJoinAttempted) != 0)
-                {
-                    return Failure(
-                        request.Id,
-                        "join_already_attempted",
-                        "The deferred client join was already attempted.",
-                        false);
-                }
-
-                if (!(GameStateManager.Current?.ActiveState is InitialState) || Campaign.Current != null)
-                {
-                    return Failure(
-                        request.Id,
-                        "client_not_at_main_menu",
-                        "The client must be at the main menu with no campaign loaded before joining.",
-                        false);
-                }
-
-                if (Interlocked.Exchange(ref deferredClientJoinAttempted, 1) != 0)
-                {
-                    return Failure(
-                        request.Id,
-                        "join_already_attempted",
-                        "The deferred client join was already attempted.",
-                        false);
-                }
+                var refusal = GetClientJoinRefusal();
+                if (refusal != null)
+                    return Failure(request.Id, refusal);
 
                 bool started = startAsClient();
                 Logger.Information("[LiveTest] Deferred StartAsClient() returned {Started}", started);
-                return Success(request.Id, new
-                {
-                    attempted = true,
-                    started,
-                });
+                if (!started)
+                    return Failure(
+                        request.Id,
+                        "client_start_refused",
+                        "The client session did not start: another start is still running or the /autoconnect arguments are invalid.",
+                        false);
+                return Success(request.Id, new { started = true });
             }, true);
+        }
+
+        private static LiveTestError GetClientJoinRefusal()
+        {
+            if (ContainerProvider.TryResolve<ILogic>(out _))
+                return new LiveTestError("client_session_active", "A client session is still active.", false);
+
+            if (!(GameStateManager.Current?.ActiveState is InitialState) || Campaign.Current != null)
+                return new LiveTestError(
+                    "client_not_at_main_menu",
+                    "The client must be at the main menu with no campaign loaded before joining.",
+                    false);
+
+            return null;
         }
 
         private LiveTestResponse CreateStatusResponse(string requestId)
@@ -865,6 +860,10 @@ namespace Coop.LiveTesting
                 })
                 .ToArray();
 
+            var linkCapture = ContainerProvider.TryResolveLinkOpener(out var linkOpener)
+                ? linkOpener as ILiveTestLinkCapture
+                : null;
+
             return Success(requestId, new
             {
                 protocolVersion = LiveTestProtocol.Version,
@@ -883,9 +882,11 @@ namespace Coop.LiveTesting
                 commandRegistryReady,
                 activeState,
                 topScreen,
+                lastOpenedUrl = linkCapture?.LastOpenedUrl,
+                linkOpenCount = linkCapture?.LinkOpenCount ?? 0,
                 activeMenu,
                 campaignLoaded,
-                requestedSaveName = ReadArgument(Environment.GetCommandLineArgs(), "/coopsave"),
+                requestedSaveName = LiveTestProtocol.ReadArgument(Environment.GetCommandLineArgs(), "/coopsave"),
                 loadedCampaignId = Campaign.Current?.UniqueGameId,
                 loadedSaveNameConfirmed = false,
                 missionActive,
@@ -897,10 +898,7 @@ namespace Coop.LiveTesting
                 registeredControllerIds,
                 connectedControllerIds,
                 deferredClientJoinEnabled,
-                readyForClientJoin = !isServer && deferredClientJoinEnabled &&
-                    Volatile.Read(ref deferredClientJoinAttempted) == 0 &&
-                    GameStateManager.Current?.ActiveState is InitialState && !campaignLoaded,
-                deferredClientJoinAttempted = Volatile.Read(ref deferredClientJoinAttempted) != 0,
+                readyForClientJoin = !isServer && deferredClientJoinEnabled && GetClientJoinRefusal() == null,
                 readyForCampaignTests,
                 readyForMissionTests = readyForCampaignTests && missionActive,
             });
@@ -1013,10 +1011,12 @@ namespace Coop.LiveTesting
             string message,
             bool outcomeUncertain)
         {
-            return LiveTestResponse.Failure(
-                id,
-                GetProcessInfo(),
-                new LiveTestError(code, message, outcomeUncertain));
+            return Failure(id, new LiveTestError(code, message, outcomeUncertain));
+        }
+
+        private LiveTestResponse Failure(string id, LiveTestError error)
+        {
+            return LiveTestResponse.Failure(id, GetProcessInfo(), error);
         }
 
         private LiveTestProcessInfo GetProcessInfo()
@@ -1187,26 +1187,6 @@ namespace Coop.LiveTesting
 
             value = element.GetBoolean();
             return true;
-        }
-
-        private static string ReadArgument(string[] arguments, string name)
-        {
-            int index = Array.FindIndex(arguments, argument =>
-                argument.Equals(name, StringComparison.OrdinalIgnoreCase));
-
-            return index >= 0 && index + 1 < arguments.Length
-                ? arguments[index + 1]
-                : null;
-        }
-
-        private static string NormalizeRunToken(string runToken)
-        {
-            if (string.IsNullOrWhiteSpace(runToken) || runToken.Length > 64) return null;
-
-            return runToken.All(character =>
-                char.IsLetterOrDigit(character) || character == '-' || character == '_')
-                ? runToken
-                : null;
         }
 
     }
