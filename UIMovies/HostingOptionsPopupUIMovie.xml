@@ -1,0 +1,80 @@
+<Prefab>
+  <Window>
+    <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent">
+      <Children>
+        <!-- Dim backdrop, a plain Widget because a ButtonWidget ignores Color. -->
+        <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
+                Sprite="BlankWhiteSquare_9" Color="#000000FF" AlphaFactor="0.7"/>
+
+        <!-- Dialog border. -->
+        <Widget WidthSizePolicy="Fixed" SuggestedWidth="760" HeightSizePolicy="CoverChildren"
+                HorizontalAlignment="Center" VerticalAlignment="Center"
+                Sprite="BlankWhiteSquare_9" Color="#6E5A3AFF">
+          <Children>
+            <!-- Dialog body. -->
+            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren"
+                       MarginTop="3" MarginBottom="3" MarginLeft="3" MarginRight="3"
+                       Sprite="BlankWhiteSquare_9" Color="#1C1712FF"
+                       StackLayout.LayoutMethod="VerticalTopToBottom">
+              <Children>
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren"
+                            MarginTop="28" MarginLeft="34" MarginRight="34" MarginBottom="18"
+                            Brush="Clan.TabControl.Text" Brush.FontSize="34"
+                            Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center"
+                            Text="@TitleText"/>
+
+                <!-- Dedicated server. -->
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren"
+                            MarginLeft="40" MarginRight="40" MarginBottom="14"
+                            Brush="Clan.TabControl.Text" Brush.FontSize="23"
+                            Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center"
+                            Text="@DedicatedServerText"/>
+                <Standard.Button WidthSizePolicy="Fixed" SuggestedWidth="360" HeightSizePolicy="Fixed" SuggestedHeight="60"
+                                 HorizontalAlignment="Center"
+                                 Command.Click="ActionOpenWebsite" Parameter.Text="@WebsiteButtonText"/>
+
+                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="2"
+                        MarginTop="26" MarginBottom="24" MarginLeft="40" MarginRight="40"
+                        Sprite="BlankWhiteSquare_9" Color="#6E5A3AFF"/>
+
+                <!-- Dual-client hosting. -->
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren"
+                            MarginLeft="40" MarginRight="40" MarginBottom="14"
+                            Brush="Clan.TabControl.Text" Brush.FontSize="21"
+                            Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center"
+                            Text="@DualClientText"/>
+                <Standard.Button WidthSizePolicy="Fixed" SuggestedWidth="360" HeightSizePolicy="Fixed" SuggestedHeight="60"
+                                 HorizontalAlignment="Center" Brush="Coop.Button.Red"
+                                 Command.Click="ActionHostDualClient" Parameter.Text="@DualClientButtonText"/>
+
+                <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" SuggestedHeight="40"
+                           HorizontalAlignment="Center" MarginTop="28"
+                           StackLayout.LayoutMethod="HorizontalLeftToRight">
+                  <Children>
+                    <ButtonWidget Id="DoNotShowAgainToggle" DoNotPassEventsToChildren="true" UpdateChildrenStates="true"
+                                  WidthSizePolicy="Fixed" SuggestedWidth="40" HeightSizePolicy="Fixed" SuggestedHeight="40"
+                                  VerticalAlignment="Center" Brush="SPOptions.Checkbox.Empty.Button"
+                                  ButtonType="Toggle" IsSelected="@DoNotShowAgain" ToggleIndicator="ToggleIndicator">
+                      <Children>
+                        <BrushWidget Id="ToggleIndicator" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
+                                     Brush="SPOptions.Checkbox.Full.Button"/>
+                      </Children>
+                    </ButtonWidget>
+                    <TextWidget WidthSizePolicy="CoverChildren" HeightSizePolicy="StretchToParent" MarginLeft="12"
+                                Brush="Clan.TabControl.Text" Brush.FontSize="22"
+                                Brush.TextHorizontalAlignment="Left" Brush.TextVerticalAlignment="Center"
+                                Text="@DoNotShowAgainText"/>
+                  </Children>
+                </ListPanel>
+
+                <Standard.Button WidthSizePolicy="Fixed" SuggestedWidth="168" HeightSizePolicy="Fixed" SuggestedHeight="56"
+                                 HorizontalAlignment="Center" MarginTop="18" MarginBottom="26"
+                                 Command.Click="ActionBack" Parameter.Text="@BackButtonText"/>
+              </Children>
+            </ListPanel>
+          </Children>
+        </Widget>
+      </Children>
+    </Widget>
+  </Window>
+</Prefab>

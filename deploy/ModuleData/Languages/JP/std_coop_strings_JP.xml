@@ -445,6 +445,12 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_host_visibility_public" text="公開" /> <!-- Public -->
     <string id="str_coop_host_visibility_public_hint" text="すべてのユーザーのサーバー検索に表示されます。" /> <!-- Listed in Server Discovery for everyone. -->
     <string id="str_coop_host_visibility_title" text="サーバーの公開設定" /> <!-- Server visibility -->
+    <string id="str_coop_hosting_dedicated_body" text="専用サーバーでのホストを強くお勧めします。あなたとフレンドに最高のパフォーマンスと安定性を提供します。&#xA;&#xA;始めるには、ウェブサイトをご覧ください：" /> <!-- We strongly recommend hosting with the dedicated server. It gives you and your friends the best performance and stability.
+
+Visit our website to get started: -->
+    <string id="str_coop_hosting_do_not_show_again" text="二度と表示しない" /> <!-- Do not show this again -->
+    <string id="str_coop_hosting_dual_client" text="デュアルクライアントでホスト" /> <!-- Dual-Client Hosting -->
+    <string id="str_coop_hosting_dual_client_body" text="デュアルクライアントでのホストはお勧めしません。お使いのコンピューター上でゲームをもう1つサーバーとして実行するため、メモリと処理能力を大幅に多く消費し、ラグやクラッシュの原因になることがあります。" /> <!-- Dual-client hosting is not recommended. It runs a second copy of the game on your computer as the server, which uses much more memory and processing power and can cause lag and crashes. -->
     <string id="str_coop_in_clan" text="クランに所属" /> <!-- In Clan -->
     <string id="str_coop_interaction_accept" text="受け入れよう。" /> <!-- I accept. -->
     <string id="str_coop_interaction_accept_terms" text="その条件を受け入れよう。" /> <!-- I accept these terms. -->
@@ -547,6 +553,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_menu_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_menu_donate" text="寄付" /> <!-- Donate -->
     <string id="str_coop_menu_host_sandbox" text="協力プレイのサンドボックスをホスト" /> <!-- Host Co-op Sandbox -->
+    <string id="str_coop_menu_hosting_options" text="サーバーをホスト" /> <!-- Host a Server -->
     <string id="str_coop_menu_invite_overlay_unavailable" text="Steamオーバーレイを利用できません。フレンドはSteamのフレンドリストであなたを右クリックし、「ゲームに参加」を選択できます" /> <!-- Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game -->
     <string id="str_coop_menu_join_community" text="コミュニティに参加" /> <!-- Join the Community -->
     <string id="str_coop_menu_join_sandbox" text="協力プレイのサンドボックスに参加" /> <!-- Join Co-op Sandbox -->

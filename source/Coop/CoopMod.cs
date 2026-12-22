@@ -29,6 +29,7 @@ using GameInterface.Services.UI;
 using GameInterface.Services.UI.BugReporting;
 using GameInterface.Services.UI.CoopOptions;
 using GameInterface.Services.UI.CrashReporting;
+using GameInterface.Services.UI.HostingOptions;
 using GameInterface.Services.UI.MainMenuNotices;
 using GameInterface.Utils;
 using HarmonyLib;
@@ -579,9 +580,17 @@ namespace Coop
                     },
                     () => { return (false, new TextObject("")); }
                 );
+#else
+            CoopCampaign = new InitialStateOption(
+                    "CoOp Campaign",
+                    CoopMenuTexts.HostingOptions,
+                    9990,
+                    HostingOptionsPopupOverlay.ShowOrHost,
+                    () => { return (false, new TextObject("")); }
+                );
+#endif
 
             Module.CurrentModule.AddInitialStateOption(CoopCampaign);
-#endif
 
 #if !DEBUG
             JoinCoopGame =

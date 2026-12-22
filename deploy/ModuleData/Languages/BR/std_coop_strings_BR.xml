@@ -445,6 +445,12 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_host_visibility_public" text="Público" /> <!-- Public -->
     <string id="str_coop_host_visibility_public_hint" text="Listado na Busca de Servidores para todos." /> <!-- Listed in Server Discovery for everyone. -->
     <string id="str_coop_host_visibility_title" text="Visibilidade do servidor" /> <!-- Server visibility -->
+    <string id="str_coop_hosting_dedicated_body" text="Recomendamos fortemente hospedar com o servidor dedicado. Ele oferece a você e aos seus amigos o melhor desempenho e a melhor estabilidade.&#xA;&#xA;Visite nosso site para começar:" /> <!-- We strongly recommend hosting with the dedicated server. It gives you and your friends the best performance and stability.
+
+Visit our website to get started: -->
+    <string id="str_coop_hosting_do_not_show_again" text="Não mostrar novamente" /> <!-- Do not show this again -->
+    <string id="str_coop_hosting_dual_client" text="Hospedagem com Dois Clientes" /> <!-- Dual-Client Hosting -->
+    <string id="str_coop_hosting_dual_client_body" text="A hospedagem com dois clientes não é recomendada. Ela executa uma segunda cópia do jogo no seu computador como servidor, o que consome muito mais memória e processamento e pode causar lentidão e travamentos." /> <!-- Dual-client hosting is not recommended. It runs a second copy of the game on your computer as the server, which uses much more memory and processing power and can cause lag and crashes. -->
     <string id="str_coop_in_clan" text="No Clã" /> <!-- In Clan -->
     <string id="str_coop_interaction_accept" text="Eu aceito." /> <!-- I accept. -->
     <string id="str_coop_interaction_accept_terms" text="Aceito estes termos." /> <!-- I accept these terms. -->
@@ -547,6 +553,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_menu_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_menu_donate" text="Doar" /> <!-- Donate -->
     <string id="str_coop_menu_host_sandbox" text="Hospedar Mundo Aberto Co-op" /> <!-- Host Co-op Sandbox -->
+    <string id="str_coop_menu_hosting_options" text="Hospedar um Servidor" /> <!-- Host a Server -->
     <string id="str_coop_menu_invite_overlay_unavailable" text="Sobreposição do Steam indisponível; amigos podem clicar com o botão direito em você na lista de amigos do Steam e escolher Entrar no jogo" /> <!-- Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game -->
     <string id="str_coop_menu_join_community" text="Junte-se à Comunidade" /> <!-- Join the Community -->
     <string id="str_coop_menu_join_sandbox" text="Entrar no Mundo Aberto Co-op" /> <!-- Join Co-op Sandbox -->

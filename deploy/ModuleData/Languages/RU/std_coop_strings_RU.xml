@@ -445,6 +445,12 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_host_visibility_public" text="Все" /> <!-- Public -->
     <string id="str_coop_host_visibility_public_hint" text="Виден в поиске серверов всем." /> <!-- Listed in Server Discovery for everyone. -->
     <string id="str_coop_host_visibility_title" text="Видимость сервера" /> <!-- Server visibility -->
+    <string id="str_coop_hosting_dedicated_body" text="Мы настоятельно рекомендуем использовать выделенный сервер. Он обеспечит вам и вашим друзьям лучшую производительность и стабильность.&#xA;&#xA;Чтобы начать, посетите наш сайт:" /> <!-- We strongly recommend hosting with the dedicated server. It gives you and your friends the best performance and stability.
+
+Visit our website to get started: -->
+    <string id="str_coop_hosting_do_not_show_again" text="Больше не показывать" /> <!-- Do not show this again -->
+    <string id="str_coop_hosting_dual_client" text="Хостинг с двумя клиентами" /> <!-- Dual-Client Hosting -->
+    <string id="str_coop_hosting_dual_client_body" text="Хостинг с двумя клиентами не рекомендуется. При нем на вашем компьютере запускается вторая копия игры в качестве сервера, что требует намного больше памяти и вычислительной мощности и может приводить к задержкам и сбоям." /> <!-- Dual-client hosting is not recommended. It runs a second copy of the game on your computer as the server, which uses much more memory and processing power and can cause lag and crashes. -->
     <string id="str_coop_in_clan" text="В клане" /> <!-- In Clan -->
     <string id="str_coop_interaction_accept" text="Я согласен." /> <!-- I accept. -->
     <string id="str_coop_interaction_accept_terms" text="Я принимаю эти условия." /> <!-- I accept these terms. -->
@@ -547,6 +553,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_menu_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_menu_donate" text="Поддержать" /> <!-- Donate -->
     <string id="str_coop_menu_host_sandbox" text="Создать кооперативную песочницу" /> <!-- Host Co-op Sandbox -->
+    <string id="str_coop_menu_hosting_options" text="Создать сервер" /> <!-- Host a Server -->
     <string id="str_coop_menu_invite_overlay_unavailable" text="Оверлей Steam недоступен; друзья могут нажать на вас правой кнопкой мыши в списке друзей Steam и выбрать «Присоединиться к игре»" /> <!-- Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game -->
     <string id="str_coop_menu_join_community" text="Присоединиться к сообществу" /> <!-- Join the Community -->
     <string id="str_coop_menu_join_sandbox" text="Присоединиться к кооперативной песочнице" /> <!-- Join Co-op Sandbox -->

@@ -445,6 +445,12 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_host_visibility_public" text="공개" /> <!-- Public -->
     <string id="str_coop_host_visibility_public_hint" text="모든 사람에게 서버 검색 목록에 표시됩니다." /> <!-- Listed in Server Discovery for everyone. -->
     <string id="str_coop_host_visibility_title" text="서버 공개 범위" /> <!-- Server visibility -->
+    <string id="str_coop_hosting_dedicated_body" text="전용 서버로 호스팅하는 것을 강력히 권장합니다. 플레이어와 친구들에게 최고의 성능과 안정성을 제공합니다.&#xA;&#xA;시작하려면 웹사이트를 방문하십시오:" /> <!-- We strongly recommend hosting with the dedicated server. It gives you and your friends the best performance and stability.
+
+Visit our website to get started: -->
+    <string id="str_coop_hosting_do_not_show_again" text="다시 표시하지 않음" /> <!-- Do not show this again -->
+    <string id="str_coop_hosting_dual_client" text="듀얼 클라이언트 호스팅" /> <!-- Dual-Client Hosting -->
+    <string id="str_coop_hosting_dual_client_body" text="듀얼 클라이언트 호스팅은 권장하지 않습니다. 컴퓨터에서 게임을 하나 더 서버로 실행하므로 메모리와 처리 성능을 훨씬 많이 사용하며 렉과 충돌을 일으킬 수 있습니다." /> <!-- Dual-client hosting is not recommended. It runs a second copy of the game on your computer as the server, which uses much more memory and processing power and can cause lag and crashes. -->
     <string id="str_coop_in_clan" text="클랜 소속" /> <!-- In Clan -->
     <string id="str_coop_interaction_accept" text="수락하겠소." /> <!-- I accept. -->
     <string id="str_coop_interaction_accept_terms" text="이 조건을 받아들이겠소." /> <!-- I accept these terms. -->
@@ -547,6 +553,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_menu_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_menu_donate" text="후원하기" /> <!-- Donate -->
     <string id="str_coop_menu_host_sandbox" text="협동 샌드박스 호스팅" /> <!-- Host Co-op Sandbox -->
+    <string id="str_coop_menu_hosting_options" text="서버 호스팅" /> <!-- Host a Server -->
     <string id="str_coop_menu_invite_overlay_unavailable" text="Steam 오버레이를 사용할 수 없습니다. 친구가 Steam 친구 목록에서 당신을 우클릭하고 게임 참가를 선택할 수 있습니다" /> <!-- Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game -->
     <string id="str_coop_menu_join_community" text="커뮤니티 참여" /> <!-- Join the Community -->
     <string id="str_coop_menu_join_sandbox" text="협동 샌드박스 참여" /> <!-- Join Co-op Sandbox -->

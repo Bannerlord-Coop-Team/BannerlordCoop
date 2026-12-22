@@ -12,6 +12,9 @@ internal static class CommunityLinks
     private const string DiscordUrl = "https://discord.gg/ngC4RVb";
     private const string PatreonUrl = "https://www.patreon.com/16338430/join";
     private const string RentServerUrl = "https://www.patreon.com/checkout/BannerlordCoop?rid=28995946";
+    private const string WebsiteUrl = "https://bannerlordcoop.com/";
+
+    public static void OpenWebsite() => Open(WebsiteUrl);
 
     public static void OpenDiscord() => Open(DiscordUrl);
 

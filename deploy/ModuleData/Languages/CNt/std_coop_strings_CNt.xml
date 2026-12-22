@@ -445,6 +445,12 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_host_visibility_public" text="公開" /> <!-- Public -->
     <string id="str_coop_host_visibility_public_hint" text="對所有人顯示在伺服器搜尋中。" /> <!-- Listed in Server Discovery for everyone. -->
     <string id="str_coop_host_visibility_title" text="伺服器可見度" /> <!-- Server visibility -->
+    <string id="str_coop_hosting_dedicated_body" text="我們強烈建議使用專用伺服器來架設遊戲。它能為你和你的朋友提供最佳的效能和穩定性。&#xA;&#xA;請造訪我們的網站開始使用：" /> <!-- We strongly recommend hosting with the dedicated server. It gives you and your friends the best performance and stability.
+
+Visit our website to get started: -->
+    <string id="str_coop_hosting_do_not_show_again" text="不再顯示" /> <!-- Do not show this again -->
+    <string id="str_coop_hosting_dual_client" text="雙用戶端架設" /> <!-- Dual-Client Hosting -->
+    <string id="str_coop_hosting_dual_client_body" text="不建議使用雙用戶端架設。它會在你的電腦上額外執行一份遊戲作為伺服器，占用更多記憶體和處理器資源，並可能導致延遲和當機。" /> <!-- Dual-client hosting is not recommended. It runs a second copy of the game on your computer as the server, which uses much more memory and processing power and can cause lag and crashes. -->
     <string id="str_coop_in_clan" text="在家族中" /> <!-- In Clan -->
     <string id="str_coop_interaction_accept" text="我接受。" /> <!-- I accept. -->
     <string id="str_coop_interaction_accept_terms" text="我接受這些條件。" /> <!-- I accept these terms. -->
@@ -547,6 +553,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_menu_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_menu_donate" text="贊助" /> <!-- Donate -->
     <string id="str_coop_menu_host_sandbox" text="架設合作沙盒模式" /> <!-- Host Co-op Sandbox -->
+    <string id="str_coop_menu_hosting_options" text="架設伺服器" /> <!-- Host a Server -->
     <string id="str_coop_menu_invite_overlay_unavailable" text="無法使用Steam浮層；好友可以在Steam好友清單中對您按右鍵並選擇「加入遊戲」" /> <!-- Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game -->
     <string id="str_coop_menu_join_community" text="加入社群" /> <!-- Join the Community -->
     <string id="str_coop_menu_join_sandbox" text="加入合作沙盒模式" /> <!-- Join Co-op Sandbox -->
