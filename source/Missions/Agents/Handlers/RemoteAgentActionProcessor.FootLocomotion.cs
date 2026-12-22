@@ -49,7 +49,9 @@ public partial class RemoteAgentActionProcessor
                 return false;
             }
 
-            return IsReleasing && --attemptsRemaining == 0;
+            if (!IsReleasing) return false;
+            attemptsRemaining--;
+            return attemptsRemaining == 0;
         }
     }
 

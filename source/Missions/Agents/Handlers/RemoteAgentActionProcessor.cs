@@ -329,6 +329,8 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
 
         using (new AllowedThread())
         {
+            state.Channel0Override.CancelRelease();
+            state.Channel1Override.CancelRelease();
             ClearRemoteDefendState(agent, state);
         }
     }
@@ -405,6 +407,8 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                 if (guardState.Action.Data.Equipment.HasValue
                     && !guardState.Action.Data.Equipment.Value.Matches(agent))
                 {
+                    state.Channel0Override.CancelRelease();
+                    state.Channel1Override.CancelRelease();
                     ClearRemoteDefendState(agent, state);
                     (staleIds ??= new List<Guid>()).Add(agentId);
                     continue;
@@ -415,6 +419,8 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                     guardState.Action.BattleHostEpoch,
                     guardState.Action.Data.AuthorityRevision))
                 {
+                    state.Channel0Override.CancelRelease();
+                    state.Channel1Override.CancelRelease();
                     ClearRemoteDefendState(agent, state);
                     (staleIds ??= new List<Guid>()).Add(agentId);
                     continue;
@@ -871,7 +877,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         if (!pilotSeatReady)
             SetPendingPilotSeat(agentId, state, action);
 
-        UpdateRemoteGuardState(agentId, agent, state, action, guardActionChannel, mountedGuardRearm, releases);
+        UpdateRemoteGuardState(agentId, agent, state, action, guardActionChannel, mountedGuardRearm);
         ApplyFootChannelReleases(agentId, agent, state, releases);
 
         return RemoteActionApplyResult.Applied;
@@ -1069,8 +1075,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         RemoteAgentActionState state,
         RemoteAction action,
         int guardActionChannel,
-        MountedGuardRearmPhase mountedGuardRearm,
-        (FootRelease Channel0, FootRelease Channel1) releases)
+        MountedGuardRearmPhase mountedGuardRearm)
     {
         AgentActionData data = action.Data;
         ActionIndexCache? guardSnapshot = data.GetActionSnapshot(guardActionChannel);
@@ -1079,7 +1084,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         if (!retainsGuard)
         {
             int endedReactionChannel = GetEndedMountedReactionChannel(state.RetainedGuard, data);
-            ClearRemoteDefendState(agent, state, releases, endedReactionChannel);
+            ClearRemoteDefendState(agent, state, endedReactionChannel);
             state.RetainedGuard = null;
             _retainedGuardAgentIds.Remove(agentId);
             return;
@@ -1093,16 +1098,13 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
     private void ClearRemoteDefendState(
         Agent agent,
         RemoteAgentActionState state,
-        (FootRelease Channel0, FootRelease Channel1) releases = default,
         int endedReactionChannel = -1)
     {
-        // ApplyFootChannelReleases owns clears for channels whose foot release started or is pending.
-        // Clear only the remaining channels here.
         if (state.RetainedGuard != null)
         {
-            if (releases.Channel0 == FootRelease.None)
+            if (!state.Channel0Override.IsReleasing)
                 ClearRetainedGuardAction(agent, 0, ref state.Channel0Override, endedReactionChannel == 0);
-            if (releases.Channel1 == FootRelease.None)
+            if (!state.Channel1Override.IsReleasing)
                 ClearRetainedGuardAction(agent, 1, ref state.Channel1Override, endedReactionChannel == 1);
         }
         AgentActionData.ApplyDefendMovementFlags(agent, Agent.MovementControlFlag.None);
@@ -1290,6 +1292,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         }
 
         if (ownerEndedMountedReaction) return true;
+        // Let a parry or guard reaction on the installed clip finish unless the owner ended the mounted reaction; a guard presentation keeps its parry stage at any action type.
         if (installed.IsGuardPresentation && agent.GetCurrentActionStage(channel) == Agent.ActionStage.DefendParry)
             return false;
         return !AgentActionData.IsGuardReaction(agent, channel);

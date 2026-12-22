@@ -24,13 +24,14 @@ public partial class BattleBlockingSyncTests
     private const float WalkCycleProgress = 0.4f;
     private const float GuardReleaseBlendPeriod = 0.4f;
     private const float FootReleaseBlendPeriod = -0.2f;
+    private const int FootReleaseAttempts = 3;
     private const Agent.MovementControlFlag LeftGuardFlags =
         Agent.MovementControlFlag.DefendLeft | Agent.MovementControlFlag.DefendBlock;
 
     [Fact]
     public void GuardUpdate_KeepsObserverWalkCycleAndMovement()
     {
-        RunFootActionDelivery(1,
+        RunFootActionDelivery(combatChannel: 1,
             (handler, mirror) =>
             {
                 SetFootAction(mirror, 0, Turn, Agent.ActionCodeType.Other);
@@ -47,13 +48,13 @@ public partial class BattleBlockingSyncTests
                 Assert.Equal(WalkForward, agent.GetCurrentAction(0).Index);
                 Assert.Equal(WalkCycleProgress, agent.GetCurrentActionProgress(0));
                 Assert.Equal(Agent.MovementControlFlag.Forward | LeftGuardFlags, mirror.MovementFlags);
-            }, LeftGuardFlags);
+            }, expectedDefendFlags: LeftGuardFlags);
     }
 
     [Fact]
     public void FootActionPackets_OmittedGuardKeepsThePendingAttackRelease()
     {
-        RunFootActionDelivery(1,
+        RunFootActionDelivery(combatChannel: 1,
             (handler, mirror) =>
             {
                 SetFootAction(mirror, 1, CombatPose, Agent.ActionCodeType.ReadyMelee);
@@ -92,7 +93,7 @@ public partial class BattleBlockingSyncTests
                 handler.ApplyRemoteGuardStates();
                 Assert.Equal(Agent.GuardMode.Left, mirror.GuardMode);
                 Assert.Equal(1, mirror.SetWeaponGuardCalls);
-            }, LeftGuardFlags);
+            }, expectedDefendFlags: LeftGuardFlags);
     }
 
     [Theory]
@@ -154,7 +155,7 @@ public partial class BattleBlockingSyncTests
     [Fact]
     public void FootRelease_RejectedRelease_RetriesOnNextNativeTick()
     {
-        RunFootActionDelivery(1, PlayUntypedPoseAndExit,
+        RunFootActionDelivery(combatChannel: 1, PlayUntypedPoseAndExit,
             (context, agent, mirror, packets) =>
             {
                 var handler = context.Component.AgentActionHandler;
@@ -170,7 +171,7 @@ public partial class BattleBlockingSyncTests
     [Fact]
     public void FootRelease_NewerExplicitSnapshot_CancelsPendingRelease()
     {
-        RunFootActionDelivery(1,
+        RunFootActionDelivery(combatChannel: 1,
             (handler, mirror) =>
             {
                 PlayUntypedPoseAndExit(handler, mirror);
@@ -194,7 +195,7 @@ public partial class BattleBlockingSyncTests
     [Fact]
     public void FootRelease_AuthorityTransfer_CancelsPendingRelease()
     {
-        RunFootActionDelivery(1, PlayUntypedPoseAndExit,
+        RunFootActionDelivery(combatChannel: 1, PlayUntypedPoseAndExit,
             (context, agent, mirror, packets) =>
             {
                 var handler = context.Component.AgentActionHandler;
@@ -211,7 +212,7 @@ public partial class BattleBlockingSyncTests
     [Fact]
     public void FootRelease_RepeatedSnapshots_DoNotRestartRetries()
     {
-        RunFootActionDelivery(1,
+        RunFootActionDelivery(combatChannel: 1,
             (handler, mirror) =>
             {
                 PlayUntypedPoseAndExit(handler, mirror);
@@ -236,9 +237,9 @@ public partial class BattleBlockingSyncTests
     }
 
     [Fact]
-    public void FootRelease_StopsRetryingAfterMaxAttempts()
+    public void FootRelease_StopsAfterMaxAttempts_NextExitRestarts()
     {
-        RunFootActionDelivery(1,
+        RunFootActionDelivery(combatChannel: 1,
             (handler, mirror) =>
             {
                 PlayUntypedPoseAndExit(handler, mirror);
@@ -252,10 +253,10 @@ public partial class BattleBlockingSyncTests
                 int installed = InstallFootPoseRequiringIgnorePriority(handler, mirror, packets[0]);
                 mirror.SetActionChannelResult = false;
                 handler.HandlePacket(null, packets[1]);
-                for (int tick = 0; tick < 5; tick++)
+                for (int tick = 0; tick < FootReleaseAttempts + 2; tick++)
                     handler.ReplayRemoteGuardReactions();
                 Assert.Equal(CombatPose, mirror.Action1Index);
-                Assert.Equal(installed + 3, mirror.SetActionChannelCalls);
+                Assert.Equal(installed + FootReleaseAttempts, mirror.SetActionChannelCalls);
 
                 mirror.SetActionChannelResult = true;
                 handler.HandlePacket(null, packets[2]);
@@ -306,7 +307,7 @@ public partial class BattleBlockingSyncTests
     [Fact]
     public void FootStance_OvertakenCrouchExit_KeepsTheNewerStand()
     {
-        RunFootActionDelivery(1, PlayAttackThenChangeStance,
+        RunFootActionDelivery(combatChannel: 1, PlayAttackThenChangeStance,
             (context, agent, mirror, packets) =>
             {
                 var handler = context.Component.AgentActionHandler;
@@ -326,7 +327,7 @@ public partial class BattleBlockingSyncTests
     [Fact]
     public void FootStance_StandBeforeNativeTick_CancelsTheQueuedCrouch()
     {
-        RunFootActionDelivery(1, PlayAttackThenChangeStance,
+        RunFootActionDelivery(combatChannel: 1, PlayAttackThenChangeStance,
             (context, agent, mirror, packets) =>
             {
                 var handler = context.Component.AgentActionHandler;
@@ -370,7 +371,7 @@ public partial class BattleBlockingSyncTests
     [Fact]
     public void BufferedFootExit_ReleasesTheInstalledAttack()
     {
-        RunFootActionDelivery(1, PlayAttackThenChangeStance,
+        RunFootActionDelivery(combatChannel: 1, PlayAttackThenChangeStance,
             (context, agent, mirror, packets) =>
             {
                 var handler = context.Component.AgentActionHandler;
@@ -384,7 +385,7 @@ public partial class BattleBlockingSyncTests
     [Fact]
     public void BufferedFootExit_PreservesResumedNativeAction()
     {
-        RunFootActionDelivery(1, PlayAttackThenChangeStance,
+        RunFootActionDelivery(combatChannel: 1, PlayAttackThenChangeStance,
             (context, agent, mirror, packets) =>
             {
                 var handler = context.Component.AgentActionHandler;
@@ -399,7 +400,7 @@ public partial class BattleBlockingSyncTests
     [Fact]
     public void BufferedFootExit_PreservesRestartedGuardReaction()
     {
-        RunFootActionDelivery(1,
+        RunFootActionDelivery(combatChannel: 1,
             (handler, mirror) => PlayGuardThenChangeStance(handler, mirror, Agent.ActionCodeType.BlockedMelee),
             (context, agent, mirror, packets) =>
             {
@@ -420,7 +421,7 @@ public partial class BattleBlockingSyncTests
     [Fact]
     public void BufferedFootExit_PreservesDefendParry()
     {
-        RunFootActionDelivery(1,
+        RunFootActionDelivery(combatChannel: 1,
             (handler, mirror) => PlayGuardThenChangeStance(handler, mirror),
             (context, agent, mirror, packets) =>
             {
@@ -438,7 +439,7 @@ public partial class BattleBlockingSyncTests
     [Fact]
     public void BufferedFootExit_RejectedGuardRelease_RetriesWithGuardBlend()
     {
-        RunFootActionDelivery(1,
+        RunFootActionDelivery(combatChannel: 1,
             (handler, mirror) => PlayGuardThenChangeStance(handler, mirror),
             (context, agent, mirror, packets) =>
             {
