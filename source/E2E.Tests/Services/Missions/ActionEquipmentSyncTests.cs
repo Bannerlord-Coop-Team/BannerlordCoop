@@ -4,7 +4,7 @@ using System.Linq;
 using System.Reflection;
 using Common;
 using HarmonyLib;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using Common.PacketHandlers;
 using Common.Serialization;

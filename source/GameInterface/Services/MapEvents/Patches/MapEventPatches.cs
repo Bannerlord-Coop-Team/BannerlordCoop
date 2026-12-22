@@ -76,6 +76,9 @@ internal class MapEventPatches
     [HarmonyPostfix]
     private static void Postfix_AddInvolvedPartyInternal(MapEvent __instance, MapEventParty mapEventParty)
     {
+        if (MapEventInitializationPatches.TryResolveServerBarrier(out var barrier))
+            barrier.TrackParty(__instance, mapEventParty);
+
         // Broadcast when a player joins, or when an AI party joins a live player battle. IsClosedToAiJoins
         // already enforces the join window at admission, so this sends whatever was admitted.
         bool isPlayerJoin = mapEventParty.Party.MobileParty?.IsPlayerParty() == true;

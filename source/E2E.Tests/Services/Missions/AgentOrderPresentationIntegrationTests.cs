@@ -1,8 +1,8 @@
 ﻿using Autofac;
-using Common.Messaging;
 using Common.PacketHandlers;
 using Common.Serialization;
 using Common.Util;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;

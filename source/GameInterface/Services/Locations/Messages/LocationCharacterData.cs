@@ -38,6 +38,8 @@ public class LocationCharacterData
     public int[] PrefabBones { get; }
     [ProtoMember(12)]
     public string[] PrefabNames { get; }
+    [ProtoMember(13)]
+    public string EntryId { get; }
 
     public LocationCharacterData(
         string locationId,
@@ -51,7 +53,8 @@ public class LocationCharacterData
         bool fixedLocation,
         bool useCivilianEquipment,
         int[] prefabBones = null,
-        string[] prefabNames = null)
+        string[] prefabNames = null,
+        string entryId = null)
     {
         LocationId = locationId;
         CharacterId = characterId;
@@ -65,5 +68,6 @@ public class LocationCharacterData
         UseCivilianEquipment = useCivilianEquipment;
         PrefabBones = prefabBones;
         PrefabNames = prefabNames;
+        EntryId = entryId;
     }
 }

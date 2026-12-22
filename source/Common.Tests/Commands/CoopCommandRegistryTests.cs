@@ -1,6 +1,8 @@
 ﻿using Common.Commands;
+using Coop.Api.Commands;
 using Moq;
 using Serilog;
+using System.Linq;
 
 namespace Common.Tests.Commands;
 
@@ -339,6 +341,33 @@ public class CoopCommandRegistryTests : IDisposable
     private static string ExpectedUsage(params string[] lines)
     {
         return string.Join(Environment.NewLine, lines);
+    }
+
+    [Fact]
+    public void Constructor_AddonCommandsThatFailToCreateAreInvalidOrReuseAName_AreSkippedAndReported()
+    {
+        var failures = new List<Exception>();
+        AddonCommand Addon(Func<ICoopCommand> create) => new AddonCommand(create, failures.Add);
+
+        var registry = new CoopCommandRegistry(
+            new ICoopCommand[] { new TestCommand("coop.debug.test", "capture", "Captures values.") },
+            new[]
+            {
+                Addon(() => throw new InvalidOperationException("constructor failed")),
+                Addon(() => new TestCommand("mymod", "ping", "Has no coop prefix.")),
+                Addon(() => new TestCommand("coop.mymod", "ping", "Pings.")),
+                Addon(() => new TestCommand("coop.debug.test", "capture", "Claims co-op's own command name.")),
+            },
+            Mock.Of<ILogger>());
+
+        Assert.Equal(
+            new[] { "coop.debug.test.capture", "coop.mymod.ping" },
+            registry.Commands.Select(command => command.FullName));
+        Assert.Equal("Captures values.", registry.Commands[0].Description);
+        Assert.Collection(failures,
+            failure => Assert.Contains("constructor failed", failure.Message),
+            failure => Assert.Contains("'mymod' must begin with 'coop'", failure.Message),
+            failure => Assert.Contains("'coop.debug.test.capture' is registered more than once", failure.Message));
     }
 
     private static CoopCommandRegistry CreateRegistry(params ICoopCommand[] commands)

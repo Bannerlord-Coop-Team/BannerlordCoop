@@ -1,5 +1,5 @@
 ﻿#if COOP_NAVAL
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Naval.CoopSession.Interfaces;
 using GameInterface.CoopSessionData;
 using GameInterface.CoopSessionData.Save.Data;

@@ -1,12 +1,13 @@
 ﻿using Autofac;
 using Autofac.Core;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.ObjectManager;
 using LiteNetLib;
 using Missions;
 using Missions.Agents.Handlers;
 using Missions.Messages;
 using Missions.Missiles.Handlers;
+using Missions.Services.Network;
 using Moq;
 using System;
 using Xunit;
@@ -111,7 +112,7 @@ public class MissionLifetimeFactoryTests
 
         public ProbeController(ProbeDependency dependency, IMessageBroker? broker = null)
             : base(Mock.Of<IBattleNetwork>(), broker ?? Mock.Of<IMessageBroker>(), Mock.Of<IObjectManager>(),
-                NewComponent(), MovementCadenceProfile.Battle)
+                NewComponent(), Mock.Of<IMissionContext>(), MovementCadenceProfile.Battle)
         {
             Dependency = dependency;
         }

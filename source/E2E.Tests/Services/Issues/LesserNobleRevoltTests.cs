@@ -19,7 +19,7 @@ using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.LesserNobleRevolt;
 using GameInterface.Services.Issues.Quests.LesserNobleRevolt.Patches;
 using GameInterface.Registry.Messages;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using System;
 using System.Linq;
 using System.Reflection;

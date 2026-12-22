@@ -2,7 +2,7 @@
 using System.Linq;
 using System.Threading;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;

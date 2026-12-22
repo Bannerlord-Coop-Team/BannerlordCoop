@@ -1,7 +1,7 @@
 ﻿using Autofac;
 using Common;
 using Common.BattleBenchmark;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.Logging;
 using Common.Network.Session;
 using Common.Serialization;
