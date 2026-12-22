@@ -235,7 +235,7 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         server.Call(() =>
         {
             var messageBroker = server.Resolve<IMessageBroker>();
-            messageBroker.Publish(this, new GameLoaded(saveName));
+            messageBroker.Publish(this, new GameLoaded(saveName, campaignId: null));
             messageBroker.Publish(this, new AllGameObjectsRegistered());
         });
     }

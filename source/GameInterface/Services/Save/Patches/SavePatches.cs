@@ -16,7 +16,7 @@ class SavePatches
     {
         if (ModInformation.IsServer)
         {
-            MessageBroker.Instance.Publish(__instance, new GameSaved(saveName));
+            MessageBroker.Instance.Publish(__instance, new GameSaved(saveName, (__instance.GameType as Campaign)?.UniqueGameId));
         }
 
         return true;
