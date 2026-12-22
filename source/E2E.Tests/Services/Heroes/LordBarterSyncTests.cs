@@ -1147,7 +1147,7 @@ public class LordBarterSyncTests : MapEventTestBase
         const int initialTargetGold = 50;
         const int offeredGold = 100_000;
         var client = Clients.First();
-        var fixture = CreateDefectionFixture(client, targetStartsKingdomless: true);
+        var fixture = CreateDefectionFixture(client, targetOrigin: TargetOrigin.Kingdomless);
         Server.Call(() =>
         {
             new GoldBarterBehavior().RegisterEvents();
@@ -1155,25 +1155,20 @@ public class LordBarterSyncTests : MapEventTestBase
             Assert.True(Server.ObjectManager.TryGetObject<Hero>(fixture.TargetHeroId, out var targetHero));
             playerHero.Gold = initialPlayerGold;
             targetHero.Gold = initialTargetGold;
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(fixture.TargetMobilePartyId, out var targetParty));
+            Assert.Null(targetHero.Clan.Kingdom);
+            Assert.True(ConversationPartyHold.TryEngage(
+                Server.Resolve<ConversationPartyTracker>(),
+                client.NetPeer,
+                fixture.PlayerPartyId,
+                targetParty,
+                fixture.TargetPartyId,
+                engagerIsDefender: true));
         });
-        var harmony = AcceptEveryDefectionOffer(scoreFiefsAsZero: true);
+        var harmony = AcceptEveryDefectionOffer();
 
         try
         {
-            Server.Call(() =>
-            {
-                Assert.True(Server.ObjectManager.TryGetObject<Hero>(fixture.PlayerHeroId, out var playerHero));
-                Assert.True(Server.ObjectManager.TryGetObject<Hero>(fixture.TargetHeroId, out var targetHero));
-                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(fixture.TargetMobilePartyId, out var targetParty));
-                Assert.Null(targetHero.Clan.Kingdom);
-                Assert.True(ConversationPartyHold.TryEngage(
-                    Server.Resolve<ConversationPartyTracker>(),
-                    client.NetPeer,
-                    fixture.PlayerPartyId,
-                    targetParty,
-                    fixture.TargetPartyId,
-                    engagerIsDefender: true));
-            });
 
             var result = SendDefectionBarter(
                 client,
@@ -1199,7 +1194,7 @@ public class LordBarterSyncTests : MapEventTestBase
                     Assert.Equal(initialPlayerGold - offeredGold, playerHero.Gold);
                     Assert.Equal(initialTargetGold + offeredGold, targetHero.Gold);
                     Assert.Same(destinationKingdom, targetHero.Clan.Kingdom);
-                    Assert.Contains(targetHero.Clan, destinationKingdom.Clans);
+                    Assert.Single(destinationKingdom.Clans, clan => clan == targetHero.Clan);
                 });
             }
         }
@@ -1608,7 +1603,9 @@ public class LordBarterSyncTests : MapEventTestBase
                 : guard == PrisonerRecruitGuard.NonLeaderClanmate
                     ? RecruiterRole.NonLeaderClanmate
                     : RecruiterRole.KingdomLeader,
-            targetClanRules: guard == PrisonerRecruitGuard.RulingClanPrisoner);
+            targetOrigin: guard == PrisonerRecruitGuard.RulingClanPrisoner
+                ? TargetOrigin.RulesOrigin
+                : TargetOrigin.ServesOriginRuler);
         var aiCaptor = CreatePartyWithRegisteredLeader();
         var captorInSettlement = guard is PrisonerRecruitGuard.AiCaptorInForeignSettlement or PrisonerRecruitGuard.CaptorPartyClaimedAsOwn;
         // A town the player owns, so only the own-party check refuses the captor's party id.
@@ -2371,6 +2368,17 @@ public class LordBarterSyncTests : MapEventTestBase
         NonLeaderClanmate,
     }
 
+    /// <summary>Describes the target clan's starting relationship with the origin kingdom.</summary>
+    public enum TargetOrigin
+    {
+        /// <summary>The target clan serves a separate ruling clan.</summary>
+        ServesOriginRuler,
+        /// <summary>The target clan rules the origin kingdom.</summary>
+        RulesOrigin,
+        /// <summary>The target clan has no kingdom.</summary>
+        Kingdomless,
+    }
+
     private sealed record DefectionFixture(
         string PlayerHeroId,
         string PlayerMobilePartyId,
@@ -2382,21 +2390,22 @@ public class LordBarterSyncTests : MapEventTestBase
         string OriginKingdomId);
 
     /// <summary>
-    /// A registered player whose clan belongs to the destination kingdom, and a target leading a clan in
-    /// another kingdom. Set on every instance, like JoinKingdomBarter_SynchronizesDestinationKingdomClanList_UnlessItHasMaxClansPerKingdom.
+    /// A registered player whose clan belongs to the destination kingdom and a target with the requested
+    /// origin status. Set on every instance, like JoinKingdomBarter_SynchronizesDestinationKingdomClanList_UnlessItHasMaxClansPerKingdom.
     /// </summary>
     private DefectionFixture CreateDefectionFixture(
         EnvironmentInstance client,
         RecruiterRole role = RecruiterRole.KingdomLeader,
-        bool targetClanRules = false,
-        bool targetStartsKingdomless = false)
+        TargetOrigin targetOrigin = TargetOrigin.ServesOriginRuler)
     {
         var player = CreatePartyWithRegisteredLeader();
         var target = CreatePartyWithRegisteredLeader();
         var destinationRuler = CreatePartyWithRegisteredLeader();
         var originRuler = CreatePartyWithRegisteredLeader();
         var destinationKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
-        var originKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
+        var originKingdomId = targetOrigin == TargetOrigin.Kingdomless
+            ? null
+            : TestEnvironment.CreateRegisteredObject<Kingdom>();
 
         RegisterPlayer(client, player.HeroId, player.MobilePartyId);
         SetMainHero(player.HeroId);
@@ -2409,7 +2418,9 @@ public class LordBarterSyncTests : MapEventTestBase
                 Assert.True(instance.ObjectManager.TryGetObject<Hero>(destinationRuler.HeroId, out var destinationRulerHero));
                 Assert.True(instance.ObjectManager.TryGetObject<Hero>(originRuler.HeroId, out var originRulerHero));
                 Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(destinationKingdomId, out var destination));
-                Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(originKingdomId, out var origin));
+                Kingdom origin = null;
+                if (originKingdomId != null)
+                    Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(originKingdomId, out origin));
 
                 using (new AllowedThread())
                 {
@@ -2430,14 +2441,17 @@ public class LordBarterSyncTests : MapEventTestBase
                         playerClan._leader = destinationRulerHero;
                     }
 
-                    if (!targetStartsKingdomless)
+                    if (targetOrigin != TargetOrigin.Kingdomless)
                     {
                         targetHero.Clan._kingdom = origin;
                         origin._clans.Add(targetHero.Clan);
-                        origin._rulingClan = targetHero.Clan;
                     }
 
-                    if (!targetClanRules)
+                    if (targetOrigin == TargetOrigin.RulesOrigin)
+                    {
+                        origin._rulingClan = targetHero.Clan;
+                    }
+                    else if (targetOrigin == TargetOrigin.ServesOriginRuler)
                     {
                         originRulerHero.Clan._kingdom = origin;
                         origin._clans.Add(originRulerHero.Clan);
