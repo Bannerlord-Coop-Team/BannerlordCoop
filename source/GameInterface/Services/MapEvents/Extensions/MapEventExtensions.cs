@@ -41,11 +41,11 @@ public static class MapEventExtensions
     public static bool IsRunningSiegeAssault(this MapEvent mapEvent)
         => mapEvent.IsSiegeAssault && !mapEvent.IsFinalized && mapEvent.BattleState == BattleState.None;
 
-    /// <summary>Vanilla resolves the encounter without a mission when the opposing siege side has no healthy troops.</summary>
-    public static bool HasEmptyOpposingSiegeSide(this MapEvent mapEvent)
-        => mapEvent.IsSiegeAssault && PlayerSiege.PlayerSiegeEvent is { } siege &&
+    /// <summary>Whether this assault is on the siege's settlement and the given siege side has no healthy troops.</summary>
+    public static bool HasEmptySiegeSide(this MapEvent mapEvent, SiegeEvent siege, BattleSideEnum side)
+        => mapEvent.IsSiegeAssault && siege != null &&
             mapEvent.MapEventSettlement == siege.BesiegedSettlement &&
-            !siege.GetSiegeEventSide(PlayerSiege.PlayerSide.GetOppositeSide())
+            !siege.GetSiegeEventSide(side)
                 .GetInvolvedPartiesForEventType().Any(party => party.NumberOfHealthyMembers > 0);
 
     /// <summary>Whether a siege assault is still fought at its walls.</summary>

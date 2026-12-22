@@ -1,4 +1,4 @@
-using Common;
+﻿using Common;
 using Common.Logging;
 using GameInterface.Policies;
 using GameInterface.Services.MapEvents.Extensions;
@@ -13,7 +13,9 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Core;
 
 namespace GameInterface.Services.MapEvents.Patches;
 
@@ -51,7 +53,8 @@ internal class EncounterAttackConsequencePatch
             return false;
         }
 
-        if (battle.HasEmptyOpposingSiegeSide())
+        // Vanilla wins an assault against an empty defense through PlayerEncounter.Update with no mission, so let it run and replicate.
+        if (battle.HasEmptySiegeSide(PlayerSiege.PlayerSiegeEvent, PlayerSiege.PlayerSide.GetOppositeSide()))
             return true;
 
         // Naval village raids are single player for now, so vanilla opens its ship and troop selection and

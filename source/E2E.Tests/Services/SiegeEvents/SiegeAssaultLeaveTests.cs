@@ -577,35 +577,33 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
 
         var battleStateRequest = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkChangeBattleState>());
         Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkBattleStartRequest>());
-        Assert.Equal("menu_settlement_taken", menuSwitches.MenusFor(client).Last());
+        Assert.Equal(new[] { "assault_town", "encounter", "menu_settlement_taken" },
+            menuSwitches.MenusFor(client));
 
+        var siegeCompletions = new List<(string SettlementId, bool Won)>();
+        var settlementStringId = string.Empty;
         Server.Call(() =>
         {
-            // The test campaign has no KingdomManager to handle SiegeCompleted.
-            CampaignEvents.SiegeCompletedEvent.AddNonSerializedListener(this, (captured, party, won, _) =>
-            {
-                if (won)
-                    ChangeOwnerOfSettlementAction.ApplyBySiege(party.LeaderHero, party.LeaderHero, captured);
-            });
+            settlementStringId = Server.GetRegisteredObject<Settlement>(settlementId).StringId;
+            var listener = new object();
+            CampaignEvents.SiegeCompletedEvent.AddNonSerializedListener(listener,
+                (captured, _, won, _) => siegeCompletions.Add((captured.StringId, won)));
             try
             {
                 Server.Resolve<IMessageBroker>().Publish(client.NetPeer, battleStateRequest);
             }
             finally
             {
-                CampaignEvents.SiegeCompletedEvent.ClearListeners(this);
+                CampaignEvents.SiegeCompletedEvent.ClearListeners(listener);
             }
         }, BattleResultDisabledMethods);
+        var completion = Assert.Single(siegeCompletions);
+        Assert.Equal((settlementStringId, true), completion);
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkStartSiegeMission>());
         foreach (var instance in Clients.Append(Server))
         {
-            instance.Call(() =>
-            {
-                Assert.False(instance.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _));
-                Assert.Same(instance.GetRegisteredObject<MobileParty>(partyId).ActualClan,
-                    instance.GetRegisteredObject<Settlement>(settlementId).OwnerClan);
-            });
+            instance.Call(() => Assert.False(instance.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
         }
     }
 

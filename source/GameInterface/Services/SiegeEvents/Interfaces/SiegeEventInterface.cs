@@ -183,7 +183,9 @@ public interface ISiegeEventInterface : IGameAbstraction
 
     /// <summary>
     /// Establishes the besieging player's encounter for a starting wall assault by adopting the replicated
-    /// assault map event, so it can then enter the mission.
+    /// assault map event. For the camp leader, an empty-defense assault, whether requested with Lead an assault
+    /// or Send troops, resumes vanilla's assault_town path and resolves without a mission. Other assaults
+    /// continue into the normal mission flow.
     /// </summary>
     void PromptSiegeAssault(MobileParty attackerParty, Settlement settlement);
 
@@ -881,11 +883,14 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
             PlayerEncounter.Init();
         }
 
-        // The normal encounter menu hides Attack against an empty defense. Resume the leader's vanilla
-        // assault consequence after adopting the event so the victory replicates with patches active.
-        if (mapEvent.AttackerSide.LeaderParty == PartyBase.MainParty && mapEvent.IsRunningSiegeAssault() &&
-            mapEvent.HasEmptyOpposingSiegeSide())
+        // assault_town's on-init runs vanilla's attack consequence, which wins an empty-defense assault without a mission.
+        bool leadsEmptyDefenseAssault = mapEvent.AttackerSide.LeaderParty == PartyBase.MainParty &&
+            mapEvent.IsRunningSiegeAssault() &&
+            mapEvent.HasEmptySiegeSide(settlement.SiegeEvent, BattleSideEnum.Defender);
+        if (leadsEmptyDefenseAssault)
+        {
             SwitchOrActivateMenu("assault_town");
+        }
     }
 
     public void PromptLocalAftermathChoice(MobileParty leaderParty, Settlement settlement, Clan previousOwnerClan)
