@@ -413,7 +413,8 @@ public class AgentActionHandler : IAgentActionHandler
             action0Discrete |= AgentActionData.IsOrderGestureAction(actionChannels.Channel0.Index);
             action1Discrete |= AgentActionData.IsOrderGestureAction(actionChannels.Channel1.Index);
         }
-        action1Discrete &= !orderGesture;
+        // Sending the same gesture as a discrete action would restart it after voice replay.
+        if (orderGesture) action1Discrete = false;
 
         // Point-driven location performances replicate semantically. Only non-point ambient actions use this stream.
         bool locationAmbientAgent =
@@ -1007,7 +1008,7 @@ public class AgentActionHandler : IAgentActionHandler
         IsDiscreteActionType(action.Type) || AgentActionData.IsRangedSiegeUsageAction(action.Index);
 
     private static bool IsOrderGestureOwnedByVoice(bool isMainAgent, AgentActionData.ActionChannels actions) =>
-        isMainAgent && AgentActionData.IsNativeOrderGestureAction(actions.Channel1.Index);
+        isMainAgent && AgentActionData.IsVoiceReplayedOrderGestureAction(actions.Channel1.Index);
 
     private static bool IsDiscreteActionType(Agent.ActionCodeType type) =>
         type != Agent.ActionCodeType.Other && type != Agent.ActionCodeType.Idle;

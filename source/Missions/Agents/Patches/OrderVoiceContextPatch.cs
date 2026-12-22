@@ -1,6 +1,7 @@
 ﻿using HarmonyLib;
 using Common.Messaging;
 using Common.Util;
+using GameInterface;
 using Missions.Agents.Messages;
 using Missions.Agents.Packets;
 using System;
@@ -12,7 +13,8 @@ using TaleWorlds.MountAndBlade;
 namespace Missions.Agents.Patches;
 
 /// <summary>
-/// Identifies voices made by vanilla's battle-order presentation paths.
+/// Captures the issuer's voice and accepted pose during PlayOrderGestures. Only its successful finalizer
+/// publishes the combined presentation. Formation selection voices still run through the MakeVoice prefix.
 /// </summary>
 [HarmonyPatch]
 [HarmonyPatchCategory(MissionModule.AgentVoicePatchCategory)]
@@ -35,6 +37,10 @@ internal static class OrderVoiceContextPatch
         current = null;
         Agent issuer = __instance.Owner;
         if (AllowedThread.IsThisThreadAllowed() || issuer == null || issuer != Mission.Current?.MainAgent) return;
+
+        // Suppress MakeVoice only when this mission can deliver the issuer's callout.
+        if (!ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry) || !registry.IsLocallyControlled(issuer))
+            return;
 
         current = new OrderScope { Issuer = issuer, Order = orderType, Depth = contextDepth };
     }
@@ -60,21 +66,24 @@ internal static class OrderVoiceContextPatch
 
     [HarmonyPatch(typeof(OrderController), nameof(OrderController.PlayOrderGestures))]
     [HarmonyFinalizer]
-    private static void PlayOrderGesturesFinalizer(OrderScope __state)
+    private static void PlayOrderGesturesFinalizer(OrderScope __state, Exception __exception)
     {
         var order = current;
         current = __state;
         Exit();
-        if (order == null || order.Voice?.Handled == true) return;
+        if (__exception != null || order == null) return;
 
-        order.Completed = true;
-        if (order.Voice != null || order.Gesture.HasValue)
+        if (order.VoiceTypeId != null || order.Gesture.HasValue)
             MessageBroker.Instance.Publish(order.Issuer,
-                new AgentVoicePlayed(order.Issuer, order.Voice?.VoiceTypeId) { Order = order });
+                new AgentVoicePlayed(order.Issuer, order.VoiceTypeId, order.Gesture));
     }
 
-    internal static OrderScope GetOrder(Agent issuer) =>
-        current != null && current.Issuer == issuer && current.Depth == contextDepth ? current : null;
+    internal static bool TryCaptureVoice(Agent issuer, string voiceTypeId)
+    {
+        if (current == null || current.Issuer != issuer || current.Depth != contextDepth) return false;
+        current.VoiceTypeId = voiceTypeId;
+        return true;
+    }
 
     private static void SnapshotGesture()
     {
@@ -116,15 +125,14 @@ internal static class OrderVoiceContextPatch
         contextDepth--;
     }
 
-    internal sealed class OrderScope
+    private sealed class OrderScope
     {
         internal Agent Issuer;
         internal OrderType Order;
         internal int Depth;
         internal OrderGestureData? Inputs;
         internal bool Accepted;
-        internal AgentVoicePlayed Voice;
-        internal bool Completed;
+        internal string VoiceTypeId;
         internal OrderGestureData? Gesture => Accepted ? Inputs : null;
     }
 }

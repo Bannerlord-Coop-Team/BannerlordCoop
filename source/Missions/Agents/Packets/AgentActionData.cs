@@ -89,7 +89,7 @@ namespace Missions.Agents.Packets
             actionCode >= 0
             && NameCache.Describe(actionCode, GetActionNameWithCode(actionCode))?.IsOrderGesture == true;
 
-        internal static bool IsNativeOrderGestureAction(int actionCode) =>
+        internal static bool IsVoiceReplayedOrderGestureAction(int actionCode) =>
             actionCode >= 0 && OrderGestureReplayPatch.OwnsGesture(GetActionNameWithCode(actionCode));
 
         private static string ReadNativeActionName(int actionCode)
@@ -746,9 +746,9 @@ namespace Missions.Agents.Packets
             if (actionIndex == ActionIndexCache.act_none.Index)
             {
                 action = ActionIndexCache.act_none;
-                // A sheathe snapshot can follow a replay in the same game-thread drain.
+                // Keep a replayed order gesture on channel 1 when a sheathe snapshot in the same drain would release it.
                 if (channel == 1 && IsPlayerControlled && Equipment?.MainHandIndex == (int)EquipmentIndex.None
-                    && IsNativeOrderGestureAction(agent.GetCurrentAction(1).Index))
+                    && IsVoiceReplayedOrderGestureAction(agent.GetCurrentAction(1).Index))
                     return false;
 
                 // Retained guard cleanup releases its own action; other guard presentations decay locally.

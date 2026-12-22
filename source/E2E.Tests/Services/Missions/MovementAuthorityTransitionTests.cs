@@ -404,7 +404,8 @@ public class MovementAuthorityTransitionTests : MissionTestEnvironment
         observer.Resolve<IMovementPriorityScheduler>(), observer.Resolve<IMovementDistanceBands>(),
         observer.Resolve<IMissionContext>(),
         observer.Resolve<INavalDeckMovementProbe>(),
-        observer.Resolve<ILocationNpcAuthorityState>(), relay);
+        observer.Resolve<ILocationNpcAuthorityState>(),
+        Mock.Of<IOrderGestureApplier>(), relay);
 
     private static byte[] RelayPayload(IPacket packet, ProtoBufSerializer serializer, MovementPacketCompressor compressor)
     {

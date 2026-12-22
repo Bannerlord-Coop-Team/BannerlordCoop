@@ -123,7 +123,8 @@ public partial class MovementTrafficTests
             peer.Resolve<IMovementDistanceBands>(),
             peer.Resolve<IMissionContext>(),
             peer.Resolve<INavalDeckMovementProbe>(),
-            peer.Resolve<ILocationNpcAuthorityState>());
+            peer.Resolve<ILocationNpcAuthorityState>(),
+            Mock.Of<IOrderGestureApplier>());
     }
 
     // Twelve ticks to three receivers (one with a lower cap) with a main agent, a ridden and a standalone mount,

@@ -2,6 +2,7 @@
 using Common.PacketHandlers;
 using Common.Serialization;
 using Common.Util;
+using Common.Voice;
 using Coop.Api.Messaging;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.Mock;
@@ -38,43 +39,82 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
 
     private static void ConfigureVoiceCapture(ContainerBuilder builder)
     {
+        builder.RegisterType<TestVoiceClock>().AsSelf().As<IVoiceClock>().InstancePerLifetimeScope();
         builder.RegisterType<OrderVoiceTestService>().AsSelf().As<IVanillaOrderVoiceService>().InstancePerLifetimeScope();
     }
 
-    [Theory]
-    [InlineData(OrderType.FormWider, null)]
-    [InlineData(OrderType.FollowMe, "Follow")]
-    public void OrderBeforeRegistration_PlaysOnceWhenThePuppetIsReady(OrderType order, string? voice)
+    private sealed class TestVoiceClock : IVoiceClock
+    {
+        public long Milliseconds { get; set; }
+    }
+
+    [Fact]
+    public void MountedOrder_AfterRetryWindow_DoesNotReplayWhenMountArrives()
+    {
+        RunScenario((context, harmony) =>
+        {
+            PatchVoiceBoundary(harmony);
+            Agent puppet = context.Spawn("remote", out var mirror, out var id);
+            var gesture = new OrderGestureData(OrderType.FollowMe, WeaponClass.Undefined, true, false);
+            context.Instance.SimulateMessage(this, new NetworkAgentVoicePlayed(id, "Follow", Sample, gesture));
+            Assert.Equal(Sample, context.Instance.Resolve<OrderVoiceTestService>().PlayedSample);
+
+            context.Instance.Resolve<TestVoiceClock>().Milliseconds = 501;
+            context.Mission.SpawnMount(puppet);
+            context.Component.AgentVoiceHandler.PollVoices();
+
+            Assert.Empty(mirror.SetActionChannelIndices);
+            Assert.Equal(1, context.Instance.Resolve<OrderVoiceTestService>().Plays);
+        });
+    }
+
+    [Fact]
+    public void SilentOrderBeforeRegistration_PlaysOnRegistration()
     {
         RunScenario((context, harmony) =>
         {
             PatchVoiceBoundary(harmony);
             var id = Guid.NewGuid();
-            bool mounted = order == OrderType.FollowMe;
-            var gesture = new OrderGestureData(order, WeaponClass.Undefined, mounted, isLeftStance: false);
+            var handler = context.Component.AgentVoiceHandler;
+            var message = new NetworkAgentVoicePlayed(
+                id, null, null, new OrderGestureData(OrderType.FormWider, WeaponClass.Undefined, false, false));
+            context.Instance.SimulateMessage(this, message);
+            handler.PollVoices();
+
+            context.Spawn("remote", id, out var mirror);
+            handler.PollVoices();
+            Assert.Equal(ActionIndexCache.act_command_unarmed.Index, Assert.Single(mirror.SetActionChannelIndices));
+            Assert.Equal(1, mirror.LastSetActionChannel);
+            Assert.Equal(0, context.Instance.Resolve<OrderVoiceTestService>().Plays);
+        });
+    }
+
+    [Fact]
+    public void MountedOrderBeforeRegistration_PlaysVoiceAtOnceAndPoseAfterMount()
+    {
+        RunScenario((context, harmony) =>
+        {
+            PatchVoiceBoundary(harmony);
+            var id = Guid.NewGuid();
             var handler = context.Component.AgentVoiceHandler;
             var service = context.Instance.Resolve<OrderVoiceTestService>();
-            var message = new NetworkAgentVoicePlayed(id, voice, voice == null ? null : Sample, gesture);
+            var message = new NetworkAgentVoicePlayed(
+                id, "Follow", Sample,
+                new OrderGestureData(OrderType.FollowMe, WeaponClass.Undefined, true, false));
             context.Instance.SimulateMessage(this, message);
             handler.PollVoices();
 
             Agent puppet = context.Spawn("remote", id, out var mirror);
             handler.PollVoices();
-            if (mounted)
-            {
-                Assert.Empty(mirror.SetActionChannelIndices);
-                Assert.Equal(Sample, service.PlayedSample);
-                context.Mission.SpawnMount(puppet);
-            }
-            handler.PollVoices();
+            Assert.Empty(mirror.SetActionChannelIndices);
+            Assert.Equal(Sample, service.PlayedSample);
+            context.Mission.SpawnMount(puppet);
             handler.PollVoices();
 
-            int expected = mounted
-                ? ActionIndexCache.act_horse_command_follow_unarmed.Index
-                : ActionIndexCache.act_command_unarmed.Index;
-            Assert.Equal(expected, Assert.Single(mirror.SetActionChannelIndices));
+            Assert.Equal(ActionIndexCache.act_horse_command_follow_unarmed.Index,
+                Assert.Single(mirror.SetActionChannelIndices));
             Assert.Equal(1, mirror.LastSetActionChannel);
-            Assert.Equal(voice == null ? 0 : 1, service.Plays);
+            Assert.Equal(1, service.Plays);
         });
     }
 
@@ -214,13 +254,40 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
         });
     }
 
+    [Fact]
+    public void FailedOrder_RestoresTheVoiceContextWithoutPublishing()
+    {
+        RunScenario((context, harmony) =>
+        {
+            var controller = MountedOrderController(context, harmony, out var mirror, out _);
+            harmony.Patch(AccessTools.Method(typeof(OrderController), nameof(OrderController.PlayOrderGestures)),
+                postfix: new HarmonyMethod(typeof(AgentOrderPresentationIntegrationTests), nameof(FailAfterGesture)));
+
+            Assert.Throws<InvalidOperationException>(() => controller.PlayOrderGestures(OrderType.FollowMe));
+            Assert.Single(mirror.SetActionChannelIndices);
+            Assert.False(OrderVoiceContextPatch.IsActive);
+            context.Component.AgentVoiceHandler.PollVoices();
+            Assert.Empty(context.Instance.InternalMessages.GetMessages<AgentVoicePlayed>());
+            Assert.Empty(context.Network.NetworkSentMessages.GetMessages<NetworkAgentVoicePlayed>());
+        });
+    }
+
+    private static void FailAfterGesture() => throw new InvalidOperationException("Order failed after gesture capture");
+
     [Theory]
-    [InlineData(OrderType.FollowMe, "Follow", true, true)]
-    [InlineData(OrderType.FormWider, null, true, true)]
-    [InlineData(OrderType.FollowMe, "Follow", false, true)]
-    [InlineData(OrderType.FollowMe, "Follow", true, false)]
+    [InlineData(OrderType.FollowMe, "Follow", true, true, 0, Sample, 1, 0)]
+    [InlineData(OrderType.FormWider, null, true, true, 1, null, 0, 0)]
+    [InlineData(OrderType.FollowMe, "Follow", false, true, 0, Sample, 1, 0)]
+    [InlineData(OrderType.FollowMe, "Follow", true, false, 1, null, 0, 1)]
     public void LocalOrder_SendsOneCompletedPresentation(
-        OrderType order, string? expectedVoice, bool accepted, bool sampleAvailable)
+        OrderType order,
+        string? expectedVoice,
+        bool accepted,
+        bool sampleAvailable,
+        int expectedSentBeforeTick,
+        string? expectedSampleName,
+        int expectedClipPlays,
+        int expectedVanillaVoiceCalls)
     {
         RunScenario((context, harmony) =>
         {
@@ -231,29 +298,21 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
             var voiceHandler = context.Component.AgentVoiceHandler;
 
             controller.PlayOrderGestures(order);
-            bool exact = expectedVoice != null && sampleAvailable;
-            var sentBeforeTick = context.Network.NetworkSentMessages.GetMessages<NetworkAgentVoicePlayed>();
-            if (exact) Assert.Empty(sentBeforeTick);
-            else Assert.Single(sentBeforeTick);
+            Assert.Single(context.Instance.InternalMessages.GetMessages<AgentVoicePlayed>());
+            Assert.Equal(expectedSentBeforeTick,
+                context.Network.NetworkSentMessages.GetMessageCount<NetworkAgentVoicePlayed>());
             voiceHandler.PollVoices();
 
             var packet = Assert.Single(context.Network.NetworkSentMessages.GetMessages<NetworkAgentVoicePlayed>());
             Assert.Equal(agentId, packet.AgentId);
             Assert.Equal(expectedVoice, packet.VoiceTypeId);
-            Assert.Equal(exact ? Sample : null, packet.SampleName);
-            if (accepted)
-            {
-                var gesture = Assert.IsType<OrderGestureData>(packet.Gesture);
-                Assert.Equal(order, gesture.Order);
-                Assert.True(gesture.IsMounted);
-                Assert.True(gesture.IsLeftStance);
-                Assert.Equal(WeaponClass.Undefined, gesture.WeaponClass);
-            }
-            else
-                Assert.Null(packet.Gesture);
-
-            Assert.Equal(exact ? 1 : 0, voiceService.Plays);
-            Assert.Equal(expectedVoice != null && !sampleAvailable ? 1 : 0, mirror.VanillaVoiceCalls);
+            Assert.Equal(expectedSampleName, packet.SampleName);
+            OrderGestureData? expectedGesture = accepted
+                ? new OrderGestureData(order, WeaponClass.Undefined, isMounted: true, isLeftStance: true)
+                : null;
+            Assert.Equal(expectedGesture, packet.Gesture);
+            Assert.Equal(expectedClipPlays, voiceService.Plays);
+            Assert.Equal(expectedVanillaVoiceCalls, mirror.VanillaVoiceCalls);
             Assert.Single(mirror.SetActionChannelIndices);
         });
     }

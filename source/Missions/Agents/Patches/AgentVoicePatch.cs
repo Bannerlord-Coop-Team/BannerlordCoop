@@ -22,11 +22,9 @@ internal static class AgentVoicePatch
     {
         if (AllowedThread.IsThisThreadAllowed() || !OrderVoiceContextPatch.IsActive) return true;
 
-        var voice = new AgentVoicePlayed(__instance, voiceType.TypeID)
-        {
-            Order = OrderVoiceContextPatch.GetOrder(__instance)
-        };
-        if (voice.Order != null) voice.Order.Voice = voice;
+        if (OrderVoiceContextPatch.TryCaptureVoice(__instance, voiceType.TypeID)) return false;
+
+        var voice = new AgentVoicePlayed(__instance, voiceType.TypeID);
         MessageBroker.Instance.Publish(__instance, voice);
         return !voice.Handled;
     }

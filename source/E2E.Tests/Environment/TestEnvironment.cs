@@ -83,6 +83,8 @@ public class TestEnvironment
         builder.RegisterInstance(meshOrchestrator).AsSelf().SingleInstance();
         builder.RegisterType<MockBattleNetwork>().AsSelf().As<IBattleNetwork>().SingleInstance();
 
+        // Headless missions can resolve the component directly from the client without a tagged controller scope.
+        builder.RegisterType<OrderGestureApplier>().As<IOrderGestureApplier>().InstancePerLifetimeScope();
         builder.RegisterType<ClientInstance>().AsSelf();
 
         AddSharedDependencies(builder);

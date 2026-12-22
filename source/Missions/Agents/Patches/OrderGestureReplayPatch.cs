@@ -90,7 +90,11 @@ internal static class OrderGestureReplayPatch
         if (selections.Length != 2)
             throw new InvalidOperationException("Missing order gesture and acknowledgment boundaries.");
 
-        int selection = selections[0], gestureStart = selection + 4, gestureEnd = selections[1] - 1;
+        int selection = selections[0];
+        int gestureStart = selection + 4;
+        int gestureEnd = selections[1] - 1;
+        // Expected shape before the gesture block: ldarg.0; ldfld _selectedFormations; callvirt get_Count; ldc.i4.0; ble.
+        // Expected shape after the gesture block: ldarg.0; ldfld _selectedFormations; callvirt GetEnumerator.
         if (selection == 0 || gestureStart + 1 >= gestureEnd || gestureEnd + 2 >= codes.Count
             || codes[selection - 1].opcode != OpCodes.Ldarg_0 || !codes[selection + 1].Calls(getCount)
             || !codes[selection + 2].LoadsConstant(0)
