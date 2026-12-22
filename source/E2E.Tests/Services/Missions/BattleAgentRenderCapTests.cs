@@ -504,7 +504,7 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
     /// </summary>
     [Fact]
     [Trait("Requirement", "BR-110")]
-    public void PendingDeath_DropsRenderDeferredPuppetBeforeItFields()
+    public void PendingDeath_ConsumesRenderDeferredRecordAndSuppressesRetransmit()
     {
         using var fixture = new MissionEngineFixture();
         var (mapEventId, partyIds) = SetupCoopBattle("host", "peer");
@@ -552,6 +552,75 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
                 // A retransmitted catch-up record for the terminal agent must remain suppressed.
                 broker.Publish(this, new NetworkSpawnBattleAgents(new[] { record }));
                 Assert.False(registry.TryGetAgentInfo(agentId, out _));
+                Assert.Equal(EngineAgentLimit - 1, CountLiveAgents(mock));
+                GC.KeepAlive(controller);
+            });
+        }
+        finally
+        {
+            BattleSpawnGate.EndBattle();
+        }
+    }
+
+    /// <summary>
+    /// A mounted catch-up record is atomic. If the rider dies before either agent can field, the record is
+    /// discarded and a retransmit cannot create a riderless horse with no valid rider identity.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "BR-110")]
+    public void PendingDeath_DropsRenderDeferredMountedRecordBeforeItFields()
+    {
+        using var fixture = new MissionEngineFixture();
+        var (mapEventId, partyIds) = SetupCoopBattle("host", "peer");
+        var host = Clients.First();
+        var characterId = CreateRegisteredObject<CharacterObject>();
+        var agentId = Guid.NewGuid();
+        var mountAgentId = Guid.NewGuid();
+
+        try
+        {
+            host.Call(() =>
+            {
+                var mock = fixture.CreateMission(host);
+                var controller = host.Resolve<CoopBattleController>();
+                var registry = host.Resolve<INetworkAgentRegistry>();
+                var broker = host.Resolve<IMessageBroker>();
+                controller.Session.TryBegin(mapEventId);
+                host.Resolve<IBattleHostRegistry>().Set(mapEventId, new BattleHostAssignment("host", new[] { "peer" }));
+                BattleSpawnGate.BeginBattle(mapEventId);
+
+                Assert.True(host.ObjectManager.TryGetObject<MobileParty>(partyIds[1], out var peerParty));
+                var mep = peerParty.MapEvent.DefenderSide.Parties.Single(p => p.Party == peerParty.Party);
+                Assert.True(host.ObjectManager.TryGetId(mep, out var mapEventPartyId));
+
+                FloodToLiveCount(mock, EngineAgentLimit);
+                mock.SpawnMounted = true;
+                var record = new BattleAgentSpawnData(
+                    agentId, characterId, default, BattleSideEnum.Defender, 100f,
+                    "peer", mapEventPartyId, 7, BattleAgentBudgetTests.MountedEquipment(), new BodyProperties(),
+                    new MissionEquipmentData(new()), mountAgentId);
+                broker.Publish(this, new NetworkSpawnBattleAgents(new[] { record }));
+                Assert.False(registry.TryGetAgentInfo(agentId, out _));
+                Assert.False(registry.TryGetAgentInfo(mountAgentId, out _));
+
+                broker.Publish(this, new NetworkBattleAgentDied(
+                    agentId,
+                    wounded: false,
+                    Guid.Empty,
+                    inflictedDamage: 100,
+                    victimBodyPart: BoneBodyPartType.Head,
+                    hasKillFeedContext: false));
+
+                DeleteAgents(mock, 1);
+                GetPuppetSpawner(controller).DrainPendingPuppets();
+
+                Assert.False(registry.TryGetAgentInfo(agentId, out _));
+                Assert.False(registry.TryGetAgentInfo(mountAgentId, out _));
+                Assert.Equal(EngineAgentLimit - 1, CountLiveAgents(mock));
+
+                broker.Publish(this, new NetworkSpawnBattleAgents(new[] { record }));
+                Assert.False(registry.TryGetAgentInfo(agentId, out _));
+                Assert.False(registry.TryGetAgentInfo(mountAgentId, out _));
                 Assert.Equal(EngineAgentLimit - 1, CountLiveAgents(mock));
                 GC.KeepAlive(controller);
             });

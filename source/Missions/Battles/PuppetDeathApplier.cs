@@ -27,9 +27,9 @@ public interface IPuppetDeathApplier : IDisposable
     void DrainPendingDeaths();
 
     /// <summary>
-    /// [Game thread] Consume a death whose puppet has not registered locally. The spawn path uses this
-    /// to discard a render-deferred catch-up record instead of waiting for a slot to free first.
+    /// [Game thread] Report whether an unregistered agent is already dead, completing its pending death if there is one.
     /// </summary>
+    /// <returns>True when the agent's death was pending and is now completed, or was already applied, so its spawn record must be dropped.</returns>
     bool TryConsumeUnregisteredDeath(Guid agentId);
 }
 
@@ -114,11 +114,10 @@ public class PuppetDeathApplier : IPuppetDeathApplier
 
     public bool TryConsumeUnregisteredDeath(Guid agentId)
     {
-        if (agentId == Guid.Empty || coopMissionComponent.AgentRegistry.TryGetAgentInfo(agentId, out _)) return false;
+        if (coopMissionComponent.AgentRegistry.TryGetAgentInfo(agentId, out _)) return false;
         if (completedDeaths.Contains(agentId)) return true;
-        if (!pendingDeaths.ContainsKey(agentId)) return false;
+        if (!pendingDeaths.Remove(agentId)) return false;
 
-        pendingDeaths.Remove(agentId);
         completedDeaths.Add(agentId);
         casualties.Forget(agentId);
         return true;

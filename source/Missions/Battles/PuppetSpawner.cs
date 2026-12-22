@@ -419,8 +419,8 @@ public class PuppetSpawner : IPuppetSpawner
         var registry = coopMissionComponent.AgentRegistry;
         waitingForRenderSlot.Remove(data.AgentId);
 
-        if (!registry.TryGetAgentInfo(data.AgentId, out _)
-            && puppetDeathApplier?.TryConsumeUnregisteredDeath(data.AgentId) == true)
+        // A death already received for this agent drops its record here, before it can wait on a render slot.
+        if (puppetDeathApplier?.TryConsumeUnregisteredDeath(data.AgentId) == true)
         {
             DiscardPendingFormations(data.AgentId);
             return true;
