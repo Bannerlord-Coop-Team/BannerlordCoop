@@ -480,8 +480,7 @@ namespace Missions.Agents.Packets
             Agent.MovementControlFlag defendFlags,
             Agent.GuardMode guardMode,
             int guardReactionChannel = -1,
-            FootLocomotionChannels footLocomotion = FootLocomotionChannels.None,
-            bool? crouchMode = null)
+            FootLocomotionChannels footLocomotion = FootLocomotionChannels.None)
             : this(
                 agent,
                 actionChannels,
@@ -491,8 +490,7 @@ namespace Missions.Agents.Packets
                 GetCurrentActionSpeed(agent, 0),
                 GetCurrentActionSpeed(agent, 1),
                 AgentEquipmentData.TryCapture(agent, out var equipment) ? equipment : (AgentEquipmentData?)null,
-                footLocomotion: footLocomotion,
-                crouchMode: crouchMode)
+                footLocomotion: footLocomotion)
         {
         }
 
@@ -1010,6 +1008,11 @@ namespace Missions.Agents.Packets
             get => HasFlag(32);
             private set => SetFlag(32, value);
         }
+
+        internal bool InstallsGuardPresentationOn(int channel) =>
+            channel == GuardActionChannel
+            && ((HasHeldGuardInput && GuardActionIsDefending && !GuardActionIsReaction)
+                || (DrivesMountedReaction && !HasHeldGuardInput));
 
         internal bool HasActionSnapshot(int channel) =>
             channel >= 0 && channel <= 1 && !UsesFootLocomotion(channel)

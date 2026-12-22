@@ -21,6 +21,9 @@ public partial class BattleBlockingSyncTests
     private const int WalkWithWeapon = 1004;
     private const int CombatPose = 1500;
     private const int LeftGuardPose = 202;
+    private const float WalkCycleProgress = 0.4f;
+    private const float GuardReleaseBlendPeriod = 0.4f;
+    private const float FootReleaseBlendPeriod = -0.2f;
     private const Agent.MovementControlFlag LeftGuardFlags =
         Agent.MovementControlFlag.DefendLeft | Agent.MovementControlFlag.DefendBlock;
 
@@ -42,7 +45,7 @@ public partial class BattleBlockingSyncTests
                 Assert.Equal(Agent.GuardMode.Left, Assert.Single(packet.Actions).GuardMode);
                 context.Component.AgentActionHandler.HandlePacket(null, packet);
                 Assert.Equal(WalkForward, agent.GetCurrentAction(0).Index);
-                Assert.Equal(0.4f, agent.GetCurrentActionProgress(0));
+                Assert.Equal(WalkCycleProgress, agent.GetCurrentActionProgress(0));
                 Assert.Equal(Agent.MovementControlFlag.Forward | LeftGuardFlags, mirror.MovementFlags);
             }, LeftGuardFlags);
     }
@@ -68,9 +71,13 @@ public partial class BattleBlockingSyncTests
                 var handler = context.Component.AgentActionHandler;
                 Assert.Equal(3, packets.Length);
                 handler.HandlePacket(null, packets[0]);
+                int installed = mirror.SetActionChannelCalls;
+                // Keep the attack type active so the first release is rejected and remains pending.
                 mirror.Action1CodeType = Agent.ActionCodeType.ReadyMelee;
                 mirror.SetActionChannelResult = false;
                 handler.HandlePacket(null, packets[1]);
+                Assert.Equal(CombatPose, mirror.Action1Index);
+                Assert.Equal(installed + 1, mirror.SetActionChannelCalls);
                 mirror.SetActionChannelResult = true;
                 Assert.True(Assert.Single(packets[2].Actions).UsesNativeGuardPose);
                 handler.HandlePacket(null, packets[2]);
@@ -80,6 +87,7 @@ public partial class BattleBlockingSyncTests
 
                 handler.ReplayRemoteGuardReactions();
                 Assert.Equal(-1, agent.GetCurrentAction(1).Index);
+                // Native movement has resumed, so the retained guard can rearm on the next apply.
                 mirror.Action1CodeType = Agent.ActionCodeType.Idle;
                 handler.ApplyRemoteGuardStates();
                 Assert.Equal(Agent.GuardMode.Left, mirror.GuardMode);
@@ -109,7 +117,7 @@ public partial class BattleBlockingSyncTests
 
                 Assert.Equal(-1, agent.GetCurrentAction(channel).Index);
                 Assert.Equal(installed + 1, mirror.SetActionChannelCalls);
-                Assert.Equal(-0.2f, mirror.LastSetActionBlendInPeriod);
+                Assert.Equal(FootReleaseBlendPeriod, mirror.LastSetActionBlendInPeriod);
             });
     }
 
@@ -447,7 +455,7 @@ public partial class BattleBlockingSyncTests
 
                 mirror.SetActionChannelResult = true;
                 handler.ReplayRemoteGuardReactions();
-                Assert.Equal(0.4f, mirror.LastSetActionBlendInPeriod);
+                Assert.Equal(GuardReleaseBlendPeriod, mirror.LastSetActionBlendInPeriod);
                 Assert.Equal(-1, mirror.Action1Index);
                 Assert.Equal(installed + 2, mirror.SetActionChannelCalls);
             });
@@ -490,7 +498,7 @@ public partial class BattleBlockingSyncTests
             {
                 var context = new BlockingSyncContext(fixture, observer);
                 Agent agent = SpawnRegisteredAgent(context, "owner", agentId, AgentControllerType.None, out MirrorAgent mirror);
-                SetFootAction(mirror, nativeChannel, WalkForward, Agent.ActionCodeType.Other, progress: 0.4f);
+                SetFootAction(mirror, nativeChannel, WalkForward, Agent.ActionCodeType.Other, progress: WalkCycleProgress);
                 mirror.MovementFlags = Agent.MovementControlFlag.Forward;
                 var serializer = observer.Resolve<ICommonSerializer>();
                 AgentActionPacket[] packets = payloads
@@ -504,7 +512,7 @@ public partial class BattleBlockingSyncTests
                 Assert.Equal((uint)attack.DefendFlags, attack.MovementFlag);
                 checkObserver(context, agent, mirror, packets);
                 Assert.Equal(WalkForward, agent.GetCurrentAction(nativeChannel).Index);
-                Assert.Equal(0.4f, agent.GetCurrentActionProgress(nativeChannel));
+                Assert.Equal(WalkCycleProgress, agent.GetCurrentActionProgress(nativeChannel));
                 Assert.Equal(Agent.MovementControlFlag.Forward | expectedDefendFlags, mirror.MovementFlags);
             });
         }

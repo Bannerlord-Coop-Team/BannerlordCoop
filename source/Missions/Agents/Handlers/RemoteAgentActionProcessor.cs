@@ -82,12 +82,10 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
 
         public void ObserveAppliedActions(AgentActionData data, (ActionIndexCache? Channel0, ActionIndexCache? Channel1) applied)
         {
-            bool installsGuard = (data.HasHeldGuardInput && data.GuardActionIsDefending && !data.GuardActionIsReaction)
-                || (data.DrivesMountedReaction && !data.HasHeldGuardInput);
             if (applied.Channel0 is { } action0)
-                Channel0Override = new ActionOverride(action0.Index, installsGuard && data.GuardActionChannel == 0);
+                Channel0Override = new ActionOverride(action0.Index, data.InstallsGuardPresentationOn(0));
             if (applied.Channel1 is { } action1)
-                Channel1Override = new ActionOverride(action1.Index, installsGuard && data.GuardActionChannel == 1);
+                Channel1Override = new ActionOverride(action1.Index, data.InstallsGuardPresentationOn(1));
         }
 
         public bool IsEmpty =>
@@ -96,6 +94,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             && !PendingPilotSeat.HasValue
             && !LastSequence.HasValue
             && !LastStanceSequence.HasValue
+            && !HasPendingFootRelease
             && (PendingByController == null || PendingByController.Count == 0)
             && !MigratedAuthority.HasValue
             && (EquipmentByAuthority == null || EquipmentByAuthority.Count == 0);
@@ -330,7 +329,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
 
         using (new AllowedThread())
         {
-            ReleaseRemoteGuard(agent, state);
+            ClearRemoteDefendState(agent, state);
         }
     }
 
@@ -406,7 +405,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                 if (guardState.Action.Data.Equipment.HasValue
                     && !guardState.Action.Data.Equipment.Value.Matches(agent))
                 {
-                    ReleaseRemoteGuard(agent, state);
+                    ClearRemoteDefendState(agent, state);
                     (staleIds ??= new List<Guid>()).Add(agentId);
                     continue;
                 }
@@ -416,7 +415,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                     guardState.Action.BattleHostEpoch,
                     guardState.Action.Data.AuthorityRevision))
                 {
-                    ReleaseRemoteGuard(agent, state);
+                    ClearRemoteDefendState(agent, state);
                     (staleIds ??= new List<Guid>()).Add(agentId);
                     continue;
                 }
@@ -1080,7 +1079,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         if (!retainsGuard)
         {
             int endedReactionChannel = GetEndedMountedReactionChannel(state.RetainedGuard, data);
-            ReleaseRemoteGuard(agent, state, releases, endedReactionChannel);
+            ClearRemoteDefendState(agent, state, releases, endedReactionChannel);
             state.RetainedGuard = null;
             _retainedGuardAgentIds.Remove(agentId);
             return;
@@ -1091,7 +1090,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         _retainedGuardAgentIds.Add(agentId);
     }
 
-    private void ReleaseRemoteGuard(
+    private void ClearRemoteDefendState(
         Agent agent,
         RemoteAgentActionState state,
         (FootRelease Channel0, FootRelease Channel1) releases = default,

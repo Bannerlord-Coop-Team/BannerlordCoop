@@ -133,7 +133,8 @@ public partial class RemoteAgentActionProcessor
     {
         if (!installed.IsReleasing) return;
 
-        // A guard reaction can restart independently with the same index.
+        // Drop the release once the channel no longer plays the installed clip, including a guard
+        // reaction restarted on the same index.
         if (!CanReleaseAction(agent, channel, installed))
         {
             installed = default;
@@ -141,7 +142,8 @@ public partial class RemoteAgentActionProcessor
         }
 
         bool cleared = ReleaseActionChannel(agent, channel, installed);
-        if (installed.RecordResult(cleared))
+        bool exhausted = installed.RecordResult(cleared);
+        if (exhausted)
             Logger.Warning("Failed to release action {Action} on channel {Channel} for agent {AgentIndex}",
                 installed.Index, channel, agent.Index);
     }
