@@ -134,6 +134,7 @@
 	<Publicize Include="SandBox.View:SandBox.View.Map.MapScreen.HandleClickTimeChange" />
 	<Publicize Include="SandBox.View:SandBox.View.Map.MapScreen.ShowNextKingdomDecisionPopup" />
 	<Publicize Include="SandBox.View:SandBox.View.Map.MapScreen._isKingdomDecisionsDirty" />
+	<Publicize Include="SandBox.View:SandBox.View.Map.MapScreen._mapViewsContainer" />
 	<Publicize Include="TaleWorlds.CampaignSystem" />
 	<Publicize Include="TaleWorlds.CampaignSystem.ViewModelCollection" />
 	<Publicize Include="TaleWorlds.Core" />

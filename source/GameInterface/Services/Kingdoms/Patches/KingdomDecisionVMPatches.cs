@@ -37,6 +37,25 @@ namespace GameInterface.Services.Kingdoms.Patches
         }
     }
 
+    /// <summary>Preserves the pending critical decision while allowing other map views to tick.</summary>
+    [HarmonyPatch(typeof(MapScreen), "TaleWorlds.CampaignSystem.GameState.IMapStateHandler.Tick")]
+    internal class KingdomDecisionPopupTickPatch
+    {
+        [HarmonyPrefix]
+        private static void Prefix(MapScreen __instance, out bool __state)
+        {
+            // Hold the popup without skipping the map views that share its if/else.
+            __state = __instance._isKingdomDecisionsDirty && KingdomDecisionsVMPatches.IsMissionOrInquiryActive();
+            if (__state) __instance._isKingdomDecisionsDirty = false;
+        }
+
+        [HarmonyPostfix]
+        private static void Postfix(MapScreen __instance, bool __state)
+        {
+            if (__state) __instance._isKingdomDecisionsDirty = true;
+        }
+    }
+
     /// <summary>Opens the kingdom screen when a fief result arrives while the player is on the map.</summary>
     [HarmonyPatch(typeof(MapScreen), nameof(MapScreen.OnFrameTick))]
     internal class SettlementDecisionResultMapPatch
@@ -53,6 +72,7 @@ namespace GameInterface.Services.Kingdoms.Patches
 
         private static bool CanOpenKingdomScreen(MapScreen mapScreen)
         {
+            // Match the native map conditions for opening the kingdom decision screen.
             // A pending fief result must wait for the mission or modal inquiry to finish.
             if (KingdomDecisionsVMPatches.IsMissionOrInquiryActive()) return false;
 

@@ -84,6 +84,7 @@ using TaleWorlds.Core.ViewModelCollection.Information;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.ScreenSystem;
 using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
 using static E2E.Tests.Util.KingdomTestSetup;
@@ -99,6 +100,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
     private static readonly string[] RegisteredDefaultPolicyIds = { "policy_council_of_the_commons", "policy_senate" };
     private const string FullKingdomName = "Vlandia";
     private const string FullKingdomText = "Vlandia already has the most clans this server allows (1).";
+    private static readonly PropertyInfo TopScreenProperty = AccessTools.Property(typeof(ScreenManager), nameof(ScreenManager.TopScreen));
 
     private E2ETestEnvironment TestEnvironment { get; }
     private readonly ITestOutputHelper output;
@@ -2487,11 +2489,12 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         {
             var decision = Assert.Single(Clan.PlayerClan.Kingdom.UnresolvedDecisions);
             var map = (MapScreen)RuntimeHelpers.GetUninitializedObject(typeof(MapScreen));
+            map._mapViewsContainer = new MapViewsContainer();
             map._isKingdomDecisionsDirty = true;
 
             void AssertDeferred()
             {
-                Assert.Empty(CaptureInquiries(map.ShowNextKingdomDecisionPopup));
+                Assert.Empty(CaptureInquiries(() => ((IMapStateHandler)map).Tick(0f)));
                 Assert.True(map._isKingdomDecisionsDirty);
                 Assert.True(decision._notifyPlayer);
             }
@@ -2503,13 +2506,25 @@ public class PlayerKingdomCreationFlowTests : IDisposable
             }
 
             var previousInquiryState = InformationManager.IsAnyInquiryActiveInternal;
+            var previousScreen = TopScreenProperty.GetValue(null);
             InformationManager.IsAnyInquiryActiveInternal = () => true;
+            TopScreenProperty.SetValue(null, map);
             try
             {
                 AssertDeferred();
+                Assert.False(decision.NeedsPlayerResolution);
+            }
+            finally
+            {
+                TopScreenProperty.SetValue(null, previousScreen);
+                InformationManager.IsAnyInquiryActiveInternal = previousInquiryState;
+            }
 
-                // The kingdom screen still has to offer the ruler a mandatory vote without Cancel.
-                var decisions = new KingdomDecisionsVM(() => { });
+            // The kingdom screen still has to offer the ruler a mandatory vote without Cancel.
+            var decisions = new KingdomDecisionsVM(() => { });
+            InformationManager.IsAnyInquiryActiveInternal = () => true;
+            try
+            {
                 var prompt = Assert.Single(CaptureInquiries(decisions.OnFrameTick));
                 Assert.False(prompt.IsNegativeOptionShown);
             }
