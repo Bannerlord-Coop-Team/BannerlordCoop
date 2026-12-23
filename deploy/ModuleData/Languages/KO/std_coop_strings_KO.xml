@@ -595,7 +595,7 @@ Continue at your own risk. -->
     <string id="str_coop_options_player_list_key_description" text="캠페인 지도에서 플레이어 목록을 켜거나 끕니다." /> <!-- Toggle the player list on the campaign map. -->
     <string id="str_coop_options_player_list_key_extra" text="다른 조작에 사용되지 않는 키를 선택하십시오. 기본값: O." /> <!-- Choose a key not used by another control. Default: O. -->
     <string id="str_coop_options_show_bug_report_button" text="버그 신고 메뉴 항목 표시" /> <!-- Show bug report menu option -->
-    <string id="str_coop_options_show_hosting_popup" text="'서버 호스팅' 팝업 표시" /> <!-- Show Host a Server popup -->
+    <string id="str_coop_options_show_hosting_popup" text="'{MENU_BUTTON}' 팝업 표시" /> <!-- Show {MENU_BUTTON} popup -->
     <string id="str_coop_options_show_map_time" text="임무 중 지도 시간 표시" /> <!-- Show Map Time in Missions -->
     <string id="str_coop_options_show_player_chat" text="플레이어 채팅 표시" /> <!-- Show Player Chat -->
     <string id="str_coop_options_tab_bug_report" text="버그 신고" /> <!-- Bug Report -->

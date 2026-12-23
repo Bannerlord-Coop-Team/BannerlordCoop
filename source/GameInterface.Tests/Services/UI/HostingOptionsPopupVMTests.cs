@@ -31,13 +31,13 @@ public class HostingOptionsPopupVMTests : IDisposable
     public void DoNotShowAgain_IsSavedWhenToggledAndCanBeUndone()
     {
         var viewModel = new HostingOptionsPopupVM(optionsStore, () => { }, () => { });
-        Assert.False(HostingOptionsPopupVM.IsSkipped(optionsStore.LoadOrDefault()));
+        Assert.False(HostingOptionsPreference.IsSkipped(optionsStore.LoadOrDefault()));
 
         viewModel.DoNotShowAgain = true;
-        Assert.True(HostingOptionsPopupVM.IsSkipped(optionsStore.LoadOrDefault()));
+        Assert.True(HostingOptionsPreference.IsSkipped(optionsStore.LoadOrDefault()));
 
         viewModel.DoNotShowAgain = false;
-        Assert.False(HostingOptionsPopupVM.IsSkipped(optionsStore.LoadOrDefault()));
+        Assert.False(HostingOptionsPreference.IsSkipped(optionsStore.LoadOrDefault()));
     }
 
     [Fact]
@@ -50,10 +50,10 @@ public class HostingOptionsPopupVMTests : IDisposable
 
         uiSection.Chat.ShowChat = false;
         viewModel.ActionApply();
-        Assert.True(HostingOptionsPopupVM.IsSkipped(optionsStore.LoadOrDefault()));
+        Assert.True(HostingOptionsPreference.IsSkipped(optionsStore.LoadOrDefault()));
 
         uiSection.Hosting.ShowPopup = true;
         viewModel.ActionApply();
-        Assert.False(HostingOptionsPopupVM.IsSkipped(optionsStore.LoadOrDefault()));
+        Assert.False(HostingOptionsPreference.IsSkipped(optionsStore.LoadOrDefault()));
     }
 }

@@ -595,7 +595,7 @@ Continue at your own risk. -->
     <string id="str_coop_options_player_list_key_description" text="在戰役地圖上切換玩家列表。" /> <!-- Toggle the player list on the campaign map. -->
     <string id="str_coop_options_player_list_key_extra" text="請選擇未被其他控制使用的按鍵。預設：O。" /> <!-- Choose a key not used by another control. Default: O. -->
     <string id="str_coop_options_show_bug_report_button" text="顯示錯誤回報選單選項" /> <!-- Show bug report menu option -->
-    <string id="str_coop_options_show_hosting_popup" text="顯示「架設伺服器」彈出視窗" /> <!-- Show Host a Server popup -->
+    <string id="str_coop_options_show_hosting_popup" text="顯示「{MENU_BUTTON}」彈出視窗" /> <!-- Show {MENU_BUTTON} popup -->
     <string id="str_coop_options_show_map_time" text="在任務中顯示地圖時間" /> <!-- Show Map Time in Missions -->
     <string id="str_coop_options_show_player_chat" text="顯示玩家聊天" /> <!-- Show Player Chat -->
     <string id="str_coop_options_tab_bug_report" text="錯誤回報" /> <!-- Bug Report -->

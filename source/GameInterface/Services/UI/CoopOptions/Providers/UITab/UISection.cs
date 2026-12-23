@@ -59,7 +59,7 @@ public sealed class UISection : CoopOptionsSectionVM, ICoopKeybindingSection
         BugReport = new BugReportSection(BugReportOptionsTabProvider.GetShowBugReportButtonOrDefault(options), messageBroker);
         Chat = new ChatSection(ChatOptionsTabProvider.GetShowChatOrDefault(options), messageBroker);
         MapTime = new MapTimeSection(MapTimeOptionsTabProvider.GetShowMapTimeInMissionsOrDefault(options));
-        Hosting = new HostingOptionsSection(!HostingOptionsPopupVM.IsSkipped(options));
+        Hosting = new HostingOptionsSection(!HostingOptionsPreference.IsSkipped(options));
         Nameplates = new PlayerNameplatesSection(PlayerNameplatesOptionsTabProvider.GetDisplayModeOrDefault(options), messageBroker);
         KillFeed = new KillFeedSection(KillFeedOptionsTabProvider.GetKillFeedColorOrDefault(options), messageBroker);
     }
@@ -71,7 +71,7 @@ public sealed class UISection : CoopOptionsSectionVM, ICoopKeybindingSection
         BugReport.Apply(BugReportOptionsTabProvider.TabId, options);
         Chat.Apply(ChatOptionsTabProvider.TabId, options);
         MapTime.Apply(MapTimeOptionsTabProvider.TabId, options);
-        Hosting.Apply(HostingOptionsPopupVM.OptionsTabId, options);
+        Hosting.Apply(HostingOptionsPreference.TabId, options);
         KillFeed.Apply(KillFeedOptionsTabProvider.TabId, options);
         if (!NameplatesAvailable) return;
         Nameplates.Apply(PlayerNameplatesOptionsTabProvider.TabId, options);

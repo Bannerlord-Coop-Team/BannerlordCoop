@@ -595,7 +595,7 @@ Continue at your own risk. -->
     <string id="str_coop_options_player_list_key_description" text="Afficher ou masquer la liste des joueurs sur la carte de campagne." /> <!-- Toggle the player list on the campaign map. -->
     <string id="str_coop_options_player_list_key_extra" text="Choisissez une touche non utilisée par une autre commande. Par défaut : O." /> <!-- Choose a key not used by another control. Default: O. -->
     <string id="str_coop_options_show_bug_report_button" text="Afficher l'option de signalement de bugs" /> <!-- Show bug report menu option -->
-    <string id="str_coop_options_show_hosting_popup" text="Afficher la fenêtre « Héberger un serveur »" /> <!-- Show Host a Server popup -->
+    <string id="str_coop_options_show_hosting_popup" text="Afficher la fenêtre « {MENU_BUTTON} »" /> <!-- Show {MENU_BUTTON} popup -->
     <string id="str_coop_options_show_map_time" text="Afficher l'heure de la carte en mission" /> <!-- Show Map Time in Missions -->
     <string id="str_coop_options_show_player_chat" text="Afficher la discussion des joueurs" /> <!-- Show Player Chat -->
     <string id="str_coop_options_tab_bug_report" text="Signalement de bugs" /> <!-- Bug Report -->

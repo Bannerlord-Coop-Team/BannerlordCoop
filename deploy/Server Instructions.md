@@ -56,7 +56,7 @@ From the main menu:
 4. Save the game.
 5. Exit back to the main menu.
 6. Select **Host a Server**.
-7. Select **Dual-Client Hosting** in the popup. If you ticked **Do not show this again** before, the popup is skipped.
+7. Select **Dual-Client Hosting** in the popup. If you ticked **Do not show this again** before, the popup is skipped. To bring the popup back, open Co-op Options from the pause menu while in a co-op session, turn on **Show Host a Server popup** on the UI tab, and press Apply.
 8. Pick the save, then choose who can find the server in **Steam Lobbies**:
    - **Public**: everyone.
    - **Friends Only**: your Steam friends.

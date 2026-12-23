@@ -17,8 +17,9 @@ public class HostingOptionsSection : CoopOptionsSectionVM
         this.showPopup = showPopup;
     }
 
-    public override string Id => HostingOptionsPopupVM.OptionsSectionId;
-    public string ShowPopupText => new TextObject("{=str_coop_options_show_hosting_popup}Show Host a Server popup").ToString();
+    public override string Id => HostingOptionsPreference.SectionId;
+    public string ShowPopupText => new TextObject("{=str_coop_options_show_hosting_popup}Show {MENU_BUTTON} popup")
+        .SetTextVariable("MENU_BUTTON", CoopMenuTexts.HostingOptions).ToString();
 
     [DataSourceProperty]
     public bool ShowPopup

@@ -570,7 +570,7 @@
     <string id="str_coop_options_player_list_key_description" text="Toggle the player list on the campaign map." />
     <string id="str_coop_options_player_list_key_extra" text="Choose a key not used by another control. Default: O." />
     <string id="str_coop_options_show_bug_report_button" text="Show bug report menu option" />
-    <string id="str_coop_options_show_hosting_popup" text="Show Host a Server popup" />
+    <string id="str_coop_options_show_hosting_popup" text="Show {MENU_BUTTON} popup" />
     <string id="str_coop_options_show_map_time" text="Show Map Time in Missions" />
     <string id="str_coop_options_show_player_chat" text="Show Player Chat" />
     <string id="str_coop_options_tab_bug_report" text="Bug Report" />

@@ -16,9 +16,6 @@ public class HostingOptionsPopupVM : ViewModel
 {
     private static readonly ILogger Logger = LogManager.GetLogger<HostingOptionsPopupVM>();
 
-    public const string OptionsTabId = "Hosting";
-    public const string OptionsSectionId = "HostingOptionsPopup";
-
     private readonly ICoopOptionsStore optionsStore;
     private readonly Action close;
     private readonly Action hostDualClient;
@@ -30,7 +27,6 @@ public class HostingOptionsPopupVM : ViewModel
         this.optionsStore = optionsStore;
         this.close = close;
         this.hostDualClient = hostDualClient;
-        doNotShowAgain = IsSkipped(optionsStore.LoadOrDefault());
     }
 
     public string TitleText => CoopMenuTexts.HostingOptions.ToString();
@@ -59,13 +55,6 @@ public class HostingOptionsPopupVM : ViewModel
         }
     }
 
-    public static bool IsSkipped(CoopOptionsData options)
-    {
-        return options.TryGetSection(
-                   OptionsTabId, OptionsSectionId, out HostingOptionsPreference saved) &&
-               saved.DoNotShowAgain;
-    }
-
     public void ActionOpenWebsite() => CommunityLinks.OpenWebsite();
 
     public void ActionHostDualClient()
@@ -82,8 +71,8 @@ public class HostingOptionsPopupVM : ViewModel
         {
             var options = optionsStore.LoadOrDefault();
             options.SetSection(
-                OptionsTabId,
-                OptionsSectionId,
+                HostingOptionsPreference.TabId,
+                HostingOptionsPreference.SectionId,
                 new HostingOptionsPreference { DoNotShowAgain = doNotShowAgain });
             optionsStore.Save(options);
         }

@@ -63,7 +63,9 @@ namespace Coop
     {
         public static UpdateableList Updateables => UpdateablesHolder.List;
 
+#if DEBUG
         private static TextObject HostSandboxText => new TextObject("{=str_coop_menu_host_sandbox}Host Co-op Sandbox");
+#endif
 
         // Kept out of CoopMod's type initializer, which runs before the constructor's check for a foreign Common.dll
         private static class UpdateablesHolder
