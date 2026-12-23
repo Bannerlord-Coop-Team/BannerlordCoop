@@ -1,7 +1,6 @@
 ﻿using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.MapEvents.Data;
 using GameInterface.Services.MapEvents.Messages.Conversation;
-using GameInterface.Services.TroopRosters.Data;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -32,7 +31,7 @@ internal class PlayerPartyTradeOfferResolver : IPlayerPartyTradeOfferResolver
     {
         var offeredItems = SumByKey(offer.OfferedItems, offered => GetItemKey(offered.ItemObjectData), offered => offered.Amount);
         var offeredTroops = SumByKey(offer.OfferedTroops, troop => troop.CharacterId, troop => troop.Number);
-        var offeredPrisoners = new HashSet<uint>((offer.OfferedPrisoners ?? Array.Empty<TroopRosterElementData>()).Select(prisoner => prisoner.CharacterId));
+        var offeredPrisoners = SumByKey(offer.OfferedPrisoners, prisoner => prisoner.CharacterId, prisoner => prisoner.Number);
         var offeredFiefs = new HashSet<string>(offer.OfferedFiefs ?? Array.Empty<string>());
         var offeredMarriages = new HashSet<(string, string)>((offer.OfferedMarriages ?? Array.Empty<PlayerPartyMarriageOfferData>()).Select(GetMarriageKey));
         var offeredShips = new HashSet<string>(offer.OfferedShips ?? Array.Empty<string>());
@@ -59,7 +58,11 @@ internal class PlayerPartyTradeOfferResolver : IPlayerPartyTradeOfferResolver
                     yield return (item, troopAmount);
                     break;
                 case TransferPrisonerBarterable prisoner when keyResolver.TryResolvePrisoner(prisoner, out var prisonerId):
-                    yield return (item, offeredPrisoners.Contains(prisonerId) ? 1 : 0);
+                    yield return (item, offeredPrisoners.ContainsKey(prisonerId) ? 1 : 0);
+                    break;
+                case PlayerPartyPrisonerBarterable prisoners when keyResolver.TryResolvePrisoners(prisoners, out var prisonersId):
+                    offeredPrisoners.TryGetValue(prisonersId, out var prisonersAmount);
+                    yield return (item, prisonersAmount);
                     break;
                 case FiefBarterable fief when keyResolver.TryResolveFief(fief, out var settlementId):
                     yield return (item, offeredFiefs.Contains(settlementId) ? 1 : 0);
