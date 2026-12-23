@@ -45,7 +45,7 @@ public sealed class JoinAttemptPresentation
 
         // Cancelling abandons the wait, not the server, which this instance never owns.
         JoinIntent.HostLoopback => new JoinAttemptPresentation(intent, ConnectionTexts.HostingTitle,
-            new TextObject("{=str_coop_connection_waiting_for_server_load}Waiting for the server to load the campaign save..."),
+            ConnectionTexts.WaitingForServerLoad,
             new TextObject("{=str_coop_connection_stop_waiting}Stop Waiting"),
             new TextObject("{=str_coop_connection_stopped_waiting}Stopped waiting for the co-op server. Its window stays open until you close it.")),
 
