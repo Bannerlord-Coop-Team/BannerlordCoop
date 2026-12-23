@@ -195,8 +195,9 @@ internal class MapEventSideDataHandler : IHandler
         if (ModInformation.IsServer)
             return;
 
-        if (mapEvent.IsSallyOut && MobileParty.MainParty?.MapEvent == mapEvent)
-            siegeEventInterface.AdoptBesiegerEncounter(mapEvent);
+        // The player who starts a sally-out leads it and is still inside StartBattle here, which binds that encounter itself.
+        if (mapEvent.IsSallyOut && mapEvent.AttackerSide.LeaderParty != MobileParty.MainParty?.Party)
+            siegeEventInterface.AdoptMainPartyBattleAsEncounter(mapEvent);
         SwitchRaiderToEncounterIfNeeded(mapEvent);
         encounterMenuConditionRefresher.RefreshForMapEvent(mapEvent);
     }

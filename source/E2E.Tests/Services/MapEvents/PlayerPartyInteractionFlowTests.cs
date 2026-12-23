@@ -3630,6 +3630,8 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         var siege = CreateSyncedSiege(GetMobilePartyId(Server, besiegerPartyId));
         PrepareBreakInDefenderEligibility(defenderPartyId, siege.SettlementId, besiegerPartyId);
         var approval = ApproveSallyOut(client, defenderPartyId, siege.SettlementId);
+        using var encounterFinishes = new MethodCallRecorder(Priority.First, true,
+            AccessTools.Method(typeof(PlayerEncounter), nameof(PlayerEncounter.Finish)));
 
         // Deliver outside the mock router's flush so the blocking battle start can pump the reply.
         DeliverConversationApproval(
@@ -3641,6 +3643,8 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             approval.ForcePlayerOutFromSettlement,
             AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) }));
 
+        // Only the approved restart ends an encounter. The battle commits while the new one is still starting and must not end it.
+        Assert.Equal(1, encounterFinishes.CountFor(client));
         var created = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMapEventCreated>());
         Assert.Equal(MapEventCreationOutcome.Created, created.Outcome);
         client.Call(() =>

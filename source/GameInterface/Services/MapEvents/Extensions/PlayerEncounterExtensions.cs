@@ -65,6 +65,22 @@ public static class PlayerEncounterExtensions
     public static MapEvent GetBattleOrPlayerMapEvent(this PlayerEncounter playerEncounter) =>
         playerEncounter?._mapEvent ?? playerEncounter.GetEncounteredBattleOrNull() ?? MapEvent.PlayerMapEvent;
 
+    /// <summary>Starts a new encounter in place of the current one, unless that one is already bound to <paramref name="battle"/>.</summary>
+    internal static void ReplaceEncounterFor(MapEvent battle)
+    {
+        if (PlayerEncounter.Battle == battle) return;
+
+        var current = PlayerEncounter.Current;
+        if (current != null)
+        {
+            // Finish would otherwise finalize the stale encounter's battle.
+            current._mapEvent = null;
+            PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
+        }
+
+        PlayerEncounter.Start();
+    }
+
     /// <summary>Whether the encounter is on a capture, release, loot or End step.</summary>
     internal static bool IsBattleResultEncounter(this PlayerEncounter encounter)
     {

@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using GameInterface.Services.Heroes.Extensions;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.SiegeEvents.Interfaces;
 using Serilog;
 using System.Linq;
@@ -160,7 +161,7 @@ public class PlayerEncounterInterface : IPlayerEncounterInterface
 
         using (new Common.Util.AllowedThread())
         {
-            ReplaceEncounterFor(battle);
+            PlayerEncounterExtensions.ReplaceEncounterFor(battle);
             PlayerEncounter.Init();
             var leader = ConversationHelper.GetConversationCharacterPartyLeader(otherParty);
             var player = new ConversationCharacterData(CharacterObject.PlayerCharacter, PartyBase.MainParty, noHorse: true);
@@ -168,21 +169,6 @@ public class PlayerEncounterInterface : IPlayerEncounterInterface
             GameMenu.ActivateGameMenu(EncounterMeetingMenuId);
             CampaignMapConversation.OpenConversation(player, other);
         }
-    }
-
-    private static void ReplaceEncounterFor(MapEvent battle)
-    {
-        if (PlayerEncounter.Battle == battle) return;
-
-        var current = PlayerEncounter.Current;
-        if (current != null)
-        {
-            // Finish would otherwise finalize the stale encounter's battle.
-            current._mapEvent = null;
-            PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
-        }
-
-        PlayerEncounter.Start();
     }
 
     internal static bool ShouldReleaseWithoutConversation(Hero hero, Clan localPlayerClan)

@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Util;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.SiegeEvents.Handlers;
@@ -187,9 +188,10 @@ public interface ISiegeEventInterface : IGameAbstraction
     void PromptSiegeAssault(MobileParty attackerParty, Settlement settlement);
 
     /// <summary>
-    /// Adopts a replicated sally-out map event as this client's encounter and opens its encounter menu.
+    /// Binds the replicated siege assault or sally-out the main party is in as this client's encounter and opens
+    /// the encounter menu. An encounter already bound to it keeps its menu.
     /// </summary>
-    void AdoptBesiegerEncounter(MapEvent mapEvent);
+    void AdoptMainPartyBattleAsEncounter(MapEvent mapEvent);
 
     /// <summary>
     /// Records the aftermath the server applied so the local settlement-taken menus narrate it, and
@@ -864,37 +866,25 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
     {
         // The besieging player adopts the already-replicated assault map event as its player encounter. Mirrors
         // the attacker branch of vanilla StartSettlementEncounter, which never runs here because the server
-        // created and replicated the event. Only the parameterless PlayerEncounter.Init() adopts
-        // MainParty.MapEvent (via InitAux); the 3-arg overload the defender uses re-creates the siege event for
-        // an attacker (attacker == MainParty), which would desync it.
+        // created and replicated the event.
         if (MobileParty.MainParty?.BesiegedSettlement != settlement) return;
 
         var mapEvent = settlement.Party?.MapEvent;
         if (mapEvent == null || !mapEvent.IsSiegeAssault) return;
-        if (MobileParty.MainParty.MapEvent == null) return;
-        AdoptBesiegerEncounter(mapEvent);
+        AdoptMainPartyBattleAsEncounter(mapEvent);
     }
 
-    public void AdoptBesiegerEncounter(MapEvent mapEvent)
+    public void AdoptMainPartyBattleAsEncounter(MapEvent mapEvent)
     {
-        if (mapEvent == null || MobileParty.MainParty?.MapEvent != mapEvent)
-            return;
+        if (mapEvent == null || MobileParty.MainParty?.MapEvent != mapEvent) return;
+        if (PlayerEncounter.Battle == mapEvent) return;
 
-        // A replicated sally-out gives the besieger a MapEvent but no PlayerEncounter, and vanilla ignores map input until one is bound.
-        if (PlayerEncounter.Battle != mapEvent)
+        // A replicated battle gives the main party a MapEvent but no PlayerEncounter, and vanilla ignores map input until one is bound.
+        using (new AllowedThread())
         {
-            using (new AllowedThread())
-            {
-                if (PlayerEncounter.Current != null)
-                {
-                    // Finish would otherwise finalize the stale encounter's battle.
-                    PlayerEncounter.Current._mapEvent = null;
-                    PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
-                }
-
-                PlayerEncounter.Start();
-                PlayerEncounter.Init();
-            }
+            PlayerEncounterExtensions.ReplaceEncounterFor(mapEvent);
+            // The 3-arg Init the defender uses re-creates the siege event when the main party attacks, which would desync it.
+            PlayerEncounter.Init();
         }
 
         SwitchOrActivateMenu("encounter");
