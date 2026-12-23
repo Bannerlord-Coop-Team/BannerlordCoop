@@ -1,7 +1,7 @@
 ﻿using Common;
 using Common.BattleBenchmark;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.PacketHandlers;
 using Common.Serialization;
@@ -188,7 +188,7 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
 
         try
         {
-            string reason = data.GetString(128);
+            string reason = data.GetString(PeerTerminator.MaxReasonLength);
             return data.EndOfData ? reason : null;
         }
         catch (ArgumentException ex)

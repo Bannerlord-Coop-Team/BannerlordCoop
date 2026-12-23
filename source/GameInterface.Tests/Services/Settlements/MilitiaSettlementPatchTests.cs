@@ -1,6 +1,7 @@
 ﻿using Autofac;
 using Common;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Policies;
 using GameInterface.Services.Settlements.Messages;

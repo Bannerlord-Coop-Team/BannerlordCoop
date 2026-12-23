@@ -1,4 +1,5 @@
 ﻿using Common.Commands;
+using Coop.Api.Commands;
 using E2E.Tests.Services.MapEvents;
 using E2E.Tests.Util;
 using GameInterface.Services.Hideouts.Commands;

@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using Coop.Core.Server.Services.Shutdown;
 using Coop.Core.Server.Services.Shutdown.Commands;
 using Moq;

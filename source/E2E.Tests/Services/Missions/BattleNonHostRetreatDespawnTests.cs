@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.Serialization;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using E2E.Tests.Environment.MockEngine;
 using HarmonyLib;

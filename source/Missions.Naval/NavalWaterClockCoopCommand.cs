@@ -1,5 +1,5 @@
 ﻿#if DEBUG
-using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface.Utils;
 using Missions.Battles;
 using System;

@@ -1,7 +1,7 @@
 ﻿using System;
 #if DEBUG
 using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using Newtonsoft.Json;
 #endif
 using HarmonyLib;

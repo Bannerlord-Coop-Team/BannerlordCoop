@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.Save.Messages;
 using GameInterface.Services.Save.Patches;

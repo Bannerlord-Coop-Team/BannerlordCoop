@@ -1,5 +1,5 @@
 ﻿#if DEBUG
-using Common.Commands;
+using Coop.Api.Commands;
 using HarmonyLib;
 using NavalDLC.Missions.Objects;
 using NavalDLC.Missions.ShipControl;

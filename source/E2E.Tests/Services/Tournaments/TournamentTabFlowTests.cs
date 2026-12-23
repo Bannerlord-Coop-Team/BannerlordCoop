@@ -77,7 +77,7 @@ public class TournamentTabFlowTests : SyncTestBase
         });
     }
 
-    private void Broadcast<T>(T message) where T : Common.Messaging.IMessage
+    private void Broadcast<T>(T message) where T : Coop.Api.Messaging.IMessage
         => Server.Call(() => Server.Resolve<INetwork>().SendAll(message));
 
     private static void SetControllerId(EnvironmentInstance client, string controllerId)

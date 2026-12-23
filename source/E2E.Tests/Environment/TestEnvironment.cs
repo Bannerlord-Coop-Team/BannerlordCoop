@@ -1,6 +1,6 @@
 ﻿using Common;
 using Autofac;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Serialization;
 using Common.Tests.Utils;
@@ -12,6 +12,7 @@ using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface;
 using GameInterface.Policies;
+using GameInterface.Services.Addons;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Tests.Services.Issues;
 using Missions;
@@ -31,6 +32,9 @@ public class TestEnvironment
     public EnvironmentInstance Server { get; }
 
     public IEnumerable<EnvironmentInstance> Clients { get; }
+
+    // One per process, as in CoopartiveMultiplayerExperience
+    private static readonly CoopAddonHost AddonHost = new CoopAddonHost(new FixedCoopAddonLoader(new E2E.TestAddon.TestAddon()));
 
     private IContainer container;
     public IContainer Container => container;
@@ -138,6 +142,9 @@ public class TestEnvironment
         if (registerGameInterface)
         {
             builder.RegisterModule<GameInterfaceModule>();
+
+            // In every environment, because AutoSync builds its generated assembly once per process
+            builder.RegisterModule(new AddonAssemblyModule(AddonHost));
         }
 
         builder.RegisterInstance(TestQuestFeatureFlag.On).As<IQuestFeatureFlag>();

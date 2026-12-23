@@ -2,6 +2,7 @@
 using Common.BattleBenchmark;
 using Common.Logging;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Serialization;
 using LiteNetLib;
 using ProtoBuf;

@@ -1,5 +1,6 @@
 using Common.Logging;
 using GameInterface.AutoSync;
+using Coop.Api.AutoSync;
 using HarmonyLib;
 using Serilog;
 using TaleWorlds.CampaignSystem.Siege;

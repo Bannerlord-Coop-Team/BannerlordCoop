@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Logging;
 using GameInterface.Services.Villages.Data;
 using GameInterface.Services.PlayerCaptivityService.Messages;

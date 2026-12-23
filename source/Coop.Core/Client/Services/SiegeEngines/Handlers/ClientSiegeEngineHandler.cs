@@ -1,5 +1,5 @@
 ﻿using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Coop.Core.Client.Services.SiegeEngines.Messages;
 using Coop.Core.Server.Services.SiegeEngines.Messages;

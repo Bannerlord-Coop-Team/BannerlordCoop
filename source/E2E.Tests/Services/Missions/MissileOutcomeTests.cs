@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.PacketHandlers;
 using Common.Serialization;
 using Common.Util;
@@ -145,6 +145,50 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 Assert.Empty(peer.Mission.Shell._missilesDictionary);
                 Assert.Single(peer.Items.GetAll());
                 Assert.Equal(0, native.ReconstructedMissiles);
+            });
+        });
+    }
+
+    [Fact]
+    public void ThrowingOutcomeApply_FinishesTheReplayInsteadOfHoldingItUntilExpiry()
+    {
+        RunClients((shooter, peer, native) =>
+        {
+            NetworkAgentShoot firstShot = shooter.Shoot(7);
+            NetworkAgentShoot secondShot = shooter.Shoot(8);
+            peer.Receive(firstShot);
+            peer.Receive(secondShot);
+            peer.Spawner.IsReady = false;
+            NetworkMissileOutcome[] outcomes = Array.Empty<NetworkMissileOutcome>();
+            shooter.Instance.Call(() =>
+            {
+                shooter.Contact(shooter.Mission.Shell._missilesDictionary[7],
+                    Mission.MissileCollisionReaction.Stick, Frame(false));
+                shooter.Contact(shooter.Mission.Shell._missilesDictionary[8],
+                    Mission.MissileCollisionReaction.Stick, Frame(false));
+                outcomes = shooter.Network.NetworkSentMessages.GetMessages<NetworkMissileOutcome>().ToArray();
+            });
+            Assert.Equal(2, outcomes.Length);
+            peer.Receive(outcomes[0]);
+            peer.Receive(outcomes[1]);
+            peer.Instance.Call(() =>
+            {
+                peer.Handler.DrainPendingShots();
+                peer.Spawner.IsReady = true;
+                peer.Spawner.ThrowOnSpawn = true;
+                peer.Handler.DrainPendingShots();
+                Assert.Single(peer.Items.GetAll());
+                Assert.Equal(1, peer.Spawner.SpawnCount);
+                peer.Spawner.ThrowOnSpawn = false;
+                peer.Handler.DrainPendingShots();
+                Assert.Equal(1, peer.Spawner.SpawnCount);
+                peer.Receive(outcomes[0]);
+                peer.Receive(outcomes[1]);
+                peer.Receive(firstShot);
+                peer.Receive(secondShot);
+                peer.Handler.DrainPendingShots();
+                Assert.Single(peer.Items.GetAll());
+                Assert.Equal(1, peer.Spawner.SpawnCount);
             });
         });
     }
@@ -1352,6 +1396,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         public Dictionary<SpawnedItemEntity, MatrixFrame> LocalFrames { get; } = new();
         public int SpawnCount { get; private set; }
         public bool IsReady { get; set; } = true;
+        public bool ThrowOnSpawn { get; set; }
         public RecordingSpawner(NativeFixture native) => this.native = native;
         public bool IsPresent(SpawnedItemEntity item) => Frames.ContainsKey(item);
         public bool IsRemoved(SpawnedItemEntity item) => !Frames.ContainsKey(item);
@@ -1366,6 +1411,11 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             float remainingLifeTime, MatrixFrame frame, out SpawnedItemEntity item, MissionObject? parent = null,
             GameEntity? attachmentParent = null)
         {
+            if (ThrowOnSpawn)
+            {
+                ThrowOnSpawn = false;
+                throw new InvalidOperationException("Spawn failed");
+            }
             SpawnCount++;
             item = ObjectHelper.SkipConstructor<SpawnedItemEntity>();
             item._weapon = weapon;

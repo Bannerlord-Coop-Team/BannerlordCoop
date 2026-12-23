@@ -1,6 +1,6 @@
 ﻿using Common.Logging;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;

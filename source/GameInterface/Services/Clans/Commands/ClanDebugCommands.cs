@@ -1,6 +1,6 @@
 ﻿using Autofac;
 using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.Network;
 using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.Clans.Messages;

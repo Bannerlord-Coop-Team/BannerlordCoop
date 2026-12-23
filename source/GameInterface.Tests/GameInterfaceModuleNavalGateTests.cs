@@ -1,6 +1,6 @@
 ﻿using Autofac;
 using Common;
-using GameInterface.AutoSync;
+using Coop.Api.AutoSync;
 using GameInterface.Registry.Auto;
 using GameInterface.Services;
 using GameInterface.Services.AnchorPoints;
@@ -35,8 +35,8 @@ using GameInterface.Services.SiegeEvents.Handlers;
 using GameInterface.Services.SiegeEvents.Patches;
 using GameInterface.Tests.Services.SiegeEvents;
 using GameInterface.Utils;
-using Common.Commands;
-using Common.Messaging;
+using Coop.Api.Commands;
+using Coop.Api.Messaging;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;

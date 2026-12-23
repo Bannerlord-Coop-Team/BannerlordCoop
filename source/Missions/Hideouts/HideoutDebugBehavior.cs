@@ -1,6 +1,6 @@
 ﻿#if DEBUG
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Missions.Battles;
 using Missions.Services.Network;
 using ProtoBuf;

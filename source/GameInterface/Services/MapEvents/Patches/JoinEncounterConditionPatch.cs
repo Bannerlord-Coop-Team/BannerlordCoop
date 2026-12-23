@@ -7,16 +7,20 @@ using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents.Patches;
 
 /// <summary>
-/// Decides the help attackers and defenders join options on a client while the battle is not ready or is an active slow raid.
+/// Gates client Help options while a battle is unready or a join reply is pending, and for hideouts and active slow raids.
 /// </summary>
 [HarmonyPatch]
 internal class JoinEncounterConditionPatch
 {
+    internal static readonly TextObject PendingJoinTooltip =
+        new("{=str_coop_battle_join_pending}Waiting for the server to finish your battle join.");
+
     private const string HelpAttackersCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_help_attackers_on_condition);
     private const string HelpDefendersCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_help_defenders_on_condition);
 
@@ -34,6 +38,13 @@ internal class JoinEncounterConditionPatch
         if (ModInformation.IsServer) return true;
 
         var battle = PlayerEncounter.Current.GetEncounteredBattleOrNull();
+        // Hideouts join through the shared troop selection.
+        if (battle?.IsHideoutBattle == true)
+        {
+            __result = false;
+            return false;
+        }
+
         if (HasLeaderParties(battle)) return true;
 
         __result = false;
@@ -46,15 +57,31 @@ internal class JoinEncounterConditionPatch
     private static bool HasLeaderParties(MapEvent battle) =>
         battle?.AttackerSide?.LeaderParty != null && battle.DefenderSide?.LeaderParty != null;
 
-    // Refuses helping the attackers of an active slow village raid; it also runs after the prefix refused.
+    // Refuses helping the attackers of an active slow village raid, and disables Help while the main party awaits a server join reply.
     [HarmonyPostfix]
     private static void Postfix(MethodBase __originalMethod, MenuCallbackArgs args, ref bool __result)
     {
-        if (__originalMethod.Name != HelpAttackersCondition) return;
-        if (!PlayerEncounter.Current.GetEncounteredBattleOrNull().IsActiveSlowVillageRaid()) return;
+        if (__originalMethod.Name == HelpAttackersCondition &&
+            PlayerEncounter.Current.GetEncounteredBattleOrNull().IsActiveSlowVillageRaid())
+        {
+            __result = false;
+            args.IsEnabled = false;
+            args.Tooltip = TextObject.GetEmpty();
+            return;
+        }
 
-        __result = false;
+        if (ModInformation.IsServer || !__result) return;
+
+        DisableIfMainPartyJoinIsPending(args);
+    }
+
+    // A join option must not send a second join while the server is deciding the first, even for another battle.
+    internal static void DisableIfMainPartyJoinIsPending(MenuCallbackArgs args)
+    {
+        if (!ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests)) return;
+        if (!requests.TryGetPendingJoin(PartyBase.MainParty, out _)) return;
+
         args.IsEnabled = false;
-        args.Tooltip = TextObject.GetEmpty();
+        args.Tooltip = PendingJoinTooltip;
     }
 }

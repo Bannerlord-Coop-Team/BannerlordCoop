@@ -1,10 +1,10 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 
 namespace GameInterface.Services.MapEvents.Messages.Leave;
 
 /// <summary>
-/// [Server, local] The server refused a side leader's request to finalize a battle another player hosts, or skipped the
-/// finalize of a side whose leader left it empty while players are still in the mission.
+/// [Server, local] The server refused a side leader's request to finalize a battle whose mission is still occupied,
+/// or that another player hosts, or skipped the finalize of a side its leader left empty with players in the mission.
 /// </summary>
 public readonly struct SideLeaderFinalizeRefused : IEvent
 {

@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Network;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Heroes.Patches;

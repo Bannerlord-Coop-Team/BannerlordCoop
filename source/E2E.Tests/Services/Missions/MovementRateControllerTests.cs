@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Serialization;
 using GameInterface.Services.Entity;
 using Missions;

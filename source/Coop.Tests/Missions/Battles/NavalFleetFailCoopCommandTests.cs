@@ -1,6 +1,7 @@
 ﻿#if COOP_NAVAL && DEBUG
 using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using Missions.Naval;
 using Moq;
 using Xunit;

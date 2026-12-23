@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using TaleWorlds.Core;
 
 namespace GameInterface.Services.ItemComponents.Messages;

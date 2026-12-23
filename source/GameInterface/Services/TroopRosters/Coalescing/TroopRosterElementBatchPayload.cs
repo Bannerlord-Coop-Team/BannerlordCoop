@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network.Coalescing;
 using GameInterface.Services.TroopRosters.Messages;
 using System;

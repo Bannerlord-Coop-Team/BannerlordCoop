@@ -1,5 +1,5 @@
 ﻿using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MobileParties.Messages.Behavior;

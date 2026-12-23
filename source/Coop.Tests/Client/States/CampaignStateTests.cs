@@ -1,11 +1,12 @@
 ﻿using Autofac;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Coop.Core.Common;
 using System;
 using System.Threading;
 using Common.Tests.Utils;
+using Coop.Api;
 using Coop.Core.Client;
 using Coop.Core.Client.Messages;
 using Coop.Core.Client.States;
@@ -242,6 +243,7 @@ public class CampaignStateTests : IDisposable
         loadingInterface.Verify(m => m.HideLoadingScreen(), Times.Once);
         Assert.Single(TestMessageBroker.GetMessagesFromType<PlayerKillFeedColorResendRequested>());
         Assert.Single(TestMessageBroker.GetMessagesFromType<ClientCampaignReady>());
+        Assert.Single(TestMessageBroker.GetMessagesFromType<ClientJoined>());
         Assert.Equal(1, JoinSignalCount(JoinSyncSignal.CatchUpApplied));
     }
 
@@ -351,6 +353,7 @@ public class CampaignStateTests : IDisposable
         loadingInterface.Verify(m => m.HideLoadingScreen(), Times.Never);
         Assert.Empty(TestMessageBroker.GetMessagesFromType<PlayerKillFeedColorResendRequested>());
         Assert.Empty(TestMessageBroker.GetMessagesFromType<ClientCampaignReady>());
+        Assert.Empty(TestMessageBroker.GetMessagesFromType<ClientJoined>());
         Assert.Equal(0, JoinSignalCount(JoinSyncSignal.CatchUpApplied));
     }
 

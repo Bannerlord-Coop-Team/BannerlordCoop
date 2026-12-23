@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface.Services.LiveTesting;
 using Moq;
 using Serilog;

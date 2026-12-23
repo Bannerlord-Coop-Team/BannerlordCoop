@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.CoopSessionData.Messages;
 using GameInterface.Services.Alleys.Messages;
 using GameInterface.Services.BloodFeuds.Messages;

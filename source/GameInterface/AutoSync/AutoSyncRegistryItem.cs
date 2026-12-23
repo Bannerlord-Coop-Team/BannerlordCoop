@@ -14,14 +14,12 @@ public class AutoSyncRegistryItem
 
     public bool Contains(FieldInfo field)
     {
-        return Fields.Contains(new Debuggable<FieldInfo>(field, true))
-            || Fields.Contains(new Debuggable<FieldInfo>(field, false));
+        return Fields.Any(item => item.Value == field);
     }
 
     public bool Contains(PropertyInfo property)
     {
-        return Properties.Contains(new Debuggable<PropertyInfo>(property, true))
-            || Properties.Contains(new Debuggable<PropertyInfo>(property, false));
+        return Properties.Any(item => item.Value == property);
     }
 
     public void AddField(FieldInfo field, bool debug, bool coalesce, bool suppressClientDiagnosticWhenUnregistered)
@@ -49,6 +47,12 @@ public class AutoSyncRegistryItem
         }
 
         targetMethods.Add(targetMethod);
+    }
+
+    public void RemoveTargetMethod(MethodInfo targetMethod)
+    {
+        TargetMethods.Remove(targetMethod);
+        foreach (var targetMethods in CategorizedTargetMethods.Values) targetMethods.Remove(targetMethod);
     }
 
     public bool ContainsTargetMethod(MethodInfo targetMethod)

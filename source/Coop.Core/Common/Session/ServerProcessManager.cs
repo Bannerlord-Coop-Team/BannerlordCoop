@@ -1,5 +1,5 @@
 ﻿using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Session;
 using Coop.Core.Common.Session.Messages;
 using GameInterface.Services.GameState;

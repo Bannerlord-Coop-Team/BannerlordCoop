@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using NavalDLC.Map;
 
 namespace Coop.Naval.Storms.Messages;

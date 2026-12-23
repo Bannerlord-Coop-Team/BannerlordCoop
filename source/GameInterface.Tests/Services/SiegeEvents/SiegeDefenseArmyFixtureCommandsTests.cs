@@ -1,6 +1,7 @@
 ﻿#if DEBUG
 using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Services.GameState.Messages;

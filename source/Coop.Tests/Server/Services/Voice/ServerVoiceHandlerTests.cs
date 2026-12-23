@@ -1,7 +1,7 @@
 ﻿using Common;
 using Common.Network.Messages;
 using Common.Network;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Voice;
 using GameInterface.Services.UI.CoopOptions;
 using System.Collections.Generic;
