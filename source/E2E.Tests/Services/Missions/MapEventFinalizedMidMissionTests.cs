@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network;
 using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Instances.Handlers;
@@ -221,6 +221,35 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         AssertHost(Server, mapEventId, "successor");
         Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
         Assert.False(successorMission.EndMissionCalled);
+    }
+
+    [Fact]
+    public void HostFinalizeArrivesBeforeItsMissionLeave_EndsTheBattleOnceTheMissionEmpties()
+    {
+        var (mapEventId, _) = SetupCoopBattle(ControllerIds);
+        var (host, successor) = (Clients.First(), Clients.Last());
+        using var fixture = new MissionEngineFixture();
+        EnterBattleMission(fixture, host, "host", mapEventId);
+        var successorMission = EnterBattleMission(fixture, successor, "successor", mapEventId);
+        Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId)));
+
+        // Finalize uses the campaign message path while MissionLeft uses the mission relay. Deliver the finalize
+        // first to model the ordering that left the migrated host's party attached to a destroyed map event.
+        host.Call(() => host.Resolve<INetwork>().SendAll(new NetworkMapEventFinalizeAttempted(mapEventId)),
+            MapEventDisabledMethods);
+
+        Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
+        Assert.False(successorMission.EndMissionCalled);
+
+        Server.SimulateMessage(host.NetPeer, new NetworkMissionLeft("host", mapEventId));
+
+        Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
+        AssertHost(Server, mapEventId, "successor");
+        Assert.False(successorMission.EndMissionCalled);
+
+        Server.SimulateMessage(successor.NetPeer, new NetworkMissionLeft("successor", mapEventId));
+
+        Server.Call(() => Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
     }
 
     private void FinalizeOnServer(string mapEventId)

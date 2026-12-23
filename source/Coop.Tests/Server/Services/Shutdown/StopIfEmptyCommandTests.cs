@@ -1,4 +1,5 @@
 ﻿using Common.Commands;
+using Coop.Api.Commands;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Services.Shutdown;
 using Coop.Core.Server.Services.Shutdown.Commands;
@@ -63,7 +64,7 @@ public class StopIfEmptyCommandTests
         Assert.Matches("^stopping run=[0-9a-f]{32} peers=0$", stopping.Output);
         var run = stopping.Output.Split(' ')[1];
         CoopCommandResult? completion = null;
-        stopping.Completion.Observe(result => completion = result);
+        Assert.IsType<DeferredCoopCommandResult>(stopping).Completion.Observe(result => completion = result);
         Assert.False(admission.TryAdmit(() => Assert.Fail("Join admitted during save")));
         Assert.Null(completion);
         var secondStop = Execute();
@@ -146,7 +147,7 @@ public class StopIfEmptyCommandTests
         var stopping = Execute();
         var run = stopping.Output.Split(' ')[1];
         CoopCommandResult? completion = null;
-        stopping.Completion.Observe(result => completion = result);
+        Assert.IsType<DeferredCoopCommandResult>(stopping).Completion.Observe(result => completion = result);
         Assert.Null(completion);
 
         finishSave!(true);

@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using GameInterface.Services.Barters.Messages;
@@ -237,10 +237,17 @@ internal sealed class PeaceBarterHandler : IHandler
                 targetPartyBase.LeaderHero != targetHero ||
                 playerMobileParty.MapEvent != null ||
                 targetPartyBase.MobileParty.MapEvent != null ||
-                !objectManager.TryGetId(playerParty, out var playerPartyId) ||
-                !conversationPartyTracker.TryGetEngagement(peer, out var engagement) ||
-                engagement.PartyId != request.ContextId ||
-                engagement.EngagerPartyId != playerPartyId)
+                !objectManager.TryGetId(playerParty, out var playerPartyId))
+            {
+                reason = NetworkPeaceBarterResult.InactiveEncounterReason;
+                return false;
+            }
+
+            // A client-only conversation, such as Telepathy, has no server hold, so a missing engagement is allowed.
+            var heldByOtherPlayer = conversationPartyTracker.IsEngagedByOther(request.ContextId, peer);
+            var engagedElsewhere = conversationPartyTracker.TryGetEngagement(peer, out var engagement) &&
+                (engagement.PartyId != request.ContextId || engagement.EngagerPartyId != playerPartyId);
+            if (heldByOtherPlayer || engagedElsewhere)
             {
                 reason = NetworkPeaceBarterResult.InactiveEncounterReason;
                 return false;

@@ -4,7 +4,7 @@ using System.Linq;
 using System.Reflection;
 using Common;
 using HarmonyLib;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using Common.PacketHandlers;
 using Common.Serialization;
@@ -81,6 +81,42 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
             Assert.Equal("new_weapon", data.Equipment.Value.MainHandItemId);
             context.Component.AgentActionHandler.PollActionsAfterNativeTick();
             Assert.Single(context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
+        });
+    }
+
+    [Fact]
+    public void OrderGesture_DoesNotSendAnActionUpdateOrRideAlongWithAWeaponChange()
+    {
+        RunScenario(context =>
+        {
+            Agent owner = context.Spawn("peer", out var mirror, out _);
+            mirror.Controller = AgentControllerType.Player;
+            context.Mission.MainAgent = owner;
+            mirror.Equipment[EquipmentIndex.Weapon0] = Weapon("sword");
+            context.Component.AgentActionHandler.PollActionsAfterNativeTick();
+            context.Network.NetworkSentPackets.Packets.Clear();
+
+            mirror.Action1Index = ActionIndexCache.act_command_unarmed.Index;
+            context.Component.AgentActionHandler.PollActionsAfterNativeTick();
+            Assert.Empty(context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
+
+            mirror.PrimaryWieldedItemIndex = EquipmentIndex.Weapon0;
+            context.Component.AgentActionHandler.PollActionsAfterNativeTick();
+            var packet = Assert.Single(context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
+            var serializer = context.Instance.Resolve<ICommonSerializer>();
+            var roundTrip = Assert.IsType<AgentActionPacket>(
+                serializer.Deserialize<IPacket>(serializer.Serialize(packet)));
+            var data = Assert.Single(roundTrip.Actions);
+            Assert.Equal((int)EquipmentIndex.Weapon0, data.Equipment.Value.MainHandIndex);
+            Assert.False(data.UsesNativeGuardPose);
+            Assert.True(data.HasActionSnapshot(0));
+            Assert.Null(data.GetActionSnapshot(1));
+
+            // This snapshot can arrive while the puppet is preparing the gesture.
+            Agent puppet = context.Spawn("remote", out var puppetMirror, out _);
+            puppetMirror.Action1Index = 1003;
+            data.ApplyActionChannels(puppet, new MockAgentVisualActionAccessor());
+            Assert.Equal(1003, puppetMirror.Action1Index);
         });
     }
 

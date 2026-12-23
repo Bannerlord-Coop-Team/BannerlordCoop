@@ -1,4 +1,5 @@
 ﻿using Common;
+using Common.Logging;
 using Common.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
@@ -9,6 +10,7 @@ using Missions.Diagnostics;
 #endif
 using Missions.Messages;
 using Missions.Services.Network;
+using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -33,12 +35,15 @@ public interface IRemoteAgentActionProcessor : IDisposable
 public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
 {
     private const float RetainedGuardReleaseBlendPeriod = 0.4f;
+    private const float NativeActionBlendPeriod = -0.2f;
+    private static readonly ILogger Logger = LogManager.GetLogger<RemoteAgentActionProcessor>();
 
     private readonly INetworkAgentRegistry agentRegistry;
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly IBattleHostRegistry battleHostRegistry;
     private readonly IMissionContext missionContext;
     private readonly IAgentVisualActionAccessor agentVisualActionAccessor;
+    private readonly IOrderPresentationApplier orderPresentationApplier;
 
     // All receive-side state for one agent stays together so authority changes clear it atomically.
     private readonly Dictionary<Guid, RemoteAgentActionState> _agentStates =
@@ -61,6 +66,8 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
     private sealed class RemoteAgentActionState
     {
         public RemoteGuardState RetainedGuard;
+        public ActionOverride Channel0Override;
+        public ActionOverride Channel1Override;
         public RemoteActionSequence? LastSequence;
         // Stance can advance while the rest of an action waits for equipment.
         public RemoteActionSequence? LastStanceSequence;
@@ -71,12 +78,32 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         public PilotSeatAttachment PilotSeat;
         public RemoteAction? PendingPilotSeat;
 
+        public bool HasPendingFootRelease => Channel0Override.IsReleasing || Channel1Override.IsReleasing;
+
+        // A pending foot release owns its channel, so teardown cancels it before guard cleanup.
+        public void CancelFootReleases()
+        {
+            Channel0Override.CancelRelease();
+            Channel1Override.CancelRelease();
+        }
+
+        public ref ActionOverride OverrideOn(int channel) => ref (channel == 0 ? ref Channel0Override : ref Channel1Override);
+
+        public void ObserveAppliedActions(AgentActionData data, (ActionIndexCache? Channel0, ActionIndexCache? Channel1) applied)
+        {
+            if (applied.Channel0 is { } action0)
+                Channel0Override = new ActionOverride(action0.Index, data.InstallsGuardPresentationOn(0));
+            if (applied.Channel1 is { } action1)
+                Channel1Override = new ActionOverride(action1.Index, data.InstallsGuardPresentationOn(1));
+        }
+
         public bool IsEmpty =>
             RetainedGuard == null
             && PilotSeat == null
             && !PendingPilotSeat.HasValue
             && !LastSequence.HasValue
             && !LastStanceSequence.HasValue
+            && !HasPendingFootRelease
             && (PendingByController == null || PendingByController.Count == 0)
             && !MigratedAuthority.HasValue
             && (EquipmentByAuthority == null || EquipmentByAuthority.Count == 0);
@@ -127,9 +154,6 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         public readonly int GuardSnapshotChannel;
         // The sender's pose identifies a parry even when the receiver did not install that pose.
         public readonly ActionIndexCache? GuardSnapshot;
-        // A clip installed by replication can outlive the sender's requested guard pose.
-        public ActionIndexCache? InstalledGuardAction0;
-        public ActionIndexCache? InstalledGuardAction1;
         public bool HasGuardCommand;
         public MountedGuardRearmPhase MountedGuardRearm;
         public Agent.GuardMode LastCommandedGuardMode;
@@ -215,10 +239,15 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             BattleHostEpoch = action.BattleHostEpoch;
         }
 
+        private bool HasSameControllerAndEpoch(RemoteAction action) =>
+            ControllerId == action.ControllerId && BattleHostEpoch == action.BattleHostEpoch;
+
+        public bool HasSameAuthority(RemoteAction action) =>
+            HasSameControllerAndEpoch(action) && AuthorityRevision == action.Data.AuthorityRevision;
+
         public bool IsAtOrAfter(RemoteAction action) =>
-            ControllerId == action.ControllerId && BattleHostEpoch == action.BattleHostEpoch
-            && (AuthorityRevision > action.Data.AuthorityRevision
-                || (AuthorityRevision == action.Data.AuthorityRevision && Sequence >= action.Sequence));
+            (AuthorityRevision > action.Data.AuthorityRevision && HasSameControllerAndEpoch(action))
+            || (HasSameAuthority(action) && Sequence >= action.Sequence);
     }
 
     public RemoteAgentActionProcessor(
@@ -226,13 +255,15 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         IControllerIdProvider controllerIdProvider,
         IBattleHostRegistry battleHostRegistry,
         IMissionContext missionContext,
-        IAgentVisualActionAccessor agentVisualActionAccessor)
+        IAgentVisualActionAccessor agentVisualActionAccessor,
+        IOrderPresentationApplier orderPresentationApplier)
     {
         this.agentRegistry = agentRegistry;
         this.controllerIdProvider = controllerIdProvider;
         this.battleHostRegistry = battleHostRegistry;
         this.missionContext = missionContext;
         this.agentVisualActionAccessor = agentVisualActionAccessor;
+        this.orderPresentationApplier = orderPresentationApplier;
 
         agentRegistry.AgentBecameLocallyControlled += OnAgentBecameLocallyControlled;
         agentRegistry.AgentRemoved += OnAgentRemoved;
@@ -300,6 +331,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         _pendingActionAgentIds.Remove(agentId);
         _pendingStanceAgentIds.Remove(agentId);
         _retainedGuardAgentIds.Remove(agentId);
+        _pendingFootReleaseAgentIds.Remove(agentId);
         ClearPilotSeat(agentId, state);
 
         if (state.RetainedGuard == null) return;
@@ -308,7 +340,8 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
 
         using (new AllowedThread())
         {
-            ClearRemoteDefendState(agent, state.RetainedGuard);
+            state.CancelFootReleases();
+            ClearRemoteDefendState(agent, state);
         }
     }
 
@@ -336,6 +369,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
     {
         if (_disposed || Mission.Current == null) return;
 
+        RetryFootChannelReleases();
         ApplyRetainedRemoteGuardStates(
             RemoteGuardTickPhase.AfterNativeTick);
     }
@@ -383,7 +417,8 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                 if (guardState.Action.Data.Equipment.HasValue
                     && !guardState.Action.Data.Equipment.Value.Matches(agent))
                 {
-                    ClearRemoteDefendState(agent, guardState);
+                    state.CancelFootReleases();
+                    ClearRemoteDefendState(agent, state);
                     (staleIds ??= new List<Guid>()).Add(agentId);
                     continue;
                 }
@@ -393,7 +428,8 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                     guardState.Action.BattleHostEpoch,
                     guardState.Action.Data.AuthorityRevision))
                 {
-                    ClearRemoteDefendState(agent, guardState);
+                    state.CancelFootReleases();
+                    ClearRemoteDefendState(agent, state);
                     (staleIds ??= new List<Guid>()).Add(agentId);
                     continue;
                 }
@@ -411,7 +447,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                 {
                     ApplyMountedGuardRearm(
                         agent,
-                        guardState,
+                        state,
                         phase);
                     continue;
                 }
@@ -817,6 +853,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         int guardActionChannel =
             GetGuardActionChannel(action.Data);
         RemoteGuardState previousGuard = state.RetainedGuard;
+        RemoteActionSequence? previousSequence = state.LastSequence;
         MountedGuardRearmPhase mountedGuardRearm =
             GetMountedGuardRearmPhase(
                 agent,
@@ -841,28 +878,21 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                     || mountedGuardRearm
                         == MountedGuardRearmPhase.NeutralInputObserved);
         }
+        // New equipment can complete a pending order gesture's weapon match.
+        if (action.Data.Equipment.HasValue)
+            orderPresentationApplier.RetryOrderPresentation(info);
+
+        state.ObserveAppliedActions(action.Data, appliedActions);
+        var releases = StartFootChannelReleases(action, state, previousSequence);
         state.LastSequence = new RemoteActionSequence(action);
         // A busy seat must not block unrelated equipment or action presentation.
         if (!pilotSeatReady)
             SetPendingPilotSeat(agentId, state, action);
-        UpdateRemoteGuardState(
-            agentId,
-            agent,
-            action,
-            guardActionChannel,
-            mountedGuardRearm,
-            appliedActions);
+
+        UpdateRemoteGuardState(agentId, agent, state, action, guardActionChannel, mountedGuardRearm);
+        ApplyFootChannelReleases(agentId, agent, state, releases);
 
         return RemoteActionApplyResult.Applied;
-    }
-
-    // Keep ownership if nothing changed, forget it on a clear or another clip, and record a new guard presentation.
-    private static ActionIndexCache? GetInstalledGuardAction(
-        ActionIndexCache? previous, ActionIndexCache? applied, bool installsGuardPresentation)
-    {
-        if (!applied.HasValue) return previous;
-        if (!installsGuardPresentation || applied.Value == ActionIndexCache.act_none) return null;
-        return applied;
     }
 
     private static bool CanCarryForwardGuardAction(AgentActionData data, int channel, RemoteGuardState previous)
@@ -870,8 +900,9 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         if (previous == null || previous.Action.Data.DrivesMountedReaction)
             return false;
 
-        // Native input refreshes can keep the prior pose to identify parries (AgentActionData.UsesNativeGuardPose).
-        bool noReplacement = channel < 0 || (!data.HasActionSnapshot(channel) && channel == previous.GuardSnapshotChannel);
+        // Native input refreshes can keep the prior pose to identify parries.
+        bool noReplacement = channel < 0 || (data.UsesNativeGuardPose && !data.HasActionSnapshot(channel)
+            && channel == previous.GuardSnapshotChannel);
         return noReplacement && previous.Action.Data.GuardMode == data.GuardMode
             && previous.Action.Data.IsMounted == data.IsMounted
             && previous.Action.Data.IsPlayerControlled == data.IsPlayerControlled;
@@ -953,9 +984,10 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
 
     private static void ApplyMountedGuardRearm(
         Agent agent,
-        RemoteGuardState guardState,
+        RemoteAgentActionState state,
         RemoteGuardTickPhase phase)
     {
+        RemoteGuardState guardState = state.RetainedGuard;
         AgentActionData data = guardState.Action.Data;
         if (phase == RemoteGuardTickPhase.AfterNativeTick)
         {
@@ -977,8 +1009,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             }
 
             // This channel now follows the native rearm, including when it reused the installed index.
-            if (observedGuard.Channel == 0) guardState.InstalledGuardAction0 = null;
-            else guardState.InstalledGuardAction1 = null;
+            state.OverrideOn(observedGuard.Channel) = default;
             guardState.MountedGuardRearm = MountedGuardRearmPhase.None;
             guardState.HasGuardCommand = true;
             guardState.LastCommandedGuardMode = data.GuardMode;
@@ -1053,35 +1084,43 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
     private void UpdateRemoteGuardState(
         Guid agentId,
         Agent agent,
+        RemoteAgentActionState state,
         RemoteAction action,
         int guardActionChannel,
-        MountedGuardRearmPhase mountedGuardRearm,
-        (ActionIndexCache? Channel0, ActionIndexCache? Channel1) appliedActions)
+        MountedGuardRearmPhase mountedGuardRearm)
     {
         AgentActionData data = action.Data;
-        RemoteAgentActionState state = GetOrCreateAgentState(agentId);
         ActionIndexCache? guardSnapshot = data.GetActionSnapshot(guardActionChannel);
         bool retainsGuard = data.HasHeldGuardInput
             || (data.DrivesMountedReaction && guardSnapshot.HasValue && guardSnapshot.Value != ActionIndexCache.act_none);
         if (!retainsGuard)
         {
-            ReleaseRemoteGuard(agentId, agent, state, data);
+            int endedReactionChannel = GetEndedMountedReactionChannel(state.RetainedGuard, data);
+            ClearRemoteDefendState(agent, state, endedReactionChannel);
+            state.RetainedGuard = null;
+            _retainedGuardAgentIds.Remove(agentId);
             return;
         }
 
         state.RetainedGuard = CreateRetainedGuard(action, state.RetainedGuard, guardActionChannel,
-            guardSnapshot, mountedGuardRearm, appliedActions);
+            guardSnapshot, mountedGuardRearm);
         _retainedGuardAgentIds.Add(agentId);
     }
 
-    private void ReleaseRemoteGuard(Guid agentId, Agent agent, RemoteAgentActionState state, AgentActionData release)
+    private void ClearRemoteDefendState(
+        Agent agent,
+        RemoteAgentActionState state,
+        int endedReactionChannel = -1)
     {
-        RemoteGuardState previousGuard = state.RetainedGuard;
-        int endedReactionChannel = GetEndedMountedReactionChannel(previousGuard, release);
-        state.RetainedGuard = null;
-        RemoveAgentStateIfEmpty(agentId, state);
-        _retainedGuardAgentIds.Remove(agentId);
-        ClearRemoteDefendState(agent, previousGuard, endedReactionChannel);
+        if (state.RetainedGuard != null)
+        {
+            if (!state.Channel0Override.IsReleasing)
+                ClearRetainedGuardAction(agent, 0, ref state.Channel0Override, endedReactionChannel == 0);
+            if (!state.Channel1Override.IsReleasing)
+                ClearRetainedGuardAction(agent, 1, ref state.Channel1Override, endedReactionChannel == 1);
+        }
+        AgentActionData.ApplyDefendMovementFlags(agent, Agent.MovementControlFlag.None);
+        AgentActionData.ApplyGuardState(agent, Agent.GuardMode.None);
     }
 
     private static int GetEndedMountedReactionChannel(RemoteGuardState previousGuard, AgentActionData release)
@@ -1100,14 +1139,11 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         RemoteGuardState previousGuard,
         int guardActionChannel,
         ActionIndexCache? guardSnapshot,
-        MountedGuardRearmPhase mountedGuardRearm,
-        (ActionIndexCache? Channel0, ActionIndexCache? Channel1) appliedActions)
+        MountedGuardRearmPhase mountedGuardRearm)
     {
         AgentActionData data = action.Data;
         bool hasHeldInput = data.HasHeldGuardInput;
         bool drivesMountedReaction = data.DrivesMountedReaction;
-        bool installsGuardPresentation = (data.GuardActionIsDefending && !data.GuardActionIsReaction)
-            || (drivesMountedReaction && !hasHeldInput);
         int retainedChannel = guardActionChannel;
         ActionIndexCache? retainedSnapshot = guardSnapshot;
         if (hasHeldInput && CanCarryForwardGuardAction(data, guardActionChannel, previousGuard))
@@ -1117,17 +1153,10 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         }
         bool hasGuardCommand = !drivesMountedReaction && mountedGuardRearm == MountedGuardRearmPhase.None
             && previousGuard?.HasGuardCommand == true;
-        // Track installed clips on the incoming packet's channel even when the retained snapshot carries forward.
-        var installedAction0 = GetInstalledGuardAction(previousGuard?.InstalledGuardAction0,
-            appliedActions.Channel0, installsGuardPresentation && guardActionChannel == 0);
-        var installedAction1 = GetInstalledGuardAction(previousGuard?.InstalledGuardAction1,
-            appliedActions.Channel1, installsGuardPresentation && guardActionChannel == 1);
         return new RemoteGuardState(action, retainedChannel, retainedSnapshot)
         {
             HasGuardCommand = hasGuardCommand,
             MountedGuardRearm = mountedGuardRearm,
-            InstalledGuardAction0 = installedAction0,
-            InstalledGuardAction1 = installedAction1,
             LastCommandedGuardMode = previousGuard?.LastCommandedGuardMode ?? Agent.GuardMode.None,
             LastCommandedMountIndex = previousGuard?.LastCommandedMountIndex ?? -1,
         };
@@ -1253,75 +1282,32 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         && !AgentActionData.IsGuardReactionAction(actionType);
 
     private void ClearRetainedGuardAction(
-        Agent agent,
-        int channel,
-        ActionIndexCache? installedAction,
-        bool ownerEndedMountedReaction)
+        Agent agent, int channel, ref ActionOverride installed, bool ownerEndedMountedReaction)
     {
-        if (!installedAction.HasValue) return;
+        if (!installed.IsGuardPresentation) return;
 
-        ActionIndexCache currentAction = agent.GetCurrentAction(channel);
-        bool ownsAgentAction = currentAction == installedAction.Value;
-        if (!ownsAgentAction && currentAction != ActionIndexCache.act_none)
-            return;
-
-        // Let a parry on the installed clip finish unless the owner ended the mounted reaction.
-        if (ownsAgentAction && !ownerEndedMountedReaction)
-        {
-            bool parryInProgress = AgentActionData.IsGuardReactionAction(agent.GetCurrentActionType(channel))
-                || agent.GetCurrentActionStage(channel) == Agent.ActionStage.DefendParry;
-            if (parryInProgress) return;
-        }
-
-        if (!ownsAgentAction
-            && !agentVisualActionAccessor.IsActionVisible(
-                agent,
-                channel,
-                installedAction.Value))
-        {
-            return;
-        }
-
-        // Only clear the action the retained state installed.
-#if DEBUG
-        if (MissionActionDiagnostics.AnimationTraceEnabled)
-        {
-            Guid diagnosticAgentId =
-                agentRegistry.TryGetAgentInfo(
-                    agent,
-                    out CoopAgentInfo diagnosticInfo)
-                    ? diagnosticInfo.AgentId
-                    : Guid.Empty;
-            MissionActionDiagnostics.RecordExternalActionCommand(
-                diagnosticAgentId,
-                agent,
-                channel,
-                ActionIndexCache.act_none.Index,
-                startProgress: 0f,
-                AnimFlags.anf_restart,
-                "retained-guard-release");
-        }
-#endif
-        agent.SetActionChannel(
-            channel,
-            ActionIndexCache.act_none,
-            ignorePriority: true,
-            additionalFlags: AnimFlags.anf_restart,
-            blendInPeriod: RetainedGuardReleaseBlendPeriod,
-            forceFaceMorphRestart: false);
+        var retained = installed;
+        installed = default;
+        if (CanReleaseAction(agent, channel, retained, ownerEndedMountedReaction))
+            ReleaseActionChannel(agent, channel, retained);
     }
 
-    private void ClearRemoteDefendState(
-        Agent agent,
-        RemoteGuardState retainedGuard = null,
-        int endedReactionChannel = -1)
+    private bool CanReleaseAction(
+        Agent agent, int channel, ActionOverride installed, bool ownerEndedMountedReaction = false)
     {
-        ClearRetainedGuardAction(agent, 0, retainedGuard?.InstalledGuardAction0, endedReactionChannel == 0);
-        ClearRetainedGuardAction(agent, 1, retainedGuard?.InstalledGuardAction1, endedReactionChannel == 1);
-        AgentActionData.ApplyDefendMovementFlags(
-            agent,
-            Agent.MovementControlFlag.None);
-        AgentActionData.ApplyGuardState(agent, Agent.GuardMode.None);
+        ActionIndexCache current = agent.GetCurrentAction(channel);
+        if (current.Index != installed.Index)
+        {
+            // A retained guard can still be visible on the skeleton after the agent channel clears.
+            return installed.IsGuardPresentation && current == ActionIndexCache.act_none
+                && agentVisualActionAccessor.IsActionVisible(agent, channel, new ActionIndexCache(installed.Index.Value));
+        }
+
+        if (ownerEndedMountedReaction) return true;
+        // Let a parry or guard reaction on the installed clip finish unless the owner ended the mounted reaction; a guard presentation keeps its parry stage at any action type.
+        if (installed.IsGuardPresentation && agent.GetCurrentActionStage(channel) == Agent.ActionStage.DefendParry)
+            return false;
+        return !AgentActionData.IsGuardReaction(agent, channel);
     }
 
     private static int GetGuardActionChannel(AgentActionData data)
@@ -1699,6 +1685,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         _pendingActionAgentIds.Clear();
         _pendingStanceAgentIds.Clear();
         _retainedGuardAgentIds.Clear();
+        _pendingFootReleaseAgentIds.Clear();
         _localAuthorityChanges.Clear();
     }
 }

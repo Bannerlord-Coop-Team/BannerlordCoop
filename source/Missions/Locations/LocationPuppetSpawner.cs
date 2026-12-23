@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Conversations;
 using GameInterface.Services.MapEvents;
@@ -59,6 +59,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
     private readonly ILocationAgentBindingMap bindingMap;
     private readonly ILocationPartyAgentMap partyAgentMap;
     private readonly ILocationPuppetRosterBinder rosterBinder;
+    private readonly ILocationNpcRoster roster;
     private readonly IBattleAgentBudget agentBudget;
     private readonly ILocationAgentSpawnBatchCodec spawnBatchCodec;
     private readonly ILocationAuthorityMigrator authorityMigrator;
@@ -90,6 +91,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         ILocationAgentBindingMap bindingMap,
         ILocationPartyAgentMap partyAgentMap,
         ILocationPuppetRosterBinder rosterBinder,
+        ILocationNpcRoster roster,
         IBattleAgentBudget agentBudget,
         ILocationAgentSpawnBatchCodec spawnBatchCodec,
         ILocationAuthorityMigrator authorityMigrator,
@@ -104,6 +106,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         this.bindingMap = bindingMap;
         this.partyAgentMap = partyAgentMap;
         this.rosterBinder = rosterBinder;
+        this.roster = roster;
         this.agentBudget = agentBudget;
         this.spawnBatchCodec = spawnBatchCodec;
         this.authorityMigrator = authorityMigrator;
@@ -365,7 +368,7 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
         Agent agent = data.Kind == LocationAgentKind.Animal
             ? SpawnAnimalPuppet(data)
             : SpawnHumanPuppet(data, out rosterBoundEntry);
-        if (agent == null) return true;                                 // unresolvable — drop (already logged)
+        if (agent == null) return true;                                 // unresolvable or removed — drop (already logged)
 
         agent.FadeIn();
         if (data.Health > 0) agent.Health = data.Health;
@@ -427,15 +430,21 @@ public class LocationPuppetSpawner : ILocationPuppetSpawner
             return null;
         }
 
+        if (data.RosterEntry != null && roster.WasRemoved(data.RosterEntry.EntryId))
+        {
+            // A removal or clear recorded this entry id, so no stand-in either.
+            Logger.Debug("[LocationSync] Puppet skipped: a removal or clear recorded entry {EntryId} of agent {AgentId}",
+                data.RosterEntry.EntryId, data.AgentId);
+            return null;
+        }
+
         // SR-022: bind the puppet to a LOCAL roster entry and build from ITS AgentData — the entry's
         // origin makes the puppet visible to native bookkeeping (IsAlreadySpawned, GetLocationCharacter,
         // passage guards) and is what a promoted host re-binds AI through.
-        if (data.RosterEntry != null)
-            rosterBinder.TryBindOrReconstruct(data.RosterEntry, out entry);
-
+        bool bound = data.RosterEntry != null && rosterBinder.TryBindOrReconstruct(data.RosterEntry, out entry);
         AgentBuildData buildData;
         string actionSetCode;
-        if (entry != null)
+        if (bound)
         {
             // NoHorses mirrors every native settlement spawn (the equipment override below already
             // carries no horse, since the host's agent spawned horseless — this is the belt).

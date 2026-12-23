@@ -1,10 +1,19 @@
 ﻿using Missions.Agents.Handlers;
 using TaleWorlds.MountAndBlade;
 
+using Common.Util;
+using Missions.Agents.Patches;
+
 namespace E2E.Tests.Environment.MockEngine;
 
 public class MockAgentVisualActionAccessor : IAgentVisualActionAccessor
 {
+    public void PlayOrderGesture(Agent agent, OrderType order, bool isLeftStance)
+    {
+        using (new AllowedThread())
+            OrderGestureReplayPatch.Play(agent, order, isLeftStance);
+    }
+
     public bool HasVisualEntity(Agent agent)
     {
         return AgentMirror.TryGet(agent, out MirrorAgent mirror) && mirror.HasVisualEntity;

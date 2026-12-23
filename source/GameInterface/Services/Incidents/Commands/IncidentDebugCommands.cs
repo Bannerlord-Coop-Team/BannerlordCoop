@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface.Services.Incidents.Interfaces;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
