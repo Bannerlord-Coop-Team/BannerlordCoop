@@ -97,7 +97,11 @@ internal class MapEventSideDataHandler : IHandler
                         entry == party || (party.Party != null && entry.Party == party.Party));
                     if (party.Party?.MobileParty != null)
                         side._nearbyPartiesAddedToPlayerMapEvent.Remove(party.Party.MobileParty);
-                    if (party.Party?.MapEventSide == side) party.Party._mapEventSide = null;
+                    if (party.Party?.MapEventSide == side)
+                    {
+                        party.Party._mapEventSide = null;
+                        party.Party.SetVisualAsDirty();
+                    }
                 }
                 encounterMenuConditionRefresher.RefreshForMapEvent(side.MapEvent);
             }
