@@ -631,8 +631,9 @@ internal class MapEventPatches
             if (side._battleParties == null)
                 return false;
 
-            // Loaded events can retain a removed leader after their last party has gone. A live one with players still
-            // in its mission is left to them, and a raid gets here even while they are (#5306).
+            // Loaded events can retain a removed leader after their last party has gone. While players are still in the
+            // mission, an emptied side is left alone: their results or their mission exit end it. Raids get here even
+            // then, because PrefixUpdate's early return for waiting players lets them through (#5306).
             if (side._battleParties.Count == 0)
             {
                 if (HasOccupiedBattleMission(mapEvent))
