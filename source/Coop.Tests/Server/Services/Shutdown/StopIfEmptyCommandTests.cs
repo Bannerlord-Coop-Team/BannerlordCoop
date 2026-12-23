@@ -67,9 +67,12 @@ public class StopIfEmptyCommandTests
         Assert.IsType<DeferredCoopCommandResult>(stopping).Completion.Observe(result => completion = result);
         Assert.False(admission.TryAdmit(() => Assert.Fail("Join admitted during save")));
         Assert.Null(completion);
-        Assert.False(Execute().Succeeded);
+        var secondStop = Execute();
+        Assert.False(secondStop.Succeeded);
+        Assert.Equal("The dedicated host is not serving.", secondStop.Output);
         Assert.Equal(1, saves);
 
+        // The host keeps serving after a failed save. The mock doesn't restore that itself.
         serving = true;
         finishSave!(false);
         Assert.NotNull(completion);
@@ -112,7 +115,9 @@ public class StopIfEmptyCommandTests
                 return Execute();
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             Assert.True(commandStarted.Wait(TimeSpan.FromSeconds(5)));
-            await Task.WhenAny(stop, Task.Delay(300));
+            const int rosterReadWindowMilliseconds = 300;
+            // Give a command that skips the fence time to read the roster before the registration releases it.
+            await Task.WhenAny(stop, Task.Delay(rosterReadWindowMilliseconds));
             readBeforeRegistrationFinished = snapshotRead.IsSet;
         }
         finally
