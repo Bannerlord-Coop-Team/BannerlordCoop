@@ -445,12 +445,15 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_host_visibility_public" text="公開" /> <!-- Public -->
     <string id="str_coop_host_visibility_public_hint" text="對所有人顯示在伺服器搜尋中。" /> <!-- Listed in Server Discovery for everyone. -->
     <string id="str_coop_host_visibility_title" text="伺服器可見度" /> <!-- Server visibility -->
-    <string id="str_coop_hosting_dedicated_body" text="我們強烈建議使用專用伺服器來架設遊戲。它能為你和你的朋友提供最佳的效能和穩定性。&#xA;&#xA;請造訪我們的網站開始使用：" /> <!-- We strongly recommend hosting with the dedicated server. It gives you and your friends the best performance and stability.
-
-Visit our website to get started: -->
-    <string id="str_coop_hosting_do_not_show_again" text="不再顯示" /> <!-- Do not show this again -->
-    <string id="str_coop_hosting_dual_client" text="雙用戶端架設" /> <!-- Dual-Client Hosting -->
-    <string id="str_coop_hosting_dual_client_body" text="不建議使用雙用戶端架設。它會在你的電腦上額外執行一份遊戲作為伺服器，占用更多記憶體和處理器資源，並可能導致延遲和當機。" /> <!-- Dual-client hosting is not recommended. It runs a second copy of the game on your computer as the server, which uses much more memory and processing power and can cause lag and crashes. -->
+    <string id="str_coop_hosting_dedicated_body" text="自行執行伺服器，與遊戲分開，以獲得更好的效能和穩定性。" /> <!-- Run the server yourself, separately from the game, for better performance and stability. -->
+    <string id="str_coop_hosting_dedicated_button" text="下載伺服器" /> <!-- Download Server -->
+    <string id="str_coop_hosting_dedicated_title" text="專用伺服器" /> <!-- Dedicated Server -->
+    <string id="str_coop_hosting_do_not_show_again" text="不再顯示。「{MENU_BUTTON}」將直接進入遊戲內架設。" /> <!-- Do not show this again. {MENU_BUTTON} will go straight to in-game hosting. -->
+    <string id="str_coop_hosting_in_game_body" text="在你的電腦上額外執行一份遊戲。這會占用更多記憶體，並可能導致延遲或當機。" /> <!-- Runs a second copy of the game on your PC. This uses more memory and can cause lag or crashes. -->
+    <string id="str_coop_hosting_in_game_button" text="用遊戲架設" /> <!-- Use Game as Host -->
+    <string id="str_coop_hosting_in_game_title" text="遊戲內架設（不建議）" /> <!-- In-Game Hosting (not recommended) -->
+    <string id="str_coop_hosting_rental_body" text="租用一台伺服器來執行遊戲。即使你的電腦關機，朋友們也能繼續遊玩。" /> <!-- Rent a server to run. Friends can play even when your PC is off. -->
+    <string id="str_coop_hosting_rental_title" text="伺服器租用" /> <!-- Server Rental -->
     <string id="str_coop_in_clan" text="在家族中" /> <!-- In Clan -->
     <string id="str_coop_interaction_accept" text="我接受。" /> <!-- I accept. -->
     <string id="str_coop_interaction_accept_terms" text="我接受這些條件。" /> <!-- I accept these terms. -->

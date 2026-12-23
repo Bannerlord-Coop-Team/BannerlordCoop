@@ -27,23 +27,25 @@ public class HostingOptionsPopupVMTests : IDisposable
         }
     }
 
-    [Fact]
-    public void DoNotShowAgain_IsSavedWhenToggledAndCanBeUndone()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DoNotShowAgain_IsSavedOnlyWhenHostingInGame(bool doNotShowAgain)
     {
         var viewModel = new HostingOptionsPopupVM(optionsStore, () => { }, () => { });
+
+        viewModel.DoNotShowAgain = doNotShowAgain;
+        viewModel.ActionBack();
         Assert.False(HostingOptionsPreference.IsSkipped(optionsStore.LoadOrDefault()));
 
-        viewModel.DoNotShowAgain = true;
-        Assert.True(HostingOptionsPreference.IsSkipped(optionsStore.LoadOrDefault()));
-
-        viewModel.DoNotShowAgain = false;
-        Assert.False(HostingOptionsPreference.IsSkipped(optionsStore.LoadOrDefault()));
+        viewModel.ActionHostInGame();
+        Assert.Equal(doNotShowAgain, HostingOptionsPreference.IsSkipped(optionsStore.LoadOrDefault()));
     }
 
     [Fact]
     public void CoopOptions_KeepSkippedPopupUntilItIsTurnedBackOn()
     {
-        new HostingOptionsPopupVM(optionsStore, () => { }, () => { }).DoNotShowAgain = true;
+        new HostingOptionsPopupVM(optionsStore, () => { }, () => { }) { DoNotShowAgain = true }.ActionHostInGame();
         using var messageBroker = new MessageBroker();
         var viewModel = CoopOptionsVMTestFactory.Create(optionsStore, messageBroker);
         var uiSection = Assert.IsType<UISection>(Assert.Single(viewModel.UITab.Sections));

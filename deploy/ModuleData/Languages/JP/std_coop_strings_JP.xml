@@ -445,12 +445,15 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_host_visibility_public" text="公開" /> <!-- Public -->
     <string id="str_coop_host_visibility_public_hint" text="すべてのユーザーのサーバー検索に表示されます。" /> <!-- Listed in Server Discovery for everyone. -->
     <string id="str_coop_host_visibility_title" text="サーバーの公開設定" /> <!-- Server visibility -->
-    <string id="str_coop_hosting_dedicated_body" text="専用サーバーでのホストを強くお勧めします。あなたとフレンドに最高のパフォーマンスと安定性を提供します。&#xA;&#xA;始めるには、ウェブサイトをご覧ください：" /> <!-- We strongly recommend hosting with the dedicated server. It gives you and your friends the best performance and stability.
-
-Visit our website to get started: -->
-    <string id="str_coop_hosting_do_not_show_again" text="二度と表示しない" /> <!-- Do not show this again -->
-    <string id="str_coop_hosting_dual_client" text="デュアルクライアントでホスト" /> <!-- Dual-Client Hosting -->
-    <string id="str_coop_hosting_dual_client_body" text="デュアルクライアントでのホストはお勧めしません。お使いのコンピューター上でゲームをもう1つサーバーとして実行するため、メモリと処理能力を大幅に多く消費し、ラグやクラッシュの原因になることがあります。" /> <!-- Dual-client hosting is not recommended. It runs a second copy of the game on your computer as the server, which uses much more memory and processing power and can cause lag and crashes. -->
+    <string id="str_coop_hosting_dedicated_body" text="ゲームとは別にサーバーを自分で実行し、パフォーマンスと安定性を高めます。" /> <!-- Run the server yourself, separately from the game, for better performance and stability. -->
+    <string id="str_coop_hosting_dedicated_button" text="サーバーをダウンロード" /> <!-- Download Server -->
+    <string id="str_coop_hosting_dedicated_title" text="専用サーバー" /> <!-- Dedicated Server -->
+    <string id="str_coop_hosting_do_not_show_again" text="二度と表示しない。「{MENU_BUTTON}」を選ぶと、直接ゲーム内ホストに進みます。" /> <!-- Do not show this again. {MENU_BUTTON} will go straight to in-game hosting. -->
+    <string id="str_coop_hosting_in_game_body" text="お使いのPCでゲームをもう1つ実行します。メモリの使用量が増え、ラグやクラッシュの原因になることがあります。" /> <!-- Runs a second copy of the game on your PC. This uses more memory and can cause lag or crashes. -->
+    <string id="str_coop_hosting_in_game_button" text="ゲームでホストする" /> <!-- Use Game as Host -->
+    <string id="str_coop_hosting_in_game_title" text="ゲーム内ホスト（非推奨）" /> <!-- In-Game Hosting (not recommended) -->
+    <string id="str_coop_hosting_rental_body" text="サーバーをレンタルして運用します。あなたのPCの電源が切れていても、フレンドはプレイできます。" /> <!-- Rent a server to run. Friends can play even when your PC is off. -->
+    <string id="str_coop_hosting_rental_title" text="サーバーレンタル" /> <!-- Server Rental -->
     <string id="str_coop_in_clan" text="クランに所属" /> <!-- In Clan -->
     <string id="str_coop_interaction_accept" text="受け入れよう。" /> <!-- I accept. -->
     <string id="str_coop_interaction_accept_terms" text="その条件を受け入れよう。" /> <!-- I accept these terms. -->

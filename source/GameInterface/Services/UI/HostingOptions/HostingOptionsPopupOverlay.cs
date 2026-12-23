@@ -8,7 +8,7 @@ namespace GameInterface.Services.UI.HostingOptions;
 
 /// <summary>
 /// Shows the hosting options popup as a focus layer over the current screen, or goes straight to
-/// dual-client hosting when the player chose not to see it again.
+/// in-game hosting when the player chose not to see it again.
 /// </summary>
 public sealed class HostingOptionsPopupOverlay
 {

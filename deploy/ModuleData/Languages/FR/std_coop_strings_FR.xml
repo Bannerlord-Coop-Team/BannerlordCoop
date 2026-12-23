@@ -445,12 +445,15 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_host_visibility_public" text="Public" /> <!-- Public -->
     <string id="str_coop_host_visibility_public_hint" text="Affiché dans la découverte de serveurs pour tout le monde." /> <!-- Listed in Server Discovery for everyone. -->
     <string id="str_coop_host_visibility_title" text="Visibilité du serveur" /> <!-- Server visibility -->
-    <string id="str_coop_hosting_dedicated_body" text="Nous recommandons fortement d'héberger avec le serveur dédié. Il vous offre, à vous et à vos amis, les meilleures performances et la meilleure stabilité.&#xA;&#xA;Visitez notre site web pour commencer :" /> <!-- We strongly recommend hosting with the dedicated server. It gives you and your friends the best performance and stability.
-
-Visit our website to get started: -->
-    <string id="str_coop_hosting_do_not_show_again" text="Ne plus afficher" /> <!-- Do not show this again -->
-    <string id="str_coop_hosting_dual_client" text="Hébergement à deux clients" /> <!-- Dual-Client Hosting -->
-    <string id="str_coop_hosting_dual_client_body" text="L'hébergement à deux clients n'est pas recommandé. Il exécute une deuxième copie du jeu sur votre ordinateur en tant que serveur, ce qui consomme beaucoup plus de mémoire et de puissance de calcul et peut provoquer des ralentissements et des plantages." /> <!-- Dual-client hosting is not recommended. It runs a second copy of the game on your computer as the server, which uses much more memory and processing power and can cause lag and crashes. -->
+    <string id="str_coop_hosting_dedicated_body" text="Exécutez le serveur vous-même, séparément du jeu, pour de meilleures performances et une meilleure stabilité." /> <!-- Run the server yourself, separately from the game, for better performance and stability. -->
+    <string id="str_coop_hosting_dedicated_button" text="Télécharger le serveur" /> <!-- Download Server -->
+    <string id="str_coop_hosting_dedicated_title" text="Serveur dédié" /> <!-- Dedicated Server -->
+    <string id="str_coop_hosting_do_not_show_again" text="Ne plus afficher. « {MENU_BUTTON} » mènera directement à l'hébergement en jeu." /> <!-- Do not show this again. {MENU_BUTTON} will go straight to in-game hosting. -->
+    <string id="str_coop_hosting_in_game_body" text="Exécute une deuxième copie du jeu sur votre PC. Cela consomme plus de mémoire et peut provoquer des ralentissements ou des plantages." /> <!-- Runs a second copy of the game on your PC. This uses more memory and can cause lag or crashes. -->
+    <string id="str_coop_hosting_in_game_button" text="Héberger avec le jeu" /> <!-- Use Game as Host -->
+    <string id="str_coop_hosting_in_game_title" text="Hébergement en jeu (non recommandé)" /> <!-- In-Game Hosting (not recommended) -->
+    <string id="str_coop_hosting_rental_body" text="Louez un serveur. Vos amis peuvent jouer même quand votre PC est éteint." /> <!-- Rent a server to run. Friends can play even when your PC is off. -->
+    <string id="str_coop_hosting_rental_title" text="Location de serveur" /> <!-- Server Rental -->
     <string id="str_coop_in_clan" text="Dans le clan" /> <!-- In Clan -->
     <string id="str_coop_interaction_accept" text="J'accepte." /> <!-- I accept. -->
     <string id="str_coop_interaction_accept_terms" text="J'accepte ces conditions." /> <!-- I accept these terms. -->

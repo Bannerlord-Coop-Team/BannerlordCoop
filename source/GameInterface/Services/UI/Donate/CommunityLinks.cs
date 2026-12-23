@@ -12,9 +12,14 @@ internal static class CommunityLinks
     private const string DiscordUrl = "https://discord.gg/ngC4RVb";
     private const string PatreonUrl = "https://www.patreon.com/16338430/join";
     private const string RentServerUrl = "https://www.patreon.com/checkout/BannerlordCoop?rid=28995946";
-    private const string WebsiteUrl = "https://bannerlordcoop.com/";
+    private const string ServerHostingUrl = "https://bannerlordcoop.com/hosting";
+    private const string ServerGuideUrl = "https://bannerlordcoop.com/guides";
 
-    public static void OpenWebsite() => Open(WebsiteUrl);
+    // Opens the page that describes the server rental offer.
+    public static void OpenServerHosting() => Open(ServerHostingUrl);
+
+    // Opens the dedicated server guide, which starts with the download.
+    public static void OpenServerGuide() => Open(ServerGuideUrl);
 
     public static void OpenDiscord() => Open(DiscordUrl);
 

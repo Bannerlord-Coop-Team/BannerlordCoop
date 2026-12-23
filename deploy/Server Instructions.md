@@ -1,6 +1,6 @@
 ## Starting the Coop Server
 
-The dedicated server is the recommended way to host. Visit https://bannerlordcoop.com/ to get started. The steps below are for hosting from the game instead (**Dual-Client Hosting**).
+The dedicated server is the recommended way to host. Visit https://bannerlordcoop.com/guides to get started, or rent a server at https://bannerlordcoop.com/hosting. The steps below are for hosting from the game instead (**In-Game Hosting**).
 
 ### 1. Unblock DLLs
 
@@ -56,7 +56,7 @@ From the main menu:
 4. Save the game.
 5. Exit back to the main menu.
 6. Select **Host a Server**.
-7. Select **Dual-Client Hosting** in the popup. If you ticked **Do not show this again** before, the popup is skipped. To bring the popup back, open Co-op Options from the pause menu while in a co-op session, turn on **Show Host a Server popup** on the UI tab, and press Apply.
+7. Select **Use Game as Host** in the popup. If you ticked **Do not show this again** when you last did this, the popup is skipped. To bring the popup back, open Co-op Options from the pause menu while in a co-op session, turn on **Show Host a Server popup** on the UI tab, and press Apply.
 8. Pick the save, then choose who can find the server in **Steam Lobbies**:
    - **Public**: everyone.
    - **Friends Only**: your Steam friends.
