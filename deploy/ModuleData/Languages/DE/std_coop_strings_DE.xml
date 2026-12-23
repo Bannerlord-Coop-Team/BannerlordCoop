@@ -595,6 +595,7 @@ Continue at your own risk. -->
     <string id="str_coop_options_player_list_key_description" text="Spielerliste auf der Kampagnenkarte ein-/ausblenden." /> <!-- Toggle the player list on the campaign map. -->
     <string id="str_coop_options_player_list_key_extra" text="Wählt eine Taste, die keiner anderen Steuerung zugewiesen ist. Standard: O." /> <!-- Choose a key not used by another control. Default: O. -->
     <string id="str_coop_options_show_bug_report_button" text="Menüoption für Fehlerberichte anzeigen" /> <!-- Show bug report menu option -->
+    <string id="str_coop_options_show_hosting_popup" text="Fenster „Server hosten“ anzeigen" /> <!-- Show Host a Server popup -->
     <string id="str_coop_options_show_map_time" text="Kartenzeit in Missionen anzeigen" /> <!-- Show Map Time in Missions -->
     <string id="str_coop_options_show_player_chat" text="Spielerchat anzeigen" /> <!-- Show Player Chat -->
     <string id="str_coop_options_tab_bug_report" text="Fehlerbericht" /> <!-- Bug Report -->

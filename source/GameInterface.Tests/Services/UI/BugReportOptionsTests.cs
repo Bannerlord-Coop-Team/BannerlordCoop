@@ -51,7 +51,7 @@ public class BugReportOptionsTests
     public void CoopOptionsMovie_VisibilityTogglesPassEventsToParentButton()
     {
         var document = XDocument.Load(FindMoviePath());
-        string[] bindings = { "@ShowChat", "@ShowMapTimeInMissions", "@ShowBugReportButton" };
+        string[] bindings = { "@ShowChat", "@ShowMapTimeInMissions", "@ShowBugReportButton", "@ShowPopup" };
 
         foreach (string binding in bindings)
         {

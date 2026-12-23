@@ -595,6 +595,7 @@ Continue at your own risk. -->
     <string id="str_coop_options_player_list_key_description" text="Sefer haritasında oyuncu listesini aç/kapat." /> <!-- Toggle the player list on the campaign map. -->
     <string id="str_coop_options_player_list_key_extra" text="Başka bir kontrolün kullanmadığı bir tuş seç. Varsayılan: O." /> <!-- Choose a key not used by another control. Default: O. -->
     <string id="str_coop_options_show_bug_report_button" text="Hata bildirimi menü seçeneğini göster" /> <!-- Show bug report menu option -->
+    <string id="str_coop_options_show_hosting_popup" text="'Sunucu Aç' penceresini göster" /> <!-- Show Host a Server popup -->
     <string id="str_coop_options_show_map_time" text="Görevlerde Harita Zamanını Göster" /> <!-- Show Map Time in Missions -->
     <string id="str_coop_options_show_player_chat" text="Oyuncu Sohbetini Göster" /> <!-- Show Player Chat -->
     <string id="str_coop_options_tab_bug_report" text="Hata Bildirimi" /> <!-- Bug Report -->

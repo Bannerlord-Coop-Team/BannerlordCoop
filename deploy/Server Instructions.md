@@ -1,5 +1,7 @@
 ## Starting the Coop Server
 
+The dedicated server is the recommended way to host. Visit https://bannerlordcoop.com/ to get started. The steps below are for hosting from the game instead (**Dual-Client Hosting**).
+
 ### 1. Unblock DLLs
 
 After downloading or extracting the mod, Windows may block some DLL files.
@@ -53,12 +55,13 @@ From the main menu:
 3. Load into the campaign map.
 4. Save the game.
 5. Exit back to the main menu.
-6. Select **Host Co-op Sandbox**.
-7. Pick the save, then choose who can find the server in **Steam Lobbies**:
+6. Select **Host a Server**.
+7. Select **Dual-Client Hosting** in the popup. If you ticked **Do not show this again** before, the popup is skipped.
+8. Pick the save, then choose who can find the server in **Steam Lobbies**:
    - **Public**: everyone.
    - **Friends Only**: your Steam friends.
    - **None**: not listed, but Steam invites and direct IP joins still work.
-8. Set an optional password, or leave it blank, and select **Host**.
+9. Set an optional password, or leave it blank, and select **Host**.
 
 **Keep each save’s .json with it**
 

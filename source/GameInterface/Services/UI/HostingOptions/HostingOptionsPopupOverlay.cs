@@ -25,7 +25,7 @@ public sealed class HostingOptionsPopupOverlay
     public static void ShowOrHost()
     {
         var optionsStore = new CoopOptionsStore();
-        if (HostingOptionsPopupVM.IsSkipped(optionsStore))
+        if (HostingOptionsPopupVM.IsSkipped(optionsStore.LoadOrDefault()))
         {
             OpenSavePicker();
             return;

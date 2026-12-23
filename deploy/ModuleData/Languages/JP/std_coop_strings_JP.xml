@@ -595,6 +595,7 @@ Continue at your own risk. -->
     <string id="str_coop_options_player_list_key_description" text="キャンペーンマップ上のプレイヤーリストの表示を切り替えます。" /> <!-- Toggle the player list on the campaign map. -->
     <string id="str_coop_options_player_list_key_extra" text="他の操作に使われていないキーを選択してください。デフォルト：O" /> <!-- Choose a key not used by another control. Default: O. -->
     <string id="str_coop_options_show_bug_report_button" text="バグレポートのメニュー項目を表示" /> <!-- Show bug report menu option -->
+    <string id="str_coop_options_show_hosting_popup" text="「サーバーをホスト」ポップアップを表示" /> <!-- Show Host a Server popup -->
     <string id="str_coop_options_show_map_time" text="ミッション中にマップ時間を表示" /> <!-- Show Map Time in Missions -->
     <string id="str_coop_options_show_player_chat" text="プレイヤーチャットを表示" /> <!-- Show Player Chat -->
     <string id="str_coop_options_tab_bug_report" text="バグレポート" /> <!-- Bug Report -->

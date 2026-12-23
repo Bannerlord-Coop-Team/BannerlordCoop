@@ -30,7 +30,7 @@ public class HostingOptionsPopupVM : ViewModel
         this.optionsStore = optionsStore;
         this.close = close;
         this.hostDualClient = hostDualClient;
-        doNotShowAgain = IsSkipped(optionsStore);
+        doNotShowAgain = IsSkipped(optionsStore.LoadOrDefault());
     }
 
     public string TitleText => CoopMenuTexts.HostingOptions.ToString();
@@ -59,9 +59,9 @@ public class HostingOptionsPopupVM : ViewModel
         }
     }
 
-    public static bool IsSkipped(ICoopOptionsStore optionsStore)
+    public static bool IsSkipped(CoopOptionsData options)
     {
-        return optionsStore.LoadOrDefault().TryGetSection(
+        return options.TryGetSection(
                    OptionsTabId, OptionsSectionId, out HostingOptionsPreference saved) &&
                saved.DoNotShowAgain;
     }
