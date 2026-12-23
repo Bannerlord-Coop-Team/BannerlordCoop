@@ -611,17 +611,17 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
                     victimBodyPart: BoneBodyPartType.Head,
                     hasKillFeedContext: false));
 
-                DeleteAgents(mock, 1);
+                DeleteAgents(mock, 2);                                  // room for rider + horse, so only the death can stop them
                 GetPuppetSpawner(controller).DrainPendingPuppets();
 
                 Assert.False(registry.TryGetAgentInfo(agentId, out _));
                 Assert.False(registry.TryGetAgentInfo(mountAgentId, out _));
-                Assert.Equal(EngineAgentLimit - 1, CountLiveAgents(mock));
+                Assert.Equal(EngineAgentLimit - 2, CountLiveAgents(mock));
 
                 broker.Publish(this, new NetworkSpawnBattleAgents(new[] { record }));
                 Assert.False(registry.TryGetAgentInfo(agentId, out _));
                 Assert.False(registry.TryGetAgentInfo(mountAgentId, out _));
-                Assert.Equal(EngineAgentLimit - 1, CountLiveAgents(mock));
+                Assert.Equal(EngineAgentLimit - 2, CountLiveAgents(mock));
                 GC.KeepAlive(controller);
             });
         }

@@ -118,8 +118,7 @@ public class PuppetDeathApplier : IPuppetDeathApplier
         if (completedDeaths.Contains(agentId)) return true;
         if (!pendingDeaths.Remove(agentId)) return false;
 
-        completedDeaths.Add(agentId);
-        casualties.Forget(agentId);
+        CompleteDeath(agentId);
         return true;
     }
 
@@ -288,9 +287,14 @@ public class PuppetDeathApplier : IPuppetDeathApplier
                 death.AgentId,
                 info.CurrentAuthority);
         }
-        casualties.Forget(death.AgentId);
-        completedDeaths.Add(death.AgentId);
+        CompleteDeath(death.AgentId);
         return true;
+    }
+
+    private void CompleteDeath(Guid agentId)
+    {
+        casualties.Forget(agentId);
+        completedDeaths.Add(agentId);
     }
 
     private static void LogMountState(string phase, Agent rider, Agent mount)
