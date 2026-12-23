@@ -11,7 +11,6 @@ using GameInterface.Services.UI.CoopOptions.Providers.MapTimeTab;
 using GameInterface.Services.UI.CoopOptions.Providers.MapTimeTab.Sections;
 using GameInterface.Services.UI.CoopOptions.Providers.PlayerNameplatesTab;
 using GameInterface.Services.UI.CoopOptions.Providers.PlayerNameplatesTab.Sections;
-using GameInterface.Services.UI.HostingOptions;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
 

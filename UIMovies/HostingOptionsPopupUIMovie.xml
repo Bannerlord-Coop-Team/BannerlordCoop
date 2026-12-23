@@ -102,6 +102,7 @@
                         </ListPanel>
                       </Children>
                     </ListPanel>
+                    <!-- Not a Standard.Button, which has no way to set the font size. -->
                     <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" SuggestedWidth="216"
                                   HeightSizePolicy="Fixed" SuggestedHeight="38" VerticalAlignment="Center"
                                   Brush="Coop.Button.Red" Command.Click="ActionHostInGame">

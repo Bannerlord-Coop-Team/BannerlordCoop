@@ -1,6 +1,7 @@
 ﻿using Common.Logging;
 using GameInterface.Localization;
 using GameInterface.Services.UI.CoopOptions;
+using GameInterface.Services.UI.CoopOptions.Providers.UITab;
 using GameInterface.Services.UI.Donate;
 using Serilog;
 using System;

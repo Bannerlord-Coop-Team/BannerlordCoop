@@ -1,5 +1,6 @@
 ﻿using Coop.UI.LoadGameUI;
 using GameInterface.Services.UI.CoopOptions;
+using GameInterface.Services.UI.CoopOptions.Providers.UITab;
 using TaleWorlds.Engine.GauntletUI;
 using TaleWorlds.MountAndBlade.View;
 using TaleWorlds.ScreenSystem;

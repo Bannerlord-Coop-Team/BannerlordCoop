@@ -1,7 +1,6 @@
-﻿using GameInterface.Services.UI.CoopOptions;
-using System.Text.Json.Serialization;
+﻿using System.Text.Json.Serialization;
 
-namespace GameInterface.Services.UI.HostingOptions;
+namespace GameInterface.Services.UI.CoopOptions.Providers.UITab;
 
 /// <summary>Stores whether the player chose to skip the hosting options popup.</summary>
 public class HostingOptionsPreference

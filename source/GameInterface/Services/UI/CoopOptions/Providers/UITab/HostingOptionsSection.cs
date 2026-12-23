@@ -1,9 +1,7 @@
-﻿using GameInterface.Services.UI.CoopOptions;
-using GameInterface.Services.UI.CoopOptions.Providers;
-using TaleWorlds.Library;
+﻿using TaleWorlds.Library;
 using TaleWorlds.Localization;
 
-namespace GameInterface.Services.UI.HostingOptions;
+namespace GameInterface.Services.UI.CoopOptions.Providers.UITab;
 
 /// <summary>
 /// Provides the Coop Options binding that brings back a skipped hosting options popup
