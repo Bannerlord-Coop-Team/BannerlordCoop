@@ -31,7 +31,8 @@ internal class PlayerPartyBarterVMPatches
     {
         if (!ContainerProvider.TryResolve<IPlayerPartyTradeContext>(out var trade)) return;
 
-        trade.AddPlayerTradeGroupLists(__instance, args);
+        trade.AddMarriageGroupLists(__instance, args);
+        (__instance as PlayerPartyBarterVM)?.AddGroupLists(args);
     }
 
     [HarmonyPatch(nameof(BarterVM.OfferItemAdd))]

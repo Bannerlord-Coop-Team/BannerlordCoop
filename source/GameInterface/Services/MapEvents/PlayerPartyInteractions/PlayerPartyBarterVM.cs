@@ -38,6 +38,21 @@ internal class PlayerPartyBarterVM : BarterVM
         this.trade = trade;
     }
 
+    // Maps the troop and ship groups onto their columns. Runs inside the base constructor, before trade is set.
+    public void AddGroupLists(BarterData barterData)
+    {
+        AddGroupLists(barterData.GetBarterGroup<PlayerPartyTroopBarterGroup>(), LeftTroopList, RightTroopList);
+        AddGroupLists(barterData.GetBarterGroup<PlayerPartyShipBarterGroup>(), LeftShipList, RightShipList);
+    }
+
+    private void AddGroupLists(BarterGroup group, MBBindingList<BarterItemVM> leftList, MBBindingList<BarterItemVM> rightList)
+    {
+        if (group == null) return;
+
+        _leftList[group] = leftList;
+        _rightList[group] = rightList;
+    }
+
     public void ExecuteTransferAllLeftTroop()
     {
         if (!trade.CanOfferAny(LeftTroopList)) return;

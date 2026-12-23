@@ -36,10 +36,12 @@ internal class PlayerPartyTradeOfferBuilder : IPlayerPartyTradeOfferBuilder
             sessionId: sessionId,
             partyId: partyId,
             offeredItems: ResolveItems(offered.OfType<ItemBarterable>()),
-            offeredTroops: ResolveTroops(offered.OfType<PlayerPartyTroopBarterable>()),
+            offeredTroops: ResolveRosterStacks(offered.OfType<PlayerPartyTroopBarterable>()),
             offeredGold: offeredGold,
             offeredFiefs: ResolveFiefs(offered.OfType<FiefBarterable>()),
-            offeredPrisoners: ResolvePrisoners(offered.OfType<TransferPrisonerBarterable>(), offered.OfType<PlayerPartyPrisonerBarterable>()),
+            offeredPrisoners: ResolvePrisoners(offered.OfType<TransferPrisonerBarterable>())
+                .Concat(ResolveRosterStacks(offered.OfType<PlayerPartyPrisonerBarterable>()))
+                .ToArray(),
             offeredPeace: offeredPeace,
             offeredMarriages: ResolveMarriages(offered.OfType<PlayerPartyMarriageBarterable>()),
             offeredBloodFeudSettlement: offered.OfType<PlayerPartyBloodFeudBarterable>().Any(),
@@ -78,19 +80,20 @@ internal class PlayerPartyTradeOfferBuilder : IPlayerPartyTradeOfferBuilder
         return result.ToArray();
     }
 
-    // Resolves offered troop stacks, capped at what the roster holds.
-    private TroopRosterElementData[] ResolveTroops(IEnumerable<PlayerPartyTroopBarterable> troops)
+    // Resolves offered troop or regular prisoner stacks, capped at what the roster holds.
+    private TroopRosterElementData[] ResolveRosterStacks(IEnumerable<PlayerPartyRosterStackBarterable> stacks)
     {
         var result = new List<TroopRosterElementData>();
 
-        foreach (var troop in troops)
+        foreach (var stack in stacks)
         {
-            var element = troop.TroopRosterElement;
-            var count = Math.Min(troop.CurrentAmount, element.Number);
+            var element = stack.TroopRosterElement;
+            var count = Math.Min(stack.CurrentAmount, element.Number);
             if (count <= 0) continue;
-            if (!keyResolver.TryResolveRosterStack(troop, out var characterId)) continue;
+            if (!keyResolver.TryResolveRosterStack(stack, out var characterId)) continue;
 
-            result.Add(new TroopRosterElementData(characterId, count, element.WoundedNumber, element.Xp));
+            // The server works out how many of the stack are wounded from its own roster.
+            result.Add(new TroopRosterElementData(characterId, count, woundedNumber: 0, element.Xp));
         }
 
         return result.ToArray();
@@ -111,8 +114,8 @@ internal class PlayerPartyTradeOfferBuilder : IPlayerPartyTradeOfferBuilder
         return result.ToArray();
     }
 
-    // Resolves offered prisoners, one of each hero and each regular stack capped at what the prison roster holds.
-    private TroopRosterElementData[] ResolvePrisoners(IEnumerable<TransferPrisonerBarterable> prisoners, IEnumerable<PlayerPartyPrisonerBarterable> regularPrisoners)
+    // Resolves offered hero prisoners, one of each.
+    private TroopRosterElementData[] ResolvePrisoners(IEnumerable<TransferPrisonerBarterable> prisoners)
     {
         var result = new List<TroopRosterElementData>();
 
@@ -121,15 +124,6 @@ internal class PlayerPartyTradeOfferBuilder : IPlayerPartyTradeOfferBuilder
             if (!keyResolver.TryResolvePrisoner(prisoner, out var characterId)) continue;
 
             result.Add(new TroopRosterElementData(characterId, number: 1, woundedNumber: 0, xp: 0));
-        }
-
-        foreach (var stack in regularPrisoners)
-        {
-            var count = Math.Min(stack.CurrentAmount, stack.TroopRosterElement.Number);
-            if (count <= 0) continue;
-            if (!keyResolver.TryResolveRosterStack(stack, out var characterId)) continue;
-
-            result.Add(new TroopRosterElementData(characterId, count, woundedNumber: 0, xp: 0));
         }
 
         return result.ToArray();

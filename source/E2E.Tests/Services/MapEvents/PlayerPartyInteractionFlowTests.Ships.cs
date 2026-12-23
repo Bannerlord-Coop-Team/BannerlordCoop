@@ -196,7 +196,7 @@ public partial class PlayerPartyInteractionFlowTests
             {
                 var trade = client1.Resolve<IPlayerPartyTradeContext>();
                 foreach (var shipId in initiatorShipIds.Take(initiatorOfferCount))
-                    OfferLocalItem(barterVM, ((PlayerPartyBarterVM)barterVM).RightShipList.Single(item => IsShip(item.Barterable, client1, shipId)), 1);
+                    OfferLocalItem(barterVM, barterVM.RightShipList.Single(item => IsShip(item.Barterable, client1, shipId)), 1);
                 trade.ApplyOfferUpdate(new NetworkPlayerPartyTradeOfferUpdated(
                     sessionId, responderPartyId, Array.Empty<ItemRosterElementData>(), Array.Empty<TroopRosterElementData>(),
                     offeredShips: responderShipIds.Take(responderOfferCount).ToArray()));
@@ -232,7 +232,7 @@ public partial class PlayerPartyInteractionFlowTests
             responderPartyId,
             initiatorPartyId,
             data => AddShips(client2, data, shipIds),
-            barterVM => responderScreen = (PlayerPartyBarterVM)barterVM);
+            barterVM => responderScreen = barterVM);
 
         RunOnBarterScreen(
             client1,
@@ -241,7 +241,7 @@ public partial class PlayerPartyInteractionFlowTests
             data => AddShips(client1, data, shipIds),
             barterVM =>
             {
-                var ship = ((PlayerPartyBarterVM)barterVM).RightShipList.Single(item => IsShip(item.Barterable, client1, shipIds[0]));
+                var ship = barterVM.RightShipList.Single(item => IsShip(item.Barterable, client1, shipIds[0]));
                 OfferLocalItem(barterVM, ship, 1);
                 // Sent inside the call, so client2 applies it while the screen is open.
                 client1.Resolve<IPlayerPartyTradeSender>().Flush();

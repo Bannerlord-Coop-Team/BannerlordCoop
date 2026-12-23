@@ -1996,7 +1996,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
 
         var sessionId = StartTrade(client1, client2, initiatorPartyId, responderPartyId);
 
-        BarterVM barterVM = null;
+        PlayerPartyBarterVM barterVM = null;
 
         client2.Call(() =>
         {
@@ -2092,7 +2092,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             });
         }
 
-        BarterVM responderScreen = null!;
+        PlayerPartyBarterVM responderScreen = null!;
         RunOnBarterScreen(
             client2,
             responderPartyId,
@@ -2168,7 +2168,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         client1.NetworkSentMessages.Clear();
 
         RunOnInitiatorBarterScreen(parties, troopStacks: 50, barterVM =>
-            ((PlayerPartyBarterVM)barterVM).ExecuteTransferAllRightTroop());
+            barterVM.ExecuteTransferAllRightTroop());
 
         var offer = Assert.Single(client1.NetworkSentMessages.GetMessages<NetworkPlayerPartyTradeOfferUpdated>());
         Assert.Equal(50, offer.OfferedTroops.Length);
@@ -6189,11 +6189,11 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
     }
 
     // Builds the initiator's barter screen with new troop stacks and runs an action on it as that player.
-    private void RunOnInitiatorBarterScreen(TwoPlayerParties parties, int troopStacks, Action<BarterVM> action)
+    private void RunOnInitiatorBarterScreen(TwoPlayerParties parties, int troopStacks, Action<PlayerPartyBarterVM> action)
         => RunOnInitiatorBarterScreen(parties, CreateTroops(troopStacks), action);
 
     // Builds the initiator's barter screen with a stack of each troop, runs an action on it as that player, then drains the flush it scheduled.
-    private void RunOnInitiatorBarterScreen(TwoPlayerParties parties, string[] troopIds, Action<BarterVM> action)
+    private void RunOnInitiatorBarterScreen(TwoPlayerParties parties, string[] troopIds, Action<PlayerPartyBarterVM> action)
     {
         var client = parties.Client1;
 
@@ -6220,7 +6220,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         string partyId,
         string otherPartyId,
         Action<BarterData> addBarterables,
-        Action<BarterVM> action,
+        Action<PlayerPartyBarterVM> action,
         IEnumerable<MethodBase>? disabledMethods = null)
     {
         client.Call(() =>
@@ -6292,9 +6292,9 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             .ToArray();
 
     // Puts the first of the local party's troop stacks on the offer, the way dragging it across does.
-    private static BarterItemVM OfferFirstTroopStack(BarterVM barterVM)
+    private static BarterItemVM OfferFirstTroopStack(PlayerPartyBarterVM barterVM)
     {
-        var item = ((PlayerPartyBarterVM)barterVM).RightTroopList[0];
+        var item = barterVM.RightTroopList[0];
         item.Barterable.SetIsOffered(true);
         barterVM.RightOfferList.Add(item);
         return item;
@@ -6687,7 +6687,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         return 0;
     }
 
-    private static IEnumerable<BarterItemVM> GetAllBarterItems(BarterVM barterVM)
+    private static IEnumerable<BarterItemVM> GetAllBarterItems(PlayerPartyBarterVM barterVM)
     {
         foreach (var list in new IEnumerable<BarterItemVM>[]
         {
@@ -6699,8 +6699,8 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             barterVM.RightItemList,
             barterVM.LeftOtherList,
             barterVM.RightOtherList,
-            (barterVM as PlayerPartyBarterVM)?.LeftTroopList,
-            (barterVM as PlayerPartyBarterVM)?.RightTroopList,
+            barterVM.LeftTroopList,
+            barterVM.RightTroopList,
             barterVM.LeftDiplomaticList,
             barterVM.RightDiplomaticList,
             barterVM.LeftGoldList,

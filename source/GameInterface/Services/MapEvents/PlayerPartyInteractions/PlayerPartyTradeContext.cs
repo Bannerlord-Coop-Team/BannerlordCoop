@@ -46,8 +46,8 @@ internal interface IPlayerPartyTradeContext
     // Takes over a barter screen opened for the active trade.
     void SetBarterVM(BarterVM barterVM);
 
-    // Maps the marriage group onto the Diplomatic columns of the barter screen, and the troop and ship groups onto their own columns.
-    void AddPlayerTradeGroupLists(BarterVM barterVM, BarterData barterData);
+    // Maps the marriage group onto the Diplomatic columns of the barter screen.
+    void AddMarriageGroupLists(BarterVM barterVM, BarterData barterData);
 
     // Applies both players' acceptance from the server.
     void UpdateAcceptance(bool localAccepted, bool remoteAccepted);
@@ -186,7 +186,7 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
         RefreshBarterControls();
     }
 
-    public void AddPlayerTradeGroupLists(BarterVM barterVM, BarterData barterData)
+    public void AddMarriageGroupLists(BarterVM barterVM, BarterData barterData)
     {
         // Vanilla never maps a group to the Diplomatic column, so marriages take it over as their own category.
         var marriageGroup = barterData?.GetBarterGroup<PlayerPartyMarriageBarterGroup>();
@@ -194,22 +194,6 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
         {
             barterVM._leftList[marriageGroup] = barterVM.LeftDiplomaticList;
             barterVM._rightList[marriageGroup] = barterVM.RightDiplomaticList;
-        }
-
-        if (barterVM is not PlayerPartyBarterVM playerTradeVM) return;
-
-        var troopGroup = barterData?.GetBarterGroup<PlayerPartyTroopBarterGroup>();
-        if (troopGroup != null)
-        {
-            barterVM._leftList[troopGroup] = playerTradeVM.LeftTroopList;
-            barterVM._rightList[troopGroup] = playerTradeVM.RightTroopList;
-        }
-
-        var shipGroup = barterData?.GetBarterGroup<PlayerPartyShipBarterGroup>();
-        if (shipGroup != null)
-        {
-            barterVM._leftList[shipGroup] = playerTradeVM.LeftShipList;
-            barterVM._rightList[shipGroup] = playerTradeVM.RightShipList;
         }
     }
 

@@ -9,7 +9,6 @@ using TaleWorlds.CampaignSystem.BarterSystem;
 using TaleWorlds.CampaignSystem.BarterSystem.Barterables;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
-using TaleWorlds.CampaignSystem.ViewModelCollection.Barter;
 
 namespace E2E.Tests.Services.MapEvents;
 
@@ -53,7 +52,7 @@ public partial class PlayerPartyInteractionFlowTests
         var prisonerTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         StartTrade(client1, client2, initiatorPartyId, responderPartyId);
 
-        BarterVM responderScreen = null!;
+        PlayerPartyBarterVM responderScreen = null!;
         RunOnBarterScreen(
             client2,
             responderPartyId,
@@ -84,11 +83,11 @@ public partial class PlayerPartyInteractionFlowTests
     }
 
     [Fact]
-    public void PrisonerTrade_Accepted_MovesTheOfferedRegularPrisonersHealthyFirst()
+    public void PrisonerTrade_Accepted_MovesTheOfferedRegularPrisonersWoundedFirst()
     {
         var (client1, client2, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
         var prisonerTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
-        // 2 healthy and 3 wounded, so offering 3 moves both healthy prisoners and 1 wounded one.
+        // 2 healthy and 3 wounded, so offering 4 moves all 3 wounded prisoners and 1 healthy one.
         Server.Call(() => Server.GetRegisteredObject<PartyBase>(initiatorPartyId).PrisonRoster.AddToCounts(
             Server.GetRegisteredObject<CharacterObject>(prisonerTroopId), PrisonerStackSize, false, 3));
         TestEnvironment.PumpAndFlush();
@@ -99,7 +98,7 @@ public partial class PlayerPartyInteractionFlowTests
             initiatorPartyId,
             Array.Empty<ItemRosterElementData>(),
             Array.Empty<TroopRosterElementData>(),
-            offeredPrisoners: new[] { new TroopRosterElementData(client1.GetHandle<CharacterObject>(prisonerTroopId), 3, 0, 0) })));
+            offeredPrisoners: new[] { new TroopRosterElementData(client1.GetHandle<CharacterObject>(prisonerTroopId), 4, 0, 0) })));
         Server.NetworkSentMessages.Clear();
         AcceptTrade(client1, client2, sessionId);
         // The server replicates both roster changes to the clients.
@@ -114,8 +113,8 @@ public partial class PlayerPartyInteractionFlowTests
                 var prisonerTroop = instance.GetRegisteredObject<CharacterObject>(prisonerTroopId);
                 var initiatorStack = GetPrisonerStack(instance.GetRegisteredObject<PartyBase>(initiatorPartyId), prisonerTroop);
                 var responderStack = GetPrisonerStack(instance.GetRegisteredObject<PartyBase>(responderPartyId), prisonerTroop);
-                Assert.Equal((2, 2), (initiatorStack.Number, initiatorStack.WoundedNumber));
-                Assert.Equal((3, 1), (responderStack.Number, responderStack.WoundedNumber));
+                Assert.Equal((1, 0), (initiatorStack.Number, initiatorStack.WoundedNumber));
+                Assert.Equal((4, 3), (responderStack.Number, responderStack.WoundedNumber));
             });
         }
     }

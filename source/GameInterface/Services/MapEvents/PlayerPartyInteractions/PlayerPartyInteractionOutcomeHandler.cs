@@ -737,15 +737,10 @@ internal class PlayerPartyInteractionOutcomeHandler
             if (character == sourceParty.LeaderHero?.CharacterObject)
                 continue;
 
-            var index = sourceParty.MemberRoster.FindIndexOfTroop(character);
-            if (index < 0) continue;
+            if (!TrySplitStack(sourceParty.MemberRoster, character, request.Number, out var stack, out var amount, out var wounded))
+                continue;
 
-            var rosterElement = sourceParty.MemberRoster.GetElementCopyAtIndex(index);
-            var amount = Math.Min(request.Number, rosterElement.Number);
-            if (amount <= 0) continue;
-
-            var wounded = Math.Min(amount, Math.Min(request.WoundedNumber, rosterElement.WoundedNumber));
-            var xp = Math.Min(request.Xp, rosterElement.Xp);
+            var xp = Math.Min(request.Xp, stack.Xp);
 
             offer.Troops.Add(new TroopTransfer(character, amount, wounded, xp));
         }
@@ -776,19 +771,27 @@ internal class PlayerPartyInteractionOutcomeHandler
             if (!objectManager.TryGetObjectWithLogging(request.Data.CharacterId, out CharacterObject character))
                 continue;
 
-            var index = sourceParty.PrisonRoster.FindIndexOfTroop(character);
-            if (index < 0) continue;
-
-            var stack = sourceParty.PrisonRoster.GetElementCopyAtIndex(index);
-            var amount = Math.Min(request.Number, stack.Number);
-            if (amount <= 0) continue;
-
-            // Healthy prisoners go first, so the wounded left behind never outnumber the stack.
-            var healthy = stack.Number - stack.WoundedNumber;
-            var wounded = Math.Max(0, amount - healthy);
+            if (!TrySplitStack(sourceParty.PrisonRoster, character, request.Number, out _, out var amount, out var wounded))
+                continue;
 
             offer.Prisoners.Add(new PrisonerTransfer(character, amount, wounded));
         }
+    }
+
+    // Caps the requested amount at the stack. The wounded go first, like when a player gives men away on vanilla's party screen.
+    private static bool TrySplitStack(TroopRoster roster, CharacterObject character, int requested, out TroopRosterElement stack, out int amount, out int wounded)
+    {
+        stack = default;
+        amount = 0;
+        wounded = 0;
+
+        var index = roster.FindIndexOfTroop(character);
+        if (index < 0) return false;
+
+        stack = roster.GetElementCopyAtIndex(index);
+        amount = Math.Min(requested, stack.Number);
+        wounded = Math.Min(amount, stack.WoundedNumber);
+        return amount > 0;
     }
 
     private void ApplyOffer(PartyBase sourceParty, PartyBase destinationParty, AcceptedTradeOffer offer)
@@ -929,7 +932,6 @@ internal class PlayerPartyInteractionOutcomeHandler
                 result[offeredTroop.CharacterId] = new TroopRequest(
                     offeredTroop,
                     request.Number + offeredTroop.Number,
-                    request.WoundedNumber + offeredTroop.WoundedNumber,
                     request.Xp + offeredTroop.Xp);
             }
             else
@@ -937,7 +939,6 @@ internal class PlayerPartyInteractionOutcomeHandler
                 result[offeredTroop.CharacterId] = new TroopRequest(
                     offeredTroop,
                     offeredTroop.Number,
-                    offeredTroop.WoundedNumber,
                     offeredTroop.Xp);
             }
         }
@@ -1014,14 +1015,12 @@ internal class PlayerPartyInteractionOutcomeHandler
     {
         public readonly TroopRosterElementData Data;
         public readonly int Number;
-        public readonly int WoundedNumber;
         public readonly int Xp;
 
-        public TroopRequest(TroopRosterElementData data, int number, int woundedNumber, int xp)
+        public TroopRequest(TroopRosterElementData data, int number, int xp)
         {
             Data = data;
             Number = number;
-            WoundedNumber = woundedNumber;
             Xp = xp;
         }
     }
