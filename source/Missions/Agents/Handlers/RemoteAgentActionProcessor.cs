@@ -883,6 +883,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             orderPresentationApplier.RetryOrderPresentation(info);
 
         state.ObserveAppliedActions(action.Data, appliedActions);
+        // Start foot releases before the guard update so its cleanup leaves those channels to the foot path.
         var releases = StartFootChannelReleases(action, state, previousSequence);
         state.LastSequence = new RemoteActionSequence(action);
         // A busy seat must not block unrelated equipment or action presentation.

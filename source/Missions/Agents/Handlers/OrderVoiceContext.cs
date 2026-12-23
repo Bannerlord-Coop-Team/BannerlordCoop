@@ -23,7 +23,6 @@ public interface IOrderVoiceContext
 public sealed class OrderVoiceContext : IOrderVoiceContext
 {
     private readonly IMessageBroker messageBroker;
-    private int contextDepth;
     private OrderScope current;
 
     public OrderVoiceContext(IMessageBroker messageBroker)
@@ -31,7 +30,7 @@ public sealed class OrderVoiceContext : IOrderVoiceContext
         this.messageBroker = messageBroker;
     }
 
-    public bool IsActive => contextDepth > 0;
+    public bool IsActive => current != null;
 
     public IOrderScope BeginOrder(Agent issuer, OrderGestureData? inputs)
     {
@@ -44,7 +43,7 @@ public sealed class OrderVoiceContext : IOrderVoiceContext
     {
         var scope = new OrderScope(this, null, null);
         // Keep formation callouts active without capturing them for an outer order.
-        current = null;
+        current = scope;
         return scope;
     }
 
@@ -76,7 +75,6 @@ public sealed class OrderVoiceContext : IOrderVoiceContext
         {
             this.context = context;
             previous = context.current;
-            context.contextDepth++;
             Issuer = issuer;
             this.inputs = inputs;
         }
@@ -96,7 +94,6 @@ public sealed class OrderVoiceContext : IOrderVoiceContext
             if (disposed) return;
             disposed = true;
             context.current = previous;
-            context.contextDepth--;
         }
     }
 }

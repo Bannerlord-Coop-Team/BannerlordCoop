@@ -103,7 +103,7 @@ public partial class RemoteAgentActionProcessor
         {
             RemoteAgentActionState state = _agentStates[agentId];
             RemoteActionSequence latest = state.LastSequence.Value;
-            if (!TryGetCurrentRemoteTarget(agentId, latest.ControllerId, latest.BattleHostEpoch,
+            if (!TryGetCurrentRemoteTargetWithRevision(agentId, latest.ControllerId, latest.BattleHostEpoch,
                 latest.AuthorityRevision, out var info))
             {
                 state.CancelFootReleases();
