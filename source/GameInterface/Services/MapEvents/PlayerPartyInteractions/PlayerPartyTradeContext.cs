@@ -46,9 +46,6 @@ internal interface IPlayerPartyTradeContext
     // Takes over a barter screen opened for the active trade.
     void SetBarterVM(BarterVM barterVM);
 
-    // Maps the marriage group onto the Diplomatic columns of the barter screen.
-    void AddMarriageGroupLists(BarterVM barterVM, BarterData barterData);
-
     // Applies both players' acceptance from the server.
     void UpdateAcceptance(bool localAccepted, bool remoteAccepted);
 
@@ -184,17 +181,6 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
             UsePlayerTradeItemVMs(items);
 
         RefreshBarterControls();
-    }
-
-    public void AddMarriageGroupLists(BarterVM barterVM, BarterData barterData)
-    {
-        // Vanilla never maps a group to the Diplomatic column, so marriages take it over as their own category.
-        var marriageGroup = barterData?.GetBarterGroup<PlayerPartyMarriageBarterGroup>();
-        if (marriageGroup != null)
-        {
-            barterVM._leftList[marriageGroup] = barterVM.LeftDiplomaticList;
-            barterVM._rightList[marriageGroup] = barterVM.RightDiplomaticList;
-        }
     }
 
     // Runs from the BarterVM constructor postfix, before the barter movie binds to these lists.

@@ -2015,12 +2015,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
                 responderHero, initiatorHero, responderParty, initiatorParty, new TroopRosterElement(responderTroop) { _number = 5 });
 
             var barterData = new BarterData(responderHero, initiatorHero, responderParty, initiatorParty, null, 0, false);
-            barterData.AddBarterGroup(new FiefBarterGroup());
-            barterData.AddBarterGroup(new PrisonerBarterGroup());
-            barterData.AddBarterGroup(new ItemBarterGroup());
-            barterData.AddBarterGroup(new OtherBarterGroup());
-            barterData.AddBarterGroup(new GoldBarterGroup());
-            barterData.AddBarterGroup(new PlayerPartyTroopBarterGroup());
+            PlayerPartyInteractionHandler.AddBarterGroups(barterData);
             barterData.AddBarterable<PlayerPartyTroopBarterGroup>(
                 new PlayerPartyTroopBarterable(initiatorHero, responderHero, initiatorParty, responderParty, troopRosterElement),
                 false);
@@ -6229,12 +6224,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             Assert.True(client.ObjectManager.TryGetObject<PartyBase>(otherPartyId, out var otherParty));
 
             var barterData = new BarterData(party.LeaderHero, otherParty.LeaderHero, party, otherParty, null, 0, false);
-            barterData.AddBarterGroup(new FiefBarterGroup());
-            barterData.AddBarterGroup(new PrisonerBarterGroup());
-            barterData.AddBarterGroup(new ItemBarterGroup());
-            barterData.AddBarterGroup(new OtherBarterGroup());
-            barterData.AddBarterGroup(new GoldBarterGroup());
-            barterData.AddBarterGroup(new PlayerPartyTroopBarterGroup());
+            PlayerPartyInteractionHandler.AddBarterGroups(barterData);
             addBarterables(barterData);
 
             using var playerContext = new BarterPlayerContext(party.LeaderHero, party.MobileParty);

@@ -31,6 +31,9 @@ internal class PlayerPartyTradeOfferBuilder : IPlayerPartyTradeOfferBuilder
     {
         var offeredGold = offered.OfType<GoldBarterable>().Sum(gold => Math.Max(0, gold.CurrentAmount));
         var offeredPeace = offered.OfType<PlayerPartyPeaceBarterable>().Any();
+        var offeredPrisoners = ResolvePrisoners(offered.OfType<TransferPrisonerBarterable>())
+            .Concat(ResolveRosterStacks(offered.OfType<PlayerPartyPrisonerBarterable>()))
+            .ToArray();
 
         return new NetworkPlayerPartyTradeOfferUpdated(
             sessionId: sessionId,
@@ -39,9 +42,7 @@ internal class PlayerPartyTradeOfferBuilder : IPlayerPartyTradeOfferBuilder
             offeredTroops: ResolveRosterStacks(offered.OfType<PlayerPartyTroopBarterable>()),
             offeredGold: offeredGold,
             offeredFiefs: ResolveFiefs(offered.OfType<FiefBarterable>()),
-            offeredPrisoners: ResolvePrisoners(offered.OfType<TransferPrisonerBarterable>())
-                .Concat(ResolveRosterStacks(offered.OfType<PlayerPartyPrisonerBarterable>()))
-                .ToArray(),
+            offeredPrisoners: offeredPrisoners,
             offeredPeace: offeredPeace,
             offeredMarriages: ResolveMarriages(offered.OfType<PlayerPartyMarriageBarterable>()),
             offeredBloodFeudSettlement: offered.OfType<PlayerPartyBloodFeudBarterable>().Any(),

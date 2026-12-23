@@ -779,7 +779,13 @@ internal class PlayerPartyInteractionOutcomeHandler
     }
 
     // Caps the requested amount at the stack. The wounded go first, like when a player gives men away on vanilla's party screen.
-    private static bool TrySplitStack(TroopRoster roster, CharacterObject character, int requested, out TroopRosterElement stack, out int amount, out int wounded)
+    private static bool TrySplitStack(
+        TroopRoster roster,
+        CharacterObject character,
+        int requested,
+        out TroopRosterElement stack,
+        out int amount,
+        out int wounded)
     {
         stack = default;
         amount = 0;

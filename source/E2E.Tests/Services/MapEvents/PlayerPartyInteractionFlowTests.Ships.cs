@@ -289,7 +289,6 @@ public partial class PlayerPartyInteractionFlowTests
     // Puts the ships, each offered by the trader that owns it, in their own group on either trader's barter screen.
     private static void AddShips(EnvironmentInstance client, BarterData barterData, string[] shipIds)
     {
-        barterData.AddBarterGroup(new PlayerPartyShipBarterGroup());
         foreach (var shipId in shipIds)
         {
             var ship = client.GetRegisteredObject<Ship>(shipId);

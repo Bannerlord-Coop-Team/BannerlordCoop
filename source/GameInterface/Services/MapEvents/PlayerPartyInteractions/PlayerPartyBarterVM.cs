@@ -38,11 +38,13 @@ internal class PlayerPartyBarterVM : BarterVM
         this.trade = trade;
     }
 
-    // Maps the troop and ship groups onto their columns. Runs inside the base constructor, before trade is set.
+    // Maps the player trade groups onto their columns. Runs inside the base constructor, before trade is set.
     public void AddGroupLists(BarterData barterData)
     {
         AddGroupLists(barterData.GetBarterGroup<PlayerPartyTroopBarterGroup>(), LeftTroopList, RightTroopList);
         AddGroupLists(barterData.GetBarterGroup<PlayerPartyShipBarterGroup>(), LeftShipList, RightShipList);
+        // Vanilla never maps a group to the Diplomatic column, so marriages take it over as their own category.
+        AddGroupLists(barterData.GetBarterGroup<PlayerPartyMarriageBarterGroup>(), LeftDiplomaticList, RightDiplomaticList);
     }
 
     private void AddGroupLists(BarterGroup group, MBBindingList<BarterItemVM> leftList, MBBindingList<BarterItemVM> rightList)

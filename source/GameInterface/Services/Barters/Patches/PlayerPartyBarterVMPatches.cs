@@ -29,10 +29,7 @@ internal class PlayerPartyBarterVMPatches
     [HarmonyPrefix]
     static void InitBarterListPrefix(BarterVM __instance, BarterData args)
     {
-        if (!ContainerProvider.TryResolve<IPlayerPartyTradeContext>(out var trade)) return;
-
-        trade.AddMarriageGroupLists(__instance, args);
-        (__instance as PlayerPartyBarterVM)?.AddGroupLists(args);
+        if (__instance is PlayerPartyBarterVM playerTradeVM) playerTradeVM.AddGroupLists(args);
     }
 
     [HarmonyPatch(nameof(BarterVM.OfferItemAdd))]
