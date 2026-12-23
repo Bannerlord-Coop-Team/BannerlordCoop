@@ -55,14 +55,7 @@ public partial class RemoteAgentActionProcessor
         }
     }
 
-    private enum FootRelease
-    {
-        None,
-        Started,
-        Pending,
-    }
-
-    private static (FootRelease Channel0, FootRelease Channel1) StartFootChannelReleases(
+    private static (bool Channel0Started, bool Channel1Started) StartFootChannelReleases(
         RemoteAction action, RemoteAgentActionState state, RemoteActionSequence? previousSequence)
     {
         // A settled guard omitted by the same owner leaves a pending attack release intact.
@@ -73,18 +66,16 @@ public partial class RemoteAgentActionProcessor
             omittedGuardChannel = action.Data.GuardActionChannel;
         }
 
-        FootRelease StartChannel(int channel)
+        bool StartChannel(int channel)
         {
             ref ActionOverride installed = ref state.OverrideOn(channel);
-            if (channel != omittedGuardChannel)
+            if (channel == omittedGuardChannel) return false;
+            if (!action.Data.ShouldReleaseFootChannel(channel))
             {
-                if (!action.Data.ShouldReleaseFootChannel(channel))
-                    installed.CancelRelease();
-                else if (installed.TryStartRelease())
-                    return FootRelease.Started;
+                installed.CancelRelease();
+                return false;
             }
-
-            return installed.IsReleasing ? FootRelease.Pending : FootRelease.None;
+            return installed.TryStartRelease();
         }
 
         return (StartChannel(0), StartChannel(1));
@@ -94,10 +85,10 @@ public partial class RemoteAgentActionProcessor
         Guid agentId,
         Agent agent,
         RemoteAgentActionState state,
-        (FootRelease Channel0, FootRelease Channel1) releases)
+        (bool Channel0Started, bool Channel1Started) releases)
     {
-        if (releases.Channel0 == FootRelease.Started) TryReleaseFootChannel(agent, 0, ref state.Channel0Override);
-        if (releases.Channel1 == FootRelease.Started) TryReleaseFootChannel(agent, 1, ref state.Channel1Override);
+        if (releases.Channel0Started) TryReleaseFootChannel(agent, 0, ref state.Channel0Override);
+        if (releases.Channel1Started) TryReleaseFootChannel(agent, 1, ref state.Channel1Override);
         if (state.HasPendingFootRelease)
             _pendingFootReleaseAgentIds.Add(agentId);
     }
@@ -115,8 +106,7 @@ public partial class RemoteAgentActionProcessor
             if (!TryGetCurrentRemoteTarget(agentId, latest.ControllerId, latest.BattleHostEpoch,
                 latest.AuthorityRevision, out var info))
             {
-                state.Channel0Override.CancelRelease();
-                state.Channel1Override.CancelRelease();
+                state.CancelFootReleases();
                 (completed ??= new List<Guid>()).Add(agentId);
                 continue;
             }

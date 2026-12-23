@@ -78,6 +78,14 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         public RemoteAction? PendingPilotSeat;
 
         public bool HasPendingFootRelease => Channel0Override.IsReleasing || Channel1Override.IsReleasing;
+
+        // A pending foot release owns its channel, so teardown cancels it before guard cleanup.
+        public void CancelFootReleases()
+        {
+            Channel0Override.CancelRelease();
+            Channel1Override.CancelRelease();
+        }
+
         public ref ActionOverride OverrideOn(int channel) => ref (channel == 0 ? ref Channel0Override : ref Channel1Override);
 
         public void ObserveAppliedActions(AgentActionData data, (ActionIndexCache? Channel0, ActionIndexCache? Channel1) applied)
@@ -329,8 +337,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
 
         using (new AllowedThread())
         {
-            state.Channel0Override.CancelRelease();
-            state.Channel1Override.CancelRelease();
+            state.CancelFootReleases();
             ClearRemoteDefendState(agent, state);
         }
     }
@@ -407,8 +414,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                 if (guardState.Action.Data.Equipment.HasValue
                     && !guardState.Action.Data.Equipment.Value.Matches(agent))
                 {
-                    state.Channel0Override.CancelRelease();
-                    state.Channel1Override.CancelRelease();
+                    state.CancelFootReleases();
                     ClearRemoteDefendState(agent, state);
                     (staleIds ??= new List<Guid>()).Add(agentId);
                     continue;
@@ -419,8 +425,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                     guardState.Action.BattleHostEpoch,
                     guardState.Action.Data.AuthorityRevision))
                 {
-                    state.Channel0Override.CancelRelease();
-                    state.Channel1Override.CancelRelease();
+                    state.CancelFootReleases();
                     ClearRemoteDefendState(agent, state);
                     (staleIds ??= new List<Guid>()).Add(agentId);
                     continue;

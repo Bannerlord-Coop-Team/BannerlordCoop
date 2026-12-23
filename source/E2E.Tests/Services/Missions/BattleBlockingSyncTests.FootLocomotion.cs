@@ -22,6 +22,7 @@ public partial class BattleBlockingSyncTests
     private const int CombatPose = 1500;
     private const int LeftGuardPose = 202;
     private const float WalkCycleProgress = 0.4f;
+    private const float OwnerWalkCycleProgress = 0.7f;
     private const float GuardReleaseBlendPeriod = 0.4f;
     private const float FootReleaseBlendPeriod = -0.2f;
     private const int FootReleaseAttempts = 3;
@@ -261,7 +262,7 @@ public partial class BattleBlockingSyncTests
                 mirror.SetActionChannelResult = true;
                 handler.HandlePacket(null, packets[2]);
                 Assert.Equal(-1, mirror.Action1Index);
-                Assert.Equal(installed + 4, mirror.SetActionChannelCalls);
+                Assert.Equal(installed + FootReleaseAttempts + 1, mirror.SetActionChannelCalls);
             });
     }
 
@@ -486,7 +487,7 @@ public partial class BattleBlockingSyncTests
             {
                 var context = new BlockingSyncContext(fixture, owner);
                 SpawnRegisteredAgent(context, "owner", agentId, AgentControllerType.Player, out MirrorAgent mirror);
-                SetFootAction(mirror, nativeChannel, WalkForward, Agent.ActionCodeType.Other, progress: 0.7f);
+                SetFootAction(mirror, nativeChannel, WalkForward, Agent.ActionCodeType.Other, progress: OwnerWalkCycleProgress);
                 mirror.MovementFlags = Agent.MovementControlFlag.Forward;
                 playOwner(context.Component.AgentActionHandler, mirror);
                 payloads = context.Network.SerializedPacketSends
