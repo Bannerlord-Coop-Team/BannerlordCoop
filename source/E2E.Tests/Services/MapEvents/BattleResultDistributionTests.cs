@@ -8,6 +8,7 @@ using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Tests.Utils;
+using GameInterface.Policies;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Data;
 using GameInterface.Services.MapEvents.Interfaces;
@@ -243,7 +244,7 @@ public class BattleResultDistributionTests : MapEventTestBase
     [InlineData(true, false)]
     [InlineData(true, true)]
     [Trait("Requirement", "BR-081")]
-    public void CommittedResults_EachWinnerReceivesOnlyItsOwnPartysPrisoners(bool replayHideoutResults, bool emptyLoot)
+    public void CommittedResults_MissingItemPreservesEachWinnersOtherLootAndPrisoners(bool replayHideoutResults, bool emptyLoot)
     {
         var (ctx, player2PartyId) = SetupTwoAlliedPlayersOnAttackerSide();
 
@@ -271,8 +272,8 @@ public class BattleResultDistributionTests : MapEventTestBase
             });
 
         // Each winner sits in its own post-battle encounter to receive its loot.
-        SetMockPlayerEncounter(Clients.First(), mapEventId: ctx.MapEventId);
-        SetMockPlayerEncounter(Clients.Last(), mapEventId: ctx.MapEventId);
+        foreach (var client in Clients)
+            SetMockPlayerEncounter(client, mapEventId: ctx.MapEventId)._alternativeReceivedLootShips = new();
 
         Server.Call(() =>
         {
@@ -290,10 +291,15 @@ public class BattleResultDistributionTests : MapEventTestBase
             };
             if (emptyLoot) lootedPrisoners.Clear();
 
+            // The first stack cannot resolve in the client's catalog. The following stack must still arrive.
+            var missing = Server.CreateRegisteredObject<ItemObject>("ItemObject_server_only_loot");
+            using (CallOriginalPolicy.AllowOriginalsForCurrentOperation())
+                missing.StringId = "server_only_loot";
+
             var payload = new NetworkPlayerLootData(
                 emptyLoot ? new Dictionary<string, ItemRosterElement[]>() : new Dictionary<string, ItemRosterElement[]>
                 {
-                    { mep1Id, new[] { new ItemRosterElement(lootItem, 2) } },
+                    { mep1Id, new[] { new ItemRosterElement(missing, 1), new ItemRosterElement(lootItem, 2) } },
                     { mep2Id, new[] { new ItemRosterElement(lootItem, 3) } },
                 },
                 new Dictionary<string, TroopRosterData>(),
@@ -347,8 +353,12 @@ public class BattleResultDistributionTests : MapEventTestBase
             AssertEncounterPrisoners(Clients.Last(), ownTroopId: troopForP2, foreignTroopId: troopForP1);
         }
         foreach (var client in Clients)
-            client.Call(() => Assert.Equal(emptyLoot ? 0 : client == Clients.First() ? 2 : 3,
-                PlayerEncounter.Current.RosterToReceiveLootItems.Sum(item => item.Amount)));
+            client.Call(() =>
+            {
+                Assert.Equal(PlayerEncounterState.CaptureHeroes, PlayerEncounter.Current.EncounterState);
+                Assert.Equal(emptyLoot ? 0 : client == Clients.First() ? 2 : 3,
+                    PlayerEncounter.Current.RosterToReceiveLootItems.Sum(item => item.Amount));
+            });
 
         if (replayHideoutResults)
             foreach (var client in Clients.Reverse())

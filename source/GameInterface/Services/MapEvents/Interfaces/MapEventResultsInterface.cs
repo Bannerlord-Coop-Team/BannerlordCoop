@@ -88,7 +88,7 @@ public class MapEventResultsInterface : IMapEventResultsInterface
             {
                 if (!objectManager.TryGetIdWithLogging(playerLootedItems.Key, out var mapEventPartyId)) continue;
 
-                lootedItems[mapEventPartyId] = playerLootedItems.Value._data;
+                lootedItems[mapEventPartyId] = playerLootedItems.Value.ToArray();
             }
 
             foreach (var playerLootedMembers in playerLootData.LootedMembers)
@@ -145,7 +145,7 @@ public class MapEventResultsInterface : IMapEventResultsInterface
                 using (new AllowedThread())
                 {
                     lootedItems[mapEventParty] = new ItemRoster();
-                    lootedItems[mapEventParty].Add(playerLootedItems.Value);
+                    AddLootItems(lootedItems[mapEventParty], playerLootedItems.Value, playerLootedItems.Key);
                 }
             }
 
@@ -206,7 +206,7 @@ public class MapEventResultsInterface : IMapEventResultsInterface
             lootedShips = new List<Ship>();
 
             if (networkPlayerLootData.LootedItems?.TryGetValue(mapEventPartyId, out var itemElements) == true)
-                lootedItems.Add(itemElements);
+                AddLootItems(lootedItems, itemElements, mapEventPartyId);
 
             if (networkPlayerLootData.LootedMembers?.TryGetValue(mapEventPartyId, out var memberData) == true)
             {
@@ -222,6 +222,24 @@ public class MapEventResultsInterface : IMapEventResultsInterface
 
             if (networkPlayerLootData.LootedShips?.TryGetValue(mapEventPartyId, out var shipData) == true)
                 lootedShips = UnpackShips(shipData);
+        }
+    }
+
+    private void AddLootItems(ItemRoster roster, ItemRosterElement[] elements, string mapEventPartyId)
+    {
+        foreach (var element in elements ?? Array.Empty<ItemRosterElement>())
+        {
+            if (element.Amount == 0) continue;
+
+            // An unresolved item would throw in OnRosterUpdated and abort all post-battle rewards.
+            if (element.EquipmentElement.Item == null)
+            {
+                Logger.Warning("[BattleLoot] Skipping unresolved loot stack of {Amount} for {MapEventPartyId}",
+                    element.Amount, mapEventPartyId);
+                continue;
+            }
+
+            roster.Add(element);
         }
     }
 
