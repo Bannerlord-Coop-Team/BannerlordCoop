@@ -10,6 +10,9 @@ public interface IBarterPrefabEditor : IGameAbstraction
     // Adds the ship thumbnail a player trade ship item shows in place of its image.
     void AddShipThumbnail(XmlNode root);
 
+    // Stops a category header's hover and click states from resetting its expand arrow to collapsed.
+    void KeepCollapseIndicatorState(XmlNode headerToggle);
+
     // Adds the Troops toggle and list above Prisoners on a side panel of the barter screen, and leaves any other list panel as it is.
     void AddTroopColumn(XmlNode listPanel);
 
@@ -71,6 +74,19 @@ public class BarterPrefabEditor : IBarterPrefabEditor
         thumbnail.SetAttribute("SpriteBrush", "Naval.ShipThumbnails");
         thumbnail.SetAttribute("PrefabId", $"@{nameof(PlayerPartyShipBarterItemVM.ShipPrefabId)}");
         children.AppendChild(thumbnail);
+    }
+
+    public void KeepCollapseIndicatorState(XmlNode headerToggle)
+    {
+        var indicator = headerToggle.SelectSingleNode("./Children/ListPanel[@Id='Description']/Children/BrushWidget[@Id='CollapseIndicator']");
+        if (indicator == null) return;
+
+        // Only an ImageWidget can opt out of the states its parent passes down.
+        var imageWidget = headerToggle.OwnerDocument.CreateElement("ImageWidget");
+        foreach (XmlAttribute attribute in indicator.Attributes)
+            imageWidget.SetAttribute(attribute.Name, attribute.Value);
+        imageWidget.SetAttribute("OverrideDefaultStateSwitchingEnabled", "true");
+        indicator.ParentNode.ReplaceChild(imageWidget, indicator);
     }
 
     public void AddTroopColumn(XmlNode listPanel)

@@ -26,7 +26,8 @@ internal static class BarterPrefabPatches
     public static void LoadTemplatePrefix(XmlNode node)
     {
         var isItemVisual = node.Name == "BarterItemVisualBrushWidget";
-        if (!isItemVisual && node.Name != "ListPanel") return;
+        var isHeaderToggle = node.Name == "PartyHeaderToggleWidget";
+        if (!isItemVisual && !isHeaderToggle && node.Name != "ListPanel") return;
         if (!ContainerProvider.TryResolve<IPlayerPartyTradeContext>(out var trade)) return;
 
         // Other barter screens can also load XML when generated prefabs are unavailable, so only edit for player trades.
@@ -37,6 +38,12 @@ internal static class BarterPrefabPatches
         {
             editor.AddSpousePortrait(node);
             if (ModInformation.IsNavalEnabled) editor.AddShipThumbnail(node);
+            return;
+        }
+
+        if (isHeaderToggle)
+        {
+            editor.KeepCollapseIndicatorState(node);
             return;
         }
 
