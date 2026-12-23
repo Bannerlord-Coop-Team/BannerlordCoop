@@ -3,10 +3,13 @@ using Common.Logging;
 using Common.Messaging;
 using GameInterface.Policies;
 using GameInterface.Services.MapEventParties.Messages;
+using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.MobileParties.Extensions;
+using GameInterface.Services.ObjectManager;
 using HarmonyLib;
 using Serilog;
+using System.Diagnostics;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.LinQuick;
@@ -65,15 +68,32 @@ internal class MapEventSideDestructionPatches
 
             // Skip when the event is already finalizing: FinalizeEventAux empties the sides through
             // HandleMapEventEnd, so this last-party removal re-enters here mid-finalize. Re-finalizing then
-            // is a no-op vanilla guards with IsFinalized, but it re-runs the finalize side effects. Only
-            // finalize when this removal is what ends the battle.
-            if (!__instance.MapEvent.IsFinalized)
+            // is a no-op vanilla guards with IsFinalized, but it re-runs the finalize side effects.
+            if (__instance.MapEvent.IsFinalized)
+                return false;
+
+            // An occupied mission still owns the battle: its result-ready reports conclude it, or the refusal kept
+            // here ends it once the mission empties without a result (BR-017, #5306).
+            if (MapEventPatches.HasOccupiedBattleMission(__instance.MapEvent))
             {
-                if (!MapEventPatches.HasOccupiedBattleMission(__instance.MapEvent))
-                    __instance.MapEvent.FinalizeEvent();
+                KeepRefusedFinalize(__instance);
+                return false;
             }
+
+            __instance.MapEvent.FinalizeEvent();
         }
 
         return false;
+    }
+
+    private static void KeepRefusedFinalize(MapEventSide side)
+    {
+        if (!ContainerProvider.TryResolve<IObjectManager>(out var objectManager) ||
+            !objectManager.TryGetIdWithLogging(side.MapEvent, out var mapEventId))
+            return;
+
+        Logger.Information("Not finalizing {MapEventId}: its {Side} side emptied while players are in its mission",
+            mapEventId, side.MissionSide);
+        MessageBroker.Instance.Publish(side, new SideLeaderFinalizeRefused(mapEventId, Stopwatch.GetTimestamp()));
     }
 }

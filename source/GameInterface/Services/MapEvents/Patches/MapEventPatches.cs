@@ -628,9 +628,13 @@ internal class MapEventPatches
             if (side._battleParties == null)
                 return false;
 
-            // Loaded events can retain a removed leader after their last party has gone.
+            // Loaded events can retain a removed leader after their last party has gone. A live one with players still
+            // in its mission is left to them, and a raid gets here even while they are (#5306).
             if (side._battleParties.Count == 0)
             {
+                if (HasOccupiedBattleMission(mapEvent))
+                    return false;
+
                 Logger.Warning("Finalizing map event {MapEventId} because {Side} side has no parties",
                     mapEvent.StringId, side.MissionSide);
                 mapEvent.FinalizeEvent();

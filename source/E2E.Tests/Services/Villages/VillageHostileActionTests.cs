@@ -5,6 +5,7 @@ using Common.Logging;
 using Common.Network;
 using Coop.Core.Client.Services.MobileParties.Messages;
 using System.Collections.Generic;
+using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.ItemRosters.Messages;
 using Coop.Core.Server.Services.Stances.Messages;
 using Coop.Core.Server.Services.Settlements.Messages;
@@ -3200,6 +3201,35 @@ public class VillageHostileActionTests : MapEventTestBase
 
         Server.Call(() => Assert.True(InvokeMapEventUpdatePrefix(mapEvent!)), MapEventDisabledMethods);
         ServerBattleModeArbiter.Release(mapEventId!);
+    }
+
+    // A raid's update goes past the early return that keeps other player battles from the empty side repair (#5306).
+    [Fact]
+    public void RaidWithNoRaidersLeft_WhileItsDefenderIsInTheMission_ServerUpdateKeepsIt()
+    {
+        var (_, defenderMobilePartyId) = CreatePlayerHeroParty("PlayerOne");
+        var raiderMobilePartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var target = CreateVillageTarget();
+        var peer = Clients.First().NetPeer;
+
+        Server.Call(() =>
+        {
+            Server.Resolve<IPlayerManager>().BindRegisteredPeer("PlayerOne", peer);
+            var raiderParty = Server.GetRegisteredObject<MobileParty>(raiderMobilePartyId);
+            var settlement = Server.GetRegisteredObject<Settlement>(target.SettlementId);
+            var raid = CreateHostileActionMapEvent(raiderParty.Party, settlement.Party, VillageHostileAction.Raid);
+            AddSyntheticMapEventParty(raid.DefenderSide, Server.GetRegisteredObject<MobileParty>(defenderMobilePartyId).Party);
+            Assert.True(Server.ObjectManager.TryGetId(raid, out var raidId));
+            Assert.True(ServerBattleModeArbiter.TryClaimMission(raidId));
+            Assert.True(Server.Resolve<IMissionManager>().TryEnterMission(peer, "PlayerOne", raidId, out _));
+
+            raiderParty.Party.MapEventSide = null;
+            Assert.Empty(raid.AttackerSide.Parties);
+            raid.Update();
+
+            Assert.False(raid.IsFinalized);
+            ServerBattleModeArbiter.Release(raidId);
+        }, MapEventDisabledMethods);
     }
 
     [Fact]
