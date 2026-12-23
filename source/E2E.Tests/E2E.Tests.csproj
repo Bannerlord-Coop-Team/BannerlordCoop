@@ -145,5 +145,6 @@
 	<Publicize Include="TaleWorlds.MountAndBlade.Launcher.Library" />
 	<Publicize Include="TaleWorlds.ObjectSystem" />
 	<Publicize Include="TaleWorlds.SaveSystem" />
+	<Publicize Include="TaleWorlds.ScreenSystem:TaleWorlds.ScreenSystem.ScreenManager.TopScreen" />
 </ItemGroup>
 </Project>

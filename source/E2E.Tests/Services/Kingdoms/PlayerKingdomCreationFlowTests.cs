@@ -100,7 +100,6 @@ public class PlayerKingdomCreationFlowTests : IDisposable
     private static readonly string[] RegisteredDefaultPolicyIds = { "policy_council_of_the_commons", "policy_senate" };
     private const string FullKingdomName = "Vlandia";
     private const string FullKingdomText = "Vlandia already has the most clans this server allows (1).";
-    private static readonly PropertyInfo TopScreenProperty = AccessTools.Property(typeof(ScreenManager), nameof(ScreenManager.TopScreen));
 
     private E2ETestEnvironment TestEnvironment { get; }
     private readonly ITestOutputHelper output;
@@ -2430,6 +2429,9 @@ public class PlayerKingdomCreationFlowTests : IDisposable
             decisionsVm.RefreshWith(decision);
 
             Assert.NotNull(decisionsVm.CurrentDecision);
+            // Vanilla only asks the ruler to resolve an overdue decision.
+            decision.TriggerTime = CampaignTime.HoursFromNow(-1);
+            Assert.True(decision.NeedsPlayerResolution);
             GetVoteManager(client).ApplyResolved(kingdomId, 0, 0, true);
 
             Assert.Null(decisionsVm.CurrentDecision);
@@ -2520,8 +2522,8 @@ public class PlayerKingdomCreationFlowTests : IDisposable
             InformationManager.IsAnyInquiryActiveInternal = () => true;
             try
             {
-                var previousScreen = TopScreenProperty.GetValue(null);
-                TopScreenProperty.SetValue(null, map);
+                var previousScreen = ScreenManager.TopScreen;
+                ScreenManager.TopScreen = map;
                 try
                 {
                     AssertDeferred();
@@ -2529,7 +2531,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
                 }
                 finally
                 {
-                    TopScreenProperty.SetValue(null, previousScreen);
+                    ScreenManager.TopScreen = previousScreen;
                 }
 
                 // With the map off the top, an open inquiry must not hide the ruler's mandatory vote or add Cancel.

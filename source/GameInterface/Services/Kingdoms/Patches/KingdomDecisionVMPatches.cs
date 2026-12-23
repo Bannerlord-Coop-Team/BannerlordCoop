@@ -37,8 +37,9 @@ namespace GameInterface.Services.Kingdoms.Patches
             if (__state) __instance._isKingdomDecisionsDirty = false;
         }
 
-        [HarmonyPostfix]
-        private static void Postfix(MapScreen __instance, bool __state)
+        // A postfix is skipped when the tick throws, and the finalizer on Game.OnTick swallows that throw.
+        [HarmonyFinalizer]
+        private static void Finalizer(MapScreen __instance, bool __state)
         {
             if (__state) __instance._isKingdomDecisionsDirty = true;
         }
