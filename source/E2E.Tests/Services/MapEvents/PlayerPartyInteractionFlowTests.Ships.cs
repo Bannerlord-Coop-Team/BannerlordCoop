@@ -216,8 +216,7 @@ public partial class PlayerPartyInteractionFlowTests
                 };
                 var localParty = client1.GetRegisteredObject<PartyBase>(initiatorPartyId);
                 Assert.Same(expectedParty, PlayerPartyShipBarterable.FindPartyLeftWithoutShipAtSea(localParty, offeredShips));
-            },
-            createScreen: data => new PlayerPartyBarterVM(data, client1.Resolve<IPlayerPartyTradeContext>()));
+            });
     }
 
     [Fact]
@@ -233,8 +232,7 @@ public partial class PlayerPartyInteractionFlowTests
             responderPartyId,
             initiatorPartyId,
             data => AddShips(client2, data, shipIds),
-            barterVM => responderScreen = (PlayerPartyBarterVM)barterVM,
-            createScreen: data => new PlayerPartyBarterVM(data, client2.Resolve<IPlayerPartyTradeContext>()));
+            barterVM => responderScreen = (PlayerPartyBarterVM)barterVM);
 
         RunOnBarterScreen(
             client1,
@@ -247,8 +245,7 @@ public partial class PlayerPartyInteractionFlowTests
                 OfferLocalItem(barterVM, ship, 1);
                 // Sent inside the call, so client2 applies it while the screen is open.
                 client1.Resolve<IPlayerPartyTradeSender>().Flush();
-            },
-            createScreen: data => new PlayerPartyBarterVM(data, client1.Resolve<IPlayerPartyTradeContext>()));
+            });
 
         client2.Call(() =>
         {

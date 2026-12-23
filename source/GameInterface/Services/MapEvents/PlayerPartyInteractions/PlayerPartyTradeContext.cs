@@ -46,7 +46,7 @@ internal interface IPlayerPartyTradeContext
     // Takes over a barter screen opened for the active trade.
     void SetBarterVM(BarterVM barterVM);
 
-    // Maps the marriage group onto the Diplomatic columns of the barter screen, and the ship group onto the Ships columns.
+    // Maps the marriage group onto the Diplomatic columns of the barter screen, and the troop and ship groups onto their own columns.
     void AddPlayerTradeGroupLists(BarterVM barterVM, BarterData barterData);
 
     // Applies both players' acceptance from the server.
@@ -196,11 +196,21 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
             barterVM._rightList[marriageGroup] = barterVM.RightDiplomaticList;
         }
 
-        var shipGroup = barterData?.GetBarterGroup<PlayerPartyShipBarterGroup>();
-        if (shipGroup == null || barterVM is not PlayerPartyBarterVM playerTradeVM) return;
+        if (barterVM is not PlayerPartyBarterVM playerTradeVM) return;
 
-        barterVM._leftList[shipGroup] = playerTradeVM.LeftShipList;
-        barterVM._rightList[shipGroup] = playerTradeVM.RightShipList;
+        var troopGroup = barterData?.GetBarterGroup<PlayerPartyTroopBarterGroup>();
+        if (troopGroup != null)
+        {
+            barterVM._leftList[troopGroup] = playerTradeVM.LeftTroopList;
+            barterVM._rightList[troopGroup] = playerTradeVM.RightTroopList;
+        }
+
+        var shipGroup = barterData?.GetBarterGroup<PlayerPartyShipBarterGroup>();
+        if (shipGroup != null)
+        {
+            barterVM._leftList[shipGroup] = playerTradeVM.LeftShipList;
+            barterVM._rightList[shipGroup] = playerTradeVM.RightShipList;
+        }
     }
 
     // Runs from the BarterVM constructor postfix, before the barter movie binds to these lists.

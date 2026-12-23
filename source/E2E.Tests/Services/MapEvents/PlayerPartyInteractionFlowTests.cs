@@ -1475,7 +1475,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
                 barterables.OfType<PlayerPartyTroopBarterable>(),
                 b => b.OriginalParty == initiatorParty && b.TroopRosterElement.Character == initiatorTroop);
             Assert.Equal(initiatorParty, troopBarterable.OriginalParty);
-            Assert.IsType<OtherBarterGroup>(troopBarterable.Group);
+            Assert.IsType<PlayerPartyTroopBarterGroup>(troopBarterable.Group);
             Assert.Equal(initiatorTroop, troopBarterable.TroopRosterElement.Character);
             Assert.Equal(5, troopBarterable.TroopRosterElement.Number);
             Assert.Equal("item_barterable", troopBarterable.StringID);
@@ -1998,12 +1998,13 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             barterData.AddBarterGroup(new ItemBarterGroup());
             barterData.AddBarterGroup(new OtherBarterGroup());
             barterData.AddBarterGroup(new GoldBarterGroup());
-            barterData.AddBarterable<OtherBarterGroup>(
+            barterData.AddBarterGroup(new PlayerPartyTroopBarterGroup());
+            barterData.AddBarterable<PlayerPartyTroopBarterGroup>(
                 new PlayerPartyTroopBarterable(initiatorHero, responderHero, initiatorParty, responderParty, troopRosterElement),
                 false);
-            barterData.AddBarterable<OtherBarterGroup>(responderBarterable, false);
+            barterData.AddBarterable<PlayerPartyTroopBarterGroup>(responderBarterable, false);
 
-            barterVM = new BarterVM(barterData);
+            barterVM = new PlayerPartyBarterVM(barterData, client2.Resolve<IPlayerPartyTradeContext>());
 
             // client2 offers its own stack first, so the relayed offer is compared against a non empty one.
             var responderItem = Assert.Single(GetAllBarterItems(barterVM), item => item.Barterable == responderBarterable);
@@ -2145,7 +2146,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         client1.NetworkSentMessages.Clear();
 
         RunOnInitiatorBarterScreen(parties, troopStacks: 50, barterVM =>
-            barterVM.ExecuteTransferAllRightOther());
+            ((PlayerPartyBarterVM)barterVM).ExecuteTransferAllRightTroop());
 
         var offer = Assert.Single(client1.NetworkSentMessages.GetMessages<NetworkPlayerPartyTradeOfferUpdated>());
         Assert.Equal(50, offer.OfferedTroops.Length);
@@ -6179,7 +6180,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             foreach (var troopId in troopIds)
             {
                 Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(troopId, out var troop));
-                barterData.AddBarterable<OtherBarterGroup>(
+                barterData.AddBarterable<PlayerPartyTroopBarterGroup>(
                     new PlayerPartyTroopBarterable(
                         barterData.OffererHero,
                         barterData.OtherHero,
@@ -6198,8 +6199,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         string otherPartyId,
         Action<BarterData> addBarterables,
         Action<BarterVM> action,
-        IEnumerable<MethodBase>? disabledMethods = null,
-        Func<BarterData, BarterVM>? createScreen = null)
+        IEnumerable<MethodBase>? disabledMethods = null)
     {
         client.Call(() =>
         {
@@ -6212,10 +6212,11 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             barterData.AddBarterGroup(new ItemBarterGroup());
             barterData.AddBarterGroup(new OtherBarterGroup());
             barterData.AddBarterGroup(new GoldBarterGroup());
+            barterData.AddBarterGroup(new PlayerPartyTroopBarterGroup());
             addBarterables(barterData);
 
             using var playerContext = new BarterPlayerContext(party.LeaderHero, party.MobileParty);
-            action(createScreen?.Invoke(barterData) ?? new BarterVM(barterData));
+            action(new PlayerPartyBarterVM(barterData, client.Resolve<IPlayerPartyTradeContext>()));
         }, disabledMethods);
         client.PumpGameThread();
     }
@@ -6271,7 +6272,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
     // Puts the first of the local party's troop stacks on the offer, the way dragging it across does.
     private static BarterItemVM OfferFirstTroopStack(BarterVM barterVM)
     {
-        var item = barterVM.RightOtherList[0];
+        var item = ((PlayerPartyBarterVM)barterVM).RightTroopList[0];
         item.Barterable.SetIsOffered(true);
         barterVM.RightOfferList.Add(item);
         return item;
@@ -6676,6 +6677,8 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             barterVM.RightItemList,
             barterVM.LeftOtherList,
             barterVM.RightOtherList,
+            (barterVM as PlayerPartyBarterVM)?.LeftTroopList,
+            (barterVM as PlayerPartyBarterVM)?.RightTroopList,
             barterVM.LeftDiplomaticList,
             barterVM.RightDiplomaticList,
             barterVM.LeftGoldList,
@@ -6959,13 +6962,13 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         Dictionary<PartyBase, BarterData> barters)
     {
         BarterVM screen = null!;
-        // The headless fixture has no body data for the troop portraits on the Misc tab.
+        // The headless fixture has no body data for the troop portraits.
         var troopPortrait = AccessTools.Method(typeof(PlayerPartyTroopBarterable), nameof(PlayerPartyTroopBarterable.GetVisualIdentifier));
         client.Call(() =>
         {
             var party = client.GetRegisteredObject<PartyBase>(partyId);
             using var context = new BarterPlayerContext(party.LeaderHero, party.MobileParty);
-            screen = new BarterVM(barters[party]);
+            screen = new PlayerPartyBarterVM(barters[party], client.Resolve<IPlayerPartyTradeContext>());
             var peace = Assert.Single(screen.RightOtherList, item => item.Barterable is PlayerPartyPeaceBarterable);
             Assert.True(peace.IsItemTransferrable);
             screen.TransferItem(peace, false);

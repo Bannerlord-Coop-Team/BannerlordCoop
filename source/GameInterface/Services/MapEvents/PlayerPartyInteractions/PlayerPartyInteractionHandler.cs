@@ -1901,6 +1901,7 @@ internal class PlayerPartyInteractionHandler : IHandler
     private static void AddBarterGroups(BarterData barterData)
     {
         barterData.AddBarterGroup(new FiefBarterGroup());
+        barterData.AddBarterGroup(new PlayerPartyTroopBarterGroup());
         barterData.AddBarterGroup(new PrisonerBarterGroup());
         barterData.AddBarterGroup(new ItemBarterGroup());
         barterData.AddBarterGroup(new OtherBarterGroup());
@@ -2067,7 +2068,7 @@ internal class PlayerPartyInteractionHandler : IHandler
             if (troop.Number <= 0 || troop.Character == null) continue;
             if (troop.Character == ownerHero?.CharacterObject) continue;
 
-            barterData.AddBarterable<OtherBarterGroup>(
+            barterData.AddBarterable<PlayerPartyTroopBarterGroup>(
                 new PlayerPartyTroopBarterable(ownerHero, otherHero, ownerParty, otherParty, troop),
                 false);
         }

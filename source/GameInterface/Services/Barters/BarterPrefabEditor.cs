@@ -10,12 +10,16 @@ public interface IBarterPrefabEditor : IGameAbstraction
     // Adds the ship thumbnail a player trade ship item shows in place of its image.
     void AddShipThumbnail(XmlNode root);
 
-    // Adds the Ships toggle and list to a side panel of the barter screen, and leaves any other list panel as it is.
+    // Adds the Troops toggle and list above Prisoners on a side panel of the barter screen, and leaves any other list panel as it is.
+    void AddTroopColumn(XmlNode listPanel);
+
+    // Adds the Ships toggle and list above Misc to a side panel of the barter screen, and leaves any other list panel as it is.
     void AddShipColumn(XmlNode listPanel);
 }
 
 public class BarterPrefabEditor : IBarterPrefabEditor
 {
+    public const string TroopListIdSuffix = "PanelTroopsList";
     public const string ShipListIdSuffix = "PanelShipsList";
 
     // Vanilla's barter screen spaces each column's gamepad indexes this far apart.
@@ -69,7 +73,33 @@ public class BarterPrefabEditor : IBarterPrefabEditor
         children.AppendChild(thumbnail);
     }
 
+    public void AddTroopColumn(XmlNode listPanel)
+        => AddColumn(
+            listPanel,
+            TroopListIdSuffix,
+            nextListIdSuffix: "PanelPrisonersList",
+            nameof(PlayerPartyBarterVM.TroopLbl),
+            (nameof(PlayerPartyBarterVM.LeftTroopList), nameof(PlayerPartyBarterVM.ExecuteTransferAllLeftTroop)),
+            (nameof(PlayerPartyBarterVM.RightTroopList), nameof(PlayerPartyBarterVM.ExecuteTransferAllRightTroop)));
+
+    // Others is the Misc column, which stays at the bottom.
     public void AddShipColumn(XmlNode listPanel)
+        => AddColumn(
+            listPanel,
+            ShipListIdSuffix,
+            nextListIdSuffix: "PanelOthersList",
+            nameof(PlayerPartyBarterVM.ShipLbl),
+            (nameof(PlayerPartyBarterVM.LeftShipList), nameof(PlayerPartyBarterVM.ExecuteTransferAllLeftShip)),
+            (nameof(PlayerPartyBarterVM.RightShipList), nameof(PlayerPartyBarterVM.ExecuteTransferAllRightShip)));
+
+    // Puts the new column above the next one, or last when the panel has no such column.
+    private static void AddColumn(
+        XmlNode listPanel,
+        string listIdSuffix,
+        string nextListIdSuffix,
+        string label,
+        (string List, string TransferAll) left,
+        (string List, string TransferAll) right)
     {
         var panelId = listPanel.Attributes?["Id"]?.Value;
         var isRightSide = panelId == "RightPanelListPanel";
@@ -77,16 +107,15 @@ public class BarterPrefabEditor : IBarterPrefabEditor
 
         var children = listPanel.SelectSingleNode("./Children");
         var side = isRightSide ? "Right" : "Left";
-        var listId = side + ShipListIdSuffix;
+        var listId = side + listIdSuffix;
         if (children == null || children.SelectSingleNode($"./NavigatableListPanel[@Id='{listId}']") != null) return;
 
-        var transferAll = isRightSide ? nameof(PlayerPartyBarterVM.ExecuteTransferAllRightShip) : nameof(PlayerPartyBarterVM.ExecuteTransferAllLeftShip);
-        var shipList = isRightSide ? nameof(PlayerPartyBarterVM.RightShipList) : nameof(PlayerPartyBarterVM.LeftShipList);
+        var (dataSource, transferAll) = isRightSide ? right : left;
         var fragment = listPanel.OwnerDocument.CreateDocumentFragment();
         fragment.InnerXml =
-            $"<BarterToggleTuple ListPanel='..\\{listId}' Parameter.ToggleTitleLbl='@{nameof(PlayerPartyBarterVM.ShipLbl)}' Parameter.ToggleValueLbl='' " +
+            $"<BarterToggleTuple ListPanel='..\\{listId}' Parameter.ToggleTitleLbl='@{label}' Parameter.ToggleValueLbl='' " +
                 $"Parameter.TransferAllAction='{transferAll}' WidgetToClose='..\\{listId}' RenderLate='true' />" +
-            $"<NavigatableListPanel Id='{listId}' DataSource='{{{shipList}}}' WidthSizePolicy='StretchToParent' HeightSizePolicy='CoverChildren' " +
+            $"<NavigatableListPanel Id='{listId}' DataSource='{{{dataSource}}}' WidthSizePolicy='StretchToParent' HeightSizePolicy='CoverChildren' " +
                 "StackLayout.LayoutMethod='VerticalTopToBottom' MarginTop='2'>" +
                 "<ItemTemplate><BarterItemTuple /></ItemTemplate>" +
             "</NavigatableListPanel>";
@@ -99,16 +128,29 @@ public class BarterPrefabEditor : IBarterPrefabEditor
             list.SetAttribute("MarginLeft", "3");
         }
 
-        // Others is the Misc column, which stays at the bottom. Without it the Ships column just goes last.
-        var othersToggle = children.SelectSingleNode($"./BarterToggleTuple[@ListPanel='..\\{side}PanelOthersList']") as XmlElement;
-        var othersList = children.SelectSingleNode($"./NavigatableListPanel[@Id='{side}PanelOthersList']") as XmlElement;
-        if (othersList != null && int.TryParse(othersToggle?.GetAttribute("GamepadNavigationIndex"), out var othersIndex))
+        var nextToggle = children.SelectSingleNode($"./BarterToggleTuple[@ListPanel='..\\{side}{nextListIdSuffix}']") as XmlElement;
+        if (int.TryParse(nextToggle?.GetAttribute("GamepadNavigationIndex"), out var nextIndex))
         {
-            // Ships take the Others gamepad indexes and Others moves a column on, so gamepad order follows the column order.
-            SetColumnIndexes(toggle, list, othersIndex);
-            SetColumnIndexes(othersToggle, othersList, othersIndex + ColumnIndexStep);
+            // The new column takes the next one's gamepad indexes and every column below moves on, so gamepad order follows the column order.
+            MoveColumnIndexes(children, nextToggle);
+            SetColumnIndexes(toggle, list, nextIndex);
         }
-        children.InsertBefore(fragment, othersToggle);
+        children.InsertBefore(fragment, nextToggle);
+    }
+
+    // Moves the gamepad indexes of a column and every column below it one column on.
+    private static void MoveColumnIndexes(XmlNode children, XmlElement firstToggle)
+    {
+        for (XmlNode node = firstToggle; node != null; node = node.NextSibling)
+        {
+            if (node is not XmlElement { Name: "BarterToggleTuple" } toggle) continue;
+            if (!int.TryParse(toggle.GetAttribute("GamepadNavigationIndex"), out var index)) continue;
+
+            var listId = toggle.GetAttribute("ListPanel").Replace("..\\", string.Empty);
+            if (children.SelectSingleNode($"./NavigatableListPanel[@Id='{listId}']") is not XmlElement list) continue;
+
+            SetColumnIndexes(toggle, list, index + ColumnIndexStep);
+        }
     }
 
     // Like vanilla's other columns, the list's items take every index after its toggle up to the next column's toggle.

@@ -17,7 +17,7 @@ internal static class BarterPrefabPatches
         if (movieName != "BarterScreen") return;
         if (!ContainerProvider.TryResolve<IPlayerPartyTradeContext>(out var trade)) return;
 
-        // Load XML so the barter prefab edits below take effect, only for player trades because vanilla barters dont have the spouse and ship bindings.
+        // Load XML so the barter prefab edits below take effect, only for player trades because vanilla barters dont have the spouse, troop and ship bindings.
         if (trade.IsActive) doNotUseGeneratedPrefabs = true;
     }
 
@@ -40,6 +40,7 @@ internal static class BarterPrefabPatches
             return;
         }
 
+        editor.AddTroopColumn(node);
         if (ModInformation.IsNavalEnabled) editor.AddShipColumn(node);
     }
 }
