@@ -234,17 +234,16 @@ public class BattleResultDistributionTests : MapEventTestBase
     }
 
     /// <summary>
-    /// BR-081 (end-to-end): two allied player parties win the same battle. The authoritative result is sent
-    /// with distinct prisoners per party; each winner's <see cref="PlayerEncounter"/> must receive ONLY its own
-    /// party's prisoners. The receiver-specific server-authored <see cref="MapEventParty"/> id keeps one winner's
-    /// loot off another winner without reconstructing identity from <see cref="PartyBase.MainParty"/>.
+    /// BR-081 checks that each allied winner receives only its own loot and prisoners.
+    /// When loot is present, the first winner's initial stack cannot be resolved on the client.
+    /// Both winners must still reach CaptureHeroes with their remaining loot and prisoners.
     /// </summary>
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
     [Trait("Requirement", "BR-081")]
-    public void CommittedResults_MissingItemPreservesEachWinnersOtherLootAndPrisoners(bool replayHideoutResults, bool emptyLoot)
+    public void CommittedResults_EachWinnerReceivesOnlyItsOwnLootAndPrisoners(bool replayHideoutResults, bool emptyLoot)
     {
         var (ctx, player2PartyId) = SetupTwoAlliedPlayersOnAttackerSide();
 
@@ -273,7 +272,11 @@ public class BattleResultDistributionTests : MapEventTestBase
 
         // Each winner sits in its own post-battle encounter to receive its loot.
         foreach (var client in Clients)
-            SetMockPlayerEncounter(client, mapEventId: ctx.MapEventId)._alternativeReceivedLootShips = new();
+        {
+            var encounter = SetMockPlayerEncounter(client, mapEventId: ctx.MapEventId);
+            // The result handler adds looted ships to this list even after a land battle.
+            encounter._alternativeReceivedLootShips = new();
+        }
 
         Server.Call(() =>
         {

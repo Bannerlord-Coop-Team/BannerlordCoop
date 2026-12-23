@@ -4,6 +4,7 @@ using Common.Util;
 using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.Patches;
+using GameInterface.Services.ItemRosters.Interfaces;
 using GameInterface.Services.MapEvents.Data;
 using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.MapEvents.Patches;
@@ -52,6 +53,7 @@ public class MapEventResultsInterface : IMapEventResultsInterface
     private static readonly ILogger Logger = LogManager.GetLogger<MapEventResultsInterface>();
     private readonly IObjectManager objectManager;
     private readonly ITroopRosterInterface troopRosterInterface;
+    private readonly IItemRosterInterface itemRosterInterface;
     private readonly IRetreatedMapEventPartyTracker retreatedPartyTracker;
     private readonly ILootShipHold lootShipHold;
 
@@ -60,7 +62,7 @@ public class MapEventResultsInterface : IMapEventResultsInterface
 #endif
 
     public MapEventResultsInterface(IObjectManager objectManager, ITroopRosterInterface troopRosterInterface,
-        IRetreatedMapEventPartyTracker retreatedPartyTracker, ILootShipHold lootShipHold
+        IItemRosterInterface itemRosterInterface, IRetreatedMapEventPartyTracker retreatedPartyTracker, ILootShipHold lootShipHold
 #if DEBUG
         , IRaidLootWarningFixture raidLootWarningFixture = null
 #endif
@@ -68,6 +70,7 @@ public class MapEventResultsInterface : IMapEventResultsInterface
     {
         this.objectManager = objectManager;
         this.troopRosterInterface = troopRosterInterface;
+        this.itemRosterInterface = itemRosterInterface;
         this.retreatedPartyTracker = retreatedPartyTracker;
         this.lootShipHold = lootShipHold;
 #if DEBUG
@@ -137,15 +140,13 @@ public class MapEventResultsInterface : IMapEventResultsInterface
 
         GameThread.RunSafe(() =>
         {
-            // Pack looted items
             foreach (var playerLootedItems in networkLootedItems)
             {
                 if (!objectManager.TryGetObjectWithLogging<MapEventParty>(playerLootedItems.Key, out var mapEventParty)) continue;
 
                 using (new AllowedThread())
                 {
-                    lootedItems[mapEventParty] = new ItemRoster();
-                    AddLootItems(lootedItems[mapEventParty], playerLootedItems.Value, playerLootedItems.Key);
+                    lootedItems[mapEventParty] = itemRosterInterface.GetItemRosterFromData(playerLootedItems.Value);
                 }
             }
 
@@ -200,13 +201,12 @@ public class MapEventResultsInterface : IMapEventResultsInterface
     {
         using (new AllowedThread())
         {
-            lootedItems = new ItemRoster();
+            ItemRosterElement[] itemElements = null;
+            networkPlayerLootData.LootedItems?.TryGetValue(mapEventPartyId, out itemElements);
+            lootedItems = itemRosterInterface.GetItemRosterFromData(itemElements);
             lootedMembers = new TroopRoster();
             lootedPrisoners = new TroopRoster();
             lootedShips = new List<Ship>();
-
-            if (networkPlayerLootData.LootedItems?.TryGetValue(mapEventPartyId, out var itemElements) == true)
-                AddLootItems(lootedItems, itemElements, mapEventPartyId);
 
             if (networkPlayerLootData.LootedMembers?.TryGetValue(mapEventPartyId, out var memberData) == true)
             {
@@ -222,24 +222,6 @@ public class MapEventResultsInterface : IMapEventResultsInterface
 
             if (networkPlayerLootData.LootedShips?.TryGetValue(mapEventPartyId, out var shipData) == true)
                 lootedShips = UnpackShips(shipData);
-        }
-    }
-
-    private void AddLootItems(ItemRoster roster, ItemRosterElement[] elements, string mapEventPartyId)
-    {
-        foreach (var element in elements ?? Array.Empty<ItemRosterElement>())
-        {
-            if (element.Amount == 0) continue;
-
-            // An unresolved item would throw in OnRosterUpdated and abort all post-battle rewards.
-            if (element.EquipmentElement.Item == null)
-            {
-                Logger.Warning("[BattleLoot] Skipping unresolved loot stack of {Amount} for {MapEventPartyId}",
-                    element.Amount, mapEventPartyId);
-                continue;
-            }
-
-            roster.Add(element);
         }
     }
 
