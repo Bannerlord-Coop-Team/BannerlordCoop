@@ -216,6 +216,10 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
                 case PlayerPartyShipBarterable ship:
                     items[i] = new PlayerPartyShipBarterItemVM(ship, activeBarterVM.TransferItem, activeBarterVM.OnOfferedAmountChange);
                     break;
+                case TransferPrisonerBarterable:
+                    // Vanilla's prisoner type shows a generic icon, and the item type shows the portrait.
+                    items[i].BarterableType = "item_barterable";
+                    break;
             }
         }
     }
