@@ -833,7 +833,7 @@ namespace GameInterface.Services.GameDebug.Commands
         public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
         {
             new ExpectedArgs("clan_id", "The clan name or id; quote names with spaces."),
-            new ExpectedArgs("tier", "The clan tier, 0 to 6."),
+            new ExpectedArgs("tier", "The whole-number clan tier to set."),
         };
 
         private readonly ICommandObjectResolver resolver;
