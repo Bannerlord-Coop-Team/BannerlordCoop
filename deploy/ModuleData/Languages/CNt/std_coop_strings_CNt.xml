@@ -369,6 +369,11 @@ Reason: {REASON} -->
     <string id="str_coop_connection_registering_player_control" text="正在註冊玩家控制權……" /> <!-- Registering player control... -->
     <string id="str_coop_connection_rejected" text="伺服器拒絕了連線。" /> <!-- The server rejected the connection. -->
     <string id="str_coop_connection_rejected_incorrect_password" text="伺服器密碼不正確。" /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_rented_no_capacity" text="目前沒有空閒位置可啟動此伺服器。請過幾分鐘後再試。" /> <!-- There is no free place to start this server right now. Try again in a few minutes. -->
+    <string id="str_coop_connection_rented_no_restore_point" text="此伺服器無法啟動，因為沒有可還原的備份。請伺服器擁有者聯絡支援人員。" /> <!-- This server cannot start because it has no backup to restore. Its owner should contact support. -->
+    <string id="str_coop_connection_rented_not_answering" text="伺服器沒有回應，可能未能成功喚醒。請過幾分鐘後再嘗試加入。" /> <!-- The server did not answer. It may have failed to wake up. Try joining again in a few minutes. -->
+    <string id="str_coop_connection_rented_rate_limited" text="嘗試加入的次數過多。請等待一分鐘後再試。" /> <!-- Too many join attempts. Wait a minute, then try again. -->
+    <string id="str_coop_connection_rented_suspended" text="此伺服器已暫停，因為其擁有者的會員資格已到期。續訂會員後即可再次加入。" /> <!-- This server is suspended because its owner's membership has ended. It can be joined again once the membership is renewed. -->
     <string id="str_coop_connection_retrying" text="正在重新嘗試連線至伺服器……" /> <!-- Retrying connection to server... -->
     <string id="str_coop_connection_save_data_received" text="已收到主機存檔資料。" /> <!-- Host save data received. -->
     <string id="str_coop_connection_sending_character" text="正在將您的角色傳送給主機……" /> <!-- Sending your character to the host... -->

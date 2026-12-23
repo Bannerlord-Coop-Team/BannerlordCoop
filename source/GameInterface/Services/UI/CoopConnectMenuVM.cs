@@ -417,16 +417,21 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
         {
             bool steamInvites = SessionDiscovery.SteamAvailable && IsLoopbackAddress(host);
 
-            IPAddress ip;
+            string address;
 
             if (IPAddress.TryParse(host, out var enteredIp))
             {
-                ip = enteredIp;
+                address = enteredIp.ToString();
+            }
+            else if (RentedServerAddress.TryGetServerGuid(host, out _))
+            {
+                // A sleeping rented server has no DNS name, so the client locates it once it joins.
+                address = host;
             }
             else
             {
                 var addresses = Dns.GetHostAddresses(host);
-                ip = addresses.FirstOrDefault(x => x.AddressFamily == AddressFamily.InterNetwork);
+                var ip = addresses.FirstOrDefault(x => x.AddressFamily == AddressFamily.InterNetwork);
 
                 if (ip == null)
                 {
@@ -434,16 +439,16 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
                     InformationText.Show(noIpv4Text);
                     return;
                 }
+
+                address = ip.ToString();
             }
 
-            messageBroker.Publish(this, new AttemptJoin(ip, port, connectPassword, steamInvites));
+            messageBroker.Publish(this, new AttemptJoin(address, port, connectPassword, steamInvites));
             SaveLastServerAddress();
         }
         catch (Exception ex)
         {
-            TextObject error = new TextObject("{=str_coop_connect_resolve_failed_error}ERROR: The connection address could not be resolved: {ERROR}")
-                .SetTextVariable("ERROR", LiteralText.From(ex.Message));
-            InformationText.Show(error);
+            InformationText.Show(CoopMenuTexts.AddressNotResolved(ex.Message));
         }
     }
 

@@ -1,16 +1,16 @@
 ﻿using Coop.Api.Messaging;
-using System.Net;
 
 namespace GameInterface.Services.UI.Messages;
 
+/// <summary>Joins the server at an IP address, or at a host name the client resolves itself.</summary>
 public record AttemptJoin : ICommand
 {
-    public AttemptJoin(IPAddress address, int port, bool enableSteamInvites = false)
+    public AttemptJoin(string address, int port, bool enableSteamInvites = false)
         : this(address, port, null, enableSteamInvites)
     {
     }
 
-    public AttemptJoin(IPAddress address, int port, string password,
+    public AttemptJoin(string address, int port, string password,
         bool enableSteamInvites = false)
     {
         Address = address;
@@ -19,7 +19,7 @@ public record AttemptJoin : ICommand
         EnableSteamInvites = enableSteamInvites;
     }
 
-    public IPAddress Address { get; }
+    public string Address { get; }
     public int Port { get; }
     public string Password { get; }
     public bool EnableSteamInvites { get; }

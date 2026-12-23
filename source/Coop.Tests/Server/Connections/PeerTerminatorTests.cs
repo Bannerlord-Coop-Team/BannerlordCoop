@@ -4,6 +4,7 @@ using Common.Serialization;
 using Common.Tests.Utils;
 using Coop.Core.Client;
 using Coop.Core.Client.Messages;
+using Coop.Core.Client.Services.Session;
 using Coop.Core.Client.Services.Connection.Handlers;
 using Coop.Core.Common;
 using Coop.Core.Server.Connections;
@@ -116,7 +117,7 @@ public class PeerTerminatorTests
         using var cancellation = new CancellationTokenSource();
         using var client = new CoopClient(config.Object, broker, Mock.Of<IPacketManager>(),
             Mock.Of<IMessagePacketHandler>(), Mock.Of<ICommonSerializer>(),
-            Mock.Of<IReliableMessageBatcher<NetPeer>>(), cancellation);
+            Mock.Of<IReliableMessageBatcher<NetPeer>>(), cancellation, Mock.Of<IRentedServerLocator>());
         var serverListener = new EventBasedNetListener();
         serverListener.ConnectionRequestEvent += request => request.AcceptIfKey("join-disconnect-test");
         NetPeer? serverPeer = null;

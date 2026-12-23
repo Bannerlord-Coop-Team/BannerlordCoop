@@ -369,6 +369,11 @@ Reason: {REASON} -->
     <string id="str_coop_connection_registering_player_control" text="プレイヤーの操作を登録しています..." /> <!-- Registering player control... -->
     <string id="str_coop_connection_rejected" text="サーバーが接続を拒否しました。" /> <!-- The server rejected the connection. -->
     <string id="str_coop_connection_rejected_incorrect_password" text="サーバーのパスワードが正しくありません。" /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_rented_no_capacity" text="現在、このサーバーを起動するための空きがありません。数分後にもう一度お試しください。" /> <!-- There is no free place to start this server right now. Try again in a few minutes. -->
+    <string id="str_coop_connection_rented_no_restore_point" text="復元できるバックアップがないため、このサーバーを起動できません。サーバーの所有者がサポートに連絡する必要があります。" /> <!-- This server cannot start because it has no backup to restore. Its owner should contact support. -->
+    <string id="str_coop_connection_rented_not_answering" text="サーバーから応答がありませんでした。起動に失敗した可能性があります。数分後にもう一度参加してください。" /> <!-- The server did not answer. It may have failed to wake up. Try joining again in a few minutes. -->
+    <string id="str_coop_connection_rented_rate_limited" text="参加の試行回数が多すぎます。1分待ってから、もう一度お試しください。" /> <!-- Too many join attempts. Wait a minute, then try again. -->
+    <string id="str_coop_connection_rented_suspended" text="所有者のメンバーシップが終了したため、このサーバーは停止されています。メンバーシップが更新されると、再び参加できます。" /> <!-- This server is suspended because its owner's membership has ended. It can be joined again once the membership is renewed. -->
     <string id="str_coop_connection_retrying" text="サーバーへの接続を再試行しています..." /> <!-- Retrying connection to server... -->
     <string id="str_coop_connection_save_data_received" text="ホストのセーブデータを受信しました。" /> <!-- Host save data received. -->
     <string id="str_coop_connection_sending_character" text="キャラクターをホストに送信しています..." /> <!-- Sending your character to the host... -->

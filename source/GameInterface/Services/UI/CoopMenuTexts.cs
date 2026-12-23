@@ -1,4 +1,5 @@
-﻿using TaleWorlds.Localization;
+﻿using GameInterface.Localization;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI;
 
@@ -25,4 +26,9 @@ public static class CoopMenuTexts
     public static TextObject PasswordTooLong(int maxLength) =>
         new TextObject("{=str_coop_session_password_too_long}Password cannot exceed {MAX_LENGTH} characters")
             .SetTextVariable("MAX_LENGTH", maxLength);
+
+    /// <summary>The entered host name has no address; <paramref name="error"/> is the system's own message.</summary>
+    public static TextObject AddressNotResolved(string error) =>
+        new TextObject("{=str_coop_connect_resolve_failed_error}ERROR: The connection address could not be resolved: {ERROR}")
+            .SetTextVariable("ERROR", LiteralText.From(error));
 }
