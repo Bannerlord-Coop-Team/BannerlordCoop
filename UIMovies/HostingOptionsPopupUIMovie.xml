@@ -64,7 +64,7 @@
                 </ListPanel>
 
                 <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="2"
-                        MarginTop="24" MarginBottom="22" MarginLeft="40" MarginRight="40"
+                        MarginTop="18" MarginBottom="16" MarginLeft="40" MarginRight="40"
                         Sprite="BlankWhiteSquare_9" Color="#6E5A3AFF"/>
 
                 <!-- In-game hosting, kept smaller because it is not recommended. -->
@@ -75,18 +75,18 @@
                                MarginRight="50" StackLayout.LayoutMethod="VerticalTopToBottom">
                       <Children>
                         <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" MarginBottom="6"
-                                    Brush="Clan.TabControl.Text" Brush.FontSize="23"
+                                    Brush="Clan.TabControl.Text" Brush.FontSize="21"
                                     Brush.TextHorizontalAlignment="Left" Brush.TextVerticalAlignment="Center"
                                     Text="@InGameTitleText"/>
-                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" MarginBottom="12"
-                                    Brush="Clan.TabControl.Text" Brush.FontSize="19"
+                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" MarginBottom="8"
+                                    Brush="Clan.TabControl.Text" Brush.FontSize="17"
                                     Brush.TextHorizontalAlignment="Left" Brush.TextVerticalAlignment="Center"
                                     Text="@InGameText"/>
                         <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren"
                                    StackLayout.LayoutMethod="HorizontalLeftToRight">
                           <Children>
                             <ButtonWidget Id="DoNotShowAgainToggle" DoNotPassEventsToChildren="true" UpdateChildrenStates="true"
-                                          WidthSizePolicy="Fixed" SuggestedWidth="40" HeightSizePolicy="Fixed" SuggestedHeight="40"
+                                          WidthSizePolicy="Fixed" SuggestedWidth="34" HeightSizePolicy="Fixed" SuggestedHeight="34"
                                           VerticalAlignment="Center" Brush="SPOptions.Checkbox.Empty.Button"
                                           ButtonType="Toggle" IsSelected="@DoNotShowAgain" ToggleIndicator="ToggleIndicator">
                               <Children>
@@ -95,26 +95,26 @@
                               </Children>
                             </ButtonWidget>
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" MarginLeft="12" VerticalAlignment="Center"
-                                        Brush="Clan.TabControl.Text" Brush.FontSize="19"
+                                        Brush="Clan.TabControl.Text" Brush.FontSize="17"
                                         Brush.TextHorizontalAlignment="Left" Brush.TextVerticalAlignment="Center"
                                         Text="@DoNotShowAgainText"/>
                           </Children>
                         </ListPanel>
                       </Children>
                     </ListPanel>
-                    <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" SuggestedWidth="270"
-                                  HeightSizePolicy="Fixed" SuggestedHeight="48" VerticalAlignment="Center"
+                    <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" SuggestedWidth="240"
+                                  HeightSizePolicy="Fixed" SuggestedHeight="42" VerticalAlignment="Center"
                                   Brush="Coop.Button.Red" Command.Click="ActionHostInGame">
                       <Children>
                         <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
-                                    Brush.FontSize="21" Text="@InGameButtonText"/>
+                                    Brush.FontSize="19" Text="@InGameButtonText"/>
                       </Children>
                     </ButtonWidget>
                   </Children>
                 </ListPanel>
 
                 <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="2"
-                        MarginTop="24" MarginBottom="22" MarginLeft="40" MarginRight="40"
+                        MarginTop="18" MarginBottom="16" MarginLeft="40" MarginRight="40"
                         Sprite="BlankWhiteSquare_9" Color="#6E5A3AFF"/>
 
                 <Standard.Button WidthSizePolicy="Fixed" SuggestedWidth="168" HeightSizePolicy="Fixed" SuggestedHeight="56"
