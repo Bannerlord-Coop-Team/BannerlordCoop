@@ -87,7 +87,7 @@ internal static class ConversationPartyHold
         return true;
     }
 
-    /// <summary>Stops a party's movement and decision-making while preserving an active settlement route.</summary>
+    /// <summary>Stops the party in place and freezes its decisions for the conversation.</summary>
     private static void HoldParty(MobileParty party, bool preserveSettlementRoute)
     {
         var ai = party.Ai;

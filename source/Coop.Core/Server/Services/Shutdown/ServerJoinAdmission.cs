@@ -51,11 +51,7 @@ public class ServerJoinAdmission : IServerJoinAdmission
         }
     }
 
-    private void ReleaseEmptyStop()
-    {
-        lock (admission)
-            emptyStopPending = false;
-    }
+    private void ReleaseEmptyStop() => emptyStopPending = false;
 
     public void Open() => countdownAllowsJoins = true;
 

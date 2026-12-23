@@ -545,6 +545,7 @@ namespace Coop.Tests.Server.Connections.States
             var playerManager = SetupStalePartyRepair(player, repaired);
             using var cancelValidation = new CancellationTokenSource();
             using var validationFinished = new ManualResetEventSlim(false);
+            var networkWaitCancelled = false;
             var parkingRequests = new List<(Player Player, bool OnGameThread)>();
             var broker = serverComponent.Container.Resolve<IMessageBroker>();
             void OnParking(MessagePayload<OfflinePlayerPartyParkingRequested> payload) =>
@@ -557,7 +558,7 @@ namespace Coop.Tests.Server.Connections.States
                 {
                     // Abort the network wait after the game thread has claimed the repair.
                     cancelValidation.Cancel();
-                    Assert.True(validationFinished.Wait(TimeSpan.FromSeconds(5)), "the network wait was not cancelled");
+                    networkWaitCancelled = validationFinished.Wait(TimeSpan.FromSeconds(5));
                     restored = repaired;
                 })
                 .Returns(true);
@@ -568,7 +569,6 @@ namespace Coop.Tests.Server.Connections.States
                 using (GameThread.ActivateCancellation(cancelValidation.Token))
                     currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
                         playerPeer, new NetworkClientValidate(player.ControllerId)));
-                Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
             }
             finally
             {
@@ -577,6 +577,8 @@ namespace Coop.Tests.Server.Connections.States
                 broker.Unsubscribe<OfflinePlayerPartyParkingRequested>(OnParking);
             }
 
+            Assert.True(networkWaitCancelled, "the network wait was not cancelled");
+            Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
             playerManager.Verify(manager => manager.ReplacePlayer(player, repaired), Times.Once);
             playerManager.Verify(manager => manager.TrySetPeer(repaired, IsPeer(playerPeer)), Times.Once);
             var parked = Assert.Single(parkingRequests);

@@ -18,6 +18,7 @@ public interface ISaveInterface : IGameAbstraction
     /// <summary>Returns the written campaign and its sidecar. Success only requires the campaign file.</summary>
     SaveResults SaveCurrentGameToFile(string saveName);
 
+    /// <summary>True when the campaign file or its sidecar already exists under this name.</summary>
     bool SaveExists(string saveName);
 
     /// <summary>True when a campaign's SaveHandler can take a queued save.</summary>
