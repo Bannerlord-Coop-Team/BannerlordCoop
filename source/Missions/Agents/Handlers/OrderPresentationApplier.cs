@@ -111,12 +111,13 @@ public sealed class OrderPresentationApplier : IOrderPresentationApplier
         bool firstDelivery = !presentation.IsBound;
         if (firstDelivery) presentation.Bind(issuer);
 
-        bool playPose = presentation.Gesture.HasValue
-            && agent.HasMount == presentation.Gesture.Value.IsMounted
+        OrderGestureData? gesture = presentation.Gesture;
+        bool playPose = gesture.HasValue
+            && agent.HasMount == gesture.Value.IsMounted
             && AgentEquipmentData.TryReadWieldedWeaponClass(agent, out var weapon)
-            && weapon == presentation.Gesture.Value.WeaponClass;
+            && weapon == gesture.Value.WeaponClass;
         // The voice plays on first delivery. The pose waits until the mount and weapon match.
-        if (playPose || !presentation.Gesture.HasValue)
+        if (playPose || !gesture.HasValue)
             Remove(presentation);
         else if (!firstDelivery)
             return;
@@ -126,11 +127,11 @@ public sealed class OrderPresentationApplier : IOrderPresentationApplier
             if (playPose)
             {
                 using (new AllowedThread())
-                    OrderGestureReplayPatch.Play(agent, presentation.Gesture.Value.Order,
-                        presentation.Gesture.Value.IsLeftStance);
+                    OrderGestureReplayPatch.Play(agent, gesture.Value.Order,
+                        gesture.Value.IsLeftStance);
             }
 
-            if (firstDelivery || !presentation.Gesture.HasValue)
+            if (firstDelivery)
                 presentation.PlayVoice(agent);
         }, context: "apply order presentation");
     }
