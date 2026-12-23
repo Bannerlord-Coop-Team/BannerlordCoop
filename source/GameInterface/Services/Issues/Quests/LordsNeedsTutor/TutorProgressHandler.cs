@@ -1,9 +1,6 @@
 ﻿using Common;
 using Coop.Api.Messaging;
-using Common.Util;
-using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
-using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using Quest = TaleWorlds.CampaignSystem.Issues.LordsNeedsTutorIssueBehavior.LordsNeedsTutorIssueQuest;

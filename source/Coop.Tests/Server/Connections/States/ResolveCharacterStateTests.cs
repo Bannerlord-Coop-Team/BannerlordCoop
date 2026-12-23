@@ -557,7 +557,7 @@ namespace Coop.Tests.Server.Connections.States
                 {
                     // Abort the network wait after the game thread has claimed the repair.
                     cancelValidation.Cancel();
-                    validationFinished.Wait();
+                    Assert.True(validationFinished.Wait(TimeSpan.FromSeconds(5)), "the network wait was not cancelled");
                     restored = repaired;
                 })
                 .Returns(true);
@@ -573,9 +573,7 @@ namespace Coop.Tests.Server.Connections.States
             finally
             {
                 validationFinished.Set();
-                using var gameThreadTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                using (GameThread.ActivateCancellation(gameThreadTimeout.Token))
-                    GameThread.Run(() => { }, blocking: true);
+                GameThread.Run(() => { }, blocking: true);
                 broker.Unsubscribe<OfflinePlayerPartyParkingRequested>(OnParking);
             }
 
