@@ -19,10 +19,10 @@ public interface IServerJoinAdmission
     void Close();
 
     /// <summary>
-    /// Waits for an in-flight registration, then closes admission. Disposing the hold lifts only this closure, not the
-    /// countdown's. Returns null when admission was already closed.
+    /// Waits for an in-flight registration, then closes admission. Disposing <paramref name="emptyStopHold"/> lifts only this
+    /// closure, not the countdown's. False when admission was already closed.
     /// </summary>
-    IDisposable TryCloseForEmptyStop();
+    bool TryCloseForEmptyStop(out IDisposable emptyStopHold);
 
     /// <summary>Runs <paramref name="register"/> only while admission is open, and holds off <see cref="Close"/> until it returns.</summary>
     bool TryAdmit(Action register);
@@ -41,13 +41,16 @@ public class ServerJoinAdmission : IServerJoinAdmission
 
     public bool IsEmptyStopPending => emptyStopPending;
 
-    public IDisposable TryCloseForEmptyStop()
+    public bool TryCloseForEmptyStop(out IDisposable emptyStopHold)
     {
+        emptyStopHold = null;
         lock (admission)
         {
-            if (!IsOpen) return null;
+            if (!IsOpen) return false;
+
             emptyStopPending = true;
-            return new EmptyStopHold(this);
+            emptyStopHold = new EmptyStopHold(this);
+            return true;
         }
     }
 
@@ -74,6 +77,7 @@ public class ServerJoinAdmission : IServerJoinAdmission
         }
     }
 
+    /// <summary>Lifts the empty-stop closure at most once, whichever release path disposes it first.</summary>
     private sealed class EmptyStopHold : IDisposable
     {
         private ServerJoinAdmission owner;

@@ -141,8 +141,7 @@ public class ServerShutdownCoordinatorTests : IDisposable
     [Fact]
     public void EmptyStopHoldingAdmissionRefusesANewCountdown()
     {
-        using var emptyStopHold = joinAdmission.TryCloseForEmptyStop();
-        Assert.NotNull(emptyStopHold);
+        Assert.True(joinAdmission.TryCloseForEmptyStop(out var emptyStopHold));
 
         Assert.False(coordinator.TrySchedule(300, null, out _));
         Assert.Equal(ServerShutdownPhase.Idle, coordinator.Phase);

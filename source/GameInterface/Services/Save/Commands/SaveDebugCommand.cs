@@ -68,7 +68,7 @@ namespace GameInterface.Services.Save.Commands
                 var result = saves.SaveCurrentGameToFile(name);
                 if (!result.Success)
                     return Failed("Campaign save was not written.");
-                // Rethrow so the command registry reports the sidecar read error, as it did before the pair moved into the save layer.
+                // Rethrow so the command registry reports the sidecar read error.
                 if (result.SidecarReadError != null)
                     ExceptionDispatchInfo.Capture(result.SidecarReadError).Throw();
                 if (!result.HasSidecar)

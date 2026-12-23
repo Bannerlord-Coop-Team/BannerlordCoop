@@ -1,6 +1,8 @@
 ﻿using Common;
 using Coop.Api.Messaging;
+using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
+using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using Quest = TaleWorlds.CampaignSystem.Issues.LordsNeedsTutorIssueBehavior.LordsNeedsTutorIssueQuest;
@@ -49,12 +51,13 @@ internal sealed class TutorProgressHandler : IHandler
         if (!issueResolver.TryResolve(data.GiverId, data.IssueId, out _, out var issue, out _) ||
             issue.IssueQuest is not Quest quest || !quest.IsOngoing) return;
 
-        journalReplayer.Replace(quest, data.Entries, () =>
+        var logs = (data.Entries ?? Array.Empty<IssueJournalEntry>()).Select(entry => entry.ToJournalLog()).ToArray();
+        journalReplayer.Replace(quest, logs, () =>
         {
             quest._firstConversationInitialized = data.FirstConversation;
             quest._questCompletedStartConversation = data.Ready;
             quest._showQuestFailedConversation = data.Failed;
-            quest._startQuestLog = quest._journalEntries.FirstOrDefault(entry => entry.Type == LogType.Discreate);
+            quest._startQuestLog = logs.FirstOrDefault(entry => entry.Type == LogType.Discreate);
         });
     }
 }

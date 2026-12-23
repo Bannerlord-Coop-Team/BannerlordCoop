@@ -42,8 +42,7 @@ internal sealed class StopIfEmptyCommand : ICoopCommand
         if (!savedServerStop.IsServing)
             return Failed("The dedicated host is not serving.");
 
-        IDisposable emptyStopHold = admission.TryCloseForEmptyStop();
-        if (emptyStopHold == null)
+        if (!admission.TryCloseForEmptyStop(out var emptyStopHold))
             return Failed("Server is not accepting joins.");
 
         bool acceptedStop = false;

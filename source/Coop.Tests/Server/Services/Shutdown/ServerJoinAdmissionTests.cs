@@ -679,7 +679,7 @@ public class ServerJoinAdmissionTests
 
         public bool TryAdmit(Action register) => admission.TryAdmit(register);
 
-        public IDisposable TryCloseForEmptyStop() => admission.TryCloseForEmptyStop();
+        public bool TryCloseForEmptyStop(out IDisposable emptyStopHold) => admission.TryCloseForEmptyStop(out emptyStopHold);
 
         public void Dispose() => Closing.Dispose();
     }
