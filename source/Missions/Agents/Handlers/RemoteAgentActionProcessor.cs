@@ -43,6 +43,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
     private readonly IBattleHostRegistry battleHostRegistry;
     private readonly IMissionContext missionContext;
     private readonly IAgentVisualActionAccessor agentVisualActionAccessor;
+    private readonly IOrderPresentationApplier orderPresentationApplier;
 
     // All receive-side state for one agent stays together so authority changes clear it atomically.
     private readonly Dictionary<Guid, RemoteAgentActionState> _agentStates =
@@ -254,13 +255,15 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         IControllerIdProvider controllerIdProvider,
         IBattleHostRegistry battleHostRegistry,
         IMissionContext missionContext,
-        IAgentVisualActionAccessor agentVisualActionAccessor)
+        IAgentVisualActionAccessor agentVisualActionAccessor,
+        IOrderPresentationApplier orderPresentationApplier)
     {
         this.agentRegistry = agentRegistry;
         this.controllerIdProvider = controllerIdProvider;
         this.battleHostRegistry = battleHostRegistry;
         this.missionContext = missionContext;
         this.agentVisualActionAccessor = agentVisualActionAccessor;
+        this.orderPresentationApplier = orderPresentationApplier;
 
         agentRegistry.AgentBecameLocallyControlled += OnAgentBecameLocallyControlled;
         agentRegistry.AgentRemoved += OnAgentRemoved;
@@ -875,6 +878,10 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                     || mountedGuardRearm
                         == MountedGuardRearmPhase.NeutralInputObserved);
         }
+        // New equipment can complete a pending order gesture's weapon match.
+        if (action.Data.Equipment.HasValue)
+            orderPresentationApplier.RetryOrderPresentation(info);
+
         state.ObserveAppliedActions(action.Data, appliedActions);
         var releases = StartFootChannelReleases(action, state, previousSequence);
         state.LastSequence = new RemoteActionSequence(action);

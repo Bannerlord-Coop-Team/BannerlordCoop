@@ -1,5 +1,6 @@
 ﻿using ProtoBuf;
 using Missions.Agents.Handlers;
+using Missions.Agents;
 #if DEBUG
 using Missions.Diagnostics;
 #endif
@@ -97,6 +98,12 @@ namespace Missions.Agents.Packets
         internal static bool IsOrderGestureAction(int actionCode) =>
             actionCode >= 0
             && NameCache.Describe(actionCode, GetActionNameWithCode(actionCode))?.IsOrderGesture == true;
+
+        internal static bool IsVoiceOwnedOrderGesture(Agent agent, ActionChannels channels) =>
+            agent == Mission.Current?.MainAgent && IsVoiceReplayedOrderGestureAction(channels.Channel1.Index);
+
+        private static bool IsVoiceReplayedOrderGestureAction(int actionCode) =>
+            actionCode >= 0 && OrderGestureBlock.OwnsGesture(GetActionNameWithCode(actionCode));
 
         internal static bool IsFootLocomotionAction(int actionCode) =>
             actionCode >= 0
@@ -532,6 +539,7 @@ namespace Missions.Agents.Packets
 
             bool hasGuardReaction = guardReactionChannel >= 0 && guardReactionChannel <= 1;
             UsesNativeGuardPose = !hasGuardReaction && omittedGuardChannel >= 0;
+            OrderGestureOmitted = IsVoiceOwnedOrderGesture(agent, actionChannels);
             var (guardActionChannel, guardPresentationChannel) = SelectGuardChannels(
                 actionChannels, agent.HasMount, hasGuardReaction ? guardReactionChannel : omittedGuardChannel);
             GuardPresentationChannelWire = guardPresentationChannel + 1;
@@ -763,6 +771,11 @@ namespace Missions.Agents.Packets
             if (actionIndex == ActionIndexCache.act_none.Index)
             {
                 action = ActionIndexCache.act_none;
+                // Keep a replayed order gesture on channel 1 when a sheathe snapshot in the same drain would release it.
+                if (channel == 1 && IsPlayerControlled && Equipment?.MainHandIndex == (int)EquipmentIndex.None
+                    && IsVoiceReplayedOrderGestureAction(agent.GetCurrentAction(1).Index))
+                    return false;
+
                 // Retained guard cleanup releases its own action; other guard presentations decay locally.
                 return !IsGuardPresentationAction(agent.GetCurrentActionType(channel));
             }
@@ -927,7 +940,7 @@ namespace Missions.Agents.Packets
         public AgentPilotSeatData? PilotSeat { get; private set; }
 
         // Bits 1 and 2 identify channels left to movement, bit 4 marks captured foot state. Three bits do not fit
-        // in the two free StateFlags bits, and older senders leave this field at zero.
+        // in the remaining StateFlags bit, and older senders leave this field at zero.
         [ProtoMember(19)]
         private byte FootState { get; set; }
 
@@ -1009,6 +1022,14 @@ namespace Missions.Agents.Packets
             private set => SetFlag(32, value);
         }
 
+        // The voice replay owns channel 1 while its order gesture is active.
+        [ProtoIgnore]
+        internal bool OrderGestureOmitted
+        {
+            get => HasFlag(64);
+            private set => SetFlag(64, value);
+        }
+
         internal bool InstallsGuardPresentationOn(int channel) =>
             channel == GuardActionChannel
             && ((HasHeldGuardInput && GuardActionIsDefending && !GuardActionIsReaction)
@@ -1016,7 +1037,8 @@ namespace Missions.Agents.Packets
 
         internal bool HasActionSnapshot(int channel) =>
             channel >= 0 && channel <= 1 && !UsesFootLocomotion(channel)
-            && (!UsesNativeGuardPose || GuardActionChannel != channel);
+            && (!UsesNativeGuardPose || GuardActionChannel != channel)
+            && (channel != 1 || !OrderGestureOmitted);
 
         internal ActionIndexCache? GetActionSnapshot(int channel)
         {

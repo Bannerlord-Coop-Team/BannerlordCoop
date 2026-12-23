@@ -405,15 +405,19 @@ public class AgentActionHandler : IAgentActionHandler
         bool guardedControllerRoleChanged = guardWasOrIsHeld && state.IsPlayerControlled != isPlayerControlled;
         bool action0Changed = !hadState || state.Action0 != actionChannels.Channel0.Index;
         bool action1Changed = !hadState || state.Action1 != actionChannels.Channel1.Index;
+        bool isOrderIssuer = agent == Mission.Current.MainAgent;
+        bool orderGesture = AgentActionData.IsVoiceOwnedOrderGesture(agent, actionChannels);
         bool action0Discrete = IsDiscreteAction(actionChannels.Channel0);
         bool action1Discrete = IsDiscreteAction(actionChannels.Channel1);
 
         // Native command actions are untyped, so recognize the main agent's order gesture by action name.
-        if (agent == Mission.Current.MainAgent)
+        if (isOrderIssuer)
         {
             action0Discrete |= AgentActionData.IsOrderGestureAction(actionChannels.Channel0.Index);
             action1Discrete |= AgentActionData.IsOrderGestureAction(actionChannels.Channel1.Index);
         }
+        // Sending the same gesture as a discrete action would restart it after voice replay.
+        if (orderGesture) action1Discrete = false;
 
         // Point-driven location performances replicate semantically. Only non-point ambient actions use this stream.
         bool locationAmbientAgent =
@@ -522,13 +526,13 @@ public class AgentActionHandler : IAgentActionHandler
                 locationAmbientAgent,
                 hadState && state.Action0WasExplicitlyDiscrete,
                 action0SpeedChanged)
-            || HasPublishableActionChanged(
+            || (!orderGesture && HasPublishableActionChanged(
                 action1Changed,
                 omittedGuardChannel == 1 || action1GuardLocomotionChurn,
                 action1Discrete,
                 locationAmbientAgent,
                 hadState && state.Action1WasExplicitlyDiscrete,
-                action1SpeedChanged);
+                action1SpeedChanged));
         bool broadcast = shouldPublishState || discreteActionChanged;
         state.HasObservation = true;
         state.PilotSeat = pilotSeat;
