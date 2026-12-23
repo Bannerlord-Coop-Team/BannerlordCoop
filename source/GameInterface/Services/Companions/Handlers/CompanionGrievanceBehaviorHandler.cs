@@ -1,5 +1,4 @@
 ﻿using Common;
-using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Companions.Data;
@@ -7,15 +6,12 @@ using GameInterface.Services.Companions.Interfaces;
 using GameInterface.Services.Companions.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
-using Serilog;
 using TaleWorlds.CampaignSystem;
 
 namespace GameInterface.Services.Companions.Handlers;
 
 internal class CompanionGrievanceBehaviorHandler : IHandler
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<CompanionGrievanceBehaviorHandler>();
-
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
@@ -91,7 +87,7 @@ internal class CompanionGrievanceBehaviorHandler : IHandler
         {
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.PlayerHeroId, out var playerHero)) return;
 
-            companionGrievanceBehaviorInterface.SetClientConversationActive(playerHero, true);
+            companionGrievanceBehaviorInterface.OnClientConversationOpened(playerHero);
         });
     }
 

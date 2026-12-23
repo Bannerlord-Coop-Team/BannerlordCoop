@@ -23,8 +23,6 @@ internal class GrievanceInterface : IGrievanceInterface
     public bool TryConvertGrievanceDataToGrievance(GrievanceData data, out Grievance grievance)
     {
         grievance = null;
-        if (data == null) return true;
-
         if (!objectManager.TryGetObjectWithLogging<Hero>(data.GrievingHeroId, out var grievingHero)) return false;
 
         grievance = new Grievance(grievingHero, new CampaignTime(data.NextGrievanceTimeTicks), data.TypeOfGrievance)
@@ -40,8 +38,6 @@ internal class GrievanceInterface : IGrievanceInterface
     public bool TryConvertGrievanceToGrievanceData(Grievance grievance, out GrievanceData data)
     {
         data = null;
-        if (grievance == null) return true;
-
         if (!objectManager.TryGetIdWithLogging(grievance.GrievingHero, out var grievingHeroId)) return false;
 
         data = new GrievanceData(

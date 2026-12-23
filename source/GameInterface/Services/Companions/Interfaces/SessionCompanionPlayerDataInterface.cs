@@ -1,12 +1,14 @@
 ﻿using GameInterface.CoopSessionData;
 using GameInterface.Services.Companions.Data;
-using GameInterface.Services.ObjectManager;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using static TaleWorlds.CampaignSystem.CampaignBehaviors.CompanionGrievanceBehavior;
 
 namespace GameInterface.Services.Companions.Interfaces;
 
+/// <summary>
+/// [Server] Grievances are returned as copies, so a change is only kept through UpdateGrievance or AddHeroGrievance
+/// </summary>
 public interface ISessionCompanionPlayerDataInterface : IGameAbstraction
 {
     void UpdateGrievance(string playerHeroId, Grievance grievance);
@@ -19,29 +21,24 @@ public interface ISessionCompanionPlayerDataInterface : IGameAbstraction
 internal class SessionCompanionPlayerDataInterface : ISessionCompanionPlayerDataInterface
 {
     private readonly ICoopSessionProvider coopSessionProvider;
-    private readonly IObjectManager objectManager;
     private readonly IGrievanceInterface grievanceInterface;
 
     private CompanionPlayerData CompanionPlayerData => coopSessionProvider.CoopSession.CompanionPlayerData;
 
     public SessionCompanionPlayerDataInterface(
         ICoopSessionProvider coopSessionProvider,
-        IObjectManager objectManager,
         IGrievanceInterface grievanceInterface)
     {
         this.coopSessionProvider = coopSessionProvider;
-        this.objectManager = objectManager;
         this.grievanceInterface = grievanceInterface;
     }
 
     public void UpdateGrievance(string playerHeroId, Grievance grievance)
     {
         if (!CompanionPlayerData.PlayerHeroGrievances.TryGetValue(playerHeroId, out var heroGrievancesData)) return;
-        if (!objectManager.TryGetIdWithLogging(grievance.GrievingHero, out var grievingHeroId)) return;
-
         if (!grievanceInterface.TryConvertGrievanceToGrievanceData(grievance, out var grievanceData)) return;
 
-        heroGrievancesData[grievingHeroId] = grievanceData;
+        heroGrievancesData[grievanceData.GrievingHeroId] = grievanceData;
     }
 
     public Dictionary<Hero, Grievance> GetHeroGrievances(string playerHeroId)
@@ -70,8 +67,8 @@ internal class SessionCompanionPlayerDataInterface : ISessionCompanionPlayerData
 
     public CampaignTime GetNextGrievableTimeForComplaintType(string playerHeroId, GrievanceType type)
     {
-        if (!CompanionPlayerData.PlayerNextGrievableTimeForComplaintType.TryGetValue(playerHeroId, out var nextGrievableTimes)) return new();
-        if (!nextGrievableTimes.TryGetValue(type, out var numTicks)) return new();
+        if (!CompanionPlayerData.PlayerNextGrievableTimeForComplaintType.TryGetValue(playerHeroId, out var nextGrievableTimes)) return CampaignTime.Zero;
+        if (!nextGrievableTimes.TryGetValue(type, out var numTicks)) return CampaignTime.Zero;
 
         return new CampaignTime(numTicks);
     }

@@ -1,7 +1,9 @@
 ﻿using Common.Util;
 using E2E.Tests.Util;
 using GameInterface.Services.Companions.Interfaces;
+using GameInterface.Services.Companions.Messages;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
@@ -30,11 +32,62 @@ public class CompanionGrievanceConversationHoldTests : SyncTestBase
             grievances.OnHourlyTick();
             Assert.False(tracker.IsInOwnPartyConversation(playerPartyId));
 
-            grievances.SetClientConversationActive(playerHero, true);
+            grievances.OnClientConversationOpened(playerHero);
             Assert.True(tracker.IsInOwnPartyConversation(playerPartyId));
 
             grievances.CompanionGrievanceConsequence(playerHero);
             Assert.False(tracker.IsInOwnPartyConversation(playerPartyId));
+        });
+    }
+
+    [Fact]
+    public void GrievanceConversation_NotYetOpened_IsResentHourlyUntilTheClientOpensIt()
+    {
+        var player = CreatePlayer(Clients.First(), "PlayerOne");
+
+        Server.Call(() =>
+        {
+            var (playerHero, _, _) = SetUpGrievance(player);
+            var grievances = Server.Resolve<ICompanionGrievanceBehaviorInterface>();
+
+            grievances.OnHourlyTick();
+            var opened = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkOpenGrievanceConversation>());
+            Assert.Equal(player.HeroId, opened.PlayerHeroId);
+
+            Server.NetworkSentMessages.Clear();
+            grievances.OnHourlyTick();
+            var resent = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkOpenGrievanceConversation>());
+            Assert.Equal(player.HeroId, resent.PlayerHeroId);
+
+            grievances.OnClientConversationOpened(playerHero);
+            Server.NetworkSentMessages.Clear();
+            grievances.OnHourlyTick();
+            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkOpenGrievanceConversation>());
+        });
+    }
+
+    [Fact]
+    public void GrievanceConversation_OwnerDisconnects_ReleasesThePartyAndKeepsTheGrievancePending()
+    {
+        var client = Clients.First();
+        var player = CreatePlayer(client, "PlayerOne");
+
+        Server.Call(() =>
+        {
+            var (playerHero, _, playerPartyId) = SetUpGrievance(player);
+            var grievances = Server.Resolve<ICompanionGrievanceBehaviorInterface>();
+            var tracker = Server.Resolve<ConversationPartyTracker>();
+            grievances.OnHourlyTick();
+            grievances.OnClientConversationOpened(playerHero);
+            Assert.True(tracker.IsInOwnPartyConversation(playerPartyId));
+
+            Server.Resolve<IPlayerManager>().ClearPeer(client.NetPeer);
+            grievances.OnHourlyTick();
+            Assert.False(tracker.IsInOwnPartyConversation(playerPartyId));
+
+            // The grievance is still pending, so the re-opened dialogue holds the party again
+            grievances.OnClientConversationOpened(playerHero);
+            Assert.True(tracker.IsInOwnPartyConversation(playerPartyId));
         });
     }
 
@@ -49,7 +102,7 @@ public class CompanionGrievanceConversationHoldTests : SyncTestBase
             var grievances = Server.Resolve<ICompanionGrievanceBehaviorInterface>();
             var tracker = Server.Resolve<ConversationPartyTracker>();
             grievances.OnHourlyTick();
-            grievances.SetClientConversationActive(playerHero, true);
+            grievances.OnClientConversationOpened(playerHero);
             Assert.True(tracker.IsInOwnPartyConversation(playerPartyId));
 
             using (new AllowedThread())
@@ -77,12 +130,12 @@ public class CompanionGrievanceConversationHoldTests : SyncTestBase
 
             grievances.OnHourlyTick();
             // No pending conversation was created, so the client's confirmation holds nothing
-            grievances.SetClientConversationActive(playerHero, true);
+            grievances.OnClientConversationOpened(playerHero);
             Assert.False(tracker.IsInOwnPartyConversation(playerPartyId));
 
             Assert.True(tracker.TryEndEngagement(engagerKey, out _, out _));
             grievances.OnHourlyTick();
-            grievances.SetClientConversationActive(playerHero, true);
+            grievances.OnClientConversationOpened(playerHero);
             Assert.True(tracker.IsInOwnPartyConversation(playerPartyId));
         });
     }

@@ -211,7 +211,7 @@ public class ConversationPartyTrackerTests
     }
 
     [Fact]
-    public void IsPlayerInConversation_CoversEveryConversationTheEngagerIsIn()
+    public void IsPartyInAnyConversation_CoversEveryConversationThePartyIsIn()
     {
         tracker.TryBeginEngagement(firstPlayer, "player1", "lord1", wasAiDisabled: false);
         tracker.BeginPvpConversation("player2", "player3");

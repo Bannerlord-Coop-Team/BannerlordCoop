@@ -1,7 +1,6 @@
 ﻿using Coop.Api.Messaging;
 using GameInterface.Services.Companions.Data;
 using ProtoBuf;
-using TaleWorlds.CampaignSystem;
 
 namespace GameInterface.Services.Companions.Messages;
 

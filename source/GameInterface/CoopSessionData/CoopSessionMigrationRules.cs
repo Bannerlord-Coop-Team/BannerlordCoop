@@ -24,6 +24,7 @@ internal static class CoopSessionMigrationRules
 
     public static readonly List<PropertyInfo> ClearWithMigration = new();
 
+    // Please keep extra comments out of the rules to keep this file clean
     static CoopSessionMigrationRules()
     {
         /// Define fields that should transfer existing data to the new player hero id
