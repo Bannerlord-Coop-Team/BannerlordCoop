@@ -3619,7 +3619,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
     }
 
     [Fact]
-    public void SallyOutConsequence_PlayerBesieger_BindsBothPlayersEncountersAndOpensEncounterMenu()
+    public void SallyOutConsequence_PlayerBesieger_BindsBesiegerWithoutRestartingLeadersEncounter()
     {
         var (client, besiegerClient, defenderPartyId, besiegerPartyId) = CreateTwoPlayerParties();
         TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
@@ -3643,7 +3643,8 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             approval.ForcePlayerOutFromSettlement,
             AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) }));
 
-        // Only the approved restart ends an encounter. The battle commits while the new one is still starting and must not end it.
+        // RestartPlayerEncounter makes the leader's one Finish. The party attach callback runs while StartBattle is still
+        // binding the leader's new encounter, so it must not add a second.
         Assert.Equal(1, encounterFinishes.CountFor(client));
         var created = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMapEventCreated>());
         Assert.Equal(MapEventCreationOutcome.Created, created.Outcome);
