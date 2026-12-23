@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Coop.Api.Messaging;
 using ProtoBuf;
 
 namespace Coop.Core.Server.Services.ItemRosters.Messages;

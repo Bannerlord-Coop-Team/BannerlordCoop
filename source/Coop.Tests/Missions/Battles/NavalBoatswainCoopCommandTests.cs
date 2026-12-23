@@ -1,6 +1,6 @@
 ﻿#if DEBUG && COOP_NAVAL
 using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using Coop.Naval.Commands;
 using GameInterface.Services.ObjectManager;
 using Moq;

@@ -50,6 +50,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Coop.IntegrationTests\Coop.IntegrationTests.csproj" />
     <ProjectReference Include="..\Coop.Tests\Coop.Tests.csproj" />
+    <ProjectReference Include="..\E2E.TestAddon\E2E.TestAddon.csproj" />
     <ProjectReference Include="..\GameInterface.Tests\GameInterface.Tests.csproj" />
     <ProjectReference Include="..\GameInterface\GameInterface.csproj" />
   </ItemGroup>

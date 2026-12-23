@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Services.Tournaments.Data;
 using Missions.Agents.Packets;
 using ProtoBuf;

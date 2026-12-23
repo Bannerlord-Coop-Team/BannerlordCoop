@@ -1,7 +1,7 @@
 ﻿#if DEBUG
 using Common;
-using Common.Commands;
-using Common.Messaging;
+using Coop.Api.Commands;
+using Coop.Api.Messaging;
 using GameInterface;
 using GameInterface.Services.MapEvents.Messages;
 using Newtonsoft.Json;

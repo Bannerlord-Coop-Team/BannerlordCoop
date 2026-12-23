@@ -369,7 +369,7 @@ public class TournamentDisconnectFlowTests : SyncTestBase
         TestEnvironment.ConnectRegisteredPlayer(newClient, HostControllerId);
     }
 
-    private static void Send<T>(EnvironmentInstance client, T message) where T : Common.Messaging.IMessage
+    private static void Send<T>(EnvironmentInstance client, T message) where T : Coop.Api.Messaging.IMessage
         => client.Call(() => client.Resolve<INetwork>().SendAll(message));
 
     private TournamentSessionSnapshot GetSnapshot()

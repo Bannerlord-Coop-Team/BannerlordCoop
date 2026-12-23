@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Commands;
-using Common.Messaging;
+using Coop.Api.Commands;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.CampaignService.Commands;
 using GameInterface.Services.GameDebug.Commands;

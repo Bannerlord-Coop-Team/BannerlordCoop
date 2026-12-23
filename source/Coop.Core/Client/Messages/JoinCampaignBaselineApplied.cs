@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 
 namespace Coop.Core.Client.Messages;
 

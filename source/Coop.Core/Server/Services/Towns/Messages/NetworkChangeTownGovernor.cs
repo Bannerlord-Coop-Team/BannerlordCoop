@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using ProtoBuf;
 #nullable enable
 namespace Coop.Core.Server.Services.Towns.Messages

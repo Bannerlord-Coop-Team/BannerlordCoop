@@ -1,5 +1,5 @@
 ﻿#if DEBUG
-using Common.Commands;
+using Coop.Api.Commands;
 using Missions.Battles;
 using Missions.Messages;
 using NavalDLC.Missions.Objects;

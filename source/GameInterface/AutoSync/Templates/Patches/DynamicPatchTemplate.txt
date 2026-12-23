@@ -36,7 +36,7 @@ public class {{PatchClassName}} : GenericPatches<{{PatchClassName}}, {{Declaring
             yield return ctor;
         }
 
-        foreach (var method in AccessTools.GetDeclaredMethods(typeof({{DeclaringType}})).Where(m => !m.IsAbstract))
+        foreach (var method in AccessTools.GetDeclaredMethods(typeof({{DeclaringType}})).Where(m => !m.IsAbstract && !m.ContainsGenericParameters))
         {
             yield return method;
         }

@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using ProtoBuf;
 
 namespace GameInterface.Services.UI.Messages;

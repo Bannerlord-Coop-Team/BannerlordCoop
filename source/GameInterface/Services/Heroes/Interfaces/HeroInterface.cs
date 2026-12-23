@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Serialization;
 using Common.Util;
 using GameInterface.Serialization;

@@ -1,5 +1,5 @@
 ﻿using GameInterface.Services.MapEvents;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Core.Server.Services.Save.Messages;
 using GameInterface.Services.Players;
 using Serilog;

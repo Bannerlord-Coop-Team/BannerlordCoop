@@ -1,4 +1,5 @@
 ﻿using GameInterface.AutoSync;
+using Coop.Api.AutoSync;
 using HarmonyLib;
 using NavalDLC.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Settlements.Buildings;

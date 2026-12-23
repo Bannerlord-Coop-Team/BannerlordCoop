@@ -1,5 +1,5 @@
 ﻿using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Extentions;
 using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.Education.Messages;

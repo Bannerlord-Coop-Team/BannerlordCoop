@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Messages;
 using Common.Util;
 using Coop.Core.Client.Services.SiegeEvents.Messages;

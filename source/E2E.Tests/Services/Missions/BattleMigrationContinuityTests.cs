@@ -1,6 +1,6 @@
 ﻿using System;
 using System.Linq;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.TroopSupply;

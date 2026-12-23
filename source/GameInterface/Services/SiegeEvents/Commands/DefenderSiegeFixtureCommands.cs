@@ -1,6 +1,6 @@
 ﻿using Autofac;
 using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.Messaging;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MobilePartyAIs.Patches;

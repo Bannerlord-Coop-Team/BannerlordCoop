@@ -665,7 +665,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     }
 
     /// <summary>Supply the next remaining troop from one party without consuming any other party.</summary>
-    public IAgentOriginBase SupplyOneTroopFromParty(string partyId)
+    public CoopAgentOrigin SupplyOneTroopFromParty(string partyId)
     {
         lock (gate)
         {
@@ -771,7 +771,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
 
     public void OnTroopScoreHit(UniqueTroopDescriptor descriptor, BasicCharacterObject attackedCharacter, int damage, bool isFatal, bool isTeamKill, WeaponComponentData attackerWeapon) { }
 
-    private IAgentOriginBase CreateOrigin(TroopReserveEntry entry, string partyId)
+    private CoopAgentOrigin CreateOrigin(TroopReserveEntry entry, string partyId)
     {
         if (!TryResolveCharacter(entry, out var character))
         {

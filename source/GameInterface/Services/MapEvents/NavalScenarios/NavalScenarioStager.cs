@@ -1,7 +1,7 @@
 ﻿#if DEBUG
 using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Missions;
 using GameInterface.Services.MobileParties.Extensions;

@@ -1,4 +1,4 @@
-﻿using Common.Commands;
+﻿using Coop.Api.Commands;
 using Common;
 using GameInterface.Services.PartyVisuals.Patches;
 using GameInterface.Services.ObjectManager;

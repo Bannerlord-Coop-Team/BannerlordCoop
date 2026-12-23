@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network.Messages;
 using GameInterface.Registry.Messages;
 using GameInterface.Services.Issues.Framework.Finalization;

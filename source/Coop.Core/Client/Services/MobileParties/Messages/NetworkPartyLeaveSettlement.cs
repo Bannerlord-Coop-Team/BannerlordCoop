@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using ProtoBuf;
 
 namespace Coop.Core.Client.Services.MobileParties.Messages;

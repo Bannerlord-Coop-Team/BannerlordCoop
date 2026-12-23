@@ -1,6 +1,7 @@
 ﻿using Autofac;
 using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using Common.Util;
 using GameInterface.Services.ObjectManager;
 using Serilog;

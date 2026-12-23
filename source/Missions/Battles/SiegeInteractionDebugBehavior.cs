@@ -2,7 +2,7 @@
 using Common;
 using HarmonyLib;
 using System.Reflection;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface;
 using Missions.Agents.Packets;
 using GameInterface.Services.MapEvents.Messages;

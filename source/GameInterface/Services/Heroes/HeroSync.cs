@@ -1,4 +1,5 @@
 ﻿using GameInterface.AutoSync;
+using Coop.Api.AutoSync;
 using HarmonyLib;
 using System.Collections.Generic;
 using System.Reflection;

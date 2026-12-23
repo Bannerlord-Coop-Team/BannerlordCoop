@@ -2,6 +2,7 @@
 using Common;
 using Common.Logging;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.PacketHandlers;
 using Common.Serialization;
@@ -42,6 +43,7 @@ public abstract class CommonModule : Module
 
         #region Network
         builder.RegisterType<NetworkConfig>().As<INetworkConfig>().SingleInstance();
+        builder.RegisterType<PeerTerminator>().As<IPeerTerminator>().InstancePerDependency();
         builder.RegisterGeneric(typeof(ReliableMessageBatcher<>))
             .As(typeof(IReliableMessageBatcher<>))
             .InstancePerDependency();

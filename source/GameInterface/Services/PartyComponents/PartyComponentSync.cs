@@ -1,4 +1,5 @@
 ﻿using GameInterface.AutoSync;
+using Coop.Api.AutoSync;
 
 namespace GameInterface.Services.PartyComponents;
 internal class PartyComponentSync : IAutoSync

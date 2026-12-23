@@ -1,7 +1,7 @@
 ﻿using Autofac;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.LogicStates;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Session;
 using Common.PacketHandlers;

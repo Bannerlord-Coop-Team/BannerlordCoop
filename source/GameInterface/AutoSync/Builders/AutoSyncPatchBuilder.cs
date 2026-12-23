@@ -1,5 +1,6 @@
 ﻿using GameInterface.AutoSync.Templates;
 using GameInterface.Services.ObjectManager;
+using HarmonyLib;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using System;
@@ -13,6 +14,29 @@ namespace GameInterface.AutoSync.Builders
 {
     public class AutoSyncPatchBuilder
     {
+        /// <summary>The generic collections a synced property or field can be, besides a field's <see cref="PropertyOwner{T}"/>.</summary>
+        internal static readonly IReadOnlyCollection<Type> SupportedCollections = new HashSet<Type>
+        {
+            typeof(List<>), typeof(MBList<>), typeof(Queue<>), typeof(Dictionary<,>),
+        };
+
+        /// <summary>True for a generic type definition AutoSync has a builder for.</summary>
+        internal static bool IsSupportedGeneric(Type definition, bool isField) =>
+            SupportedCollections.Contains(definition) || (isField && definition == typeof(PropertyOwner<>));
+
+        /// <summary>
+        /// Why the generated patch can't patch a target method, or null when it can. It finds the method again by name alone,
+        /// and Harmony can't patch an abstract or generic method.
+        /// </summary>
+        internal static string GetUnsupportedTargetReason(MethodInfo method)
+        {
+            if (method.IsAbstract) return "it's abstract";
+            if (method.ContainsGenericParameters) return "it's generic";
+            if (AccessTools.GetDeclaredMethods(method.DeclaringType).Count(other => other.Name == method.Name) > 1)
+                return "its class has another method with that name";
+            return null;
+        }
+
         private readonly IObjectManager objectManager;
         private readonly AutoSyncPropertyBuilder autoSyncPropertyBuilder;
         private readonly AutoSyncFieldBuilder autoSyncFieldBuilder;
@@ -79,7 +103,6 @@ namespace GameInterface.AutoSync.Builders
             {
                 var propertyInfo = propertyItem.Value;
 
-                ValidateType(propertyInfo.PropertyType);
                 usings.Add(AutoSyncUtils.GetNamespace(propertyInfo.PropertyType));
 
                 if (!propertyInfo.PropertyType.IsGenericType && !propertyInfo.PropertyType.IsArray)
@@ -128,13 +151,16 @@ namespace GameInterface.AutoSync.Builders
                     messages.AddRange(autoSyncPropertyDictionaryBuilder.GetMessages(propertyItem));
                     messageHandlers.AddRange(autoSyncPropertyDictionaryBuilder.GetSubscriptions(propertyItem));
                 }
+                else
+                {
+                    throw new NotSupportedException($"AutoSync has no builder for {propertyInfo.PropertyType}");
+                }
             }
 
             foreach (var fieldItem in dynamicRegistryItem.Fields)
             {
                 var fieldInfo = fieldItem.Value;
 
-                ValidateType(fieldInfo.FieldType);
                 usings.Add(AutoSyncUtils.GetNamespace(fieldInfo.FieldType));
                 if (!fieldInfo.FieldType.IsGenericType && !fieldInfo.FieldType.IsArray)
                 {
@@ -184,6 +210,10 @@ namespace GameInterface.AutoSync.Builders
                     transpilers.Add(autoSyncFieldPropertyOwnerBuilder.GetTranspiler(fieldItem));
                     messages.AddRange(autoSyncFieldPropertyOwnerBuilder.GetMessages(fieldItem));
                     messageHandlers.Add(autoSyncFieldPropertyOwnerBuilder.GetSubscription(fieldItem));
+                }
+                else
+                {
+                    throw new NotSupportedException($"AutoSync has no builder for {fieldInfo.FieldType}");
                 }
             }
 
@@ -258,18 +288,6 @@ namespace GameInterface.AutoSync.Builders
         private static bool IsGenericTypeOf(Type type, Type genericTypeDefinition)
         {
             return type.IsGenericType && type.GetGenericTypeDefinition() == genericTypeDefinition;
-        }
-
-        private void ValidateType(Type type)
-        {
-            Type typeToVerify;
-            // TODO:Check if this is enough or if it needs to be restricted more to List,MBList,Queue
-            if (type.IsGenericType)
-                typeToVerify = type.GetGenericArguments()[0];
-            else if (type.IsArray)
-                typeToVerify = type.GetElementType();
-            else
-                typeToVerify = type;
         }
     }
 }

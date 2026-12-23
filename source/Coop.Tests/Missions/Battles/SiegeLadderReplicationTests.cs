@@ -1,6 +1,6 @@
 ﻿using Autofac;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Tests.Utils;
 using GameInterface;
 using GameInterface.Services.MapEvents;

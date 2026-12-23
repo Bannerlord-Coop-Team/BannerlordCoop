@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Coop.Tests.Stubs;
 using GameInterface.Utils;
 using Missions;

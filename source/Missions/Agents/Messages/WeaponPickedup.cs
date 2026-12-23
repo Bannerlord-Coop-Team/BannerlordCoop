@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Missions.Agents.Packets;
 using System;
 using TaleWorlds.Core;

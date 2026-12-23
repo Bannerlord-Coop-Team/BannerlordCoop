@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Helpers;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;

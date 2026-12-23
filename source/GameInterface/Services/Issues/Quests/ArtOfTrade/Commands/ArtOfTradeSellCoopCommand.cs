@@ -1,4 +1,4 @@
-﻿using Common.Commands;
+﻿using Coop.Api.Commands;
 using Common.Network;
 using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.Inventory.Messages;

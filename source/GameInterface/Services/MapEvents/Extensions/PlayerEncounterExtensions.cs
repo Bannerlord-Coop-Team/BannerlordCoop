@@ -59,6 +59,11 @@ public static class PlayerEncounterExtensions
             playerEncounter.GetEncounteredBattleOrNull() == mapEvent;
     }
 
+    /// <summary>Checks whether the main party is attached to the battle the encounter refers to.</summary>
+    internal static bool HasAttachedMainParty(this PlayerEncounter encounter, MapEvent mapEvent) =>
+        mapEvent != null && MobileParty.MainParty?.MapEvent == mapEvent &&
+        encounter?.GetBattleOrPlayerMapEvent() == mapEvent;
+
     /// <summary>
     /// The encounter's own map event, else the battle it faces, else the main party's battle.
     /// </summary>

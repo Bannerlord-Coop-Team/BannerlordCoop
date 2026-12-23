@@ -1,7 +1,8 @@
 ﻿#if DEBUG
 using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Armies;
 using GameInterface.Services.GameState.Messages;
 using GameInterface.Services.Heroes.Enum;

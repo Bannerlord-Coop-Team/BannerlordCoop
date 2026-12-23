@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
@@ -7,6 +7,7 @@ using Missions;
 using Missions.Agents.Handlers;
 using Missions.Messages;
 using Missions.Missiles.Handlers;
+using Missions.Services.Network;
 using Moq;
 using System;
 using System.Collections.Generic;
@@ -210,6 +211,7 @@ public class CoopMissionControllerTeardownTests
                 Mock.Of<IMessageBroker>(),
                 Mock.Of<IObjectManager>(),
                 coopMissionComponent,
+                Mock.Of<IMissionContext>(),
                 MovementCadenceProfile.Battle)
         {
             this.onLeaving = onLeaving;

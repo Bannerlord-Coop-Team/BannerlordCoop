@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Services.Heroes.Enum;
 
 namespace GameInterface.Services.Heroes.Messages;

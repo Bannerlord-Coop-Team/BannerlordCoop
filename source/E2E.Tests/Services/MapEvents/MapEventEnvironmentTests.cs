@@ -1,5 +1,5 @@
 ﻿using E2E.Tests.Environment.Instance;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Logging;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.MapEvents.TroopSupply;

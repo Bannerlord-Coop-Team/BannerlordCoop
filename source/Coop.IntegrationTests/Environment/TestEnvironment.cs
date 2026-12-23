@@ -1,7 +1,7 @@
 ﻿using Common;
 using Autofac;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Serialization;
 using Common.Tests.Utils;

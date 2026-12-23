@@ -220,7 +220,8 @@ public partial class RemoteAgentActionProcessor
             {
                 if (pending.Data.Equipment.HasValue &&
                     !pending.Data.Equipment.Value.TryApplyForAction(agent)) return;
-                pending.Data.ApplyActionChannels(agent, agentVisualActionAccessor);
+                state.ObserveAppliedActions(pending.Data,
+                    pending.Data.ApplyActionChannels(agent, agentVisualActionAccessor));
             }
         }
         SetPendingPilotSeat(agentId, state, null);

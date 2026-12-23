@@ -1,5 +1,5 @@
 ﻿using Common.BattleBenchmark;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Session;
 using Common.PacketHandlers;

@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using Coop.Core.Client.Services.Heroes.Messages;
 using GameInterface.Services.Heroes.Interfaces;

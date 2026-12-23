@@ -1,5 +1,5 @@
 ﻿#if DEBUG
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.Logging;
 using GameInterface.Services.MapEvents;
 using Serilog;

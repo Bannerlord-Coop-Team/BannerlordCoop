@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.Messaging;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Utils.Commands;

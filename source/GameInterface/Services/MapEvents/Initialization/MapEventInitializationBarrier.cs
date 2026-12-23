@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Util;
@@ -331,6 +331,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
                     foreach (var party in side.Parties)
                     {
                         party.Party._mapEventSide = side;
+                        party.Party.SetVisualAsDirty();
                         tracker.AddParty(party);
                     }
 
@@ -363,7 +364,11 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         using (new AllowedThread())
         {
             if (!side._battleParties.Contains(party)) side._battleParties.Add(party);
-            if (state?.Committed != false && party.Party != null) party.Party._mapEventSide = side;
+            if (state?.Committed != false && party.Party != null)
+            {
+                party.Party._mapEventSide = side;
+                party.Party.SetVisualAsDirty();
+            }
         }
 
         if (state == null || state.Committed)

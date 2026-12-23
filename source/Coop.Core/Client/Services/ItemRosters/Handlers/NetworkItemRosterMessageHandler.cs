@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Core.Server.Services.ItemRosters.Messages;
 using GameInterface.Services.ItemObjects;
 using GameInterface.Services.ItemRosters.Messages;

@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Autofac;
 using GameInterface.Policies;
 using GameInterface.Services.Clans;

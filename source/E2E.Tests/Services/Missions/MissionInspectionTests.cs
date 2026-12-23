@@ -1,5 +1,6 @@
 ﻿#if DEBUG
 using Common.Commands;
+using Coop.Api.Commands;
 using Common.Util;
 using Missions.Diagnostics;
 using Newtonsoft.Json;
