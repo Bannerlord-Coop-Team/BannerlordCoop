@@ -42,26 +42,16 @@ public class AgentOrderPresentationTests
         var context = new OrderVoiceContext(Mock.Of<IMessageBroker>());
         Assert.False(context.IsActive);
 
-        context.Enter();
-        try
+        using (context.BeginOrder(null, null, capture: false))
         {
             Assert.True(context.IsActive);
 
-            context.Enter();
-            try
+            using (context.BeginOrder(null, null, capture: false))
             {
                 Assert.True(context.IsActive);
             }
-            finally
-            {
-                context.Exit();
-            }
 
             Assert.True(context.IsActive);
-        }
-        finally
-        {
-            context.Exit();
         }
 
         Assert.False(context.IsActive);

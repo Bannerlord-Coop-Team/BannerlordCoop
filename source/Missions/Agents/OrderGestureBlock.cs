@@ -37,13 +37,24 @@ internal static class OrderGestureBlock
         // Expected shape before the gesture block: ldarg.0; ldfld _selectedFormations; callvirt get_Count; ldc.i4.0; ble.
         // Expected shape after the gesture block: ldarg.0; ldfld _selectedFormations; callvirt GetEnumerator.
         var owner = AccessTools.Field(typeof(OrderController), nameof(OrderController.Owner));
-        if (selection == 0 || gestureStart + 1 >= gestureEnd || gestureEnd + 2 >= codes.Count
-            || codes[selection - 1].opcode != OpCodes.Ldarg_0 || !codes[selection + 1].Calls(getCount)
-            || !codes[selection + 2].LoadsConstant(0)
-            || (codes[selection + 3].opcode != OpCodes.Ble && codes[selection + 3].opcode != OpCodes.Ble_S)
-            || codes[gestureStart].opcode != OpCodes.Ldarg_0 || !codes[gestureStart + 1].LoadsField(owner)
-            || codes[gestureEnd].opcode != OpCodes.Ldarg_0 || !codes[gestureEnd + 2].Calls(getEnumerator))
-            throw new InvalidOperationException("Unexpected issuer gesture block in OrderController.PlayOrderGestures.");
+        bool boundsMatch = selection > 0
+            && gestureStart + 1 < gestureEnd
+            && gestureEnd + 2 < codes.Count;
+        bool guardMatches = boundsMatch
+            && codes[selection - 1].opcode == OpCodes.Ldarg_0
+            && codes[selection + 1].Calls(getCount)
+            && codes[selection + 2].LoadsConstant(0)
+            && (codes[selection + 3].opcode == OpCodes.Ble
+                || codes[selection + 3].opcode == OpCodes.Ble_S);
+        bool startsWithOwner = boundsMatch
+            && codes[gestureStart].opcode == OpCodes.Ldarg_0
+            && codes[gestureStart + 1].LoadsField(owner);
+        bool acknowledgmentLoopMatches = boundsMatch
+            && codes[gestureEnd].opcode == OpCodes.Ldarg_0
+            && codes[gestureEnd + 2].Calls(getEnumerator);
+        if (!boundsMatch || !guardMatches || !startsWithOwner || !acknowledgmentLoopMatches)
+            throw new InvalidOperationException(
+                $"Unexpected issuer gesture block in OrderController.PlayOrderGestures: bounds {boundsMatch}, guard {guardMatches}, owner {startsWithOwner}, acknowledgment {acknowledgmentLoopMatches}.");
 
         const int expectedActions = 8;
         const int expectedStanceReads = 6;

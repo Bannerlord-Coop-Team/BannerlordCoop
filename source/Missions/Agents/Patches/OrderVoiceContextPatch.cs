@@ -76,31 +76,39 @@ internal static class OrderVoiceContextPatch
 
     [HarmonyPatch(typeof(OrderController), nameof(OrderController.PlayFormationSelectedGesture))]
     [HarmonyPrefix]
-    private static void PlayFormationSelectedGesturePrefix() => Enter();
+    private static void PlayFormationSelectedGesturePrefix(
+        OrderController __instance, out IDisposable __state)
+    {
+        __state = null;
+        if (ContainerProvider.TryResolve<IOrderVoiceContext>(out var context))
+            __state = context.BeginOrder(__instance.Owner, null, capture: false);
+    }
 
     [HarmonyPatch(typeof(OrderController), nameof(OrderController.PlayFormationSelectedGesture))]
     [HarmonyFinalizer]
-    private static void PlayFormationSelectedGestureFinalizer() => Exit();
+    private static void PlayFormationSelectedGestureFinalizer(IDisposable __state, Exception __exception)
+    {
+        if (ContainerProvider.TryResolve<IOrderVoiceContext>(out var context))
+            context.CompleteOrder(__state, __exception);
+    }
 
     [HarmonyPatch(typeof(OrderController), nameof(OrderController.SelectAllFormations),
         new[] { typeof(Agent), typeof(bool) })]
     [HarmonyPrefix]
-    private static void SelectAllFormationsPrefix() => Enter();
+    private static void SelectAllFormationsPrefix(
+        OrderController __instance, out IDisposable __state)
+    {
+        __state = null;
+        if (ContainerProvider.TryResolve<IOrderVoiceContext>(out var context))
+            __state = context.BeginOrder(__instance.Owner, null, capture: false);
+    }
 
     [HarmonyPatch(typeof(OrderController), nameof(OrderController.SelectAllFormations),
         new[] { typeof(Agent), typeof(bool) })]
     [HarmonyFinalizer]
-    private static void SelectAllFormationsFinalizer() => Exit();
-
-    internal static void Enter()
+    private static void SelectAllFormationsFinalizer(IDisposable __state, Exception __exception)
     {
         if (ContainerProvider.TryResolve<IOrderVoiceContext>(out var context))
-            context.Enter();
-    }
-
-    internal static void Exit()
-    {
-        if (ContainerProvider.TryResolve<IOrderVoiceContext>(out var context))
-            context.Exit();
+            context.CompleteOrder(__state, __exception);
     }
 }

@@ -4,7 +4,6 @@ using Common.Util;
 using Common.Voice;
 using Missions.Agents.Messages;
 using Missions.Agents.Packets;
-using Missions.Agents.Patches;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -27,13 +26,18 @@ public sealed class OrderPresentationApplier : IOrderPresentationApplier
 
     private readonly INetworkAgentRegistry agentRegistry;
     private readonly IVoiceClock clock;
+    private readonly IAgentVisualActionAccessor visualActionAccessor;
     private readonly Dictionary<Guid, List<PendingOrderPresentation>> pendingPresentations =
         new Dictionary<Guid, List<PendingOrderPresentation>>();
 
-    public OrderPresentationApplier(INetworkAgentRegistry agentRegistry, IVoiceClock clock)
+    public OrderPresentationApplier(
+        INetworkAgentRegistry agentRegistry,
+        IVoiceClock clock,
+        IAgentVisualActionAccessor visualActionAccessor)
     {
         this.agentRegistry = agentRegistry;
         this.clock = clock;
+        this.visualActionAccessor = visualActionAccessor;
     }
 
     public void Apply(Guid agentId, OrderGestureData? gesture, string voiceTypeId, Action<Agent> playVoice)
@@ -74,39 +78,7 @@ public sealed class OrderPresentationApplier : IOrderPresentationApplier
 
     private void TryApply(PendingOrderPresentation presentation, CoopAgentInfo issuer)
     {
-        Guid id = presentation.AgentId;
-        if (clock.Milliseconds - presentation.ReceivedAtMilliseconds > RetryWindowMilliseconds)
-        {
-            Remove(presentation);
-            if (presentation.IsBound)
-                Logger.Debug("Order gesture pose retry expired for agent {AgentId} voice {VoiceTypeId}",
-                    id, presentation.VoiceTypeId);
-            else
-                Logger.Warning("Failed to find agent {AgentId} for order voice {VoiceTypeId}",
-                    id, presentation.VoiceTypeId);
-            return;
-        }
-
-        Agent agent = issuer?.Agent;
-        if (agent == null)
-        {
-            // A spawn can still arrive, but a bound order must never follow a replacement puppet.
-            if (presentation.IsBound) Remove(presentation);
-            return;
-        }
-
-        if (presentation.IsBound &&
-            (presentation.Agent != agent || presentation.AuthorityRevision != issuer.AuthorityRevision))
-        {
-            Remove(presentation);
-            return;
-        }
-
-        if (agent.Mission != Mission.Current || !agent.IsActive() || agentRegistry.IsLocallyControlled(id))
-        {
-            Remove(presentation);
-            return;
-        }
+        if (!TryResolveIssuer(presentation, issuer, out var agent)) return;
 
         bool firstDelivery = !presentation.IsBound;
         if (firstDelivery) presentation.Bind(issuer);
@@ -124,16 +96,55 @@ public sealed class OrderPresentationApplier : IOrderPresentationApplier
 
         GameThread.RunSafe(() =>
         {
-            if (playPose)
-            {
-                using (new AllowedThread())
-                    OrderGestureReplayPatch.Play(agent, gesture.Value.Order,
-                        gesture.Value.IsLeftStance);
-            }
-
             if (firstDelivery)
                 presentation.PlayVoice(agent);
+
+            if (playPose)
+                visualActionAccessor.PlayOrderGesture(agent, gesture.Value.Order,
+                    gesture.Value.IsLeftStance);
         }, context: "apply order presentation");
+    }
+
+    private bool TryResolveIssuer(
+        PendingOrderPresentation presentation,
+        CoopAgentInfo issuer,
+        out Agent agent)
+    {
+        Guid id = presentation.AgentId;
+        if (clock.Milliseconds - presentation.ReceivedAtMilliseconds > RetryWindowMilliseconds)
+        {
+            Remove(presentation);
+            if (presentation.IsBound)
+                Logger.Debug("Order gesture pose retry expired for agent {AgentId} voice {VoiceTypeId}",
+                    id, presentation.VoiceTypeId);
+            else
+                Logger.Warning("Failed to find agent {AgentId} for order voice {VoiceTypeId}",
+                    id, presentation.VoiceTypeId);
+            agent = null;
+            return false;
+        }
+
+        agent = issuer?.Agent;
+        if (agent == null)
+        {
+            // A spawn can still arrive, but a bound order must never follow a replacement puppet.
+            if (presentation.IsBound) Remove(presentation);
+            return false;
+        }
+
+        if (presentation.IsBound &&
+            (presentation.Agent != agent || presentation.AuthorityRevision != issuer.AuthorityRevision))
+        {
+            Remove(presentation);
+            return false;
+        }
+
+        if (agent.Mission != Mission.Current || !agent.IsActive() || agentRegistry.IsLocallyControlled(id))
+        {
+            Remove(presentation);
+            return false;
+        }
+        return true;
     }
 
     private void Remove(PendingOrderPresentation presentation)

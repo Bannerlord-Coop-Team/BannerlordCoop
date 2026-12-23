@@ -157,7 +157,7 @@ public class MissionModule : Module
             .SingleInstance()
             .AutoActivate();
 
-        // Each mission resolves a fresh controller, mission component and set of sync handlers.
+        // Each mission resolves a fresh controller, mission component and set of sync handlers, so no agent or registry state from a previous mission leaks into the next.
         builder.RegisterType<CoopMissionComponent>().As<ICoopMissionComponent>().InstancePerDependency();
         // Per mission component, so hull identities never leak into the next mission.
         builder.RegisterType<NetworkShipRegistry>().As<INetworkShipRegistry>().InstancePerDependency();

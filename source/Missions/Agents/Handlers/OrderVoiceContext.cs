@@ -9,8 +9,6 @@ public interface IOrderVoiceContext
 {
     bool IsActive { get; }
     IDisposable BeginOrder(Agent issuer, OrderGestureData? inputs, bool capture);
-    void Enter();
-    void Exit();
     bool TryCaptureVoice(Agent issuer, string voiceTypeId);
     void RecordAcceptance(bool accepted);
     void CompleteOrder(IDisposable scope, Exception exception);
@@ -39,16 +37,6 @@ public sealed class OrderVoiceContext : IOrderVoiceContext
         var scope = new OrderScope(this, previous, issuer, capture ? inputs : null, contextDepth, capture);
         current = capture ? scope : null;
         return scope;
-    }
-
-    public void Enter()
-    {
-        contextDepth++;
-    }
-
-    public void Exit()
-    {
-        contextDepth--;
     }
 
     public bool TryCaptureVoice(Agent issuer, string voiceTypeId)
