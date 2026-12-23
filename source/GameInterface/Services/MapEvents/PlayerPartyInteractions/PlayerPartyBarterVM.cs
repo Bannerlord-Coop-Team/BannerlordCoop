@@ -9,6 +9,9 @@ namespace GameInterface.Services.MapEvents.PlayerPartyInteractions;
 // The player trade barter screen, with lists for the Troops and Ships columns the barter prefab edits add.
 internal class PlayerPartyBarterVM : BarterVM
 {
+    // Vanilla's BarterItemVisualBrushWidget only draws the portrait for a fixed set of native type ids, and this is one of them.
+    internal const string PortraitBarterableType = "item_barterable";
+
     // Initialized before the base constructor fills the group lists, which the troop and ship groups map to.
     [DataSourceProperty]
     public MBBindingList<BarterItemVM> LeftTroopList { get; } = new MBBindingList<BarterItemVM>();

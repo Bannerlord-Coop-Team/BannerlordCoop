@@ -88,7 +88,7 @@ internal class PlayerPartyTradeOfferBuilder : IPlayerPartyTradeOfferBuilder
             var element = troop.TroopRosterElement;
             var count = Math.Min(troop.CurrentAmount, element.Number);
             if (count <= 0) continue;
-            if (!keyResolver.TryResolveTroop(troop, out var characterId)) continue;
+            if (!keyResolver.TryResolveRosterStack(troop, out var characterId)) continue;
 
             result.Add(new TroopRosterElementData(characterId, count, element.WoundedNumber, element.Xp));
         }
@@ -127,7 +127,7 @@ internal class PlayerPartyTradeOfferBuilder : IPlayerPartyTradeOfferBuilder
         {
             var count = Math.Min(stack.CurrentAmount, stack.TroopRosterElement.Number);
             if (count <= 0) continue;
-            if (!keyResolver.TryResolvePrisoners(stack, out var characterId)) continue;
+            if (!keyResolver.TryResolveRosterStack(stack, out var characterId)) continue;
 
             result.Add(new TroopRosterElementData(characterId, count, woundedNumber: 0, xp: 0));
         }

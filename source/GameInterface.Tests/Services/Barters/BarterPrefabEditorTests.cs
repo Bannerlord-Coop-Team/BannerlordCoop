@@ -39,7 +39,9 @@ public class BarterPrefabEditorTests
         }
 
         var rightSideItem = side == "Right" ? "true" : string.Empty;
-        foreach (var newToggle in new[] { toggles[1], toggles[5] })
+        var troopsToggle = toggles[listIds.IndexOf($"{side}PanelTroopsList")];
+        var shipsToggle = toggles[listIds.IndexOf($"{side}PanelShipsList")];
+        foreach (var newToggle in new[] { troopsToggle, shipsToggle })
         {
             var newList = children[children.IndexOf(newToggle) + 1];
             Assert.Equal(rightSideItem, newToggle.GetAttribute("Parameter.IsRightSideItem"));
@@ -50,6 +52,21 @@ public class BarterPrefabEditorTests
         editor.AddTroopColumn(panel);
         editor.AddShipColumn(panel);
         Assert.Equal(edited, panel.OuterXml);
+    }
+
+    [Fact]
+    public void KeepCollapseIndicatorState_InstalledToggle_LocksIndicatorState()
+    {
+        var document = new XmlDocument();
+        document.Load(Path.Combine(AppContext.BaseDirectory, "BarterToggleTuple.xml"));
+        var header = document.SelectSingleNode("//PartyHeaderToggleWidget")!;
+
+        new BarterPrefabEditor().KeepCollapseIndicatorState(header);
+
+        // Also proves the BrushWidget was replaced, not kept beside the new widget.
+        var indicator = Assert.Single(header.SelectNodes(".//*[@Id='CollapseIndicator']")!.OfType<XmlElement>());
+        Assert.Equal("ImageWidget", indicator.Name);
+        Assert.Equal("true", indicator.GetAttribute("OverrideDefaultStateSwitchingEnabled"));
     }
 
     private static void AssertColumnIndexes(XmlElement toggle, XmlElement list, int toggleIndex)

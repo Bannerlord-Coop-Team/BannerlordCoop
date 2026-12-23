@@ -22,8 +22,8 @@ public interface IBarterPrefabEditor : IGameAbstraction
 
 public class BarterPrefabEditor : IBarterPrefabEditor
 {
-    public const string TroopListIdSuffix = "PanelTroopsList";
-    public const string ShipListIdSuffix = "PanelShipsList";
+    private const string TroopListIdSuffix = "PanelTroopsList";
+    private const string ShipListIdSuffix = "PanelShipsList";
 
     // Vanilla's barter screen spaces each column's gamepad indexes this far apart.
     public const int ColumnIndexStep = 1000;

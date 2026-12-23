@@ -107,6 +107,7 @@ internal class PlayerPartyBarterDialogButtonsPatches
 [HarmonyPatch(typeof(PartyHeaderToggleWidget))]
 internal class PlayerPartyBarterHeaderTogglePatches
 {
+    // A player trade hides every category the trader has nothing in, vanilla's included.
     [HarmonyPatch("UpdateSize")]
     [HarmonyPostfix]
     static void UpdateSizePostfix(PartyHeaderToggleWidget __instance)

@@ -53,14 +53,14 @@ internal class PlayerPartyTradeOfferResolver : IPlayerPartyTradeOfferResolver
                     offeredItems.TryGetValue(GetItemKey(itemKey), out var itemAmount);
                     yield return (item, itemAmount);
                     break;
-                case PlayerPartyTroopBarterable troop when keyResolver.TryResolveTroop(troop, out var troopId):
+                case PlayerPartyTroopBarterable troop when keyResolver.TryResolveRosterStack(troop, out var troopId):
                     offeredTroops.TryGetValue(troopId, out var troopAmount);
                     yield return (item, troopAmount);
                     break;
                 case TransferPrisonerBarterable prisoner when keyResolver.TryResolvePrisoner(prisoner, out var prisonerId):
                     yield return (item, offeredPrisoners.ContainsKey(prisonerId) ? 1 : 0);
                     break;
-                case PlayerPartyPrisonerBarterable prisoners when keyResolver.TryResolvePrisoners(prisoners, out var prisonersId):
+                case PlayerPartyPrisonerBarterable prisoners when keyResolver.TryResolveRosterStack(prisoners, out var prisonersId):
                     offeredPrisoners.TryGetValue(prisonersId, out var prisonersAmount);
                     yield return (item, prisonersAmount);
                     break;

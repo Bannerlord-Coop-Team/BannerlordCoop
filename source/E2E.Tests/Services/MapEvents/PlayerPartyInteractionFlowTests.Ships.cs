@@ -160,8 +160,8 @@ public partial class PlayerPartyInteractionFlowTests
             Server.GetRegisteredObject<Ship>(shipIds[1]).IsUsedByQuest = true;
 
             var barterData = new BarterData(initiatorParty.LeaderHero, responderParty.LeaderHero, initiatorParty, responderParty, null, 0, false);
-            InvokeAddBarterGroups(barterData);
-            InvokeAddPartyBarterables(barterData, initiatorParty.LeaderHero, responderParty.LeaderHero, initiatorParty, responderParty);
+            PlayerPartyInteractionHandler.AddBarterGroups(barterData);
+            PlayerPartyInteractionHandler.AddPartyBarterables(barterData, initiatorParty.LeaderHero, responderParty.LeaderHero, initiatorParty, responderParty);
 
             var offered = Assert.Single(barterData.GetBarterables().OfType<PlayerPartyShipBarterable>());
             Assert.Same(tradeableShip, offered.Ship);

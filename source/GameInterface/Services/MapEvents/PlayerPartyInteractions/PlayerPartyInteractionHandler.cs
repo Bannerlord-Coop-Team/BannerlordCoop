@@ -1898,7 +1898,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         BarterManager.Instance.BeginPlayerBarter(barterData);
     }
 
-    private static void AddBarterGroups(BarterData barterData)
+    internal static void AddBarterGroups(BarterData barterData)
     {
         barterData.AddBarterGroup(new FiefBarterGroup());
         barterData.AddBarterGroup(new PlayerPartyTroopBarterGroup());
@@ -1910,7 +1910,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         barterData.AddBarterGroup(new GoldBarterGroup());
     }
 
-    private static void AddPartyBarterables(
+    internal static void AddPartyBarterables(
         BarterData barterData,
         Hero ownerHero,
         Hero otherHero,

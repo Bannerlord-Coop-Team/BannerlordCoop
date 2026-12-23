@@ -34,8 +34,8 @@ public partial class PlayerPartyInteractionFlowTests
             initiatorParty.PrisonRoster.AddToCounts(Server.GetRegisteredObject<Hero>(prisonerHeroId).CharacterObject, 1);
 
             var barterData = new BarterData(initiatorParty.LeaderHero, responderParty.LeaderHero, initiatorParty, responderParty, null, 0, false);
-            InvokeAddBarterGroups(barterData);
-            InvokeAddPartyBarterables(barterData, initiatorParty.LeaderHero, responderParty.LeaderHero, initiatorParty, responderParty);
+            PlayerPartyInteractionHandler.AddBarterGroups(barterData);
+            PlayerPartyInteractionHandler.AddPartyBarterables(barterData, initiatorParty.LeaderHero, responderParty.LeaderHero, initiatorParty, responderParty);
 
             var stack = Assert.Single(barterData.GetBarterables().OfType<PlayerPartyPrisonerBarterable>());
             Assert.Same(prisonerTroop, stack.TroopRosterElement.Character);

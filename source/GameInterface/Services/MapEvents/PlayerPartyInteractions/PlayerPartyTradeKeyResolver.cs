@@ -11,14 +11,11 @@ internal interface IPlayerPartyTradeKeyResolver
     // An item stack by its item and modifier ids, so stacks that differ only by modifier stay apart.
     bool TryResolveItem(ItemBarterable item, out ItemObjectData key);
 
-    // A troop stack by its character's handle.
-    bool TryResolveTroop(PlayerPartyTroopBarterable troop, out uint characterId);
+    // A troop or regular prisoner stack by its character's handle, the same key space as hero prisoners.
+    bool TryResolveRosterStack(PlayerPartyRosterStackBarterable stack, out uint characterId);
 
     // A prisoner by the handle of the prisoner hero's character.
     bool TryResolvePrisoner(TransferPrisonerBarterable prisoner, out uint characterId);
-
-    // A regular prisoner stack by its character's handle, the same key space as hero prisoners.
-    bool TryResolvePrisoners(PlayerPartyPrisonerBarterable prisoners, out uint characterId);
 
     // A fief by its settlement's id.
     bool TryResolveFief(FiefBarterable fief, out string settlementId);
@@ -55,14 +52,11 @@ internal class PlayerPartyTradeKeyResolver : IPlayerPartyTradeKeyResolver
         return true;
     }
 
-    public bool TryResolveTroop(PlayerPartyTroopBarterable troop, out uint characterId)
-        => objectManager.TryGetHandleWithLogging(troop.TroopRosterElement.Character, out characterId);
+    public bool TryResolveRosterStack(PlayerPartyRosterStackBarterable stack, out uint characterId)
+        => objectManager.TryGetHandleWithLogging(stack.TroopRosterElement.Character, out characterId);
 
     public bool TryResolvePrisoner(TransferPrisonerBarterable prisoner, out uint characterId)
         => objectManager.TryGetHandleWithLogging(prisoner._prisonerCharacter?.CharacterObject, out characterId);
-
-    public bool TryResolvePrisoners(PlayerPartyPrisonerBarterable prisoners, out uint characterId)
-        => objectManager.TryGetHandleWithLogging(prisoners.TroopRosterElement.Character, out characterId);
 
     public bool TryResolveFief(FiefBarterable fief, out string settlementId)
         => objectManager.TryGetIdWithLogging(fief.TargetSettlement, out settlementId);

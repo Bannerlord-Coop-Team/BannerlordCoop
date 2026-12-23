@@ -25,29 +25,26 @@ internal static class BarterPrefabPatches
     [HarmonyPrefix]
     public static void LoadTemplatePrefix(XmlNode node)
     {
-        var isItemVisual = node.Name == "BarterItemVisualBrushWidget";
-        var isHeaderToggle = node.Name == "PartyHeaderToggleWidget";
-        if (!isItemVisual && !isHeaderToggle && node.Name != "ListPanel") return;
+        if (node.Name is not ("BarterItemVisualBrushWidget" or "PartyHeaderToggleWidget" or "ListPanel")) return;
         if (!ContainerProvider.TryResolve<IPlayerPartyTradeContext>(out var trade)) return;
 
         // Other barter screens can also load XML when generated prefabs are unavailable, so only edit for player trades.
         if (!trade.IsActive) return;
         if (!ContainerProvider.TryResolve<IBarterPrefabEditor>(out var editor)) return;
 
-        if (isItemVisual)
+        switch (node.Name)
         {
-            editor.AddSpousePortrait(node);
-            if (ModInformation.IsNavalEnabled) editor.AddShipThumbnail(node);
-            return;
+            case "BarterItemVisualBrushWidget":
+                editor.AddSpousePortrait(node);
+                if (ModInformation.IsNavalEnabled) editor.AddShipThumbnail(node);
+                break;
+            case "PartyHeaderToggleWidget":
+                editor.KeepCollapseIndicatorState(node);
+                break;
+            case "ListPanel":
+                editor.AddTroopColumn(node);
+                if (ModInformation.IsNavalEnabled) editor.AddShipColumn(node);
+                break;
         }
-
-        if (isHeaderToggle)
-        {
-            editor.KeepCollapseIndicatorState(node);
-            return;
-        }
-
-        editor.AddTroopColumn(node);
-        if (ModInformation.IsNavalEnabled) editor.AddShipColumn(node);
     }
 }

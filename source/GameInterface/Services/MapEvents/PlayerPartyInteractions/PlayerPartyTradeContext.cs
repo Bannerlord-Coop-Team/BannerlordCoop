@@ -228,7 +228,7 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
                     break;
                 case TransferPrisonerBarterable:
                     // Vanilla's prisoner type shows a generic icon, and the item type shows the portrait.
-                    items[i].BarterableType = "item_barterable";
+                    items[i].BarterableType = PlayerPartyBarterVM.PortraitBarterableType;
                     break;
             }
         }
