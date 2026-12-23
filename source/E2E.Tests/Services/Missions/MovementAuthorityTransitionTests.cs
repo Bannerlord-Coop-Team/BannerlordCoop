@@ -1,4 +1,4 @@
-using Coop.Api.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network;
 using Common.Serialization;
 using Common.PacketHandlers;

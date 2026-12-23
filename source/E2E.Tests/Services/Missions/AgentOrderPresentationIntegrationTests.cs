@@ -267,6 +267,29 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void FormationSelection_SendsOneCalloutWithoutAnOrderGesture()
+    {
+        RunScenario((context, harmony) =>
+        {
+            PatchVoiceBoundary(harmony);
+            var issuer = context.Spawn("peer", out _, out var id);
+            context.Mission.MainAgent = issuer;
+            var formation = ObjectHelper.SkipConstructor<Formation>();
+            formation._logicalClass = FormationClass.Infantry;
+            AccessTools.Field(typeof(Formation), nameof(Formation._logicalClassCounts)).SetValue(formation, new[] { 1 });
+
+            OrderController.PlayFormationSelectedGesture(formation, issuer);
+            context.Component.AgentVoiceHandler.PollVoices();
+
+            var voice = Assert.Single(context.Network.NetworkSentMessages.GetMessages<NetworkAgentVoicePlayed>());
+            Assert.Equal(id, voice.AgentId);
+            Assert.Equal(SkinVoiceManager.VoiceType.Infantry.TypeID, voice.VoiceTypeId);
+            Assert.Null(voice.Gesture);
+            Assert.False(context.Instance.Resolve<IOrderVoiceContext>().IsActive);
+        });
+    }
+
+    [Fact]
     public void FailedOrder_RestoresTheVoiceContextWithoutPublishing()
     {
         RunScenario((context, harmony) =>

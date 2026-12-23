@@ -5,23 +5,26 @@ using TaleWorlds.MountAndBlade;
 
 namespace Missions.Agents.Handlers;
 
+public interface IOrderScope : IDisposable
+{
+    void Complete(Exception exception);
+}
+
 public interface IOrderVoiceContext
 {
     bool IsActive { get; }
-    IDisposable BeginOrder(Agent issuer, OrderGestureData? inputs, bool capture);
+    IOrderScope BeginOrder(Agent issuer, OrderGestureData? inputs);
+    IOrderScope BeginUncapturedScope();
     bool TryCaptureVoice(Agent issuer, string voiceTypeId);
     void RecordAcceptance(bool accepted);
-    void CompleteOrder(IDisposable scope, Exception exception);
 }
 
 /// <summary>Holds one vanilla order's voice and accepted gesture while its nested calls run.</summary>
 public sealed class OrderVoiceContext : IOrderVoiceContext
 {
-    private int contextDepth;
-
-    private OrderScope current;
-
     private readonly IMessageBroker messageBroker;
+    private int contextDepth;
+    private OrderScope current;
 
     public OrderVoiceContext(IMessageBroker messageBroker)
     {
@@ -30,20 +33,24 @@ public sealed class OrderVoiceContext : IOrderVoiceContext
 
     public bool IsActive => contextDepth > 0;
 
-    public IDisposable BeginOrder(Agent issuer, OrderGestureData? inputs, bool capture)
+    public IOrderScope BeginOrder(Agent issuer, OrderGestureData? inputs)
     {
-        OrderScope previous = current;
-        contextDepth++;
-        var scope = new OrderScope(this, previous, issuer, capture ? inputs : null, contextDepth, capture);
-        current = capture ? scope : null;
+        var scope = new OrderScope(this, issuer, inputs);
+        current = scope;
+        return scope;
+    }
+
+    public IOrderScope BeginUncapturedScope()
+    {
+        var scope = new OrderScope(this, null, null);
+        // Keep formation callouts active without capturing them for an outer order.
+        current = null;
         return scope;
     }
 
     public bool TryCaptureVoice(Agent issuer, string voiceTypeId)
     {
-        // Nested order calls get their own scope. Only MakeVoice at this exact depth belongs to this order.
-        if (current == null || current.Issuer != issuer || current.Depth != contextDepth)
-            return false;
+        if (current == null || current.Issuer != issuer) return false;
 
         current.VoiceTypeId = voiceTypeId;
         return true;
@@ -55,53 +62,40 @@ public sealed class OrderVoiceContext : IOrderVoiceContext
             current.Accepted = true;
     }
 
-    public void CompleteOrder(IDisposable scope, Exception exception)
-    {
-        if (!(scope is OrderScope order)) return;
-
-        order.Dispose();
-        if (exception != null || !order.Capture ||
-            (order.VoiceTypeId == null && !order.Gesture.HasValue))
-            return;
-
-        messageBroker.Publish(order.Issuer,
-            new AgentOrderPresented(order.Issuer, order.VoiceTypeId, order.Gesture));
-    }
-
-    private sealed class OrderScope : IDisposable
+    private sealed class OrderScope : IOrderScope
     {
         private readonly OrderVoiceContext context;
+        private readonly OrderScope previous;
+        private readonly OrderGestureData? inputs;
         private bool disposed;
-        internal OrderScope Previous { get; }
         internal Agent Issuer { get; }
-        internal int Depth { get; }
-        internal bool Capture { get; }
-        internal OrderGestureData? Inputs { get; }
         internal bool Accepted { get; set; }
         internal string VoiceTypeId { get; set; }
-        internal OrderGestureData? Gesture => Accepted ? Inputs : null;
 
-        internal OrderScope(
-            OrderVoiceContext context,
-            OrderScope previous,
-            Agent issuer,
-            OrderGestureData? inputs,
-            int depth,
-            bool capture)
+        internal OrderScope(OrderVoiceContext context, Agent issuer, OrderGestureData? inputs)
         {
             this.context = context;
-            Previous = previous;
+            previous = context.current;
+            context.contextDepth++;
             Issuer = issuer;
-            Inputs = inputs;
-            Depth = depth;
-            Capture = capture;
+            this.inputs = inputs;
+        }
+
+        public void Complete(Exception exception)
+        {
+            if (disposed) return;
+            Dispose();
+            var gesture = Accepted ? inputs : null;
+            if (exception != null || (VoiceTypeId == null && !gesture.HasValue)) return;
+
+            context.messageBroker.Publish(Issuer, new AgentOrderPresented(Issuer, VoiceTypeId, gesture));
         }
 
         public void Dispose()
         {
             if (disposed) return;
             disposed = true;
-            context.current = Previous;
+            context.current = previous;
             context.contextDepth--;
         }
     }

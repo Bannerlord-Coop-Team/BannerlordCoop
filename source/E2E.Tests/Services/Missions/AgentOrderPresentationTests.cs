@@ -1,10 +1,8 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment.MockEngine;
 using HarmonyLib;
-using Moq;
 using Missions.Agents.Handlers;
 using Missions.Agents.Patches;
-using Coop.Api.Messaging;
 using System;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
@@ -34,27 +32,6 @@ public class AgentOrderPresentationTests
     public void IsOrderGesture_RejectsUnrelatedActions(string? actionName)
     {
         Assert.False(AgentActionHandler.IsOrderGesture(actionName));
-    }
-
-    [Fact]
-    public void OrderVoiceContext_TracksNestedCalls()
-    {
-        var context = new OrderVoiceContext(Mock.Of<IMessageBroker>());
-        Assert.False(context.IsActive);
-
-        using (context.BeginOrder(null, null, capture: false))
-        {
-            Assert.True(context.IsActive);
-
-            using (context.BeginOrder(null, null, capture: false))
-            {
-                Assert.True(context.IsActive);
-            }
-
-            Assert.True(context.IsActive);
-        }
-
-        Assert.False(context.IsActive);
     }
 
     [Fact]

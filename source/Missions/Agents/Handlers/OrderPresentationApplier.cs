@@ -11,7 +11,7 @@ using TaleWorlds.MountAndBlade;
 
 namespace Missions.Agents.Handlers;
 
-public interface IOrderPresentationApplier : IDisposable
+public interface IOrderPresentationApplier
 {
     void Apply(Guid agentId, OrderGestureData? gesture, string voiceTypeId, Action<Agent> playVoice);
     void RetryOrderPresentation(CoopAgentInfo issuer);
@@ -152,11 +152,6 @@ public sealed class OrderPresentationApplier : IOrderPresentationApplier
         if (!pendingPresentations.TryGetValue(presentation.AgentId, out var entries)) return;
         entries.Remove(presentation);
         if (entries.Count == 0) pendingPresentations.Remove(presentation.AgentId);
-    }
-
-    public void Dispose()
-    {
-        pendingPresentations.Clear();
     }
 
     private sealed class PendingOrderPresentation

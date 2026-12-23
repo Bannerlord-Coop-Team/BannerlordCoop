@@ -1,4 +1,4 @@
-using Common;
+﻿using Common;
 using Autofac;
 using Coop.Api.Messaging;
 using Common.Network;

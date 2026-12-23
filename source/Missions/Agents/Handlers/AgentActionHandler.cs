@@ -406,7 +406,7 @@ public class AgentActionHandler : IAgentActionHandler
         bool action0Changed = !hadState || state.Action0 != actionChannels.Channel0.Index;
         bool action1Changed = !hadState || state.Action1 != actionChannels.Channel1.Index;
         bool isOrderIssuer = agent == Mission.Current.MainAgent;
-        bool orderGesture = IsOrderGestureOwnedByVoice(isOrderIssuer, actionChannels);
+        bool orderGesture = AgentActionData.IsVoiceOwnedOrderGesture(agent, actionChannels);
         bool action0Discrete = IsDiscreteAction(actionChannels.Channel0);
         bool action1Discrete = IsDiscreteAction(actionChannels.Channel1);
 
@@ -591,8 +591,7 @@ public class AgentActionHandler : IAgentActionHandler
             equipment,
             omittedGuardChannel,
             footLocomotion,
-            crouchMode,
-            omitOrderGesture: orderGesture);
+            crouchMode);
         // A settled guard omission can leave the previous replicated pose installed.
         if (omittedGuardChannel != 0)
             state.HasPublishedAction0 = actionData.PublishesActionOn(0);
@@ -686,8 +685,7 @@ public class AgentActionHandler : IAgentActionHandler
                     capturedEquipment: hasEquipment ? equipment : null,
                     omittedGuardChannel: omittedGuardChannel,
                     footLocomotion: footLocomotion,
-                    crouchMode: crouchMode,
-                    omitOrderGesture: IsOrderGestureOwnedByVoice(agent == Mission.Current.MainAgent, actionChannels));
+                    crouchMode: crouchMode);
                 // Catch-up reaches only the joiner, so only a broadcast can clear an override for every peer.
                 state.HasPublishedAction0 |= snapshot.PublishesActionOn(0);
                 state.HasPublishedAction1 |= snapshot.PublishesActionOn(1);
@@ -1057,9 +1055,6 @@ public class AgentActionHandler : IAgentActionHandler
     // Ranged siege use is also Other; recognize its actions without publishing ordinary locomotion.
     private static bool IsDiscreteAction(AgentActionData.ActionChannel action) =>
         IsDiscreteActionType(action.Type) || AgentActionData.IsRangedSiegeUsageAction(action.Index);
-
-    private static bool IsOrderGestureOwnedByVoice(bool isMainAgent, AgentActionData.ActionChannels actions) =>
-        isMainAgent && AgentActionData.IsVoiceReplayedOrderGestureAction(actions.Channel1.Index);
 
     private static bool IsDiscreteActionType(Agent.ActionCodeType type) =>
         type != Agent.ActionCodeType.Other && type != Agent.ActionCodeType.Idle;

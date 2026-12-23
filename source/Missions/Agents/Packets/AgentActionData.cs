@@ -99,7 +99,10 @@ namespace Missions.Agents.Packets
             actionCode >= 0
             && NameCache.Describe(actionCode, GetActionNameWithCode(actionCode))?.IsOrderGesture == true;
 
-        internal static bool IsVoiceReplayedOrderGestureAction(int actionCode) =>
+        internal static bool IsVoiceOwnedOrderGesture(Agent agent, ActionChannels channels) =>
+            agent == Mission.Current?.MainAgent && IsVoiceReplayedOrderGestureAction(channels.Channel1.Index);
+
+        private static bool IsVoiceReplayedOrderGestureAction(int actionCode) =>
             actionCode >= 0 && OrderGestureBlock.OwnsGesture(GetActionNameWithCode(actionCode));
 
         internal static bool IsFootLocomotionAction(int actionCode) =>
@@ -510,8 +513,7 @@ namespace Missions.Agents.Packets
             AgentEquipmentData? capturedEquipment,
             int omittedGuardChannel = -1,
             FootLocomotionChannels footLocomotion = FootLocomotionChannels.None,
-            bool? crouchMode = null,
-            bool omitOrderGesture = false)
+            bool? crouchMode = null)
         {
             Equipment = capturedEquipment;
             bool isPlayerControlled =
@@ -537,7 +539,7 @@ namespace Missions.Agents.Packets
 
             bool hasGuardReaction = guardReactionChannel >= 0 && guardReactionChannel <= 1;
             UsesNativeGuardPose = !hasGuardReaction && omittedGuardChannel >= 0;
-            OrderGestureOmitted = omitOrderGesture;
+            OrderGestureOmitted = IsVoiceOwnedOrderGesture(agent, actionChannels);
             var (guardActionChannel, guardPresentationChannel) = SelectGuardChannels(
                 actionChannels, agent.HasMount, hasGuardReaction ? guardReactionChannel : omittedGuardChannel);
             GuardPresentationChannelWire = guardPresentationChannel + 1;
@@ -938,7 +940,7 @@ namespace Missions.Agents.Packets
         public AgentPilotSeatData? PilotSeat { get; private set; }
 
         // Bits 1 and 2 identify channels left to movement, bit 4 marks captured foot state. Three bits do not fit
-        // in the two free StateFlags bits, and older senders leave this field at zero.
+        // in the remaining StateFlags bit, and older senders leave this field at zero.
         [ProtoMember(19)]
         private byte FootState { get; set; }
 

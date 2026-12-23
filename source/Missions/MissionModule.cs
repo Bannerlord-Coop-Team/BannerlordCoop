@@ -1,4 +1,4 @@
-using Autofac;
+﻿using Autofac;
 using Common;
 using Common.BattleBenchmark;
 using Coop.Api.Commands;
@@ -345,9 +345,10 @@ public class MissionModule : Module
         builder.RegisterType<OrderPresentationApplier>()
             .As<IOrderPresentationApplier>()
             .InstancePerLifetimeScope();
+        // Voice and gesture patches resolve the same order scope from the session container.
         builder.RegisterType<OrderVoiceContext>()
             .As<IOrderVoiceContext>()
-            .InstancePerLifetimeScope();
+            .SingleInstance();
         builder.RegisterType<AgentVoiceHandler>().As<IAgentVoiceHandler>().InstancePerDependency();
         builder.RegisterType<WeaponDropWorldItemSpawner>()
             .As<IWeaponDropWorldItemSpawner>()

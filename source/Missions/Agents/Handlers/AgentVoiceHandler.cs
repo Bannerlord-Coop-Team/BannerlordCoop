@@ -1,4 +1,4 @@
-using Common;
+﻿using Common;
 using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Util;

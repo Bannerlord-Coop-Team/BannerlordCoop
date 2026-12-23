@@ -1,4 +1,4 @@
-using HarmonyLib;
+﻿using HarmonyLib;
 using Common.Util;
 using Missions.Agents;
 using GameInterface;
@@ -8,6 +8,7 @@ using Missions.Agents.Packets;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Reflection.Emit;
 using TaleWorlds.MountAndBlade;
 
@@ -24,7 +25,7 @@ internal static class OrderVoiceContextPatch
     [HarmonyPatch(typeof(OrderController), nameof(OrderController.PlayOrderGestures))]
     [HarmonyPrefix]
     private static void PlayOrderGesturesPrefix(OrderController __instance, OrderType orderType,
-        out IDisposable __state)
+        out IOrderScope __state)
     {
         __state = null;
         if (!ContainerProvider.TryResolve<IOrderVoiceContext>(out var context)) return;
@@ -35,11 +36,17 @@ internal static class OrderVoiceContextPatch
             && issuer == Mission.Current?.MainAgent
             && ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry)
             && registry.IsLocallyControlled(issuer);
+        if (!capture)
+        {
+            __state = context.BeginUncapturedScope();
+            return;
+        }
+
         OrderGestureData? inputs = null;
-        if (capture && AgentEquipmentData.TryReadWieldedWeaponClass(issuer, out var weapon))
+        if (AgentEquipmentData.TryReadWieldedWeaponClass(issuer, out var weapon))
             inputs = new OrderGestureData(orderType, weapon, issuer.HasMount, issuer.GetIsLeftStance());
 
-        __state = context.BeginOrder(issuer, inputs, capture);
+        __state = context.BeginOrder(issuer, inputs);
     }
 
     [HarmonyPatch(typeof(OrderController), nameof(OrderController.PlayOrderGestures))]
@@ -62,11 +69,8 @@ internal static class OrderVoiceContextPatch
 
     [HarmonyPatch(typeof(OrderController), nameof(OrderController.PlayOrderGestures))]
     [HarmonyFinalizer]
-    private static void PlayOrderGesturesFinalizer(IDisposable __state, Exception __exception)
-    {
-        if (ContainerProvider.TryResolve<IOrderVoiceContext>(out var context))
-            context.CompleteOrder(__state, __exception);
-    }
+    private static void PlayOrderGesturesFinalizer(IOrderScope __state, Exception __exception) =>
+        __state?.Complete(__exception);
 
     private static void RecordAcceptance(bool accepted)
     {
@@ -74,41 +78,26 @@ internal static class OrderVoiceContextPatch
             context.RecordAcceptance(accepted);
     }
 
-    [HarmonyPatch(typeof(OrderController), nameof(OrderController.PlayFormationSelectedGesture))]
-    [HarmonyPrefix]
-    private static void PlayFormationSelectedGesturePrefix(
-        OrderController __instance, out IDisposable __state)
+    [HarmonyPatch]
+    [HarmonyPatchCategory(MissionModule.AgentVoicePatchCategory)]
+    private static class FormationSelection
     {
-        __state = null;
-        if (ContainerProvider.TryResolve<IOrderVoiceContext>(out var context))
-            __state = context.BeginOrder(__instance.Owner, null, capture: false);
-    }
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(OrderController), nameof(OrderController.PlayFormationSelectedGesture));
+            yield return AccessTools.Method(typeof(OrderController), nameof(OrderController.SelectAllFormations),
+                new[] { typeof(Agent), typeof(bool) });
+        }
 
-    [HarmonyPatch(typeof(OrderController), nameof(OrderController.PlayFormationSelectedGesture))]
-    [HarmonyFinalizer]
-    private static void PlayFormationSelectedGestureFinalizer(IDisposable __state, Exception __exception)
-    {
-        if (ContainerProvider.TryResolve<IOrderVoiceContext>(out var context))
-            context.CompleteOrder(__state, __exception);
-    }
+        [HarmonyPrefix]
+        private static void Prefix(out IDisposable __state)
+        {
+            __state = ContainerProvider.TryResolve<IOrderVoiceContext>(out var context)
+                ? context.BeginUncapturedScope()
+                : null;
+        }
 
-    [HarmonyPatch(typeof(OrderController), nameof(OrderController.SelectAllFormations),
-        new[] { typeof(Agent), typeof(bool) })]
-    [HarmonyPrefix]
-    private static void SelectAllFormationsPrefix(
-        OrderController __instance, out IDisposable __state)
-    {
-        __state = null;
-        if (ContainerProvider.TryResolve<IOrderVoiceContext>(out var context))
-            __state = context.BeginOrder(__instance.Owner, null, capture: false);
-    }
-
-    [HarmonyPatch(typeof(OrderController), nameof(OrderController.SelectAllFormations),
-        new[] { typeof(Agent), typeof(bool) })]
-    [HarmonyFinalizer]
-    private static void SelectAllFormationsFinalizer(IDisposable __state, Exception __exception)
-    {
-        if (ContainerProvider.TryResolve<IOrderVoiceContext>(out var context))
-            context.CompleteOrder(__state, __exception);
+        [HarmonyFinalizer]
+        private static void Finalizer(IDisposable __state) => __state?.Dispose();
     }
 }
