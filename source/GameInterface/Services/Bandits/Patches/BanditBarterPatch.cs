@@ -143,6 +143,7 @@ internal static class BanditBarterPatch
 
         if (encounterIsActive)
         {
+            bool keepSettlement = PlayerEncounter.InsideSettlement;
             PlayerEncounter.LeaveEncounter = true;
             if (Campaign.Current?.ConversationManager?.IsConversationInProgress == true)
             {
@@ -155,6 +156,10 @@ internal static class BanditBarterPatch
                     // The authoritative result has already closed the barter UI.
                 }
             }
+
+            // Complete the encounter now so vanilla's default Finish() does not force the party out.
+            if (PlayerEncounter.Current != null)
+                PlayerEncounter.Finish(forcePlayerOutFromSettlement: !keepSettlement);
         }
 
         MBInformationManager.AddQuickInformation(GameTexts.FindText("str_offer_accepted"));
