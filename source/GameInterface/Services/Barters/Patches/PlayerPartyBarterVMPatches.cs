@@ -115,9 +115,6 @@ internal class PlayerPartyBarterHeaderTogglePatches
         if (!trade.IsActive) return;
         if (__instance?.ListPanel == null) return;
         if (__instance.ListPanel.ChildCount != 0) return;
-        var listId = __instance.ListPanel.Id ?? string.Empty;
-        var isPlayerTradeColumn = listId.Contains("Diplomatic") || listId.EndsWith(BarterPrefabEditor.ShipListIdSuffix);
-        if (!isPlayerTradeColumn) return;
 
         __instance.IsVisible = false;
         __instance.ListPanel.IsVisible = false;
