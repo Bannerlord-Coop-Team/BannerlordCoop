@@ -53,7 +53,7 @@ public partial class BattleBlockingSyncTests
     }
 
     [Fact]
-    public void FootActionPackets_OmittedGuardKeepsThePendingAttackRelease()
+    public void FootRelease_OmittedGuardKeepsPendingAttackRelease_ThenRearmsGuard()
     {
         RunFootActionDelivery(combatChannel: 1,
             (handler, mirror) =>

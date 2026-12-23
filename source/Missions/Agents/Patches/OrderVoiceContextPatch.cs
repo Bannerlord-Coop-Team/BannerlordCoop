@@ -1,10 +1,12 @@
 ﻿using HarmonyLib;
+using Common.Logging;
 using Common.Util;
 using Missions.Agents;
 using GameInterface;
 using Missions.Agents.Handlers;
 using Missions.Agents.Messages;
 using Missions.Agents.Packets;
+using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -22,6 +24,8 @@ namespace Missions.Agents.Patches;
 [HarmonyPatchCategory(MissionModule.AgentVoicePatchCategory)]
 internal static class OrderVoiceContextPatch
 {
+    private static readonly ILogger Logger = LogManager.GetLogger(typeof(OrderVoiceContextPatch));
+
     [HarmonyPatch(typeof(OrderController), nameof(OrderController.PlayOrderGestures))]
     [HarmonyPrefix]
     private static void PlayOrderGesturesPrefix(OrderController __instance, OrderType orderType,
@@ -45,6 +49,8 @@ internal static class OrderVoiceContextPatch
         OrderGestureData? inputs = null;
         if (AgentEquipmentData.TryReadWieldedWeaponClass(issuer, out var weapon))
             inputs = new OrderGestureData(orderType, weapon, issuer.HasMount, issuer.GetIsLeftStance());
+        else
+            Logger.Debug("Could not read wielded weapon class for order {OrderType} from issuer {Issuer}", orderType, issuer);
 
         __state = context.BeginOrder(issuer, inputs);
     }
