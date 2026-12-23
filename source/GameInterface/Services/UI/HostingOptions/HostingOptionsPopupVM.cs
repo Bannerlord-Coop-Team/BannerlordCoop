@@ -54,7 +54,10 @@ public class HostingOptionsPopupVM : ViewModel
         get => doNotShowAgain;
         set
         {
-            if (doNotShowAgain == value) return;
+            if (doNotShowAgain == value)
+            {
+                return;
+            }
 
             doNotShowAgain = value;
             OnPropertyChangedWithValue(value, nameof(DoNotShowAgain));

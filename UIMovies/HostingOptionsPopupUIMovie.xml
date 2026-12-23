@@ -33,7 +33,7 @@
                                     Brush="Clan.TabControl.Text" Brush.FontSize="30"
                                     Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center"
                                     Text="@RentalTitleText"/>
-                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="104" MarginBottom="14"
+                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="84" MarginBottom="12"
                                     Brush="Clan.TabControl.Text" Brush.FontSize="22"
                                     Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center"
                                     Text="@RentalText"/>
@@ -42,7 +42,7 @@
                                          Command.Click="ActionRentServer" Parameter.Text="@RentalButtonText"/>
                       </Children>
                     </ListPanel>
-                    <Widget WidthSizePolicy="Fixed" SuggestedWidth="2" HeightSizePolicy="Fixed" SuggestedHeight="210"
+                    <Widget WidthSizePolicy="Fixed" SuggestedWidth="3" HeightSizePolicy="Fixed" SuggestedHeight="190"
                             VerticalAlignment="Center" Sprite="BlankWhiteSquare_9" Color="#6E5A3AFF"/>
                     <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren"
                                MarginLeft="30" MarginRight="30" StackLayout.LayoutMethod="VerticalTopToBottom">
@@ -51,7 +51,7 @@
                                     Brush="Clan.TabControl.Text" Brush.FontSize="30"
                                     Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center"
                                     Text="@DedicatedTitleText"/>
-                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="104" MarginBottom="14"
+                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="84" MarginBottom="12"
                                     Brush="Clan.TabControl.Text" Brush.FontSize="22"
                                     Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center"
                                     Text="@DedicatedText"/>
