@@ -9,8 +9,10 @@ using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using Common.Network;
+using Common.Network.Session;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
+using LiteNetLib;
 using Missions;
 using Missions.Agents;
 using Missions.Battles;
@@ -200,6 +202,53 @@ public class BattleInstanceLifecycleTests : MissionTestEnvironment
                 client.NetworkSentMessages.GetMessageCount<NetworkBattleRetreated>());
             Assert.Equal(1, client.NetworkSentMessages.GetMessageCount<NetworkMissionLeft>());
             agentRegistry.Verify(registry => registry.Clear(), Times.Once);
+        });
+    }
+
+    [Fact]
+    public void RejectedUpdateStream_LeavesTheBattleAndClearsRemoteAuthority()
+    {
+        using var fixture = new MissionEngineFixture();
+        var (mapEventId, _) = SetupCoopBattle("A", "B");
+        var client = Clients.First();
+
+        client.Call(() =>
+        {
+            var mission = fixture.CreateMission(client);
+            mission.Shell.CurrentState = Mission.State.Continuing;
+            var controller = client.Resolve<CoopBattleController>();
+            controller.Mission = mission.Shell;
+            mission.Shell.MissionBehaviors.Add(controller);
+            Assert.True(controller.Session.TryBegin(mapEventId));
+
+            var broker = client.Resolve<IMessageBroker>();
+            var resultLogic = new BattleResultReadyLogic(controller.ResultCommitter, controller.SiegeEngineStateReporter,
+                broker, controller.Session, controller.Deployment, client.Resolve<INetwork>());
+            mission.Shell.AddMissionBehavior(resultLogic);
+            var context = client.Resolve<IMissionContext>();
+            broker.Publish(Server.NetPeer, new NetworkMissionPeerEntered("B", mapEventId, 0, Guid.NewGuid()));
+
+            var registry = controller.MissionComponent.AgentRegistry;
+            var puppet = mission.Shell.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
+                .Controller(AgentControllerType.None));
+            var agentId = Guid.NewGuid();
+            Assert.True(registry.TryRegisterAgent("B", agentId, puppet));
+
+            context.MarkUpdateStreamIncomplete("B");
+            Assert.True(context.IsUpdateStreamIncomplete("B"));
+            controller.OnPreMissionTick(0f);
+            Assert.Equal(mapEventId, Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBattleRetreated>()).InstanceId);
+            Assert.True(mission.EndMissionCalled);
+
+            // The headless engine records EndMission. Drive the behavior callbacks native teardown calls next.
+            controller.OnEndMissionInternal();
+            resultLogic.OnEndMissionInternal();
+            var leave = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkMissionLeft>());
+            Assert.Equal(mapEventId, leave.InstanceId);
+            Assert.Equal("A", leave.ControllerId);
+            Assert.Empty(context.ControllersInMission);
+            Assert.False(context.HasIncompleteUpdateStreams);
+            Assert.False(registry.TryGetAgentInfo(agentId, out _));
         });
     }
 

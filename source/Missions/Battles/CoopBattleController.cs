@@ -91,7 +91,6 @@ public class CoopBattleController : CoopMissionController
 #endif
     private readonly ISiegeWeaponFireReplicator siegeWeaponFire;
     private readonly IBattleHostRegistry hostRegistryRef;
-    private readonly IMissionContext debugMissionContext;
     private NetworkBattleResultSnapshot? pendingResultSnapshot;
 
     // Whether the pre-live hold on vanilla's battle-end checks has been lifted (see OnMissionTick).
@@ -145,6 +144,7 @@ public class CoopBattleController : CoopMissionController
             messageBroker,
             objectManager,
             coopMissionComponent,
+            missionContext,
             Missions.Agents.Handlers.MovementCadenceProfile.Battle)
     {
         MapTimeView = mapTimeView;
@@ -155,7 +155,6 @@ public class CoopBattleController : CoopMissionController
 
         var session = new BattleSession(controllerIdProvider, hostRegistry);
         Session = session;
-        debugMissionContext = missionContext;
         coopMissionComponent.WeaponDropHandler.ConfigureLocalHostProvider(
             () => session.IsLocalHost);
         var casualties = new CasualtyAttributionMap();
@@ -584,8 +583,7 @@ public class CoopBattleController : CoopMissionController
             error = "the target must be a remote controller";
             return false;
         }
-        if (debugMissionContext == null ||
-            !debugMissionContext.TryGetPeer(controllerId, out NetPeer peer) ||
+        if (!missionContext.TryGetPeer(controllerId, out NetPeer peer) ||
             peer.ConnectionState != ConnectionState.Connected)
         {
             error = "the target is not a connected mission peer";
@@ -727,6 +725,19 @@ public class CoopBattleController : CoopMissionController
         {
             pendingResultSnapshot = null;
         }
+    }
+
+    protected override void LeaveAfterIncompleteUpdateStream()
+    {
+        var result = Mission.MissionResult;
+        if (result != null && BattleResultCommitter.EndsMission(result))
+        {
+            base.LeaveAfterIncompleteUpdateStream();
+            return;
+        }
+
+        // The retreat confirmation fires OnBattleEnded before calling RetreatMission.
+        Mission.OnEndMissionResult();
     }
 
     protected override void OnLeaving()

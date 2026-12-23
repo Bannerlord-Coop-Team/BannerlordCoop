@@ -120,7 +120,7 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         server.Call(() =>
         {
             // GameLoaded loads the session before the registry phase, which is the ordering used by a dedicated server restart.
-            server.Resolve<IMessageBroker>().Publish(this, new GameLoaded(saveName));
+            server.Resolve<IMessageBroker>().Publish(this, new GameLoaded(saveName, campaignId: null));
 
             Assert.False(server.Resolve<IPlayerManager>().TryGetPlayer(ControllerId, out _));
             Assert.Contains(party, MobileParty.All);
@@ -189,7 +189,7 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         {
             Assert.True(server.ObjectManager.TryGetObject<MobileParty>(claim.MobilePartyId, out var party));
             var broker = server.Resolve<IMessageBroker>();
-            broker.Publish(this, new GameLoaded(saveName));
+            broker.Publish(this, new GameLoaded(saveName, campaignId: null));
             broker.Publish(this, new AllGameObjectsRegistered());
 
             var playerManager = server.Resolve<IPlayerManager>();
@@ -213,7 +213,7 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         {
             Assert.True(server.ObjectManager.TryGetObject<MobileParty>(claim.MobilePartyId, out var party));
             var broker = server.Resolve<IMessageBroker>();
-            broker.Publish(this, new GameLoaded(saveName));
+            broker.Publish(this, new GameLoaded(saveName, campaignId: null));
             Assert.False(DisbandPartyActionPatches.PrefixStartDisband(party));
 
             broker.Publish(this, new AllGameObjectsRegistered());
@@ -337,7 +337,7 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         server.Call(() =>
         {
             var messageBroker = server.Resolve<IMessageBroker>();
-            messageBroker.Publish(this, new GameLoaded(saveName));
+            messageBroker.Publish(this, new GameLoaded(saveName, campaignId: null));
             messageBroker.Publish(this, new AllGameObjectsRegistered());
         });
     }

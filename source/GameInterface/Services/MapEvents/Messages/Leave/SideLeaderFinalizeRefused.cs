@@ -3,7 +3,8 @@
 namespace GameInterface.Services.MapEvents.Messages.Leave;
 
 /// <summary>
-/// [Server, local] The server refused a side leader's request to finalize a battle another player hosts.
+/// [Server, local] The server refused a side leader's request to finalize a battle whose mission is still occupied,
+/// or that another player hosts.
 /// </summary>
 public readonly struct SideLeaderFinalizeRefused : IEvent
 {

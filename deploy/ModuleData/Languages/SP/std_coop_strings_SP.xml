@@ -148,6 +148,7 @@ Enrolled competitors:
     <string id="str_coop_barter_troop" text="Tropa" /> <!-- Troop -->
     <string id="str_coop_battle_ended_returning_to_map" text="Esta batalla terminó. Volviendo al mapa." /> <!-- This battle has ended. Returning to the map. -->
     <string id="str_coop_battle_fast_forward_disabled" text="Adelantar el tiempo está desactivado durante las batallas cooperativas." /> <!-- Fast forwarding is disabled during cooperative battles. -->
+    <string id="str_coop_battle_join_pending" text="Esperando a que el servidor complete tu entrada a la batalla." /> <!-- Waiting for the server to finish your battle join. -->
     <string id="str_coop_battle_reserve_not_received" text="No se puede iniciar la batalla porque no se recibió la reserva de tropas de tu grupo. Volviendo al mapa de campaña." /> <!-- Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map. -->
     <string id="str_coop_battle_ship_capture_already_captured" text="alguien lo capturó primero" /> <!-- someone captured it first -->
     <string id="str_coop_battle_ship_capture_busy" text="está cambiando de manos, inténtalo de nuevo" /> <!-- it is changing hands, try again -->

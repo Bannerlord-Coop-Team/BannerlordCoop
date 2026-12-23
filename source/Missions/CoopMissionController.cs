@@ -11,6 +11,7 @@ using Missions.Diagnostics;
 using TaleWorlds.Core;
 #endif
 using Missions.Messages;
+using Missions.Services.Network;
 using Serilog;
 using System;
 using System.Runtime.ExceptionServices;
@@ -36,6 +37,7 @@ public abstract class CoopMissionController : MissionBehavior, IDisposable
     protected readonly IMessageBroker messageBroker;
     protected readonly IObjectManager objectManager;
     protected readonly ICoopMissionComponent coopMissionComponent;
+    protected readonly IMissionContext missionContext;
 
     internal IAgentMovementHandler AgentMovementHandler =>
         coopMissionComponent.AgentMovementHandler;
@@ -48,12 +50,14 @@ public abstract class CoopMissionController : MissionBehavior, IDisposable
         IMessageBroker messageBroker,
         IObjectManager objectManager,
         ICoopMissionComponent coopMissionComponent,
+        IMissionContext missionContext,
         MovementCadenceProfile movementCadenceProfile)
     {
         this.network = network;
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.coopMissionComponent = coopMissionComponent;
+        this.missionContext = missionContext;
         coopMissionComponent.AgentMovementHandler.Configure(movementCadenceProfile);
 
         messageBroker.Subscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEntered);
@@ -64,12 +68,22 @@ public abstract class CoopMissionController : MissionBehavior, IDisposable
     {
         base.OnPreMissionTick(dt);
 
+        if (missionContext.HasIncompleteUpdateStreams)
+        {
+            // Let the mission finish loading before requesting its normal teardown.
+            if (Mission.CurrentState == Mission.State.Continuing) LeaveAfterIncompleteUpdateStream();
+            return;
+        }
+
         // Agent ticking follows OnMissionTick and can replace the retained look before the next collision window.
         // Restore the owner frame before its guard so native collision reads one coherent input.
         coopMissionComponent.AgentMovementHandler.Interpolator
             .ReplayLookDirections();
         coopMissionComponent.AgentActionHandler.ApplyRemoteGuardStates();
     }
+
+    // Called every pre-mission tick until the mission stops, so overrides must be safe to repeat.
+    protected virtual void LeaveAfterIncompleteUpdateStream() => Mission.EndMission();
 
     public override void OnMissionTick(float dt)
     {
