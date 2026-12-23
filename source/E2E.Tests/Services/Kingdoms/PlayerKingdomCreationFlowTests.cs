@@ -2482,7 +2482,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
     }
 
     [Fact]
-    public void CriticalKingdomDecision_WaitsForMissionAndInquiryBeforeShowingOnce()
+    public void CriticalKingdomDecision_WaitsForMissionAndMapInquiry_AndOffMapVoteStaysMandatory()
     {
         var (client, _, _, formerRuler, kingdomId) = SetUpPlayerDeclareWarVotes("Succession", decisionCount: 0);
         Server.Call(() =>
@@ -2517,25 +2517,23 @@ public class PlayerKingdomCreationFlowTests : IDisposable
             }
 
             var previousInquiryState = InformationManager.IsAnyInquiryActiveInternal;
-            var previousScreen = TopScreenProperty.GetValue(null);
             InformationManager.IsAnyInquiryActiveInternal = () => true;
-            TopScreenProperty.SetValue(null, map);
             try
             {
-                AssertDeferred();
-                Assert.False(decision.NeedsPlayerResolution);
-            }
-            finally
-            {
-                TopScreenProperty.SetValue(null, previousScreen);
-                InformationManager.IsAnyInquiryActiveInternal = previousInquiryState;
-            }
+                var previousScreen = TopScreenProperty.GetValue(null);
+                TopScreenProperty.SetValue(null, map);
+                try
+                {
+                    AssertDeferred();
+                    Assert.False(decision.NeedsPlayerResolution);
+                }
+                finally
+                {
+                    TopScreenProperty.SetValue(null, previousScreen);
+                }
 
-            // The kingdom screen still has to offer the ruler a mandatory vote without Cancel.
-            var decisions = new KingdomDecisionsVM(() => { });
-            InformationManager.IsAnyInquiryActiveInternal = () => true;
-            try
-            {
+                // With the map off the top, an open inquiry must not hide the ruler's mandatory vote or add Cancel.
+                var decisions = new KingdomDecisionsVM(() => { });
                 var prompt = Assert.Single(CaptureInquiries(decisions.OnFrameTick));
                 Assert.False(prompt.IsNegativeOptionShown);
             }
@@ -2544,7 +2542,10 @@ public class PlayerKingdomCreationFlowTests : IDisposable
                 InformationManager.IsAnyInquiryActiveInternal = previousInquiryState;
             }
 
-            var inquiry = Assert.Single(CaptureInquiries(map.ShowNextKingdomDecisionPopup));
+            mapView.Ticks = 0;
+            var inquiry = Assert.Single(CaptureInquiries(() => ((IMapStateHandler)map).Tick(0f)));
+            // Vanilla shows the popup instead of ticking the map views that frame.
+            Assert.Equal(0, mapView.Ticks);
             Assert.Equal(decision.GetChooseTitle().ToString(), inquiry.Text);
             Assert.False(map._isKingdomDecisionsDirty);
             // NotifyPlayer still returns true for enforced decisions after vanilla clears the stored flag.
