@@ -540,7 +540,7 @@ public class GuardReactionHandler : IGuardReactionHandler
         out int reactionChannel,
         out ActionIndexCache reactionAction)
     {
-        if (IsGuardReaction(agent, channel: 1))
+        if (AgentActionData.IsGuardReaction(agent, channel: 1))
         {
             reactionChannel = 1;
             reactionAction =
@@ -548,7 +548,7 @@ public class GuardReactionHandler : IGuardReactionHandler
             return true;
         }
 
-        if (IsGuardReaction(agent, channel: 0))
+        if (AgentActionData.IsGuardReaction(agent, channel: 0))
         {
             reactionChannel = 0;
             reactionAction =
@@ -559,25 +559,6 @@ public class GuardReactionHandler : IGuardReactionHandler
         reactionChannel = -1;
         reactionAction = ActionIndexCache.act_none;
         return false;
-    }
-
-    private static bool IsGuardReaction(
-        Agent agent,
-        int channel)
-    {
-        ActionIndexCache action =
-            agent.GetCurrentAction(channel);
-        if (action == ActionIndexCache.act_none)
-            return false;
-
-        Agent.ActionCodeType actionType =
-            agent.GetCurrentActionType(channel);
-        if (AgentActionData.IsGuardReactionAction(actionType))
-            return true;
-
-        return AgentActionData.IsDefendingAction(actionType)
-            && agent.GetCurrentActionStage(channel)
-                == Agent.ActionStage.DefendParry;
     }
 
     private static bool HasInterruptingAction(Agent agent)

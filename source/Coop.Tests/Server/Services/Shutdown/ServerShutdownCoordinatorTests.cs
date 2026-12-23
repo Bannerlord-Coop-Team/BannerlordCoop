@@ -80,7 +80,7 @@ public class ServerShutdownCoordinatorTests : IDisposable
             },
             gameThreadActions.Add);
 
-        broker.Publish(new object(), new GameLoaded(LoadedSave));
+        broker.Publish(new object(), new GameLoaded(LoadedSave, campaignId: null));
     }
 
     public void Dispose() => coordinator.Dispose();
@@ -318,7 +318,7 @@ public class ServerShutdownCoordinatorTests : IDisposable
     {
         Schedule(0);
 
-        broker.Publish(new object(), new GameSaved(LoadedSave));
+        broker.Publish(new object(), new GameSaved(LoadedSave, campaignId: null));
         if (sessionFirst) broker.Publish(new object(), new CoopSessionWritten(LoadedSave, true));
         else broker.Publish(new object(), new GameSaveCompleted(LoadedSave, true));
         Assert.Equal(ServerShutdownPhase.Saving, coordinator.Phase);
@@ -383,7 +383,7 @@ public class ServerShutdownCoordinatorTests : IDisposable
     public void Saving_NeverFinishes_FailsAfter120Seconds()
     {
         Schedule(0);
-        broker.Publish(new object(), new GameSaved(LoadedSave));
+        broker.Publish(new object(), new GameSaved(LoadedSave, campaignId: null));
         broker.Publish(new object(), new CoopSessionWritten(LoadedSave, true));
 
         TickFor(119);
@@ -400,7 +400,7 @@ public class ServerShutdownCoordinatorTests : IDisposable
 
         foreach (string other in new[] { "TransferSave", "autosave_1" })
         {
-            broker.Publish(new object(), new GameSaved(other));
+            broker.Publish(new object(), new GameSaved(other, campaignId: null));
             broker.Publish(new object(), new CoopSessionWritten(other, false));
             broker.Publish(new object(), new GameSaveCompleted(other, false));
         }
@@ -564,7 +564,7 @@ public class ServerShutdownCoordinatorTests : IDisposable
         ironmanSaveName = "Ironman7f3c";
 
         Schedule(0);
-        broker.Publish(new object(), new GameSaved("Ironman7f3c"));
+        broker.Publish(new object(), new GameSaved("Ironman7f3c", campaignId: null));
         broker.Publish(new object(), new CoopSessionWritten("Ironman7f3c", true));
         broker.Publish(new object(), new GameSaveCompleted("Ironman7f3c", true));
 

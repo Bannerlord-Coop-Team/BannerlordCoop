@@ -5,9 +5,11 @@ namespace GameInterface.Services.Heroes.Messages;
 public record GameSaved : IEvent
 {
     public string SaveName { get; }
+    public string CampaignId { get; }
 
-    public GameSaved(string saveName)
+    public GameSaved(string saveName, string campaignId)
     {
         SaveName = saveName;
+        CampaignId = campaignId;
     }
 }
