@@ -11,6 +11,7 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameState;
@@ -18,6 +19,9 @@ using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.Engine;
+using TaleWorlds.Engine.GauntletUI;
+using TaleWorlds.GauntletUI;
+using TaleWorlds.GauntletUI.BaseTypes;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade.View;
 using TaleWorlds.ScreenSystem;
@@ -67,6 +71,124 @@ internal class UiDebugCommands
 
             return Succeeded("Called GameMenu.ExitToLast().");
         }
+    }
+
+    private static int playerSaveReplySequence;
+    private static string playerSaveReply;
+
+    public sealed class UiReadPlayerSaveFixtureReplyCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.ui";
+
+        public string Name => "player_save_fixture_reply";
+
+        public string Description => "Reads the latest player-save notification from the live-test client.";
+
+        public CoopCommandSide Side => CoopCommandSide.Client;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = Array.Empty<IExpectedArgs>();
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args) =>
+            Succeeded($"sequence={playerSaveReplySequence}|{playerSaveReply}");
+    }
+
+    public sealed class UiOpenPlayerSaveFixtureMenuCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.ui";
+
+        public string Name => "open_player_save_fixture_menu";
+
+        public string Description => "Opens the real map Escape menu for the player-save live test.";
+
+        public CoopCommandSide Side => CoopCommandSide.Client;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = Array.Empty<IExpectedArgs>();
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            var mapScreen = MapScreen.Instance;
+            if (mapScreen == null || ScreenManager.TopScreen != mapScreen || mapScreen.IsInMenu)
+                return Failed("The client must be on the campaign map.");
+
+            InformationManager.DisplayMessageInternal -= LogPlayerSaveMessage;
+            InformationManager.DisplayMessageInternal += LogPlayerSaveMessage;
+            if (!mapScreen.IsEscapeMenuOpened)
+                mapScreen.OnEscapeMenuToggled(true);
+
+            return mapScreen.IsEscapeMenuOpened ? Succeeded("Map Escape menu opened.") : Failed("Map Escape menu is closed.");
+        }
+
+        private static void LogPlayerSaveMessage(InformationMessage message)
+        {
+            string text = message.Information;
+            if (text == "Campaign saved on the server as player_save_5262." ||
+                text == "Players can request one save every 300 seconds across the server." ||
+                text == "Player saves are disabled on this server." ||
+                text == "The server is already saving." ||
+                text == "The server failed to save the campaign." ||
+                text == "The server could not start a campaign save.")
+            {
+                playerSaveReply = text;
+                playerSaveReplySequence++;
+                Logger.Information("[PlayerSave5262] {SaveReply}", text);
+            }
+        }
+    }
+
+    public sealed class UiClickPlayerSaveFixtureButtonCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.ui";
+
+        public string Name => "click_player_save_fixture_button";
+
+        public string Description => "Clicks the real Save campaign item in the open map Escape menu.";
+
+        public CoopCommandSide Side => CoopCommandSide.Client;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = Array.Empty<IExpectedArgs>();
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            var mapScreen = MapScreen.Instance;
+            if (mapScreen == null || !mapScreen.IsEscapeMenuOpened)
+                return Failed("The map Escape menu is closed.");
+
+            var layer = mapScreen.Layers.OfType<GauntletLayer>().SingleOrDefault(l => l.Name == "MapEscapeMenu");
+            if (!TryClickMenuItem(layer?.UIContext?.Root, "Save campaign", out string output))
+                return Failed(output);
+
+            return Succeeded($"{output} menuOpen={mapScreen.IsEscapeMenuOpened}");
+        }
+    }
+
+    // Vanilla menu items use a ButtonWidget subclass, which the live-test UI bridge doesn't offer click for.
+    internal static bool TryClickMenuItem(Widget root, string text, out string output)
+    {
+        var buttons = root?.GetAllChildrenOfTypeRecursive<ButtonWidget>(b =>
+            b.GetAllChildrenOfTypeRecursive<TextWidget>(t => t.Text == text).Count > 0);
+        if (buttons == null || buttons.Count != 1)
+        {
+            output = $"Expected one '{text}' item in the Escape menu, found {buttons?.Count ?? 0}.";
+            return false;
+        }
+
+        var button = buttons[0];
+        for (Widget widget = button; widget != null; widget = widget.ParentWidget)
+        {
+            if (widget.IsVisible && widget.IsEnabled) continue;
+            output = $"The '{text}' item is {(widget.IsVisible ? "disabled" : "hidden")}.";
+            return false;
+        }
+
+        if (button.Size.X <= 0 || button.Size.Y <= 0)
+        {
+            output = $"The '{text}' item has no size on screen.";
+            return false;
+        }
+
+        button.HandleClick();
+        output = $"Clicked '{text}' on {button.GetType().Name}.";
+        return true;
     }
 
     public sealed class UiPrepareEvidenceMapCoopCommand : ICoopCommand
