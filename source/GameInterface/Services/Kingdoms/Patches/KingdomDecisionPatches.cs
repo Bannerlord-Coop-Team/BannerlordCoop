@@ -5,6 +5,7 @@ using SandBox.View.Map;
 using System.Linq;
 using TaleWorlds.CampaignSystem.Election;
 using TaleWorlds.Library;
+using TaleWorlds.MountAndBlade;
 using TaleWorlds.ScreenSystem;
 
 namespace GameInterface.Services.Kingdoms.Patches;
@@ -18,8 +19,8 @@ internal class KingdomDecisionPatches
     {
         if (ModInformation.IsServer) return true;
 
-        // Only the map auto-opens the screen. A kingdom ballot uses this getter to decide whether to allow Cancel.
-        if (KingdomDecisionsVMPatches.IsMissionOrInquiryActive(checkInquiry: ScreenManager.TopScreen is MapScreen))
+        // Only the map auto-opens the screen; elsewhere a ballot reads this getter to decide whether to show Cancel.
+        if (Mission.Current != null || (ScreenManager.TopScreen is MapScreen && InformationManager.IsAnyInquiryActive()))
         {
             __result = false;
             return false;

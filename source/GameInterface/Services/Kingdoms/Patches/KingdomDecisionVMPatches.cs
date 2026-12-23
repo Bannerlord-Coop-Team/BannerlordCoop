@@ -25,18 +25,6 @@ using TaleWorlds.ScreenSystem;
 
 namespace GameInterface.Services.Kingdoms.Patches
 {
-    /// <summary>Preserves the pending critical decision until the map can show its inquiry.</summary>
-    [HarmonyPatch(typeof(MapScreen), nameof(MapScreen.ShowNextKingdomDecisionPopup))]
-    internal class KingdomDecisionPopupPatch
-    {
-        [HarmonyPrefix]
-        private static bool Prefix()
-        {
-            // Skipping the native call leaves the map's dirty flag set for the next tick.
-            return !KingdomDecisionsVMPatches.IsMissionOrInquiryActive();
-        }
-    }
-
     /// <summary>Preserves the pending critical decision while allowing other map views to tick.</summary>
     [HarmonyPatch(typeof(MapScreen), "TaleWorlds.CampaignSystem.GameState.IMapStateHandler.Tick")]
     internal class KingdomDecisionPopupTickPatch
@@ -72,10 +60,10 @@ namespace GameInterface.Services.Kingdoms.Patches
 
         private static bool CanOpenKingdomScreen(MapScreen mapScreen)
         {
-            // Match the native map conditions for opening the kingdom decision screen.
             // A pending fief result must wait for the mission or modal inquiry to finish.
             if (KingdomDecisionsVMPatches.IsMissionOrInquiryActive()) return false;
 
+            // Match the native map conditions for opening the kingdom decision screen.
             if (mapScreen.IsInMenu || mapScreen.IsInBattleSimulation || mapScreen.IsInArmyManagement) return false;
             if (mapScreen.IsMarriageOfferPopupActive || mapScreen.IsHeirSelectionPopupActive) return false;
             if (mapScreen.IsMapCheatsActive || mapScreen.IsMapIncidentActive || mapScreen.IsOverlayContextMenuEnabled ||
@@ -214,9 +202,9 @@ namespace GameInterface.Services.Kingdoms.Patches
             KingdomDecisionWaitingStatusWidgetPatch.Refresh(__instance, feedback, columns);
         }
 
-        internal static bool IsMissionOrInquiryActive(bool checkInquiry = true)
+        internal static bool IsMissionOrInquiryActive()
         {
-            return Mission.Current != null || (checkInquiry && InformationManager.IsAnyInquiryActive());
+            return Mission.Current != null || InformationManager.IsAnyInquiryActive();
         }
 
         internal static bool TryGetVoteManager(out IKingdomDecisionVoteManager voteManager)

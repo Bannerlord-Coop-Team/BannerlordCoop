@@ -1083,6 +1083,13 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         return false;
     }
     
+    private sealed class TickCountingMapView : MapView
+    {
+        public int Ticks { get; set; }
+
+        protected override void OnFrameTick(float dt) => Ticks++;
+    }
+
     private sealed class StubCampaignMission : ICampaignMission
     {
         public StubCampaignMission(Location location) => Location = location;
@@ -2490,11 +2497,15 @@ public class PlayerKingdomCreationFlowTests : IDisposable
             var decision = Assert.Single(Clan.PlayerClan.Kingdom.UnresolvedDecisions);
             var map = (MapScreen)RuntimeHelpers.GetUninitializedObject(typeof(MapScreen));
             map._mapViewsContainer = new MapViewsContainer();
+            var mapView = new TickCountingMapView();
+            map._mapViewsContainer.Add(mapView);
             map._isKingdomDecisionsDirty = true;
 
             void AssertDeferred()
             {
+                mapView.Ticks = 0;
                 Assert.Empty(CaptureInquiries(() => ((IMapStateHandler)map).Tick(0f)));
+                Assert.Equal(1, mapView.Ticks);
                 Assert.True(map._isKingdomDecisionsDirty);
                 Assert.True(decision._notifyPlayer);
             }
