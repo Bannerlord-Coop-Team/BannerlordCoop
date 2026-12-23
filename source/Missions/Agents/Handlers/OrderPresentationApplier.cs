@@ -108,7 +108,7 @@ public sealed class OrderPresentationApplier : IOrderPresentationApplier
             return;
         }
 
-        bool firstDelivery = presentation.Gesture.HasValue && !presentation.IsBound;
+        bool firstDelivery = !presentation.IsBound;
         if (firstDelivery) presentation.Bind(issuer);
 
         bool playPose = presentation.Gesture.HasValue
@@ -116,9 +116,7 @@ public sealed class OrderPresentationApplier : IOrderPresentationApplier
             && AgentEquipmentData.TryReadWieldedWeaponClass(agent, out var weapon)
             && weapon == presentation.Gesture.Value.WeaponClass;
         // The voice plays on first delivery. The pose waits until the mount and weapon match.
-        if (playPose)
-            Remove(presentation);
-        else if (!presentation.Gesture.HasValue)
+        if (playPose || !presentation.Gesture.HasValue)
             Remove(presentation);
         else if (!firstDelivery)
             return;

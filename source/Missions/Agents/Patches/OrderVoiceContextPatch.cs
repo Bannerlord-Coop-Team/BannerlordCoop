@@ -1,5 +1,6 @@
 using HarmonyLib;
 using Common.Util;
+using Missions.Agents;
 using GameInterface;
 using Missions.Agents.Handlers;
 using Missions.Agents.Messages;
@@ -20,9 +21,6 @@ namespace Missions.Agents.Patches;
 [HarmonyPatchCategory(MissionModule.AgentVoicePatchCategory)]
 internal static class OrderVoiceContextPatch
 {
-    internal static bool IsActive =>
-        ContainerProvider.TryResolve<IOrderVoiceContext>(out var context) && context.IsActive;
-
     [HarmonyPatch(typeof(OrderController), nameof(OrderController.PlayOrderGestures))]
     [HarmonyPrefix]
     private static void PlayOrderGesturesPrefix(OrderController __instance, OrderType orderType,
@@ -32,11 +30,11 @@ internal static class OrderVoiceContextPatch
         if (!ContainerProvider.TryResolve<IOrderVoiceContext>(out var context)) return;
 
         Agent issuer = __instance.Owner;
-        bool capture = !AllowedThread.IsThisThreadAllowed() && issuer != null &&
-            issuer == Mission.Current?.MainAgent;
-        if (capture && (!ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry) ||
-            !registry.IsLocallyControlled(issuer)))
-            capture = false;
+        // Suppress MakeVoice only when this mission can deliver the issuer's callout.
+        bool capture = !AllowedThread.IsThisThreadAllowed() && issuer != null
+            && issuer == Mission.Current?.MainAgent
+            && ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry)
+            && registry.IsLocallyControlled(issuer);
         OrderGestureData? inputs = null;
         if (capture && AgentEquipmentData.TryReadWieldedWeaponClass(issuer, out var weapon))
             inputs = new OrderGestureData(orderType, weapon, issuer.HasMount, issuer.GetIsLeftStance());
@@ -49,12 +47,12 @@ internal static class OrderVoiceContextPatch
     private static IEnumerable<CodeInstruction> CaptureGesture(IEnumerable<CodeInstruction> instructions)
     {
         var codes = instructions.ToList();
-        var (start, end) = OrderGestureReplayPatch.FindGestureBlock(codes);
+        var (start, end) = OrderGestureBlock.FindGestureBlock(codes);
         var record = AccessTools.Method(typeof(OrderVoiceContextPatch), nameof(RecordAcceptance));
         for (int i = 0; i < codes.Count; i++)
         {
             yield return codes[i];
-            if (i < start || i >= end || !codes[i].Calls(OrderGestureReplayPatch.SetActionChannel)) continue;
+            if (i < start || i >= end || !codes[i].Calls(OrderGestureBlock.SetActionChannel)) continue;
 
             // Copy SetActionChannel's accepted result into the scope and leave the original on the stack for vanilla.
             yield return new CodeInstruction(OpCodes.Dup);
@@ -69,10 +67,6 @@ internal static class OrderVoiceContextPatch
         if (ContainerProvider.TryResolve<IOrderVoiceContext>(out var context))
             context.CompleteOrder(__state, __exception);
     }
-
-    internal static bool TryCaptureVoice(Agent issuer, string voiceTypeId) =>
-        ContainerProvider.TryResolve<IOrderVoiceContext>(out var context) &&
-        context.TryCaptureVoice(issuer, voiceTypeId);
 
     private static void RecordAcceptance(bool accepted)
     {

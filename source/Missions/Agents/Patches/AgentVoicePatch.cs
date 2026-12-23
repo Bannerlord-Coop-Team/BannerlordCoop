@@ -1,4 +1,5 @@
 using Common.Util;
+using Coop.Api.Messaging;
 using GameInterface;
 using HarmonyLib;
 using Missions.Agents.Handlers;
@@ -28,7 +29,8 @@ internal static class AgentVoicePatch
         if (context.TryCaptureVoice(__instance, voiceType.TypeID)) return false;
 
         var voice = new AgentVoicePlayed(__instance, voiceType.TypeID);
-        context.PublishVoice(__instance, voice);
+        if (ContainerProvider.TryResolve<IMessageBroker>(out var messageBroker))
+            messageBroker.Publish(__instance, voice);
         return !voice.Handled;
     }
 }

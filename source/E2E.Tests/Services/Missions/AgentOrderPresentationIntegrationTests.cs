@@ -124,7 +124,7 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void MountedGesture_PlaysBetweenMountAndDismountPackets()
+    public void LateSpawnedIssuer_PlaysCalloutThenOrderAndPosesBetweenMountAndDismountPackets()
     {
         RunScenario((context, harmony) =>
         {
@@ -277,7 +277,7 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
 
             Assert.Throws<InvalidOperationException>(() => controller.PlayOrderGestures(OrderType.FollowMe));
             Assert.Single(mirror.SetActionChannelIndices);
-            Assert.False(OrderVoiceContextPatch.IsActive);
+            Assert.False(context.Instance.Resolve<IOrderVoiceContext>().IsActive);
             context.Component.AgentVoiceHandler.PollVoices();
             Assert.Empty(context.Instance.InternalMessages.GetMessages<AgentOrderPresented>());
             Assert.Empty(context.Network.NetworkSentMessages.GetMessages<NetworkAgentVoicePlayed>());

@@ -1,6 +1,6 @@
 ﻿using ProtoBuf;
 using Missions.Agents.Handlers;
-using Missions.Agents.Patches;
+using Missions.Agents;
 #if DEBUG
 using Missions.Diagnostics;
 #endif
@@ -90,7 +90,7 @@ namespace Missions.Agents.Packets
             && NameCache.Describe(actionCode, GetActionNameWithCode(actionCode))?.IsOrderGesture == true;
 
         internal static bool IsVoiceReplayedOrderGestureAction(int actionCode) =>
-            actionCode >= 0 && OrderGestureReplayPatch.OwnsGesture(GetActionNameWithCode(actionCode));
+            actionCode >= 0 && OrderGestureBlock.OwnsGesture(GetActionNameWithCode(actionCode));
 
         private static string ReadNativeActionName(int actionCode)
         {
