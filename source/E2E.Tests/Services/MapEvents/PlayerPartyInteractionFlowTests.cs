@@ -1445,6 +1445,8 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             initiatorParty.ItemRoster.AddToCounts(initiatorItem, 3);
             responderParty.ItemRoster.AddToCounts(responderItem, 4);
             initiatorParty.MemberRoster.AddToCounts(initiatorTroop, 5);
+            initiatorParty.LeaderHero.Gold = 100;
+            responderParty.LeaderHero.Gold = 0;
 
             var barterData = new BarterData(
                 initiatorParty.LeaderHero,
@@ -1480,7 +1482,9 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             Assert.Equal(5, troopBarterable.TroopRosterElement.Number);
             Assert.Equal("item_barterable", troopBarterable.StringID);
             Assert.IsType<CharacterImageIdentifier>(troopBarterable.GetVisualIdentifier());
-            Assert.Equal(2, barterables.OfType<GoldBarterable>().Count());
+            var gold = Assert.Single(barterables.OfType<GoldBarterable>()); // The responder has no denars to offer.
+            Assert.Equal(initiatorParty, gold.OriginalParty);
+            Assert.Equal(100, gold.MaxAmount);
         });
     }
 

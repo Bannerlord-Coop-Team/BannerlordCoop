@@ -1917,12 +1917,12 @@ internal class PlayerPartyInteractionHandler : IHandler
         PartyBase ownerParty,
         PartyBase otherParty)
     {
-        barterData.AddBarterable<GoldBarterGroup>(new GoldBarterable(
-            ownerHero,
-            otherHero,
-            ownerParty,
-            otherParty,
-            Math.Max(0, ownerHero.Gold)), false);
+        if (ownerHero.Gold > 0)
+        {
+            barterData.AddBarterable<GoldBarterGroup>(
+                new GoldBarterable(ownerHero, otherHero, ownerParty, otherParty, ownerHero.Gold),
+                false);
+        }
 
         AddPartyPeaceBarterable(barterData, ownerHero, otherHero, ownerParty, otherParty);
         AddPartyBloodFeudBarterable(barterData, ownerHero, otherHero, ownerParty, otherParty);
