@@ -1898,9 +1898,10 @@ internal class PlayerPartyInteractionHandler : IHandler
         BarterManager.Instance.BeginPlayerBarter(barterData);
     }
 
-    private static void AddBarterGroups(BarterData barterData)
+    internal static void AddBarterGroups(BarterData barterData)
     {
         barterData.AddBarterGroup(new FiefBarterGroup());
+        barterData.AddBarterGroup(new PlayerPartyTroopBarterGroup());
         barterData.AddBarterGroup(new PrisonerBarterGroup());
         barterData.AddBarterGroup(new ItemBarterGroup());
         barterData.AddBarterGroup(new OtherBarterGroup());
@@ -1909,19 +1910,19 @@ internal class PlayerPartyInteractionHandler : IHandler
         barterData.AddBarterGroup(new GoldBarterGroup());
     }
 
-    private static void AddPartyBarterables(
+    internal static void AddPartyBarterables(
         BarterData barterData,
         Hero ownerHero,
         Hero otherHero,
         PartyBase ownerParty,
         PartyBase otherParty)
     {
-        barterData.AddBarterable<GoldBarterGroup>(new GoldBarterable(
-            ownerHero,
-            otherHero,
-            ownerParty,
-            otherParty,
-            Math.Max(0, ownerHero.Gold)), false);
+        if (ownerHero.Gold > 0)
+        {
+            barterData.AddBarterable<GoldBarterGroup>(
+                new GoldBarterable(ownerHero, otherHero, ownerParty, otherParty, ownerHero.Gold),
+                false);
+        }
 
         AddPartyPeaceBarterable(barterData, ownerHero, otherHero, ownerParty, otherParty);
         AddPartyBloodFeudBarterable(barterData, ownerHero, otherHero, ownerParty, otherParty);
@@ -2005,6 +2006,17 @@ internal class PlayerPartyInteractionHandler : IHandler
                 new TransferPrisonerBarterable(prisoner.HeroObject, ownerHero, ownerParty, otherHero, otherParty),
                 false);
         }
+
+        if (ownerParty.PrisonRoster == null) return;
+
+        foreach (var prisoners in ownerParty.PrisonRoster.GetTroopRoster())
+        {
+            if (prisoners.Number <= 0 || prisoners.Character == null || prisoners.Character.IsHero) continue;
+
+            barterData.AddBarterable<PrisonerBarterGroup>(
+                new PlayerPartyPrisonerBarterable(ownerHero, otherHero, ownerParty, otherParty, prisoners),
+                false);
+        }
     }
 
     private static IEnumerable<CharacterObject> GetPrisonerHeroes(PartyBase party)
@@ -2056,7 +2068,7 @@ internal class PlayerPartyInteractionHandler : IHandler
             if (troop.Number <= 0 || troop.Character == null) continue;
             if (troop.Character == ownerHero?.CharacterObject) continue;
 
-            barterData.AddBarterable<OtherBarterGroup>(
+            barterData.AddBarterable<PlayerPartyTroopBarterGroup>(
                 new PlayerPartyTroopBarterable(ownerHero, otherHero, ownerParty, otherParty, troop),
                 false);
         }

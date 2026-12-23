@@ -160,8 +160,8 @@ public partial class PlayerPartyInteractionFlowTests
             Server.GetRegisteredObject<Ship>(shipIds[1]).IsUsedByQuest = true;
 
             var barterData = new BarterData(initiatorParty.LeaderHero, responderParty.LeaderHero, initiatorParty, responderParty, null, 0, false);
-            InvokeAddBarterGroups(barterData);
-            InvokeAddPartyBarterables(barterData, initiatorParty.LeaderHero, responderParty.LeaderHero, initiatorParty, responderParty);
+            PlayerPartyInteractionHandler.AddBarterGroups(barterData);
+            PlayerPartyInteractionHandler.AddPartyBarterables(barterData, initiatorParty.LeaderHero, responderParty.LeaderHero, initiatorParty, responderParty);
 
             var offered = Assert.Single(barterData.GetBarterables().OfType<PlayerPartyShipBarterable>());
             Assert.Same(tradeableShip, offered.Ship);
@@ -196,7 +196,7 @@ public partial class PlayerPartyInteractionFlowTests
             {
                 var trade = client1.Resolve<IPlayerPartyTradeContext>();
                 foreach (var shipId in initiatorShipIds.Take(initiatorOfferCount))
-                    OfferLocalItem(barterVM, ((PlayerPartyBarterVM)barterVM).RightShipList.Single(item => IsShip(item.Barterable, client1, shipId)), 1);
+                    OfferLocalItem(barterVM, barterVM.RightShipList.Single(item => IsShip(item.Barterable, client1, shipId)), 1);
                 trade.ApplyOfferUpdate(new NetworkPlayerPartyTradeOfferUpdated(
                     sessionId, responderPartyId, Array.Empty<ItemRosterElementData>(), Array.Empty<TroopRosterElementData>(),
                     offeredShips: responderShipIds.Take(responderOfferCount).ToArray()));
@@ -216,8 +216,7 @@ public partial class PlayerPartyInteractionFlowTests
                 };
                 var localParty = client1.GetRegisteredObject<PartyBase>(initiatorPartyId);
                 Assert.Same(expectedParty, PlayerPartyShipBarterable.FindPartyLeftWithoutShipAtSea(localParty, offeredShips));
-            },
-            createScreen: data => new PlayerPartyBarterVM(data, client1.Resolve<IPlayerPartyTradeContext>()));
+            });
     }
 
     [Fact]
@@ -233,8 +232,7 @@ public partial class PlayerPartyInteractionFlowTests
             responderPartyId,
             initiatorPartyId,
             data => AddShips(client2, data, shipIds),
-            barterVM => responderScreen = (PlayerPartyBarterVM)barterVM,
-            createScreen: data => new PlayerPartyBarterVM(data, client2.Resolve<IPlayerPartyTradeContext>()));
+            barterVM => responderScreen = barterVM);
 
         RunOnBarterScreen(
             client1,
@@ -243,12 +241,11 @@ public partial class PlayerPartyInteractionFlowTests
             data => AddShips(client1, data, shipIds),
             barterVM =>
             {
-                var ship = ((PlayerPartyBarterVM)barterVM).RightShipList.Single(item => IsShip(item.Barterable, client1, shipIds[0]));
+                var ship = barterVM.RightShipList.Single(item => IsShip(item.Barterable, client1, shipIds[0]));
                 OfferLocalItem(barterVM, ship, 1);
                 // Sent inside the call, so client2 applies it while the screen is open.
                 client1.Resolve<IPlayerPartyTradeSender>().Flush();
-            },
-            createScreen: data => new PlayerPartyBarterVM(data, client1.Resolve<IPlayerPartyTradeContext>()));
+            });
 
         client2.Call(() =>
         {
@@ -292,7 +289,6 @@ public partial class PlayerPartyInteractionFlowTests
     // Puts the ships, each offered by the trader that owns it, in their own group on either trader's barter screen.
     private static void AddShips(EnvironmentInstance client, BarterData barterData, string[] shipIds)
     {
-        barterData.AddBarterGroup(new PlayerPartyShipBarterGroup());
         foreach (var shipId in shipIds)
         {
             var ship = client.GetRegisteredObject<Ship>(shipId);

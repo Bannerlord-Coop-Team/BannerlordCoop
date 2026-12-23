@@ -29,9 +29,7 @@ internal class PlayerPartyBarterVMPatches
     [HarmonyPrefix]
     static void InitBarterListPrefix(BarterVM __instance, BarterData args)
     {
-        if (!ContainerProvider.TryResolve<IPlayerPartyTradeContext>(out var trade)) return;
-
-        trade.AddPlayerTradeGroupLists(__instance, args);
+        if (__instance is PlayerPartyBarterVM playerTradeVM) playerTradeVM.AddGroupLists(args);
     }
 
     [HarmonyPatch(nameof(BarterVM.OfferItemAdd))]
@@ -107,6 +105,7 @@ internal class PlayerPartyBarterDialogButtonsPatches
 [HarmonyPatch(typeof(PartyHeaderToggleWidget))]
 internal class PlayerPartyBarterHeaderTogglePatches
 {
+    // A player trade hides every category the trader has nothing in, vanilla's included.
     [HarmonyPatch("UpdateSize")]
     [HarmonyPostfix]
     static void UpdateSizePostfix(PartyHeaderToggleWidget __instance)
@@ -115,9 +114,6 @@ internal class PlayerPartyBarterHeaderTogglePatches
         if (!trade.IsActive) return;
         if (__instance?.ListPanel == null) return;
         if (__instance.ListPanel.ChildCount != 0) return;
-        var listId = __instance.ListPanel.Id ?? string.Empty;
-        var isPlayerTradeColumn = listId.Contains("Diplomatic") || listId.EndsWith(BarterPrefabEditor.ShipListIdSuffix);
-        if (!isPlayerTradeColumn) return;
 
         __instance.IsVisible = false;
         __instance.ListPanel.IsVisible = false;

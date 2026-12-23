@@ -1455,9 +1455,9 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
                 0,
                 false);
 
-            InvokeAddBarterGroups(barterData);
-            InvokeAddPartyBarterables(barterData, initiatorParty.LeaderHero, responderParty.LeaderHero, initiatorParty, responderParty);
-            InvokeAddPartyBarterables(barterData, responderParty.LeaderHero, initiatorParty.LeaderHero, responderParty, initiatorParty);
+            PlayerPartyInteractionHandler.AddBarterGroups(barterData);
+            PlayerPartyInteractionHandler.AddPartyBarterables(barterData, initiatorParty.LeaderHero, responderParty.LeaderHero, initiatorParty, responderParty);
+            PlayerPartyInteractionHandler.AddPartyBarterables(barterData, responderParty.LeaderHero, initiatorParty.LeaderHero, responderParty, initiatorParty);
 
             var barterables = barterData.GetBarterables();
 
@@ -1475,12 +1475,34 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
                 barterables.OfType<PlayerPartyTroopBarterable>(),
                 b => b.OriginalParty == initiatorParty && b.TroopRosterElement.Character == initiatorTroop);
             Assert.Equal(initiatorParty, troopBarterable.OriginalParty);
-            Assert.IsType<OtherBarterGroup>(troopBarterable.Group);
+            Assert.IsType<PlayerPartyTroopBarterGroup>(troopBarterable.Group);
             Assert.Equal(initiatorTroop, troopBarterable.TroopRosterElement.Character);
             Assert.Equal(5, troopBarterable.TroopRosterElement.Number);
             Assert.Equal("item_barterable", troopBarterable.StringID);
             Assert.IsType<CharacterImageIdentifier>(troopBarterable.GetVisualIdentifier());
-            Assert.Equal(2, barterables.OfType<GoldBarterable>().Count());
+        });
+    }
+
+    [Fact]
+    public void TradeBarterData_LeaderWithNoDenars_OffersNoGold()
+    {
+        var (_, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
+
+        Server.Call(() =>
+        {
+            var initiatorParty = Server.GetRegisteredObject<PartyBase>(initiatorPartyId);
+            var responderParty = Server.GetRegisteredObject<PartyBase>(responderPartyId);
+            initiatorParty.LeaderHero.Gold = 100;
+            responderParty.LeaderHero.Gold = 0;
+
+            var barterData = new BarterData(initiatorParty.LeaderHero, responderParty.LeaderHero, initiatorParty, responderParty, null, 0, false);
+            PlayerPartyInteractionHandler.AddBarterGroups(barterData);
+            PlayerPartyInteractionHandler.AddPartyBarterables(barterData, initiatorParty.LeaderHero, responderParty.LeaderHero, initiatorParty, responderParty);
+            PlayerPartyInteractionHandler.AddPartyBarterables(barterData, responderParty.LeaderHero, initiatorParty.LeaderHero, responderParty, initiatorParty);
+
+            var gold = Assert.Single(barterData.GetBarterables().OfType<GoldBarterable>());
+            Assert.Equal(initiatorParty, gold.OriginalParty);
+            Assert.Equal(100, gold.MaxAmount);
         });
     }
 
@@ -1974,7 +1996,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
 
         var sessionId = StartTrade(client1, client2, initiatorPartyId, responderPartyId);
 
-        BarterVM barterVM = null;
+        PlayerPartyBarterVM barterVM = null;
 
         client2.Call(() =>
         {
@@ -1993,17 +2015,13 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
                 responderHero, initiatorHero, responderParty, initiatorParty, new TroopRosterElement(responderTroop) { _number = 5 });
 
             var barterData = new BarterData(responderHero, initiatorHero, responderParty, initiatorParty, null, 0, false);
-            barterData.AddBarterGroup(new FiefBarterGroup());
-            barterData.AddBarterGroup(new PrisonerBarterGroup());
-            barterData.AddBarterGroup(new ItemBarterGroup());
-            barterData.AddBarterGroup(new OtherBarterGroup());
-            barterData.AddBarterGroup(new GoldBarterGroup());
-            barterData.AddBarterable<OtherBarterGroup>(
+            PlayerPartyInteractionHandler.AddBarterGroups(barterData);
+            barterData.AddBarterable<PlayerPartyTroopBarterGroup>(
                 new PlayerPartyTroopBarterable(initiatorHero, responderHero, initiatorParty, responderParty, troopRosterElement),
                 false);
-            barterData.AddBarterable<OtherBarterGroup>(responderBarterable, false);
+            barterData.AddBarterable<PlayerPartyTroopBarterGroup>(responderBarterable, false);
 
-            barterVM = new BarterVM(barterData);
+            barterVM = new PlayerPartyBarterVM(barterData, client2.Resolve<IPlayerPartyTradeContext>());
 
             // client2 offers its own stack first, so the relayed offer is compared against a non empty one.
             var responderItem = Assert.Single(GetAllBarterItems(barterVM), item => item.Barterable == responderBarterable);
@@ -2069,7 +2087,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             });
         }
 
-        BarterVM responderScreen = null!;
+        PlayerPartyBarterVM responderScreen = null!;
         RunOnBarterScreen(
             client2,
             responderPartyId,
@@ -2145,7 +2163,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         client1.NetworkSentMessages.Clear();
 
         RunOnInitiatorBarterScreen(parties, troopStacks: 50, barterVM =>
-            barterVM.ExecuteTransferAllRightOther());
+            barterVM.ExecuteTransferAllRightTroop());
 
         var offer = Assert.Single(client1.NetworkSentMessages.GetMessages<NetworkPlayerPartyTradeOfferUpdated>());
         Assert.Equal(50, offer.OfferedTroops.Length);
@@ -6166,11 +6184,11 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
     }
 
     // Builds the initiator's barter screen with new troop stacks and runs an action on it as that player.
-    private void RunOnInitiatorBarterScreen(TwoPlayerParties parties, int troopStacks, Action<BarterVM> action)
+    private void RunOnInitiatorBarterScreen(TwoPlayerParties parties, int troopStacks, Action<PlayerPartyBarterVM> action)
         => RunOnInitiatorBarterScreen(parties, CreateTroops(troopStacks), action);
 
     // Builds the initiator's barter screen with a stack of each troop, runs an action on it as that player, then drains the flush it scheduled.
-    private void RunOnInitiatorBarterScreen(TwoPlayerParties parties, string[] troopIds, Action<BarterVM> action)
+    private void RunOnInitiatorBarterScreen(TwoPlayerParties parties, string[] troopIds, Action<PlayerPartyBarterVM> action)
     {
         var client = parties.Client1;
 
@@ -6179,7 +6197,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             foreach (var troopId in troopIds)
             {
                 Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(troopId, out var troop));
-                barterData.AddBarterable<OtherBarterGroup>(
+                barterData.AddBarterable<PlayerPartyTroopBarterGroup>(
                     new PlayerPartyTroopBarterable(
                         barterData.OffererHero,
                         barterData.OtherHero,
@@ -6197,9 +6215,8 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         string partyId,
         string otherPartyId,
         Action<BarterData> addBarterables,
-        Action<BarterVM> action,
-        IEnumerable<MethodBase>? disabledMethods = null,
-        Func<BarterData, BarterVM>? createScreen = null)
+        Action<PlayerPartyBarterVM> action,
+        IEnumerable<MethodBase>? disabledMethods = null)
     {
         client.Call(() =>
         {
@@ -6207,15 +6224,11 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             Assert.True(client.ObjectManager.TryGetObject<PartyBase>(otherPartyId, out var otherParty));
 
             var barterData = new BarterData(party.LeaderHero, otherParty.LeaderHero, party, otherParty, null, 0, false);
-            barterData.AddBarterGroup(new FiefBarterGroup());
-            barterData.AddBarterGroup(new PrisonerBarterGroup());
-            barterData.AddBarterGroup(new ItemBarterGroup());
-            barterData.AddBarterGroup(new OtherBarterGroup());
-            barterData.AddBarterGroup(new GoldBarterGroup());
+            PlayerPartyInteractionHandler.AddBarterGroups(barterData);
             addBarterables(barterData);
 
             using var playerContext = new BarterPlayerContext(party.LeaderHero, party.MobileParty);
-            action(createScreen?.Invoke(barterData) ?? new BarterVM(barterData));
+            action(new PlayerPartyBarterVM(barterData, client.Resolve<IPlayerPartyTradeContext>()));
         }, disabledMethods);
         client.PumpGameThread();
     }
@@ -6269,9 +6282,9 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             .ToArray();
 
     // Puts the first of the local party's troop stacks on the offer, the way dragging it across does.
-    private static BarterItemVM OfferFirstTroopStack(BarterVM barterVM)
+    private static BarterItemVM OfferFirstTroopStack(PlayerPartyBarterVM barterVM)
     {
-        var item = barterVM.RightOtherList[0];
+        var item = barterVM.RightTroopList[0];
         item.Barterable.SetIsOffered(true);
         barterVM.RightOfferList.Add(item);
         return item;
@@ -6664,7 +6677,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         return 0;
     }
 
-    private static IEnumerable<BarterItemVM> GetAllBarterItems(BarterVM barterVM)
+    private static IEnumerable<BarterItemVM> GetAllBarterItems(PlayerPartyBarterVM barterVM)
     {
         foreach (var list in new IEnumerable<BarterItemVM>[]
         {
@@ -6676,6 +6689,8 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             barterVM.RightItemList,
             barterVM.LeftOtherList,
             barterVM.RightOtherList,
+            barterVM.LeftTroopList,
+            barterVM.RightTroopList,
             barterVM.LeftDiplomaticList,
             barterVM.RightDiplomaticList,
             barterVM.LeftGoldList,
@@ -6959,13 +6974,13 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         Dictionary<PartyBase, BarterData> barters)
     {
         BarterVM screen = null!;
-        // The headless fixture has no body data for the troop portraits on the Misc tab.
-        var troopPortrait = AccessTools.Method(typeof(PlayerPartyTroopBarterable), nameof(PlayerPartyTroopBarterable.GetVisualIdentifier));
+        // The headless fixture has no body data for the troop portraits.
+        var troopPortrait = AccessTools.Method(typeof(PlayerPartyRosterStackBarterable), nameof(PlayerPartyRosterStackBarterable.GetVisualIdentifier));
         client.Call(() =>
         {
             var party = client.GetRegisteredObject<PartyBase>(partyId);
             using var context = new BarterPlayerContext(party.LeaderHero, party.MobileParty);
-            screen = new BarterVM(barters[party]);
+            screen = new PlayerPartyBarterVM(barters[party], client.Resolve<IPlayerPartyTradeContext>());
             var peace = Assert.Single(screen.RightOtherList, item => item.Barterable is PlayerPartyPeaceBarterable);
             Assert.True(peace.IsItemTransferrable);
             screen.TransferItem(peace, false);
@@ -6994,9 +7009,9 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             0,
             false);
 
-        InvokeAddBarterGroups(barterData);
-        InvokeAddPartyBarterables(barterData, initiatorParty.LeaderHero, responderParty.LeaderHero, initiatorParty, responderParty);
-        InvokeAddPartyBarterables(barterData, responderParty.LeaderHero, initiatorParty.LeaderHero, responderParty, initiatorParty);
+        PlayerPartyInteractionHandler.AddBarterGroups(barterData);
+        PlayerPartyInteractionHandler.AddPartyBarterables(barterData, initiatorParty.LeaderHero, responderParty.LeaderHero, initiatorParty, responderParty);
+        PlayerPartyInteractionHandler.AddPartyBarterables(barterData, responderParty.LeaderHero, initiatorParty.LeaderHero, responderParty, initiatorParty);
 
         return barterData.GetBarterables().OfType<T>().ToArray();
     }
@@ -7132,19 +7147,4 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             ModConfigProvider.ModOptions = previousOptions;
         }
     }
-
-    private static void InvokeAddBarterGroups(BarterData barterData)
-        => typeof(PlayerPartyInteractionHandler)
-            .GetMethod("AddBarterGroups", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, new object[] { barterData });
-
-    private static void InvokeAddPartyBarterables(
-        BarterData barterData,
-        Hero ownerHero,
-        Hero otherHero,
-        PartyBase ownerParty,
-        PartyBase otherParty)
-        => typeof(PlayerPartyInteractionHandler)
-            .GetMethod("AddPartyBarterables", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, new object[] { barterData, ownerHero, otherHero, ownerParty, otherParty });
 }
