@@ -134,11 +134,11 @@ public class ClanPrefabEditor : IClanPrefabEditor
         foreach (var text in new[] { "UseWarehouseAsInputText", "StoreOutputPercentageText", "WarehouseCapacityText" })
         {
             var row = root.SelectSingleNode($".//*[@Text='@{text}']/../..") as XmlElement;
-            row?.SetAttribute("IsVisible", "@CanManageAsset");
+            row?.SetAttribute("IsVisible", text == "WarehouseCapacityText" ? "@CanViewWarehouseStock" : "@CanManageAsset");
         }
         foreach (XmlElement widget in root.SelectNodes(
             ".//*[@IntText='@WarehouseInputAmount' or @IntText='@WarehouseOutputAmount' or @Sprite='SPGeneral\\GameMenu\\warehouse_icon']"))
-            widget.SetAttribute("IsVisible", "@CanManageAsset");
+            widget.SetAttribute("IsVisible", "@CanViewWarehouseStock");
     }
 
     public void AddMemberGroups(XmlNode root)

@@ -1,10 +1,12 @@
 ﻿using Coop.Api.Messaging;
 using GameInterface.Services.Clans.Messages;
 using GameInterface.Services.Heroes.Extensions;
+using GameInterface.Services.Workshops;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Settlements.Workshops;
 using TaleWorlds.CampaignSystem.ViewModelCollection.ClanManagement;
 using TaleWorlds.CampaignSystem.ViewModelCollection.ClanManagement.Categories;
 using TaleWorlds.Core;
@@ -105,6 +107,19 @@ public class CoopClanMembersVM : ClanMembersVM
             options.Add(new InquiryElement(PlayerAction.Divorce, GameTexts.FindText("str_coop_clan_divorce").ToString(), null,
                 true, GameTexts.FindText("str_coop_clan_divorce_description").SetTextVariable("HERO", member.Name).ToString()));
 
+        if (ContainerProvider.TryResolve<IWorkshopStewardship>(out var stewardship))
+        {
+            bool hasRole = stewardship.HasRole(member);
+            options.Add(new InquiryElement(hasRole ? PlayerAction.RevokeSteward : PlayerAction.GrantSteward,
+                GameTexts.FindText(hasRole ? "str_coop_workshop_steward_revoke" : "str_coop_workshop_steward_grant").ToString(),
+                null, true,
+                GameTexts.FindText(hasRole ? "str_coop_workshop_steward_revoke_hint" : "str_coop_workshop_steward_grant_hint").ToString()));
+            if (hasRole && actor.OwnedWorkshops.Count > 0)
+                options.Add(new InquiryElement(PlayerAction.ManageWorkshops,
+                    GameTexts.FindText("str_coop_workshop_steward_assign").ToString(), null, true,
+                    GameTexts.FindText("str_coop_workshop_steward_assign_hint").ToString()));
+        }
+
         MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
             GameTexts.FindText("str_coop_clan_manage_player_title").SetTextVariable("HERO", member.Name).ToString(),
             GameTexts.FindText("str_coop_clan_manage_player_description").ToString(),
@@ -112,13 +127,55 @@ public class CoopClanMembersVM : ClanMembersVM
             GameTexts.FindText("str_cancel").ToString(),
             selected =>
             {
-                if (selected.FirstOrDefault()?.Identifier is PlayerAction.Divorce)
+                switch (selected.FirstOrDefault()?.Identifier)
                 {
-                    if (divorceRules.CanDivorce(actor, member))
-                        messageBroker.Publish(this, new PlayerDivorceRequested(actor, member));
+                    case PlayerAction.Divorce:
+                        if (divorceRules.CanDivorce(actor, member))
+                            messageBroker.Publish(this, new PlayerDivorceRequested(actor, member));
+                        break;
+                    case PlayerAction.Remove:
+                        if (leaveRules.CanRemove(actor, member) && !leaveRules.AreExpectingChild(member, actor))
+                            messageBroker.Publish(this, new ClanMemberLeaveRequested(actor, member));
+                        break;
+                    case PlayerAction.GrantSteward:
+                        stewardship.RequestRole(member, grant: true);
+                        break;
+                    case PlayerAction.RevokeSteward:
+                        stewardship.RequestRole(member, grant: false);
+                        break;
+                    case PlayerAction.ManageWorkshops:
+                        ShowWorkshopAssignments(actor, member, stewardship);
+                        break;
                 }
-                else if (leaveRules.CanRemove(actor, member) && !leaveRules.AreExpectingChild(member, actor))
-                    messageBroker.Publish(this, new ClanMemberLeaveRequested(actor, member));
+            }, null));
+    }
+
+    private static void ShowWorkshopAssignments(Hero leader, Hero member, IWorkshopStewardship stewardship)
+    {
+        if (leader.Clan?.Leader != leader || member.Clan != leader.Clan || !stewardship.HasRole(member)) return;
+
+        var options = new List<InquiryElement>();
+        foreach (var workshop in leader.OwnedWorkshops)
+        {
+            if (workshop.Owner != leader) continue;
+            bool assigned = stewardship.IsAssigned(member, workshop);
+            var label = assigned
+                ? GameTexts.FindText("str_coop_workshop_steward_assigned_workshop")
+                    .SetTextVariable("WORKSHOP", workshop.Name).SetTextVariable("TOWN", workshop.Settlement.Name).ToString()
+                : $"{workshop.Name} ({workshop.Settlement.Name})";
+            options.Add(new InquiryElement((workshop, !assigned), label, null, true, string.Empty));
+        }
+
+        if (options.Count == 0) return;
+        MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
+            GameTexts.FindText("str_coop_workshop_steward_assign").ToString(),
+            GameTexts.FindText("str_coop_workshop_steward_assign_hint").ToString(),
+            options, true, 1, 1, GameTexts.FindText("str_coop_clan_manage_player_confirm").ToString(),
+            GameTexts.FindText("str_cancel").ToString(),
+            selected =>
+            {
+                if (selected.FirstOrDefault()?.Identifier is ValueTuple<Workshop, bool> selection)
+                    stewardship.RequestAssignment(member, selection.Item1, selection.Item2);
             }, null));
     }
 
@@ -229,6 +286,9 @@ public class CoopClanMembersVM : ClanMembersVM
     private enum PlayerAction
     {
         Remove,
-        Divorce
+        Divorce,
+        GrantSteward,
+        RevokeSteward,
+        ManageWorkshops
     }
 }

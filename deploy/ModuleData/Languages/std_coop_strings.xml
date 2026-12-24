@@ -707,5 +707,15 @@
     <string id="str_coop_village_villager_hostile_actions_disabled" text=" Hostile actions against villagers are temporarily disabled." />
     <string id="str_coop_village_villagers_looted_recently" text="These villagers have been looted recently." />
     <string id="str_coop_wanderer_alley_orders" text="Do you have any orders for your alley, {?PLAYER.GENDER}madam{?}sir{\?}" />
+    <string id="str_coop_workshop_leader_cannot_afford_conversion" text="The clan leader needs at least {REQUIRED_AMOUNT} denars to change the production type." />
+    <string id="str_coop_workshop_steward_assign" text="Assign Workshops" />
+    <string id="str_coop_workshop_steward_assign_hint" text="Choose a workshop to assign it to this player. Choosing one already assigned to this player removes that assignment." />
+    <string id="str_coop_workshop_steward_assigned_workshop" text="{WORKSHOP} ({TOWN}) — assigned to this player" />
+    <string id="str_coop_workshop_steward_grant" text="Appoint Workshop Steward" />
+    <string id="str_coop_workshop_steward_grant_hint" text="This player can buy workshops for the clan and manage the workshops you assign to them." />
+    <string id="str_coop_workshop_steward_purchase_confirm" text="You pay {GOLD} gold from your own funds, but the workshop belongs to the clan and stays with it if you leave." />
+    <string id="str_coop_workshop_steward_purchase_denied" text="Only the clan leader and workshop stewards can buy workshops." />
+    <string id="str_coop_workshop_steward_revoke" text="Remove Workshop Steward Role" />
+    <string id="str_coop_workshop_steward_revoke_hint" text="Remove this player's permission to buy workshops for the clan and clear their workshop assignments." />
   </strings>
 </base>

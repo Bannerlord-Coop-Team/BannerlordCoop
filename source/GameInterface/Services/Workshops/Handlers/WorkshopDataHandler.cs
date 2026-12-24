@@ -4,6 +4,8 @@ using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players;
+using GameInterface.Services.Clans.Messages;
 using GameInterface.Services.Workshops.Messages;
 using Serilog;
 using TaleWorlds.CampaignSystem;
@@ -20,14 +22,21 @@ internal class WorkshopDataHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
 
+    private readonly IPlayerManager playerManager;
+    private readonly IWorkshopManagement management;
+
     public WorkshopDataHandler(
         IMessageBroker messageBroker,
         IObjectManager objectManager,
-        INetwork network)
+        INetwork network,
+        IPlayerManager playerManager,
+        IWorkshopManagement management)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.network = network;
+        this.playerManager = playerManager;
+        this.management = management;
 
         // Server => Clients
         messageBroker.Subscribe<NewWorkshopDataAdded>(Handle_NewWorkshopDataAdded);
@@ -171,7 +180,10 @@ internal class WorkshopDataHandler : IHandler
             if (!objectManager.TryGetIdWithLogging(obj.What.Workshop, out var workshopId)) return;
 
             // Send to server
-            network.SendAll(new SetIsGettingInputsFromWarehouse(workshopId, obj.What.IsActive));
+            var warehouse = Campaign.Current.GetCampaignBehavior<IWorkshopWarehouseCampaignBehavior>();
+            bool current = warehouse.IsGettingInputsFromWarehouse(obj.What.Workshop);
+            if (current != obj.What.IsActive)
+                network.SendAll(new SetIsGettingInputsFromWarehouse(workshopId, obj.What.IsActive, current));
         }, context: nameof(WorkshopDataHandler));
     }
 
@@ -181,9 +193,16 @@ internal class WorkshopDataHandler : IHandler
         {
             if (!objectManager.TryGetObjectWithLogging<Workshop>(obj.What.WorkshopId, out var workshop)) return;
 
-            Campaign.Current.GetCampaignBehavior<IWorkshopWarehouseCampaignBehavior>().SetIsGettingInputsFromWarehouse(workshop, obj.What.IsActive);
+            var warehouse = Campaign.Current.GetCampaignBehavior<IWorkshopWarehouseCampaignBehavior>();
+            if (playerManager.TryGetSenderHero(obj.Who, out var actor) &&
+                management.CanManage(actor, workshop) &&
+                warehouse.IsGettingInputsFromWarehouse(workshop) == obj.What.ExpectedValue)
+            {
+                warehouse.SetIsGettingInputsFromWarehouse(workshop, obj.What.IsActive);
+            }
 
-            network.SendAll(new SetIsGettingInputsFromWarehouseClients(obj.What.WorkshopId, obj.What.IsActive));
+            network.SendAll(new SetIsGettingInputsFromWarehouseClients(obj.What.WorkshopId,
+                warehouse.IsGettingInputsFromWarehouse(workshop)));
         }, context: nameof(WorkshopDataHandler));
     }
 
@@ -197,6 +216,8 @@ internal class WorkshopDataHandler : IHandler
             {
                 Campaign.Current.GetCampaignBehavior<IWorkshopWarehouseCampaignBehavior>().SetIsGettingInputsFromWarehouse(workshop, obj.What.IsActive);
             }
+
+            messageBroker.Publish(this, new ClanManagementChanged(workshop.Owner?.Clan, ClanManagementRefresh.Income));
         }, context: nameof(WorkshopDataHandler));
     }
 
@@ -207,7 +228,10 @@ internal class WorkshopDataHandler : IHandler
             if (!objectManager.TryGetIdWithLogging(obj.What.Workshop, out var workshopId)) return;
 
             // Send to server
-            network.SendAll(new SetStockProductionInWarehouseRatio(workshopId, obj.What.ProgressToAdd));
+            var warehouse = Campaign.Current.GetCampaignBehavior<IWorkshopWarehouseCampaignBehavior>();
+            float current = warehouse.GetStockProductionInWarehouseRatio(obj.What.Workshop);
+            if (current != obj.What.ProgressToAdd)
+                network.SendAll(new SetStockProductionInWarehouseRatio(workshopId, obj.What.ProgressToAdd, current));
         }, context: nameof(WorkshopDataHandler));
     }
 
@@ -217,9 +241,16 @@ internal class WorkshopDataHandler : IHandler
         {
             if (!objectManager.TryGetObjectWithLogging<Workshop>(obj.What.WorkshopId, out var workshop)) return;
 
-            Campaign.Current.GetCampaignBehavior<IWorkshopWarehouseCampaignBehavior>().SetStockProductionInWarehouseRatio(workshop, obj.What.ProgressToAdd);
+            var warehouse = Campaign.Current.GetCampaignBehavior<IWorkshopWarehouseCampaignBehavior>();
+            if (playerManager.TryGetSenderHero(obj.Who, out var actor) &&
+                management.CanManage(actor, workshop) &&
+                warehouse.GetStockProductionInWarehouseRatio(workshop) == obj.What.ExpectedValue)
+            {
+                warehouse.SetStockProductionInWarehouseRatio(workshop, obj.What.ProgressToAdd);
+            }
 
-            network.SendAll(new SetStockProductionInWarehouseRatioClients(obj.What.WorkshopId, obj.What.ProgressToAdd));
+            network.SendAll(new SetStockProductionInWarehouseRatioClients(obj.What.WorkshopId,
+                warehouse.GetStockProductionInWarehouseRatio(workshop)));
         }, context: nameof(WorkshopDataHandler));
     }
 
@@ -233,6 +264,8 @@ internal class WorkshopDataHandler : IHandler
             {
                 Campaign.Current.GetCampaignBehavior<IWorkshopWarehouseCampaignBehavior>().SetStockProductionInWarehouseRatio(workshop, obj.What.ProgressToAdd);
             }
+
+            messageBroker.Publish(this, new ClanManagementChanged(workshop.Owner?.Clan, ClanManagementRefresh.Income));
         }, context: nameof(WorkshopDataHandler));
     }
 

@@ -11,6 +11,8 @@ using GameInterface.Services.Players.Data;
 using GameInterface.Services.Settlements;
 using GameInterface.Services.Settlements.Handlers;
 using GameInterface.Services.Settlements.Messages;
+using GameInterface.Services.Workshops;
+using GameInterface.Services.Workshops.Interfaces;
 using LiteNetLib;
 using Moq;
 using System;
@@ -18,6 +20,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
 using Xunit;
 
 namespace GameInterface.Tests.Services.Settlements;
@@ -30,6 +33,8 @@ public class SettlementMenuAccessHandlerTests : IDisposable
     private readonly Mock<INetwork> network = new();
     private readonly Mock<IObjectManager> objects = new();
     private readonly Mock<IPlayerManager> players = new();
+    private readonly Mock<IWorkshopManagement> workshopManagement = new();
+    private readonly Mock<ISessionWorkshopPlayerDataInterface> warehouseData = new();
     private readonly NetPeer firstPeer = ObjectHelper.SkipConstructor<NetPeer>();
     private readonly NetPeer secondPeer = ObjectHelper.SkipConstructor<NetPeer>();
     private readonly Hero firstHero = ObjectHelper.SkipConstructor<Hero>();
@@ -63,8 +68,8 @@ public class SettlementMenuAccessHandlerTests : IDisposable
         SetupObject("town_ES1", settlement);
         network.Setup(n => n.Send(It.IsAny<NetPeer>(), It.IsAny<IMessage>()))
             .Callback<NetPeer, IMessage>((peer, message) => replies.Add((NetworkSettlementMenuAccess)message));
-        access = new SettlementMenuAccess(network.Object, objects.Object);
-        handler = new SettlementMenuAccessHandler(broker, network.Object, players.Object, objects.Object, access);
+        access = new SettlementMenuAccess(network.Object, objects.Object, workshopManagement.Object);
+        handler = new SettlementMenuAccessHandler(broker, network.Object, players.Object, objects.Object, access, warehouseData.Object);
     }
 
     [Fact]
@@ -160,6 +165,40 @@ public class SettlementMenuAccessHandlerTests : IDisposable
         access.Update(snapshot.Menus);
 
         Assert.Empty(access.GetOpenMenus());
+    }
+
+    [Fact]
+    public void AssignedManagerOpensLeadersStockOutsideClanOwnedTownAndBlocksLeaderUntilClose()
+    {
+        settlement.Town._ownerClan = ObjectHelper.SkipConstructor<Clan>();
+        Hero owner = firstHero;
+        var stock = new[] { new ItemRosterElement(new ItemObject("grain"), 7) };
+        string ownerId = "first-hero";
+        objects.Setup(o => o.TryGetId(owner, out ownerId)).Returns(true);
+        workshopManagement.Setup(m => m.CanUseWarehouse(firstHero, settlement, out owner)).Returns(true);
+        workshopManagement.Setup(m => m.CanUseWarehouse(secondHero, settlement, out owner)).Returns(true);
+        warehouseData.Setup(w => w.TryGetWarehouseRoster(ownerId, "town_ES1", out stock)).Returns(true);
+
+        const string menu = SettlementMenuAccess.WarehouseMenuId;
+        broker.Publish(secondPeer, new RequestSettlementMenuAccess("town_ES1", menu, true));
+        broker.Publish(firstPeer, new RequestSettlementMenuAccess("town_ES1", menu, true));
+        Drain();
+
+        Assert.Collection(replies,
+            reply =>
+            {
+                Assert.True(reply.Granted);
+                Assert.Equal(7, Assert.Single(reply.WarehouseStock).Amount);
+            },
+            reply => Assert.False(reply.Granted));
+        Assert.Equal("second-hero", Assert.Single(access.GetOpenMenus()).HeroId);
+
+        broker.Publish(secondPeer, new RequestSettlementMenuAccess("town_ES1", menu, false));
+        broker.Publish(firstPeer, new RequestSettlementMenuAccess("town_ES1", menu, true));
+        Drain();
+
+        Assert.True(replies[2].Granted);
+        Assert.Equal("first-hero", Assert.Single(access.GetOpenMenus()).HeroId);
     }
 
     private void SetupObject<T>(string id, T value) where T : class

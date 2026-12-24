@@ -730,5 +730,15 @@ Continue at your own risk. -->
     <string id="str_coop_village_villager_hostile_actions_disabled" text=" Köylülere karşı düşmanca eylemler geçici olarak devre dışı." /> <!--  Hostile actions against villagers are temporarily disabled. -->
     <string id="str_coop_village_villagers_looted_recently" text="Bu köylüler yakın zamanda yağmalandı." /> <!-- These villagers have been looted recently. -->
     <string id="str_coop_wanderer_alley_orders" text="Sokağın için emirlerin var mı, {?PLAYER.GENDER}hanımım{?}beyim{\?}" /> <!-- Do you have any orders for your alley, {?PLAYER.GENDER}madam{?}sir{\?} -->
+    <string id="str_coop_workshop_leader_cannot_afford_conversion" text="Üretim türünü değiştirmek için klan liderinin en az {REQUIRED_AMOUNT} dinarı olmalı." /> <!-- The clan leader needs at least {REQUIRED_AMOUNT} denars to change the production type. -->
+    <string id="str_coop_workshop_steward_assign" text="Atölyeleri Ata" /> <!-- Assign Workshops -->
+    <string id="str_coop_workshop_steward_assign_hint" text="Bu oyuncuya atamak için bir atölye seç. Bu oyuncuya zaten atanmış bir atölyeyi seçersen atama kaldırılır." /> <!-- Choose a workshop to assign it to this player. Choosing one already assigned to this player removes that assignment. -->
+    <string id="str_coop_workshop_steward_assigned_workshop" text="{WORKSHOP} ({TOWN}) — bu oyuncuya atanmış" /> <!-- {WORKSHOP} ({TOWN}) — assigned to this player -->
+    <string id="str_coop_workshop_steward_grant" text="Atölye Sorumlusu Ata" /> <!-- Appoint Workshop Steward -->
+    <string id="str_coop_workshop_steward_grant_hint" text="Bu oyuncu klan adına atölye satın alabilir ve ona atadığın atölyeleri yönetebilir." /> <!-- This player can buy workshops for the clan and manage the workshops you assign to them. -->
+    <string id="str_coop_workshop_steward_purchase_confirm" text="Kendi paranla {GOLD} altın ödersin, ancak atölye klana aittir ve klandan ayrılırsan klanda kalır." /> <!-- You pay {GOLD} gold from your own funds, but the workshop belongs to the clan and stays with it if you leave. -->
+    <string id="str_coop_workshop_steward_purchase_denied" text="Yalnızca klan lideri ve atölye sorumluları atölye satın alabilir." /> <!-- Only the clan leader and workshop stewards can buy workshops. -->
+    <string id="str_coop_workshop_steward_revoke" text="Atölye Sorumlusu Rolünü Kaldır" /> <!-- Remove Workshop Steward Role -->
+    <string id="str_coop_workshop_steward_revoke_hint" text="Bu oyuncunun klan adına atölye satın alma iznini iptal eder ve ona atanmış tüm atölyeleri geri alır." /> <!-- Remove this player's permission to buy workshops for the clan and clear their workshop assignments. -->
   </strings>
 </base>

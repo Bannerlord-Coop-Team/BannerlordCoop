@@ -24,7 +24,14 @@ internal readonly struct ChangeWorkshopOwner : ICommand
     [ProtoMember(6)]
     public readonly string ExpectedOwnerId;
 
-    public ChangeWorkshopOwner(string workshopId, string expectedOwnerId, string newOwnerId, string workshopTypeId, int capital, int cost)
+    [ProtoMember(7)]
+    public readonly bool IsPurchase;
+
+    [ProtoMember(8)]
+    public readonly string PurchaseId;
+
+    public ChangeWorkshopOwner(string workshopId, string expectedOwnerId, string newOwnerId, string workshopTypeId, int capital, int cost,
+        bool isPurchase = false, string purchaseId = null)
     {
         WorkshopId = workshopId;
         ExpectedOwnerId = expectedOwnerId;
@@ -32,5 +39,23 @@ internal readonly struct ChangeWorkshopOwner : ICommand
         WorkshopTypeId = workshopTypeId;
         Capital = capital;
         Cost = cost;
+        IsPurchase = isPurchase;
+        PurchaseId = purchaseId;
+    }
+}
+
+[ProtoContract(SkipConstructor = true)]
+internal readonly struct WorkshopPurchaseResult : ICommand
+{
+    [ProtoMember(1)]
+    public readonly string PurchaseId;
+
+    [ProtoMember(2)]
+    public readonly bool Purchased;
+
+    public WorkshopPurchaseResult(string purchaseId, bool purchased)
+    {
+        PurchaseId = purchaseId;
+        Purchased = purchased;
     }
 }

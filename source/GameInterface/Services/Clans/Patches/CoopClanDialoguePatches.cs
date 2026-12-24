@@ -5,6 +5,8 @@ using System.Collections.Generic;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.Core;
 using TaleWorlds.Localization;
+using TaleWorlds.CampaignSystem.Settlements.Workshops;
+using GameInterface.Services.Workshops;
 
 namespace GameInterface.Services.Clans.Patches;
 
@@ -43,8 +45,25 @@ internal class CoopClanDialoguePatches
 
     [HarmonyPatch(typeof(WorkshopsCharactersCampaignBehavior), nameof(WorkshopsCharactersCampaignBehavior.can_player_buy_workshop_clickable_condition))]
     [HarmonyPostfix]
-    public static void CanPlayerBuyWorkshopClickableConditionPostfix(ref bool __result, ref TextObject explanation)
-        => CheckCanManageClan(ref __result, ref explanation, "str_coop_clan_workshops_leader_only");
+    public static void CanPlayerBuyWorkshopClickableConditionPostfix(Workshop workshop, ref bool __result, ref TextObject explanation)
+    {
+        if (CoopClanPermissions.CanManageClan(Hero.MainHero.Clan)) return;
+        if (!ContainerProvider.TryResolve<IWorkshopManagement>(out var management) || !management.CanBuy(Hero.MainHero))
+        {
+            __result = false;
+            explanation = GameTexts.FindText("str_coop_workshop_steward_purchase_denied");
+            return;
+        }
+
+        if (!__result) return;
+
+        int limit = Campaign.Current.Models.WorkshopModel.GetMaxWorkshopCountForClanTier(Hero.MainHero.Clan.Tier);
+        if (Hero.MainHero.Clan.Leader.OwnedWorkshops.Count >= limit)
+        {
+            __result = false;
+            explanation = new TextObject("{=Mzs39I2G}You have reached the maximum amount of workshops you can have.");
+        }
+    }
 
     [HarmonyPatch(typeof(NotableSupportersCampaignBehavior), nameof(NotableSupportersCampaignBehavior.notable_support_request_on_condition))]
     [HarmonyPostfix]

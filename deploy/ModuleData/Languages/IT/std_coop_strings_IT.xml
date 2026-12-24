@@ -730,5 +730,15 @@ Continue at your own risk. -->
     <string id="str_coop_village_villager_hostile_actions_disabled" text=" Le azioni ostili contro gli abitanti dei villaggi sono temporaneamente disattivate." /> <!--  Hostile actions against villagers are temporarily disabled. -->
     <string id="str_coop_village_villagers_looted_recently" text="Questi abitanti del villaggio sono stati saccheggiati di recente." /> <!-- These villagers have been looted recently. -->
     <string id="str_coop_wanderer_alley_orders" text="Hai ordini per il tuo vicolo, {?PLAYER.GENDER}mia signora{?}mio signore{\?}" /> <!-- Do you have any orders for your alley, {?PLAYER.GENDER}madam{?}sir{\?} -->
+    <string id="str_coop_workshop_leader_cannot_afford_conversion" text="Il capo del clan deve avere almeno {REQUIRED_AMOUNT} denari per cambiare il tipo di produzione." /> <!-- The clan leader needs at least {REQUIRED_AMOUNT} denars to change the production type. -->
+    <string id="str_coop_workshop_steward_assign" text="Assegna botteghe" /> <!-- Assign Workshops -->
+    <string id="str_coop_workshop_steward_assign_hint" text="Scegli una bottega da assegnare a questo giocatore. Se scegli una bottega che gli è già assegnata, ne revochi l’assegnazione." /> <!-- Choose a workshop to assign it to this player. Choosing one already assigned to this player removes that assignment. -->
+    <string id="str_coop_workshop_steward_assigned_workshop" text="{WORKSHOP} ({TOWN}) — assegnata a questo giocatore" /> <!-- {WORKSHOP} ({TOWN}) — assigned to this player -->
+    <string id="str_coop_workshop_steward_grant" text="Nomina un amministratore delle botteghe" /> <!-- Appoint Workshop Steward -->
+    <string id="str_coop_workshop_steward_grant_hint" text="Questo giocatore può acquistare botteghe per il clan e gestire le botteghe che gli assegni." /> <!-- This player can buy workshops for the clan and manage the workshops you assign to them. -->
+    <string id="str_coop_workshop_steward_purchase_confirm" text="Paghi {GOLD} monete d’oro di tasca tua, ma la bottega appartiene al clan e gli rimane anche se lo lasci." /> <!-- You pay {GOLD} gold from your own funds, but the workshop belongs to the clan and stays with it if you leave. -->
+    <string id="str_coop_workshop_steward_purchase_denied" text="Solo il capo del clan e gli amministratori delle botteghe possono acquistare botteghe." /> <!-- Only the clan leader and workshop stewards can buy workshops. -->
+    <string id="str_coop_workshop_steward_revoke" text="Revoca il ruolo di amministratore delle botteghe" /> <!-- Remove Workshop Steward Role -->
+    <string id="str_coop_workshop_steward_revoke_hint" text="Revoca al giocatore il permesso di acquistare botteghe per il clan e annulla tutte le sue assegnazioni." /> <!-- Remove this player's permission to buy workshops for the clan and clear their workshop assignments. -->
   </strings>
 </base>

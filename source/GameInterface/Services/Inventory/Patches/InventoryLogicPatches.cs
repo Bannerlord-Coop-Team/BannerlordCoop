@@ -4,6 +4,8 @@ using Common.Messaging;
 using Common.Util;
 using GameInterface.Services.Inventory.Messages;
 using GameInterface.Services.Villages;
+using Helpers;
+using TaleWorlds.Library;
 using HarmonyLib;
 using Serilog;
 using System.Collections.Generic;
@@ -23,6 +25,18 @@ internal class InventoryLogicPatches
     {
         if (ContainerProvider.TryResolve<IInventoryScreenRosterRefresher>(out var inventory))
             inventory.CaptureInventoryBaseline(__instance);
+    }
+
+    [HarmonyPatch(nameof(InventoryLogic.OtherSideCurrentWeight), MethodType.Getter)]
+    [HarmonyPrefix]
+    static bool WarehouseWeightPrefix(InventoryLogic __instance, ref int __result)
+    {
+        if (__instance._inventoryMode != InventoryScreenHelper.InventoryMode.Warehouse) return true;
+
+        float weight = 0;
+        foreach (var item in __instance._rosters[0]) weight += item.GetRosterElementWeight();
+        __result = MathF.Ceiling(weight);
+        return false;
     }
 
     [HarmonyPatch(nameof(InventoryLogic.DoneLogic))]
@@ -72,7 +86,7 @@ internal class InventoryLogicPatches
             __instance.TotalAmount,
             __instance.InventoryListener.GetGold(),
             __instance.OwnerParty,
-            __instance.CurrentMobileParty,
+            __instance._inventoryMode == InventoryScreenHelper.InventoryMode.Warehouse ? null : __instance.CurrentMobileParty,
             __instance.CurrentSettlementComponent,
             __instance.GetBoughtItems(),
             __instance.GetSoldItems(),

@@ -45,6 +45,15 @@
     <string id="str_coop_clan_manage_player_title" text="{=str_coop_clan_manage_player_title}Manage {HERO}" />
     <string id="str_coop_clan_manage_player_description" text="{=str_coop_clan_manage_player_description}Choose an action for this player. Hover over an option for details." />
     <string id="str_coop_clan_manage_player_confirm" text="{=str_coop_clan_manage_player_confirm}Confirm" />
+    <string id="str_coop_workshop_steward_grant" text="{=str_coop_workshop_steward_grant}Appoint Workshop Steward" />
+    <string id="str_coop_workshop_steward_grant_hint" text="{=str_coop_workshop_steward_grant_hint}This player can buy workshops for the clan and manage the workshops you assign to them." />
+    <string id="str_coop_workshop_steward_revoke" text="{=str_coop_workshop_steward_revoke}Remove Workshop Steward Role" />
+    <string id="str_coop_workshop_steward_revoke_hint" text="{=str_coop_workshop_steward_revoke_hint}Remove this player's permission to buy workshops for the clan and clear their workshop assignments." />
+    <string id="str_coop_workshop_steward_assign" text="{=str_coop_workshop_steward_assign}Assign Workshops" />
+    <string id="str_coop_workshop_steward_assign_hint" text="{=str_coop_workshop_steward_assign_hint}Choose a workshop to assign it to this player. Choosing one already assigned to this player removes that assignment." />
+    <string id="str_coop_workshop_steward_assigned_workshop" text="{=str_coop_workshop_steward_assigned_workshop}{WORKSHOP} ({TOWN}) — assigned to this player" />
+    <string id="str_coop_workshop_steward_purchase_confirm" text="{=str_coop_workshop_steward_purchase_confirm}You pay {GOLD} gold from your own funds, but the workshop belongs to the clan and stays with it if you leave." />
+    <string id="str_coop_workshop_steward_purchase_denied" text="{=str_coop_workshop_steward_purchase_denied}Only the clan leader and workshop stewards can buy workshops." />
     <string id="str_coop_clan_remove_player" text="{=str_coop_clan_remove_player}Remove from Clan" />
     <string id="str_coop_clan_remove_player_description" text="{=str_coop_clan_remove_player_description}Removing this player returns them to their own clan with their eligible family. Companions and shared assets stay with this clan. The player's approval is not required." />
     <string id="str_coop_clan_leave_dialogue" text="{=str_coop_clan_leave_dialogue}I am leaving the clan." />

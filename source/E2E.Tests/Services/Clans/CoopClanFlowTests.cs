@@ -24,6 +24,8 @@ using GameInterface.Services.Players.Data;
 using GameInterface.Services.Settlements;
 using GameInterface.Services.Settlements.Messages;
 using GameInterface.Services.Workshops.Interfaces;
+using GameInterface.Services.Workshops;
+using GameInterface.Services.Actions.Messages;
 using HarmonyLib;
 using Moq;
 using SandBox.GauntletUI.Menu;
@@ -893,7 +895,8 @@ public class CoopClanFlowTests : MapEventTestBase, IDisposable
 
                     Assert.Equal(isLeader, new WorkshopsCharactersCampaignBehavior()
                         .can_player_buy_workshop_clickable_condition(Get<Workshop>(client, workshopId), out var workshopReason));
-                    Assert.Equal(isLeader ? null : "Only the clan leader can buy workshops.", workshopReason?.ToString());
+                    Assert.Equal(isLeader ? null : GameTexts.FindText("str_coop_workshop_steward_purchase_denied").ToString(),
+                        workshopReason?.ToString());
                 }
                 finally
                 {
@@ -901,6 +904,114 @@ public class CoopClanFlowTests : MapEventTestBase, IDisposable
                     Campaign.Current.Models.WorkshopModel = previousWorkshopModel;
                 }
             });
+        }
+    }
+
+    [Fact]
+    public void StewardPurchase_ReportsAfterPaymentAndRejectsRepeatedRequest()
+    {
+        Join();
+        var workshopId = TestEnvironment.CreateRegisteredObject<Workshop>();
+        var workshopTypeId = TestEnvironment.CreateRegisteredObject<WorkshopType>();
+        var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        var townId = TestEnvironment.CreateRegisteredObject<Town>();
+        var sellerId = TestEnvironment.CreateRegisteredObject<Hero>();
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                using var scope = new AllowedThread();
+                var workshop = Get<Workshop>(instance, workshopId);
+                var seller = Get<Hero>(instance, sellerId);
+                var settlement = Get<Settlement>(instance, settlementId);
+                settlement.Town = Get<Town>(instance, townId);
+                settlement.Town.Owner = settlement.Party;
+                AccessTools.Field(typeof(Workshop), "_settlement").SetValue(workshop, settlement);
+                workshop.WorkshopType = Get<WorkshopType>(instance, workshopTypeId);
+                workshop._owner = seller;
+                seller._ownedWorkshops = new MBList<Workshop> { workshop };
+                seller.Gold = 100;
+                Get<Hero>(instance, leader.HeroId)._ownedWorkshops = new MBList<Workshop>();
+                Get<MobileParty>(instance, member.MobilePartyId).CurrentSettlement = settlement;
+            });
+        }
+
+        leaderClient.Call(() => leaderClient.Resolve<IWorkshopStewardship>()
+            .RequestRole(Get<Hero>(leaderClient, member.HeroId), grant: true));
+        Flush();
+
+        WorkshopModel originalModel = null!;
+        Server.Call(() =>
+        {
+            originalModel = Campaign.Current.Models.WorkshopModel;
+            var model = new Mock<WorkshopModel>();
+            model.Setup(value => value.GetCostForPlayer(It.IsAny<Workshop>())).Returns(400);
+            model.Setup(value => value.GetMaxWorkshopCountForClanTier(It.IsAny<int>())).Returns(1);
+            Campaign.Current.Models.WorkshopModel = model.Object;
+        });
+        try
+        {
+            bool? confirmed = null;
+            bool sellerStillOwnedAtConfirmation = true;
+            Hero ownerAtConfirmation = null!;
+            memberClient.Call(() =>
+            {
+                var workshop = Get<Workshop>(memberClient, workshopId);
+                memberClient.Resolve<IMessageBroker>().Publish(null, new WorkshopPurchaseConfirmed(workshop, 400, purchased =>
+                {
+                    confirmed = purchased;
+                    sellerStillOwnedAtConfirmation = Get<Hero>(memberClient, sellerId).OwnedWorkshops.Contains(workshop);
+                    ownerAtConfirmation = workshop.Owner;
+                }));
+            });
+            Flush();
+            Assert.Equal(true, confirmed);
+            Assert.False(sellerStillOwnedAtConfirmation);
+            memberClient.Call(() => Assert.Same(Get<Hero>(memberClient, leader.HeroId), ownerAtConfirmation));
+
+            var originalRequest = Assert.Single(memberClient.NetworkSentMessages.GetMessages<ChangeWorkshopOwner>());
+            var repeatedRequest = new ChangeWorkshopOwner(workshopId, sellerId, member.HeroId, workshopTypeId, 0, 400,
+                isPurchase: true, purchaseId: "repeat");
+            Send(memberClient, repeatedRequest);
+            Flush();
+
+            Assert.Collection(Server.NetworkSentMessages.GetMessages<WorkshopPurchaseResult>(),
+                result =>
+                {
+                    Assert.Equal(originalRequest.PurchaseId, result.PurchaseId);
+                    Assert.True(result.Purchased);
+                },
+                result =>
+                {
+                    Assert.Equal(repeatedRequest.PurchaseId, result.PurchaseId);
+                    Assert.False(result.Purchased);
+                });
+
+            foreach (var instance in Clients.Prepend(Server))
+            {
+                instance.Call(() =>
+                {
+                    var workshop = Get<Workshop>(instance, workshopId);
+                    var clanLeader = Get<Hero>(instance, leader.HeroId);
+                    var steward = Get<Hero>(instance, member.HeroId);
+                    var management = instance.Resolve<IWorkshopManagement>();
+                    Assert.Same(workshop, Assert.Single(clanLeader.OwnedWorkshops));
+                    Assert.Same(clanLeader, workshop.Owner);
+                    Assert.Equal(10000, clanLeader.Gold);
+                    Assert.Equal(9600, steward.Gold);
+                    Assert.Equal(500, Get<Hero>(instance, sellerId).Gold);
+                    Assert.True(management.CanManage(clanLeader, workshop));
+                    Assert.True(management.CanManage(steward, workshop));
+                    Assert.True(management.CanUseWarehouse(clanLeader, workshop.Settlement, out var leaderStockOwner));
+                    Assert.True(management.CanUseWarehouse(steward, workshop.Settlement, out var stewardStockOwner));
+                    Assert.Same(clanLeader, leaderStockOwner);
+                    Assert.Same(clanLeader, stewardStockOwner);
+                });
+            }
+        }
+        finally
+        {
+            Server.Call(() => Campaign.Current.Models.WorkshopModel = originalModel);
         }
     }
 

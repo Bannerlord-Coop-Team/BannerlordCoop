@@ -137,10 +137,14 @@ public readonly struct SetIsGettingInputsFromWarehouse : ICommand
     [ProtoMember(2)]
     public readonly bool IsActive;
 
-    public SetIsGettingInputsFromWarehouse(string workshopId, bool isActive)
+    [ProtoMember(3)]
+    public readonly bool ExpectedValue;
+
+    public SetIsGettingInputsFromWarehouse(string workshopId, bool isActive, bool expectedValue)
     {
         WorkshopId = workshopId;
         IsActive = isActive;
+        ExpectedValue = expectedValue;
     }
 }
 
@@ -169,10 +173,14 @@ public readonly struct SetStockProductionInWarehouseRatio : ICommand
     [ProtoMember(2)]
     public readonly float ProgressToAdd;
 
-    public SetStockProductionInWarehouseRatio(string workshopId, float progressToAdd)
+    [ProtoMember(3)]
+    public readonly float ExpectedValue;
+
+    public SetStockProductionInWarehouseRatio(string workshopId, float progressToAdd, float expectedValue)
     {
         WorkshopId = workshopId;
         ProgressToAdd = progressToAdd;
+        ExpectedValue = expectedValue;
     }
 }
 

@@ -54,6 +54,11 @@ internal readonly struct CompleteTrade : ICommand
     [ProtoMember(22)]
     public readonly (ItemRosterElementData, int)[] TransactionSoldItems;
 
+    [ProtoMember(23)]
+    public readonly string WarehouseSettlementId;
+    [ProtoMember(24)]
+    public readonly string WarehouseToken;
+
     public CompleteTrade(
         string fromItemRosterId,
         bool isFromItemRosterNull,
@@ -75,7 +80,9 @@ internal readonly struct CompleteTrade : ICommand
         (ItemRosterElementData, int)[] soldItems,
         string forceTransferId = null,
         ItemRosterElement[] initialPlayerRoster = null,
-        (ItemRosterElementData, int)[] transactionSoldItems = null)
+        (ItemRosterElementData, int)[] transactionSoldItems = null,
+        string warehouseSettlementId = null,
+        string warehouseToken = null)
     {
         FromItemRosterId = fromItemRosterId;
         IsFromItemRosterNull = isFromItemRosterNull;
@@ -98,5 +105,7 @@ internal readonly struct CompleteTrade : ICommand
         ForceTransferId = forceTransferId;
         InitialPlayerRoster = initialPlayerRoster;
         TransactionSoldItems = transactionSoldItems;
+        WarehouseSettlementId = warehouseSettlementId;
+        WarehouseToken = warehouseToken;
     }
 }

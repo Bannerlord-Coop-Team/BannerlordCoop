@@ -730,5 +730,15 @@ Continue at your own risk. -->
     <string id="str_coop_village_villager_hostile_actions_disabled" text=" Las acciones hostiles contra aldeanos están desactivadas temporalmente." /> <!--  Hostile actions against villagers are temporarily disabled. -->
     <string id="str_coop_village_villagers_looted_recently" text="Estos aldeanos fueron saqueados recientemente." /> <!-- These villagers have been looted recently. -->
     <string id="str_coop_wanderer_alley_orders" text="¿Tienes alguna orden para tu callejón, {?PLAYER.GENDER}señora{?}señor{\?}?" /> <!-- Do you have any orders for your alley, {?PLAYER.GENDER}madam{?}sir{\?} -->
+    <string id="str_coop_workshop_leader_cannot_afford_conversion" text="El líder del clan necesita al menos {REQUIRED_AMOUNT} denares para cambiar el tipo de producción." /> <!-- The clan leader needs at least {REQUIRED_AMOUNT} denars to change the production type. -->
+    <string id="str_coop_workshop_steward_assign" text="Asignar talleres" /> <!-- Assign Workshops -->
+    <string id="str_coop_workshop_steward_assign_hint" text="Elige un taller para ponerlo a cargo de este jugador. Si eliges uno que ya está a su cargo, se cancelará la asignación." /> <!-- Choose a workshop to assign it to this player. Choosing one already assigned to this player removes that assignment. -->
+    <string id="str_coop_workshop_steward_assigned_workshop" text="{WORKSHOP} ({TOWN}) — a cargo de este jugador" /> <!-- {WORKSHOP} ({TOWN}) — assigned to this player -->
+    <string id="str_coop_workshop_steward_grant" text="Nombrar administrador de talleres" /> <!-- Appoint Workshop Steward -->
+    <string id="str_coop_workshop_steward_grant_hint" text="Este jugador podrá comprar talleres para el clan y administrar los talleres que le asignes." /> <!-- This player can buy workshops for the clan and manage the workshops you assign to them. -->
+    <string id="str_coop_workshop_steward_purchase_confirm" text="Pagas {GOLD} monedas de oro de tu bolsillo, pero el taller le pertenece al clan y se queda con el clan si te vas." /> <!-- You pay {GOLD} gold from your own funds, but the workshop belongs to the clan and stays with it if you leave. -->
+    <string id="str_coop_workshop_steward_purchase_denied" text="Solo el líder del clan y los administradores de talleres pueden comprar talleres." /> <!-- Only the clan leader and workshop stewards can buy workshops. -->
+    <string id="str_coop_workshop_steward_revoke" text="Quitar el rol de administrador de talleres" /> <!-- Remove Workshop Steward Role -->
+    <string id="str_coop_workshop_steward_revoke_hint" text="Quita el permiso de este jugador para comprar talleres para el clan y cancela todas sus asignaciones de talleres." /> <!-- Remove this player's permission to buy workshops for the clan and clear their workshop assignments. -->
   </strings>
 </base>

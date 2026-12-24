@@ -3,6 +3,7 @@ using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Settlements;
 using GameInterface.Services.Settlements.Messages;
 using GameInterface.Services.Settlements.Patches;
+using GameInterface.Services.Workshops;
 using HarmonyLib;
 using Moq;
 using ProtoBuf;
@@ -14,7 +15,7 @@ namespace GameInterface.Tests.Services.Settlements;
 [Collection(ModInformationRoleCollection.Name)]
 public class SettlementMenuAccessTests
 {
-    private readonly SettlementMenuAccess access = new(Mock.Of<INetwork>(), Mock.Of<IObjectManager>());
+    private readonly SettlementMenuAccess access = new(Mock.Of<INetwork>(), Mock.Of<IObjectManager>(), Mock.Of<IWorkshopManagement>());
 
     [Fact]
     public void OnlyFirstPlayerCanOpenSameMenuAtSameSettlement()
@@ -71,6 +72,34 @@ public class SettlementMenuAccessTests
         Assert.False(response.Granted);
         Assert.Equal(request.SettlementId, response.SettlementId);
         Assert.Equal(request.MenuId, response.MenuId);
+    }
+
+    [Fact]
+    public void WarehouseExcludesOnlyAnotherPlayerOpeningTheSameOwnersStockInTheSameTown()
+    {
+        const string menu = SettlementMenuAccess.WarehouseMenuId;
+        Assert.True(access.TryAcquire("town_ES1", menu, "manager", "leader"));
+        Assert.False(access.TryAcquire("town_ES1", menu, "leader", "leader"));
+        Assert.True(access.TryAcquire("town_ES1", menu, "independent-owner", "independent-owner"));
+        Assert.True(access.TryAcquire("town_EN1", menu, "leader", "leader"));
+
+        var snapshot = Serializer.DeepClone(new NetworkSettlementMenusChanged(access.GetOpenMenus()));
+        Assert.Contains(snapshot.Menus, use => use.HeroId == "manager" && use.WarehouseOwnerId == "leader");
+    }
+
+    [Fact]
+    public void WarehouseConfirmationCannotUseAnEarlierReservationToken()
+    {
+        const string menu = SettlementMenuAccess.WarehouseMenuId;
+        Assert.True(access.TryAcquire("town_ES1", menu, "manager", "leader"));
+        var oldToken = access.SetWarehouseSnapshot("manager", Array.Empty<TaleWorlds.Core.ItemRosterElement>());
+        Assert.True(access.Release("manager", "town_ES1", menu));
+        Assert.True(access.TryAcquire("town_ES1", menu, "manager", "leader"));
+        var newToken = access.SetWarehouseSnapshot("manager", Array.Empty<TaleWorlds.Core.ItemRosterElement>());
+
+        Assert.False(access.TryTakeWarehouseSnapshot("manager", "town_ES1", "leader", oldToken, out _));
+        Assert.True(access.TryTakeWarehouseSnapshot("manager", "town_ES1", "leader", newToken, out _));
+        Assert.False(access.TryTakeWarehouseSnapshot("manager", "town_ES1", "leader", newToken, out _));
     }
 
     [Theory]

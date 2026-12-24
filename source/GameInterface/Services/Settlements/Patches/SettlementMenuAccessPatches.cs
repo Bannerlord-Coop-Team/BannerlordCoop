@@ -1,7 +1,11 @@
-﻿using HarmonyLib;
+﻿﻿using Common.Util;
+using HarmonyLib;
+using Helpers;
 using SandBox.GauntletUI;
 using SandBox.GauntletUI.Menu;
 using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.Inventory;
+using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
@@ -15,7 +19,8 @@ internal class SettlementMenuAccessPatches
     [HarmonyPostfix]
     public static void GetConditionsHoldPostfix(GameMenuOption __instance, bool __result)
     {
-        if (!__result || !SettlementMenuAccess.IsManagedMenu(__instance.IdString)) return;
+        if (!__result || (!SettlementMenuAccess.IsManagedMenu(__instance.IdString) &&
+            __instance.IdString != SettlementMenuAccess.WarehouseMenuId)) return;
         if (!ContainerProvider.TryResolve<ISettlementMenuAccess>(out var access)) return;
 
         if (access.IsInUse(Settlement.CurrentSettlement, __instance.IdString))
@@ -43,7 +48,46 @@ internal class SettlementMenuAccessPatches
 
     [HarmonyPatch(typeof(GauntletInventoryScreen), nameof(GauntletInventoryScreen.OnFinalize))]
     [HarmonyPostfix]
-    public static void InventoryScreenClosedPostfix() => Close("open_stash");
+    public static void InventoryScreenClosedPostfix()
+    {
+        Close("open_stash");
+        Close(SettlementMenuAccess.WarehouseMenuId);
+    }
+
+    [HarmonyPatch(typeof(InventoryScreenHelper), nameof(InventoryScreenHelper.OpenScreenAsWarehouse))]
+    [HarmonyPrefix]
+    public static bool OpenWarehousePrefix(ref ItemRoster stash, InventoryLogic.CapacityData otherSideCapacity)
+    {
+        // Only the callback holding the granted stock snapshot can enter the vanilla opener.
+        if (stash != null && ReferenceEquals(stash, openingWarehouse)) return true;
+
+        if (ContainerProvider.TryResolve<ISettlementMenuAccess>(out var access))
+            access.TryOpenWarehouse(stock => OpenWarehouse(stock, otherSideCapacity));
+        return false;
+    }
+
+    private static ItemRoster openingWarehouse;
+
+    private static void OpenWarehouse(ItemRoster stock, InventoryLogic.CapacityData capacity)
+    {
+        openingWarehouse = stock;
+        try
+        {
+            using (new AllowedThread())
+                InventoryScreenHelper.OpenScreenAsWarehouse(stock, capacity);
+        }
+        finally
+        {
+            openingWarehouse = null;
+        }
+    }
+
+    [HarmonyPatch(typeof(InventoryScreenHelper), nameof(InventoryScreenHelper.CloseScreen))]
+    [HarmonyPrefix]
+    public static void CancelWarehousePrefix(bool fromCancel)
+    {
+        if (fromCancel) Close(SettlementMenuAccess.WarehouseMenuId);
+    }
 
     [HarmonyPatch(typeof(GauntletMenuTownManagementView), nameof(GauntletMenuTownManagementView.OnFinalize))]
     [HarmonyPostfix]

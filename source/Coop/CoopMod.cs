@@ -26,6 +26,7 @@ using GameInterface.Services.Chat;
 using GameInterface.Services.Locations;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
 using GameInterface.Services.Tournaments.UI;
+using GameInterface.Services.Workshops;
 using GameInterface.Services.UI;
 using GameInterface.Services.UI.BugReporting;
 using GameInterface.Services.UI.CoopOptions;
@@ -637,6 +638,7 @@ namespace Coop
                     campaignGameStarter.AddBehavior(new FixedTownNpcConversationBehavior(modulePathResolver));
                 campaignGameStarter.AddBehavior(new PlayerPartyInteractionCampaignBehavior());
                 campaignGameStarter.AddBehavior(new CoopTournamentCampaignBehavior());
+                campaignGameStarter.AddBehavior(new WorkshopStewardshipCampaignBehavior());
             }
         }
 

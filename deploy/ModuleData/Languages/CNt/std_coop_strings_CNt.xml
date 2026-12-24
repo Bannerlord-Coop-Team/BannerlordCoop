@@ -730,5 +730,15 @@ Continue at your own risk. -->
     <string id="str_coop_village_villager_hostile_actions_disabled" text=" 對村民的敵對行動暫時停用。" /> <!--  Hostile actions against villagers are temporarily disabled. -->
     <string id="str_coop_village_villagers_looted_recently" text="這些村民最近已遭洗劫。" /> <!-- These villagers have been looted recently. -->
     <string id="str_coop_wanderer_alley_orders" text="您對您的巷弄有什麼吩咐嗎，{?PLAYER.GENDER}女士{?}先生{\?}" /> <!-- Do you have any orders for your alley, {?PLAYER.GENDER}madam{?}sir{\?} -->
+    <string id="str_coop_workshop_leader_cannot_afford_conversion" text="氏族領袖至少需要 {REQUIRED_AMOUNT} 第納爾才能更改生產類型。" /> <!-- The clan leader needs at least {REQUIRED_AMOUNT} denars to change the production type. -->
+    <string id="str_coop_workshop_steward_assign" text="分配工坊" /> <!-- Assign Workshops -->
+    <string id="str_coop_workshop_steward_assign_hint" text="選擇一間工坊交給這名玩家管理。選擇已交給這名玩家管理的工坊會取消該分配。" /> <!-- Choose a workshop to assign it to this player. Choosing one already assigned to this player removes that assignment. -->
+    <string id="str_coop_workshop_steward_assigned_workshop" text="{WORKSHOP}（{TOWN}）——由這名玩家管理" /> <!-- {WORKSHOP} ({TOWN}) — assigned to this player -->
+    <string id="str_coop_workshop_steward_grant" text="任命工坊管事" /> <!-- Appoint Workshop Steward -->
+    <string id="str_coop_workshop_steward_grant_hint" text="這名玩家可以為家族購買工坊，並管理你分配給他們的工坊。" /> <!-- This player can buy workshops for the clan and manage the workshops you assign to them. -->
+    <string id="str_coop_workshop_steward_purchase_confirm" text="你需用自己的金幣支付 {GOLD}，但工坊歸家族所有。即使你離開家族，工坊也會留在家族。" /> <!-- You pay {GOLD} gold from your own funds, but the workshop belongs to the clan and stays with it if you leave. -->
+    <string id="str_coop_workshop_steward_purchase_denied" text="只有家族領袖和工坊管事可以購買工坊。" /> <!-- Only the clan leader and workshop stewards can buy workshops. -->
+    <string id="str_coop_workshop_steward_revoke" text="撤銷工坊管事職務" /> <!-- Remove Workshop Steward Role -->
+    <string id="str_coop_workshop_steward_revoke_hint" text="撤銷這名玩家為家族購買工坊的權限，並取消其所有工坊分配。" /> <!-- Remove this player's permission to buy workshops for the clan and clear their workshop assignments. -->
   </strings>
 </base>

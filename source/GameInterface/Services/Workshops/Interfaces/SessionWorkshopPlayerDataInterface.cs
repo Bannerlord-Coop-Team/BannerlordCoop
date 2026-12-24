@@ -19,9 +19,10 @@ public interface ISessionWorkshopPlayerDataInterface : IGameAbstraction
     void AddNewWarehouseDataIfNeeded(string ownerId, string settlementId);
     void RemoveWarehouseData(string ownerId, string settlementId);
     void AddToWarehouse(string ownerId, string settlementId, EquipmentElement outputItem);
-    void RemoveFromWarehouse(string ownerId, string settlementId, ItemObject itemAtIndex, int inputCount);
+    void RemoveFromWarehouse(string ownerId, string settlementId, EquipmentElement element, int inputCount);
     List<ItemRosterElement> GetWarehouseRoster(string ownerId, string settlementId);
-    void UpdateWarehouseRoster(string ownerId, string settlementId, ItemRosterElement[] newWarehouseData);
+    bool TryGetWarehouseRoster(string ownerId, string settlementId, out ItemRosterElement[] stock);
+    bool UpdateWarehouseRoster(string ownerId, string settlementId, ItemRosterElement[] newWarehouseData);
     ItemRosterElement GetItemRosterElementFromData(ItemRosterElementData itemRosterElementData);
     void AddPlayerKeys(string playerHeroId);
     void TransferWarehouseData(Hero oldOwner, Hero newOwner);
@@ -103,7 +104,8 @@ public class SessionWorkshopPlayerDataInterface : ISessionWorkshopPlayerDataInte
                 {
                     var elementData = settlementWarehouseRoster.Value[i];
 
-                    if (elementData.ItemObjectData.ItemObjectId == outputItemId)
+                    if (elementData.ItemObjectData.ItemObjectId == outputItemId &&
+                        elementData.ItemObjectData.ItemModifierId == itemModifierId)
                     {
                         // Update existing stored item roster element
                         elementData.Amount += 1;
@@ -118,9 +120,10 @@ public class SessionWorkshopPlayerDataInterface : ISessionWorkshopPlayerDataInte
         });
     }
 
-    public void RemoveFromWarehouse(string ownerId, string settlementId, ItemObject itemAtIndex, int inputCount)
+    public void RemoveFromWarehouse(string ownerId, string settlementId, EquipmentElement element, int inputCount)
     {
-        if (!IsPlayerHeroIdValid(ownerId)) return;
+        if (!IsPlayerHeroIdValid(ownerId) ||
+            !TryResolveWarehouseElementIds(new ItemRosterElement(element, inputCount), out var input)) return;
 
         GameThread.RunSafe(() =>
         {
@@ -128,18 +131,17 @@ public class SessionWorkshopPlayerDataInterface : ISessionWorkshopPlayerDataInte
             {
                 if (settlementWarehouseRoster.Key != settlementId) continue;
 
-                for (int i = 0; i < settlementWarehouseRoster.Value.Count; i++)
+                var stock = settlementWarehouseRoster.Value;
+                for (int i = 0; i < stock.Count; i++)
                 {
-                    var elementData = settlementWarehouseRoster.Value[i];
-                    if (!objectManager.TryGetIdWithLogging(itemAtIndex, out var itemAtIndexId)) continue;
+                    var entry = stock[i];
+                    if (entry.ItemObjectData.ItemObjectId != input.ItemObjectData.ItemObjectId ||
+                        entry.ItemObjectData.ItemModifierId != input.ItemObjectData.ItemModifierId) continue;
 
-                    if (elementData.ItemObjectData.ItemObjectId == itemAtIndexId)
-                    {
-                        // Update existing stored item roster element
-                        elementData.Amount -= inputCount;
-                        settlementWarehouseRoster.Value[i] = elementData;
-                        return;
-                    }
+                    entry.Amount -= inputCount;
+                    if (entry.Amount <= 0) stock.RemoveAt(i);
+                    else stock[i] = entry;
+                    return;
                 }
             }
         });
@@ -160,26 +162,44 @@ public class SessionWorkshopPlayerDataInterface : ISessionWorkshopPlayerDataInte
         return new(); // Empty list
     }
 
-    public void UpdateWarehouseRoster(string ownerId, string settlementId, ItemRosterElement[] newWarehouseData)
+    public bool TryGetWarehouseRoster(string ownerId, string settlementId, out ItemRosterElement[] stock)
     {
-        if (!IsPlayerHeroIdValid(ownerId)) return;
-
-        GameThread.RunSafe(() =>
+        stock = null;
+        if (!WorkshopPlayerData.PlayerWarehouseRosterPerSettlement.TryGetValue(ownerId, out var slots)) return false;
+        foreach (var slot in slots)
         {
-            var playerWarehouseRosters = WorkshopPlayerData.PlayerWarehouseRosterPerSettlement[ownerId];
-            for (int i = 0; i < playerWarehouseRosters.Length; i++)
+            if (slot.Key != settlementId) continue;
+
+            var resolved = new ItemRosterElement[slot.Value.Count];
+            for (int i = 0; i < resolved.Length; i++)
             {
-                if (playerWarehouseRosters[i].Key == settlementId)
-                {
-                    playerWarehouseRosters[i].Value.Clear();
-                    foreach (var item in newWarehouseData)
-                    {
-                        if (!TryResolveWarehouseElementIds(item, out var elementData)) continue;
-                        playerWarehouseRosters[i].Value.Add(elementData);
-                    }
-                }
+                if (!TryResolveWarehouseElement(slot.Value[i], out resolved[i])) return false;
             }
-        });
+            stock = resolved;
+            return true;
+        }
+        return false;
+    }
+
+    // The calling transaction is on the game thread. Resolve the entire replacement
+    // before touching the live stock so a failed item resolution never removes items.
+    public bool UpdateWarehouseRoster(string ownerId, string settlementId, ItemRosterElement[] newWarehouseData)
+    {
+        if (!WorkshopPlayerData.PlayerWarehouseRosterPerSettlement.TryGetValue(ownerId, out var slots)) return false;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            if (slots[i].Key != settlementId) continue;
+
+            var stock = new List<ItemRosterElementData>(newWarehouseData.Length);
+            foreach (var item in newWarehouseData)
+            {
+                if (!TryResolveWarehouseElementIds(item, out var elementData)) return false;
+                stock.Add(elementData);
+            }
+            slots[i] = new KeyValuePair<string, List<ItemRosterElementData>>(settlementId, stock);
+            return true;
+        }
+        return false;
     }
 
     public void AddPlayerKeys(string playerHeroId)

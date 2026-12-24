@@ -1,13 +1,14 @@
 ﻿using Common;
 using Common.Messaging;
-using GameInterface.Policies;
 using GameInterface.Services.Heroes.Extensions;
+using GameInterface.Services.Settlements;
 using GameInterface.Services.Workshops.Interfaces;
 using GameInterface.Services.Workshops.Messages;
 using HarmonyLib;
 using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
+using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Workshops;
 using TaleWorlds.Core;
@@ -30,6 +31,16 @@ internal class WorkshopsCampaignBehaviorPatches
         }
 
         return true;
+    }
+
+    [HarmonyPatch("warehouse_manage_on_condition")]
+    [HarmonyPrefix]
+    public static bool WarehouseManageConditionPrefix(MenuCallbackArgs args, ref bool __result)
+    {
+        args.optionLeaveType = GameMenuOption.LeaveType.Warehouse;
+        __result = ContainerProvider.TryResolve<ISettlementMenuAccess>(out var access) &&
+            access.TryGetWarehouseOwner(Hero.MainHero, Settlement.CurrentSettlement, out _);
+        return false;
     }
 
     // Replace static properties to handle any player hero generically
@@ -61,8 +72,6 @@ internal class WorkshopsCampaignBehaviorPatches
     [HarmonyPrefix]
     public static bool ProduceAnOutputToWarehousePrefix(ref WorkshopsCampaignBehavior __instance, EquipmentElement outputItem, Workshop workshop)
     {
-        if (ModInformation.IsClient && CallOriginalPolicy.IsOriginalAllowed()) return true;
-
         var message = new OutputProducedToWarehouse(workshop, outputItem);
         MessageBroker.Instance.Publish(__instance, message);
 

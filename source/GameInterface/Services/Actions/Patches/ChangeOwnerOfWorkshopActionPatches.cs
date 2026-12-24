@@ -1,23 +1,37 @@
 ﻿using Common;
-using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Services.Actions.Messages;
 using GameInterface.Services.Heroes.Extensions;
+using GameInterface.Services.Workshops;
 using HarmonyLib;
-using Serilog;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
+using TaleWorlds.CampaignSystem.Conversation;
 using TaleWorlds.CampaignSystem.Settlements.Workshops;
 using TaleWorlds.Library;
+using TaleWorlds.Core;
 
 namespace GameInterface.Services.Actions.Patches;
 
 [HarmonyPatch(typeof(ChangeOwnerOfWorkshopAction))]
 internal class ChangeOwnerOfWorkshopActionPatches
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<TeleportHeroActionPatches>();
+    [HarmonyPatch(nameof(ChangeOwnerOfWorkshopAction.ApplyByPlayerBuying))]
+    [HarmonyPrefix]
+    private static bool ApplyByPlayerBuyingPrefix(Workshop workshop)
+    {
+        if (ModInformation.IsServer) return true;
+        if (!ContainerProvider.TryResolve<IWorkshopManagement>(out var management) ||
+            !management.CanBuy(Hero.MainHero)) return false;
+
+        var buyer = Hero.MainHero;
+        var purchase = new WorkshopOwnerChanged(workshop, workshop.Owner, buyer, workshop.WorkshopType, 0,
+            Campaign.Current.Models.WorkshopModel.GetCostForPlayer(workshop), isPurchase: true);
+        MessageBroker.Instance.Publish(null, purchase);
+        return false;
+    }
 
     [HarmonyPatch(nameof(ChangeOwnerOfWorkshopAction.ApplyInternal))]
     [HarmonyPrefix]
@@ -104,5 +118,73 @@ internal class ChangeOwnerOfWorkshopActionPatches
             }
             CampaignEventDispatcher.Instance.OnWorkshopOwnerChanged(workshop, owner);
         });
+    }
+}
+
+[HarmonyPatch(typeof(ConversationManager), nameof(ConversationManager.DoOption), typeof(int))]
+internal static class WorkshopPurchaseConversationPatch
+{
+    private const string BuyOption = "workshop_notable_player_buy_positive";
+    private const string CancelOption = "workshop_notable_player_buy_negative";
+
+    [HarmonyPrefix]
+    private static bool Prefix(ConversationManager __instance, int optionIndex)
+    {
+        if (ModInformation.IsServer) return true;
+
+        var options = __instance.CurOptions;
+        var option = options[optionIndex];
+        if (option.Id != BuyOption) return true;
+
+        var buyer = Hero.MainHero;
+        var workshop = Campaign.Current.GetCampaignBehavior<WorkshopsCharactersCampaignBehavior>()._lastSelectedWorkshop;
+        var seller = Hero.OneToOneConversationHero;
+        if (workshop == null || workshop.Owner != seller ||
+            !ContainerProvider.TryResolve<IWorkshopManagement>(out var management) || !management.CanBuy(buyer))
+        {
+            __instance.DoOption(CancelOption);
+            return false;
+        }
+
+        int cost = Campaign.Current.Models.WorkshopModel.GetCostForPlayer(workshop);
+        bool IsCurrent() => __instance.IsConversationInProgress &&
+            ReferenceEquals(__instance.CurOptions, options) && options.Contains(option);
+        void Complete(bool purchased)
+        {
+            if (!IsCurrent()) return;
+
+            if (!purchased)
+            {
+                __instance.DoOption(CancelOption);
+                return;
+            }
+
+            // The server already ran the purchase consequence; play only the NPC's reply.
+            __instance.ActiveToken = __instance._sentences[option.SentenceNo].OutputToken;
+            __instance.DoOptionContinue();
+        }
+
+        void Confirm()
+        {
+            if (!IsCurrent()) return;
+            if (workshop.Owner != seller)
+            {
+                Complete(false);
+                return;
+            }
+
+            MessageBroker.Instance.Publish(null, new WorkshopPurchaseConfirmed(workshop, cost, Complete));
+        }
+
+        if (buyer == buyer.Clan.Leader)
+            Confirm();
+        else
+            InformationManager.ShowInquiry(new InquiryData(
+                workshop.WorkshopType.Name.ToString(),
+                GameTexts.FindText("str_coop_workshop_steward_purchase_confirm").SetTextVariable("GOLD", cost).ToString(),
+                true, true, GameTexts.FindText("str_yes").ToString(), GameTexts.FindText("str_no").ToString(),
+                Confirm, () => Complete(false)));
+
+        return false;
     }
 }

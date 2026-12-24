@@ -730,5 +730,15 @@ Continue at your own risk. -->
     <string id="str_coop_village_villager_hostile_actions_disabled" text=" 村人への敵対的な行動は一時的に無効になっています。" /> <!--  Hostile actions against villagers are temporarily disabled. -->
     <string id="str_coop_village_villagers_looted_recently" text="この村人たちは最近略奪されたばかりです。" /> <!-- These villagers have been looted recently. -->
     <string id="str_coop_wanderer_alley_orders" text="路地について何かご命令はありますか、{?PLAYER.GENDER}奥様{?}旦那様{\?}" /> <!-- Do you have any orders for your alley, {?PLAYER.GENDER}madam{?}sir{\?} -->
+    <string id="str_coop_workshop_leader_cannot_afford_conversion" text="生産品目を変更するには、クランの長に最低 {REQUIRED_AMOUNT} デナールが必要です。" /> <!-- The clan leader needs at least {REQUIRED_AMOUNT} denars to change the production type. -->
+    <string id="str_coop_workshop_steward_assign" text="工房を割り当てる" /> <!-- Assign Workshops -->
+    <string id="str_coop_workshop_steward_assign_hint" text="このプレイヤーに任せる工房を選んでください。すでにこのプレイヤーに任せている工房を選ぶと、割り当てが解除されます。" /> <!-- Choose a workshop to assign it to this player. Choosing one already assigned to this player removes that assignment. -->
+    <string id="str_coop_workshop_steward_assigned_workshop" text="{WORKSHOP}（{TOWN}）― このプレイヤーが担当" /> <!-- {WORKSHOP} ({TOWN}) — assigned to this player -->
+    <string id="str_coop_workshop_steward_grant" text="工房管理人に任命する" /> <!-- Appoint Workshop Steward -->
+    <string id="str_coop_workshop_steward_grant_hint" text="このプレイヤーはクランのために工房を購入し、割り当てられた工房を管理できます。" /> <!-- This player can buy workshops for the clan and manage the workshops you assign to them. -->
+    <string id="str_coop_workshop_steward_purchase_confirm" text="自分の所持金から {GOLD} ゴールドを支払いますが、工房はクランの所有物です。クランを抜けても工房はクランに残ります。" /> <!-- You pay {GOLD} gold from your own funds, but the workshop belongs to the clan and stays with it if you leave. -->
+    <string id="str_coop_workshop_steward_purchase_denied" text="工房を購入できるのはクランの長と工房管理人だけです。" /> <!-- Only the clan leader and workshop stewards can buy workshops. -->
+    <string id="str_coop_workshop_steward_revoke" text="工房管理人の役職を解除する" /> <!-- Remove Workshop Steward Role -->
+    <string id="str_coop_workshop_steward_revoke_hint" text="このプレイヤーからクランのために工房を購入する権限を取り上げ、すべての工房の割り当てを解除します。" /> <!-- Remove this player's permission to buy workshops for the clan and clear their workshop assignments. -->
   </strings>
 </base>

@@ -4,6 +4,9 @@ using GameInterface.Services.Inventory;
 using GameInterface.Services.Inventory.Handlers;
 using GameInterface.Services.Inventory.Interfaces;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players;
+using GameInterface.Services.Settlements;
+using GameInterface.Services.Workshops.Interfaces;
 using GameInterface.Services.Villages.Interfaces;
 using Moq;
 using TaleWorlds.CampaignSystem.Roster;
@@ -167,6 +170,31 @@ public class TradeHandlerTests
         objectManager.Verify(m => m.TryGetId(item, out itemId), Times.Once);
     }
 
+    [Fact]
+    public void WarehouseConfirmationPreservesProductionAndUnrelatedStockChanges()
+    {
+        var grain = new ItemObject("grain");
+        var beer = new ItemObject("beer");
+        var initial = new[] { new ItemRosterElement(grain, 5) };
+        var submitted = new[] { new ItemRosterElement(grain, 3) };
+        var live = new[] { new ItemRosterElement(grain, 4), new ItemRosterElement(beer, 3) };
+
+        Assert.True(TradeHandler.TryRebaseWarehouseTransfer(live, initial, submitted, out var items));
+        Assert.Equal(2, Assert.Single(items, item => item.EquipmentElement.Item == grain).Amount);
+        Assert.Equal(3, Assert.Single(items, item => item.EquipmentElement.Item == beer).Amount);
+    }
+
+    [Fact]
+    public void WarehouseConfirmationRejectsWithdrawalAfterProductionConsumedTheAvailableStock()
+    {
+        var grain = new ItemObject("grain");
+        var initial = new[] { new ItemRosterElement(grain, 5) };
+        var live = new[] { new ItemRosterElement(grain, 2) };
+
+        Assert.False(TradeHandler.TryRebaseWarehouseTransfer(live, initial, null, out var items));
+        Assert.Null(items);
+    }
+
     private static TradeHandler CreateHandler(IObjectManager objectManager)
     {
         return new TradeHandler(
@@ -175,6 +203,9 @@ public class TradeHandlerTests
             objectManager,
             Mock.Of<INetwork>(),
             Mock.Of<IVillageHostileActionInterface>(),
-            new TradeSettlement());
+            new TradeSettlement(),
+            Mock.Of<IPlayerManager>(),
+            Mock.Of<ISettlementMenuAccess>(),
+            Mock.Of<ISessionWorkshopPlayerDataInterface>());
     }
 }

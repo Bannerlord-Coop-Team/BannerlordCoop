@@ -5,6 +5,7 @@ using Common.Network;
 using Common.Util;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players;
 using GameInterface.Services.Workshops.Interfaces;
 using GameInterface.Services.Workshops.Messages;
 using Serilog;
@@ -13,6 +14,7 @@ using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
+using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Workshops;
 using TaleWorlds.Core;
@@ -27,6 +29,7 @@ internal class WorkshopWarehouseHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
+    private readonly IPlayerManager playerManager;
     private readonly ISessionWorkshopPlayerDataInterface sessionWorkshopPlayerDataInterface;
     private readonly IWorkshopsCampaignBehaviorInterface workshopsCampaignBehaviorInterface;
 
@@ -34,22 +37,21 @@ internal class WorkshopWarehouseHandler : IHandler
         IMessageBroker messageBroker,
         IObjectManager objectManager,
         INetwork network,
+        IPlayerManager playerManager,
         ISessionWorkshopPlayerDataInterface sessionWorkshopPlayerDataInterface,
         IWorkshopsCampaignBehaviorInterface workshopsCampaignBehaviorInterface)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.network = network;
+        this.playerManager = playerManager;
         this.sessionWorkshopPlayerDataInterface = sessionWorkshopPlayerDataInterface;
         this.workshopsCampaignBehaviorInterface = workshopsCampaignBehaviorInterface;
         messageBroker.Subscribe<WorkshopOwnerChanged>(Handle_WorkshopOwnerChanged);
         messageBroker.Subscribe<ChangeWorkshopOwner>(Handle_ChangeWorkshopOwner);
         messageBroker.Subscribe<OutputProducedToWarehouse>(Handle_OutputProducedToWarehouse);
-        messageBroker.Subscribe<ProduceOutputToWarehouse>(Handle_ProduceOutputToWarehouse);
         messageBroker.Subscribe<InputConsumedFromWarehouse>(Handle_InputConsumedFromWarehouse);
-        messageBroker.Subscribe<ConsumeInputFromWarehouse>(Handle_ConsumeInputFromWarehouse);
-
-        messageBroker.Subscribe<WarehouseRosterManaged>(Handle_WarehouseRosterManaged);
+        messageBroker.Subscribe<WarehouseStockChanged>(Handle_WarehouseStockChanged);
         messageBroker.Subscribe<ManageWarehouseRoster>(Handle_ManageWarehouseRoster);
         messageBroker.Subscribe<TransferWarehouseRoster>(Handle_TransferWarehouseRoster);
 
@@ -61,11 +63,8 @@ internal class WorkshopWarehouseHandler : IHandler
         messageBroker.Unsubscribe<WorkshopOwnerChanged>(Handle_WorkshopOwnerChanged);
         messageBroker.Unsubscribe<ChangeWorkshopOwner>(Handle_ChangeWorkshopOwner);
         messageBroker.Unsubscribe<OutputProducedToWarehouse>(Handle_OutputProducedToWarehouse);
-        messageBroker.Unsubscribe<ProduceOutputToWarehouse>(Handle_ProduceOutputToWarehouse);
         messageBroker.Unsubscribe<InputConsumedFromWarehouse>(Handle_InputConsumedFromWarehouse);
-        messageBroker.Unsubscribe<ConsumeInputFromWarehouse>(Handle_ConsumeInputFromWarehouse);
-
-        messageBroker.Unsubscribe<WarehouseRosterManaged>(Handle_WarehouseRosterManaged);
+        messageBroker.Unsubscribe<WarehouseStockChanged>(Handle_WarehouseStockChanged);
         messageBroker.Unsubscribe<ManageWarehouseRoster>(Handle_ManageWarehouseRoster);
         messageBroker.Unsubscribe<TransferWarehouseRoster>(Handle_TransferWarehouseRoster);
 
@@ -155,126 +154,88 @@ internal class WorkshopWarehouseHandler : IHandler
 
     private void Handle_OutputProducedToWarehouse(MessagePayload<OutputProducedToWarehouse> obj)
     {
+        if (ModInformation.IsClient) return;
         GameThread.RunSafe(() =>
         {
-            if (!objectManager.TryGetIdWithLogging(obj.What.Workshop, out var workshopId)) return;
-            if (!objectManager.TryGetIdWithLogging(obj.What.Workshop.Owner, out var ownerId)) return;
-            if (!objectManager.TryGetIdWithLogging(obj.What.Workshop.Settlement, out var settlementId)) return;
-
-            if (obj.What.Workshop.Owner.IsPlayerHero())
-            {
-                sessionWorkshopPlayerDataInterface.AddToWarehouse(ownerId, settlementId, obj.What.OutputItem);
-            }
-
-            network.SendAll(new ProduceOutputToWarehouse(workshopId, obj.What.OutputItem));
-        }, context: nameof(WorkshopWarehouseHandler));
-    }
-
-    private void Handle_ProduceOutputToWarehouse(MessagePayload<ProduceOutputToWarehouse> obj)
-    {
-        GameThread.RunSafe(() =>
-        {
-            if (!objectManager.TryGetObjectWithLogging<Workshop>(obj.What.WorkshopId, out var workshop)) return;
-
-            // Only update roster for target client. Warehouse data is client specific
-            if (workshop.Owner == Hero.MainHero)
-            {
-                using (new AllowedThread()) // Uses ItemRoster.AddToCounts
-                {
-                    GetWorkshopsBehavior().ProduceAnOutputToWarehouse(obj.What.OutputItem, workshop);
-                }
-            }
+            if (!TryResolveWarehouseKey(obj.What.Workshop, out var ownerId, out var settlementId)) return;
+            sessionWorkshopPlayerDataInterface.AddToWarehouse(ownerId, settlementId, obj.What.OutputItem);
+            SendStockChange(ownerId, settlementId, obj.What.OutputItem, 1);
         }, context: nameof(WorkshopWarehouseHandler));
     }
 
     private void Handle_InputConsumedFromWarehouse(MessagePayload<InputConsumedFromWarehouse> obj)
     {
+        if (ModInformation.IsClient) return;
         GameThread.RunSafe(() =>
         {
-            if (!objectManager.TryGetIdWithLogging(obj.What.Workshop, out var workshopId)) return;
-            if (!objectManager.TryGetIdWithLogging(obj.What.Workshop.Owner, out var ownerId)) return;
-            if (!objectManager.TryGetIdWithLogging(obj.What.Workshop.Settlement, out var settlementId)) return;
+            if (!TryResolveWarehouseKey(obj.What.Workshop, out var ownerId, out var settlementId)) return;
 
-            List<ItemRosterElement> warehouseRosterData = sessionWorkshopPlayerDataInterface.GetWarehouseRoster(ownerId, settlementId);
-            int num = obj.What.InputCount;
-            for (int i = 0; i < warehouseRosterData.Count; i++)
+            int remaining = obj.What.InputCount;
+            foreach (var entry in sessionWorkshopPlayerDataInterface.GetWarehouseRoster(ownerId, settlementId))
             {
-                if (num == 0)
-                {
-                    return;
-                }
-                ItemObject itemAtIndex = warehouseRosterData[i].EquipmentElement.Item;
-                if (itemAtIndex.ItemCategory == obj.What.ProductionInput)
-                {
-                    if (!objectManager.TryGetIdWithLogging(itemAtIndex, out var itemId)) continue;
+                if (remaining == 0) break;
+                var element = entry.EquipmentElement;
+                if (entry.Amount <= 0 || element.Item.ItemCategory != obj.What.ProductionInput) continue;
 
-                    int elementNumber = warehouseRosterData[i].Amount;
-                    int num2 = MathF.Min(num, elementNumber);
-                    num -= num2;
-
-                    // Update on server CoopSession and for specific client who owns the workshop
-                    if (obj.What.Workshop.Owner.IsPlayerHero())
-                    {
-                        sessionWorkshopPlayerDataInterface.RemoveFromWarehouse(ownerId, settlementId, itemAtIndex, obj.What.InputCount);
-                        network.SendAll(new ConsumeInputFromWarehouse(workshopId, obj.What.InputCount, itemId));
-                    }
-
-                    CampaignEventDispatcher.Instance.OnItemConsumed(itemAtIndex, obj.What.Workshop.Settlement, obj.What.InputCount);
-                }
+                int consumed = MathF.Min(remaining, entry.Amount);
+                sessionWorkshopPlayerDataInterface.RemoveFromWarehouse(ownerId, settlementId, element, consumed);
+                SendStockChange(ownerId, settlementId, element, -consumed);
+                CampaignEventDispatcher.Instance.OnItemConsumed(element.Item, obj.What.Workshop.Settlement, consumed);
+                remaining -= consumed;
             }
         }, context: nameof(WorkshopWarehouseHandler));
     }
 
-    private void Handle_ConsumeInputFromWarehouse(MessagePayload<ConsumeInputFromWarehouse> obj)
+    private bool TryResolveWarehouseKey(Workshop workshop, out string ownerId, out string settlementId)
     {
-        GameThread.RunSafe(() =>
-        {
-            if (!objectManager.TryGetObjectWithLogging<Workshop>(obj.What.WorkshopId, out var workshop)) return;
-            if (!objectManager.TryGetObjectWithLogging<ItemObject>(obj.What.ItemId, out var item)) return;
-
-            // Only update roster for target client. Warehouse data is client specific
-            if (workshop.Owner == Hero.MainHero)
-            {
-                using (new AllowedThread())
-                {
-                    GetWorkshopsBehavior().GetWarehouseRoster(workshop.Settlement).AddToCounts(item, -obj.What.InputCount);
-                }
-            }
-        }, context: nameof(WorkshopWarehouseHandler));
+        ownerId = settlementId = null;
+        return workshop.Owner.IsPlayerHero() &&
+            objectManager.TryGetIdWithLogging(workshop.Owner, out ownerId) &&
+            objectManager.TryGetIdWithLogging(workshop.Settlement, out settlementId);
     }
 
-    private void Handle_WarehouseRosterManaged(MessagePayload<WarehouseRosterManaged> obj)
+    private void SendStockChange(string ownerId, string settlementId, EquipmentElement element, int amount)
     {
+        if (playerManager.TryGetPlayerByHeroId(ownerId, out var player) &&
+            playerManager.TryGetPeer(player.ControllerId, out var peer))
+            network.Send(peer, new WarehouseStockChanged(ownerId, settlementId, element, amount));
+    }
+
+    private void Handle_WarehouseStockChanged(MessagePayload<WarehouseStockChanged> obj)
+    {
+        if (ModInformation.IsServer) return;
         GameThread.RunSafe(() =>
         {
-            if (!objectManager.TryGetIdWithLogging(obj.What.Hero, out var heroId)) return;
-            if (!objectManager.TryGetIdWithLogging(obj.What.Settlement, out var settlementId)) return;
+            var roster = GetLocalOwnerRoster(obj.What.OwnerId, obj.What.SettlementId);
+            if (roster == null) return;
 
-            sessionWorkshopPlayerDataInterface.UpdateWarehouseRoster(heroId, settlementId, obj.What.NewWarehouseRosterData);
-
-            network.Send(obj.What.NetPeer, new ManageWarehouseRoster(settlementId, obj.What.NewWarehouseRosterData));
+            using (new AllowedThread())
+                roster.AddToCounts(obj.What.Element, obj.What.Amount);
         }, context: nameof(WorkshopWarehouseHandler));
     }
 
     private void Handle_ManageWarehouseRoster(MessagePayload<ManageWarehouseRoster> obj)
     {
+        if (ModInformation.IsServer) return;
         GameThread.RunSafe(() =>
         {
-            if (!objectManager.TryGetObjectWithLogging<Settlement>(obj.What.SettlementId, out var settlement)) return;
+            var roster = GetLocalOwnerRoster(obj.What.OwnerId, obj.What.SettlementId);
+            if (roster == null) return;
 
             using (new AllowedThread())
             {
-                var warehouseRosters = GetWorkshopsBehavior()._warehouseRosterPerSettlement;
-                for (int i = 0; i < warehouseRosters.Length; i++)
-                {
-                    if (warehouseRosters[i].Key == settlement)
-                    {
-                        warehouseRosters[i].Value.Clear();
-                        warehouseRosters[i].Value.Add(obj.What.NewWarehouseRosterData);
-                    }
-                }
+                roster.Clear();
+                if (obj.What.NewWarehouseRosterData != null) roster.Add(obj.What.NewWarehouseRosterData);
             }
         }, context: nameof(WorkshopWarehouseHandler));
+    }
+
+    private ItemRoster GetLocalOwnerRoster(string ownerId, string settlementId)
+    {
+        if (!objectManager.TryGetId(Hero.MainHero, out var localHeroId) || ownerId != localHeroId ||
+            !objectManager.TryGetObjectWithLogging<Settlement>(settlementId, out var settlement)) return null;
+
+        return GetWorkshopsBehavior().GetWarehouseRoster(settlement);
     }
 
     private void Handle_TransferWarehouseRoster(MessagePayload<TransferWarehouseRoster> obj)

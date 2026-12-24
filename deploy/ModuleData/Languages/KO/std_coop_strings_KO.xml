@@ -730,5 +730,15 @@ Continue at your own risk. -->
     <string id="str_coop_village_villager_hostile_actions_disabled" text=" 마을 주민에 대한 적대적 행동이 일시적으로 비활성화되었습니다." /> <!--  Hostile actions against villagers are temporarily disabled. -->
     <string id="str_coop_village_villagers_looted_recently" text="이 마을 주민들은 최근에 약탈당했습니다." /> <!-- These villagers have been looted recently. -->
     <string id="str_coop_wanderer_alley_orders" text="뒷골목에 내리실 명령이 있으십니까, {?PLAYER.GENDER}마님{?}나리{\?}" /> <!-- Do you have any orders for your alley, {?PLAYER.GENDER}madam{?}sir{\?} -->
+    <string id="str_coop_workshop_leader_cannot_afford_conversion" text="생산 유형을 변경하려면 클랜 지도자에게 최소 {REQUIRED_AMOUNT} 데나르가 필요합니다." /> <!-- The clan leader needs at least {REQUIRED_AMOUNT} denars to change the production type. -->
+    <string id="str_coop_workshop_steward_assign" text="작업장 배정" /> <!-- Assign Workshops -->
+    <string id="str_coop_workshop_steward_assign_hint" text="이 플레이어에게 맡길 작업장을 선택하세요. 이미 이 플레이어에게 배정된 작업장을 선택하면 배정이 해제됩니다." /> <!-- Choose a workshop to assign it to this player. Choosing one already assigned to this player removes that assignment. -->
+    <string id="str_coop_workshop_steward_assigned_workshop" text="{WORKSHOP} ({TOWN}) — 이 플레이어에게 배정됨" /> <!-- {WORKSHOP} ({TOWN}) — assigned to this player -->
+    <string id="str_coop_workshop_steward_grant" text="작업장 관리인 임명" /> <!-- Appoint Workshop Steward -->
+    <string id="str_coop_workshop_steward_grant_hint" text="이 플레이어는 클랜을 위해 작업장을 구매하고, 배정받은 작업장을 관리할 수 있습니다." /> <!-- This player can buy workshops for the clan and manage the workshops you assign to them. -->
+    <string id="str_coop_workshop_steward_purchase_confirm" text="본인의 자금으로 금화 {GOLD}개를 지불하지만 작업장은 클랜 소유이며, 클랜을 떠나도 작업장은 클랜에 남습니다." /> <!-- You pay {GOLD} gold from your own funds, but the workshop belongs to the clan and stays with it if you leave. -->
+    <string id="str_coop_workshop_steward_purchase_denied" text="클랜 지도자와 작업장 관리인만 작업장을 구매할 수 있습니다." /> <!-- Only the clan leader and workshop stewards can buy workshops. -->
+    <string id="str_coop_workshop_steward_revoke" text="작업장 관리인 역할 해제" /> <!-- Remove Workshop Steward Role -->
+    <string id="str_coop_workshop_steward_revoke_hint" text="이 플레이어가 클랜을 위해 작업장을 구매할 권한을 없애고, 이 플레이어에게 배정된 작업장을 모두 해제합니다." /> <!-- Remove this player's permission to buy workshops for the clan and clear their workshop assignments. -->
   </strings>
 </base>

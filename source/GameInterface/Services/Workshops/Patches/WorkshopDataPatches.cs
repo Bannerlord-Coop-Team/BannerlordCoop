@@ -94,8 +94,7 @@ internal class WorkshopDataInterfacePatches
         var message = new IsGettingInputsFromWarehouseSet(workshop, isActive);
         MessageBroker.Instance.Publish(__instance, message);
 
-        // Can run locally for updating VMs before server sends message to apply the same value
-        return true;
+        return false;
     }
 }
 
@@ -119,7 +118,6 @@ internal class SetIsGettingInputsFromWarehousePatch
         var message = new StockProductionInWarehouseRatioSet(workshop, ratio);
         MessageBroker.Instance.Publish(__instance, message);
 
-        // Can run locally for updating VMs before server sends message to apply the same value
-        return true;
+        return false;
     }
 }

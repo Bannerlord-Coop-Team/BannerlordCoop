@@ -730,5 +730,15 @@ Continue at your own risk. -->
     <string id="str_coop_village_villager_hostile_actions_disabled" text=" Враждебные действия против крестьян временно отключены." /> <!--  Hostile actions against villagers are temporarily disabled. -->
     <string id="str_coop_village_villagers_looted_recently" text="Этих крестьян недавно ограбили." /> <!-- These villagers have been looted recently. -->
     <string id="str_coop_wanderer_alley_orders" text="Будут ли приказы для вашего переулка, {?PLAYER.GENDER}госпожа{?}господин{\?}?" /> <!-- Do you have any orders for your alley, {?PLAYER.GENDER}madam{?}sir{\?} -->
+    <string id="str_coop_workshop_leader_cannot_afford_conversion" text="Для смены типа производства у главы клана должно быть не менее {REQUIRED_AMOUNT} динаров." /> <!-- The clan leader needs at least {REQUIRED_AMOUNT} denars to change the production type. -->
+    <string id="str_coop_workshop_steward_assign" text="Распределить мастерские" /> <!-- Assign Workshops -->
+    <string id="str_coop_workshop_steward_assign_hint" text="Выберите мастерскую, чтобы поручить её этому игроку. Если мастерская уже поручена этому игроку, её выбор отменит назначение." /> <!-- Choose a workshop to assign it to this player. Choosing one already assigned to this player removes that assignment. -->
+    <string id="str_coop_workshop_steward_assigned_workshop" text="{WORKSHOP} ({TOWN}) — поручена этому игроку" /> <!-- {WORKSHOP} ({TOWN}) — assigned to this player -->
+    <string id="str_coop_workshop_steward_grant" text="Назначить управляющего мастерскими" /> <!-- Appoint Workshop Steward -->
+    <string id="str_coop_workshop_steward_grant_hint" text="Этот игрок может покупать мастерские для клана и управлять мастерскими, которые вы ему поручите." /> <!-- This player can buy workshops for the clan and manage the workshops you assign to them. -->
+    <string id="str_coop_workshop_steward_purchase_confirm" text="Вы платите {GOLD} золотых из своего кармана, но мастерская принадлежит клану и останется у него, если вы покинете клан." /> <!-- You pay {GOLD} gold from your own funds, but the workshop belongs to the clan and stays with it if you leave. -->
+    <string id="str_coop_workshop_steward_purchase_denied" text="Покупать мастерские могут только глава клана и управляющие мастерскими." /> <!-- Only the clan leader and workshop stewards can buy workshops. -->
+    <string id="str_coop_workshop_steward_revoke" text="Снять с должности управляющего мастерскими" /> <!-- Remove Workshop Steward Role -->
+    <string id="str_coop_workshop_steward_revoke_hint" text="Лишает игрока права покупать мастерские для клана и снимает с него управление всеми порученными мастерскими." /> <!-- Remove this player's permission to buy workshops for the clan and clear their workshop assignments. -->
   </strings>
 </base>

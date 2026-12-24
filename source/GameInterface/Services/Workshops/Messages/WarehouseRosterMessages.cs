@@ -1,6 +1,5 @@
 ﻿using Coop.Api.Messaging;
 using GameInterface.Services.Inventory.Data;
-using LiteNetLib;
 using ProtoBuf;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -47,22 +46,6 @@ public readonly struct InputConsumedFromWarehouse : IEvent
     }
 }
 
-public readonly struct WarehouseRosterManaged : IEvent
-{
-    public readonly NetPeer NetPeer;
-    public readonly Hero Hero;
-    public readonly Settlement Settlement;
-    public readonly ItemRosterElement[] NewWarehouseRosterData;
-
-    public WarehouseRosterManaged(NetPeer netPeer, Hero hero, Settlement settlement, ItemRosterElement[] newWarehouseRosterData)
-    {
-        NetPeer = netPeer;
-        Hero = hero;
-        Settlement = settlement;
-        NewWarehouseRosterData = newWarehouseRosterData;
-    }
-}
-
 [ProtoContract(SkipConstructor = true)]
 internal readonly struct ChangeWorkshopOwner : ICommand
 {
@@ -80,38 +63,26 @@ internal readonly struct ChangeWorkshopOwner : ICommand
 }
 
 [ProtoContract(SkipConstructor = true)]
-public readonly struct ProduceOutputToWarehouse : ICommand
+public readonly struct WarehouseStockChanged : ICommand
 {
     [ProtoMember(1)]
-    public readonly string WorkshopId;
+    public readonly string OwnerId;
 
     [ProtoMember(2)]
-    public readonly EquipmentElement OutputItem;
-
-    public ProduceOutputToWarehouse(string workshopId, EquipmentElement outputItem)
-    {
-        WorkshopId = workshopId;
-        OutputItem = outputItem;
-    }
-}
-
-[ProtoContract(SkipConstructor = true)]
-public readonly struct ConsumeInputFromWarehouse : ICommand
-{
-    [ProtoMember(1)]
-    public readonly string WorkshopId;
-
-    [ProtoMember(2)]
-    public readonly int InputCount;
+    public readonly string SettlementId;
 
     [ProtoMember(3)]
-    public readonly string ItemId;
+    public readonly EquipmentElement Element;
 
-    public ConsumeInputFromWarehouse(string workshopId, int inputCount, string itemId)
+    [ProtoMember(4)]
+    public readonly int Amount;
+
+    public WarehouseStockChanged(string ownerId, string settlementId, EquipmentElement element, int amount)
     {
-        WorkshopId = workshopId;
-        InputCount = inputCount;
-        ItemId = itemId;
+        OwnerId = ownerId;
+        SettlementId = settlementId;
+        Element = element;
+        Amount = amount;
     }
 }
 
@@ -124,8 +95,12 @@ public readonly struct ManageWarehouseRoster : ICommand
     [ProtoMember(2)]
     public readonly ItemRosterElement[] NewWarehouseRosterData;
 
-    public ManageWarehouseRoster(string settlementId, ItemRosterElement[] newWarehouseRosterData)
+    [ProtoMember(3)]
+    public readonly string OwnerId;
+
+    public ManageWarehouseRoster(string ownerId, string settlementId, ItemRosterElement[] newWarehouseRosterData)
     {
+        OwnerId = ownerId;
         SettlementId = settlementId;
         NewWarehouseRosterData = newWarehouseRosterData;
     }

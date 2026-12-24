@@ -12,11 +12,16 @@ internal readonly struct ChangeProductionTypeOfWorkshop : ICommand
     [ProtoMember(2)]
     public readonly string WorkshopTypeId;
 
+    [ProtoMember(3)]
+    public readonly string ExpectedWorkshopTypeId;
+
     public ChangeProductionTypeOfWorkshop(
         string workshopId,
-        string workshopTypeId)
+        string workshopTypeId,
+        string expectedWorkshopTypeId)
     {
         WorkshopId = workshopId;
         WorkshopTypeId = workshopTypeId;
+        ExpectedWorkshopTypeId = expectedWorkshopTypeId;
     }
 }

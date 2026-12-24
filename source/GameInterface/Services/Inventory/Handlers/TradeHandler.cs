@@ -1,7 +1,6 @@
 ﻿using Common;
 using GameInterface.Services.ItemRosters.Messages;
 using Common.Logging;
-using Common.Messaging;
 using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
@@ -12,11 +11,15 @@ using GameInterface.Services.Inventory.Interfaces;
 using GameInterface.Services.Inventory.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Villages.Interfaces;
+using GameInterface.Services.Players;
+using GameInterface.Services.Settlements;
+using GameInterface.Services.Workshops.Interfaces;
 using GameInterface.Services.Workshops.Messages;
 using Helpers;
 using LiteNetLib;
 using Serilog;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
@@ -36,6 +39,9 @@ internal class TradeHandler : IHandler
     private readonly IVillageHostileActionInterface villageHostileActionInterface;
     private readonly ITradeSettlement tradeSettlement;
     private readonly ISendCoalescer sendCoalescer;
+    private readonly IPlayerManager playerManager;
+    private readonly ISettlementMenuAccess settlementMenuAccess;
+    private readonly ISessionWorkshopPlayerDataInterface warehouseData;
     private bool warnedMissingCoalescer;
 
     public TradeHandler(
@@ -45,6 +51,9 @@ internal class TradeHandler : IHandler
         INetwork network,
         IVillageHostileActionInterface villageHostileActionInterface,
         ITradeSettlement tradeSettlement,
+        IPlayerManager playerManager,
+        ISettlementMenuAccess settlementMenuAccess,
+        ISessionWorkshopPlayerDataInterface warehouseData,
         ISendCoalescer sendCoalescer = null)
     {
         this.inventoryLogicInterface = inventoryLogicInterface;
@@ -54,6 +63,9 @@ internal class TradeHandler : IHandler
         this.villageHostileActionInterface = villageHostileActionInterface;
         this.tradeSettlement = tradeSettlement;
         this.sendCoalescer = sendCoalescer;
+        this.playerManager = playerManager;
+        this.settlementMenuAccess = settlementMenuAccess;
+        this.warehouseData = warehouseData;
 
         messageBroker.Subscribe<TradeAttempted>(Handle_TradeAttempted);
         messageBroker.Subscribe<CompleteTrade>(Handle_CompleteTrade);
@@ -72,6 +84,9 @@ internal class TradeHandler : IHandler
         var what = payload.What;
 
         var isManagingWarehouse = what.InventoryMode == InventoryScreenHelper.InventoryMode.Warehouse;
+        string warehouseSettlementId = null, warehouseToken = null;
+        if (isManagingWarehouse &&
+            !settlementMenuAccess.TryGetActiveWarehouse(out warehouseSettlementId, out warehouseToken)) return;
 
         // Don't update warehouse rosters directly if managing a warehouse, server uses CoopSession.WorkshopPlayerData
         // Not all left rosters need to be managed by server so no need to check result of resolving it
@@ -85,10 +100,11 @@ internal class TradeHandler : IHandler
         if (!objectManager.TryGetIdWithLogging(what.OwnerParty, out var ownerPartyId)) return;
 
         // CurrentMobileParty can be already destroyed when this logic runs. Attempt to get an id without logging
-        objectManager.TryGetId(what.CurrentMobileParty, out var currentMobilePartyId);
+        string currentMobilePartyId = null;
+        if (!isManagingWarehouse) objectManager.TryGetId(what.CurrentMobileParty, out currentMobilePartyId);
 
         string currentSettlementComponentId = null;
-        if (what.CurrentSettlementComponent is not null && 
+        if (!isManagingWarehouse && what.CurrentSettlementComponent is not null &&
             !objectManager.TryGetIdWithLogging(what.CurrentSettlementComponent, out currentSettlementComponentId)) return;
 
         var boughtItems = ResolveTradeItemIds(what.BoughtItems);
@@ -124,7 +140,9 @@ internal class TradeHandler : IHandler
             soldItems,
             what.ForceTransferId,
             what.InitialPlayerRoster,
-            transactionSoldItems
+            transactionSoldItems,
+            warehouseSettlementId,
+            warehouseToken
         );
 
         network.SendAll(message);
@@ -137,6 +155,13 @@ internal class TradeHandler : IHandler
 
         GameThread.RunSafe(() =>
         {
+            if (message.IsManagingWarehouse)
+            {
+                if (ModInformation.IsServer && peer != null && !TryCompleteWarehouse(message, peer))
+                    network.Send(peer, new SendInformationMessage("The warehouse transfer could not be completed. Reopen the warehouse and try again."));
+                return;
+            }
+
             ItemRoster fromRoster = null;
             if (!message.IsFromItemRosterNull && !objectManager.TryGetObjectWithLogging<ItemRoster>(message.FromItemRosterId, out fromRoster)) return;
 
@@ -206,11 +231,6 @@ internal class TradeHandler : IHandler
             // Update rosters with new data
             if (toRoster != null) inventoryLogicInterface.UpdateRosterWithData(toRoster, settled.PartyRosterData);
             if (fromRoster != null) inventoryLogicInterface.UpdateRosterWithData(fromRoster, settled.FromRosterData);
-            else if (message.IsManagingWarehouse)
-            {
-                // Manage warehouse rosters separately as they involve more complicated logic
-                MessageBroker.Instance.Publish(this, new WarehouseRosterManaged(payload.Who as NetPeer, hero, currentSettlementComponent.Settlement, settled.FromRosterData));
-            }
 
             // Update hero equipment with new data
             inventoryLogicInterface.UpdateEquipmentWithData(characterEquipmentsData);
@@ -232,6 +252,84 @@ internal class TradeHandler : IHandler
             var exchangedSoldItems = message.CanGainXpFromDiscarding ? ResolveTradeItems(message.TransactionSoldItems) : settled.KeptSales;
             SendTradeCompleted(peer, toRoster, hero, settled.KeptPurchases, exchangedSoldItems, message.IsTrading);
         });
+    }
+
+    private bool TryCompleteWarehouse(CompleteTrade message, NetPeer peer)
+    {
+        if (message.WarehouseSettlementId == null || message.WarehouseToken == null ||
+            !playerManager.TryGetPlayer(peer, out var player) ||
+            player.HeroId != message.HeroId || player.MobilePartyId != message.OwnerPartyId ||
+            !objectManager.TryGetObject<Hero>(player.HeroId, out var hero) ||
+            !objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party) ||
+            !objectManager.TryGetObject<ItemRoster>(message.ToItemRosterId, out var partyRoster) ||
+            party.ItemRoster != partyRoster ||
+            !objectManager.TryGetObject<Settlement>(message.WarehouseSettlementId, out var settlement) ||
+            !settlementMenuAccess.TryGetWarehouseOwner(hero, settlement, out var ownerId) ||
+            !settlementMenuAccess.TryTakeWarehouseSnapshot(player.HeroId, message.WarehouseSettlementId,
+                ownerId, message.WarehouseToken, out var openingStock)) return false;
+
+        if (!warehouseData.TryGetWarehouseRoster(ownerId, message.WarehouseSettlementId, out var liveStock) ||
+            !TryRebaseWarehouseTransfer(liveStock, openingStock, message.FromItemRosterData, out var stock) ||
+            !TryRebaseWarehouseTransfer(partyRoster, message.InitialPlayerRoster, message.ToItemRosterData, out var partyItems))
+            return false;
+
+        float stockWeight = stock.Sum(item => item.GetRosterElementWeight());
+        if (stockWeight > Campaign.Current.Models.WorkshopModel.WarehouseCapacity &&
+            stockWeight > liveStock.Sum(item => item.GetRosterElementWeight())) return false;
+
+        ResolveCharacterEquipmentsData(message.CharacterIdEquipmentsData, out var characterEquipmentsData);
+        if (!warehouseData.UpdateWarehouseRoster(ownerId, message.WarehouseSettlementId, stock)) return false;
+
+        inventoryLogicInterface.UpdateRosterWithData(partyRoster, partyItems);
+        inventoryLogicInterface.UpdateEquipmentWithData(characterEquipmentsData);
+        if (playerManager.TryGetPlayerByHeroId(ownerId, out var ownerPlayer) &&
+            playerManager.TryGetPeer(ownerPlayer.ControllerId, out var ownerPeer))
+            network.Send(ownerPeer, new ManageWarehouseRoster(ownerId, message.WarehouseSettlementId, stock));
+        SendTradeCompleted(peer, partyRoster, hero, ResolveTradeItems(message.BoughtItems), ResolveTradeItems(message.SoldItems), false);
+        return true;
+    }
+
+    // Only the screen's net changes apply to the live stock. A shortfall cancels the entire
+    // exchange so its matching party or equipment change is never applied on its own.
+    internal static bool TryRebaseWarehouseTransfer(IEnumerable<ItemRosterElement> live,
+        ItemRosterElement[] initial, ItemRosterElement[] submitted, out ItemRosterElement[] result)
+    {
+        result = null;
+        var changes = new Dictionary<EquipmentElement, long>();
+        if (!Accumulate(initial, -1) || !Accumulate(submitted, 1)) return false;
+
+        var rebased = new List<ItemRosterElement>();
+        foreach (var item in live)
+        {
+            if (item.EquipmentElement.Item == null || item.Amount <= 0) continue;
+            if (changes.TryGetValue(item.EquipmentElement, out var delta))
+                changes.Remove(item.EquipmentElement);
+            long count = item.Amount + delta;
+            if (count < 0 || count > int.MaxValue) return false;
+            if (count > 0) rebased.Add(new ItemRosterElement(item.EquipmentElement, (int)count));
+        }
+
+        foreach (var change in changes)
+        {
+            if (change.Value < 0 || change.Value > int.MaxValue) return false;
+            if (change.Value > 0) rebased.Add(new ItemRosterElement(change.Key, (int)change.Value));
+        }
+
+        result = rebased.ToArray();
+        return true;
+
+        bool Accumulate(ItemRosterElement[] roster, int sign)
+        {
+            if (roster == null) return true; // An empty roster may deserialize as null.
+            foreach (var item in roster)
+            {
+                if (item.Amount == 0) continue;
+                if (item.Amount < 0 || item.EquipmentElement.Item == null) return false;
+                changes.TryGetValue(item.EquipmentElement, out var count);
+                changes[item.EquipmentElement] = count + (long)sign * item.Amount;
+            }
+            return true;
+        }
     }
 
     /// <summary>
