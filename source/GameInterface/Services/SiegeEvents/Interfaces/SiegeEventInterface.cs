@@ -876,7 +876,7 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         if (!AdoptMainPartyBattleAsEncounter(mapEvent)) return;
 
         // assault_town's on-init runs vanilla's attack consequence, which wins an empty-defense assault without a mission.
-        bool leadsEmptyDefenseAssault = mapEvent.AttackerSide.LeaderParty == PartyBase.MainParty &&
+        bool leadsEmptyDefenseAssault = mapEvent.AttackerSide.LeaderParty == MobileParty.MainParty?.Party &&
             mapEvent.IsRunningSiegeAssault() &&
             mapEvent.HasEmptySiegeSide(settlement.SiegeEvent, BattleSideEnum.Defender);
         SwitchOrActivateMenu(leadsEmptyDefenseAssault ? "assault_town" : "encounter");
