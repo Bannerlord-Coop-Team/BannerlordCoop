@@ -3508,6 +3508,38 @@ public class VillageHostileActionTests : MapEventTestBase
         }
     }
 
+    /// <summary>A player who joins an AI lord's raid closes it to other AI parties, not to the lord who already raids.</summary>
+    [Fact]
+    public void PlayerInAiRaid_WithAiInterventionDisabled_KeepsTheAiRaider()
+    {
+        var previous = MapEventConfig.AllowRaidAiIntervention;
+        MapEventConfig.AllowRaidAiIntervention = false;
+        try
+        {
+            var (_, mobilePartyId) = CreatePlayerHeroParty("PlayerOne");
+            var target = CreateVillageTarget();
+
+            Server.Call(() =>
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(mobilePartyId, out var mobileParty));
+                Assert.True(Server.ObjectManager.TryGetObject<Settlement>(target.SettlementId, out var settlement));
+
+                var raider = GameObjectCreator.CreateInitializedObject<MobileParty>();
+                var outsider = GameObjectCreator.CreateInitializedObject<MobileParty>();
+                var mapEvent = CreateHostileActionMapEvent(raider.Party, settlement.Party, VillageHostileAction.Raid);
+                AddSyntheticMapEventParty(mapEvent.AttackerSide, mobileParty.Party);
+
+                Assert.True(mapEvent.IsRaidAiInterventionSuppressed());
+                Assert.True(InvokeCanPartyJoinBattlePostfix(mapEvent, raider.Party, initialResult: true));
+                Assert.False(InvokeCanPartyJoinBattlePostfix(mapEvent, outsider.Party, initialResult: true));
+            }, MapEventDisabledMethods);
+        }
+        finally
+        {
+            MapEventConfig.AllowRaidAiIntervention = previous;
+        }
+    }
+
     [Fact]
     public void SlowRaidMapEvent_WithAiInterventionDisabled_BlocksAiEncounterStarts()
     {
