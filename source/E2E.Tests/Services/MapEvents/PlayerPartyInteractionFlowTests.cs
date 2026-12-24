@@ -3662,8 +3662,8 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             approval.ForcePlayerOutFromSettlement,
             AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) }));
 
-        // RestartPlayerEncounter makes the leader's one Finish. The party attach callback runs while StartBattle is still
-        // binding the leader's new encounter, so it must not add a second.
+        // The leader's only Finish comes from vanilla RestartPlayerEncounter. The attach callback runs while StartBattle
+        // is still binding that encounter, so it must not finish it again.
         Assert.Equal(1, encounterFinishes.CountFor(client));
         var created = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMapEventCreated>());
         Assert.Equal(MapEventCreationOutcome.Created, created.Outcome);

@@ -539,7 +539,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
 
         client.NetworkSentMessages.Clear();
         Server.NetworkSentMessages.Clear();
-        using var menuSwitches = new MethodCallRecorder(Priority.First, true,
+        using var menuSwitches = new MethodCallRecorder(Priority.First, runOriginal: true,
             AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu), new[] { typeof(string) }));
         client.Call(() =>
         {
@@ -1065,12 +1065,14 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             instance.Call(() =>
             {
                 var settlement = instance.GetRegisteredObject<Settlement>(settlementId);
+                // The empty-defense check counts the party's roster, but the battle keeps its own copy of the troops.
                 foreach (var mapEventParty in settlement.Party.MapEvent.DefenderSide.Parties)
                 {
                     mapEventParty.Party.MemberRoster.Clear();
                     mapEventParty._roster.Clear();
                 }
 
+                // The siege fixture never sets the besieger's own camp, which PromptSiegeAssault and PlayerSide read.
                 instance.GetRegisteredObject<MobileParty>(partyId)._besiegerCamp = settlement.SiegeEvent.BesiegerCamp;
             });
         }
