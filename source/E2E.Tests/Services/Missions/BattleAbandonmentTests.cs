@@ -324,6 +324,42 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     }
 
     /// <summary>
+    /// #2987: a teammate who only joined the battle and stands in the encounter menu isn't loading into the mission, so the
+    /// last player leaving frees the battle at once.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    [Trait("Requirement", "BR-017")]
+    public void LastPlayerLeaves_WhileATeammateStandsInTheMenu_FreesTheBattle()
+    {
+        var (mapEventId, _) = SetupCoopBattle("ctrl-A", "ctrl-B");
+        var joiner = Clients.Last();
+        var joinerPartyId = CreateRegisteredObject<MobileParty>(MapEventDisabledMethods);
+        SetControllerId(joiner, "ctrl-Joiner");
+        RegisterAsPlayerParty("ctrl-Joiner", CreateRegisteredObject<Hero>(), joinerPartyId);
+        EnterBattle(Clients.First(), mapEventId);
+        Server.Call(() =>
+        {
+            Server.Resolve<IPlayerManager>().BindRegisteredPeer("ctrl-Joiner", joiner.NetPeer);
+            Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId));
+        });
+        Server.NetworkSentMessages.Clear();
+        joiner.Call(() =>
+        {
+            Assert.True(joiner.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            Assert.True(joiner.ObjectManager.TryGetObject<MobileParty>(joinerPartyId, out var party));
+            party.Party.MapEventSide = mapEvent.AttackerSide;
+        }, MapEventDisabledMethods);
+        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>()).Accepted);
+        Server.NetworkSentMessages.Clear();
+
+        DepartBattle("ctrl-A", mapEventId, wasRetreat: true, isInstanceEmpty: true);
+
+        AssertBattleInstanceDestroyed(mapEventId);
+        AssertMapEventPersistsUnresolved(mapEventId);
+    }
+
+    /// <summary>
     /// After abandonment the map event remains available for resolution at the players' discretion:
     /// (a) BR-003's exclusion RESET — a player-simulation claim for the same event is accepted; and
     /// (b) re-engagement — a later Mission claim is accepted and a NEW battle mission elects a fresh host
