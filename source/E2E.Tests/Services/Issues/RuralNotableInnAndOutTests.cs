@@ -1,22 +1,31 @@
-﻿using Autofac;
-using Common.Util;
+﻿using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using GameInterface.Services.Heroes.Patches;
+using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Finalization;
-using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.RuralNotableInnAndOut;
 using GameInterface.Services.Locations.BoardGames.Messages;
 using GameInterface.Services.Players.Data;
+using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using SandBox.CampaignBehaviors;
+using SandBox.Issues;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
+using TaleWorlds.CampaignSystem.CharacterDevelopment;
 using TaleWorlds.CampaignSystem.Encyclopedia;
 using TaleWorlds.CampaignSystem.LogEntries;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
+using TaleWorlds.Localization;
+using TaleWorlds.MountAndBlade;
+using TaleWorlds.MountAndBlade.Missions;
 using Xunit.Abstractions;
 using static Helpers.BoardGameHelper;
 using Issue = SandBox.Issues.RuralNotableInnAndOutIssueBehavior.RuralNotableInnAndOutIssue;
@@ -25,13 +34,16 @@ using Quest = SandBox.Issues.RuralNotableInnAndOutIssueBehavior.RuralNotableInnA
 namespace E2E.Tests.Services.Issues;
 
 /// <summary>
-/// The owner plays the Game Host on their own client, and the server moves the wager and settles the deed.
+/// The owner plays the Game Host on their own client, and the server moves the wager, settles the deed and decides every other ending.
 /// </summary>
 public class RuralNotableInnAndOutTests : IDisposable
 {
     private const int StartingGold = 10000;
     private const int DeedStake = 1000;
     private const float StartingLoyalty = 50f;
+    // Enough at any difficulty, vanilla asks for 1 + ceiling(3 * difficulty)
+    private const int CompanionTroops = 4;
+    private const string HonorId = "inn_and_out_honor";
 
     // The test world has no conversations and no log entry history
     private static readonly MethodBase[] Texts =
@@ -58,8 +70,7 @@ public class RuralNotableInnAndOutTests : IDisposable
 
     public RuralNotableInnAndOutTests(ITestOutputHelper output)
     {
-        environment = new E2ETestEnvironment(output, configureDependencies: builder =>
-            builder.RegisterType<StandInDescriptor>().As<IQuestTypeDescriptor>().SingleInstance());
+        environment = new E2ETestEnvironment(output);
         villageSettlementId = environment.CreateRegisteredObject<Settlement>();
         villageId = environment.CreateRegisteredObject<Village>();
         townSettlementId = environment.CreateRegisteredObject<Settlement>();
@@ -132,10 +143,7 @@ public class RuralNotableInnAndOutTests : IDisposable
     {
         var quest = Accept();
         if (inTown) EnterTheTown(scenario.PlayerA);
-        Server.Call(() =>
-        {
-            using (new AllowedThread()) Get<Hero>(Server, scenario.OwnerHeroId).Gold = serverGold;
-        });
+        SetServerGold(serverGold);
 
         Choose(quest, choice);
 
@@ -160,6 +168,258 @@ public class RuralNotableInnAndOutTests : IDisposable
 
         Assert.Equal(IssueOutcome.QuestTimeOut, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         AssertEnded(StartingGold, relation: -5, renown: 0f, loyalty: 45f);
+    }
+
+    [Theory]
+    [InlineData(QuestScenario.ControllerA, IssueOutcome.QuestFail)]
+    [InlineData(QuestScenario.ControllerB, IssueOutcome.QuestCancel)]
+    public void AWarWithTheGiversFaction_FailsTheQuestOnlyForThePlayerWhoCausedIt(string instigator, IssueOutcome outcome)
+    {
+        Accept();
+
+        Server.Call(() =>
+        {
+            var player = instigator == QuestScenario.ControllerA ? scenario.PlayerA : scenario.PlayerB;
+            var hero = Get<Hero>(Server, player.HeroId);
+            var (ownerFaction, giverFaction) = PutTheOwnerAtWarWithTheGiver(Server);
+
+            using (new MainHeroSubstitutionScope(hero, hero.PartyBelongedTo))
+            {
+                CampaignEventDispatcher.Instance.OnWarDeclared(ownerFaction, giverFaction, DeclareWarAction.DeclareWarDetail.CausedByPlayerHostility);
+            }
+        }, Texts);
+        environment.FlushCoalescer();
+
+        Assert.Equal(outcome, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        AssertEnded(StartingGold, relation: 0, renown: 0f, StartingLoyalty);
+    }
+
+    public enum WorldEvent
+    {
+        KingdomChange,
+        Raid,
+        Siege,
+    }
+
+    [Theory]
+    [InlineData(WorldEvent.KingdomChange)]
+    [InlineData(WorldEvent.Raid)]
+    [InlineData(WorldEvent.Siege)]
+    public void AKingdomChangeRaidOrSiegeThatEndsTheAgreement_CancelsTheQuestWithoutAPenalty(WorldEvent worldEvent)
+    {
+        Accept();
+
+        Server.Call(() =>
+        {
+            switch (worldEvent)
+            {
+                case WorldEvent.KingdomChange:
+                    PutTheOwnerAtWarWithTheGiver(Server);
+                    CampaignEventDispatcher.Instance.OnClanChangedKingdom(Get<Clan>(Server, ownerClanId), null, null,
+                        ChangeKingdomAction.ChangeKingdomActionDetail.JoinKingdom, false);
+                    break;
+                case WorldEvent.Raid:
+                    CampaignEventDispatcher.Instance.OnVillageBeingRaided(Get<Village>(Server, villageId));
+                    break;
+                case WorldEvent.Siege:
+                    CampaignEventDispatcher.Instance.OnSiegeEventStarted(SiegeOfTheTown(Server));
+                    break;
+            }
+        }, Texts);
+        environment.FlushCoalescer();
+
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        AssertEnded(StartingGold, relation: 0, renown: 0f, StartingLoyalty);
+    }
+
+    [Fact]
+    public void ForcingSuppliesFromTheGiversVillage_FailsTheQuestAndCostsRelation()
+    {
+        foreach (var instance in Instances)
+        {
+            // The server sends the owner's lost Honor by the trait's id
+            instance.Call(() => Assert.True(instance.ObjectManager.AddExisting(HonorId, DefaultTraits.Honor,
+                instance.Resolve<TestNetworkRouter>().GetOrCreateFixtureHandle(HonorId))));
+        }
+        Accept();
+
+        Server.Call(() => CampaignEventDispatcher.Instance.OnMapEventStarted(ForcedSupplies(Server),
+            Get<MobileParty>(Server, scenario.OwnerPartyId).Party, null), Texts);
+        environment.FlushCoalescer();
+
+        Assert.Equal(IssueOutcome.QuestFail, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        AssertEnded(StartingGold, relation: -5, renown: 0f, StartingLoyalty);
+    }
+
+    [Fact]
+    public void WorldEventsSeenByTheQuestOnTheOwnersClient_AreLeftToTheServer()
+    {
+        var quest = Accept();
+
+        Owner.Call(() =>
+        {
+            var (ownerFaction, giverFaction) = PutTheOwnerAtWarWithTheGiver(Owner);
+
+            quest.OnWarDeclared(ownerFaction, giverFaction, DeclareWarAction.DeclareWarDetail.Default);
+            quest.OnClanChangedKingdom(Get<Clan>(Owner, ownerClanId), null, null, ChangeKingdomAction.ChangeKingdomActionDetail.JoinKingdom, false);
+            quest.OnVillageBeingRaided(Get<Village>(Owner, villageId));
+            quest.OnSiegeStarted(SiegeOfTheTown(Owner));
+            quest.OnMapEventStarted(ForcedSupplies(Owner), PartyBase.MainParty, null);
+        }, Texts);
+
+        Assert.Empty(Owner.NetworkSentMessages.GetMessages<RequestQuestOutcome>());
+        Owner.Call(() =>
+        {
+            Assert.True(quest.IsOngoing);
+            Assert.Equal(0, Get<Hero>(Owner, scenario.OwnerHeroId).GetRelation(quest.QuestGiver));
+        });
+    }
+
+    [Fact]
+    public void EndingInsideABattle_DoesNotLookForTheGameHost()
+    {
+        var quest = Accept();
+
+        Owner.Call(() =>
+        {
+            var battle = ObjectHelper.SkipConstructor<Mission>();
+            battle._activeAgents = new AgentList(new[] { ObjectHelper.SkipConstructor<Agent>() });
+            var previousMission = Mission._current;
+
+            try
+            {
+                Mission._current = battle;
+                Assert.Null(Record.Exception(() => quest.OnFinalize()));
+            }
+            finally
+            {
+                Mission._current = previousMission;
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(true, StartingGold + 1000, 5, 5f, 55f)]
+    [InlineData(false, StartingGold, -5, 0f, 45f)]
+    public void SendingACompanionInstead_TheServerSettlesItForTheOwner(bool success, int gold, int relation, float renown, float loyalty)
+    {
+        SendCompanion();
+
+        Server.Call(() =>
+        {
+            var issue = Get<Hero>(Server, scenario.NotableId).Issue;
+            // Below or above every roll vanilla compares it with
+            issue._failureChance = success ? -1f : 1f;
+            issue.CompleteIssueWithAlternativeSolution();
+        }, Texts);
+        environment.FlushCoalescer();
+
+        Assert.Equal(IssueOutcome.AlternativeSolution, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        AssertEnded(gold, relation, renown, loyalty);
+    }
+
+    [Fact]
+    public void SendingACompanionWithoutTheGold_IsRefusedByTheServer()
+    {
+        SetServerGold(DeedStake - 1);
+
+        SendCompanion();
+
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAlternativeSolutionAcceptRejected>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkAlternativeSolutionAccepted>());
+        Server.Call(() => Assert.True(Get<Hero>(Server, scenario.NotableId).Issue.IsOngoingWithoutQuest));
+    }
+
+    [Theory]
+    [InlineData(true, -1, true)]
+    [InlineData(true, 0, false)]
+    [InlineData(false, -1, false)]
+    public void TheGiveCommand_OnlyTakesADishonorableHeadmanInATownsVillage(bool inTheVillage, int honor, bool offered)
+    {
+        Server.Call(() =>
+        {
+            var giver = Get<Hero>(Server, scenario.NotableId);
+            using (new AllowedThread())
+            {
+                giver.SetTraitLevel(DefaultTraits.Honor, honor);
+                if (!inTheVillage) giver.StayingInSettlement = null;
+            }
+
+            Assert.Equal(offered, new RuralNotableInnAndOutCreationCaptureStrategy().TryBuildDebugCapture(giver, out _));
+        });
+    }
+
+    // The owner's client sends a companion with enough troops
+    private void SendCompanion()
+    {
+        var companionId = environment.CreateRegisteredObject<Hero>();
+        var troopId = environment.CreateRegisteredObject<CharacterObject>();
+
+        foreach (var instance in Instances)
+        {
+            instance.Call(() =>
+            {
+                using (new AllowedThread())
+                {
+                    var companion = Get<Hero>(instance, companionId);
+                    companion.Clan = Get<Clan>(instance, ownerClanId);
+                    companion.HeroDeveloper.SetInitialSkillLevel(DefaultSkills.Charm, 120);
+                    Get<CharacterObject>(instance, troopId).UpgradeTargets = Array.Empty<CharacterObject>();
+                    Get<Hero>(instance, scenario.NotableId).Issue.AlternativeSolutionSentTroops.AddToCounts(companion.CharacterObject, 1);
+                }
+            });
+        }
+
+        Server.Call(() => Get<MobileParty>(Server, scenario.OwnerPartyId).MemberRoster
+            .AddToCounts(Get<CharacterObject>(Server, troopId), CompanionTroops));
+        environment.FlushCoalescer();
+
+        Owner.Call(() =>
+        {
+            var issue = Get<Hero>(Owner, scenario.NotableId).Issue;
+            var owner = Get<Hero>(Owner, scenario.OwnerHeroId);
+            AlternativeSolutionPickerDriver.Commit(Owner, issue, owner, owner.PartyBelongedTo, Get<CharacterObject>(Owner, troopId), CompanionTroops);
+            issue.StartIssueWithAlternativeSolution();
+        }, Texts);
+        environment.FlushCoalescer();
+    }
+
+    private void SetServerGold(int gold)
+    {
+        Server.Call(() =>
+        {
+            using (new AllowedThread()) Get<Hero>(Server, scenario.OwnerHeroId).Gold = gold;
+        });
+    }
+
+    // Runs inside the instance's Call and tells no listener
+    private (IFaction Owner, IFaction Giver) PutTheOwnerAtWarWithTheGiver(EnvironmentInstance instance)
+    {
+        var ownerFaction = Get<Hero>(instance, scenario.OwnerHeroId).MapFaction;
+        var giverFaction = Get<Hero>(instance, scenario.NotableId).MapFaction;
+        VillageHostileFactionStanceHelper.ApplyWarStance(ownerFaction, giverFaction);
+
+        return (ownerFaction, giverFaction);
+    }
+
+    private SiegeEvent SiegeOfTheTown(EnvironmentInstance instance)
+    {
+        var siege = ObjectHelper.SkipConstructor<SiegeEvent>();
+        AccessTools.Field(typeof(SiegeEvent), nameof(SiegeEvent.BesiegedSettlement)).SetValue(siege, Get<Settlement>(instance, townSettlementId));
+
+        return siege;
+    }
+
+    private MapEvent ForcedSupplies(EnvironmentInstance instance)
+    {
+        using (new AllowedThread())
+        {
+            var mapEvent = new MapEvent();
+            mapEvent.SetBattleType(MapEvent.BattleTypes.IsForcingSupplies);
+            mapEvent.SetMapEventSettlement(Get<Settlement>(instance, villageSettlementId));
+
+            return mapEvent;
+        }
     }
 
     private Quest Accept()
@@ -239,6 +499,7 @@ public class RuralNotableInnAndOutTests : IDisposable
         townSettlement.Culture = Get<CultureObject>(instance, cultureId);
         village.Bound = townSettlement;
         clan._kingdom = Get<Kingdom>(instance, kingdomId);
+        clan._kingdom.Name = new TextObject("Test kingdom");
         town.OwnerClan = clan;
         town.Loyalty = StartingLoyalty;
         giver.Clan = null;
@@ -248,6 +509,7 @@ public class RuralNotableInnAndOutTests : IDisposable
         Campaign.Current.AddCampaignBehaviorManager(new CampaignBehaviorManager(new CampaignBehaviorBase[]
         {
             new BoardGameCampaignBehavior(),
+            new RuralNotableInnAndOutIssueBehavior(),
         }));
     }
 
@@ -283,24 +545,4 @@ public class RuralNotableInnAndOutTests : IDisposable
     }
 
     private static T Get<T>(EnvironmentInstance instance, string id) where T : class => instance.GetRegisteredObject<T>(id);
-
-    /// <summary>
-    /// The quest stays off until its world events are handled too, so these tests register what they need of it themselves.
-    /// </summary>
-    private sealed class StandInDescriptor : IQuestTypeDescriptor
-    {
-        public Type IssueType => typeof(Issue);
-        public ICreationCaptureStrategy CreationCaptureStrategy => null!;
-        public IQuestSolutionAcceptStrategy QuestSolutionAcceptStrategy { get; }
-        public IAlternativeSolutionAcceptStrategy AlternativeSolutionAcceptStrategy => null!;
-        public IFinalizationProofStrategy FinalizationProofStrategy { get; }
-
-        public StandInDescriptor(
-            RuralNotableInnAndOutQuestSolutionAcceptStrategy questSolutionAcceptStrategy,
-            RuralNotableInnAndOutFinalizationProofStrategy finalizationProofStrategy)
-        {
-            QuestSolutionAcceptStrategy = questSolutionAcceptStrategy;
-            FinalizationProofStrategy = finalizationProofStrategy;
-        }
-    }
 }
