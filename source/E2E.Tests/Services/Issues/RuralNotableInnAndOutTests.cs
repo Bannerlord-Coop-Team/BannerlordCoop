@@ -1,6 +1,7 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using GameInterface.CoopSessionData;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Finalization;
@@ -8,6 +9,7 @@ using GameInterface.Services.Issues.Quests.RuralNotableInnAndOut;
 using GameInterface.Services.Locations.BoardGames.Messages;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.Villages.Interfaces;
+using GameInterface.Tests.Utils;
 using HarmonyLib;
 using SandBox.CampaignBehaviors;
 using SandBox.Issues;
@@ -233,7 +235,7 @@ public class RuralNotableInnAndOutTests : IDisposable
     }
 
     [Fact]
-    public void ForcingSuppliesFromTheGiversVillage_FailsTheQuestAndCostsRelation()
+    public void ForcingSuppliesFromTheGiversVillage_FailsTheQuestAndCostsRelationPowerAndHonor()
     {
         foreach (var instance in Instances)
         {
@@ -242,6 +244,8 @@ public class RuralNotableInnAndOutTests : IDisposable
                 instance.Resolve<TestNetworkRouter>().GetOrCreateFixtureHandle(HonorId))));
         }
         Accept();
+        var powerBefore = 0f;
+        Server.Call(() => powerBefore = Get<Hero>(Server, scenario.NotableId).Power);
 
         Server.Call(() => CampaignEventDispatcher.Instance.OnMapEventStarted(ForcedSupplies(Server),
             Get<MobileParty>(Server, scenario.OwnerPartyId).Party, null), Texts);
@@ -249,6 +253,12 @@ public class RuralNotableInnAndOutTests : IDisposable
 
         Assert.Equal(IssueOutcome.QuestFail, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         AssertEnded(StartingGold, relation: -5, renown: 0f, StartingLoyalty);
+        AssertEverywhere(instance => Assert.Equal(powerBefore - 10f, Get<Hero>(instance, scenario.NotableId).Power));
+        Server.Call(() =>
+        {
+            var traitXp = Server.Resolve<ICoopSessionProvider>().CoopSession.PlayerTraitData.PlayerTraitXp;
+            Assert.Equal(-50, traitXp[scenario.OwnerHeroId][HonorId]);
+        });
     }
 
     [Fact]
