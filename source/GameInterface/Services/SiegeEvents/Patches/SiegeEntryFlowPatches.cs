@@ -218,7 +218,6 @@ internal class SiegeEntryFlowPatches
         return false;
     }
 
-    // The follower's menu closes here, so the camp approval must not close it again.
     [HarmonyPatch(typeof(SiegeEventCampaignBehavior), nameof(SiegeEventCampaignBehavior.menu_siege_strategies_passive_wait_leave_on_consequence))]
     [HarmonyPrefix]
     private static bool PassiveWaitLeavePrefix()
@@ -232,6 +231,7 @@ internal class SiegeEntryFlowPatches
             PlayerSiege.FinalizePlayerSiege();
         }
 
+        // ExitToLast above already closed the follower's menu, so the camp approval must not close it again.
         MessageBroker.Instance.Publish(
             null,
             new BreakSiegeAttempted(mainParty, finishLocalMenus: false));

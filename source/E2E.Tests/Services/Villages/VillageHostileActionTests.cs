@@ -3229,6 +3229,7 @@ public class VillageHostileActionTests : MapEventTestBase
 
             raiderParty.Party.MapEventSide = null;
             Assert.Empty(raid.AttackerSide.Parties);
+            Assert.False(raid.IsFinalized);
             raid.Update();
 
             Assert.False(raid.IsFinalized);

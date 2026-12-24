@@ -231,6 +231,8 @@ public class E2ETestEnvironment : IDisposable
                 {
                     // Nothing queued by this environment may survive into the next one.
                     GameThread.Instance.DiscardQueuedActions();
+                    // Text variables are process-wide too, and a leftover one can stop a later test's texts from rendering.
+                    MBTextManager.ClearAll();
                     // Async tests can re-mark their continuation thread; keep it marked through fixture teardown.
                     GameThread.Instance.UnmarkGameThread();
                 }

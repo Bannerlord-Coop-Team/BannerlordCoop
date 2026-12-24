@@ -109,6 +109,8 @@ public partial class BattleBlockingSyncTests
                 handler.PollActionsAfterNativeTick();
                 SetFootAction(mirror, channel, WalkForward, Agent.ActionCodeType.Other);
                 handler.PollActionsAfterNativeTick();
+                // An unchanged tick after the release must not send again.
+                handler.PollActionsAfterNativeTick();
             },
             (context, agent, mirror, packets) =>
             {
