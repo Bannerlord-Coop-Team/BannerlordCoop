@@ -34,7 +34,7 @@ public class MissionDirectCommandTests
     {
         Type[] commandTypes = GetCommandTypes();
 #if DEBUG
-        Assert.Equal(38, commandTypes.Length);
+        Assert.Equal(39, commandTypes.Length);
 #else
         Assert.Equal(15, commandTypes.Length);
 #endif

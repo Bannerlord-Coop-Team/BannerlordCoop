@@ -102,15 +102,15 @@ public class ContainerProviderTests
         ContainerProvider.SetMenuLinkOpener(menuOpener);
         try
         {
-            Assert.True(ContainerProvider.TryResolveLinkOpener(out var beforeSession));
+            Assert.True(ContainerProvider.TryGetMenuLinkOpener(out var beforeSession));
             Assert.Same(menuOpener, beforeSession);
 
             UseScope(sessionScope, () =>
             {
-                Assert.True(ContainerProvider.TryResolveLinkOpener(out var duringSession));
+                Assert.True(ContainerProvider.TryGetMenuLinkOpener(out var duringSession));
                 Assert.Same(menuOpener, duringSession);
                 ContainerProvider.Clear();
-                Assert.True(ContainerProvider.TryResolveLinkOpener(out var afterSession));
+                Assert.True(ContainerProvider.TryGetMenuLinkOpener(out var afterSession));
                 Assert.Same(menuOpener, afterSession);
             });
         }

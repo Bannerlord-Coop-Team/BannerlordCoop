@@ -2,6 +2,7 @@
 using GameInterface.Services.Kingdoms;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem.Election;
+using TaleWorlds.CampaignSystem.ViewModelCollection.KingdomManagement.Decisions.ItemTypes;
 using Xunit;
 
 namespace GameInterface.Tests.Services.Kingdoms;
@@ -9,16 +10,16 @@ namespace GameInterface.Tests.Services.Kingdoms;
 /// <summary>Checks fief result ordering and eligibility without opening the kingdom screen.</summary>
 public class SettlementDecisionResultQueueTests
 {
-    private readonly SettlementDecisionResultQueue<object> results = new();
+    private readonly SettlementDecisionResultQueue results = new();
     private readonly SettlementClaimantDecision first = ObjectHelper.SkipConstructor<SettlementClaimantDecision>();
     private readonly SettlementClaimantDecision second = ObjectHelper.SkipConstructor<SettlementClaimantDecision>();
 
     [Fact]
     public void PendingResults_WaitForMatchingBallotsAndShowOnceInOrder()
     {
-        var shown = new List<(SettlementClaimantDecision, object)>();
-        var firstItem = new object();
-        var secondItem = new object();
+        var shown = new List<(SettlementClaimantDecision, DecisionItemBaseVM)>();
+        var firstItem = ObjectHelper.SkipConstructor<DecisionItemBaseVM>();
+        var secondItem = ObjectHelper.SkipConstructor<DecisionItemBaseVM>();
         results.Enqueue(first, () => true, item =>
         {
             shown.Add((first, item));
@@ -61,7 +62,7 @@ public class SettlementDecisionResultQueueTests
         results.Enqueue(first, () => eligible, _ => true);
         results.Enqueue(second, () => true, _ => true);
 
-        Assert.True(results.TryShowPending(second, new object()));
+        Assert.True(results.TryShowPending(second, ObjectHelper.SkipConstructor<DecisionItemBaseVM>()));
 
         eligible = true;
         Assert.False(results.TryGetPending(out _));

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Threading;
 
 namespace Coop.Core.Server.Services.Shutdown;
 
@@ -17,11 +18,11 @@ public interface IServerJoinAdmission
     /// <summary>Closes admission for the restart countdown after a running <see cref="TryAdmit"/> returns.</summary>
     void Close();
 
-    /// <summary>Waits for an in-flight registration and holds admission closed if it was open.</summary>
-    bool TryCloseForEmptyStop();
-
-    /// <summary>Releases the empty-stop fence while preserving the countdown's admission decision.</summary>
-    void ReleaseEmptyStop();
+    /// <summary>
+    /// Waits for an in-flight registration, then closes admission. Disposing <paramref name="emptyStopHold"/> lifts only this
+    /// closure, not the countdown's. False when admission was already closed.
+    /// </summary>
+    bool TryCloseForEmptyStop(out IDisposable emptyStopHold);
 
     /// <summary>Runs <paramref name="register"/> only while admission is open, and holds off <see cref="Close"/> until it returns.</summary>
     bool TryAdmit(Action register);
@@ -40,17 +41,20 @@ public class ServerJoinAdmission : IServerJoinAdmission
 
     public bool IsEmptyStopPending => emptyStopPending;
 
-    public bool TryCloseForEmptyStop()
+    public bool TryCloseForEmptyStop(out IDisposable emptyStopHold)
     {
+        emptyStopHold = null;
         lock (admission)
         {
             if (!IsOpen) return false;
+
             emptyStopPending = true;
+            emptyStopHold = new EmptyStopHold(this);
             return true;
         }
     }
 
-    public void ReleaseEmptyStop() => emptyStopPending = false;
+    private void ReleaseEmptyStop() => emptyStopPending = false;
 
     public void Open() => countdownAllowsJoins = true;
 
@@ -70,6 +74,22 @@ public class ServerJoinAdmission : IServerJoinAdmission
 
             register();
             return true;
+        }
+    }
+
+    /// <summary>Lifts the empty-stop closure at most once, whichever release path disposes it first.</summary>
+    private sealed class EmptyStopHold : IDisposable
+    {
+        private ServerJoinAdmission owner;
+
+        public EmptyStopHold(ServerJoinAdmission owner)
+        {
+            this.owner = owner;
+        }
+
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref owner, null)?.ReleaseEmptyStop();
         }
     }
 }

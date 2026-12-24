@@ -62,17 +62,18 @@ namespace GameInterface.Services.Save.Commands
                     return Failed("A save is already queued.");
 
                 // A fresh name prevents an old pair from hiding a suppressed or failed write.
-                var files = new SaveFileNames(name);
-                if (saves.SaveFileExists(files.CampaignFileName) || saves.SaveFileExists(files.SidecarFileName))
+                if (saves.SaveExists(name))
                     return Failed("Save name already exists. Choose a fresh name.");
 
                 var result = saves.SaveCurrentGameToFile(name);
                 if (!result.Success)
                     return Failed("Campaign save was not written.");
+                // Rethrow so the command registry reports the sidecar read error.
                 if (result.SidecarReadError != null)
                     ExceptionDispatchInfo.Capture(result.SidecarReadError).Throw();
                 if (!result.HasSidecar)
                     return Failed($"Save pair is incomplete; both {SaveFileNames.CampaignExtension} and {SaveFileNames.SidecarExtension} are required.");
+                var files = new SaveFileNames(name);
                 return Succeeded($"Saved {files.CampaignFileName} ({result.Data.Length} bytes) and {files.SidecarFileName} ({result.SidecarData.Length} bytes).");
             }
         }

@@ -25,11 +25,13 @@ internal interface IPlayerEncounterCleanup
     /// </summary>
     /// <param name="mapEvent">The destroyed battle.</param>
     /// <param name="party">The local player party.</param>
+    /// <param name="encounter">The live player encounter, or null.</param>
     /// <param name="deferredEncounter">The encounter captured when cleanup was deferred, or null.</param>
     /// <param name="deferredSimulation">The simulation captured when cleanup was deferred, or null.</param>
     void EndDestroyedBattleEncounter(
         MapEvent mapEvent,
         MobileParty party,
+        PlayerEncounter encounter,
         PlayerEncounter deferredEncounter,
         BattleSimulation deferredSimulation);
 }
@@ -48,12 +50,13 @@ internal sealed class PlayerEncounterCleanup : IPlayerEncounterCleanup
     public void EndDestroyedBattleEncounter(
         MapEvent mapEvent,
         MobileParty party,
+        PlayerEncounter encounter,
         PlayerEncounter deferredEncounter,
         BattleSimulation deferredSimulation)
     {
         // FinishPostfix holds the party on the Finish paths because the caller already cleared its map event side.
-        if (EndDestroyedSimulationDefeat(mapEvent, party, deferredEncounter, deferredSimulation)) return;
-        if (CloseStaleDestroyedEncounter(mapEvent, deferredEncounter)) return;
+        if (EndDestroyedSimulationDefeat(mapEvent, party, encounter, deferredEncounter, deferredSimulation)) return;
+        if (CloseStaleDestroyedEncounter(mapEvent, encounter, deferredEncounter)) return;
 
         ClearEngageOrder(party);
     }
@@ -61,10 +64,10 @@ internal sealed class PlayerEncounterCleanup : IPlayerEncounterCleanup
     private bool EndDestroyedSimulationDefeat(
         MapEvent mapEvent,
         MobileParty party,
+        PlayerEncounter encounter,
         PlayerEncounter deferredEncounter,
         BattleSimulation deferredSimulation)
     {
-        var encounter = PlayerEncounter.Current;
         if (!IsDestroyedSimulationDefeat(encounter, mapEvent, deferredEncounter, deferredSimulation))
             return false;
 
@@ -146,12 +149,14 @@ internal sealed class PlayerEncounterCleanup : IPlayerEncounterCleanup
         messageBroker.Publish(party.Ai, new PartyBehaviorChangeAttempted(party));
     }
 
-    private bool CloseStaleDestroyedEncounter(MapEvent mapEvent, PlayerEncounter deferredEncounter)
+    private bool CloseStaleDestroyedEncounter(
+        MapEvent mapEvent,
+        PlayerEncounter encounter,
+        PlayerEncounter deferredEncounter)
     {
         if (PlayerCaptivity.IsCaptive)
             return false;
 
-        var encounter = PlayerEncounter.Current;
         if (encounter == null)
         {
             ForceCloseCurrentEncounterMenu();

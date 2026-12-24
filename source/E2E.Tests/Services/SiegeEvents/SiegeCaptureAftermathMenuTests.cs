@@ -1,21 +1,16 @@
-﻿using Common.Util;
-using E2E.Tests.Environment;
+﻿using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
 using E2E.Tests.Util;
-using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.SiegeEvents.Interfaces;
-using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
-using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.GameMenus.GameMenuInitializationHandlers;
-using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -27,8 +22,6 @@ namespace E2E.Tests.Services.SiegeEvents;
 /// <summary>Tests which menu opens for a relief defender and a victorious besieger during a castle wall assault.</summary>
 public class SiegeCaptureAftermathMenuTests : MapEventTestBase
 {
-    private const string ControllerId = "PlayerOne";
-
     public SiegeCaptureAftermathMenuTests(ITestOutputHelper output) : base(output)
     {
     }
@@ -110,75 +103,6 @@ public class SiegeCaptureAftermathMenuTests : MapEventTestBase
             Assert.Same(Hero.MainHero.Clan, PlayerEncounter.EncounterSettlement.OwnerClan);
             AssertMenuAfter(client, "menu_settlement_taken", () => GameMenu.SwitchToMenu("encounter"));
         });
-    }
-
-    private (string CastleId, string OwnerPartyId, string BesiegerId) CreateCastleAssault()
-    {
-        var castleId = TestEnvironment.CreateRegisteredObject<Settlement>();
-        var townId = TestEnvironment.CreateRegisteredObject<Town>();
-        var ownerPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
-        var besiegerId = TestEnvironment.CreateRegisteredObject<MobileParty>();
-        TestEnvironment.AssertField<Town, bool>(nameof(Town._isCastle), true, townId);
-
-        // The fixture supplies the two side leaders and has no world data for fortification bonuses.
-        var disabled = MapEventDisabledMethods.Concat(SiegeCreationDisabledMethods)
-            .Append(AccessTools.Method(typeof(DefaultCombatSimulationModel), nameof(DefaultCombatSimulationModel.GetSettlementAdvantage)))
-            .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddMapEventParties)))
-            .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddInsideSettlementParties)));
-        Server.Call(() =>
-        {
-            var castle = Server.GetRegisteredObject<Settlement>(castleId);
-            var owner = Server.GetRegisteredObject<MobileParty>(ownerPartyId);
-            var besieger = Server.GetRegisteredObject<MobileParty>(besiegerId);
-            CreateReplicableSiegeEvent(castle, besieger);
-            castle.SetSettlementComponent(Server.GetRegisteredObject<Town>(townId));
-            Assert.True(Server.ObjectManager.TryGetId(owner.ActualClan, out var ownerClanId));
-            TestEnvironment.AssertReferenceField<Town, Clan>(nameof(Town._ownerClan), townId, ownerClanId);
-            VillageHostileFactionStanceHelper.ApplyWarStance(owner.MapFaction, besieger.MapFaction);
-            SiegeAssaultEventComponent.CreateSiegeAssaultMapEvent(besieger.Party, castle.Party);
-        }, disabled);
-
-        return (castleId, ownerPartyId, besiegerId);
-    }
-
-    // Connects the player with their party and starting menu for this side of the assault.
-    private void StageClientOnAssault(EnvironmentInstance client, string castleId, string playerPartyId, bool playerIsBesieger)
-    {
-        client.Call(() =>
-        {
-            var playerParty = client.GetRegisteredObject<MobileParty>(playerPartyId);
-            Campaign.Current.MainParty = playerParty;
-            Game.Current.PlayerTroop = playerParty.LeaderHero.CharacterObject;
-            client.Resolve<IControllerIdProvider>().SetControllerId(ControllerId);
-            var castle = client.GetRegisteredObject<Settlement>(castleId);
-            Assert.True(castle.IsCastle);
-            Assert.True(castle.Party.MapEvent.IsSiegeAssault);
-            Assert.Null(playerParty.CurrentSettlement);
-
-            Campaign.Current.MapStateData ??= new MapStateData();
-            var starter = new CampaignGameStarter(Campaign.Current.GameMenuManager, Campaign.Current.ConversationManager);
-            starter.AddGameMenu("encounter", "Encounter", new EncounterGameMenuBehavior().game_menu_encounter_on_init);
-            starter.AddGameMenu("menu_settlement_taken", "Settlement taken", _ => { });
-            var state = Game.Current.GameStateManager.CreateState<MapState>();
-            state._menuContext = Game.Current.ObjectManager.CreateObject<MenuContext>();
-            state._menuContext.GameMenu = ObjectHelper.SkipConstructor<GameMenu>();
-            state._menuContext.GameMenu.StringId = playerIsBesieger ? "encounter" : "join_siege_event";
-            Game.Current.GameStateManager._gameStates.Add(state);
-        });
-
-        string? heroId = null;
-        string? clanId = null;
-        string? characterObjectId = null;
-        Server.Call(() =>
-        {
-            var party = Server.GetRegisteredObject<MobileParty>(playerPartyId);
-            Assert.True(Server.ObjectManager.TryGetId(party.LeaderHero, out heroId));
-            Assert.True(Server.ObjectManager.TryGetId(party.ActualClan, out clanId));
-            Assert.True(Server.ObjectManager.TryGetId(party.LeaderHero.CharacterObject, out characterObjectId));
-        });
-
-        RegisterAsPlayerParty(ControllerId, heroId!, playerPartyId, clanId!, characterObjectId!);
-        TestEnvironment.ConnectRegisteredPlayer(client, ControllerId);
     }
 
     private static void AssertMenuAfter(EnvironmentInstance client, string expectedMenu, Action openMenu)

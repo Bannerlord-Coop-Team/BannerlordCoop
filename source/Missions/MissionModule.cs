@@ -157,9 +157,7 @@ public class MissionModule : Module
             .SingleInstance()
             .AutoActivate();
 
-        // Everything a mission composes is transient (InstancePerDependency): each mission resolves a
-        // fresh CoopMissionController, which pulls a fresh ICoopMissionComponent and a fresh set of sync
-        // handlers — so no agent/registry state from a previous mission leaks into the next.
+        // Each mission resolves a fresh controller, mission component and set of sync handlers, so no agent or registry state from a previous mission leaks into the next.
         builder.RegisterType<CoopMissionComponent>().As<ICoopMissionComponent>().InstancePerDependency();
         // Per mission component, so hull identities never leak into the next mission.
         builder.RegisterType<NetworkShipRegistry>().As<INetworkShipRegistry>().InstancePerDependency();
@@ -343,6 +341,14 @@ public class MissionModule : Module
         builder.RegisterType<VanillaOrderVoiceService>()
             .As<IVanillaOrderVoiceService>()
             .InstancePerDependency();
+        // Voice, movement and equipment updates retry the same pending gestures within this mission.
+        builder.RegisterType<OrderPresentationApplier>()
+            .As<IOrderPresentationApplier>()
+            .InstancePerLifetimeScope();
+        // Voice and gesture patches resolve the same order scope from the session container.
+        builder.RegisterType<OrderVoiceContext>()
+            .As<IOrderVoiceContext>()
+            .SingleInstance();
         builder.RegisterType<AgentVoiceHandler>().As<IAgentVoiceHandler>().InstancePerDependency();
         builder.RegisterType<WeaponDropWorldItemSpawner>()
             .As<IWeaponDropWorldItemSpawner>()
