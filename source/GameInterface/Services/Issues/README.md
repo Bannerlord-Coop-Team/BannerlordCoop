@@ -32,6 +32,8 @@ Extortion by Deserters supports the owner's village ambush, battle, reward branc
 
 Lord Needs a Tutor gives the owner the pupil, the training progress and the gift when the pupil leaves. See [the verification recipe](../../../../doc/automated-testing/quests/lord-needs-tutor.md).
 
+Train Troops for a Landlord lends the owner the recruits and grain, counts the veterans in their party every hour and has the server settle the choice to send them back or keep them. See [the verification recipe](../../../../doc/automated-testing/quests/train-troops-for-a-landlord.md).
+
 ## Trying it in game
 
 Use a server and a client. All commands are `coop.debug.issues.*`.

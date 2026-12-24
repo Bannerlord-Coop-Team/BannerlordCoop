@@ -1,5 +1,4 @@
-﻿using Autofac;
-using Common.Logging;
+﻿using Common.Logging;
 using Common.Util;
 using Coop.Api.Messaging;
 using E2E.Tests.Environment;
@@ -21,6 +20,7 @@ using Serilog.Events;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -61,8 +61,7 @@ public class LandlordTrainingForRetainersTests : IDisposable
 
     public LandlordTrainingForRetainersTests(ITestOutputHelper output)
     {
-        TestEnvironment = new E2ETestEnvironment(output, configureDependencies: builder =>
-            builder.RegisterType<StandInDescriptor>().As<IQuestTypeDescriptor>().SingleInstance());
+        TestEnvironment = new E2ETestEnvironment(output);
         scenario = new QuestScenario(TestEnvironment, giver => new Issue(giver));
         recruitId = RegisterTroop("borrowed_troop");
         veteranId = RegisterTroop("veteran_borrowed_troop");
@@ -74,6 +73,136 @@ public class LandlordTrainingForRetainersTests : IDisposable
     {
         TestEnvironment.Dispose();
         preconditions.Dispose();
+    }
+
+    [Fact]
+    public void FromTheAcceptToSendingEveryVeteranBack_TheServerRewardsTheOwnerAndTheQuestEndsOnEveryMachine()
+    {
+        RequestAccept(Owner, Difficulty);
+        var quest = StartOnOwner();
+        var serverQuest = scenario.QuestOf(Server);
+        var before = OwnerGoldAndRenown();
+        Train(BorrowedTroops);
+        using var inquiries = new InquiryRecorder();
+
+        TickOwner();
+        Owner.Call(() => Assert.Single(inquiries.Shown).AffirmativeAction(), CharacterLinks);
+        TestEnvironment.PumpAndFlush();
+
+        Assert.Equal((byte)LandlordTrainingForRetainersBranch.TroopsSentBack,
+            Assert.Single(Owner.NetworkSentMessages.GetMessages<RequestQuestBranch>()).Proof);
+        Assert.Equal(IssueOutcome.QuestSuccess, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        Assert.Equal(5, serverQuest.RelationshipChangeWithQuestGiver);
+        Assert.Equal((before.Gold + serverQuest.RewardGold, before.Renown + 2), OwnerGoldAndRenown());
+        Assert.Equal(0, TroopsIn(Server, veteranId, scenario.OwnerPartyId));
+        Assert.Equal(0, TroopsIn(Owner, veteranId, scenario.OwnerPartyId));
+        Assert.True(quest.IsFinalized);
+        AssertIssueEndedOnEveryMachine();
+    }
+
+    [Theory]
+    [InlineData(true, 5, 10)]
+    [InlineData(false, -5, -10)]
+    public void SendingACompanionInstead_TheServerSettlesItForTheOwner(bool success, int relation, int power)
+    {
+        const int casualties = 3;
+        var (companionId, troopId) = SendCompanion();
+        var goldBefore = OwnerGoldAndRenown().Gold;
+
+        Server.Call(() =>
+        {
+            // Vanilla's listener that turns the issue's relation change into the real one
+            new IssuesCampaignBehavior().RegisterEvents();
+            var owner = Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+            var giver = Server.GetRegisteredObject<Hero>(scenario.NotableId);
+            var issue = (Issue)giver.Issue;
+            var powerBefore = giver.Power;
+            var relationBefore = giver.GetRelation(owner);
+            // Below or above every roll vanilla compares it with
+            issue._failureChance = success ? -1f : 1f;
+            issue._alternativeSolutionCasualtyCount = casualties;
+
+            issue.CompleteIssueWithAlternativeSolution();
+
+            Assert.Equal(relationBefore + relation, giver.GetRelation(owner));
+            Assert.Equal(powerBefore + power, giver.Power);
+            Assert.Equal(goldBefore + (success ? issue.RewardGold : 0), owner.Gold);
+            var roster = Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).MemberRoster;
+            Assert.Equal(1, roster.GetTroopCount(Server.GetRegisteredObject<Hero>(companionId).CharacterObject));
+            Assert.Equal(CompanionTroops - casualties, roster.GetTroopCount(Server.GetRegisteredObject<CharacterObject>(troopId)));
+        }, CompanionTexts);
+
+        Assert.Equal(IssueOutcome.AlternativeSolution, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        AssertIssueEndedOnEveryMachine();
+    }
+
+    // As many as vanilla asks for at this difficulty, 8 + ceiling(19 * difficulty)
+    private const int CompanionTroops = 18;
+
+    // The owner's client sends a companion with those troops
+    private (string CompanionId, string TroopId) SendCompanion()
+    {
+        var companionId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+
+        foreach (var instance in new[] { Server, Owner, scenario.ClientB })
+        {
+            instance.Call(() =>
+            {
+                using (new AllowedThread())
+                {
+                    // Vanilla only accepts tier 2 or higher
+                    instance.GetRegisteredObject<CharacterObject>(troopId).Level = 16;
+                    instance.GetRegisteredObject<CharacterObject>(troopId).UpgradeTargets = Array.Empty<CharacterObject>();
+                }
+            });
+        }
+
+        Server.Call(() =>
+        {
+            var roster = Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).MemberRoster;
+            roster.AddToCounts(Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId).CharacterObject, 1);
+            roster.AddToCounts(Server.GetRegisteredObject<CharacterObject>(troopId), CompanionTroops);
+        });
+        TestEnvironment.FlushCoalescer();
+
+        Owner.Call(() =>
+        {
+            var issue = Owner.GetRegisteredObject<Hero>(scenario.NotableId).Issue;
+            var party = Owner.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId);
+
+            using (new AllowedThread())
+            {
+                Campaign.Current.MainParty = party;
+                issue.AlternativeSolutionSentTroops.AddToCounts(Owner.GetRegisteredObject<Hero>(companionId).CharacterObject, 1);
+            }
+
+            using (new IssueDifficultyOverride(Difficulty))
+            {
+                AlternativeSolutionPickerDriver.Commit(Owner, issue, Owner.GetRegisteredObject<Hero>(scenario.OwnerHeroId), party,
+                    Owner.GetRegisteredObject<CharacterObject>(troopId), CompanionTroops);
+                issue.StartIssueWithAlternativeSolution();
+            }
+        }, CompanionTexts);
+        TestEnvironment.FlushCoalescer();
+
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAlternativeSolutionAccepted>());
+        Assert.Equal(QuestScenario.ControllerA, scenario.OwnerOnServer());
+
+        foreach (var instance in new[] { Server, Owner, scenario.ClientB })
+        {
+            instance.Call(() => Assert.True(instance.GetRegisteredObject<Hero>(scenario.NotableId).Issue.IsSolvingWithAlternative));
+        }
+
+        return (companionId, troopId);
+    }
+
+    private void AssertIssueEndedOnEveryMachine()
+    {
+        foreach (var instance in new[] { Server, Owner, scenario.ClientB })
+        {
+            instance.Call(() => Assert.Null(instance.GetRegisteredObject<Hero>(scenario.NotableId).Issue));
+        }
     }
 
     [Fact]
@@ -314,6 +443,13 @@ public class LandlordTrainingForRetainersTests : IDisposable
     private static readonly MethodBase[] CharacterLinks = AccessTools.GetDeclaredMethods(typeof(StringHelpers))
         .Where(method => method.Name == nameof(StringHelpers.SetCharacterProperties))
         .ToArray<MethodBase>();
+
+    // The journal texts of the companion solution name the giver's settlement, which a test giver does not have
+    private static readonly MethodBase[] CompanionTexts = CharacterLinks
+        .Append(AccessTools.PropertyGetter(typeof(Issue), nameof(Issue.AlternativeSolutionStartLog)))
+        .Append(AccessTools.PropertyGetter(typeof(Issue), nameof(Issue.IssueAlternativeSolutionSuccessLog)))
+        .Append(AccessTools.Method(typeof(StringHelpers), nameof(StringHelpers.GetCharacterProperties)))
+        .ToArray();
 
     [Theory]
     [InlineData(12, 5, 2)]
@@ -1157,25 +1293,5 @@ public class LandlordTrainingForRetainersTests : IDisposable
             if (open) states.Add(Game.Current.GameStateManager.CreateState<T>());
             else states.RemoveAt(states.Count - 1);
         });
-    }
-
-    // Stands in for the quest's own descriptor, which would turn the quest on in game
-    private class StandInDescriptor : IQuestTypeDescriptor
-    {
-        public Type IssueType => typeof(Issue);
-        public ICreationCaptureStrategy CreationCaptureStrategy { get; }
-        public IQuestSolutionAcceptStrategy QuestSolutionAcceptStrategy { get; }
-        public IAlternativeSolutionAcceptStrategy AlternativeSolutionAcceptStrategy => null!;
-        public IFinalizationProofStrategy FinalizationProofStrategy { get; }
-
-        public StandInDescriptor(
-            LandlordTrainingForRetainersCreationCaptureStrategy creationCaptureStrategy,
-            LandlordTrainingForRetainersQuestSolutionAcceptStrategy questSolutionAcceptStrategy,
-            LandlordTrainingForRetainersFinalizationProofStrategy finalizationProofStrategy)
-        {
-            CreationCaptureStrategy = creationCaptureStrategy;
-            QuestSolutionAcceptStrategy = questSolutionAcceptStrategy;
-            FinalizationProofStrategy = finalizationProofStrategy;
-        }
     }
 }
