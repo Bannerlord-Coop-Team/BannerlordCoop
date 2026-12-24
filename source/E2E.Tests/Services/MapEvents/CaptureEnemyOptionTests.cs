@@ -9,6 +9,7 @@ using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.TroopRosters.Data;
+using GameInterface.Tests.Utils;
 using HarmonyLib;
 using Helpers;
 using System;
@@ -24,6 +25,7 @@ using TaleWorlds.CampaignSystem.Naval;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
+using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MapEvents;
@@ -36,6 +38,7 @@ public class CaptureEnemyOptionTests : MapEventTestBase
 {
     private const string CaptureOption = "capture_the_enemy";
     private const int OwnGrain = 3;
+    private const int ServerItems = 2;
 
     public CaptureEnemyOptionTests(ITestOutputHelper output) : base(output) { }
 
@@ -161,14 +164,14 @@ public class CaptureEnemyOptionTests : MapEventTestBase
     }
 
     [Fact]
-    public void WinFromTheMenu_ShowsPrisonersBeforeTheEncounterCloses()
+    public void WinFromTheMenu_ShowsTheLootBeforeTheEncounterCloses()
     {
         var (client, context) = SeatAttackerAgainstWoundedEnemy();
         AddMapState(client);
 
-        ReceiveWinWithOnePrisoner(client, context);
+        ReceiveWinWithLoot(client, context);
 
-        AssertPrisonersThenClosed(client);
+        AssertLootScreensThenClosed(client, itemScreen: true);
     }
 
     /// <summary>
@@ -182,24 +185,83 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         AddMapState(client);
         SetOwnLoot(client, PlayerEncounterState.PlayerVictory);
 
-        ReceiveWinWithOnePrisoner(client, context);
+        ReceiveWinWithLoot(client, context);
 
-        client.Call(() => Assert.Empty(PlayerEncounter.Current.RosterToReceiveLootItems), MapEventDisabledMethods);
-        AssertPrisonersThenClosed(client);
+        client.Call(() =>
+        {
+            Assert.NotNull(PlayerEncounter.Current);
+            Assert.Equal(ServerItems, Assert.Single(PlayerEncounter.Current.RosterToReceiveLootItems).Amount);
+            Assert.Equal(0, PlayerEncounter.Current.RosterToReceiveLootMembers.TotalManCount);
+        }, MapEventDisabledMethods);
+        AssertLootScreensThenClosed(client, itemScreen: true);
     }
 
     /// <summary>
-    /// A winner who left the mission before the server concluded is already on their own loot, so they keep it and the
-    /// server's results must not add a second set.
+    /// A winner who left the mission early has their own item screen open when the server's results arrive. The prisoners,
+    /// which only the server hands out, follow it, and the items are not offered a second time.
+    /// </summary>
+    [Theory]
+    [InlineData(BattleSideEnum.Attacker, MapEvent.BattleTypes.FieldBattle)]
+    [InlineData(BattleSideEnum.Defender, MapEvent.BattleTypes.Siege)]
+    public void WinnerOnTheirOwnItemScreen_StillGetsThePrisoners(BattleSideEnum side, MapEvent.BattleTypes battleType)
+    {
+        var context = CreateServerMapEvent();
+        var client = Clients.First();
+        SeatPlayer(client, "1", side == BattleSideEnum.Attacker ? context.AttackerPartyId : context.DefenderPartyId,
+            context.MapEventId, side);
+        client.Call(() => client.GetRegisteredObject<MapEvent>(context.MapEventId).SetBattleType(battleType),
+            MapEventDisabledMethods);
+        AddMapState(client);
+        SetOwnLoot(client, PlayerEncounterState.LootShips);
+
+        ReceiveWinWithLoot(client, context, side);
+
+        client.Call(() =>
+        {
+            Assert.NotNull(PlayerEncounter.Current);
+            Assert.Empty(PlayerEncounter.Current.RosterToReceiveLootItems);
+            Assert.Null(PlayerEncounter.Current._capturedHeroes);
+        }, MapEventDisabledMethods);
+        AssertLootScreensThenClosed(client, itemScreen: false);
+    }
+
+    /// <summary>
+    /// A winner who left the mission early talks to a lord they freed when the server's results arrive. No loot screen
+    /// opened yet, so the prisoners join the loot they still have to see.
     /// </summary>
     [Fact]
-    public void WinnerAlreadyOnTheirOwnLoot_KeepsItAndGetsNoSecondSet()
+    public void WinnerTalkingToAFreedLord_KeepsTheirLootAndGetsThePrisoners()
+    {
+        var (client, context) = SeatAttackerAgainstWoundedEnemy();
+        AddMapState(client);
+        SetOwnLoot(client, PlayerEncounterState.FreeHeroes);
+
+        ReceiveWinWithLoot(client, context);
+
+        client.Call(() =>
+        {
+            var encounter = PlayerEncounter.Current;
+            Assert.NotNull(encounter);
+            Assert.Equal(PlayerEncounterState.CaptureHeroes, encounter.EncounterState);
+            Assert.Null(encounter._capturedHeroes);
+            Assert.Equal(OwnGrain, Assert.Single(encounter.RosterToReceiveLootItems).Amount);
+            Assert.Equal(1, encounter.RosterToReceiveLootMembers.TotalManCount);
+            Assert.Equal(1, encounter.RosterToReceiveLootPrisoners.TotalManCount);
+        }, MapEventDisabledMethods);
+    }
+
+    /// <summary>
+    /// A winner who left the mission early has the screen with their freed troops open when the server's results arrive.
+    /// They keep their own loot, and nothing is added to rosters that closing the screen empties.
+    /// </summary>
+    [Fact]
+    public void WinnerOnTheirFreedTroopsScreen_KeepsTheirLootAndGetsNoSecondSet()
     {
         var (client, context) = SeatAttackerAgainstWoundedEnemy();
         AddMapState(client);
         SetOwnLoot(client, PlayerEncounterState.LootInventory);
 
-        ReceiveWinWithOnePrisoner(client, context);
+        ReceiveWinWithLoot(client, context);
 
         client.Call(() =>
         {
@@ -214,17 +276,28 @@ public class CaptureEnemyOptionTests : MapEventTestBase
     /// <summary>Puts the client on a result step with loot it generated itself.</summary>
     private void SetOwnLoot(EnvironmentInstance client, PlayerEncounterState step)
     {
+        var freedTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         client.Call(() =>
         {
             using (new AllowedThread())
             {
                 PlayerEncounter.Current.EncounterState = step;
+                // The capture step leaves an empty list behind, and the game opens no talk with a captured lord while there is one.
+                if (step != PlayerEncounterState.PlayerVictory)
+                    PlayerEncounter.Current._capturedHeroes = new List<TroopRosterElement>();
                 PlayerEncounter.Current.RosterToReceiveLootItems.AddToCounts(DefaultItems.Grain, OwnGrain);
+                // Closing the freed troops screen, which comes before the item screen, empties their roster.
+                if (step != PlayerEncounterState.LootShips)
+                {
+                    PlayerEncounter.Current.RosterToReceiveLootMembers.AddToCounts(
+                        client.GetRegisteredObject<CharacterObject>(freedTroopId), 1);
+                }
             }
         }, MapEventDisabledMethods);
     }
 
-    private void AssertPrisonersThenClosed(EnvironmentInstance client)
+    /// <summary>The prisoner screen opens first, then the item screen if there are items, and then the encounter closes.</summary>
+    private void AssertLootScreensThenClosed(EnvironmentInstance client, bool itemScreen)
     {
         RunOnTheMap(client, (states, mapState) =>
         {
@@ -234,6 +307,12 @@ public class CaptureEnemyOptionTests : MapEventTestBase
 
             states._gameStates.RemoveAt(states._gameStates.Count - 1);
             mapState.OnMapModeTick(0.1f);
+            if (itemScreen)
+            {
+                Assert.IsType<InventoryState>(states.ActiveState);
+                states._gameStates.RemoveAt(states._gameStates.Count - 1);
+                mapState.OnMapModeTick(0.1f);
+            }
             Assert.Null(PlayerEncounter.Current);
         });
     }
@@ -248,24 +327,33 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         }, MapEventDisabledMethods);
     }
 
-    /// <summary>Delivers the server's win with one prisoner for the attacker, then the removal of the battle.</summary>
-    private void ReceiveWinWithOnePrisoner(EnvironmentInstance client, MapEventContext context)
+    /// <summary>Delivers the server's win with items and one prisoner for the winner, then the removal of the battle.</summary>
+    private void ReceiveWinWithLoot(
+        EnvironmentInstance client, MapEventContext context, BattleSideEnum side = BattleSideEnum.Attacker)
     {
         var prisonerId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        var itemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
         string? mapEventPartyId = null;
+        ItemObject? item = null;
         client.Call(() =>
         {
+            item = client.GetRegisteredObject<ItemObject>(itemId);
+            item.StringId = "capture_enemy_loot";
+            MBObjectManager.Instance.RegisterObject(item);
             var mapEvent = client.GetRegisteredObject<MapEvent>(context.MapEventId);
-            Assert.True(client.ObjectManager.TryGetId(mapEvent.AttackerSide.Parties.Single(), out mapEventPartyId));
+            Assert.True(client.ObjectManager.TryGetId(mapEvent.GetMapEventSide(side).Parties.Single(), out mapEventPartyId));
         }, MapEventDisabledMethods);
 
         client.SimulateMessage(Server.NetPeer, new NetworkCommitMapEventResults(
             context.MapEventId,
-            BattleSideEnum.Attacker,
-            BattleSideEnum.Attacker,
+            side,
+            side,
             mapEventPartyId!,
             new NetworkPlayerLootData(
-                new Dictionary<string, ItemRosterElement[]>(),
+                new Dictionary<string, ItemRosterElement[]>
+                {
+                    { mapEventPartyId!, new[] { new ItemRosterElement(item!, ServerItems) } },
+                },
                 new Dictionary<string, TroopRosterData>(),
                 new Dictionary<string, TroopRosterData>
                 {
@@ -281,12 +369,14 @@ public class CaptureEnemyOptionTests : MapEventTestBase
             client.GetHandle<MapEvent>(context.MapEventId))), MapEventDisabledMethods);
     }
 
-    /// <summary>Runs map ticks on the client with a stand-in for the prisoner screen.</summary>
+    /// <summary>Runs map ticks on the client with stand-ins for the prisoner and item screens.</summary>
     private void RunOnTheMap(EnvironmentInstance client, Action<GameStateManager, MapState> ticks)
     {
         var harmony = new Harmony($"capture-enemy-loot.{Guid.NewGuid()}");
         harmony.Patch(AccessTools.Method(typeof(PartyScreenHelper), nameof(PartyScreenHelper.OpenScreenAsLoot)),
             prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootPartyScreen)));
+        harmony.Patch(AccessTools.Method(typeof(InventoryScreenHelper), nameof(InventoryScreenHelper.OpenScreenAsLoot)),
+            prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootInventoryScreen)));
         try
         {
             client.Call(() =>
