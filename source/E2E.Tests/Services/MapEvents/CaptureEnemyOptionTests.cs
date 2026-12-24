@@ -39,6 +39,7 @@ public class CaptureEnemyOptionTests : MapEventTestBase
     private const string CaptureOption = "capture_the_enemy";
     private const int OwnGrain = 3;
     private const int ServerItems = 2;
+    private const int ServerFreedTroops = 2;
 
     public CaptureEnemyOptionTests(ITestOutputHelper output) : base(output) { }
 
@@ -191,7 +192,7 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         {
             Assert.NotNull(PlayerEncounter.Current);
             Assert.Equal(ServerItems, Assert.Single(PlayerEncounter.Current.RosterToReceiveLootItems).Amount);
-            Assert.Equal(0, PlayerEncounter.Current.RosterToReceiveLootMembers.TotalManCount);
+            Assert.Equal(ServerFreedTroops, PlayerEncounter.Current.RosterToReceiveLootMembers.TotalManCount);
         }, MapEventDisabledMethods);
         AssertLootScreensThenClosed(client, itemScreen: true);
     }
@@ -220,6 +221,7 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         {
             Assert.NotNull(PlayerEncounter.Current);
             Assert.Empty(PlayerEncounter.Current.RosterToReceiveLootItems);
+            Assert.Equal(0, PlayerEncounter.Current.RosterToReceiveLootMembers.TotalManCount);
             Assert.Null(PlayerEncounter.Current._capturedHeroes);
         }, MapEventDisabledMethods);
         AssertLootScreensThenClosed(client, itemScreen: false);
@@ -269,6 +271,7 @@ public class CaptureEnemyOptionTests : MapEventTestBase
             Assert.NotNull(encounter);
             Assert.Equal(PlayerEncounterState.LootInventory, encounter.EncounterState);
             Assert.Equal(OwnGrain, Assert.Single(encounter.RosterToReceiveLootItems).Amount);
+            Assert.Equal(1, encounter.RosterToReceiveLootMembers.TotalManCount);
             Assert.Equal(0, encounter.RosterToReceiveLootPrisoners.TotalManCount);
         }, MapEventDisabledMethods);
     }
@@ -327,10 +330,11 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         }, MapEventDisabledMethods);
     }
 
-    /// <summary>Delivers the server's win with items and one prisoner for the winner, then the removal of the battle.</summary>
+    /// <summary>Delivers the server's win with items, freed troops and one prisoner for the winner, then the removal of the battle.</summary>
     private void ReceiveWinWithLoot(
         EnvironmentInstance client, MapEventContext context, BattleSideEnum side = BattleSideEnum.Attacker)
     {
+        var freedTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var prisonerId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var itemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
         string? mapEventPartyId = null;
@@ -354,7 +358,16 @@ public class CaptureEnemyOptionTests : MapEventTestBase
                 {
                     { mapEventPartyId!, new[] { new ItemRosterElement(item!, ServerItems) } },
                 },
-                new Dictionary<string, TroopRosterData>(),
+                new Dictionary<string, TroopRosterData>
+                {
+                    {
+                        mapEventPartyId!,
+                        new TroopRosterData(new[]
+                        {
+                            new TroopRosterElementData(client.GetHandle<CharacterObject>(freedTroopId), ServerFreedTroops, 0, 0),
+                        })
+                    },
+                },
                 new Dictionary<string, TroopRosterData>
                 {
                     {
