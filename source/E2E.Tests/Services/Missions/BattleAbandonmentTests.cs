@@ -2,6 +2,7 @@
 using Common.Network.Messages;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Instances;
+using Coop.Core.Server.Services.Instances.Handlers;
 using Coop.Core.Server.Services.Time.Messages;
 using GameInterface.Services.Heroes.Enum;
 using GameInterface.Services.Heroes.Interaces;
@@ -12,8 +13,10 @@ using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
+using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
 using Missions.Messages;
+using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -276,6 +279,51 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     }
 
     /// <summary>
+    /// #2987: the last player leaves while a teammate the server already accepted is still loading. Player simulation stays
+    /// refused until that join ends without entering, or it would run while the teammate fights in the mission.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "BR-003")]
+    [Trait("Requirement", "BR-017")]
+    public void LastPlayerLeaves_WhileATeammateLoads_RefusesSimulationUntilTheJoinEnds(bool joinExpires)
+    {
+        var (mapEventId, reservationId) = AbandonWhileTeammateLoads(joinExpires ? TimeSpan.Zero : (TimeSpan?)null);
+        AssertMissionKeepsTheBattle(mapEventId);
+
+        Server.Call(() =>
+        {
+            var broker = Server.Resolve<IMessageBroker>();
+            if (joinExpires)
+                broker.Publish(this, new CampaignTick());
+            else
+                broker.Publish(this, new BattleJoinCancelled(mapEventId, "ctrl-B", reservationId));
+        });
+
+        AssertBattleInstanceDestroyed(mapEventId);
+        AssertMapEventPersistsUnresolved(mapEventId);
+    }
+
+    /// <summary>#2987: the teammate who finishes loading after everyone left keeps the battle until they leave too.</summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    [Trait("Requirement", "BR-017")]
+    public void TeammateEntersAfterTheLastPlayerLeft_RefusesSimulationUntilTheyLeave()
+    {
+        var (mapEventId, _) = AbandonWhileTeammateLoads();
+        var teammate = Clients.ElementAt(1);
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer("ctrl-B", teammate.NetPeer));
+
+        Server.SimulateMessage(teammate.NetPeer, new NetworkMissionEntered("ctrl-B", mapEventId, 0));
+        AssertMissionKeepsTheBattle(mapEventId);
+
+        Server.SimulateMessage(teammate.NetPeer, new NetworkMissionLeft("ctrl-B", mapEventId));
+        AssertBattleInstanceDestroyed(mapEventId);
+        AssertMapEventPersistsUnresolved(mapEventId);
+    }
+
+    /// <summary>
     /// After abandonment the map event remains available for resolution at the players' discretion:
     /// (a) BR-003's exclusion RESET — a player-simulation claim for the same event is accepted; and
     /// (b) re-engagement — a later Mission claim is accepted and a NEW battle mission elects a fresh host
@@ -480,6 +528,34 @@ public class BattleAbandonmentTests : MissionTestEnvironment
             .SelectMany(feed => feed.Parties)
             .Select(party => party.PartyId);
         Assert.Contains(hostPartyMep, grantedParties);
+    }
+
+    // ctrl-A opens the mission, the server accepts ctrl-B into it, and ctrl-A retreats before ctrl-B has loaded.
+    private (string MapEventId, Guid ReservationId) AbandonWhileTeammateLoads(TimeSpan? reservationTimeout = null)
+    {
+        var (mapEventId, _) = SetupCoopBattle("ctrl-A", "ctrl-B");
+        var clients = Clients.ToArray();
+        var reservationId = Guid.NewGuid();
+        EnterBattle(clients[0], mapEventId);
+        Server.Call(() =>
+        {
+            Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId));
+            if (reservationTimeout.HasValue)
+                Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = reservationTimeout.Value;
+            Server.Resolve<IMessageBroker>().Publish(
+                clients[1].NetPeer, new BattleJoinAccepted(mapEventId, "ctrl-B", reservationId));
+        });
+        Server.NetworkSentMessages.Clear();
+
+        DepartBattle("ctrl-A", mapEventId, wasRetreat: true, isInstanceEmpty: true);
+        return (mapEventId, reservationId);
+    }
+
+    private void AssertMissionKeepsTheBattle(string mapEventId)
+    {
+        Server.Call(() => Assert.False(ServerBattleModeArbiter.TryClaimSimulation(mapEventId),
+            "player simulation must stay refused while a teammate is loading into the mission or fighting in it"));
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>());
     }
 
     // ------------------------------------------------------------------
