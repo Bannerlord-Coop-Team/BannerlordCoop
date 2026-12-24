@@ -914,8 +914,7 @@ namespace Missions.Agents.Handlers
             EquipmentIndex slot = pickup.EquipmentIndex;
             if (slot < EquipmentIndex.WeaponItemBeginSlot ||
                 slot >= EquipmentIndex.NumAllWeaponSlots ||
-                !networkAgentRegistry.TryGetAgentInfo(pickup.AgentId, out CoopAgentInfo agentInfo) ||
-                agentInfo.Agent == null)
+                !TryGetUndeletedAgent(pickup.AgentId, out CoopAgentInfo agentInfo))
             {
                 Logger.Warning(
                     "Could not take back lost missile pickup agent={AgentId} worldItem={WorldItemId}",
@@ -1091,10 +1090,15 @@ namespace Missions.Agents.Handlers
         }
 
         private bool TryGetActiveAgent(Guid agentId, out CoopAgentInfo agentInfo) =>
-            networkAgentRegistry.TryGetAgentInfo(agentId, out agentInfo) &&
-            agentInfo.Agent != null &&
+            TryGetUndeletedAgent(agentId, out agentInfo) &&
             agentInfo.Agent.Mission == Mission.Current &&
             agentInfo.Agent.IsActive();
+
+        // A deleted agent shares its native pointer with whatever reuses its slot, so IsActive reads the new agent's state.
+        private bool TryGetUndeletedAgent(Guid agentId, out CoopAgentInfo agentInfo) =>
+            networkAgentRegistry.TryGetAgentInfo(agentId, out agentInfo) &&
+            agentInfo.Agent != null &&
+            !agentInfo.Agent._isDeleted;
 
         private void HandleNetworkWeaponPickupSlotState(
             MessagePayload<NetworkWeaponPickupSlotState> payload)
@@ -1108,8 +1112,7 @@ namespace Missions.Agents.Handlers
             if (message == null ||
                 message.EquipmentIndex < EquipmentIndex.WeaponItemBeginSlot ||
                 message.EquipmentIndex >= EquipmentIndex.NumAllWeaponSlots ||
-                !networkAgentRegistry.TryGetAgentInfo(message.AgentId, out CoopAgentInfo agentInfo) ||
-                agentInfo.Agent == null)
+                !TryGetUndeletedAgent(message.AgentId, out CoopAgentInfo agentInfo))
             {
                 return;
             }
@@ -1292,10 +1295,7 @@ namespace Missions.Agents.Handlers
             foreach ((Guid agentId, EquipmentIndex slot) in snapshot)
             {
                 var target = (agentId, slot);
-                if (networkAgentRegistry.TryGetAgentInfo(
-                        agentId,
-                        out CoopAgentInfo agentInfo) &&
-                    agentInfo.Agent != null)
+                if (TryGetUndeletedAgent(agentId, out _))
                 {
                     state.MissingTargetSeconds.Remove(target);
                     continue;
