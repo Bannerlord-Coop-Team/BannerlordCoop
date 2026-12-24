@@ -86,6 +86,14 @@ public static class PlayerEncounterExtensions
         PlayerEncounter.Start();
     }
 
+    /// <summary>
+    /// Whether this client already generated its own loot for the battle and shows it: a field battle's winner can leave the
+    /// mission before the server concludes. The steps from victory to End only wait while a conversation or loot screen is open.
+    /// </summary>
+    internal static bool ShowsOwnBattleLoot(this PlayerEncounter encounter) =>
+        encounter.EncounterState == PlayerEncounterState.PlayerVictory ||
+        (encounter.IsBattleResultEncounter() && encounter.EncounterState != PlayerEncounterState.End);
+
     /// <summary>Whether the encounter is on a capture, release, loot or End step.</summary>
     internal static bool IsBattleResultEncounter(this PlayerEncounter encounter)
     {

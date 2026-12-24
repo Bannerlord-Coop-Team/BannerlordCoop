@@ -142,6 +142,9 @@ internal class MapEventResultsHandler : IHandler
                 !receivedHideoutResults.GetValue(mapEvent, _ => new HashSet<string>()).Add(data.PlayerMapEventPartyId))
                 return;
 
+            // Staging the server's loot on top of the client's own would pay the winner twice.
+            if (data.WinningSide == data.PlayerSide && playerEncounter.ShowsOwnBattleLoot()) return;
+
             mapEventResultsInterface.UnpackPlayerLootDataForParty(
                 data.PlayerLootData,
                 data.PlayerMapEventPartyId,
