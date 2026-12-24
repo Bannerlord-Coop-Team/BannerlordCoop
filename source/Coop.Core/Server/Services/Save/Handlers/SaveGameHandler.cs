@@ -132,7 +132,6 @@ internal class SaveGameHandler : IHandler
         saveManager.SaveCoopSession(saveName, session);
     }
 
-    private ICoopSession savedSession;
     private void Handle_GameLoaded(MessagePayload<GameLoaded> obj)
     {
         // Drop the sidecar before the provider gets the session, so a detected mismatch leaves nothing
@@ -140,7 +139,7 @@ internal class SaveGameHandler : IHandler
         var loaded = DropIfFromAnotherCampaign(saveManager.LoadCoopSession(obj.What.SaveName), obj.What);
         var empty = CoopSession.Empty;
 
-        savedSession = new CoopSession(
+        var savedSession = new CoopSession(
             loaded?.UniqueGameId ?? obj.What.SaveName,
             loaded?.Players ?? empty.Players,
             loaded?.CraftingPlayerData ?? empty.CraftingPlayerData,
@@ -163,6 +162,7 @@ internal class SaveGameHandler : IHandler
             loaded?.CampaignId);
 
         coopSessionProvider.CoopSession = savedSession;
+        coopSessionProvider.PendingPlayerRegistrations = savedSession.Players;
     }
 
     // Object ids like Hero_Player repeat across campaigns, so a row from another campaign's sidecar
@@ -196,18 +196,25 @@ internal class SaveGameHandler : IHandler
 
     private void Handle_AllGameObjectsRegistered(MessagePayload<AllGameObjectsRegistered> obj)
     {
-        // savedSession is only set by GameLoaded; hosting a NEW campaign never loads a save, so
-        // there is no previous session (and no players) to restore.
-        if (savedSession?.Players == null) return;
+        var players = coopSessionProvider.PendingPlayerRegistrations;
+        if (players == null) return;
 
-        foreach (var player in registrationSelector.Select(savedSession.Players))
+        try
         {
-            if (!TryRestoreRow(player, out var registration)) continue;
+            foreach (var player in registrationSelector.Select(players))
+            {
+                if (!TryRestoreRow(player, out var registration)) continue;
 
-            if (!playerRegistry.AddPlayer(registration))
-                Logger.Warning(
-                    "Skipped saved registration for controller {ControllerId} (hero {HeroId}): the player registry refused it",
-                    registration.ControllerId, registration.HeroId);
+                if (!playerRegistry.AddPlayer(registration))
+                    Logger.Warning(
+                        "Skipped saved registration for controller {ControllerId} (hero {HeroId}): the player registry refused it",
+                        registration.ControllerId, registration.HeroId);
+            }
+        }
+        finally
+        {
+            // After registration only the live registry can protect a party, even if a saved row was refused.
+            coopSessionProvider.PendingPlayerRegistrations = null;
         }
 
         messageBroker.Publish(this, new SavedPlayerRegistrationsRestored());
