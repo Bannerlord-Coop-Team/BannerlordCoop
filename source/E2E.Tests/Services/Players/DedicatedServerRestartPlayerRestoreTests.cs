@@ -22,7 +22,7 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Players;
 
-/// <summary>Verifies a restart preserves player registrations (#3396) and rejects shared heroes (#2400).</summary>
+/// <summary>Verifies a restart preserves player registrations (#3396), rejects shared heroes (#2400) and keeps a saved captive's army party through load (#4947).</summary>
 public class DedicatedServerRestartPlayerRestoreTests : IDisposable
 {
     private const string ControllerId = "PlayerOne";
@@ -185,13 +185,10 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         SavePlayerRows(server, claim, secondClaim);
 
         RegisterRecreatedPlayerGraph(server, claim);
+        RestoreSavedPlayers(server);
+
         server.Call(() =>
         {
-            Assert.True(server.ObjectManager.TryGetObject<MobileParty>(claim.MobilePartyId, out var party));
-            var broker = server.Resolve<IMessageBroker>();
-            broker.Publish(this, new GameLoaded(saveName, campaignId: null));
-            broker.Publish(this, new AllGameObjectsRegistered());
-
             var playerManager = server.Resolve<IPlayerManager>();
             Assert.False(playerManager.TryGetPlayer(ControllerId, out _));
             Assert.False(playerManager.TryGetPlayer(OtherControllerId, out _));
@@ -318,6 +315,7 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
             using (new AllowedThread())
             {
                 party = GameObjectCreator.CreateInitializedObject<MobileParty>();
+                // SavedPlayerPartyMatcher compares this StringId with the row's compacted HeroId.
                 party.LordPartyComponent.Owner.StringId = ObjectManager.Compact(savedIds.HeroId, typeof(Hero));
             }
 

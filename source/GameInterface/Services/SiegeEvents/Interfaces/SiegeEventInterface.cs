@@ -873,7 +873,13 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
 
         var mapEvent = settlement.Party?.MapEvent;
         if (mapEvent == null || !mapEvent.IsSiegeAssault) return;
-        AdoptMainPartyBattleAsEncounter(mapEvent);
+        if (!AdoptMainPartyBattleAsEncounter(mapEvent)) return;
+
+        // assault_town's on-init runs vanilla's attack consequence, which wins an empty-defense assault without a mission.
+        bool leadsEmptyDefenseAssault = mapEvent.AttackerSide.LeaderParty == MobileParty.MainParty?.Party &&
+            mapEvent.IsRunningSiegeAssault() &&
+            mapEvent.HasEmptySiegeSide(settlement.SiegeEvent, BattleSideEnum.Defender);
+        SwitchOrActivateMenu(leadsEmptyDefenseAssault ? "assault_town" : "encounter");
     }
 
     public void PromptSallyOut(MapEvent mapEvent)
@@ -884,14 +890,16 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         var isSallyOutLeader = mapEvent.AttackerSide.LeaderParty == MobileParty.MainParty?.Party;
         if (isSallyOutLeader) return;
 
-        AdoptMainPartyBattleAsEncounter(mapEvent);
+        if (AdoptMainPartyBattleAsEncounter(mapEvent))
+            SwitchOrActivateMenu("encounter");
     }
 
-    // An encounter already bound to the battle keeps its menu.
-    private void AdoptMainPartyBattleAsEncounter(MapEvent mapEvent)
+    // Binds the main party's replicated battle as its PlayerEncounter. Returns true only for a new bind, so callers
+    // open a menu once and an already-bound encounter keeps its menu.
+    private bool AdoptMainPartyBattleAsEncounter(MapEvent mapEvent)
     {
-        if (MobileParty.MainParty?.MapEvent != mapEvent) return;
-        if (PlayerEncounter.Battle == mapEvent) return;
+        if (MobileParty.MainParty?.MapEvent != mapEvent) return false;
+        if (PlayerEncounter.Battle == mapEvent) return false;
 
         // A replicated battle gives the main party a MapEvent but no PlayerEncounter, and vanilla ignores map input until one is bound.
         using (new AllowedThread())
@@ -902,11 +910,7 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
             PlayerEncounter.Init();
         }
 
-        // assault_town's on-init runs vanilla's attack consequence, which wins an empty-defense assault without a mission.
-        bool leadsEmptyDefenseAssault = mapEvent.AttackerSide.LeaderParty == PartyBase.MainParty &&
-            mapEvent.IsRunningSiegeAssault() &&
-            mapEvent.HasEmptySiegeSide(mapEvent.MapEventSettlement?.SiegeEvent, BattleSideEnum.Defender);
-        SwitchOrActivateMenu(leadsEmptyDefenseAssault ? "assault_town" : "encounter");
+        return true;
     }
 
     public void PromptLocalAftermathChoice(MobileParty leaderParty, Settlement settlement, Clan previousOwnerClan)
