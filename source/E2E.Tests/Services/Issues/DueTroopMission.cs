@@ -8,7 +8,6 @@ using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encyclopedia;
 using TaleWorlds.CampaignSystem.Issues;
-using TaleWorlds.Localization;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Issues;
@@ -19,7 +18,6 @@ internal sealed class DueTroopMission : IDisposable
     internal static readonly MethodBase TroopReturnMethod =
         AccessTools.Method(typeof(IssueManager), nameof(IssueManager.MakeAlternativeTroopsReturn));
 
-    private readonly Dictionary<string, TextObject> textVariables;
     private readonly List<IssueBase.IssueUpdateDetails> updates = new();
     private bool listeningForUpdates;
 
@@ -33,9 +31,6 @@ internal sealed class DueTroopMission : IDisposable
 
     public DueTroopMission(ITestOutputHelper output)
     {
-        // Vanilla's failure report binds COMPANION into the global text context
-        lock (GameInstance.@lock)
-            textVariables = new Dictionary<string, TextObject>(MBTextManager.TextContext._variables);
         Environment = new E2ETestEnvironment(output);
         Scenario = new QuestScenario(Environment);
         CompanionId = Environment.CreateRegisteredObject<Hero>();
@@ -61,22 +56,7 @@ internal sealed class DueTroopMission : IDisposable
         }
     }
 
-    public void Dispose()
-    {
-        try
-        {
-            Environment.Dispose();
-        }
-        finally
-        {
-            lock (GameInstance.@lock)
-            {
-                MBTextManager.TextContext._variables.Clear();
-                foreach (var variable in textVariables)
-                    MBTextManager.TextContext._variables.Add(variable.Key, variable.Value);
-            }
-        }
-    }
+    public void Dispose() => Environment.Dispose();
 
     // Register after any test-specific listeners so the update is recorded before a listener throws.
     internal void ListenForUpdates()
