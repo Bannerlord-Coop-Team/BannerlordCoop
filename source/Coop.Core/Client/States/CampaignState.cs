@@ -273,7 +273,6 @@ public class CampaignState : ClientStateBase
                 {
                     finalTimeCatchUp = false;
                     waitingForWorldReady = true;
-                    mapTimeTrackerInterface.EndCampaignJoinCatchUp();
                     SendJoinSignal(JoinSyncSignal.FinalBaselineApplied);
                     return;
                 }

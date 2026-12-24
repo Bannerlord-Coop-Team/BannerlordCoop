@@ -287,7 +287,6 @@ public class CampaignStateTests : IDisposable
         Assert.Equal(
             completes ? 1 : 0,
             JoinSignalCount(JoinSyncSignal.FinalBaselineApplied));
-        mapTimeTracker.Verify(m => m.EndCampaignJoinCatchUp(), completes ? Times.Once() : Times.Never());
     }
 
     [Fact]

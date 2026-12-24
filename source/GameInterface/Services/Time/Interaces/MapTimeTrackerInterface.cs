@@ -57,11 +57,6 @@ public interface IMapTimeTrackerInterface : IGameAbstraction
     bool TryCompleteCampaignJoinCatchUp(out bool baselineRefreshRequired);
 
     /// <summary>
-    /// Ends join catch-up once the final join baseline is accepted, even if local campaign time is not current yet.
-    /// </summary>
-    void EndCampaignJoinCatchUp();
-
-    /// <summary>
     /// Advances the campaign time forward by the given number of ticks.
     /// Intended for debugging the time-sync correction from the server/host.
     /// </summary>
@@ -72,7 +67,7 @@ public interface IMapTimeTrackerInterface : IGameAbstraction
 /// <inheritdoc cref="IMapTimeTrackerInterface"/>
 internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
 {
-    internal enum CampaignTimePacingState
+    private enum CampaignTimePacingState
     {
         Normal,
         Slowing,
@@ -99,12 +94,10 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
     internal const float MaximumJoinBaselineDelaySeconds = 2f;
     internal const float HeartbeatTimeoutSeconds = 1.25f;
     private const float MaximumCompensatedOneWayLatencySeconds = 0.25f;
-    private const float ResumeClientLeadRatio = 0.75f;
     private const float PauseClientLeadMultiplier = 3f;
     private const float CorrectionSettleSeconds = 1.5f;
-    // The client only stops at the pause lead. Below it, it settles at a slow server's speed.
+    // Seconds of lead between the lead band and the pause lead, so the slowdown reaches a full stop exactly at the pause lead.
     private const float LeadSlowdownSeconds = MaximumClientLeadSeconds * (PauseClientLeadMultiplier - 1f);
-    private const double MaximumJoinSlowdownRatio = 0.25d;
     private const double ServerRateSmoothingRatio = 0.25d;
     private const float PacingLogDebounceSeconds = MaximumClientLeadSeconds * 2f;
     // The client fades to a stop, so the log counts a near stop as paused.
@@ -114,7 +107,6 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
     private bool hasServerTime;
     private bool hasPendingHardSync;
     private bool hasEstimatedServerRate;
-    private bool isPausedForServer;
     private bool skipNextHeartbeatAgeIncrement;
     private long previousServerTicks;
     private long lastServerProgressTicks;
@@ -133,7 +125,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
     private CampaignTimePacingState candidatePacingState = CampaignTimePacingState.Normal;
     private bool waitingForJoinBaseline;
     private bool joinCatchUpActive;
-    private bool awaitingPostJoinBaselineHeartbeat;
+    private bool hasPostJoinBaselineHeartbeat;
     private bool joinBaselineRequiresRefresh;
     private bool skipNextServerRateEstimate;
 
@@ -251,10 +243,9 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         hasServerTime = false;
         hasPendingHardSync = false;
         hasEstimatedServerRate = false;
-        isPausedForServer = false;
         skipNextHeartbeatAgeIncrement = false;
         joinCatchUpActive = false;
-        awaitingPostJoinBaselineHeartbeat = false;
+        hasPostJoinBaselineHeartbeat = false;
         joinBaselineRequiresRefresh = false;
         skipNextServerRateEstimate = false;
         previousServerTicks = 0L;
@@ -295,7 +286,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         pendingServerTicks = serverTicks;
         skipNextHeartbeatAgeIncrement = true;
         joinCatchUpActive = true;
-        awaitingPostJoinBaselineHeartbeat = true;
+        hasPostJoinBaselineHeartbeat = false;
         joinBaselineRequiresRefresh = false;
         skipNextServerRateEstimate = true;
         Volatile.Write(ref waitingForJoinBaseline, false);
@@ -319,7 +310,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         out bool baselineRefreshRequired)
     {
         baselineRefreshRequired = false;
-        if (!joinCatchUpActive || awaitingPostJoinBaselineHeartbeat) return false;
+        if (!joinCatchUpActive || !hasPostJoinBaselineHeartbeat) return false;
         if (joinBaselineRequiresRefresh)
         {
             joinCatchUpActive = false;
@@ -336,8 +327,9 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         double maximumOffsetTicks = Math.Max(
             Math.Abs(localDeltaTicks),
             Math.Abs(localTicksPerSecond) * MaximumClientLeadSeconds);
-        double offsetTicks = Math.Abs(localTicks - projectedServerTicks);
-        if (offsetTicks <= maximumOffsetTicks)
+        // Next to a slow server a client stays ahead by up to the pause lead, so that counts as current too.
+        double offsetTicks = localTicks - projectedServerTicks;
+        if (offsetTicks >= -maximumOffsetTicks && offsetTicks <= maximumOffsetTicks * PauseClientLeadMultiplier)
         {
             joinCatchUpActive = false;
             return true;
@@ -354,14 +346,12 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
             maximumOffsetTicks,
             Math.Abs(localTicksPerSecond) *
                 (MaximumJoinBaselineDelaySeconds + pendingServerOneWayLatencySeconds));
-        if (offsetTicks <= maximumBaselineDelayTicks) return false;
+        if (Math.Abs(offsetTicks) <= maximumBaselineDelayTicks) return false;
 
         joinCatchUpActive = false;
         baselineRefreshRequired = true;
         return true;
     }
-
-    public void EndCampaignJoinCatchUp() => joinCatchUpActive = false;
 
     internal bool BeginCorrection(
         long serverTicks,
@@ -369,8 +359,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         float oneWayLatencySeconds = 0f)
     {
         // Sequenced heartbeats can overtake the reliable baseline. Never let an older sample rewind it.
-        bool rejectOlderHeartbeats = joinCatchUpActive || awaitingPostJoinBaselineHeartbeat;
-        if (rejectOlderHeartbeats && serverTicks < previousServerTicks) return false;
+        if (joinCatchUpActive && serverTicks < previousServerTicks) return false;
 
         float elapsedSincePreviousHeartbeat = secondsSinceServerSample;
         secondsSinceHeartbeat = 0f;
@@ -383,9 +372,9 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
 
         lastServerProgressTicks = isDiscontinuity ? 0L : serverTicks - previousServerTicks;
         hasServerTime = true;
-        awaitingPostJoinBaselineHeartbeat = false;
         if (joinCatchUpActive)
         {
+            hasPostJoinBaselineHeartbeat = true;
             joinBaselineRequiresRefresh = joinBaselineRequiresRefresh || isDiscontinuity;
         }
         if (isDiscontinuity == false &&
@@ -435,7 +424,6 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         hasPendingHardSync = false;
         skipNextHeartbeatAgeIncrement = false;
         hasEstimatedServerRate = false;
-        isPausedForServer = false;
         localTicksPerSecond = 0d;
         serverTicksPerSecond = 0d;
         correctionTicksPerSecond = 0d;
@@ -452,27 +440,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         double sampleAgeSeconds = secondsSinceServerSample + pendingServerOneWayLatencySeconds;
         double projectedServerTicks = pendingServerTicks + (projectedServerTicksPerSecond * sampleAgeSeconds);
         double maximumClientLeadTicks = Math.Max(localDeltaTicks, localTicksPerSecond * MaximumClientLeadSeconds);
-        double resumeClientLeadTicks = maximumClientLeadTicks * ResumeClientLeadRatio;
         double clientLeadTicks = localTicks - projectedServerTicks;
-
-        if (isPausedForServer)
-        {
-            // Outside join catch-up the slowdown has no limit, so the client can move once it is back under the pause lead.
-            if (joinCatchUpActive && clientLeadTicks > resumeClientLeadTicks)
-            {
-                correctionTicksPerSecond = 0d;
-                return;
-            }
-
-            isPausedForServer = false;
-        }
-
-        if (clientLeadTicks > maximumClientLeadTicks * PauseClientLeadMultiplier)
-        {
-            isPausedForServer = true;
-            correctionTicksPerSecond = 0d;
-            return;
-        }
 
         if (clientLeadTicks > maximumClientLeadTicks)
         {
@@ -513,25 +481,22 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
             return -localDeltaTicks;
         }
 
-        if (isPausedForServer) return -localDeltaTicks;
         if (correctionTicksPerSecond == 0d) return 0L;
 
         double requestedCorrection = correctionTicksPerSecond * realDt;
-        // With this limit a server below 75% speed still pauses a joining client, which brings it back into the lead band.
-        double maximumSlowdownTicks = joinCatchUpActive ? localDeltaTicks * MaximumJoinSlowdownRatio : localDeltaTicks;
-        requestedCorrection = Math.Max(-maximumSlowdownTicks, Math.Min(localDeltaTicks, requestedCorrection));
+        requestedCorrection = Math.Max(-localDeltaTicks, Math.Min(localDeltaTicks, requestedCorrection));
 
         correctionAccumulator += requestedCorrection;
 
         long correctionTicks = (long)correctionAccumulator;
-        correctionTicks = Math.Max(-(long)maximumSlowdownTicks, Math.Min(localDeltaTicks, correctionTicks));
+        correctionTicks = Math.Max(-localDeltaTicks, Math.Min(localDeltaTicks, correctionTicks));
 
         correctionAccumulator -= correctionTicks;
 
         return correctionTicks;
     }
 
-    internal static CampaignTimePacingState DeterminePacingState(
+    private static CampaignTimePacingState DeterminePacingState(
         long originalDeltaTicks,
         long correctedDeltaTicks,
         bool heartbeatStale)
