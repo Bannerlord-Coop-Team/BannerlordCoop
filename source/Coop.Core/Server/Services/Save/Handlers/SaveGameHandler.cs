@@ -204,17 +204,23 @@ internal class SaveGameHandler : IHandler
         // Hosting a new campaign never loads a save, so there are no rows to restore.
         if (players == null) return;
 
-        foreach (var player in registrationSelector.Select(players))
+        try
         {
-            if (!TryRestoreRow(player, out var registration)) continue;
+            foreach (var player in registrationSelector.Select(players))
+            {
+                if (!TryRestoreRow(player, out var registration)) continue;
 
-            if (!playerRegistry.AddPlayer(registration))
-                Logger.Warning(
-                    "Skipped saved registration for controller {ControllerId} (hero {HeroId}): the player registry refused it",
-                    registration.ControllerId, registration.HeroId);
+                if (!playerRegistry.AddPlayer(registration))
+                    Logger.Warning(
+                        "Skipped saved registration for controller {ControllerId} (hero {HeroId}): the player registry refused it",
+                        registration.ControllerId, registration.HeroId);
+            }
         }
-
-        messageBroker.Publish(this, new SavedPlayerRegistrationsRestored());
+        finally
+        {
+            // Saved parties can't be disbanded until this is published, so a failed restore publishes it too.
+            messageBroker.Publish(this, new SavedPlayerRegistrationsRestored());
+        }
     }
 
     private bool TryRestoreRow(Player player, out Player registration)

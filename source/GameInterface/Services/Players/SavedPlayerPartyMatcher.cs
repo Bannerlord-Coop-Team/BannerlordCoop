@@ -1,4 +1,5 @@
-﻿using Coop.Api.Messaging;
+﻿using Common;
+using Coop.Api.Messaging;
 using GameInterface.CoopSessionData;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.Players.Messages;
@@ -40,13 +41,8 @@ internal class SavedPlayerPartyMatcher : ISavedPlayerPartyMatcher, IHandler
 
     private void Handle_GameLoaded(MessagePayload<GameLoaded> payload)
     {
-        registrationsPending = true;
-    }
-
-    private void Handle_SavedPlayerRegistrationsRestored(MessagePayload<SavedPlayerRegistrationsRestored> payload)
-    {
-        // From here only the player registry protects a party, even if a saved row was refused.
-        registrationsPending = false;
+        // Clients load the join save too, but only the server restores registrations and ends this.
+        registrationsPending = ModInformation.IsServer;
     }
 
     public bool IsSavedPlayerParty(MobileParty party)
@@ -62,5 +58,11 @@ internal class SavedPlayerPartyMatcher : ISavedPlayerPartyMatcher, IHandler
         // The saved party id can be stale. The owner's Hero_ id and short id both compact to its StringId.
         return players.Any(player => player != null &&
             RegistryIds.Compact(player.HeroId, typeof(Hero)) == owner.StringId);
+    }
+
+    private void Handle_SavedPlayerRegistrationsRestored(MessagePayload<SavedPlayerRegistrationsRestored> payload)
+    {
+        // From here only the player registry protects a party, even if a saved row was refused.
+        registrationsPending = false;
     }
 }

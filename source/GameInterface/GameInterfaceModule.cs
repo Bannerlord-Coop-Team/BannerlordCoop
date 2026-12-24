@@ -239,7 +239,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<ChatFactionMembership>().As<IChatFactionMembership>().InstancePerDependency();
         builder.RegisterType<ChatEventLog>().As<IChatEventLog>().InstancePerDependency();
         // The handler keeps whether registrations are pending, so the service is that same instance.
-        builder.Register<ISavedPlayerPartyMatcher>(context => context.Resolve<SavedPlayerPartyMatcher>()).SingleInstance();
+        builder.Register(context => context.Resolve<SavedPlayerPartyMatcher>()).As<ISavedPlayerPartyMatcher>();
         builder.RegisterType<PlayerPartyRestorer>().As<IPlayerPartyRestorer>().InstancePerDependency();
         builder.RegisterType<PlayerCreationRollback>().As<IPlayerCreationRollback>().InstancePerDependency();
         builder.RegisterType<ServerPlayerUnstuck>().As<IServerPlayerUnstuck>().InstancePerDependency();
