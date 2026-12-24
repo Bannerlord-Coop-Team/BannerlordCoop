@@ -306,13 +306,14 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         var firstStarts = RequestSiegeMission(battle);
         Assert.All(firstStarts, start => Assert.Equal(100f, Assert.Single(start.AttackerEngines).Health));
 
-        // The mission host reports the damaged engine as the assault ends, then the last player leaves.
+        // The mission host reports the damaged engine as the assault ends, then both players leave.
         var attackerClient = Clients.First();
         attackerClient.Call(() => attackerClient.Resolve<INetwork>().SendAll(new NetworkSiegeEngineStatesReport(
             battle.MapEventId,
             new[] { new SiegeEngineState(engineTypeId, 0, 40f, 100f) },
             Array.Empty<SiegeEngineState>())), MapEventDisabledMethods);
         Server.Call(() => Assert.Equal(40f, engine!.Hitpoints));
+        DepartBattle("defender", battle.MapEventId, wasRetreat: true);
         DepartBattle("attacker", battle.MapEventId, wasRetreat: true, isInstanceEmpty: true);
         if (flipsToSiegeOutside)
         {

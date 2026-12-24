@@ -272,6 +272,7 @@ internal class BattleHostHandler : IHandler
         messageBroker.Subscribe<NetworkRequestBattleHost>(Handle_NetworkRequestBattleHost);
         messageBroker.Subscribe<NetworkBattleHostAssigned>(Handle_NetworkBattleHostAssigned);
         messageBroker.Subscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
+        messageBroker.Subscribe<BattleMissionVacated>(Handle_BattleMissionVacated);
         messageBroker.Subscribe<PlayerDisconnectedFromMapEvent>(Handle_PlayerDisconnectedFromMapEvent);
         messageBroker.Subscribe<NetworkRequestBattleReserves>(Handle_NetworkRequestBattleReserves);
         messageBroker.Subscribe<NetworkBattleSupplyProgress>(Handle_NetworkBattleSupplyProgress);
@@ -290,6 +291,7 @@ internal class BattleHostHandler : IHandler
         messageBroker.Unsubscribe<NetworkRequestBattleHost>(Handle_NetworkRequestBattleHost);
         messageBroker.Unsubscribe<NetworkBattleHostAssigned>(Handle_NetworkBattleHostAssigned);
         messageBroker.Unsubscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
+        messageBroker.Unsubscribe<BattleMissionVacated>(Handle_BattleMissionVacated);
         messageBroker.Unsubscribe<PlayerDisconnectedFromMapEvent>(Handle_PlayerDisconnectedFromMapEvent);
         messageBroker.Unsubscribe<NetworkRequestBattleReserves>(Handle_NetworkRequestBattleReserves);
         messageBroker.Unsubscribe<NetworkBattleSupplyProgress>(Handle_NetworkBattleSupplyProgress);
@@ -1156,6 +1158,15 @@ internal class BattleHostHandler : IHandler
         }
     }
 
+    /// <summary>[Server] Nobody is in the mission or still loading into it, so both ways to resolve the battle open again
+    /// (BR-003, BR-017).</summary>
+    private void Handle_BattleMissionVacated(MessagePayload<BattleMissionVacated> payload)
+    {
+        var mapEventId = payload.What.MapEventId;
+        if (ServerBattleModeArbiter.ReleaseMission(mapEventId))
+            network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
+    }
+
     /// <summary>[Server] A member departed a battle: promote the next successor if it was the host (host
     /// migration), or drop it from the successor line otherwise; broadcast the updated assignment.</summary>
     private void Handle_MissionMemberDeparted(MessagePayload<MissionMemberDeparted> payload)
@@ -1164,11 +1175,6 @@ internal class BattleHostHandler : IHandler
 
         var controllerId = payload.What.ControllerId;
         var mapEventId = payload.What.InstanceId;
-
-        // Release before a later battle-start request can be handled on this poll thread. The reliable ordered
-        // stream guarantees the departure is published first, but the host/reserve cleanup below runs next frame.
-        if (payload.What.IsInstanceEmpty && ServerBattleModeArbiter.ReleaseMission(mapEventId))
-            network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
 
         // Mutates the shared assignment, so run on the main thread (serializes with election).
         GameThread.RunSafe(() =>

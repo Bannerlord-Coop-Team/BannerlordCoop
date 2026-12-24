@@ -175,7 +175,8 @@ the server shall destroy the battle instance.
 The map event itself shall persist, reflecting the last synchronized battle state, and shall
 remain available for resolution at the players' discretion: a re-engaging player may start a new
 playable battle mission (BR-002, BR-054), or players may choose player simulation — BR-003's
-mutual exclusion resets when the battle instance is destroyed.
+mutual exclusion resets when the battle instance is destroyed, or, if an accepted join is still
+pending then, once that join ends without entering.
 
 Exception: the server ends the map event without a result once all of these hold when it checks:
 the mission is empty, it recorded the side leader's refused finalize (its Leave or vanilla's early
