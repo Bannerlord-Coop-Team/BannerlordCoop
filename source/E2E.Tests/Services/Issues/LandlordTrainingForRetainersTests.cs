@@ -6,19 +6,26 @@ using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Registry.Messages;
+using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.LandlordTrainingForRetainers;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.Players;
+using GameInterface.Services.Villages.Interfaces;
+using GameInterface.Tests.Utils;
 using HarmonyLib;
 using Helpers;
 using SandBox.GauntletUI.Map;
 using Serilog.Events;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
@@ -708,6 +715,174 @@ public class LandlordTrainingForRetainersTests : IDisposable
         });
 
         return troopId;
+    }
+
+    // The world events the server ends the quest on as its owner
+
+    [Theory]
+    [InlineData(QuestScenario.ControllerA, IssueOutcome.QuestFail, BorrowedTroops)]
+    [InlineData(QuestScenario.ControllerB, IssueOutcome.QuestCancel, 0)]
+    public void AWarWithTheGiversFaction_FailsTheQuestOnlyForThePlayerWhoCausedIt(string instigator, IssueOutcome outcome, int troopsKept)
+    {
+        var normalTroopId = GiveTheGiversCultureATroop();
+        RequestAccept(Owner, Difficulty);
+
+        DeclareWarOnTheGiver(instigator);
+
+        Assert.Equal(outcome, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        Assert.Equal(0, TroopsIn(Server, recruitId, scenario.OwnerPartyId));
+        Assert.Equal(troopsKept, TroopsIn(Server, normalTroopId, scenario.OwnerPartyId));
+    }
+
+    [Fact]
+    public void AKingdomChangeThatPutsTheOwnerAtWarWithTheGiver_CancelsTheQuest()
+    {
+        SettleTheGiver();
+        RequestAccept(Owner, Difficulty);
+
+        Server.Call(() => CampaignEventDispatcher.Instance.OnClanChangedKingdom(PutTheOwnerAtWarWithTheGiver(Server), null, null,
+            ChangeKingdomAction.ChangeKingdomActionDetail.JoinKingdom, false), CharacterLinks);
+
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AWarOrAKingdomChange_SeenByTheQuestOnTheOwnersClient_IsLeftToTheServer(bool kingdomChange)
+    {
+        SettleTheGiver();
+        var quest = (Quest)scenario.AttachQuest(Owner, NewQuest);
+        AcceptOnOwner(quest);
+        // First, because the framework's own patch on a client skips what comes after it
+        using var endings = new MethodCallRecorder(Priority.First,
+            AccessTools.Method(typeof(QuestBase), nameof(QuestBase.CompleteQuestWithCancel)));
+
+        Owner.Call(() =>
+        {
+            var ownerClan = PutTheOwnerAtWarWithTheGiver(Owner);
+            Game.Current.PlayerTroop = Owner.GetRegisteredObject<Hero>(scenario.OwnerHeroId).CharacterObject;
+            Campaign.Current.PlayerDefaultFaction = ownerClan;
+
+            if (kingdomChange)
+            {
+                quest.OnClanChangedKingdom(ownerClan, null, null, ChangeKingdomAction.ChangeKingdomActionDetail.JoinKingdom, false);
+            }
+            else
+            {
+                quest.OnWarDeclared(ownerClan.MapFaction, quest.QuestGiver.MapFaction, DeclareWarAction.DeclareWarDetail.Default);
+            }
+        }, CharacterLinks);
+
+        Assert.Equal(0, endings.CountFor(Owner));
+    }
+
+    [Theory]
+    [InlineData(MapEvent.BattleTypes.Raid, QuestScenario.ControllerA, 1)]
+    [InlineData(MapEvent.BattleTypes.Raid, QuestScenario.ControllerB, 0)]
+    [InlineData(MapEvent.BattleTypes.IsForcingSupplies, QuestScenario.ControllerA, 1)]
+    [InlineData(MapEvent.BattleTypes.IsForcingVolunteers, QuestScenario.ControllerA, 1)]
+    public void AHostileActOnTheGiversVillage_FailsTheQuestOnlyWhenItsOwnerDoesIt(MapEvent.BattleTypes act, string attacker, int failures)
+    {
+        var villageId = SettleTheGiver();
+        RequestAccept(Owner, Difficulty);
+        using var endings = RecordEndings();
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer(attacker, out var player));
+            CampaignEventDispatcher.Instance.OnMapEventStarted(HostileActOn(Server, villageId, act),
+                Server.GetRegisteredObject<MobileParty>(player.MobilePartyId).Party, null);
+        }, CharacterLinks);
+
+        Assert.Equal(failures, endings.CountFor(Server));
+    }
+
+    [Fact]
+    public void ARaidOnTheGiversVillage_SeenByTheQuestOnTheOwnersClient_IsLeftToTheServer()
+    {
+        var villageId = SettleTheGiver();
+        var quest = (Quest)scenario.AttachQuest(Owner, NewQuest);
+        AcceptOnOwner(quest);
+
+        Owner.Call(() => quest.OnMapEventStarted(HostileActOn(Owner, villageId, MapEvent.BattleTypes.Raid), PartyBase.MainParty, null),
+            CharacterLinks);
+
+        Assert.Equal(0, quest.RelationshipChangeWithQuestGiver);
+    }
+
+    // The server learns of a war between the owner's clan and the giver's while it runs that player's action
+    private void DeclareWarOnTheGiver(string instigator)
+    {
+        Server.Call(() =>
+        {
+            Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer(instigator, out var player));
+            var instigatorHero = Server.GetRegisteredObject<Hero>(player.HeroId);
+            var ownerClan = PutTheOwnerAtWarWithTheGiver(Server);
+
+            using (new MainHeroSubstitutionScope(instigatorHero, instigatorHero.PartyBelongedTo))
+            {
+                CampaignEventDispatcher.Instance.OnWarDeclared(ownerClan.MapFaction,
+                    Server.GetRegisteredObject<Hero>(scenario.NotableId).MapFaction, DeclareWarAction.DeclareWarDetail.CausedByPlayerHostility);
+            }
+        }, CharacterLinks);
+    }
+
+    // Runs inside the instance's Call, tells no listener and returns the owner's clan
+    private Clan PutTheOwnerAtWarWithTheGiver(EnvironmentInstance instance)
+    {
+        var owner = instance.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+        var giver = instance.GetRegisteredObject<Hero>(scenario.NotableId);
+
+        using (new AllowedThread())
+        {
+            owner.Clan.Id = new MBGUID(1);
+            giver.Clan.Id = new MBGUID(2);
+        }
+        VillageHostileFactionStanceHelper.ApplyWarStance(owner.MapFaction, giver.MapFaction);
+
+        return owner.Clan;
+    }
+
+    // Puts the giver in a village bound to a town of the giver's clan, so the village has a faction
+    private string SettleTheGiver()
+    {
+        var villageId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        var boundId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        var townId = TestEnvironment.CreateRegisteredObject<Town>();
+
+        foreach (var instance in new[] { Server, Owner })
+        {
+            instance.Call(() =>
+            {
+                var giver = instance.GetRegisteredObject<Hero>(scenario.NotableId);
+                var village = instance.GetRegisteredObject<Settlement>(villageId);
+                var bound = instance.GetRegisteredObject<Settlement>(boundId);
+
+                using (new AllowedThread())
+                {
+                    bound.SetSettlementComponent(instance.GetRegisteredObject<Town>(townId));
+                    bound.Town.OwnerClan = giver.Clan;
+                    village.SetSettlementComponent(new Village());
+                    village.Village.Bound = bound;
+                    giver.StayingInSettlement = village;
+                }
+            });
+        }
+
+        return villageId;
+    }
+
+    private static MapEvent HostileActOn(EnvironmentInstance instance, string villageId, MapEvent.BattleTypes act)
+    {
+        using (new AllowedThread())
+        {
+            var mapEvent = new MapEvent();
+            mapEvent.SetBattleType(act);
+            mapEvent.SetMapEventSettlement(instance.GetRegisteredObject<Settlement>(villageId));
+
+            return mapEvent;
+        }
     }
 
     // Stands in for the quest's own descriptor, which would turn the quest on in game
