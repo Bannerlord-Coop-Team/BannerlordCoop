@@ -45,6 +45,21 @@ public class NetworkAgentRegistryTests
         Assert.False(registry.TryGetCosmeticAgentId(agent, out _));
     }
 
+    [Fact]
+    public void DeletedAgent_IsNotReturned_ButItsEntryStaysUntilRemoved()
+    {
+        var (registry, agent, id) = RegisterAgent("owner", "me");
+        Assert.True(registry.TryGetAgentInfo(id, out var info));
+        Assert.Same(agent, info.Agent);
+
+        agent.OnDelete();
+
+        Assert.True(registry.TryGetAgentInfo(id, out info));
+        Assert.Null(info.Agent);
+        Assert.True(registry.RemoveAgent(id));
+        Assert.False(registry.TryGetAgentInfo(agent, out _));
+    }
+
     private static NetworkAgentRegistry NewRegistry(string localControllerId)
     {
         var provider = new Mock<IControllerIdProvider>();

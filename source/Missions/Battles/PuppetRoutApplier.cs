@@ -142,7 +142,7 @@ public class PuppetRoutApplier : IPuppetRoutApplier
         if (pending.AuthorityRevision > info.AuthorityRevision) return false;
 
         pendingRetreats.Remove(agentId);
-        if (pending.AuthorityRevision < info.AuthorityRevision) return true;
+        if (pending.AuthorityRevision < info.AuthorityRevision || info.Agent == null) return true;
 
         if (pending.Panicked) ApplyFleeing(info.Agent);
         info.Agent.IsRunningAway = pending.IsRunningAway;

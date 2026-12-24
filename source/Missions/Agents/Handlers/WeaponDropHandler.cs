@@ -878,9 +878,11 @@ public class WeaponDropHandler : IWeaponDropHandler
             return;
         }
 
+        // A deleted agent has no slot to empty, but its item still has to appear.
         bool hasAgent = networkAgentRegistry.TryGetAgentInfo(
             message.AgentId,
-            out CoopAgentInfo agentInfo);
+            out CoopAgentInfo agentInfo) &&
+            agentInfo.Agent != null;
         if (!hasAgent && !message.IsCasualtyDrop)
             Logger.Warning("[WeaponDrop] Reconciling drop={DropId} without agent={AgentId}", message.DropId, message.AgentId);
 
@@ -2185,6 +2187,8 @@ public class WeaponDropHandler : IWeaponDropHandler
         if (!observed.HasLaterAuthoritativeSlotTransition &&
             !networkAgentRegistry.IsLocallyControlled(key.AgentId) &&
             agent?.Equipment != null &&
+            // observed.Agent is kept from the drop, so its slot can be reused by now.
+            !agent._isDeleted &&
             agent.Mission == Mission.Current &&
             agent.IsActive() &&
             IsValidEquipmentIndex(observed.EquipmentIndex))

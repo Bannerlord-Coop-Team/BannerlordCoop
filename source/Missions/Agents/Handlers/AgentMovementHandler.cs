@@ -2102,7 +2102,8 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                 riderIdentityScopeId,
                 data.MountData);
             if (horse == null) _dismountedHorses.TryGetValue(agent, out horse);
-            if (horse != null && horse.IsActive() && horse.RiderAgent == null)
+            // The remembered horse can be deleted by now, so IsActive alone could read the agent in its reused slot.
+            if (horse != null && !horse._isDeleted && horse.IsActive() && horse.RiderAgent == null)
                 agent.MountAgent = horse;
             _dismountedHorses.Remove(agent);
             if (!agent.HasMount)
@@ -2194,6 +2195,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                 out ResolvedMountIdentity cached) &&
             cached.Identity.Equals(identity) &&
             cached.Mount != null &&
+            !cached.Mount._isDeleted &&
             cached.Mount.IsActive())
         {
             return cached.Mount;
@@ -2335,7 +2337,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                 });
             }
 
-            agentRegistry.RemoveAgent(agentInfo.Agent);
+            agentRegistry.RemoveAgent(agentInfo.AgentId);
             removedAgentCount++;
         }
         Logger.Information("[LocationSync] {reason} {ControllerId}: removed {AgentCount} agents (fadedOut={fadedOut})",
