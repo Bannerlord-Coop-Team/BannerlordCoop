@@ -270,6 +270,23 @@ public partial class MissileHandler
 
     private bool TryApplyOutcome(NetworkMissileOutcome message, ReplayOutcome replay)
     {
+        try
+        {
+            return ApplyOutcome(message, replay);
+        }
+        catch (Exception ex)
+        {
+            // A retry would repeat whatever ran before the throw, so a failed outcome is finished too.
+            Logger.Error(ex, "Failed to apply missile outcome using {WorldItemId}", message.WorldItemId);
+            replay.Applied = true;
+            if (completedOutcomes.Add(message.WorldItemId))
+                completedOutcomeOrder.Enqueue(message.WorldItemId);
+            return true;
+        }
+    }
+
+    private bool ApplyOutcome(NetworkMissileOutcome message, ReplayOutcome replay)
+    {
         if (replay.Applied) return true;
         Mission mission = Mission.Current;
         if (mission == null || !worldItemSpawner.IsReady) return false;

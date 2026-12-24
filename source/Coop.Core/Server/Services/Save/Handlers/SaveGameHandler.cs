@@ -88,7 +88,7 @@ internal class SaveGameHandler : IHandler
         var saveName = obj.What.SaveName;
         try
         {
-            WriteCoopSession(saveName);
+            WriteCoopSession(saveName, obj.What.CampaignId);
         }
         catch (Exception ex)
         {
@@ -100,7 +100,7 @@ internal class SaveGameHandler : IHandler
         messageBroker.Publish(this, new CoopSessionWritten(saveName, true));
     }
 
-    private void WriteCoopSession(string saveName)
+    private void WriteCoopSession(string saveName, string campaignId)
     {
         var current = coopSessionProvider.CoopSession;
         var empty = CoopSession.Empty;
@@ -124,20 +124,22 @@ internal class SaveGameHandler : IHandler
             current?.StatisticsPlayerData ?? empty.StatisticsPlayerData,
             current?.IncidentsPlayerData ?? empty.IncidentsPlayerData,
             current?.ViewDataPlayerData ?? empty.ViewDataPlayerData,
-            current?.BloodFeudPlayerData ?? empty.BloodFeudPlayerData);
+            current?.BloodFeudPlayerData ?? empty.BloodFeudPlayerData,
+            campaignId);
 
         coopSessionProvider.CoopSession = session;
 
         saveManager.SaveCoopSession(saveName, session);
     }
 
-    private ICoopSession savedSession;
     private void Handle_GameLoaded(MessagePayload<GameLoaded> obj)
     {
-        var loaded = saveManager.LoadCoopSession(obj.What.SaveName);
+        // Drop the sidecar before the provider gets the session, so a detected mismatch leaves nothing
+        // for readers, the join snapshot or the next save.
+        var loaded = DropIfFromAnotherCampaign(saveManager.LoadCoopSession(obj.What.SaveName), obj.What);
         var empty = CoopSession.Empty;
 
-        savedSession = new CoopSession(
+        var savedSession = new CoopSession(
             loaded?.UniqueGameId ?? obj.What.SaveName,
             loaded?.Players ?? empty.Players,
             loaded?.CraftingPlayerData ?? empty.CraftingPlayerData,
@@ -156,25 +158,63 @@ internal class SaveGameHandler : IHandler
             loaded?.StatisticsPlayerData ?? empty.StatisticsPlayerData,
             loaded?.IncidentsPlayerData ?? empty.IncidentsPlayerData,
             loaded?.ViewDataPlayerData ?? empty.ViewDataPlayerData,
-            loaded?.BloodFeudPlayerData ?? empty.BloodFeudPlayerData);
+            loaded?.BloodFeudPlayerData ?? empty.BloodFeudPlayerData,
+            loaded?.CampaignId);
 
         coopSessionProvider.CoopSession = savedSession;
+        coopSessionProvider.PendingPlayerRegistrations = savedSession.Players;
     }
+
+    // Object ids like Hero_Player repeat across campaigns, so a row from another campaign's sidecar
+    // can bind a player to the wrong hero. Returns null when the sidecar belongs to another campaign.
+    private static ICoopSession DropIfFromAnotherCampaign(ICoopSession loaded, GameLoaded loadedGame)
+    {
+        if (loaded == null) return null;
+
+        var savedCampaignId = loaded.CampaignId;
+        var loadedCampaignId = loadedGame.CampaignId;
+        var playerCount = loaded.Players?.Count(player => player != null) ?? 0;
+        if (IsUnknownCampaign(savedCampaignId) || IsUnknownCampaign(loadedCampaignId))
+        {
+            Logger.Warning(
+                "Restoring the co-op session for save {SaveName} ({Count} saved registrations) without a campaign check: campaign id saved {SavedCampaignId}, loaded {LoadedCampaignId}",
+                loadedGame.SaveName, playerCount, savedCampaignId, loadedCampaignId);
+            return loaded;
+        }
+
+        if (savedCampaignId == loadedCampaignId) return loaded;
+
+        Logger.Error(
+            "Dropped the co-op session for save {SaveName} ({Count} saved registrations and all player data): it belongs to campaign {SavedCampaignId}, not the loaded campaign {LoadedCampaignId}",
+            loadedGame.SaveName, playerCount, savedCampaignId, loadedCampaignId);
+        return null;
+    }
+
+    // Sidecars written before the campaign id was stored have none, and saves older than 1.2.2 have
+    // none until the game's OnLoad callback names them "oldSave".
+    private static bool IsUnknownCampaign(string campaignId) => string.IsNullOrEmpty(campaignId) || campaignId == "oldSave";
 
     private void Handle_AllGameObjectsRegistered(MessagePayload<AllGameObjectsRegistered> obj)
     {
-        // savedSession is only set by GameLoaded; hosting a NEW campaign never loads a save, so
-        // there is no previous session (and no players) to restore.
-        if (savedSession?.Players == null) return;
+        var players = coopSessionProvider.PendingPlayerRegistrations;
+        if (players == null) return;
 
-        foreach (var player in registrationSelector.Select(savedSession.Players))
+        try
         {
-            if (!TryRestoreRow(player, out var registration)) continue;
+            foreach (var player in registrationSelector.Select(players))
+            {
+                if (!TryRestoreRow(player, out var registration)) continue;
 
-            if (!playerRegistry.AddPlayer(registration))
-                Logger.Warning(
-                    "Skipped saved registration for controller {ControllerId} (hero {HeroId}): the player registry refused it",
-                    registration.ControllerId, registration.HeroId);
+                if (!playerRegistry.AddPlayer(registration))
+                    Logger.Warning(
+                        "Skipped saved registration for controller {ControllerId} (hero {HeroId}): the player registry refused it",
+                        registration.ControllerId, registration.HeroId);
+            }
+        }
+        finally
+        {
+            // After registration only the live registry can protect a party, even if a saved row was refused.
+            coopSessionProvider.PendingPlayerRegistrations = null;
         }
 
         messageBroker.Publish(this, new SavedPlayerRegistrationsRestored());

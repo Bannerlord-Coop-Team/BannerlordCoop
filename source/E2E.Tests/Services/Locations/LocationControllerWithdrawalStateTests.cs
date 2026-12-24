@@ -76,6 +76,7 @@ public class LocationControllerWithdrawalStateTests
             Mock.Of<ILocationAgentBindingMap>(),
             Mock.Of<ILocationPartyAgentMap>(),
             Mock.Of<ILocationPuppetRosterBinder>(),
+            Mock.Of<ILocationNpcRoster>(),
             Mock.Of<IBattleAgentBudget>(),
             Mock.Of<ILocationAgentSpawnBatchCodec>(),
             Mock.Of<ILocationAuthorityMigrator>(),

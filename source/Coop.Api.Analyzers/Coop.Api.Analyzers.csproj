@@ -3,6 +3,7 @@
   <PropertyGroup>
     <ProjectGuid>{C19576CB-1DB5-496C-AD67-3DA25789CDD5}</ProjectGuid>
     <TargetFramework>netstandard2.0</TargetFramework>
+    <Configurations>Debug;Release;DebugAutoConnect</Configurations>
     <LangVersion>10</LangVersion>
     <RootNamespace>Coop.Api.Analyzers</RootNamespace>
     <AssemblyName>Coop.Api.Analyzers</AssemblyName>

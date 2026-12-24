@@ -42,7 +42,7 @@ internal sealed class StopIfEmptyCommand : ICoopCommand
         if (!savedServerStop.IsServing)
             return Failed("The dedicated host is not serving.");
 
-        if (!admission.TryCloseForEmptyStop())
+        if (!admission.TryCloseForEmptyStop(out var emptyStopHold))
             return Failed("Server is not accepting joins.");
 
         bool acceptedStop = false;
@@ -53,7 +53,7 @@ internal sealed class StopIfEmptyCommand : ICoopCommand
             if (peers > 0) return new CoopCommandResult(true, Reply("occupied", peers));
 
             var completion = new CoopCommandCompletion();
-            acceptedStop = savedServerStop.TryRequestSavedExit(saved => CompleteSavedExit(saved, completion));
+            acceptedStop = savedServerStop.TryRequestSavedExit(saved => CompleteSavedExit(saved, completion, emptyStopHold));
             if (!acceptedStop)
                 return Failed("The dedicated host refused the shutdown save.");
 
@@ -63,7 +63,7 @@ internal sealed class StopIfEmptyCommand : ICoopCommand
         finally
         {
             // Reopen joins if the server is occupied, the host refuses the save, or the request throws.
-            if (!acceptedStop) admission.ReleaseEmptyStop();
+            if (!acceptedStop) emptyStopHold.Dispose();
         }
     }
 
@@ -71,7 +71,7 @@ internal sealed class StopIfEmptyCommand : ICoopCommand
 
     private static CoopCommandResult Failed(string output) => new CoopCommandResult(false, output, "command_failed");
 
-    private void CompleteSavedExit(bool saved, CoopCommandCompletion completion)
+    private void CompleteSavedExit(bool saved, CoopCommandCompletion completion, IDisposable emptyStopHold)
     {
         if (saved)
         {
@@ -79,7 +79,7 @@ internal sealed class StopIfEmptyCommand : ICoopCommand
             return;
         }
 
-        admission.ReleaseEmptyStop();
+        emptyStopHold.Dispose();
         Logger.Warning("Maintenance save failed for server run {ServerRunId}; joins reopened", serverRunId);
         completion.Complete(Failed(Reply("save_failed", 0)));
     }

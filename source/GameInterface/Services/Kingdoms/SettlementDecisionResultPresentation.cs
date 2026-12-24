@@ -25,7 +25,7 @@ namespace GameInterface.Services.Kingdoms
     /// <summary>Shows the server's fief winner on open ballots or when the next ballot opens.</summary>
     internal sealed class SettlementDecisionResultPresentation : ISettlementDecisionResultPresentation
     {
-        private readonly SettlementDecisionResultQueue<DecisionItemBaseVM> results = new();
+        private readonly SettlementDecisionResultQueue results = new();
         private readonly HashSet<DecisionItemBaseVM> showing = new();
         private readonly IKingdomDecisionOutcomeResolver outcomeResolver;
         private readonly IObjectManager objectManager;
@@ -88,50 +88,4 @@ namespace GameInterface.Services.Kingdoms
         }
     }
 
-    /// <summary>Tracks pending fief results.</summary>
-    internal sealed class SettlementDecisionResultQueue<TItem>
-    {
-        private readonly Queue<(KingdomDecision Decision, Func<bool> IsEligible, Func<TItem, bool> Show)> pending = new();
-
-        public void Enqueue(KingdomDecision decision, Func<bool> isEligible, Func<TItem, bool> show)
-        {
-            pending.Enqueue((decision, isEligible, show));
-        }
-
-        public bool TryGetPending(out KingdomDecision decision)
-        {
-            foreach (var result in pending)
-            {
-                if (!result.IsEligible()) continue;
-
-                decision = result.Decision;
-                return true;
-            }
-
-            decision = null;
-            return false;
-        }
-
-        public bool TryShowPending(KingdomDecision decision, TItem item)
-        {
-            while (pending.Count > 0)
-            {
-                var result = pending.Peek();
-                if (!result.IsEligible())
-                {
-                    pending.Dequeue();
-                    continue;
-                }
-
-                if (result.Decision != decision) return false;
-
-                pending.Dequeue();
-                return result.Show(item);
-            }
-
-            return false;
-        }
-
-        public void Reset() => pending.Clear();
-    }
 }

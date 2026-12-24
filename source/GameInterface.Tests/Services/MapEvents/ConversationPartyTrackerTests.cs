@@ -27,7 +27,7 @@ public class ConversationPartyTrackerTests
 
         Assert.Equal(expected, holdsParty);
 
-        Assert.True(tracker.TryEndEngagement(peer, out _, out _, out _));
+        Assert.True(tracker.TryEndEngagement(peer, out _, out _));
         tracker.Dispose();
     }
 
@@ -44,8 +44,8 @@ public class ConversationPartyTrackerTests
 
         Assert.False(holdsParty);
 
-        Assert.True(tracker.TryEndEngagement(leaderHolder, out _, out _, out _));
-        Assert.True(tracker.TryEndEngagement(memberHolder, out _, out _, out _));
+        Assert.True(tracker.TryEndEngagement(leaderHolder, out _, out _));
+        Assert.True(tracker.TryEndEngagement(memberHolder, out _, out _));
         tracker.Dispose();
     }
 
@@ -61,7 +61,7 @@ public class ConversationPartyTrackerTests
         Assert.True(engagement.EngagerIsDefender);
         Assert.False(engagement.WasAiDisabled);
 
-        Assert.True(tracker.TryEndEngagement(peer, out _, out _, out _));
+        Assert.True(tracker.TryEndEngagement(peer, out _, out _));
         tracker.Dispose();
     }
 
@@ -88,7 +88,6 @@ public class ConversationPartyTrackerTests
             peer,
             out _,
             out _,
-            out _,
             expectedRequestId: "older-request",
             requireRequestIdMatch: true));
         Assert.True(tracker.TryGetEngagement(peer, out var currentEngagement));
@@ -96,7 +95,6 @@ public class ConversationPartyTrackerTests
 
         Assert.True(tracker.TryEndEngagement(
             peer,
-            out _,
             out _,
             out _,
             expectedRequestId: "current-request",
@@ -120,11 +118,11 @@ public class ConversationPartyTrackerTests
         Assert.False(tracker.TryGetEngagement(secondPlayer, out _));
 
         // The holder still owns it, and releasing frees the party for the next player.
-        Assert.True(tracker.TryEndEngagement(firstPlayer, out _, out _, out var shouldRelease));
+        Assert.True(tracker.TryEndEngagement(firstPlayer, out _, out var shouldRelease));
         Assert.True(shouldRelease);
         Assert.True(tracker.TryBeginEngagement(secondPlayer, "player2", "lord1", wasAiDisabled: false));
 
-        Assert.True(tracker.TryEndEngagement(secondPlayer, out _, out _, out _));
+        Assert.True(tracker.TryEndEngagement(secondPlayer, out _, out _));
         tracker.Dispose();
     }
 }

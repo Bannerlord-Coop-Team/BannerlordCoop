@@ -131,7 +131,7 @@ public class CampaignSaveRequestHandlerTests
         {
             WriteCampaign = name =>
             {
-                broker.Publish(this, new GameSaved(name));
+                broker.Publish(this, new GameSaved(name, campaignId: null));
                 File.WriteAllText(path + ".sav", fail ? "partial" : "world");
                 return new SaveResults(!fail, Array.Empty<byte>(), "campaign");
             }

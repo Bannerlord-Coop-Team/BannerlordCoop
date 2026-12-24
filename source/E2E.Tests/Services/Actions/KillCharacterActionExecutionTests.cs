@@ -2,6 +2,7 @@
 using E2E.Tests.Environment;
 using E2E.Tests.Services.MapEvents;
 using E2E.Tests.Util;
+using GameInterface.Configuration;
 using GameInterface.CoopSessionData;
 using HarmonyLib;
 using System.Reflection;
@@ -92,6 +93,7 @@ public class KillCharacterActionExecutionTests : MapEventTestBase
     [Theory]
     [InlineData(true, KillCharacterAction.KillCharacterActionDetail.Lost)]
     [InlineData(false, KillCharacterAction.KillCharacterActionDetail.Executed)]
+    [InlineData(false, KillCharacterAction.KillCharacterActionDetail.None)]
     public void RebelClanWithoutTowns_ExecutesOnlyRebelsHeldByAiParties(bool heldByPlayer, KillCharacterAction.KillCharacterActionDetail expectedDeath)
     {
         var captorPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
@@ -121,9 +123,18 @@ public class KillCharacterActionExecutionTests : MapEventTestBase
             }
             TakePrisonerAction.Apply(captorParty.Party, rebel);
 
-            new RebellionsCampaignBehavior().DailyTickClan(rebelClan);
+            var previousOptions = ModConfigProvider.ModOptions;
+            ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { EnableHeroExecutions = expectedDeath != KillCharacterAction.KillCharacterActionDetail.None });
+            try
+            {
+                new RebellionsCampaignBehavior().DailyTickClan(rebelClan);
+            }
+            finally
+            {
+                ModConfigProvider.ModOptions = previousOptions;
+            }
 
-            Assert.False(rebel.IsAlive);
+            Assert.Equal(expectedDeath == KillCharacterAction.KillCharacterActionDetail.None, rebel.IsAlive);
             Assert.Equal(expectedDeath, rebel.DeathMark);
         }, WithoutObituary);
     }

@@ -1,4 +1,6 @@
 ﻿using System;
+using Common.Util;
+using Missions.Agents.Patches;
 using TaleWorlds.Engine;
 using TaleWorlds.MountAndBlade;
 
@@ -23,10 +25,18 @@ public interface IAgentVisualActionAccessor
         in ActionIndexCache action,
         float progress,
         float blendPeriodOverride);
+
+    void PlayOrderGesture(Agent agent, OrderType order, bool isLeftStance);
 }
 
 public class AgentVisualActionAccessor : IAgentVisualActionAccessor
 {
+    public void PlayOrderGesture(Agent agent, OrderType order, bool isLeftStance)
+    {
+        using (new AllowedThread())
+            OrderGestureReplayPatch.Play(agent, order, isLeftStance);
+    }
+
     public bool HasVisualEntity(Agent agent)
     {
         return agent.AgentVisuals?.GetWeakEntity().IsValid == true;
