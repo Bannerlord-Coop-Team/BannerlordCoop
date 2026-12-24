@@ -3,6 +3,7 @@ using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Heroes.Patches;
+using GameInterface.Services.Issues.Quests.RuralNotableInnAndOut;
 using GameInterface.Services.Locations.BoardGames.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -28,17 +29,20 @@ internal class BoardGameRewardHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
     private readonly IPlayerManager playerManager;
+    private readonly IRuralNotableInnAndOutStake deedStake;
 
     public BoardGameRewardHandler(
         IMessageBroker messageBroker,
         IObjectManager objectManager,
         INetwork network,
-        IPlayerManager playerManager)
+        IPlayerManager playerManager,
+        IRuralNotableInnAndOutStake deedStake)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.network = network;
         this.playerManager = playerManager;
+        this.deedStake = deedStake;
 
         messageBroker.Subscribe<BoardGameTavernResult>(Handle_BoardGameTavernResult);
         messageBroker.Subscribe<NetworkBoardGameTavernResult>(Handle_NetworkBoardGameTavernResult);
@@ -81,7 +85,7 @@ internal class BoardGameRewardHandler : IHandler
             // All registry lookups stay inside the game-thread closure so they
             // run ordered behind deferred registrations on the same FIFO queue.
             if (!objectManager.TryGetObjectWithLogging<Hero>(player.HeroId, out var playerHero)) return;
-            if (System.Array.IndexOf(ValidBets, data.BetAmount) < 0)
+            if (System.Array.IndexOf(ValidBets, data.BetAmount) < 0 && !deedStake.Covers(data.BetAmount, playerHero))
             {
                 Logger.Warning("Dropping board-game tavern result with invalid bet {Bet}", data.BetAmount);
                 return;
