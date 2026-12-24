@@ -2325,10 +2325,10 @@ public partial class AgentMovementHandler : IAgentMovementHandler
             // often arrives mid-teardown with Mission.Current already null.
             if (sceneActive)
             {
-                Agent agent = agentInfo.Agent;
                 GameThread.RunSafe(() =>
                 {
                     if (Mission.Current == null) return;
+                    Agent agent = agentInfo.Agent;
                     if (agent != null && agent.IsActive() && agent.Health > 0)
                     {
                         bool hideMount = agent.HasMount && agent.MountAgent != null && agent.MountAgent.IsActive();

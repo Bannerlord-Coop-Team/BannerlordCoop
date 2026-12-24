@@ -77,13 +77,14 @@ public class BattlePartyWithdrawal : IBattlePartyWithdrawal
         foreach (var info in troops)
         {
             var agent = info.Agent;
-            if (agent == null || agent.IsMount) continue;
+            if (agent?.IsMount == true) continue;
             candidates++;
 
             bool isRetreatersOwn = retreaterParty != null
-                ? playerParties.IsOwnPartyAgent(agent, retreaterParty, retreaterHero)
+                ? playerParties.IsOwnPartyAgent(info.RegisteredAgent, retreaterParty, retreaterHero)
                 : info.OriginalOwner == controllerId;
-            if (!isRetreatersOwn || !troopWithdrawal.Deregister(agent)) continue;
+            if (!isRetreatersOwn || !troopWithdrawal.Deregister(info.RegisteredAgent)) continue;
+            if (agent == null) continue; // already deleted here, so there is no body to fade
 
             fader.FadeOut(agent, hideInstantly: false, hideMount: true);
             despawnedRiders.Add(agent);
@@ -121,7 +122,17 @@ public class BattlePartyWithdrawal : IBattlePartyWithdrawal
         foreach (var info in registry.GetAgents(controllerId))
         {
             var agent = info.Agent;
-            if (agent == null || !agent.IsMount) continue;
+            if (agent == null)
+            {
+                // A deleted horse has no rider to ask, so it only goes with all the others. Only horses have no character.
+                if (allMounts && info.RegisteredAgent.Character == null)
+                {
+                    registry.RemoveAgent(info.AgentId);
+                    removed++;
+                }
+                continue;
+            }
+            if (!agent.IsMount) continue;
 
             var rider = agent.RiderAgent;
             bool riderWithdrew = rider != null && despawnedRiders.Contains(rider);
