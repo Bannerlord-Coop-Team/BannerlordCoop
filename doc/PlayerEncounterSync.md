@@ -404,8 +404,9 @@ source/GameInterface/Services/MapEvents/
     ├── MapEventPatches.cs                    // FinalizeEventAux / Update(client-disabled) / OnBattleWon /
     │                                         //   BattleState / AddInvolvedPartyInternal / CanPartyJoinBattle
     ├── StartBattleActionPatches.cs / EncounterAttackConsequencePatch.cs / TakePrisonerActionPatches.cs
+    ├── EncounterCaptureEnemyPatch.cs         // "Capture the enemy." asks the server to conclude the battle
     ├── EncounterManagerAllowTemporaryRosters.cs / MapEventRobustnessPatches.cs / MapEventUpdatePatch.cs
-    └── Disable/  (DisableBattle… / DisableCampaignWarManager… / DisableEncounterCaptureTheEnemyOnConsequence / …)
+    └── Disable/  (DisableBattle… / DisableCampaignWarManager… / …)
 ```
 
 Removed in the rework (do **not** re-add unless re-designing): the `PlayerEncounters` service
