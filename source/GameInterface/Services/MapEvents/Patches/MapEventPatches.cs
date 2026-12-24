@@ -633,7 +633,7 @@ internal class MapEventPatches
 
             // Loaded events can retain a removed leader after their last party has gone. While players are still in the
             // mission, an emptied side is left alone: their results or their mission exit end it. Raids get here even
-            // then, because PrefixUpdate's early return for waiting players lets them through (#5306).
+            // then, because PrefixUpdate's waitsForPlayers return skips them (#5306).
             if (side._battleParties.Count == 0)
             {
                 if (HasOccupiedBattleMission(mapEvent))
