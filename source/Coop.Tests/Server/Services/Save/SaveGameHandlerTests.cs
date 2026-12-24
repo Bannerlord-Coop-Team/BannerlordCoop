@@ -268,7 +268,7 @@ public class SaveGameHandlerTests
         var handler = new SaveGameHandler(
             messageBroker,
             new StubSaveManager(sidecar),
-            provider ?? new CoopSessionProvider(),
+            provider ?? new Mock<ICoopSessionProvider>().Object,
             playerRegistry.Object,
             restorer,
             new Mock<INetwork>().Object,
@@ -340,7 +340,6 @@ public class SaveGameHandlerTests
         sidecar.ClanFinance[LiveHeroId] = new ClanFinanceSettings("Clan_One", LiveHeroId, 600);
         var provider = new Mock<ICoopSessionProvider>();
         provider.SetupProperty(value => value.CoopSession);
-        provider.SetupProperty(value => value.PendingPlayerRegistrations);
         return (sidecar, provider);
     }
 
