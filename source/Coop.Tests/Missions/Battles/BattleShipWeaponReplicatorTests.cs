@@ -90,8 +90,9 @@ public class BattleShipWeaponReplicatorTests
         harness.Engine.Verify(e => e.ReadWeaponState(It.Is<MissionObject>(weapon => weapon != own.Weapon)), Times.Never);
     }
 
+    // #5038: once the bolt has left, the spent phases look the same on a copy, so moving between them isn't sent.
     [Fact]
-    public void Tick_CoalescesSpentPhases_ButSendsKeyframesAimAndReload()
+    public void Tick_SendsNothing_WhenOnlyAFiredWeaponsSpentPhaseChanges()
     {
         var harness = new Harness();
         var own = harness.Register(Own, isNpcParty: false);
@@ -100,18 +101,16 @@ public class BattleShipWeaponReplicatorTests
         var beforeReloading = new BattleShipWeaponState(0.2f, 0.1f, (int)RangedSiegeWeapon.WeaponState.WaitingBeforeReloading, 5);
         var adjustedAim = new BattleShipWeaponState(0.3f, 0.1f, (int)RangedSiegeWeapon.WeaponState.WaitingBeforeReloading, 5);
         var reloading = new BattleShipWeaponState(0.3f, 0.1f, (int)RangedSiegeWeapon.WeaponState.Reloading, 5);
-        var loaded = new BattleShipWeaponState(0.3f, 0.1f, (int)RangedSiegeWeapon.WeaponState.Idle, 4);
 
         const float sendInterval = BattleShipWeaponReplicator.SendIntervalSeconds;
         var samples = new (BattleShipWeaponState State, float Elapsed, int SentCount)[]
         {
             (shooting, sendInterval, 1),
-            (waiting, sendInterval, 1),
-            (waiting, BattleShipWeaponReplicator.KeyframeSeconds, 2),
-            (beforeReloading, sendInterval, 2),
+            (waiting, sendInterval, 1), // spent phase change: not sent
+            (waiting, BattleShipWeaponReplicator.KeyframeSeconds, 2), // keyframe: resent
+            (beforeReloading, sendInterval, 2), // spent phase change: not sent
             (adjustedAim, sendInterval, 3),
             (reloading, sendInterval, 4),
-            (loaded, sendInterval, 5),
         };
         BattleShipWeaponState sampled = null;
         harness.Engine.Setup(e => e.ReadWeaponState(own.Weapon)).Returns(() => sampled);
@@ -123,9 +122,8 @@ public class BattleShipWeaponReplicatorTests
         }
 
         var sent = harness.Sent<NetworkShipWeaponState>();
-        Assert.Equal(new[] { shooting, waiting, adjustedAim, reloading, loaded }.Select(WireFields),
+        Assert.Equal(new[] { shooting, waiting, adjustedAim, reloading }.Select(WireFields),
             sent.Select(message => WireFields(message.State)));
-        Assert.Equal(new long[] { 1, 2, 3, 4, 5 }, sent.Select(message => message.Revision));
 
         static (int Phase, float Direction, float ReleaseAngle, int Ammo) WireFields(BattleShipWeaponState state) =>
             (state.WeaponState, state.Direction, state.ReleaseAngle, state.AmmoCount);

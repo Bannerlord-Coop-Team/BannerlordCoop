@@ -993,8 +993,8 @@ public class NavalShipEngine : INavalShipEngine
         siegeWeapon.SetAmmo(state.AmmoCount);
         copyWeaponStates.Remember(weapon, state);
 
-        var weaponState = state.PresentationState;
-        if (previous?.PresentationState == weaponState) return;
+        var weaponState = state.ReplicatedPhase;
+        if (previous?.ReplicatedPhase == weaponState) return;
         weaponPresentation.PlayWeaponStateAnimation(siegeWeapon, weaponState);
         ShowLoadedProjectile(siegeWeapon,
             weaponState == RangedSiegeWeapon.WeaponState.Idle || weaponState == RangedSiegeWeapon.WeaponState.WaitingBeforeIdle);
