@@ -20,10 +20,31 @@ using TaleWorlds.CampaignSystem.ViewModelCollection.KingdomManagement.Diplomacy;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
+using TaleWorlds.MountAndBlade;
 using TaleWorlds.ScreenSystem;
 
 namespace GameInterface.Services.Kingdoms.Patches
 {
+    /// <summary>Preserves the pending critical decision while allowing other map views to tick.</summary>
+    [HarmonyPatch(typeof(MapScreen), "TaleWorlds.CampaignSystem.GameState.IMapStateHandler.Tick")]
+    internal class KingdomDecisionPopupTickPatch
+    {
+        [HarmonyPrefix]
+        private static void Prefix(MapScreen __instance, out bool __state)
+        {
+            // Hold the popup without skipping the map views that share its if/else.
+            __state = __instance._isKingdomDecisionsDirty && KingdomDecisionsVMPatches.IsMissionOrInquiryActive();
+            if (__state) __instance._isKingdomDecisionsDirty = false;
+        }
+
+        // A postfix is skipped when the tick throws, and the finalizer on Game.OnTick swallows that throw.
+        [HarmonyFinalizer]
+        private static void Finalizer(MapScreen __instance, bool __state)
+        {
+            if (__state) __instance._isKingdomDecisionsDirty = true;
+        }
+    }
+
     /// <summary>Opens the kingdom screen when a fief result arrives while the player is on the map.</summary>
     [HarmonyPatch(typeof(MapScreen), nameof(MapScreen.OnFrameTick))]
     internal class SettlementDecisionResultMapPatch
@@ -38,12 +59,14 @@ namespace GameInterface.Services.Kingdoms.Patches
             __instance.OpenKingdom();
         }
 
-        // Match the native map conditions for opening the kingdom decision screen.
         private static bool CanOpenKingdomScreen(MapScreen mapScreen)
         {
+            // A pending fief result must wait for the mission or modal inquiry to finish.
+            if (KingdomDecisionsVMPatches.IsMissionOrInquiryActive()) return false;
+
+            // Match the native map conditions for opening the kingdom decision screen.
             if (mapScreen.IsInMenu || mapScreen.IsInBattleSimulation || mapScreen.IsInArmyManagement) return false;
-            if (mapScreen.IsMarriageOfferPopupActive || mapScreen.IsHeirSelectionPopupActive ||
-                InformationManager.IsAnyInquiryActive()) return false;
+            if (mapScreen.IsMarriageOfferPopupActive || mapScreen.IsHeirSelectionPopupActive) return false;
             if (mapScreen.IsMapCheatsActive || mapScreen.IsMapIncidentActive || mapScreen.IsOverlayContextMenuEnabled ||
                 mapScreen.EncyclopediaScreenManager.IsEncyclopediaOpen) return false;
 
@@ -178,6 +201,11 @@ namespace GameInterface.Services.Kingdoms.Patches
             IReadOnlyList<string> columns = voteManager.GetDecisionWaitingColumns(currentDecision);
             KingdomDecisionWaitingStatusWidgetPatch.EnsureAttached(__instance);
             KingdomDecisionWaitingStatusWidgetPatch.Refresh(__instance, feedback, columns);
+        }
+
+        internal static bool IsMissionOrInquiryActive()
+        {
+            return Mission.Current != null || InformationManager.IsAnyInquiryActive();
         }
 
         internal static bool TryGetVoteManager(out IKingdomDecisionVoteManager voteManager)

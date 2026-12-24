@@ -830,6 +830,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         SetMapEventType(mapEventContext.MapEventId, MapEvent.BattleTypes.Siege);
         SetMainParty(client, partyId);
         var siegeEventId = SetClientOnlyCamp(client, partyId);
+        using var menuSwitchRecorder = CreateMenuSwitchRecorder();
 
         client.Call(() =>
         {
@@ -843,6 +844,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             PlayerEncounter.Start();
             PlayerEncounter.Current._mapEvent = mapEvent;
             var encounter = PlayerEncounter.Current;
+            OpenClientMenu("menu_siege_strategies");
 
             client.Resolve<ISiegeEventInterface>().PromptSiegeAssault(party, settlement);
 
@@ -850,6 +852,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             Assert.Same(mapEvent, PlayerEncounter.Battle);
             Assert.Same(mapEvent.AttackerSide, party.Party.MapEventSide);
         });
+        Assert.Empty(menuSwitchRecorder.MenusFor(client));
     }
 
     // #4858: the defender's Leave only finished the encounter on the client, so the server kept the party in the

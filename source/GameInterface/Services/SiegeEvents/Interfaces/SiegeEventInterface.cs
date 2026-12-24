@@ -190,6 +190,12 @@ public interface ISiegeEventInterface : IGameAbstraction
     void PromptSiegeAssault(MobileParty attackerParty, Settlement settlement);
 
     /// <summary>
+    /// Establishes this player's encounter for a replicated sally-out its party is in, unless it leads the
+    /// sally-out. Other battles are ignored.
+    /// </summary>
+    void PromptSallyOut(MapEvent mapEvent);
+
+    /// <summary>
     /// Records the aftermath the server applied so the local settlement-taken menus narrate it, and
     /// releases the capture-menu hold for the settlement (the choice is resolved).
     /// </summary>
@@ -862,35 +868,45 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
     {
         // The besieging player adopts the already-replicated assault map event as its player encounter. Mirrors
         // the attacker branch of vanilla StartSettlementEncounter, which never runs here because the server
-        // created and replicated the event. Only the parameterless PlayerEncounter.Init() adopts
-        // MainParty.MapEvent (via InitAux); the 3-arg overload the defender uses re-creates the siege event for
-        // an attacker (attacker == MainParty), which would desync it.
+        // created and replicated the event.
         if (MobileParty.MainParty?.BesiegedSettlement != settlement) return;
 
         var mapEvent = settlement.Party?.MapEvent;
         if (mapEvent == null || !mapEvent.IsSiegeAssault) return;
-        if (MobileParty.MainParty.MapEvent == null) return;
+        AdoptMainPartyBattleAsEncounter(mapEvent);
+    }
+
+    public void PromptSallyOut(MapEvent mapEvent)
+    {
+        if (!mapEvent.IsSallyOut) return;
+
+        // The sally-out leader is still inside StartBattle here, which binds its own encounter.
+        var isSallyOutLeader = mapEvent.AttackerSide.LeaderParty == MobileParty.MainParty?.Party;
+        if (isSallyOutLeader) return;
+
+        AdoptMainPartyBattleAsEncounter(mapEvent);
+    }
+
+    // An encounter already bound to the battle keeps its menu.
+    private void AdoptMainPartyBattleAsEncounter(MapEvent mapEvent)
+    {
+        if (MobileParty.MainParty?.MapEvent != mapEvent) return;
         if (PlayerEncounter.Battle == mapEvent) return;
 
+        // A replicated battle gives the main party a MapEvent but no PlayerEncounter, and vanilla ignores map input until one is bound.
         using (new AllowedThread())
         {
-            if (PlayerEncounter.Current != null)
-            {
-                PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
-            }
-
-            PlayerEncounter.Start();
+            PlayerEncounterExtensions.ReplaceEncounterFor(mapEvent);
+            // Parameterless Init binds MainParty.MapEvent, which is mapEvent per the guard above. The 3-arg Init
+            // skips that bind when the main party is the attacker or defender passed to it.
             PlayerEncounter.Init();
         }
 
         // assault_town's on-init runs vanilla's attack consequence, which wins an empty-defense assault without a mission.
         bool leadsEmptyDefenseAssault = mapEvent.AttackerSide.LeaderParty == PartyBase.MainParty &&
             mapEvent.IsRunningSiegeAssault() &&
-            mapEvent.HasEmptySiegeSide(settlement.SiegeEvent, BattleSideEnum.Defender);
-        if (leadsEmptyDefenseAssault)
-        {
-            SwitchOrActivateMenu("assault_town");
-        }
+            mapEvent.HasEmptySiegeSide(mapEvent.MapEventSettlement?.SiegeEvent, BattleSideEnum.Defender);
+        SwitchOrActivateMenu(leadsEmptyDefenseAssault ? "assault_town" : "encounter");
     }
 
     public void PromptLocalAftermathChoice(MobileParty leaderParty, Settlement settlement, Clan previousOwnerClan)

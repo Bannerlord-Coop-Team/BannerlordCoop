@@ -3638,12 +3638,19 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
     }
 
     [Fact]
-    public void SallyOutConsequence_PlayerBesieger_StartsAuthoritativeSallyOut()
+    public void SallyOutConsequence_PlayerBesieger_BindsBesiegerWithoutRestartingLeadersEncounter()
     {
-        var (client, _, defenderPartyId, besiegerPartyId) = CreateTwoPlayerParties();
+        var (client, besiegerClient, defenderPartyId, besiegerPartyId) = CreateTwoPlayerParties();
+        TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
+        TestEnvironment.ConnectRegisteredPlayer(besiegerClient, "PlayerTwo");
+        SetMainParty(besiegerClient, besiegerPartyId);
+        PrepareSiegeStrategiesMenu(besiegerClient);
+
         var siege = CreateSyncedSiege(GetMobilePartyId(Server, besiegerPartyId));
         PrepareBreakInDefenderEligibility(defenderPartyId, siege.SettlementId, besiegerPartyId);
         var approval = ApproveSallyOut(client, defenderPartyId, siege.SettlementId);
+        using var encounterFinishes = new MethodCallRecorder(Priority.First, true,
+            AccessTools.Method(typeof(PlayerEncounter), nameof(PlayerEncounter.Finish)));
 
         // Deliver outside the mock router's flush so the blocking battle start can pump the reply.
         DeliverConversationApproval(
@@ -3655,13 +3662,26 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             approval.ForcePlayerOutFromSettlement,
             AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) }));
 
+        // RestartPlayerEncounter makes the leader's one Finish. The party attach callback runs while StartBattle is still
+        // binding the leader's new encounter, so it must not add a second.
+        Assert.Equal(1, encounterFinishes.CountFor(client));
         var created = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMapEventCreated>());
         Assert.Equal(MapEventCreationOutcome.Created, created.Outcome);
         client.Call(() =>
         {
             Assert.True(client.ObjectManager.TryGetObject<MapEvent>(created.MapEventId, out var mapEvent));
             Assert.True(mapEvent.IsSallyOut);
-            Assert.Same(mapEvent, PlayerEncounter.Current._mapEvent);
+            Assert.NotNull(PlayerEncounter.Current);
+            Assert.Same(mapEvent, PlayerEncounter.Current!._mapEvent);
+        });
+        besiegerClient.Call(() =>
+        {
+            Assert.True(besiegerClient.ObjectManager.TryGetObject<MapEvent>(created.MapEventId, out var mapEvent));
+            Assert.True(mapEvent.IsSallyOut);
+            Assert.Same(mapEvent, MobileParty.MainParty.MapEvent);
+            Assert.NotNull(PlayerEncounter.Current);
+            Assert.Same(mapEvent, PlayerEncounter.Current!._mapEvent);
+            Assert.Equal("encounter", Campaign.Current.CurrentMenuContext?.GameMenu?.StringId);
         });
     }
 
@@ -5736,6 +5756,21 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             Assert.NotNull(party.MobileParty);
             Campaign.Current.MainParty = party.MobileParty;
         }, MapEventDisabledMethods);
+    }
+
+    private static void PrepareSiegeStrategiesMenu(EnvironmentInstance client)
+    {
+        client.Call(() =>
+        {
+            var starter = new CampaignGameStarter(Campaign.Current.GameMenuManager, Campaign.Current.ConversationManager);
+            starter.AddGameMenu("menu_siege_strategies", "Siege strategies", _ => { });
+            starter.AddGameMenu("encounter", "Encounter", _ => { });
+
+            var state = Game.Current.GameStateManager.CreateState<MapState>();
+            state._menuContext = ObjectHelper.SkipConstructor<MenuContext>();
+            state._menuContext.GameMenu = Campaign.Current.GameMenuManager.GetGameMenu("menu_siege_strategies");
+            Game.Current.GameStateManager._gameStates.Add(state);
+        });
     }
 
     private (string SiegeEventId, string SettlementId, string LeaderPartyId) CreateSyncedSiege(
