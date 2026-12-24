@@ -163,15 +163,64 @@ public class CaptureEnemyOptionTests : MapEventTestBase
     public void WinFromTheMenu_ShowsPrisonersBeforeTheEncounterCloses()
     {
         var (client, context) = SeatAttackerAgainstWoundedEnemy();
+        AddMapState(client);
+
+        ReceiveWinWithOnePrisoner(client, context);
+
+        RunOnTheMap(client, (states, mapState) =>
+        {
+            mapState.OnMapModeTick(0.1f);
+            Assert.IsType<PartyState>(states.ActiveState);
+            Assert.NotNull(PlayerEncounter.Current);
+
+            states._gameStates.RemoveAt(states._gameStates.Count - 1);
+            mapState.OnMapModeTick(0.1f);
+            Assert.Null(PlayerEncounter.Current);
+        });
+    }
+
+    /// <summary>
+    /// A winner who left the mission before the server concluded is already on their own loot, so the server's results
+    /// must not open a second set.
+    /// </summary>
+    [Theory]
+    [InlineData(PlayerEncounterState.PlayerVictory)]
+    [InlineData(PlayerEncounterState.LootInventory)]
+    public void WinnerAlreadyOnTheirOwnLoot_GetsNoSecondSet(PlayerEncounterState ownStep)
+    {
+        var (client, context) = SeatAttackerAgainstWoundedEnemy();
+        AddMapState(client);
+        client.Call(() => PlayerEncounter.Current.EncounterState = ownStep, MapEventDisabledMethods);
+
+        ReceiveWinWithOnePrisoner(client, context);
+
+        RunOnTheMap(client, (states, mapState) =>
+        {
+            mapState.OnMapModeTick(0.1f);
+            Assert.Same(mapState, states.ActiveState);
+            Assert.Null(PlayerEncounter.Current);
+        });
+    }
+
+    private void AddMapState(EnvironmentInstance client)
+    {
+        client.Call(() =>
+        {
+            PlayerEncounter.Current._alternativeReceivedLootShips = new List<Ship>();
+            var states = Game.Current.GameStateManager;
+            states._gameStates.Add(states.CreateState<MapState>());
+        }, MapEventDisabledMethods);
+    }
+
+    /// <summary>Delivers the server's win with one prisoner for the attacker, then the removal of the battle.</summary>
+    private void ReceiveWinWithOnePrisoner(EnvironmentInstance client, MapEventContext context)
+    {
         var prisonerId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         string? mapEventPartyId = null;
         client.Call(() =>
         {
             var mapEvent = client.GetRegisteredObject<MapEvent>(context.MapEventId);
             Assert.True(client.ObjectManager.TryGetId(mapEvent.AttackerSide.Parties.Single(), out mapEventPartyId));
-            PlayerEncounter.Current._alternativeReceivedLootShips = new List<Ship>();
-            var states = Game.Current.GameStateManager;
-            states._gameStates.Add(states.CreateState<MapState>());
         }, MapEventDisabledMethods);
 
         client.SimulateMessage(Server.NetPeer, new NetworkCommitMapEventResults(
@@ -194,7 +243,11 @@ public class CaptureEnemyOptionTests : MapEventTestBase
                 })));
         client.Call(() => client.SimulateMessage(Server.NetPeer, new NetworkDestroyInstance<MapEvent>(
             client.GetHandle<MapEvent>(context.MapEventId))), MapEventDisabledMethods);
+    }
 
+    /// <summary>Runs map ticks on the client with a stand-in for the prisoner screen.</summary>
+    private void RunOnTheMap(EnvironmentInstance client, Action<GameStateManager, MapState> ticks)
+    {
         var harmony = new Harmony($"capture-enemy-loot.{Guid.NewGuid()}");
         harmony.Patch(AccessTools.Method(typeof(PartyScreenHelper), nameof(PartyScreenHelper.OpenScreenAsLoot)),
             prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootPartyScreen)));
@@ -203,15 +256,7 @@ public class CaptureEnemyOptionTests : MapEventTestBase
             client.Call(() =>
             {
                 var states = Game.Current.GameStateManager;
-                var mapState = states._gameStates.OfType<MapState>().Last();
-
-                mapState.OnMapModeTick(0.1f);
-                Assert.IsType<PartyState>(states.ActiveState);
-                Assert.NotNull(PlayerEncounter.Current);
-
-                states._gameStates.RemoveAt(states._gameStates.Count - 1);
-                mapState.OnMapModeTick(0.1f);
-                Assert.Null(PlayerEncounter.Current);
+                ticks(states, states._gameStates.OfType<MapState>().Last());
             }, MapTickDisabledMethods);
         }
         finally
