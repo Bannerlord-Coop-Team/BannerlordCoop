@@ -166,8 +166,11 @@ internal class BattleModeEncounterOptionsPatch
 
         if (!TryGetCurrentMapEventId(out var mapEventId)) return;
 
+        bool endsBattle = name == CaptureEnemyCondition;
+
         // Live mission underway → block starting a simulation or ending the battle.
-        if ((SimulationStartConditions.Contains(name) || name == CaptureEnemyCondition) && BattleModeRegistry.IsMission(mapEventId))
+        bool isBlockedByMission = endsBattle || SimulationStartConditions.Contains(name);
+        if (isBlockedByMission && BattleModeRegistry.IsMission(mapEventId))
         {
             __0.IsEnabled = false;
             __0.Tooltip = MissionUnderwayTooltip;
@@ -175,7 +178,8 @@ internal class BattleModeEncounterOptionsPatch
         }
 
         // Simulation underway → block starting a live mission or ending the battle.
-        if ((MissionStartConditions.Contains(name) || name == CaptureEnemyCondition) && BattleModeRegistry.IsSimulation(mapEventId))
+        bool isBlockedBySimulation = endsBattle || MissionStartConditions.Contains(name);
+        if (isBlockedBySimulation && BattleModeRegistry.IsSimulation(mapEventId))
         {
             __0.IsEnabled = false;
             __0.Tooltip = SimulationUnderwayTooltip;

@@ -142,8 +142,10 @@ internal class MapEventResultsHandler : IHandler
                 !receivedHideoutResults.GetValue(mapEvent, _ => new HashSet<string>()).Add(data.PlayerMapEventPartyId))
                 return;
 
+            bool playerWon = data.WinningSide == data.PlayerSide;
+
             // Staging the server's loot on top of the client's own would pay the winner twice.
-            if (data.WinningSide == data.PlayerSide && playerEncounter.ShowsOwnBattleLoot()) return;
+            if (playerWon && playerEncounter.ShowsOwnBattleLoot()) return;
 
             mapEventResultsInterface.UnpackPlayerLootDataForParty(
                 data.PlayerLootData,
@@ -155,8 +157,11 @@ internal class MapEventResultsHandler : IHandler
 
             // Set the encounter state ahead to start at applying results when a winning player leaves the battle
             // CaptureHeroes is the first EncounterState that doesn't rely on the MapEvent, which is already destroyed when a player leaves a battle
-            if (data.WinningSide == data.PlayerSide)
+            if (playerWon)
             {
+                if (playerEncounter.EncounterState == PlayerEncounterState.PlayerVictory)
+                    DiscardOwnLoot(playerEncounter);
+
                 playerEncounter.EncounterState = PlayerEncounterState.CaptureHeroes;
             }
             else // Player defeat handled elsewhere, this only cares about player victories for giving loot to players
@@ -173,6 +178,17 @@ internal class MapEventResultsHandler : IHandler
                 playerEncounter.ReceivedLootShips.AddRange(lootedShips);
             }
         });
+    }
+
+    // A winner still in the talk after the victory generated items and freed troops that no screen showed yet. A client
+    // never captures prisoners itself, and a battle with ships waits for the server.
+    private static void DiscardOwnLoot(PlayerEncounter playerEncounter)
+    {
+        using (new AllowedThread())
+        {
+            playerEncounter.RosterToReceiveLootItems.Clear();
+            playerEncounter.RosterToReceiveLootMembers.Clear();
+        }
     }
 
     private bool TryGetPlayerMapEventParty(

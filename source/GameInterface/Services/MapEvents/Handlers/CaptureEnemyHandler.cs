@@ -110,8 +110,12 @@ internal class CaptureEnemyHandler : IHandler
     }
 
     // The opposite of what vanilla's EncounterCaptureEnemyCondition asks of every enemy party.
-    private static bool CanFight(PartyBase party) =>
-        party.IsSettlement || (party.NumberOfHealthyMembers > 0 && !party.MobileParty.IsInRaftState);
+    private static bool CanFight(PartyBase party)
+    {
+        if (party.IsSettlement) return true;
+
+        return party.NumberOfHealthyMembers > 0 && !party.MobileParty.IsInRaftState;
+    }
 
     private void Handle_NetworkCaptureEnemyDenied(MessagePayload<NetworkCaptureEnemyDenied> payload)
     {
