@@ -35,6 +35,7 @@ namespace E2E.Tests.Services.MapEvents;
 public class CaptureEnemyOptionTests : MapEventTestBase
 {
     private const string CaptureOption = "capture_the_enemy";
+    private const int OwnGrain = 3;
 
     public CaptureEnemyOptionTests(ITestOutputHelper output) : base(output) { }
 
@@ -167,6 +168,64 @@ public class CaptureEnemyOptionTests : MapEventTestBase
 
         ReceiveWinWithOnePrisoner(client, context);
 
+        AssertPrisonersThenClosed(client);
+    }
+
+    /// <summary>
+    /// A winner who left the mission before the server concluded is still in the talk with the lord they helped. No screen
+    /// showed their own loot yet, so they get the server's set in its place.
+    /// </summary>
+    [Fact]
+    public void WinnerStillInTheVictoryTalk_GetsTheServersLootInstead()
+    {
+        var (client, context) = SeatAttackerAgainstWoundedEnemy();
+        AddMapState(client);
+        SetOwnLoot(client, PlayerEncounterState.PlayerVictory);
+
+        ReceiveWinWithOnePrisoner(client, context);
+
+        client.Call(() => Assert.Empty(PlayerEncounter.Current.RosterToReceiveLootItems), MapEventDisabledMethods);
+        AssertPrisonersThenClosed(client);
+    }
+
+    /// <summary>
+    /// A winner who left the mission before the server concluded is already on their own loot, so they keep it and the
+    /// server's results must not add a second set.
+    /// </summary>
+    [Fact]
+    public void WinnerAlreadyOnTheirOwnLoot_KeepsItAndGetsNoSecondSet()
+    {
+        var (client, context) = SeatAttackerAgainstWoundedEnemy();
+        AddMapState(client);
+        SetOwnLoot(client, PlayerEncounterState.LootInventory);
+
+        ReceiveWinWithOnePrisoner(client, context);
+
+        client.Call(() =>
+        {
+            var encounter = PlayerEncounter.Current;
+            Assert.NotNull(encounter);
+            Assert.Equal(PlayerEncounterState.LootInventory, encounter.EncounterState);
+            Assert.Equal(OwnGrain, Assert.Single(encounter.RosterToReceiveLootItems).Amount);
+            Assert.Equal(0, encounter.RosterToReceiveLootPrisoners.TotalManCount);
+        }, MapEventDisabledMethods);
+    }
+
+    /// <summary>Puts the client on a result step with loot it generated itself.</summary>
+    private void SetOwnLoot(EnvironmentInstance client, PlayerEncounterState step)
+    {
+        client.Call(() =>
+        {
+            using (new AllowedThread())
+            {
+                PlayerEncounter.Current.EncounterState = step;
+                PlayerEncounter.Current.RosterToReceiveLootItems.AddToCounts(DefaultItems.Grain, OwnGrain);
+            }
+        }, MapEventDisabledMethods);
+    }
+
+    private void AssertPrisonersThenClosed(EnvironmentInstance client)
+    {
         RunOnTheMap(client, (states, mapState) =>
         {
             mapState.OnMapModeTick(0.1f);
@@ -175,29 +234,6 @@ public class CaptureEnemyOptionTests : MapEventTestBase
 
             states._gameStates.RemoveAt(states._gameStates.Count - 1);
             mapState.OnMapModeTick(0.1f);
-            Assert.Null(PlayerEncounter.Current);
-        });
-    }
-
-    /// <summary>
-    /// A winner who left the mission before the server concluded is already on their own loot, so the server's results
-    /// must not open a second set.
-    /// </summary>
-    [Theory]
-    [InlineData(PlayerEncounterState.PlayerVictory)]
-    [InlineData(PlayerEncounterState.LootInventory)]
-    public void WinnerAlreadyOnTheirOwnLoot_GetsNoSecondSet(PlayerEncounterState ownStep)
-    {
-        var (client, context) = SeatAttackerAgainstWoundedEnemy();
-        AddMapState(client);
-        client.Call(() => PlayerEncounter.Current.EncounterState = ownStep, MapEventDisabledMethods);
-
-        ReceiveWinWithOnePrisoner(client, context);
-
-        RunOnTheMap(client, (states, mapState) =>
-        {
-            mapState.OnMapModeTick(0.1f);
-            Assert.Same(mapState, states.ActiveState);
             Assert.Null(PlayerEncounter.Current);
         });
     }
