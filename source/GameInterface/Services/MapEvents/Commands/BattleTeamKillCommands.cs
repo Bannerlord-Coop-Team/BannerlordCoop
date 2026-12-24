@@ -412,6 +412,8 @@ internal class BattleTeamKillCommands
                 return Failed(CommandHelpers.FormatException("Kill enemy", ex));
             }
 
+            if (agent.IsActive())
+                return Failed($"Enemy agent is still alive, its owner has to kill it: {agent.Name}");
             return Succeeded($"Killed enemy agent: {agent.Name}");
         }
     }
