@@ -8,6 +8,7 @@ using GameInterface.Registry.Messages;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using GameInterface.Services.Players.Messages;
 using GameInterface.Services.Save.Messages;
 using Serilog;
 using System;
@@ -31,6 +32,8 @@ internal class SaveGameHandler : IHandler
     private readonly INetwork network;
     private readonly ISavedPlayerRegistrationSelector registrationSelector;
     private readonly HashSet<object> activeSaveSources = new HashSet<object>();
+
+    private Player[] pendingPlayers;
 
     public SaveGameHandler(
         IMessageBroker messageBroker,
@@ -162,7 +165,7 @@ internal class SaveGameHandler : IHandler
             loaded?.CampaignId);
 
         coopSessionProvider.CoopSession = savedSession;
-        coopSessionProvider.PendingPlayerRegistrations = savedSession.Players;
+        pendingPlayers = savedSession.Players;
     }
 
     // Object ids like Hero_Player repeat across campaigns, so a row from another campaign's sidecar
@@ -196,7 +199,9 @@ internal class SaveGameHandler : IHandler
 
     private void Handle_AllGameObjectsRegistered(MessagePayload<AllGameObjectsRegistered> obj)
     {
-        var players = coopSessionProvider.PendingPlayerRegistrations;
+        var players = pendingPlayers;
+        pendingPlayers = null;
+        // Hosting a new campaign never loads a save, so there are no rows to restore.
         if (players == null) return;
 
         try
@@ -213,11 +218,9 @@ internal class SaveGameHandler : IHandler
         }
         finally
         {
-            // After registration only the live registry can protect a party, even if a saved row was refused.
-            coopSessionProvider.PendingPlayerRegistrations = null;
+            // Saved parties can't be disbanded until this is published, so a failed restore publishes it too.
+            messageBroker.Publish(this, new SavedPlayerRegistrationsRestored());
         }
-
-        messageBroker.Publish(this, new SavedPlayerRegistrationsRestored());
     }
 
     private bool TryRestoreRow(Player player, out Player registration)
