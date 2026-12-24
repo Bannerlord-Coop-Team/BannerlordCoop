@@ -56,6 +56,7 @@ public class MissionModule : Module
     internal const string WeaponPickupPatchCategory = "CoopWeaponPickupPatches";
     internal const string StationUsePatchCategory = "CoopStationUsePatches";
     internal const string HideoutPatchCategory = "CoopHideoutPatches";
+    internal const string PuppetDeathPatchCategory = "CoopPuppetDeathPatches";
 
     protected override void Load(ContainerBuilder builder)
     {
@@ -392,5 +393,8 @@ public class MissionModule : Module
         yield return new HarmonyPatchCategoryRegistration(
             typeof(ReplicatedPilotPointPatch).Assembly,
             StationUsePatchCategory);
+        yield return new HarmonyPatchCategoryRegistration(
+            typeof(PuppetDeathPatch).Assembly,
+            PuppetDeathPatchCategory);
     }
 }
