@@ -21,6 +21,7 @@ using Serilog.Events;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -34,7 +35,7 @@ using Quest = TaleWorlds.CampaignSystem.Issues.LandlordTrainingForRetainersIssue
 namespace E2E.Tests.Services.Issues;
 
 /// <summary>
-/// The server lends the recruits and grain and runs the owner's choices; the owner's client starts the quest, locks both troop types and logs progress.
+/// The server lends the troops and grain and decides every ending; the owner's client runs the quest, its journal and its popup.
 /// </summary>
 public class LandlordTrainingForRetainersTests : IDisposable
 {
@@ -435,30 +436,24 @@ public class LandlordTrainingForRetainersTests : IDisposable
         Assert.Equal(0, quest.RelationshipChangeWithQuestGiver);
     }
 
-    [Fact]
-    public void TheOwnersClientFindingEveryBorrowedTroopGone_HasTheServerFailTheQuest()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASettlementLeaveAppliedOnTheOwnersClient_NeitherFailsTheQuestThereNorOpensThePopup(bool onlyVeteransLeft)
     {
-        RequestAccept(Owner, Difficulty);
-        ChangeOwnerTroops(recruitId, -BorrowedTroops);
+        // Otherwise the borrowed troops have not reached the owner's client yet
+        if (onlyVeteransLeft)
+        {
+            RequestAccept(Owner, Difficulty);
+            Train(BorrowedTroops);
+        }
+
         var quest = StartOnOwner();
-        using var endings = RecordEndings();
-
-        Owner.Call(() => quest.HourlyTick(), CharacterLinks);
-
-        var request = Assert.Single(Owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
-        Assert.Equal((byte)LandlordTrainingForRetainersBranch.TroopsLost, request.Proof);
-        Assert.Equal(new[] { nameof(QuestBase.CompleteQuestWithFail) }, endings.CallsFor(Server));
-        Assert.Equal(0, quest.RelationshipChangeWithQuestGiver);
-    }
-
-    [Fact]
-    public void ASettlementLeaveAppliedOnTheOwnersClient_BeforeItsTroopsArrive_DoesNotFailTheQuestThere()
-    {
-        var quest = StartOnOwner();
+        using var inquiries = new InquiryRecorder();
 
         Owner.Call(() =>
         {
-            // A client applies the server's settlement leaves under AllowedThread, and vanilla's listener looks for lost troops on each
+            // A client applies the server's settlement leaves under AllowedThread, and vanilla's listener checks the troops on each
             using (new AllowedThread())
             {
                 quest.OnSettlementLeft(null, null);
@@ -467,6 +462,7 @@ public class LandlordTrainingForRetainersTests : IDisposable
 
         Assert.Empty(Owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
         Assert.Equal(0, quest.RelationshipChangeWithQuestGiver);
+        Assert.Empty(inquiries.Shown);
     }
 
     // Vanilla's endings are recorded and skipped, so a test sees what the choice decided without the quest's cleanup
@@ -872,7 +868,161 @@ public class LandlordTrainingForRetainersTests : IDisposable
     // The hours of the owner's client, and a timeout, which the server decides as the owner
 
     [Fact]
-    public void WhenTimeIsUp_WithAVeteranInTheParty_TheQuestStaysOpenUntilItIsGone()
+    public void AnHourOnTheOwnersClient_ShowsTheVeteransInItsPartyAsProgress()
+    {
+        RequestAccept(Owner, Difficulty);
+        var quest = StartOnOwner();
+        Train(4);
+        using var inquiries = new InquiryRecorder();
+
+        TickOwner();
+        Assert.Equal(4, quest._playerStartsQuestLog.CurrentProgress);
+
+        ChangeOwnerTroops(veteranId, -1);
+        TickOwner();
+        Assert.Equal(3, quest._playerStartsQuestLog.CurrentProgress);
+        // Recruits are left to train, so there is no choice to offer yet
+        Assert.Empty(inquiries.Shown);
+    }
+
+    [Fact]
+    public void AnHourBeforeTheBorrowedTroopsArrive_LeavesTheQuestRunning()
+    {
+        // The accept reaches the owner's client at once, and the troops with the server's next roster update
+        Server.SimulateMessage(Owner.NetPeer,
+            new RequestQuestSolutionAccept(scenario.NotableId, QuestScenario.IssueId, Difficulty, Array.Empty<byte>()));
+        var quest = StartOnOwner();
+        Assert.Equal(0, TroopsIn(Owner, recruitId, scenario.OwnerPartyId));
+
+        TickOwner();
+
+        // The server lent the troops with the accept, so its own count refuses the request
+        Assert.Single(Owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
+        Assert.True(scenario.QuestOf(Server).IsOngoing);
+        Assert.True(quest.IsOngoing);
+        Assert.Equal(BorrowedTroops, TroopsIn(Owner, recruitId, scenario.OwnerPartyId));
+    }
+
+    [Theory]
+    [InlineData("battle")]
+    [InlineData("captivity")]
+    [InlineData("party screen")]
+    public void LosingEveryBorrowedTroop_IsReportedOnce_AfterTheOwnersBattleCaptivityOrPartyScreen(string occupation)
+    {
+        RequestAccept(Owner, Difficulty);
+        var quest = StartOnOwner();
+        ChangeOwnerTroops(recruitId, -BorrowedTroops);
+        using var endings = RecordEndings();
+        SetOwnerOccupied(occupation, true);
+
+        TickOwner();
+
+        Assert.Empty(Owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
+
+        SetOwnerOccupied(occupation, false);
+        TickOwner();
+
+        var request = Assert.Single(Owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
+        Assert.Equal((byte)LandlordTrainingForRetainersBranch.TroopsLost, request.Proof);
+        Assert.Equal(new[] { nameof(QuestBase.CompleteQuestWithFail) }, endings.CallsFor(Server));
+        Assert.Equal(0, quest.RelationshipChangeWithQuestGiver);
+    }
+
+    [Fact]
+    public void WithOnlyVeteransLeft_TheOwnerIsOfferedTheChoiceOnce_AndAgainAfterTheServerRefusedIt()
+    {
+        RequestAccept(Owner, Difficulty);
+        Train(BorrowedTroops);
+        StartOnOwner();
+        using var inquiries = new InquiryRecorder();
+
+        TickOwner();
+        TickOwner();
+        TickOwner();
+
+        var popup = Assert.Single(inquiries.Shown);
+
+        // The server already has the owner's party in a battle
+        SetOwnerInBattle(Server, true);
+        Owner.Call(() =>
+        {
+            popup.AffirmativeAction();
+            InformationManager.HideInquiry();
+        }, CharacterLinks);
+        SetOwnerInBattle(Server, false);
+        TickOwner();
+        TickOwner();
+
+        Assert.Single(Owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
+        Assert.True(scenario.QuestOf(Server).IsOngoing);
+        Assert.Equal(2, inquiries.Shown.Count);
+    }
+
+    [Fact]
+    public void WithOnlyVeteransLeft_TheChoiceWaitsForTheConversationAndTheOpenScreenToEnd()
+    {
+        RequestAccept(Owner, Difficulty);
+        Train(BorrowedTroops);
+        StartOnOwner();
+        using var inquiries = new InquiryRecorder();
+
+        Owner.Call(() => Campaign.Current.ConversationManager.IsConversationInProgress = true);
+        TickOwner();
+        Owner.Call(() => Campaign.Current.ConversationManager.IsConversationInProgress = false);
+        SetScreenOpen<InventoryState>(true);
+        TickOwner();
+
+        Assert.Empty(inquiries.Shown);
+
+        SetScreenOpen<InventoryState>(false);
+        TickOwner();
+
+        Assert.Single(inquiries.Shown);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWarOrALostConnection_TakesTheQuestsPopupOffTheOwnersScreen_AndLeavesOtherPopupsAlone(bool connectionLost)
+    {
+        var urgent = new InquiryData("Urgent", "", true, false, "", "", null, null);
+        var waiting = new InquiryData("Waiting", "", true, false, "", "", null, null);
+        RequestAccept(Owner, Difficulty);
+        Train(BorrowedTroops);
+        var quest = StartOnOwner();
+        using var inquiries = new InquiryRecorder();
+        TickOwner();
+        var popup = Assert.Single(inquiries.Shown);
+
+        inquiries.TickManager(Owner, popup);
+        Assert.True(inquiries.OnScreen);
+
+        if (connectionLost)
+        {
+            inquiries.OnMainMenu = true;
+            inquiries.TickManager(Owner, popup);
+            Assert.False(inquiries.OnScreen);
+            inquiries.OnMainMenu = false;
+
+            // The next campaign doesn't have the quest, and nothing ended it
+            Owner.Call(() => Campaign.Current.QuestManager.OnQuestFinalized(quest));
+            Assert.True(quest.IsOngoing);
+        }
+        else
+        {
+            DeclareWarOnTheGiver(QuestScenario.ControllerB);
+        }
+
+        // An urgent popup had pushed the quest's own back into the queue
+        Assert.Same(waiting, Assert.Single(inquiries.TickManager(Owner, urgent, popup, waiting)));
+        Assert.True(inquiries.OnScreen);
+
+        inquiries.TickManager(Owner, popup);
+        Assert.False(inquiries.OnScreen);
+    }
+
+    [Fact]
+    public void WhenTimeIsUp_WithAVeteranInTheParty_OnlyTheOwnersClientOffersTheChoice_AndTheQuestStaysOpenUntilItIsGone()
     {
         RequestAccept(Owner, Difficulty);
         Train(1);
@@ -881,7 +1031,7 @@ public class LandlordTrainingForRetainersTests : IDisposable
 
         TickOwner();
 
-        Assert.Empty(inquiries.Shown);
+        Assert.Single(inquiries.Shown);
         Assert.Equal(IssueOutcome.QuestTimeOut, Assert.Single(Owner.NetworkSentMessages.GetMessages<RequestQuestOutcome>()).Outcome);
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
         Assert.Equal(BorrowedTroops - 1, TroopsIn(Server, recruitId, scenario.OwnerPartyId));
@@ -929,10 +1079,13 @@ public class LandlordTrainingForRetainersTests : IDisposable
         RequestAccept(Owner, Difficulty);
         StartOnOwner(overdue: true);
         SetOwnerInBattle(Server, true);
+        using var inquiries = new InquiryRecorder();
 
         TickOwner();
 
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        // Without a veteran there is nothing to send back or keep
+        Assert.Empty(inquiries.Shown);
 
         SetOwnerInBattle(Server, false);
         TickOwner();
@@ -940,7 +1093,7 @@ public class LandlordTrainingForRetainersTests : IDisposable
         Assert.Equal(IssueOutcome.QuestTimeOut, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
-    // The quest the owner's client started when its player accepted, due as given instead of at the test quest's zero
+    // The quest the owner's client started when its player accepted, on the map, due as given instead of at the test quest's zero
     private Quest StartOnOwner(bool overdue = false)
     {
         var quest = (Quest)scenario.AttachQuest(Owner, NewQuest);
@@ -953,6 +1106,7 @@ public class LandlordTrainingForRetainersTests : IDisposable
                 quest.QuestDueTime = overdue ? CampaignTime.Now - CampaignTime.Hours(1) : CampaignTime.Never;
             }
         });
+        SetScreenOpen<MapState>(true);
 
         return quest;
     }
@@ -975,6 +1129,33 @@ public class LandlordTrainingForRetainersTests : IDisposable
             {
                 instance.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).Party._mapEventSide = inBattle ? side : null;
             }
+        });
+    }
+
+    private void SetOwnerOccupied(string occupation, bool occupied)
+    {
+        switch (occupation)
+        {
+            case "battle":
+                SetOwnerInBattle(Owner, occupied);
+                break;
+            case "captivity":
+                Owner.Call(() => Hero.MainHero._heroState = occupied ? Hero.CharacterStates.Prisoner : Hero.CharacterStates.Active);
+                break;
+            case "party screen":
+                SetScreenOpen<PartyState>(occupied);
+                break;
+        }
+    }
+
+    // Puts a game state on top of the owner's client's others, or takes the top one away, without loading its screen
+    private void SetScreenOpen<T>(bool open) where T : TaleWorlds.Core.GameState, new()
+    {
+        Owner.Call(() =>
+        {
+            var states = Game.Current.GameStateManager._gameStates;
+            if (open) states.Add(Game.Current.GameStateManager.CreateState<T>());
+            else states.RemoveAt(states.Count - 1);
         });
     }
 

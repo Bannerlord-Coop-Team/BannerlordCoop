@@ -89,6 +89,7 @@ internal class IssuesModule : Module
             .As<ILandLordCompanyOfTroubleMercenaries>()
             .InstancePerDependency();
         builder.RegisterType<LandlordTrainingForRetainersService>().As<ILandlordTrainingForRetainersService>().SingleInstance();
+        builder.RegisterType<LandlordTrainingForRetainersHourlyTick>().As<ILandlordTrainingForRetainersHourlyTick>().InstancePerDependency();
         builder.RegisterType<EscortProgress>().As<IEscortProgress>().InstancePerDependency();
         builder.RegisterType<QuestEventRelay>().As<IQuestEventRelay>().InstancePerDependency();
         builder.RegisterType<VillageNeedsToolsService>().As<IVillageNeedsToolsService>().InstancePerDependency();

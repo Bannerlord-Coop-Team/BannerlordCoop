@@ -1,6 +1,4 @@
-﻿using Common;
-using Common.Util;
-using GameInterface.Services.Issues.Framework.Interface;
+﻿using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using Quest = TaleWorlds.CampaignSystem.Issues.LandlordTrainingForRetainersIssueBehavior.LandlordTrainingForRetainersIssueQuest;
 
@@ -23,16 +21,7 @@ internal class LandlordTrainingForRetainersBranchPatches
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.Fail))]
     [HarmonyPrefix]
-    private static bool TroopsLostPrefix(Quest __instance)
-    {
-        // A client applies each replicated settlement leave under AllowedThread, where vanilla's lost troops check would run Fail locally
-        if (ModInformation.IsClient && AllowedThread.IsThisThreadAllowed())
-        {
-            return false;
-        }
-
-        return BeforeBranch(__instance, LandlordTrainingForRetainersBranch.TroopsLost);
-    }
+    private static bool TroopsLostPrefix(Quest __instance) => BeforeBranch(__instance, LandlordTrainingForRetainersBranch.TroopsLost);
 
     private static bool BeforeBranch(Quest quest, LandlordTrainingForRetainersBranch branch)
     {

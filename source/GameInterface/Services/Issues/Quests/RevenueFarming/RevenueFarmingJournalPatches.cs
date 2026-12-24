@@ -2,10 +2,10 @@
 using HarmonyLib;
 using GameInterface.Policies;
 using GameInterface.Services.Settlements.Interfaces;
+using GameInterface.Utils;
 using Helpers;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameState;
@@ -89,10 +89,7 @@ internal class RevenueFarmingPaymentInquiryCleanupPatch
     private static void Prefix(object ____activeQueryData, ref Queue<Tuple<Type, object, bool, bool>> ____inquiryQueue)
     {
         if (ModInformation.IsServer || !ContainerProvider.TryResolve<IRevenueFarmingSessionStore>(out var sessions)) return;
-        if (____inquiryQueue.Any(item => IsClosedPayment(item.Item2, sessions)))
-            ____inquiryQueue = new Queue<Tuple<Type, object, bool, bool>>(
-                ____inquiryQueue.Where(item => !IsClosedPayment(item.Item2, sessions)));
-        if (IsClosedPayment(____activeQueryData, sessions)) InformationManager.HideInquiry();
+        InquiryCleanup.Close(____activeQueryData, ref ____inquiryQueue, data => IsClosedPayment(data, sessions));
     }
 
     private static bool IsClosedPayment(object data, IRevenueFarmingSessionStore sessions) =>

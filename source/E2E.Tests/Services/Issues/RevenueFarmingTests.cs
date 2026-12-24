@@ -802,6 +802,30 @@ public sealed class RevenueFarmingTests : IDisposable
     }
 
     [Fact]
+    public void PayingTheDemandTakesItsPopupOffTheOwnersScreenAndLeavesOtherPopupsAlone()
+    {
+        Accept();
+        var quest = Quest(Client);
+        Server.Call(() => Quest(Server).QuestDueTime = new CampaignTime(Campaign.Current.MapTimeTracker.Now.NumTicks - CampaignTime.Days(1).NumTicks));
+        Tick();
+        // The menus recorder keeps vanilla from showing the demand, so it is built here with vanilla's answers
+        var demand = new InquiryData("Demand", "", true, true, "", "", quest.QuestCompletedWithSuccess, quest.QuestCompletedWithBetray);
+        var waiting = new InquiryData("Waiting", "", true, false, "", "", null, null);
+        using var inquiries = new InquiryRecorder();
+
+        Assert.Equal(new[] { demand, waiting }, inquiries.TickManager(Client, demand, demand, waiting));
+        Assert.True(inquiries.OnScreen);
+
+        Client.Call(() => quest.QuestCompletedWithSuccess());
+        environment.FlushCoalescer();
+
+        Assert.Same(waiting, Assert.Single(inquiries.TickManager(Client, waiting, demand, waiting)));
+        Assert.True(inquiries.OnScreen);
+        inquiries.TickManager(Client, demand);
+        Assert.False(inquiries.OnScreen);
+    }
+
+    [Fact]
     public void DismissalAndReconnectDoNotLetTheSavedSessionClaimANewQuest()
     {
         Accept();
