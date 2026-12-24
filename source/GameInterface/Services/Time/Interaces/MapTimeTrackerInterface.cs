@@ -72,7 +72,7 @@ public interface IMapTimeTrackerInterface : IGameAbstraction
 /// <inheritdoc cref="IMapTimeTrackerInterface"/>
 internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
 {
-    private enum CampaignTimePacingState
+    internal enum CampaignTimePacingState
     {
         Normal,
         Slowing,
@@ -531,7 +531,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         return correctionTicks;
     }
 
-    private static CampaignTimePacingState DeterminePacingState(
+    internal static CampaignTimePacingState DeterminePacingState(
         long originalDeltaTicks,
         long correctedDeltaTicks,
         bool heartbeatStale)

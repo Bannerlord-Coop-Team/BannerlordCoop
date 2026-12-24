@@ -169,6 +169,18 @@ public class MapTimeTrackerInterfaceTests
         Assert.Equal(expectedCorrection, tracker.GetTickCorrection(40L, 0.05f));
     }
 
+    [Theory]
+    [InlineData(3L, true)]
+    [InlineData(4L, false)]
+    public void DeterminePacingState_BelowTenPercentSpeedCountsAsPaused(long correctedDeltaTicks, bool paused)
+    {
+        var expected = paused
+            ? MapTimeTrackerInterface.CampaignTimePacingState.PausedForServer
+            : MapTimeTrackerInterface.CampaignTimePacingState.Slowing;
+
+        Assert.Equal(expected, MapTimeTrackerInterface.DeterminePacingState(40L, correctedDeltaTicks, heartbeatStale: false));
+    }
+
     [Fact]
     public void PrepareCorrection_OneWayLatencyProjectsServerTimeForward()
     {
