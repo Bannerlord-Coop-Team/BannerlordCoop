@@ -1,13 +1,16 @@
 ﻿using Autofac;
 using Common.Logging;
 using Common.Util;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
+using GameInterface.Registry.Messages;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.LandlordTrainingForRetainers;
+using GameInterface.Services.MapEvents;
 using HarmonyLib;
 using Helpers;
 using SandBox.GauntletUI.Map;
@@ -508,6 +511,203 @@ public class LandlordTrainingForRetainersTests : IDisposable
         });
 
         return rewards;
+    }
+
+    // What a quest leaves behind when it ends
+
+    [Fact]
+    public void AQuestEnding_TurnsItsOwnBorrowedTroopsIntoNormalOnes_AndLeavesAnotherOwnersAlone()
+    {
+        var normalTroopId = GiveTheGiversCultureATroop();
+        var otherNotableId = scenario.AddIssue();
+        LeaveRoomFor(BorrowedTroops, scenario.OtherPartyId);
+        RequestAccept(Owner, Difficulty);
+        Server.SimulateMessage(scenario.ClientB.NetPeer, new RequestQuestSolutionAccept(
+            otherNotableId, $"{QuestScenario.IssueId}_{otherNotableId}", Difficulty, Array.Empty<byte>()));
+        Train(5);
+
+        RequestChoice(LandlordTrainingForRetainersBranch.TroopsKept);
+
+        Assert.Equal(BorrowedTroops, TroopsIn(Server, normalTroopId, scenario.OwnerPartyId));
+        Assert.Equal(BorrowedTroops, TroopsIn(Server, recruitId, scenario.OtherPartyId));
+    }
+
+    [Fact]
+    public void ARefusedAccept_CancellingTheStrayQuestOnThatClient_LeavesTheWinnersBorrowedTroops()
+    {
+        LeaveRoomFor(BorrowedTroops, scenario.OtherPartyId);
+        RequestAccept(scenario.ClientB, Difficulty);
+        var quest = (Quest)scenario.AttachQuest(Owner, NewQuest);
+        quest._taskList = new MBList<QuestTaskBase>();
+        AcceptOnOwner(quest);
+
+        RequestAccept(Owner, Difficulty);
+
+        Assert.True(quest.IsFinalized);
+        Assert.Equal(BorrowedTroops, TroopsIn(Owner, recruitId, scenario.OtherPartyId));
+    }
+
+    [Fact]
+    public void DismissingAQuestNobodyOwns_TakesTheBorrowedTroopsBack()
+    {
+        RequestAccept(Owner, Difficulty);
+
+        EndQuest(Dismissal);
+
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        Assert.Equal(0, TroopsIn(Server, recruitId, scenario.OwnerPartyId));
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    // Without a party to take them back from, they are only turned into normal ones
+    [InlineData(false, BorrowedTroops)]
+    public void CancellingTheQuest_WhileItsOwnerIsHeldPrisoner_StillEndsItAndLeavesNoBorrowedTroops(bool partyRegistered, int normalTroops)
+    {
+        var normalTroopId = GiveTheGiversCultureATroop();
+        RequestAccept(Owner, Difficulty);
+        MobileParty ownerParty = null!;
+        Server.Call(() =>
+        {
+            var owner = Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+            ownerParty = owner.PartyBelongedTo;
+            QuestScenario.CaptureOwner(Server, owner, Server.GetRegisteredObject<MobileParty>(scenario.OtherPartyId), partyRegistered);
+        });
+
+        EndQuest(nameof(QuestBase.CompleteQuestWithCancel));
+
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        Server.Call(() =>
+        {
+            Assert.Equal(0, ownerParty.MemberRoster.GetTroopCount(Server.GetRegisteredObject<CharacterObject>(recruitId)));
+            Assert.Equal(normalTroops, ownerParty.MemberRoster.GetTroopCount(Server.GetRegisteredObject<CharacterObject>(normalTroopId)));
+        });
+    }
+
+    [Theory]
+    [InlineData(nameof(QuestBase.CompleteQuestWithCancel), 0)]
+    [InlineData(nameof(QuestBase.CompleteQuestWithFail), BorrowedTroops)]
+    [InlineData(Dismissal, 0)]
+    public void AQuestEndingDuringItsOwnersBattle_LeavesTheBorrowedTroopsInPlaceUntilTheBattleIsOver(string ending, int troopsKept)
+    {
+        var normalTroopId = GiveTheGiversCultureATroop();
+        RequestAccept(Owner, Difficulty);
+        var battle = StartBattle(normalTroopId);
+
+        EndQuest(ending);
+
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.Equal(BorrowedTroops, TroopsIn(Server, recruitId, scenario.OwnerPartyId));
+
+        EndBattle(battle, prisonerId: recruitId);
+
+        Assert.Equal(0, TroopsIn(Server, recruitId, scenario.OwnerPartyId));
+        Assert.Equal(troopsKept, TroopsIn(Server, normalTroopId, scenario.OwnerPartyId));
+    }
+
+    [Theory]
+    [InlineData(null, nameof(QuestBase.CompleteQuestWithCancel), 0)]
+    [InlineData(Dismissal, nameof(QuestBase.CompleteQuestWithFail), BorrowedTroops)]
+    public void TwoOwnersQuestsEndingInOneBattle_EachDecideOnlyAboutTheirOwnOwnersTroops(string? otherEnding, string ending, int troopsKept)
+    {
+        var otherNotableId = scenario.AddIssue();
+        var normalTroopId = GiveTheGiversCultureATroop(scenario.NotableId, otherNotableId);
+        LeaveRoomFor(BorrowedTroops, scenario.OtherPartyId);
+        RequestAccept(Owner, Difficulty);
+        Server.SimulateMessage(scenario.ClientB.NetPeer, new RequestQuestSolutionAccept(
+            otherNotableId, $"{QuestScenario.IssueId}_{otherNotableId}", Difficulty, Array.Empty<byte>()));
+        var battle = StartBattle(normalTroopId, scenario.OtherPartyId);
+
+        if (otherEnding != null) EndQuest(otherEnding, otherNotableId);
+        // Ends every quest that still has an owner
+        EndQuest(ending);
+        EndBattle(battle);
+
+        Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>().Count());
+        Assert.Equal(0, TroopsIn(Server, recruitId, scenario.OwnerPartyId));
+        Assert.Equal(troopsKept, TroopsIn(Server, normalTroopId, scenario.OwnerPartyId));
+        Assert.Equal(0, TroopsIn(Server, recruitId, scenario.OtherPartyId));
+        Assert.Equal(0, TroopsIn(Server, normalTroopId, scenario.OtherPartyId));
+    }
+
+    // The owner's party, and an ally's, against a party of one
+    private MapEvent StartBattle(string enemyTroopId, string? allyPartyId = null)
+    {
+        var enemyPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        MapEvent battle = null!;
+
+        Server.Call(() =>
+        {
+            var enemy = Server.GetRegisteredObject<MobileParty>(enemyPartyId);
+            enemy.MemberRoster.AddToCounts(Server.GetRegisteredObject<CharacterObject>(enemyTroopId), 1);
+            battle = MapEventBattleFactory.CreateMapEvent(
+                Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).Party, enemy.Party, default);
+            if (allyPartyId != null)
+            {
+                Server.GetRegisteredObject<MobileParty>(allyPartyId).Party.MapEventSide = battle.AttackerSide;
+            }
+        });
+
+        return battle;
+    }
+
+    // Ends the battle, after which no prisoner the enemy took in it is a borrowed troop any more
+    private void EndBattle(MapEvent battle, string? prisonerId = null)
+    {
+        Server.Call(() =>
+        {
+            var enemy = battle.DefenderSide.LeaderParty;
+            var prisoner = prisonerId == null ? null : Server.GetRegisteredObject<CharacterObject>(prisonerId);
+            if (prisoner != null) enemy.PrisonRoster.AddToCounts(prisoner, 1);
+
+            battle.FinalizeEvent();
+
+            if (prisoner != null) Assert.Equal(0, enemy.PrisonRoster.GetTroopCount(prisoner));
+        }, new[] { AccessTools.Method(typeof(MapEvent), nameof(MapEvent.MovePartyToSuitablePositionOnMapEventFinalize)) });
+    }
+
+    private const string Dismissal = "dismissal";
+
+    // Ends the quest on the server, as its owner or, for a dismissal, with nobody owning it
+    private void EndQuest(string ending, string? dismissedNotableId = null)
+    {
+        Server.Call(() =>
+        {
+            switch (ending)
+            {
+                case nameof(QuestBase.CompleteQuestWithCancel):
+                    Server.Resolve<IOutcomeDispatcher>().RunAsOwners<Quest>(quest => quest.CompleteQuestWithCancel());
+                    break;
+                case nameof(QuestBase.CompleteQuestWithFail):
+                    Server.Resolve<IOutcomeDispatcher>().RunAsOwners<Quest>(quest => quest.CompleteQuestWithFail());
+                    break;
+                case Dismissal:
+                    // A restarted server no longer knows who owned the quest, and dismisses it
+                    Server.Resolve<IIssueOwnershipRegistry>().Remove(dismissedNotableId ?? scenario.NotableId);
+                    Server.Resolve<IMessageBroker>().Publish(this, new AllGameObjectsRegistered());
+                    break;
+            }
+        }, CharacterLinks);
+    }
+
+    // Vanilla turns what a quest leaves behind into the troops of the giver's culture, and a test giver's culture has none
+    private string GiveTheGiversCultureATroop(params string[] notableIds)
+    {
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+
+        Server.Call(() =>
+        {
+            foreach (var notableId in notableIds.DefaultIfEmpty(scenario.NotableId))
+            {
+                var culture = Server.GetRegisteredObject<Hero>(notableId).Culture;
+                using (new AllowedThread())
+                {
+                    culture.BasicTroop = culture.EliteBasicTroop = Server.GetRegisteredObject<CharacterObject>(troopId);
+                }
+            }
+        });
+
+        return troopId;
     }
 
     // Stands in for the quest's own descriptor, which would turn the quest on in game

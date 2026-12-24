@@ -24,9 +24,7 @@ internal class LandlordTrainingForRetainersFinalizationProofStrategy : IFinaliza
             return false;
         }
 
-        // The server's quest never ran QuestAcceptedConsequences, so the troop types vanilla's endings read are still null
-        trainingQuest._questGivenChar = MBObjectManager.Instance.GetObject<CharacterObject>(LandlordTrainingForRetainersTroopIds.Recruit);
-        trainingQuest._questTargetChar = MBObjectManager.Instance.GetObject<CharacterObject>(LandlordTrainingForRetainersTroopIds.Veteran);
+        SetTroopTypes(trainingQuest);
 
         if (!CanRun(trainingQuest, branch))
         {
@@ -47,6 +45,13 @@ internal class LandlordTrainingForRetainersFinalizationProofStrategy : IFinaliza
         }
 
         return true;
+    }
+
+    // The server's quest never ran QuestAcceptedConsequences, so the troop types vanilla's endings read are still null
+    public void SetTroopTypes(Quest quest)
+    {
+        quest._questGivenChar = MBObjectManager.Instance.GetObject<CharacterObject>(LandlordTrainingForRetainersTroopIds.Recruit);
+        quest._questTargetChar = MBObjectManager.Instance.GetObject<CharacterObject>(LandlordTrainingForRetainersTroopIds.Veteran);
     }
 
     private static bool CanRun(Quest quest, LandlordTrainingForRetainersBranch branch)
