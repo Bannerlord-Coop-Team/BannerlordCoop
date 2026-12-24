@@ -1,7 +1,7 @@
 ﻿using Coop.Api.Messaging;
 using GameInterface.CoopSessionData;
-using GameInterface.Registry.Messages;
 using GameInterface.Services.Heroes.Messages;
+using GameInterface.Services.Players.Messages;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
@@ -29,13 +29,13 @@ internal class SavedPlayerPartyMatcher : ISavedPlayerPartyMatcher, IHandler
         this.coopSessionProvider = coopSessionProvider;
 
         messageBroker.Subscribe<GameLoaded>(Handle_GameLoaded);
-        messageBroker.Subscribe<AllGameObjectsRegistered>(Handle_AllGameObjectsRegistered);
+        messageBroker.Subscribe<SavedPlayerRegistrationsRestored>(Handle_SavedPlayerRegistrationsRestored);
     }
 
     public void Dispose()
     {
         messageBroker.Unsubscribe<GameLoaded>(Handle_GameLoaded);
-        messageBroker.Unsubscribe<AllGameObjectsRegistered>(Handle_AllGameObjectsRegistered);
+        messageBroker.Unsubscribe<SavedPlayerRegistrationsRestored>(Handle_SavedPlayerRegistrationsRestored);
     }
 
     private void Handle_GameLoaded(MessagePayload<GameLoaded> payload)
@@ -43,10 +43,9 @@ internal class SavedPlayerPartyMatcher : ISavedPlayerPartyMatcher, IHandler
         registrationsPending = true;
     }
 
-    private void Handle_AllGameObjectsRegistered(MessagePayload<AllGameObjectsRegistered> payload)
+    private void Handle_SavedPlayerRegistrationsRestored(MessagePayload<SavedPlayerRegistrationsRestored> payload)
     {
-        // SaveGameHandler registers the saved players on this same message, so from here only the player
-        // registry protects a party, even if a saved row was refused.
+        // From here only the player registry protects a party, even if a saved row was refused.
         registrationsPending = false;
     }
 

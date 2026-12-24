@@ -10,6 +10,7 @@ using GameInterface.Services.Clans;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using GameInterface.Services.Players.Messages;
 using GameInterface.Services.Save.Messages;
 using Moq;
 using System;

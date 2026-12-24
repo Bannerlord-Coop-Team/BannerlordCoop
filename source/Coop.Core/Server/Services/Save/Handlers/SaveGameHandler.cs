@@ -8,6 +8,7 @@ using GameInterface.Registry.Messages;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using GameInterface.Services.Players.Messages;
 using GameInterface.Services.Save.Messages;
 using Serilog;
 using System;
@@ -31,6 +32,8 @@ internal class SaveGameHandler : IHandler
     private readonly INetwork network;
     private readonly ISavedPlayerRegistrationSelector registrationSelector;
     private readonly HashSet<object> activeSaveSources = new HashSet<object>();
+
+    private Player[] pendingPlayers;
 
     public SaveGameHandler(
         IMessageBroker messageBroker,
@@ -132,7 +135,6 @@ internal class SaveGameHandler : IHandler
         saveManager.SaveCoopSession(saveName, session);
     }
 
-    private ICoopSession savedSession;
     private void Handle_GameLoaded(MessagePayload<GameLoaded> obj)
     {
         // Drop the sidecar before the provider gets the session, so a detected mismatch leaves nothing
@@ -140,7 +142,7 @@ internal class SaveGameHandler : IHandler
         var loaded = DropIfFromAnotherCampaign(saveManager.LoadCoopSession(obj.What.SaveName), obj.What);
         var empty = CoopSession.Empty;
 
-        savedSession = new CoopSession(
+        var savedSession = new CoopSession(
             loaded?.UniqueGameId ?? obj.What.SaveName,
             loaded?.Players ?? empty.Players,
             loaded?.CraftingPlayerData ?? empty.CraftingPlayerData,
@@ -163,6 +165,7 @@ internal class SaveGameHandler : IHandler
             loaded?.CampaignId);
 
         coopSessionProvider.CoopSession = savedSession;
+        pendingPlayers = savedSession.Players;
     }
 
     // Object ids like Hero_Player repeat across campaigns, so a row from another campaign's sidecar
@@ -196,11 +199,12 @@ internal class SaveGameHandler : IHandler
 
     private void Handle_AllGameObjectsRegistered(MessagePayload<AllGameObjectsRegistered> obj)
     {
-        // savedSession is only set by GameLoaded; hosting a NEW campaign never loads a save, so
-        // there is no previous session (and no players) to restore.
-        if (savedSession?.Players == null) return;
+        var players = pendingPlayers;
+        pendingPlayers = null;
+        // Hosting a new campaign never loads a save, so there are no rows to restore.
+        if (players == null) return;
 
-        foreach (var player in registrationSelector.Select(savedSession.Players))
+        foreach (var player in registrationSelector.Select(players))
         {
             if (!TryRestoreRow(player, out var registration)) continue;
 
