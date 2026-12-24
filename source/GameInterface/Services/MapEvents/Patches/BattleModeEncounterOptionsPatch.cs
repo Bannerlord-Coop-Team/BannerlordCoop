@@ -28,9 +28,9 @@ namespace GameInterface.Services.MapEvents.Patches;
 /// auto-resolve (<see cref="BattleModeRegistry.IsSimulation"/>) the mission-start options grey out. The mode comes
 /// from the server's <see cref="Messages.Start.NetworkBattleModeSet"/>. The surrender option gets the inverse
 /// treatment: forced available for a defender that cannot fight (see <see cref="PostfixSurrenderCondition"/>) and
-/// refused while either mode owns the event. Abandon army is hidden while a destroyed battle waits for deferred
-/// encounter cleanup, and Attack greys out for a ship-less party in a naval battle; other options (join, regular
-/// leave, talk) are untouched.
+/// refused while either mode owns the event. "Capture the enemy." also greys out in either mode. Abandon army is
+/// hidden while a destroyed battle waits for deferred encounter cleanup, and Attack greys out for a ship-less party in
+/// a naval battle; other options (join, regular leave, talk) are untouched.
 /// </summary>
 /// <remarks>
 /// One shared postfix per option-condition in <see cref="MissionStartConditions"/> / <see cref="SimulationStartConditions"/> /
@@ -40,7 +40,7 @@ namespace GameInterface.Services.MapEvents.Patches;
 internal class BattleModeEncounterOptionsPatch
 {
     private static readonly ILogger Logger = LogManager.GetLogger<BattleModeEncounterOptionsPatch>();
-    private static readonly TextObject MissionUnderwayTooltip = new("{=str_coop_encounter_battle_underway}A battle is already underway.");
+    internal static readonly TextObject MissionUnderwayTooltip = new("{=str_coop_encounter_battle_underway}A battle is already underway.");
     private static readonly TextObject SimulationUnderwayTooltip = new("{=str_coop_encounter_simulation_underway}A battle simulation is already underway.");
     private static readonly TextObject EncounterUnavailableTooltip = new("{=str_coop_encounter_no_longer_available}The battle encounter is no longer available.");
     internal static readonly TextObject BattleNotReadyTooltip = new("{=str_coop_encounter_battle_not_ready}Waiting for the server to set up the battle.");
@@ -74,6 +74,9 @@ internal class BattleModeEncounterOptionsPatch
     private const string SurrenderCondition = "game_menu_encounter_surrender_on_condition"; // Surrender.
     private const string AbandonArmyCondition = "game_menu_encounter_abandon_army_on_condition"; // Abandon army.
 
+    // Ends the battle, so it is greyed in either mode.
+    private const string CaptureEnemyCondition = "game_menu_encounter_capture_the_enemy_on_condition"; // Capture the enemy.
+
     // Map events a greyed Surrender already waits on, so repeated menu refreshes queue one commit callback each.
     private static readonly ConditionalWeakTable<MapEvent, object> refreshQueued = new();
 
@@ -100,6 +103,10 @@ internal class BattleModeEncounterOptionsPatch
         var abandonArmy = AccessTools.Method(typeof(EncounterGameMenuBehavior), AbandonArmyCondition);
         if (abandonArmy != null)
             yield return abandonArmy;
+
+        var captureEnemy = AccessTools.Method(typeof(EncounterGameMenuBehavior), CaptureEnemyCondition);
+        if (captureEnemy != null)
+            yield return captureEnemy;
     }
 
     [HarmonyPrefix]
@@ -159,16 +166,16 @@ internal class BattleModeEncounterOptionsPatch
 
         if (!TryGetCurrentMapEventId(out var mapEventId)) return;
 
-        // Live mission underway → block starting a simulation.
-        if (SimulationStartConditions.Contains(name) && BattleModeRegistry.IsMission(mapEventId))
+        // Live mission underway → block starting a simulation or ending the battle.
+        if ((SimulationStartConditions.Contains(name) || name == CaptureEnemyCondition) && BattleModeRegistry.IsMission(mapEventId))
         {
             __0.IsEnabled = false;
             __0.Tooltip = MissionUnderwayTooltip;
             return;
         }
 
-        // Simulation underway → block starting a live mission.
-        if (MissionStartConditions.Contains(name) && BattleModeRegistry.IsSimulation(mapEventId))
+        // Simulation underway → block starting a live mission or ending the battle.
+        if ((MissionStartConditions.Contains(name) || name == CaptureEnemyCondition) && BattleModeRegistry.IsSimulation(mapEventId))
         {
             __0.IsEnabled = false;
             __0.Tooltip = SimulationUnderwayTooltip;

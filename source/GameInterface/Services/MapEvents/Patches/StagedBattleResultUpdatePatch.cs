@@ -35,17 +35,27 @@ internal static class StagedBattleResultUpdatePatch
     }
 
     // Whether a battle result encounter must stay open after its map event is destroyed: a battle that waits for server
-    // results on either side, a staged raid or siege capture result, or a siege assault defender.
+    // results on either side, a staged raid or siege capture result, a siege assault defender, or a win over parties
+    // whose loot is still to come.
     internal static bool HoldsBattleResultEncounter(PlayerEncounter encounter) =>
         encounter?._mapEvent is MapEvent mapEvent &&
         (mapEvent.WaitsForServerResults() ||
          KeepsStagedResultBattle(encounter) ||
-         (mapEvent.IsSiegeAssault && encounter.PlayerSide == BattleSideEnum.Defender)) &&
+         (mapEvent.IsSiegeAssault && encounter.PlayerSide == BattleSideEnum.Defender) ||
+         HasLootFromParties(encounter)) &&
         encounter.IsBattleResultEncounter();
 
     /// <summary>Whether a won raid simulation or a held siege capture still needs its battle at End.</summary>
     internal static bool KeepsStagedResultBattle(PlayerEncounter encounter) =>
         IsStagedRaidSimulationResult(encounter) || SiegeCaptureMenuHoldPatch.HoldsCaptureResult(encounter);
+
+    // A battle won from the encounter menu has no mission or simulation whose exit resumes the loot. The loser is staged
+    // straight to End, and an attack on a settlement keeps its own result flow.
+    private static bool HasLootFromParties(PlayerEncounter encounter) =>
+        encounter.BattleSimulation == null &&
+        encounter.EncounterState != PlayerEncounterState.End &&
+        !(encounter.PlayerSide == BattleSideEnum.Attacker &&
+          (encounter._mapEvent.IsSiegeAssault || encounter._mapEvent.IsVillageHostileAction()));
 
     private static bool IsStagedRaidSimulationResult(PlayerEncounter encounter) =>
         encounter?._mapEvent is MapEvent mapEvent &&

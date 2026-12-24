@@ -418,6 +418,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_education_stage_changed" text="由于一位父母的属性提升，{CHILD}的教育选项已改变，因此你的选择未被保存。你可以明天重新选择。" /> <!-- {CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow. -->
     <string id="str_coop_encounter_battle_not_ready" text="正在等待服务器布置战斗。" /> <!-- Waiting for the server to set up the battle. -->
     <string id="str_coop_encounter_battle_underway" text="一场战斗已在进行中。" /> <!-- A battle is already underway. -->
+    <string id="str_coop_encounter_enemy_can_fight" text="敌人仍能战斗。" /> <!-- The enemy can still fight. -->
     <string id="str_coop_encounter_no_longer_available" text="该战斗遭遇已不再可用。" /> <!-- The battle encounter is no longer available. -->
     <string id="str_coop_encounter_party_busy_with_player" text="另一名玩家正在与该部队互动，你无法与其互动" /> <!-- You cannot interact with the party while another player is interacting with it -->
     <string id="str_coop_encounter_player_unavailable" text="你现在无法与该玩家交谈" /> <!-- You cannot speak to this player right now -->

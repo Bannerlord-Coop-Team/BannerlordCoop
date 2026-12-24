@@ -418,6 +418,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_education_stage_changed" text="부모의 능력치가 올라 {CHILD}의 교육 선택지가 바뀌었기 때문에 선택이 저장되지 않았습니다. 내일 다시 선택할 수 있습니다." /> <!-- {CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow. -->
     <string id="str_coop_encounter_battle_not_ready" text="서버가 전투를 준비하기를 기다리는 중입니다." /> <!-- Waiting for the server to set up the battle. -->
     <string id="str_coop_encounter_battle_underway" text="이미 전투가 진행 중입니다." /> <!-- A battle is already underway. -->
+    <string id="str_coop_encounter_enemy_can_fight" text="적이 아직 싸울 수 있습니다." /> <!-- The enemy can still fight. -->
     <string id="str_coop_encounter_no_longer_available" text="전투 조우를 더 이상 사용할 수 없습니다." /> <!-- The battle encounter is no longer available. -->
     <string id="str_coop_encounter_party_busy_with_player" text="다른 플레이어가 상호작용 중인 부대와는 상호작용할 수 없습니다" /> <!-- You cannot interact with the party while another player is interacting with it -->
     <string id="str_coop_encounter_player_unavailable" text="지금은 이 플레이어와 대화할 수 없습니다" /> <!-- You cannot speak to this player right now -->
