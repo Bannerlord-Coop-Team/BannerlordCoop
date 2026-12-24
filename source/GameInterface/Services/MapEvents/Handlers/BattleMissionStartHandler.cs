@@ -448,7 +448,7 @@ internal class BattleMissionStartHandler : IHandler
         foreach (var participant in participants)
         {
             messageBroker.Publish(participant.Peer,
-                new BattleJoinAccepted(mapEventId, participant.ControllerId, Guid.NewGuid()));
+                new BattleJoinAccepted(mapEventId, participant.ControllerId, Guid.NewGuid(), missionStartSent: true));
         }
     }
 

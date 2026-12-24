@@ -45,8 +45,8 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly IStalledMapEventResolver stalledMapEventResolver;
     private readonly IServerMapEventFinalizer mapEventFinalizer;
     private readonly object pendingJoinersGate = new object();
-    private readonly Dictionary<string, Dictionary<Guid, (string ControllerId, NetPeer Peer, DateTime ExpiresUtc)>> pendingJoiners = new();
-    // Instances whose last member left; the mission claim ends once no accepted join is pending either.
+    private readonly Dictionary<string, Dictionary<Guid, (string ControllerId, NetPeer Peer, DateTime ExpiresUtc, bool MissionStartSent)>> pendingJoiners = new();
+    // Instances whose last member left; the mission claim ends once nobody the server sent into it is loading either.
     private readonly HashSet<string> emptiedInstances = new();
     private readonly Dictionary<string, DateTime> conclusionRetries = new();
     // When each kept host's battle stops waiting for members that never match its report (Q7).
@@ -228,11 +228,11 @@ public class ServerBattleCompletionHandler : IHandler
             bool hasPendingJoiners = HasPendingJoiners(instanceId);
             if (!missionManager.TryGetControllers(instanceId, out var currentMembers))
             {
+                if (!HasLoadingJoiners(instanceId) && emptiedInstances.Remove(instanceId))
+                    messageBroker.Publish(this, new BattleMissionVacated(instanceId));
+
                 if (hasPendingJoiners)
                     return;
-
-                if (emptiedInstances.Remove(instanceId))
-                    messageBroker.Publish(this, new BattleMissionVacated(instanceId));
 
                 if (!TryConcludeAbandonedBattle(instanceId))
                     ApplyRefusedFinalize(instanceId);
@@ -345,6 +345,16 @@ public class ServerBattleCompletionHandler : IHandler
             return pendingJoiners.TryGetValue(instanceId, out var joiners) && joiners.Count > 0;
     }
 
+    // A player who joined the battle but still stands in the encounter menu is pending without loading.
+    private bool HasLoadingJoiners(string instanceId)
+    {
+        lock (pendingJoinersGate)
+        {
+            return pendingJoiners.TryGetValue(instanceId, out var joiners) &&
+                joiners.Values.Any(joiner => joiner.MissionStartSent);
+        }
+    }
+
     private void Handle_BattleJoinAccepted(MessagePayload<BattleJoinAccepted> payload)
     {
         if (payload.Who is not NetPeer peer)
@@ -363,14 +373,15 @@ public class ServerBattleCompletionHandler : IHandler
 
                 if (!pendingJoiners.TryGetValue(reservation.InstanceId, out var joiners))
                 {
-                    joiners = new Dictionary<Guid, (string, NetPeer, DateTime)>();
+                    joiners = new Dictionary<Guid, (string, NetPeer, DateTime, bool)>();
                     pendingJoiners[reservation.InstanceId] = joiners;
                 }
 
                 joiners[reservation.ReservationId] = (
                     reservation.ControllerId,
                     peer,
-                    DateTime.UtcNow + JoinReservationTimeout);
+                    DateTime.UtcNow + JoinReservationTimeout,
+                    reservation.MissionStartSent);
             }
         });
     }

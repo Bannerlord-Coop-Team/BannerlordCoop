@@ -3,7 +3,7 @@
 namespace Missions.Messages;
 
 /// <summary>
-/// [Server, local, game thread] A battle's mission is empty and no accepted join can still enter it, so its mission claim ends.
+/// [Server, local, game thread] A battle's mission is empty and nobody the server sent into it is still loading, so its mission claim ends.
 /// </summary>
 public readonly struct BattleMissionVacated : IEvent
 {

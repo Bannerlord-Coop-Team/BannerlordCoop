@@ -579,7 +579,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
             if (reservationTimeout.HasValue)
                 Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = reservationTimeout.Value;
             Server.Resolve<IMessageBroker>().Publish(
-                clients[1].NetPeer, new BattleJoinAccepted(mapEventId, "ctrl-B", reservationId));
+                clients[1].NetPeer, new BattleJoinAccepted(mapEventId, "ctrl-B", reservationId, missionStartSent: true));
         });
         Server.NetworkSentMessages.Clear();
 
