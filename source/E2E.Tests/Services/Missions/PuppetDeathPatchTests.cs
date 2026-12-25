@@ -29,9 +29,10 @@ public class PuppetDeathPatchTests : MissionTestEnvironment
         BattleSpawnGate.BeginBattle(missionInstanceId);
         try
         {
-            Assert.Single(
+            var registration = Assert.Single(
                 MissionModule.CreatePatchCategoryRegistrations(),
-                candidate => candidate.Category == MissionModule.PuppetDeathPatchCategory).Apply(harmony);
+                candidate => candidate.Category == MissionModule.PuppetDeathPatchCategory);
+            registration.Apply(harmony);
             // Runs last in place of vanilla's body, which calls the engine, so a skipped death never reaches it.
             harmony.Patch(
                 AccessTools.Method(typeof(Agent), nameof(Agent.Die)),

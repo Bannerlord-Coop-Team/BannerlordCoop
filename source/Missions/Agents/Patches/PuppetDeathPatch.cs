@@ -19,6 +19,8 @@ internal class PuppetDeathPatch
     {
         if (!BattleSpawnConfig.Enabled || !BattleSpawnGate.IsCoopBattleActive) return true;
 
-        return BattleSpawnGate.IsReplicatedDeath(__instance) || !__instance.IsPuppet();
+        if (!__instance.IsPuppet()) return true;
+
+        return BattleSpawnGate.IsReplicatedDeath(__instance);
     }
 }
