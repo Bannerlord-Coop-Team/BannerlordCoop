@@ -135,8 +135,7 @@ public class MapTimeTrackerInterfaceTests
         // 40 ticks per 0.05 s frame is 800 per second, so the lead band is 280 ticks and the client stops at 840.
         // In between, every 14 ticks of lead above the band take one tick off the frame, rounded down.
         const long serverTicks = 300L;
-        var tracker = CreateSynchronizedTracker();
-        RunHeartbeat(tracker, 100L, serverTicks, vanillaDeltaTicks: 40L);
+        var tracker = CreateTrackerAtFullSpeed(serverTicks);
 
         Assert.Equal(expectedCorrection, GetPacedCorrection(tracker, serverTicks + clientLeadTicks, 40L));
     }
@@ -146,8 +145,7 @@ public class MapTimeTrackerInterfaceTests
     {
         // The lead band is 280 ticks, so a lead of 2800 asks for 180 ticks off a frame that only has 40.
         const long serverTicks = 300L;
-        var tracker = CreateSynchronizedTracker();
-        RunHeartbeat(tracker, 100L, serverTicks, vanillaDeltaTicks: 40L);
+        var tracker = CreateTrackerAtFullSpeed(serverTicks);
 
         Assert.Equal(-40L, GetPacedCorrection(tracker, serverTicks + 2800L, 40L));
 
@@ -161,8 +159,7 @@ public class MapTimeTrackerInterfaceTests
     {
         // The client stands at the pause lead of 840 ticks when a one second frame adds 800.
         const long serverTicks = 300L;
-        var tracker = CreateSynchronizedTracker();
-        RunHeartbeat(tracker, 100L, serverTicks, vanillaDeltaTicks: 40L);
+        var tracker = CreateTrackerAtFullSpeed(serverTicks);
 
         Assert.Equal(-800L, GetPacedCorrection(tracker, serverTicks + 840L + 800L, 800L, 1f));
     }
@@ -438,6 +435,14 @@ public class MapTimeTrackerInterfaceTests
         RunHeartbeatFrames(tracker, 10L);
 
         tracker.BeginCorrection(150L, 1000L);
+        return tracker;
+    }
+
+    // One heartbeat of 40 tick frames, so the client runs at 800 ticks per second.
+    private static MapTimeTrackerInterface CreateTrackerAtFullSpeed(long serverTicks)
+    {
+        var tracker = CreateSynchronizedTracker();
+        RunHeartbeat(tracker, 100L, serverTicks);
         return tracker;
     }
 
