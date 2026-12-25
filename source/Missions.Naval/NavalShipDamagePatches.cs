@@ -184,8 +184,8 @@ internal class ShipQueuedCollisionScopePatch
     private static void Finalizer(NavalShipDamageGate.Scope __state) => __state.Dispose();
 }
 
-// Vanilla's ram tick runs on every client: ShipCollisionDamagePatch drops a copy rammer's hit, deck parts break locally, and
-// the kill loop spares another owner's puppet (NavalRamKills), so each ram death happens once, on its owner.
+// PuppetDeathPatch already blocks local puppet deaths. Keep this transpiler for checklist 21's
+// ramPuppetsSpared counter, which needs to distinguish ram impacts from other deaths.
 [HarmonyPatch(typeof(MissionShipRam), nameof(MissionShipRam.OnTick))]
 [HarmonyPatchCategory(NavalMissionModule.PatchCategory)]
 internal class RamTickPatch

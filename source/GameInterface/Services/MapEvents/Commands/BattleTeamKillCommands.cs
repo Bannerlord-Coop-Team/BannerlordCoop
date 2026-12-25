@@ -403,16 +403,20 @@ internal class BattleTeamKillCommands
             if (agent is null)
                 return Failed("No live enemy agents to kill.");
 
+            string name;
+            bool killed;
             try
             {
-                return Kill(agent)
-                    ? Succeeded($"Killed enemy agent: {agent.Name}")
-                    : Failed($"Enemy agent is still alive, its owner has to kill it: {agent.Name}");
+                name = $"{agent.Name}";
+                killed = Kill(agent);
             }
             catch (Exception ex)
             {
                 return Failed(CommandHelpers.FormatException("Kill enemy", ex));
             }
+
+            if (!killed) return Failed($"Enemy agent is still alive, its owner has to kill it: {name}");
+            return Succeeded($"Killed enemy agent: {name}");
         }
     }
 
@@ -436,11 +440,7 @@ internal class BattleTeamKillCommands
             if (!TryGetEnemyAgents(out var agents, out var failure))
                 return Failed(failure);
 
-            var killed = KillAll(agents, out var ex);
-            if (ex != null)
-                return Failed(CommandHelpers.FormatException("Kill enemy team", ex));
-
-            return Succeeded($"Killed {killed} enemy agent(s).");
+            return KillAll(agents, "Kill enemy team", "enemy agent(s)");
         }
     }
 
@@ -468,11 +468,7 @@ internal class BattleTeamKillCommands
                 return Failed("Failed: no player team in this mission.");
 
             var agents = mission.PlayerTeam.ActiveAgents.ToList();
-            var killed = KillAll(agents, out var ex);
-            if (ex != null)
-                return Failed(CommandHelpers.FormatException("Kill own team", ex));
-
-            return Succeeded($"Killed {killed} agent(s) on the local player team.");
+            return KillAll(agents, "Kill own team", "agent(s) on the local player team");
         }
     }
 
@@ -492,10 +488,10 @@ internal class BattleTeamKillCommands
         return true;
     }
 
-    private static int KillAll(List<Agent> agents, out Exception error)
+    private static CoopCommandResult KillAll(List<Agent> agents, string operation, string targets)
     {
-        error = null;
         var killed = 0;
+        var survived = 0;
         foreach (var agent in agents)
         {
             if (agent is null || !agent.IsActive())
@@ -503,14 +499,18 @@ internal class BattleTeamKillCommands
             try
             {
                 if (Kill(agent)) killed++;
+                else survived++;
             }
             catch (Exception ex)
             {
-                error = ex;
-                break;
+                return Failed(CommandHelpers.FormatException(operation, ex));
             }
         }
-        return killed;
+
+        var output = $"Killed {killed} {targets}.";
+        if (survived > 0)
+            output += $" {survived} survived because they belong to other clients.";
+        return Succeeded(output);
     }
 
     /// <summary>False when the agent survived, because only its owner can kill another client's agent.</summary>

@@ -4,8 +4,8 @@ using TaleWorlds.MountAndBlade;
 namespace Missions.Naval;
 
 /// <summary>
-/// [Game thread] The kill of vanilla's ram tick on this client: only an agent it controls or doesn't network, so every ram death
-/// happens once, on its owner, and is reported like any death. Static for the Harmony transpiler.
+/// [Game thread] PuppetDeathPatch enforces death ownership. The ram transpiler calls this helper
+/// so checklist 21 can count the puppets spared by a ram impact in DEBUG builds.
 /// </summary>
 internal static class NavalRamKills
 {
