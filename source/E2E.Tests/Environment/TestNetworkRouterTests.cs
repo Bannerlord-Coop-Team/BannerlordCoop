@@ -681,8 +681,8 @@ public class TestNetworkRouterTests : E2ETestEnvironment
             0,
             1,
             1,
-            1,
-            new byte[] { 1 },
+            uncompressedSize: 0,
+            new byte[] { 1 }, // decompresses to nothing
             "router-test",
             null!,
             null!,

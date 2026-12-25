@@ -14,6 +14,7 @@ using GameInterface.Services.Inventory;
 using GameInterface.Services.Inventory.TradeSkills;
 using GameInterface.Services.MobileParties;
 using GameInterface.Services.NavalDLC;
+using GameInterface.Services.ObjectManager;
 using GameInterface.Services.OrderOfBattle;
 using GameInterface.Services.Smithing;
 using GameInterface.Services.ViewData;
@@ -105,7 +106,8 @@ internal class GameSaveDataPacketHandler : IPacketHandler
         PendingTransfer completedTransfer = currentTransfer;
         currentTransfer = null;
         byte[] compressedSave = completedTransfer.Assemble();
-        byte[] saveData = SaveDataCompression.Decompress(compressedSave);
+        byte[] saveData = SaveDataCompression.Decompress(compressedSave, completedTransfer.UncompressedSize);
+        var attachmentIdMap = SaveDataCompression.Decompress<AttachmentIdMap>(completedTransfer.CompressedAttachmentIdMap);
         Logger.Information(
             "Received host save transfer {TransferId}: {CompressedSize:N0} compressed bytes decompressed to {UncompressedSize:N0} bytes",
             completedTransfer.TransferId,
@@ -125,7 +127,7 @@ internal class GameSaveDataPacketHandler : IPacketHandler
             completedTransfer.HeroMeetingData,
             completedTransfer.AgingPlayerData,
             completedTransfer.NavalPlayerData,
-            SaveDataCompression.DecompressIdMap(completedTransfer.CompressedAttachmentIdMap),
+            attachmentIdMap,
             completedTransfer.ServerOptions,
             completedTransfer.ClanFinance,
             completedTransfer.OrderOfBattlePlayerData,
@@ -143,6 +145,7 @@ internal class GameSaveDataPacketHandler : IPacketHandler
         {
             TransferId = firstChunk.TransferId;
             CompressedSize = firstChunk.CompressedSize;
+            UncompressedSize = firstChunk.UncompressedSize;
             chunks = new byte[firstChunk.ChunkCount][];
             CampaignID = firstChunk.CampaignID;
             CraftingPlayerData = firstChunk.CraftingPlayerData;
@@ -166,6 +169,7 @@ internal class GameSaveDataPacketHandler : IPacketHandler
 
         public int TransferId { get; }
         public int CompressedSize { get; }
+        public int UncompressedSize { get; }
         public int ChunksRemaining => chunks.Length - chunksReceived;
         public string CampaignID { get; }
         public CraftingPlayerData CraftingPlayerData { get; }

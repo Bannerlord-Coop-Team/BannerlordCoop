@@ -1,4 +1,3 @@
-using GameInterface.Services.ObjectManager;
 using ProtoBuf;
 using System;
 using System.Collections.Generic;
@@ -8,51 +7,60 @@ using System.IO.Compression;
 namespace Coop.Core.Common.Network.Packets;
 
 /// <summary>
-/// Deflate compression for the campaign save and the attachment id map sent during join.
+/// Deflate compression for the campaign save and the larger session data sent during join.
 /// </summary>
 /// <remarks>
 /// The raw save is tens of MB and LiteNetLib fragments it into MTU-sized reliable packets that drain
 /// through a small fixed in-flight window — transfer time (and the joining peer's queue depth) scale
 /// linearly with size, so compressing 2-4x shortens every join by the same factor.
-/// <see cref="CompressionLevel.Fastest"/>: compression runs on the poll thread after the game-thread snapshot,
+/// <see cref="Level"/>: compression runs on the poll thread after the game-thread snapshot,
 /// so a slower level holds up every other player's messages for longer.
 /// </remarks>
 public static class SaveDataCompression
 {
+    private const CompressionLevel Level = CompressionLevel.Fastest;
+
     internal static (Queue<byte[]> Chunks, int CompressedSize) CompressChunks(byte[] data, int chunkSize)
     {
         using var output = new ChunkWriteStream(chunkSize);
-        using (var deflate = new DeflateStream(output, CompressionLevel.Fastest, leaveOpen: true))
+        using (var deflate = new DeflateStream(output, Level, leaveOpen: true))
         {
             deflate.Write(data, 0, data.Length);
         }
         return (output.Complete(), checked((int)output.Length));
     }
 
-    public static byte[] Decompress(byte[] compressedData)
+    public static byte[] Decompress(byte[] compressedData, int uncompressedSize)
     {
         using var input = new MemoryStream(compressedData);
         using var deflate = new DeflateStream(input, CompressionMode.Decompress);
-        using var output = new MemoryStream();
+        var data = new byte[uncompressedSize];
+        // Can't grow, so data longer than announced throws.
+        using var output = new MemoryStream(data);
         deflate.CopyTo(output);
-        return output.ToArray();
+        if (output.Position != uncompressedSize)
+        {
+            throw new InvalidDataException($"Decompressed {output.Position} bytes, expected {uncompressedSize}");
+        }
+
+        return data;
     }
 
-    internal static byte[] CompressIdMap(AttachmentIdMap idMap)
+    internal static byte[] Compress<T>(T value)
     {
         using var output = new MemoryStream();
-        using (var deflate = new DeflateStream(output, CompressionLevel.Fastest, leaveOpen: true))
+        using (var deflate = new DeflateStream(output, Level, leaveOpen: true))
         {
-            Serializer.Serialize(deflate, idMap);
+            Serializer.Serialize(deflate, value);
         }
         return output.ToArray();
     }
 
-    internal static AttachmentIdMap DecompressIdMap(byte[] compressedIdMap)
+    internal static T Decompress<T>(byte[] compressedValue)
     {
-        using var input = new MemoryStream(compressedIdMap);
+        using var input = new MemoryStream(compressedValue);
         using var deflate = new DeflateStream(input, CompressionMode.Decompress);
-        return Serializer.Deserialize<AttachmentIdMap>(deflate);
+        return Serializer.Deserialize<T>(deflate);
     }
 
     /// <summary>Collects Deflate output directly into independently owned chunks.</summary>

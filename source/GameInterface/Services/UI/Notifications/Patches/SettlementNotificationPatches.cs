@@ -29,7 +29,8 @@ internal class SettlementNotificationPatches
         MessageBroker.Instance.Publish(null, new NotifyCaravanTransaction(caravanParty, town, itemRosterElements));
     }
 
-    // Patched here and not on the nameplates, which each listen on their own and only near the host's removed main party
+    // Not on SettlementNameplateNotificationsVM: each nameplate adds its own listener, so the recruit would be sent once per nameplate.
+    // Only nameplates in range (IsInRange) listen, so filtering there by settlement would drop recruits out of range.
     [HarmonyPatch(nameof(CampaignEventDispatcher.OnTroopRecruited))]
     [HarmonyPostfix]
     private static void OnTroopRecruitedPostfix(Hero recruiterHero, Settlement recruitmentSettlement, Hero recruitmentSource, CharacterObject troop, int amount)
