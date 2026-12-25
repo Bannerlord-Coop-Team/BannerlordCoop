@@ -13,11 +13,10 @@ namespace Coop.Core.Common.Network.Packets;
 /// The raw save is tens of MB and LiteNetLib fragments it into MTU-sized reliable packets that drain
 /// through a small fixed in-flight window — transfer time (and the joining peer's queue depth) scale
 /// linearly with size, so compressing 2-4x shortens every join by the same factor.
-/// <see cref="Level"/>: compression runs on the poll thread after the game-thread snapshot,
-/// so a slower level holds up every other player's messages for longer.
 /// </remarks>
 public static class SaveDataCompression
 {
+    // Compression runs on the poll thread, so a slower level holds up every other player's messages for longer.
     private const CompressionLevel Level = CompressionLevel.Fastest;
 
     internal static (Queue<byte[]> Chunks, int CompressedSize) CompressChunks(byte[] data, int chunkSize)
@@ -35,12 +34,16 @@ public static class SaveDataCompression
         using var input = new MemoryStream(compressedData);
         using var deflate = new DeflateStream(input, CompressionMode.Decompress);
         var data = new byte[uncompressedSize];
-        // Can't grow, so data longer than announced throws.
-        using var output = new MemoryStream(data);
-        deflate.CopyTo(output);
-        if (output.Position != uncompressedSize)
+        int read = 0;
+        int count;
+        while (read < uncompressedSize && (count = deflate.Read(data, read, uncompressedSize - read)) > 0)
         {
-            throw new InvalidDataException($"Decompressed {output.Position} bytes, expected {uncompressedSize}");
+            read += count;
+        }
+
+        if (read != uncompressedSize || deflate.ReadByte() != -1)
+        {
+            throw new InvalidDataException($"The decompressed save doesn't match the announced {uncompressedSize} bytes");
         }
 
         return data;
