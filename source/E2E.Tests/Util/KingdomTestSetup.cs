@@ -1,4 +1,5 @@
-﻿using Common.Util;
+﻿using Common;
+using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using System.Collections.Generic;
@@ -88,6 +89,23 @@ internal static class KingdomTestSetup
         environment.Server.Call(() => environment.Server.GetRegisteredObject<Kingdom>(kingdomId).Culture =
             environment.Server.GetRegisteredObject<CultureObject>(cultureId));
         return (kingdomId, cultureId);
+    }
+
+    /// <summary>
+    /// Puts the parties' clans in one new kingdom and marks the parties active, the two things the game's check for
+    /// joining a battle reads. Runs inside Server.Call and lets the live setters replicate. Use <see cref="CreateKingdom"/>
+    /// when the test needs the kingdom's id or culture.
+    /// </summary>
+    public static Kingdom PutInNewKingdomAndActivate(params MobileParty[] parties)
+    {
+        Assert.True(ModInformation.IsServer);
+        var kingdom = Kingdom.CreateKingdom(Guid.NewGuid().ToString());
+        foreach (var party in parties)
+        {
+            party.ActualClan.Kingdom = kingdom;
+            party.IsActive = true;
+        }
+        return kingdom;
     }
 
     /// <summary>Creates a town or castle of the culture on every machine, owned by the party's clan.</summary>

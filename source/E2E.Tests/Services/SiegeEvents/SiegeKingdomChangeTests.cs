@@ -137,44 +137,45 @@ public class SiegeKingdomChangeTests : SiegeTestBase
     }
 
     /// <summary>
-    /// When a clan joins a kingdom in the battle, the game checks again whether each attacker may be in it. After the AI
-    /// join window that used to remove every AI attacker from a siege a player defended (#5405).
+    /// When a clan joins a kingdom in the battle, the game checks again whether each attacker may stay. Once the AI join
+    /// window had closed, that check removed every AI attacker from a siege a player defended (#5405).
     /// </summary>
     [Fact]
     public void ClanSignsWithTheBesiegersKingdom_AiBesiegerStaysInTheAssaultClosedToAiJoins()
     {
-        var (_, ownerPartyId, besiegerId, mapEventId) = CreateCastleAssault();
+        var battle = CreateSiegeMapEvent(MapEvent.BattleTypes.Siege);
         var latecomerId = CreateServerParty();
         var mercenaryClanId = TestEnvironment.CreateRegisteredObject<Clan>();
-        // The assault starts against the castle's own party, so the owner's party still has to join it.
-        JoinServerPartyToSide(mapEventId, ownerPartyId, BattleSideEnum.Defender);
+        MapEvent mapEvent = null!;
+        MobileParty besieger = null!;
+        MobileParty latecomer = null!;
         Server.Call(() =>
         {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
-            var besieger = Server.GetRegisteredObject<MobileParty>(besiegerId);
-            var latecomer = Server.GetRegisteredObject<MobileParty>(latecomerId);
-            var besiegerKingdom = PutInNewKingdom(besieger, latecomer);
-            var ownerKingdom = PutInNewKingdom(Server.GetRegisteredObject<MobileParty>(ownerPartyId));
+            mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+            besieger = Server.GetRegisteredObject<MobileParty>(battle.AttackerPartyId);
+            latecomer = Server.GetRegisteredObject<MobileParty>(latecomerId);
+            var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
+            var besiegerKingdom = KingdomTestSetup.PutInNewKingdomAndActivate(besieger, latecomer);
+            var defenderKingdom = KingdomTestSetup.PutInNewKingdomAndActivate(defender);
 
-            FactionManager.DeclareWar(besiegerKingdom, ownerKingdom);
+            FactionManager.DeclareWar(besiegerKingdom, defenderKingdom);
 
             Assert.True(mapEvent.CanPartyJoinBattle(besieger.Party, BattleSideEnum.Attacker));
             Assert.True(mapEvent.CanPartyJoinBattle(latecomer.Party, BattleSideEnum.Attacker));
         }, MapEventDisabledMethods);
-        // The battle started without a player, so it never got a join window for AI parties.
-        RegisterAsPlayerParty(PlayerControllerId, TestEnvironment.CreateRegisteredObject<Hero>(), ownerPartyId);
+
+        // The defender becomes a player only after the battle started, so no AI join window was opened and the battle is
+        // now closed to AI joins, as if the window had run out.
+        RegisterAsPlayerParty(PlayerControllerId, TestEnvironment.CreateRegisteredObject<Hero>(), battle.DefenderPartyId);
         AttachDiplomaticHandler(new[] { Server });
         Server.NetworkSentMessages.Clear();
 
         Server.Call(() =>
         {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
-            var besieger = Server.GetRegisteredObject<MobileParty>(besiegerId);
-            var latecomer = Server.GetRegisteredObject<MobileParty>(latecomerId);
             Assert.True(InteractionPatches.IsClosedToAiJoins(mapEvent));
 
             ChangeKingdomAction.ApplyByJoinFactionAsMercenary(
-                Server.GetRegisteredObject<Clan>(mercenaryClanId), Assert.IsType<Kingdom>(besieger.MapFaction));
+                Server.GetRegisteredObject<Clan>(mercenaryClanId), besieger.ActualClan.Kingdom);
 
             Assert.False(mapEvent.IsFinalized);
             Assert.False(mapEvent.CanPartyJoinBattle(latecomer.Party, BattleSideEnum.Attacker));
@@ -184,8 +185,8 @@ public class SiegeKingdomChangeTests : SiegeTestBase
         foreach (var instance in Clients.Append(Server))
         {
             instance.Call(() => Assert.Same(
-                instance.GetRegisteredObject<MobileParty>(besiegerId).Party,
-                Assert.Single(instance.GetRegisteredObject<MapEvent>(mapEventId).AttackerSide.Parties).Party));
+                instance.GetRegisteredObject<MobileParty>(battle.AttackerPartyId).Party,
+                Assert.Single(instance.GetRegisteredObject<MapEvent>(battle.MapEventId).AttackerSide.Parties).Party));
         }
     }
 

@@ -3114,7 +3114,7 @@ public class VillageHostileActionTests : MapEventTestBase
     public void PlayerEnteringCampaign_ReceivesRaidAiInterventionConfigSnapshot()
     {
         var client = Clients.First();
-        using var raidAiIntervention = new RaidAiInterventionScope(false);
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: false);
         Server.NetworkSentMessages.Clear();
 
         Server.SimulateMessage(this, new PlayerCampaignEntered(client.NetPeer));
@@ -3253,7 +3253,7 @@ public class VillageHostileActionTests : MapEventTestBase
     [Fact]
     public void SlowRaidMapEvent_WithDefenderTroopsAndAiInterventionDisabled_ServerUpdateIsAllowed()
     {
-        using var raidAiIntervention = new RaidAiInterventionScope(false);
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: false);
         var (heroId, mobilePartyId) = CreatePlayerHeroParty("PlayerOne");
         var defenderTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var raidItemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
@@ -3314,7 +3314,7 @@ public class VillageHostileActionTests : MapEventTestBase
     [Fact]
     public void SlowRaidMapEvent_WithAiInterventionEnabled_AllowsAiDefenderJoin()
     {
-        using var raidAiIntervention = new RaidAiInterventionScope(true);
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: true);
         var (_, mobilePartyId) = CreatePlayerHeroParty("PlayerOne");
         var defenderTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var target = CreateVillageTarget();
@@ -3344,7 +3344,7 @@ public class VillageHostileActionTests : MapEventTestBase
     [Fact]
     public void AiDefenderJoiningRaidLootingPhaseAfterWindow_IsSentToClients()
     {
-        using var raidAiIntervention = new RaidAiInterventionScope(true);
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: true);
         var previousOptions = ModConfigProvider.ModOptions;
         ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { PlayerBattleAiJoinWindowHours = 0 });
         try
@@ -3400,7 +3400,7 @@ public class VillageHostileActionTests : MapEventTestBase
     [Fact]
     public void AiDefenderJoiningOpposedRaidAfterWindow_IsBlocked()
     {
-        using var raidAiIntervention = new RaidAiInterventionScope(true);
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: true);
         var previousOptions = ModConfigProvider.ModOptions;
         ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { PlayerBattleAiJoinWindowHours = 0 });
         try
@@ -3442,7 +3442,7 @@ public class VillageHostileActionTests : MapEventTestBase
     [Fact]
     public void SlowRaidMapEvent_WithAiInterventionDisabled_BlocksAiDefenderJoin()
     {
-        using var raidAiIntervention = new RaidAiInterventionScope(false);
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: false);
         var (_, mobilePartyId) = CreatePlayerHeroParty("PlayerOne");
         var defenderTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var target = CreateVillageTarget();
@@ -3472,7 +3472,7 @@ public class VillageHostileActionTests : MapEventTestBase
     [Fact]
     public void PlayerInAiRaid_WithAiInterventionDisabled_AcceptsTheCurrentRaiderAndRefusesAnotherAiParty()
     {
-        using var raidAiIntervention = new RaidAiInterventionScope(false);
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: false);
         var (_, playerPartyId) = CreatePlayerHeroParty("PlayerOne");
         var target = CreateVillageTarget();
 
@@ -3484,12 +3484,16 @@ public class VillageHostileActionTests : MapEventTestBase
             var raider = GameObjectCreator.CreateInitializedObject<MobileParty>();
             var outsider = GameObjectCreator.CreateInitializedObject<MobileParty>();
             var mapEvent = CreateHostileActionMapEvent(raider.Party, settlement.Party, VillageHostileAction.Raid);
-            FactionManager.DeclareWar(PutInNewKingdom(raider, outsider, playerParty), settlement.MapFaction);
+            var raiderKingdom = KingdomTestSetup.PutInNewKingdomAndActivate(raider, outsider, playerParty);
+            FactionManager.DeclareWar(raiderKingdom, settlement.MapFaction);
             Assert.True(mapEvent.CanPartyJoinBattle(raider.Party, BattleSideEnum.Attacker));
             Assert.True(mapEvent.CanPartyJoinBattle(outsider.Party, BattleSideEnum.Attacker));
 
             AddSyntheticMapEventParty(mapEvent.AttackerSide, playerParty.Party);
+            // A real join opens this window. With it open, only the raid rule can refuse the outsider.
+            InteractionPatches.OpenAiJoinWindowAndPublish(mapEvent, () => { });
 
+            Assert.False(InteractionPatches.IsClosedToAiJoins(mapEvent));
             Assert.True(mapEvent.IsRaidAiInterventionSuppressed());
             Assert.True(mapEvent.CanPartyJoinBattle(raider.Party, BattleSideEnum.Attacker));
             Assert.False(mapEvent.CanPartyJoinBattle(outsider.Party, BattleSideEnum.Attacker));
@@ -3499,7 +3503,7 @@ public class VillageHostileActionTests : MapEventTestBase
     [Fact]
     public void SlowRaidMapEvent_WithAiInterventionDisabled_BlocksAiEncounterStarts()
     {
-        using var raidAiIntervention = new RaidAiInterventionScope(false);
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: false);
         var (_, mobilePartyId) = CreatePlayerHeroParty("PlayerOne");
         var defenderTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var target = CreateVillageTarget();
@@ -3531,7 +3535,7 @@ public class VillageHostileActionTests : MapEventTestBase
     public void RaidAiInterventionDebugCommand_ClientRequestUpdatesServerAndClients()
     {
         var client = Clients.First();
-        using var raidAiIntervention = new RaidAiInterventionScope(true);
+        using var raidAiIntervention = new RaidAiInterventionScope(allow: true);
         Server.NetworkSentMessages.Clear();
         client.NetworkSentMessages.Clear();
 

@@ -91,7 +91,7 @@ public class MapEventPeaceTests : MapEventTestBase
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(reinforcementId, out var reinforcement));
             foreach (var participant in new[] { attacker, defender, reinforcement })
             {
-                PutInNewKingdom(participant);
+                KingdomTestSetup.PutInNewKingdomAndActivate(participant);
             }
             FactionManager.DeclareWar(attacker.MapFaction, defender.MapFaction);
             var opposingParty = reinforcementSide == BattleSideEnum.Attacker ? defender : attacker;

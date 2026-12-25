@@ -231,32 +231,13 @@ public abstract class MapEventTestBase : IDisposable
         siegeEvent.BesiegerCamp._faction = besieger.MapFaction;
     }
 
-    /// <summary>
-    /// Puts the parties' clans in one new kingdom and marks the parties active, which the game's check for joining a
-    /// battle reads. Only inside Server.Call.
-    /// </summary>
-    protected static Kingdom PutInNewKingdom(params MobileParty[] parties)
-    {
-        var kingdom = Kingdom.CreateKingdom(Guid.NewGuid().ToString());
-        foreach (var party in parties)
-        {
-            party.ActualClan.Kingdom = kingdom;
-            party.IsActive = true;
-        }
-        return kingdom;
-    }
-
-    /// <summary>
-    /// Creates a replicated wall assault on a castle, led by the besieger and the castle's own party. The owner's party is
-    /// not in the battle yet.
-    /// </summary>
-    protected (string CastleId, string OwnerPartyId, string BesiegerId, string MapEventId) CreateCastleAssault()
+    /// <summary>Creates a replicated wall assault on a castle, with its owner and the besieger leading the two sides.</summary>
+    protected (string CastleId, string OwnerPartyId, string BesiegerId) CreateCastleAssault()
     {
         var castleId = TestEnvironment.CreateRegisteredObject<Settlement>();
         var townId = TestEnvironment.CreateRegisteredObject<Town>();
         var ownerPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         var besiegerId = TestEnvironment.CreateRegisteredObject<MobileParty>();
-        string? mapEventId = null;
         TestEnvironment.AssertField<Town, bool>(nameof(Town._isCastle), true, townId);
 
         // The fixture supplies the two side leaders and has no world data for fortification bonuses.
@@ -275,10 +256,9 @@ public abstract class MapEventTestBase : IDisposable
             TestEnvironment.AssertReferenceField<Town, Clan>(nameof(Town._ownerClan), townId, ownerClanId);
             VillageHostileFactionStanceHelper.ApplyWarStance(owner.MapFaction, besieger.MapFaction);
             SiegeAssaultEventComponent.CreateSiegeAssaultMapEvent(besieger.Party, castle.Party);
-            Assert.True(Server.ObjectManager.TryGetId(castle.Party.MapEvent, out mapEventId));
         }, disabled);
 
-        return (castleId, ownerPartyId, besiegerId, mapEventId!);
+        return (castleId, ownerPartyId, besiegerId);
     }
 
     /// <summary>Connects the player with their party and starting menu for this side of a <see cref="CreateCastleAssault"/> battle.</summary>
