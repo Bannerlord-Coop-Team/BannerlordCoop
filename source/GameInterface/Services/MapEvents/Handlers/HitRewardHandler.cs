@@ -116,6 +116,7 @@ public class HitRewardHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging<MobileParty>(data.PartyId, out var party)) return;
             if (!objectManager.TryGetObjectWithLogging<MapEvent>(data.MapEventId, out var mapEvent)) return;
             if (mapEvent.IsFinalized || party.MapEvent != mapEvent) return;
+            if (PracticeBattles.IsPracticeBattle(mapEvent)) return;
 
             SkillLevelingManager.OnSurgeryApplied(party, data.SurgerySuccess, data.TroopTier);
         });
@@ -172,6 +173,7 @@ public class HitRewardHandler : IHandler
         GameThread.RunSafe(() =>
         {
             if (!objectManager.TryGetObjectWithLogging<MapEvent>(data.MapEventId, out var mapEvent)) return;
+            if (PracticeBattles.IsPracticeBattle(mapEvent)) return;
 
             if (!objectManager.TryGetObjectWithLogging<CharacterObject>(data.AffectedCharacterId, out var affectedCharacter)) return;
             if (!objectManager.TryGetObjectWithLogging<CharacterObject>(data.AffectorCharacterId, out var affectorCharacter)) return;

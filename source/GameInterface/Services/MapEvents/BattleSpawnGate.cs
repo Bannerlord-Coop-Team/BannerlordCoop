@@ -1,8 +1,10 @@
-﻿using System;
+﻿using GameInterface.Services.ObjectManager;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 
@@ -28,6 +30,7 @@ public static class BattleSpawnGate
     private static readonly Queue<CombatLogContext> CombatLogContexts = new Queue<CombatLogContext>();
     private static readonly List<RoutedPlayerHitNotification> RoutedPlayerHitNotifications = new List<RoutedPlayerHitNotification>();
     private static string _activeMapEventId;
+    private static bool _activeBattleIsPractice;
     private static bool _defenderReserveTimedOut;
     private static bool _attackerReserveTimedOut;
 
@@ -73,6 +76,13 @@ public static class BattleSpawnGate
     public static bool IsCoopBattleActive
     {
         get { lock (Gate) { return _activeMapEventId != null; } }
+    }
+
+    /// <summary>Whether the active battle is a practice battle. Kept from its start, because the server can end the map
+    /// event while the mission is still closing.</summary>
+    internal static bool IsPracticeBattleActive
+    {
+        get { lock (Gate) { return _activeBattleIsPractice; } }
     }
 
     /// <summary>
@@ -333,9 +343,14 @@ public static class BattleSpawnGate
     /// <summary>[Controller] Mark a coop battle active.</summary>
     public static void BeginBattle(string mapEventId)
     {
+        var isPractice = ContainerProvider.TryResolve<IObjectManager>(out var objectManager) &&
+            objectManager.TryGetObjectWithLogging(mapEventId, out MapEvent mapEvent) &&
+            PracticeBattles.IsPracticeBattle(mapEvent);
+
         lock (Gate)
         {
             _activeMapEventId = mapEventId;
+            _activeBattleIsPractice = isPractice;
             _defenderReserveTimedOut = false;
             _attackerReserveTimedOut = false;
             CombatLogContexts.Clear();
@@ -349,6 +364,7 @@ public static class BattleSpawnGate
         lock (Gate)
         {
             _activeMapEventId = null;
+            _activeBattleIsPractice = false;
             _defenderReserveTimedOut = false;
             _attackerReserveTimedOut = false;
             CombatLogContexts.Clear();

@@ -165,21 +165,14 @@ internal class MapEventSidePatches
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         var getMainParty = AccessTools.PropertyGetter(typeof(PartyBase), nameof(PartyBase.MainParty));
-        var getMobileParty = AccessTools.PropertyGetter(typeof(PartyBase), nameof(PartyBase.MobileParty));
 
-        var isPlayerParty = AccessTools.Method(
-            typeof(MobilePartyExtensions),
-            nameof(MobilePartyExtensions.IsPlayerParty),
-            new[] { typeof(MobileParty) });
+        var keepsPartyAfterBattle = AccessTools.Method(typeof(MapEventSidePatches), nameof(KeepsPartyAfterBattle));
 
         if (getMainParty is null)
             throw new MissingMethodException("Failed to find PartyBase.MainParty getter");
 
-        if (getMobileParty is null)
-            throw new MissingMethodException("Failed to find PartyBase.MobileParty getter");
-
-        if (isPlayerParty is null)
-            throw new MissingMethodException("Failed to find MobilePartyExtensions.IsPlayerParty(MobileParty)");
+        if (keepsPartyAfterBattle is null)
+            throw new MissingMethodException("Failed to find MapEventSidePatches.KeepsPartyAfterBattle");
 
         var toTroopRosterElementArray = typeof(Enumerable)
             .GetMethods(BindingFlags.Public | BindingFlags.Static)
@@ -230,20 +223,8 @@ internal class MapEventSidePatches
 
             var window = matcher.ToArray();
 
-            /*
-             * Looking for:
-             *
-             * ldarg.1
-             * call PartyBase::get_MainParty
-             * beq IL_0160
-             *
-             * Then inserting:
-             *
-             * ldarg.1
-             * callvirt PartyBase::get_MobileParty
-             * call MobilePartyExtensions::IsPlayerParty
-             * brtrue IL_0160
-             */
+            // After vanilla's "party == PartyBase.MainParty" check, add "if (KeepsPartyAfterBattle(this, party))" to the same
+            // skip label, so a kept party still leaves its side and has its rosters cleaned, like the main party.
             if (window[0].opcode != OpCodes.Ldarg_1)
                 continue;
 
@@ -261,9 +242,9 @@ internal class MapEventSidePatches
                 yield return matcher.Dequeue();
             }
 
+            yield return new CodeInstruction(OpCodes.Ldarg_0);
             yield return new CodeInstruction(OpCodes.Ldarg_1);
-            yield return new CodeInstruction(OpCodes.Callvirt, getMobileParty);
-            yield return new CodeInstruction(OpCodes.Call, isPlayerParty);
+            yield return new CodeInstruction(OpCodes.Call, keepsPartyAfterBattle);
             yield return new CodeInstruction(OpCodes.Brtrue, skipDestroyLabel);
 
             patched = true;
@@ -280,5 +261,13 @@ internal class MapEventSidePatches
                 "Failed to patch MapEventSide.HandleMapEventEndForPartyInternal: " +
                 "could not find PartyBase.MainParty equality check.");
         }
+    }
+
+    // A defeated player party is never destroyed, nor is any party that still has troops after a practice battle.
+    internal static bool KeepsPartyAfterBattle(MapEventSide side, PartyBase party)
+    {
+        if (party.MobileParty.IsPlayerParty()) return true;
+
+        return party.NumberOfAllMembers > 0 && PracticeBattles.IsPracticeBattle(side.MapEvent);
     }
 }

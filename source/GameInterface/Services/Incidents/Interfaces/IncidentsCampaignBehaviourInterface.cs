@@ -45,7 +45,7 @@ public interface IIncidentsCampaignBehaviourInterface : IGameAbstraction
     bool TryDebugInvokeIncident(Player player, MobileParty playerParty, Hero playerHero, Incident incident, out string error);
 }
 
-public class IncidentsCampaignBehaviourInterface : IIncidentsCampaignBehaviourInterface
+internal class IncidentsCampaignBehaviourInterface : IIncidentsCampaignBehaviourInterface
 {
     private static readonly ILogger Logger = LogManager.GetLogger<IncidentsCampaignBehaviourInterface>();
 
@@ -62,6 +62,7 @@ public class IncidentsCampaignBehaviourInterface : IIncidentsCampaignBehaviourIn
     private readonly ISessionIncidentsPlayerDataInterface sessionIncidentsPlayerDataInterface;
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
+    private readonly IPracticeBattleRegistry practiceBattles;
     private readonly IMissionMembershipRegistry missionMembershipRegistry;
     private readonly IMainHeroFigureheadsScope figureheadsScope;
 
@@ -73,6 +74,7 @@ public class IncidentsCampaignBehaviourInterface : IIncidentsCampaignBehaviourIn
         ISessionIncidentsPlayerDataInterface sessionIncidentsPlayerDataInterface,
         IObjectManager objectManager,
         INetwork network,
+        IPracticeBattleRegistry practiceBattles,
         IMissionMembershipRegistry missionMembershipRegistry = null,
         IMainHeroFigureheadsScope figureheadsScope = null)
     {
@@ -80,6 +82,7 @@ public class IncidentsCampaignBehaviourInterface : IIncidentsCampaignBehaviourIn
         this.sessionIncidentsPlayerDataInterface = sessionIncidentsPlayerDataInterface;
         this.objectManager = objectManager;
         this.network = network;
+        this.practiceBattles = practiceBattles;
         this.missionMembershipRegistry = missionMembershipRegistry;
         this.figureheadsScope = figureheadsScope;
     }
@@ -166,6 +169,9 @@ public class IncidentsCampaignBehaviourInterface : IIncidentsCampaignBehaviourIn
     public void OnMapEventEnded(MapEvent mapEvent)
     {
         if (!mapEvent.ContainsPlayerParty()) return;
+
+        // A practice win leaves no battle log and rolls no incident.
+        if (practiceBattles.IsPractice(mapEvent)) return;
 
         // Vanilla only rolls for a winning player, so only the winning side's player parties are checked below
         if (!mapEvent.HasWinner) return;

@@ -1,6 +1,7 @@
 ﻿using Common.Util;
 using E2E.Tests.Util;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.Players;
 using HarmonyLib;
@@ -8,6 +9,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -248,6 +250,74 @@ public class MapEventUpdateAuthorityTests : MapEventTestBase
             Assert.Equal(MapEventState.WaitingRemoval, mapEvent.State);
         }, MapEventDisabledMethods);
     }
+
+    [Fact]
+    public void PracticeBattle_WithOnlyOfflinePlayers_EndsWithoutLossesAfterGracePeriod()
+    {
+        // An ordinary battle resolves natively at this point (ServerUpdateIsAllowedAfterGracePeriod), and native rounds kill troops.
+        var context = CreateServerMapEvent();
+        var (_, playerPartyId) = CreatePlayerHeroParty("offline-player");
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        var partyIds = new[] { context.AttackerPartyId, context.DefenderPartyId, playerPartyId };
+        foreach (var partyId in partyIds)
+            SeedPartyTroopOnAll(partyId, troopId, 5);
+        // The harness parties already carry troops of their own, so each party is compared with its count before the battle ends.
+        var troopsBefore = partyIds.ToDictionary(partyId => partyId, partyId => GetPartyNonHeroManCount(Server, partyId));
+        using var finalizations = new MethodCallRecorder(Priority.Normal, true,
+            AccessTools.Method(typeof(BattleFinalizeHandler), nameof(BattleFinalizeHandler.TryFinalize)));
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out var mapEvent));
+            AddSyntheticMapEventParty(mapEvent.AttackerSide, Server.GetRegisteredObject<MobileParty>(playerPartyId).Party);
+            Server.Resolve<IPracticeBattleRegistry>().Mark(mapEvent);
+
+            // Within the grace period it still waits for its players.
+            Assert.False(InvokeMapEventUpdatePrefix(mapEvent));
+            Assert.False(mapEvent.IsFinalized);
+
+            // A war started while the players were away, so native rounds would fight the battle out, not end it in peace.
+            var attackers = mapEvent.AttackerSide.LeaderParty.MapFaction;
+            var defenders = mapEvent.DefenderSide.LeaderParty.MapFaction;
+            FactionManager.DeclareWar(attackers, defenders);
+            Assert.True(attackers.IsAtWarWith(defenders));
+            StartGracePeriodInThePast(mapEvent);
+            mapEvent.Update();
+
+            Assert.Equal(1, finalizations.CountFor(Server));
+            Assert.Equal(BattleState.None, mapEvent.BattleState);
+            Assert.Equal(MapEventState.WaitingRemoval, mapEvent.State);
+            Assert.Empty(mapEvent.InvolvedParties);
+            Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _));
+            foreach (var partyId in partyIds)
+            {
+                Assert.Null(Server.GetRegisteredObject<MobileParty>(partyId).Party.MapEventSide);
+                Assert.Equal(0, Server.GetRegisteredObject<MobileParty>(partyId).MemberRoster.TotalWounded);
+            }
+        }, MapEventDisabledMethods);
+        foreach (var partyId in partyIds)
+            Assert.Equal(troopsBefore[partyId], GetPartyNonHeroManCount(Server, partyId));
+    }
+
+    [Fact]
+    public void PracticeBattle_WithNoPlayerPartyLeft_EndsInsteadOfFightingNativeRounds()
+    {
+        // The same battle without the mark is a plain AI battle, whose native update is allowed.
+        var context = CreateServerMapEvent();
+
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
+            Assert.True(InvokeMapEventUpdatePrefix(mapEvent));
+
+            Server.Resolve<IPracticeBattleRegistry>().Mark(mapEvent);
+
+            Assert.False(InvokeMapEventUpdatePrefix(mapEvent));
+            Assert.Equal(BattleState.None, mapEvent.BattleState);
+            Assert.True(mapEvent.IsFinalized);
+        }, MapEventDisabledMethods);
+    }
+
     private void ConnectPlayer(string controllerId)
     {
         Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, Clients.First().NetPeer));

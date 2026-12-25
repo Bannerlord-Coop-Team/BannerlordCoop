@@ -58,6 +58,7 @@ internal class BattleSimulationRunHandler : IHandler
     private readonly IPlayerManager playerManager;
     private readonly IRetreatedMapEventPartyTracker retreatedPartyTracker;
     private readonly IOrderAttackRule orderAttackRule;
+    private readonly IPracticeBattleRegistry practiceBattles;
 
     private sealed class ActiveSimulation
     {
@@ -77,7 +78,8 @@ internal class BattleSimulationRunHandler : IHandler
         IMapEventLogger mapEventLogger,
         IPlayerManager playerManager,
         IRetreatedMapEventPartyTracker retreatedPartyTracker,
-        IOrderAttackRule orderAttackRule)
+        IOrderAttackRule orderAttackRule,
+        IPracticeBattleRegistry practiceBattles)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -86,6 +88,7 @@ internal class BattleSimulationRunHandler : IHandler
         this.playerManager = playerManager;
         this.retreatedPartyTracker = retreatedPartyTracker;
         this.orderAttackRule = orderAttackRule;
+        this.practiceBattles = practiceBattles;
 
         messageBroker.Subscribe<RequestAdvanceBattleSimulation>(Handle_RequestAdvanceBattleSimulation);
         messageBroker.Subscribe<RequestCancelBattleSimulation>(Handle_RequestCancelBattleSimulation);
@@ -152,7 +155,7 @@ internal class BattleSimulationRunHandler : IHandler
         MapEvent mapEvent = null;
         bool setupAccepted = false;
         bool claimAcquired = false;
-        bool unsupportedHostileAction = false;
+        bool resetRequester = false;
 
         GameThread.RunSafe(() =>
         {
@@ -167,7 +170,14 @@ internal class BattleSimulationRunHandler : IHandler
             if (mapEvent.IsUnsupportedMultiPlayerHostileAction())
             {
                 Logger.Warning("Rejecting battle simulation for map event {MapEventId}: this hostile action does not support multiple player parties", mapEventId);
-                unsupportedHostileAction = true;
+                resetRequester = true;
+                return;
+            }
+            // A simulation kills troops and gives battle XP, so a practice battle is only fought live.
+            if (practiceBattles.IsPractice(mapEvent))
+            {
+                Logger.Warning("Rejecting battle simulation for map event {MapEventId}: it is a practice battle", mapEventId);
+                resetRequester = true;
                 return;
             }
 
@@ -233,7 +243,7 @@ internal class BattleSimulationRunHandler : IHandler
             if (claimAcquired)
                 ServerBattleModeArbiter.Release(mapEventId);
 
-            if (unsupportedHostileAction)
+            if (resetRequester)
             {
                 // Reset the requester client from its tentative simulation state before the rejected start reply.
                 network.Send(requestingPeer, new NetworkBattleSimulationCancelled(mapEventId));

@@ -2,6 +2,7 @@
 using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Equipments.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using TaleWorlds.CampaignSystem;
@@ -56,6 +57,8 @@ internal class MainHeroMountHandler : IHandler
         {
             if (!playerManager.IsSenderControllingHero(payload.Who, data.HeroId)) return;
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.HeroId, out var hero)) return;
+            // The client doesn't ask for this in a practice battle; the server refuses it by itself too.
+            if (PracticeBattles.IsPracticeBattle(hero.PartyBelongedTo?.MapEvent)) return;
 
             Equipment equipment = data.UsesCivilianEquipment ? hero.CivilianEquipment : hero.BattleEquipment;
 

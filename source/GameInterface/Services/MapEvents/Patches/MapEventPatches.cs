@@ -440,7 +440,7 @@ internal class MapEventPatches
         RestoreParties(state.RemovedParties);
     }
 
-    // Exclude retreated parties from defeat penalties
+    // Exclude retreated parties, and every party of a practice battle, from defeat penalties
     [HarmonyPatch("ApplyMoraleAndBehaviorUpdatesOfDefeatedParties")]
     [HarmonyPrefix]
     private static void Prefix_ApplyMoraleAndBehaviorUpdatesOfDefeatedParties(MapEvent __instance, out List<RemovedMapEventParty> __state)
@@ -451,7 +451,8 @@ internal class MapEventPatches
             return;
         }
 
-        __state = RemoveParties(__instance, party => tracker.IsRetreated(__instance, party.Party));
+        var isPractice = PracticeBattles.IsPracticeBattle(__instance);
+        __state = RemoveParties(__instance, party => isPractice || tracker.IsRetreated(__instance, party.Party));
     }
 
     // Restore the parties after applying defeat penalties
@@ -568,10 +569,8 @@ internal class MapEventPatches
         bool hasPlayerParty = __instance.InvolvedParties.Any(
             x => x != null && x.IsMobile && !x.MobileParty.IsControlledByThisInstance());
 
-        // Only a connected player's mission resolves a player battle. Once every player in it has been offline
-        // for the grace period it resolves like an AI battle, otherwise nothing ever ends it (#3864).
-        // An offline player's battle can still be finishing its mission or a server simulation, which must stay the
-        // only thing resolving it.
+        // A player battle waits while a player is online, its battle mode is busy, or the offline grace period runs (#3864).
+        // An active slow raid still moves on below while its mission is free, and a hideout battle always waits.
         bool waitsForPlayers = hasPlayerParty &&
             (WaitsForPlayers(__instance) || IsBattleModeBusy(__instance));
 
@@ -600,6 +599,15 @@ internal class MapEventPatches
 
         if (waitsForPlayers)
             return false;
+
+        // Native rounds kill troops, so they never resolve a practice battle its players left: the server tries to end it
+        // with no winner, and a failed attempt waits for the next update.
+        if (PracticeBattles.IsPracticeBattle(__instance))
+        {
+            if (!ContainerProvider.TryResolve<IServerMapEventFinalizer>(out var finalizer) || !finalizer.TryFinalize(__instance))
+                Logger.Error("Could not end an abandoned practice battle; it waits for its next update");
+            return false;
+        }
 
         // A settlement PartyBase is a complete participant even though it has no MobileParty.
         if (__instance.InvolvedParties.Any(x => x is null || (!x.IsMobile && !x.IsSettlement)))
@@ -673,12 +681,9 @@ internal class MapEventPatches
     // When each player battle was first seen with every player in it offline
     private static readonly ConditionalWeakTable<MapEvent, StrongBox<DateTime>> allPlayersOfflineSince = new();
 
-    /// <summary>
-    /// The server only resolves a battle with a player party through that player's mission. Once every such
-    /// player is offline nothing would resolve it (#3864), so after a grace period the battle is simulated like
-    /// an AI battle. The grace period lets a player who crashed or dropped rejoin and still fight it, and starts
-    /// over whenever one of them is back. Hideout battles always wait.
-    /// </summary>
+    /// <summary>Whether a player battle with every player offline still waits: a grace period lets one who dropped rejoin
+    /// and starts over when one is back, then it resolves like an AI battle, or a practice battle ends with no winner
+    /// (#3864). Hideout battles always wait.</summary>
     private static bool WaitsForPlayers(MapEvent mapEvent)
     {
         if (mapEvent.IsHideoutBattle) return true;
@@ -845,6 +850,14 @@ internal class InteractionPatches
             return;
         }
 
+        // After a war, peace or clan change the game runs this check for every attacker, on clients too. A practice
+        // battle's sides aren't at war, so its AI parties would fail it and be thrown out.
+        if (party?.MapEvent == __instance && PracticeBattles.IsPracticeBattle(__instance))
+        {
+            __result = true;
+            return;
+        }
+
         // AI gating below is server-authoritative only.
         if (ModInformation.IsClient)
             return;
@@ -864,11 +877,18 @@ internal class InteractionPatches
 
     internal static bool IsClosedToAiJoins(MapEvent mapEvent)
     {
+        if (!mapEvent.ContainsPlayerParty())
+            return false;
+
+        // A practice battle takes no AI joins from its start.
+        if (PracticeBattles.IsPracticeBattle(mapEvent))
+            return true;
+
         // A raid's looting phase stays open to AI defenders, while its battles respect the join window.
         if (mapEvent.IsUnopposedVillageRaid() && MapEventConfig.AllowRaidAiIntervention)
             return false;
 
-        return mapEvent.ContainsPlayerParty() && !IsInitializingBattle(mapEvent) && !IsWithinAiJoinWindow(mapEvent);
+        return !IsInitializingBattle(mapEvent) && !IsWithinAiJoinWindow(mapEvent);
     }
 
     // A party arriving at a siege joins the camp leader's battle, or the settlement's own when defending its port.

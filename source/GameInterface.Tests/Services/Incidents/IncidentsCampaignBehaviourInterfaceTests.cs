@@ -3,6 +3,7 @@ using Common.Network;
 using Common.Util;
 using GameInterface.Services.Incidents.Interfaces;
 using GameInterface.Services.Incidents.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.Missions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -55,6 +56,7 @@ public class IncidentsCampaignBehaviourInterfaceTests
             sessionData.Object,
             objectManager.Object,
             network.Object,
+            new PracticeBattleRegistry(),
             missionMembership.Object);
     }
 

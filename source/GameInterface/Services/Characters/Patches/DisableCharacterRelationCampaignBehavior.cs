@@ -1,5 +1,6 @@
 ﻿using Common;
 using GameInterface.Services.Characters.Interfaces;
+using GameInterface.Services.MapEvents;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -65,4 +66,9 @@ internal class CharacterRelationCampaignBehaviorPatches
 
         return false;
     }
+
+    // Each relation this listener gives rewards a real win: Oratory, Warlord, a defended raid, helped villagers and caravans.
+    [HarmonyPatch(nameof(CharacterRelationCampaignBehavior.OnMapEventEnded))]
+    [HarmonyPrefix]
+    public static bool OnMapEventEndedPrefix(MapEvent mapEvent) => !PracticeBattles.IsPracticeBattle(mapEvent);
 }

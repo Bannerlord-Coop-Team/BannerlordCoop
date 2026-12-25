@@ -2,6 +2,7 @@
 using Common.Logging;
 using Coop.Api.Messaging;
 using GameInterface.Services.MapEventParties.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.ObjectManager;
 using Missions.Messages;
 using Serilog;
@@ -26,11 +27,13 @@ internal class BattleCasualtyHandler : IHandler
 
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
+    private readonly IPracticeBattleRegistry practiceBattles;
 
-    public BattleCasualtyHandler(IMessageBroker messageBroker, IObjectManager objectManager)
+    public BattleCasualtyHandler(IMessageBroker messageBroker, IObjectManager objectManager, IPracticeBattleRegistry practiceBattles)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
+        this.practiceBattles = practiceBattles;
 
         messageBroker.Subscribe<NetworkRequestBattleCasualty>(Handle_NetworkRequestBattleCasualty);
     }
@@ -65,6 +68,9 @@ internal class BattleCasualtyHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging<CharacterObject>(msg.TroopCharacterId, out var troop))
                 return;
 
+            // A reported death in a practice battle is recorded as a wound, whatever the owner's model decided.
+            var wounded = msg.Wounded || practiceBattles.IsPractice(mapEvent);
+
             // Find a live troop of this character in the party's flattened battle roster and apply the casualty
             // to its CURRENT descriptor. Matching by character rather than the owner's captured seed sidesteps
             // the descriptor churn — the engine re-flattens parties during setup, minting fresh seeds — that
@@ -83,7 +89,7 @@ internal class BattleCasualtyHandler : IHandler
                         element.State == RosterTroopState.WoundedInThisBattle) continue;
                     if (element.Troop != troop) continue;
 
-                    if (msg.Wounded)
+                    if (wounded)
                     {
                         try
                         {
