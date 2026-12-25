@@ -4,10 +4,6 @@ using Missions.Messages;
 using NavalDLC.Missions.MissionLogics;
 using NavalDLC.Missions.Objects;
 using NavalDLC.Missions.ShipActuators;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Reflection.Emit;
 using TaleWorlds.Core;
 using TaleWorlds.Engine;
 using TaleWorlds.Library;
@@ -182,32 +178,4 @@ internal class ShipQueuedCollisionScopePatch
     // Closes the queued contact scope, also when vanilla throws.
     [HarmonyFinalizer]
     private static void Finalizer(NavalShipDamageGate.Scope __state) => __state.Dispose();
-}
-
-// PuppetDeathPatch already blocks local puppet deaths. Keep this transpiler for checklist 21's
-// ramPuppetsSpared counter, which needs to distinguish ram impacts from other deaths.
-[HarmonyPatch(typeof(MissionShipRam), nameof(MissionShipRam.OnTick))]
-[HarmonyPatchCategory(NavalMissionModule.PatchCategory)]
-internal class RamTickPatch
-{
-    // Routes the tick's one Agent.Die call through NavalRamKills.DieUnlessPuppet; fails closed when vanilla's tick changed.
-    [HarmonyTranspiler]
-    internal static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
-    {
-        var die = AccessTools.DeclaredMethod(typeof(Agent), nameof(Agent.Die), new[] { typeof(Blow), typeof(Agent.KillInfo) });
-        var dieUnlessPuppet = AccessTools.DeclaredMethod(typeof(NavalRamKills), nameof(NavalRamKills.DieUnlessPuppet));
-        var result = instructions.ToList();
-        int replaced = 0;
-        foreach (var instruction in result)
-        {
-            if (!instruction.Calls(die)) continue;
-
-            instruction.opcode = OpCodes.Call;
-            instruction.operand = dieUnlessPuppet;
-            replaced++;
-        }
-
-        if (replaced != 1) throw new InvalidOperationException("Ram tick kill call changed.");
-        return result;
-    }
 }

@@ -1,4 +1,4 @@
-﻿#if COOP_NAVAL
+﻿#if COOP_NAVAL && DEBUG
 using HarmonyLib;
 using Missions.Naval;
 using NavalDLC.Missions.Objects;
@@ -12,7 +12,7 @@ namespace Coop.Tests.Missions.Battles;
 
 public class RamTickPatchTests
 {
-    // S15 A1: vanilla's ram tick runs on every client, and only its kill goes through the owner-only decision.
+    // S15 A1: only the ram tick's kill goes through the DEBUG count of spared puppets.
     [Fact]
     public void Transpiler_RoutesTheTicksOneKillThroughDieUnlessPuppet()
     {
@@ -26,7 +26,7 @@ public class RamTickPatchTests
             && called.Name == nameof(Agent.Die));
     }
 
-    // Q8: a DLC update that moves the kill call stops co-op from starting instead of letting puppets die on every client.
+    // Q8: a DLC update that moves the kill call stops a DEBUG build from starting instead of counting nothing.
     [Fact]
     public void Transpiler_WithoutTheKillCall_FailsClosed()
     {
