@@ -17,6 +17,11 @@ namespace GameInterface.AutoSync;
 /// </summary>
 public interface IAutoSyncPatcher
 {
+    /// <summary>
+    /// Detours every synced property setter, so that no method patched afterwards has one inlined into it.
+    /// </summary>
+    void DetourSetters();
+
     /// <summary>Builds the generated assembly once, patches it in and binds its handlers.</summary>
     void PatchAll();
 
@@ -35,13 +40,15 @@ public class AutoSyncPatcher : IAutoSyncPatcher
     private readonly AutoSyncBuilder autoSyncBuilder;
     private readonly AutoSyncHandler dynamicHandler;
     private readonly ISerializableTypeMapper serializableTypeMapper;
+    private readonly AutoSyncRegistry autoSyncRegistry;
 
-    public AutoSyncPatcher(Harmony harmony, AutoSyncBuilder autoSyncBuilder, AutoSyncHandler dynamicHandler, ISerializableTypeMapper serializableTypeMapper)
+    public AutoSyncPatcher(Harmony harmony, AutoSyncBuilder autoSyncBuilder, AutoSyncHandler dynamicHandler, ISerializableTypeMapper serializableTypeMapper, AutoSyncRegistry autoSyncRegistry)
     {
         this.harmony = harmony;
         this.autoSyncBuilder = autoSyncBuilder;
         this.dynamicHandler = dynamicHandler;
         this.serializableTypeMapper = serializableTypeMapper;
+        this.autoSyncRegistry = autoSyncRegistry;
     }
 
     /// <summary>
@@ -69,6 +76,18 @@ public class AutoSyncPatcher : IAutoSyncPatcher
         foreach (var handler in handlers)
         {
             dynamicHandler.RegisterHandler(handler);
+        }
+    }
+
+    /// <inheritdoc/>
+    public void DetourSetters()
+    {
+        if (!AutoSyncConfiguration.Enabled) return;
+
+        foreach (var property in autoSyncRegistry.Registrations.Values.SelectMany(item => item.Properties))
+        {
+            // Harmony only stops the JIT from inlining a method once it detours it, and a detour doesn't need a patch.
+            harmony.Patch(AccessTools.DeclaredPropertySetter(property.Value.DeclaringType, property.Value.Name));
         }
     }
 
