@@ -543,6 +543,10 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             $"diag gc after setup: {DescribeCollections()}",
             $"diag server: {DescribeBattle(Server, mapEventId)}",
             string.Join("\n", Clients.Select((instance, index) => $"diag client {index}: {DescribeBattle(instance, mapEventId)}")),
+            $"diag setters: {AppDomain.CurrentDomain.GetData("coop.diag.setters")}, all patches {AppDomain.CurrentDomain.GetData("coop.diag.patchall")}",
+            $"diag reflection order: {DescribeOrder(((string?)AppDomain.CurrentDomain.GetData("coop.diag.order") ?? string.Empty).Split(','))}",
+            $"diag detour order: {DescribeOrder((List<string>?)AppDomain.CurrentDomain.GetData("coop.diag.detours") ?? new List<string>())}",
+            $"diag names: {DescribeSentNames()}",
             $"diag server messages: {DescribePositionMessages(Server.InternalMessages)}",
             $"diag server sent: {DescribePositionMessages(Server.NetworkSentMessages)}",
             string.Join("\n", Clients.Select((instance, index) => $"diag client {index} messages: {DescribePositionMessages(instance.InternalMessages)}")));
@@ -621,6 +625,32 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             $"allocated={GC.GetTotalAllocatedBytes() / 1048576}MB, serverGC={System.Runtime.GCSettings.IsServerGC}, " +
             $"latency={System.Runtime.GCSettings.LatencyMode}, {Setting("DOTNET_GCgen0size")}, " +
             $"{Setting("DOTNET_GCgen0MaxBudget")}, {Setting("DOTNET_GCConserveMemory")}, {Setting("DOTNET_TC_CallCounting")}";
+    }
+
+    /// <summary>Diagnosis only: where Initialize and the setters it calls stand in a list of MapEvent's methods.</summary>
+    private static string DescribeOrder(IEnumerable<string> names)
+    {
+        var entries = names.Select((name, index) => (Name: name, Index: index)).ToList();
+        var parts = entries
+            .Where(entry => entry.Name == "Initialize" || entry.Name == "|AutoSync|" || entry.Name.StartsWith("set_", StringComparison.Ordinal))
+            .GroupBy(entry => entry.Name)
+            .Select(group => $"{group.Key}@{string.Join("/", group.Select(entry => entry.Index))}");
+        return $"{entries.Count} entries, first {string.Join(",", entries.Take(6).Select(entry => entry.Name))}; {string.Join(" ", parts)}";
+    }
+
+    /// <summary>Diagnosis only: what the server sends from the battle's creation to its commit, by type.</summary>
+    private string DescribeSentNames()
+    {
+        var types = Server.NetworkSentMessages.Select(message => message.GetType()).ToList();
+        int created = types.FindIndex(type => type.IsGenericType && type.GetGenericArguments()[0] == typeof(MapEvent));
+        int committed = types.FindIndex(type => type.Name == "NetworkMapEventInitialized");
+        if (created < 0 || committed < created) return $"no range, created {created}, committed {committed}";
+
+        var names = types.Skip(created).Take(committed - created + 1)
+            .GroupBy(type => type.IsGenericType ? $"{type.Name}<{type.GetGenericArguments()[0].Name}>" : type.Name)
+            .Select(group => $"{group.Key}*{group.Count()}")
+            .OrderBy(name => name, StringComparer.Ordinal);
+        return $"{committed - created} | {string.Join(" ", names)}";
     }
 
     /// <summary>Diagnosis only: one instance's copy of the battle with every input of WaitsForServerResults.</summary>

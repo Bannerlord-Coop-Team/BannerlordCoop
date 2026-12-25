@@ -69,6 +69,14 @@ namespace GameInterface.Utils
         // the original (the 5-byte write); returning true lets the detour proceed.
         private static bool DetourMethodPrefix(MethodBase method)
         {
+            // Diagnosis only: the order in which the methods of MapEvent get their detours.
+            if (method?.DeclaringType?.FullName == "TaleWorlds.CampaignSystem.MapEvents.MapEvent")
+            {
+                if (!(AppDomain.CurrentDomain.GetData("coop.diag.detours") is List<string> detours))
+                    AppDomain.CurrentDomain.SetData("coop.diag.detours", detours = new List<string>());
+                detours.Add(method.Name);
+            }
+
             if (!ShouldSkipDetour(method, IsFragile, HasLoadBearingPatch)) return true;
 
             Logger.Debug("Skipped a fragile no-op detour on {type}.{method} to preserve its inline x64 unwind info",

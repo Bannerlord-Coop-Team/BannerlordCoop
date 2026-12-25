@@ -100,6 +100,7 @@ public class GameInterface : IGameInterface
 
     private void PatchAllCore()
     {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         // First, because a method patched earlier can get a synced setter inlined, which skips the setter's sync patch.
         autoSyncPatcher.DetourSetters();
 
@@ -116,6 +117,7 @@ public class GameInterface : IGameInterface
         ApplyAddonPatches();
 
         autoSyncPatcher.PatchAll();
+        AppDomain.CurrentDomain.SetData("coop.diag.patchall", $"{watch.ElapsedMilliseconds}ms");
     }
 
     // Runs every session, since each lists the addons whose patches failed.

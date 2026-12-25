@@ -42,16 +42,18 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: e2e-test-output
-          path: source/E2E.Tests/bin/**
+          path: |
+            source/E2E.Tests/bin/**
+            source/GameInterface.Tests/bin/**
           compression-level: 1
           retention-days: 1
           if-no-files-found: error
 
-  # Every part runs the class four times with each of three garbage collector settings.
+  # Every part runs the class with and without the setter detours, and fails when a result isn't the expected one.
   siege-menu-loop:
     name: Siege menu loop ${{ matrix.part }}
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
     needs: build
     strategy:
       fail-fast: false
@@ -78,7 +80,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: e2e-test-output
-          path: source/E2E.Tests/bin
+          path: source
 
       - name: Loop the class
-        run: sh .github/scripts/diagnose-siege-menu.sh 4
+        run: sh .github/scripts/diagnose-siege-menu.sh

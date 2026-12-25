@@ -79,11 +79,19 @@ public class AutoSyncPatcher : IAutoSyncPatcher
     {
         if (!AutoSyncConfiguration.Enabled) return;
 
+        // Diagnosis only: "none" leaves the fix out, "position" detours only the setter the siege test needs.
+        string mode = System.Environment.GetEnvironmentVariable("COOP_DIAG_SETTERS") ?? "all";
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        int count = 0;
         foreach (var property in autoSyncRegistry.Registrations.Values.SelectMany(item => item.Properties))
         {
+            if (mode == "none") break;
+            if (mode == "position" && (property.Value.DeclaringType.Name != "MapEvent" || property.Value.Name != "Position")) continue;
+            count++;
             // Harmony only stops the JIT from inlining a method once it detours it, and a detour doesn't need a patch.
             harmony.Patch(AccessTools.DeclaredPropertySetter(property.Value.DeclaringType, property.Value.Name));
         }
+        System.AppDomain.CurrentDomain.SetData("coop.diag.setters", $"mode={mode}, {count} setters detoured in {watch.ElapsedMilliseconds}ms");
     }
 
     public void PatchAll()
@@ -92,6 +100,12 @@ public class AutoSyncPatcher : IAutoSyncPatcher
 
         if (Assembly == null)
             Assembly = autoSyncBuilder.Build();
+
+        // Diagnosis only: tells whether a collection between our own patches and these changes the reflection order.
+        if (System.Environment.GetEnvironmentVariable("COOP_DIAG_COLLECT") == "1") System.GC.Collect();
+        System.AppDomain.CurrentDomain.SetData("coop.diag.order", string.Join(",",
+            AccessTools.GetDeclaredMethods(typeof(TaleWorlds.CampaignSystem.MapEvents.MapEvent)).Select(method => method.Name)));
+        (System.AppDomain.CurrentDomain.GetData("coop.diag.detours") as System.Collections.Generic.List<string>)?.Add("|AutoSync|");
 
         harmony.PatchAllUncategorized(Assembly);
         BindHandlers(Assembly);
