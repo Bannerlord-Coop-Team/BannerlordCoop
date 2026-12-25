@@ -1,6 +1,4 @@
 ﻿using GameInterface.AutoSync.Templates;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -15,7 +13,7 @@ namespace GameInterface.AutoSync.Builders
         {
             this.autoSyncRegistry = autoSyncRegistry;
         }
-        public SyntaxTree Build(IEnumerable<string> assemblies)
+        public string Build(IEnumerable<string> assemblies)
         {
             var ignoreCheckAccessAssemblies = new HashSet<Assembly>();
             foreach (var registration in autoSyncRegistry.Registrations)
@@ -51,7 +49,7 @@ namespace GameInterface.AutoSync.Builders
 
             AutoSyncConfiguration.ExportFile("AssemblyInfo.cs", assemblyInfoTemplate);
 
-            return CSharpSyntaxTree.ParseText(assemblyInfoTemplate);
+            return assemblyInfoTemplate;
         }
     }
 }

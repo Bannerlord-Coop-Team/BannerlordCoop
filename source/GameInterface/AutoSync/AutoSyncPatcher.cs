@@ -1,9 +1,12 @@
 ﻿using Autofac;
 using Coop.Api.Messaging;
+using Common.Logging;
 using Common.Serialization;
 using GameInterface.AutoSync.Builders;
 using HarmonyLib;
 using ProtoBuf;
+using Serilog;
+using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 
@@ -24,6 +27,8 @@ public interface IAutoSyncPatcher
 /// <inheritdoc cref="IAutoSyncPatcher"/>
 public class AutoSyncPatcher : IAutoSyncPatcher
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<AutoSyncPatcher>();
+
     public static Assembly Assembly;
 
     private readonly Harmony harmony;
@@ -74,8 +79,14 @@ public class AutoSyncPatcher : IAutoSyncPatcher
         if (Assembly == null)
             Assembly = autoSyncBuilder.Build();
 
+        var step = Stopwatch.StartNew();
         harmony.PatchAllUncategorized(Assembly);
+        var applyTime = step.ElapsedMilliseconds;
+
+        step.Restart();
         BindHandlers(Assembly);
+        Logger.Information("[AutoSync] Applied the generated patches in {ApplyTime} ms and bound their handlers in {BindTime} ms",
+            applyTime, step.ElapsedMilliseconds);
     }
 
     /// <summary>
