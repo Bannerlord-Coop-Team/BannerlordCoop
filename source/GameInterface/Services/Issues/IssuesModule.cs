@@ -25,6 +25,8 @@ using GameInterface.Services.Issues.Quests.RevenueFarming;
 using GameInterface.Services.Issues.Quests.EscortMerchantCaravan;
 using GameInterface.Services.Issues.Quests.ExtortionByDeserters;
 using GameInterface.Services.Issues.Quests.LordsNeedsTutor;
+using GameInterface.Services.Issues.Quests.LandLordNeedsManualLaborers;
+using GameInterface.Services.Issues.Quests.LandLordNeedsManualLaborers.Handlers;
 using GameInterface.Services.Issues.Framework.Visibility;
 
 namespace GameInterface.Services.Issues;
@@ -75,6 +77,8 @@ internal class IssuesModule : Module
         builder.Register(context => context.Resolve<QuestSolutionAcceptCoordinator>()).As<IQuestSolutionAcceptCoordinator>();
         builder.Register(context => context.Resolve<GangLeaderDealHandler>()).As<IGangLeaderDealHandler>();
         builder.Register(context => context.Resolve<GangLeaderHideoutBattleService>()).As<IGangLeaderHideoutBattleService>();
+        builder.RegisterType<LandLordNeedsManualLaborersProgress>().As<ILandLordNeedsManualLaborersProgress>().InstancePerDependency();
+        builder.Register(context => context.Resolve<LandLordPrisonerDeliveryHandler>()).As<ILandLordPrisonerDeliveries>();
         builder.RegisterType<TheConquestOfSettlementService>()
             .As<ITheConquestOfSettlementService>()
             .SingleInstance();
