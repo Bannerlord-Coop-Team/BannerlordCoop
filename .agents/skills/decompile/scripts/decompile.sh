@@ -28,11 +28,11 @@ SUB="bin/Win64_Shipping_Client"
 [ -d "$ROOT/$SUB" ] || die "BANNERLORD_DIR=$BANNERLORD_DIR has no $SUB; point it at the Bannerlord install root"
 
 # Core/campaign assemblies are in the top-level bin, module assemblies (SandBox, GauntletUI, DLCs) under Modules.
-# Mods can ship stale copies of game DLLs. ModuleType can span lines (NavalDLC).
 shopt -s nullglob
 dlls=("$ROOT/$SUB"/TaleWorlds.*.dll "$ROOT/$SUB"/SandBox*.dll)
 # Without module references, enums and casts can decompile incorrectly.
 ref_args=(-r "$NATIVE_ROOT/$SUB")
+# Mods can ship stale copies of game DLLs. ModuleType can span lines (NavalDLC).
 official='<moduletype[[:space:]]+value[[:space:]]*=[[:space:]]*"official(optional)?"'
 for manifest in "$ROOT"/Modules/*/SubModule.xml; do
     IFS= read -r -d '' xml < "$manifest" || true
@@ -64,6 +64,7 @@ find_ilspy() {
 }
 
 # run_ilspy <cache file> <dll> <args...>: saves the output, or nothing when ilspycmd fails or prints nothing.
+# Still succeeds when a parallel run already filled the cache file.
 run_ilspy() {
     local file="$1" dll="$2"
     shift 2
@@ -129,8 +130,10 @@ for i in "${!dlls[@]}"; do
 done
 
 owner=""
+any_listed=0
 for i in "${order[@]}"; do
     load_types "$i" || continue
+    any_listed=1
     IFS= read -r -d '' types < "$entry/types" || true
     if [[ "$types" == *" $fqn"[$'\r\n']* || "$types" == *" $listed"[$'\r\n']* ]]; then
         owner="${dlls[i]}"
@@ -138,10 +141,12 @@ for i in "${order[@]}"; do
         break
     fi
 done
+[ "$any_listed" = 1 ] || die "ilspycmd could not list any DLL in $ROOT"
 [ -n "$owner" ] || die "exact type '$1' not found; try: decompile.sh -l ${1##*[./+]}"
 
 short="${1##*.}"
-out="${2:-/tmp/${short//[\/+]/_}.cs}"
+short="${short//[\/+]/_}"
+out="${2:-/tmp/$short.cs}"
 saved="$owner_entry/$fqn.cs"
 if [ ! -s "$saved" ]; then
     [ -n "$ILSPY" ] || find_ilspy

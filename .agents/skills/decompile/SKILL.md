@@ -26,4 +26,4 @@ Wraps `ilspycmd` so the game assemblies don't get rediscovered every session. Ru
 
 Only modules marked `Official` or `OfficialOptional` in `SubModule.xml` are searched because mods can ship older copies of game DLLs.
 
-A lookup starts with the DLLs named after the type's namespace and only then tries the others. Type lists and decompiled types are cached in `~/.cache/bannerlord-decompile/`, one folder per DLL path and date, so a game update gets new entries.
+A lookup starts with the DLLs named after the type's namespace and only then tries the others. Type lists and decompiled types are cached in `~/.cache/bannerlord-decompile/`, one folder per DLL path and date, so a game update gets new entries. Delete that folder after upgrading `ilspycmd`, because its version isn't part of the key.
