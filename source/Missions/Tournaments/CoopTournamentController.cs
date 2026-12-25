@@ -642,11 +642,7 @@ public class CoopTournamentController : CoopMissionController
         if (victim == null || !victim.IsActive() || victim.Health <= 0) return;
         Blow blow = message.Blow;
         AttackCollisionData collisionData = message.CollisionData;
-        if (message.AttackerAgentId != Guid.Empty &&
-            attackerInfo != null)
-            blow.OwnerId = attackerInfo.Agent.Index;
-        else
-            blow.OwnerId = -1;
+        blow.OwnerId = attackerInfo?.Agent?.Index ?? -1;
 
         if (blow.IsMissile)
         {
@@ -2034,7 +2030,7 @@ public class CoopTournamentController : CoopMissionController
         if (!registry.TryTransferAuthority(snapshot.HostControllerId, agentId)) return;
 
         Agent agent = info.Agent;
-        if (!session.IsLocalHost || !agent.IsActive()) return;
+        if (!session.IsLocalHost || agent == null || !agent.IsActive()) return;
 
         coopMissionComponent.AgentMovementHandler.Interpolator.Release(agent);
         // The next authoritative movement poll gives a mount its AI controller and speed.

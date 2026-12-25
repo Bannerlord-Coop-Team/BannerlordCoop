@@ -4,6 +4,7 @@ using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
+using Missions.Agents.Extensions;
 using Missions.Agents.Messages;
 using Missions.Agents.Packets;
 using Missions.Missiles.Message;
@@ -878,9 +879,11 @@ public class WeaponDropHandler : IWeaponDropHandler
             return;
         }
 
+        // A deleted agent has no slot to empty, but its item still has to appear.
         bool hasAgent = networkAgentRegistry.TryGetAgentInfo(
             message.AgentId,
-            out CoopAgentInfo agentInfo);
+            out CoopAgentInfo agentInfo) &&
+            agentInfo.Agent != null;
         if (!hasAgent && !message.IsCasualtyDrop)
             Logger.Warning("[WeaponDrop] Reconciling drop={DropId} without agent={AgentId}", message.DropId, message.AgentId);
 
@@ -2186,7 +2189,7 @@ public class WeaponDropHandler : IWeaponDropHandler
             !networkAgentRegistry.IsLocallyControlled(key.AgentId) &&
             agent?.Equipment != null &&
             agent.Mission == Mission.Current &&
-            agent.IsActive() &&
+            agent.IsLive() &&
             IsValidEquipmentIndex(observed.EquipmentIndex))
         {
             using (new AllowedThread())

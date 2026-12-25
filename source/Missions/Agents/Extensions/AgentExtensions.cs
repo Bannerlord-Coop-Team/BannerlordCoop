@@ -18,6 +18,12 @@ public static class AgentExtensions
         return networkAgentRegistry.IsLocallyControlled(agent);
     }
 
+    /// <summary>
+    /// Whether this agent is still in the battle. For an agent kept outside the registry, because once the engine deleted it,
+    /// <c>IsActive</c> alone reads whatever reused its slot.
+    /// </summary>
+    public static bool IsLive(this Agent agent) => agent != null && !agent._isDeleted && agent.IsActive();
+
     /// <summary>Whether another client owns this agent: it is networked here and not controlled here.</summary>
     public static bool IsPuppet(this Agent agent)
     {
