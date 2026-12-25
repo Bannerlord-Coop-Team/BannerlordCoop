@@ -49,7 +49,8 @@ public interface IMapTimeTrackerInterface : IGameAbstraction
     void ApplyCampaignJoinBaseline(long serverTicks);
 
     /// <summary>
-    /// Evaluates post-baseline heartbeats until local campaign time is current.
+    /// Evaluates post-baseline heartbeats until local campaign time is close to the server's. A client that is ahead
+    /// may finish with a larger gap than one that is behind, because next to a slow server it settles ahead.
     /// </summary>
     /// <param name="baselineRefreshRequired">
     /// True when the party and time baseline is too stale and must be requested again.
@@ -71,7 +72,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
     {
         Normal,
         Slowing,
-        PausedForServer,
+        NearlyStoppedForServer,
         PausedForHeartbeat,
         CatchingUp,
     }
@@ -90,18 +91,16 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
 
     private static ILogger Logger => LogManager.GetLogger<MapTimeTrackerInterface>();
 
-    internal const float MaximumClientLeadSeconds = 0.35f;
+    internal const float ClientLeadBandSeconds = 0.35f;
     internal const float MaximumJoinBaselineDelaySeconds = 2f;
     internal const float HeartbeatTimeoutSeconds = 1.25f;
     private const float MaximumCompensatedOneWayLatencySeconds = 0.25f;
     private const float PauseClientLeadMultiplier = 3f;
-    private const float CorrectionSettleSeconds = 1.5f;
-    // Seconds of lead between the lead band and the pause lead, so the slowdown reaches a full stop exactly at the pause lead.
-    private const float LeadSlowdownSeconds = MaximumClientLeadSeconds * (PauseClientLeadMultiplier - 1f);
+    private const float CatchUpSettleSeconds = 1.5f;
     private const double ServerRateSmoothingRatio = 0.25d;
-    private const float PacingLogDebounceSeconds = MaximumClientLeadSeconds * 2f;
-    // The client fades to a stop, so the log counts a near stop as paused.
-    private const double PausedSpeedRatio = 0.1d;
+    private const float PacingLogDebounceSeconds = ClientLeadBandSeconds * 2f;
+    // The client fades to a stop, so the log already counts a near stop.
+    private const double NearStopSpeedRatio = 0.1d;
     private const float MapSecondsPerCampaignDelta = 4320f;
 
     private bool hasServerTime;
@@ -324,12 +323,12 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
             : localTicksPerSecond;
         double projectedServerTicks = pendingServerTicks + (projectedServerTicksPerSecond *
             (secondsSinceServerSample + pendingServerOneWayLatencySeconds));
-        double maximumOffsetTicks = Math.Max(
-            Math.Abs(localDeltaTicks),
-            Math.Abs(localTicksPerSecond) * MaximumClientLeadSeconds);
-        // Next to a slow server a client stays ahead by up to the pause lead, so that counts as current too.
-        double offsetTicks = localTicks - projectedServerTicks;
-        if (offsetTicks >= -maximumOffsetTicks && offsetTicks <= maximumOffsetTicks * PauseClientLeadMultiplier)
+        double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
+        double pauseLeadTicks = leadBandTicks * PauseClientLeadMultiplier;
+        double clientLeadTicks = localTicks - projectedServerTicks;
+        // Next to a slow server the client stays ahead by up to the pause lead, so the join accepts that lead too.
+        bool withinJoinRange = clientLeadTicks >= -leadBandTicks && clientLeadTicks <= pauseLeadTicks;
+        if (withinJoinRange)
         {
             joinCatchUpActive = false;
             return true;
@@ -343,15 +342,19 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         }
 
         double maximumBaselineDelayTicks = Math.Max(
-            maximumOffsetTicks,
+            leadBandTicks,
             Math.Abs(localTicksPerSecond) *
                 (MaximumJoinBaselineDelaySeconds + pendingServerOneWayLatencySeconds));
-        if (Math.Abs(offsetTicks) <= maximumBaselineDelayTicks) return false;
+        if (Math.Abs(clientLeadTicks) <= maximumBaselineDelayTicks) return false;
 
         joinCatchUpActive = false;
         baselineRefreshRequired = true;
         return true;
     }
+
+    private double GetLeadBandTicks(long localDeltaTicks) => Math.Max(
+        Math.Abs(localDeltaTicks),
+        Math.Abs(localTicksPerSecond) * ClientLeadBandSeconds);
 
     internal bool BeginCorrection(
         long serverTicks,
@@ -439,18 +442,21 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         double projectedServerTicksPerSecond = hasEstimatedServerRate ? serverTicksPerSecond : localTicksPerSecond;
         double sampleAgeSeconds = secondsSinceServerSample + pendingServerOneWayLatencySeconds;
         double projectedServerTicks = pendingServerTicks + (projectedServerTicksPerSecond * sampleAgeSeconds);
-        double maximumClientLeadTicks = Math.Max(localDeltaTicks, localTicksPerSecond * MaximumClientLeadSeconds);
+        double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
+        double pauseLeadTicks = leadBandTicks * PauseClientLeadMultiplier;
         double clientLeadTicks = localTicks - projectedServerTicks;
 
-        if (clientLeadTicks > maximumClientLeadTicks)
+        if (clientLeadTicks > leadBandTicks)
         {
-            correctionTicksPerSecond = -(clientLeadTicks - maximumClientLeadTicks) / LeadSlowdownSeconds;
+            // Slows in proportion to the lead. At the pause lead this cancels the whole frame, so the client stops.
+            correctionTicksPerSecond =
+                -(clientLeadTicks - leadBandTicks) / (pauseLeadTicks - leadBandTicks) * localTicksPerSecond;
             return;
         }
 
-        if (clientLeadTicks < -maximumClientLeadTicks)
+        if (clientLeadTicks < -leadBandTicks)
         {
-            correctionTicksPerSecond = (-clientLeadTicks - maximumClientLeadTicks) / CorrectionSettleSeconds;
+            correctionTicksPerSecond = (-clientLeadTicks - leadBandTicks) / CatchUpSettleSeconds;
             return;
         }
 
@@ -483,14 +489,11 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
 
         if (correctionTicksPerSecond == 0d) return 0L;
 
-        double requestedCorrection = correctionTicksPerSecond * realDt;
-        requestedCorrection = Math.Max(-localDeltaTicks, Math.Min(localDeltaTicks, requestedCorrection));
-
-        correctionAccumulator += requestedCorrection;
+        correctionAccumulator = Math.Max(
+            -localDeltaTicks,
+            Math.Min(localDeltaTicks, correctionAccumulator + (correctionTicksPerSecond * realDt)));
 
         long correctionTicks = (long)correctionAccumulator;
-        correctionTicks = Math.Max(-localDeltaTicks, Math.Min(localDeltaTicks, correctionTicks));
-
         correctionAccumulator -= correctionTicks;
 
         return correctionTicks;
@@ -502,7 +505,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         bool heartbeatStale)
     {
         if (heartbeatStale) return CampaignTimePacingState.PausedForHeartbeat;
-        if (correctedDeltaTicks < originalDeltaTicks * PausedSpeedRatio) return CampaignTimePacingState.PausedForServer;
+        if (correctedDeltaTicks < originalDeltaTicks * NearStopSpeedRatio) return CampaignTimePacingState.NearlyStoppedForServer;
         if (correctedDeltaTicks < originalDeltaTicks) return CampaignTimePacingState.Slowing;
         if (correctedDeltaTicks > originalDeltaTicks) return CampaignTimePacingState.CatchingUp;
         return CampaignTimePacingState.Normal;
