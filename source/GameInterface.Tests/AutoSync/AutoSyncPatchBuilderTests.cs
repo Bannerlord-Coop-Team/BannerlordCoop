@@ -2,6 +2,7 @@
 using GameInterface.AutoSync.Builders;
 using HarmonyLib;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using System;
 using System.Linq;
 using System.Runtime.Serialization;
@@ -29,10 +30,11 @@ public class AutoSyncPatchBuilderTests
         var registration = new AutoSyncRegistryItem();
         registration.AddTargetMethod(AccessTools.Method(typeof(NestedTarget), nameof(NestedTarget.Update)), category);
 
-        var trees = builder.Build(typeof(Town), registration);
+        var sources = builder.Build(typeof(Town), registration);
         var expected = "typeof(" + typeof(NestedTarget).FullName.Replace('+', '.') + ")";
 
-        Assert.Contains(trees, tree => tree.ToString().Contains(expected));
-        Assert.Empty(trees.SelectMany(tree => tree.GetDiagnostics()).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        Assert.Contains(sources, source => source.Contains(expected));
+        var diagnostics = sources.SelectMany(source => CSharpSyntaxTree.ParseText(source).GetDiagnostics());
+        Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
     }
 }
