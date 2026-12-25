@@ -35,7 +35,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: ${{ !github.event.pull_request.draft }}
+    # Trial only: runs on this draft, so it never has to be marked ready.
+    if: ${{ !github.event.pull_request.draft || github.head_ref == 'ci/e2e-parallel-trial' }}
 
     permissions:
       contents: read
@@ -125,7 +126,8 @@ jobs:
     name: Verification plan and local harness profiles
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: ${{ !github.event.pull_request.draft }}
+    # Trial only: runs on this draft, so it never has to be marked ready.
+    if: ${{ !github.event.pull_request.draft || github.head_ref == 'ci/e2e-parallel-trial' }}
 
     steps:
       - name: Checkout
@@ -187,6 +189,8 @@ jobs:
       # The shard script runs the built E2E.Tests.dll directly, so it needs no NuGet restore.
       - name: Run E2E Test Shard
         working-directory: source
+        env:
+          E2E_PROCESSES: 3
         run: sh ../.github/scripts/run-e2e-shard.sh "${{ matrix.shard }}" "${{ strategy.job-total }}"
 
   e2e-result:

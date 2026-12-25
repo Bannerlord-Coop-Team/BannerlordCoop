@@ -75,7 +75,7 @@ public class TestEnvironment
     {
         var builder = new ContainerBuilder();
 
-        builder.RegisterModule<ClientModule>();
+        builder.RegisterModule(new TimedModule(new ClientModule()));
         builder.RegisterType<MockClient>().AsSelf().As<INetwork>().As<ICoopClient>().SingleInstance();
 
         // Override the real LiteNetP2PClient mesh with the in-process mock so battle (spawn / control) mesh
@@ -90,7 +90,11 @@ public class TestEnvironment
         configureDependencies?.Invoke(builder);
         container = BuildWithNavalServices(builder);
 
-        var instance = container.Resolve<ClientInstance>()!;
+        ClientInstance instance;
+        using (SetupTimer.Measure("client resolve"))
+        {
+            instance = container.Resolve<ClientInstance>()!;
+        }
 
         networkOrchestrator.AddClient(instance);
         meshOrchestrator.AddClient(instance, (MockBattleNetwork)instance.Resolve<IBattleNetwork>());
@@ -102,7 +106,7 @@ public class TestEnvironment
     {
         var builder = new ContainerBuilder();
 
-        builder.RegisterModule<ServerModule>();
+        builder.RegisterModule(new TimedModule(new ServerModule()));
         builder.RegisterType<MockServer>().AsSelf().As<INetwork>().As<ICoopServer>().SingleInstance();
         builder.RegisterType<ServerInstance>().AsSelf();
 
@@ -115,7 +119,11 @@ public class TestEnvironment
         configureDependencies?.Invoke(builder);
         container = BuildWithNavalServices(builder);
 
-        var instance = container.Resolve<ServerInstance>()!;
+        ServerInstance instance;
+        using (SetupTimer.Measure("server resolve"))
+        {
+            instance = container.Resolve<ServerInstance>()!;
+        }
 
         networkOrchestrator.AddServer(instance);
 
@@ -129,7 +137,10 @@ public class TestEnvironment
         ModInformation.IsNavalEnabled = true;
         try
         {
-            return builder.Build();
+            using (SetupTimer.Measure("container build"))
+            {
+                return builder.Build();
+            }
         }
         finally
         {
@@ -141,7 +152,7 @@ public class TestEnvironment
     {
         if (registerGameInterface)
         {
-            builder.RegisterModule<GameInterfaceModule>();
+            builder.RegisterModule(new TimedModule(new GameInterfaceModule()));
 
             // In every environment, because AutoSync builds its generated assembly once per process
             builder.RegisterModule(new AddonAssemblyModule(AddonHost));
@@ -165,7 +176,13 @@ public class TestEnvironment
 
         builder.RegisterType<TestMessageBroker>().AsSelf().As<IMessageBroker>().SingleInstance();
         builder.RegisterType<TestPolicy>().As<ISyncPolicy>().SingleInstance();
-        builder.RegisterType<SerializableTypeMapper>().As<ISerializableTypeMapper>().SingleInstance();
+        builder.Register(_ =>
+        {
+            using (SetupTimer.Measure("type mapper"))
+            {
+                return new SerializableTypeMapper();
+            }
+        }).As<ISerializableTypeMapper>().SingleInstance();
         //builder.RegisterType<SurrogateCollection>().As<ISurrogateCollection>().SingleInstance().AutoActivate();
 
         return builder;

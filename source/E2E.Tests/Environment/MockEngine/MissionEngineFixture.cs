@@ -46,6 +46,8 @@ public sealed class MissionEngineFixture : IDisposable
 
     public MissionEngineFixture()
     {
+        using var setupTimer = SetupTimer.Measure("battle patches install");
+
         // Mission statics / members
         Prefix(typeof(Mission), "get_Current", nameof(Mission_get_Current));
         Prefix(typeof(PartyBase), "get_MainParty", nameof(PartyBase_get_MainParty));
@@ -1755,7 +1757,10 @@ public sealed class MissionEngineFixture : IDisposable
     {
         restoreProximityAgentApi?.Invoke();
         restoreProximityAgentApi = null;
-        harmony.UnpatchAll(harmony.Id);
+        using (SetupTimer.Measure("battle patches remove"))
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
         ByContainer.Clear();
     }
 }
