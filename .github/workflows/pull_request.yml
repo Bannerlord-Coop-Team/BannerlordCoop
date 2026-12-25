@@ -1,10 +1,10 @@
 name: Build and Test
 
+# Diagnosis only, not for merging: builds and then loops one E2E class. Every other job is left out.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
 
-# Cancel superseded runs when a PR is updated
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -13,29 +13,10 @@ env:
   # The CI image holds the game assemblies here; build and test steps resolve them through BANNERLORD_DIR.
   BANNERLORD_DIR: /home/mb2
 
-# Use the event's merge commit in every job so scripts, sources, and build artifacts
-# match the workflow, even when the PR branch is behind development.
 jobs:
-  nightly-publish-guard:
-    name: Nightly publish guard
-    runs-on: windows-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.sha }}
-
-      - name: Test scheduled nightly publication decisions
-        shell: pwsh
-        run: ./.github/scripts/test-nightly-publish-guard.ps1
-
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: ${{ !github.event.pull_request.draft }}
 
     permissions:
       contents: read
@@ -53,15 +34,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
-      # CoopTests.slnf contains the test projects that can build and run on Linux (plus their
-      # production dependencies such as Coop.Core and GameInterface). The full solution includes
-      # legacy net472 projects (Coop, Missions, ClientDebug, MissionTestMod and the
-      # Missions-dependent MissionTests) that require Windows.
       - name: Build Solution
         working-directory: source
         run: dotnet build CoopTests.slnf -c Release
 
-      # Every shard downloads the E2E package, so it holds only what the shard script runs.
       - name: Upload E2E Test Output
         uses: actions/upload-artifact@v7
         with:
@@ -71,93 +47,16 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-      - name: Upload Unit Test Output
-        uses: actions/upload-artifact@v7
-        with:
-          name: unit-test-output
-          path: |
-            source/*Tests/bin/**
-            !source/E2E.Tests/bin/**
-          compression-level: 1
-          retention-days: 1
-          if-no-files-found: error
-
-  test:
+  # Parts 0 to 7 run the class alone, parts 8 to 19 run it beside two busy test processes.
+  siege-menu-loop:
+    name: Siege menu loop ${{ matrix.part }} (${{ matrix.part < 8 && 'one process' || 'three processes' }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    needs: build
-
-    permissions:
-      contents: read
-      packages: read
-
-    container:
-      image: ghcr.io/bannerlord-coop-team/bannerlordcoop:v1.5.7
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-
-      - name: Download Unit Test Output
-        uses: actions/download-artifact@v8
-        with:
-          name: unit-test-output
-          path: source
-
-      # Restore recreates the NuGet assets (obj/) that --no-build project evaluation needs;
-      # the binaries under bin/ come from the build job's artifact, so nothing is recompiled.
-      - name: Restore Test Assets
-        working-directory: source
-        run: dotnet restore CoopTests.slnf
-
-      - name: Run Unit Tests
-        working-directory: source
-        run: dotnet test CoopUnitTests.slnf -c Release --no-build --no-restore --consoleLoggerParameters:ErrorsOnly
-
-  verification-harness:
-    name: Verification plan and local harness profiles
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    if: ${{ !github.event.pull_request.draft }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          ref: ${{ github.sha }}
-
-      - name: Set up .NET 10
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: 10.0.300
-
-      - name: Generate plan and run repository-owned profiles
-        run: bash .github/scripts/run-verification-plan.sh '${{ github.event.pull_request.base.sha }}' artifacts/verification-plan
-
-      - name: Upload verification plan and evidence
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: verification-plan
-          path: artifacts/verification-plan/**
-          retention-days: 14
-          if-no-files-found: error
-
-  e2e:
-    name: E2E Tests (${{ matrix.shard }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     needs: build
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
 
     permissions:
       contents: read
@@ -175,26 +74,11 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
-      # The package's root is E2E.Tests/bin, because the upload names no other folder.
       - name: Download E2E Test Output
         uses: actions/download-artifact@v8
         with:
           name: e2e-test-output
           path: source/E2E.Tests/bin
 
-      # The shard script runs the built E2E.Tests.dll directly, so it needs no NuGet restore.
-      - name: Run E2E Test Shard
-        working-directory: source
-        run: sh ../.github/scripts/run-e2e-shard.sh "${{ matrix.shard }}" "${{ strategy.job-total }}"
-
-  e2e-result:
-    name: E2E Tests
-    needs: [build, e2e]
-    # always() lets a failed or skipped shard fail this required check.
-    if: ${{ always() && needs.build.result != 'skipped' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: Require every shard to pass
-        run: test "${{ needs.e2e.result }}" = "success"
+      - name: Loop the class
+        run: sh .github/scripts/diagnose-siege-menu.sh ${{ matrix.part < 8 && '1 13' || '3 9' }}

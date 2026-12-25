@@ -539,25 +539,49 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
 
         client.NetworkSentMessages.Clear();
         Server.NetworkSentMessages.Clear();
-        using var menuSwitches = new MethodCallRecorder(Priority.First, runOriginal: true,
-            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu), new[] { typeof(string) }));
+        var switchToMenu = AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu), new[] { typeof(string) });
+        using var menuSwitches = new MethodCallRecorder(Priority.First, runOriginal: true, switchToMenu);
+        string encounterState = "not read";
+        string openMenu = "not read";
+        MapEventComponent? battleComponent = null;
         client.Call(() =>
         {
             var party = client.GetRegisteredObject<MobileParty>(partyId);
             var settlement = client.GetRegisteredObject<Settlement>(settlementId);
             var localBattle = settlement.Party.MapEvent;
+            battleComponent = localBattle.Component;
             Assert.NotNull(PlayerSiege.PlayerSiegeEvent);
             Assert.True(localBattle.IsSiegeAssault);
 
             UseBattleStartCoordinatorOf(client);
             client.Resolve<ISiegeEventInterface>().PromptSiegeAssault(party, settlement);
+            encounterState = PlayerEncounter.Current == null ? "over" : $"stopped at {PlayerEncounter.Current.EncounterState}";
+            openMenu = Campaign.Current.CurrentMenuContext?.GameMenu?.StringId ?? "none";
             Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkBattleStartRequest>());
             Assert.Equal(BattleState.AttackerVictory, localBattle.BattleState);
         }, disabledMethods);
 
         var battleStateRequest = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkChangeBattleState>());
-        Assert.Equal(new[] { "assault_town", "encounter", "menu_settlement_taken" },
-            menuSwitches.MenusFor(client));
+        var menus = menuSwitches.MenusFor(client);
+        bool allMenusRecorded = menus.SequenceEqual(new[] { "assault_town", "encounter", "menu_settlement_taken" });
+        string report = string.Join("; ",
+            allMenusRecorded ? "menus complete" : "MENU MISSING",
+            $"encounter {encounterState}",
+            $"open menu {openMenu}",
+            $"recorded {string.Join(">", menus)}",
+            $"calls from any instance {menuSwitches.Count}",
+            $"DOTNET_TC_CallCounting={System.Environment.GetEnvironmentVariable("DOTNET_TC_CallCounting") ?? "unset"}",
+            $"client sent {string.Join(">", client.NetworkSentMessages.Select(message => message.GetType().Name))}");
+        if (!allMenusRecorded)
+        {
+            report += "; prefixes on SwitchToMenu " +
+                string.Join(",", Harmony.GetPatchInfo(switchToMenu)?.Prefixes.Select(patch => patch.owner) ?? Array.Empty<string>()) +
+                $"; direct call {ProbeRecorder(client, menuSwitches, disabledMethods, () => GameMenu.SwitchToMenu("menu_settlement_taken"))}" +
+                $"; call through the battle {ProbeRecorder(client, menuSwitches, disabledMethods, () => battleComponent!.TryHandlePlayerEncounterEnd(true))}";
+        }
+        string? reportPath = System.Environment.GetEnvironmentVariable("E2E_MENU_DIAGNOSIS");
+        if (!string.IsNullOrEmpty(reportPath)) File.AppendAllText(reportPath, report + "\n");
+        Assert.True(allMenusRecorded, report);
 
         var siegeCompletions = new List<(string SettlementId, bool Won)>();
         var settlementStringId = string.Empty;
@@ -584,6 +608,22 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         {
             instance.Call(() => Assert.False(instance.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
         }
+    }
+
+    /// <summary>Diagnosis only: repeats a menu switch after a failure and tells whether the recorder still sees it.</summary>
+    private static string ProbeRecorder(EnvironmentInstance client, IMethodCallRecorder recorder, IEnumerable<MethodBase> disabledMethods, Action switchMenu)
+    {
+        int before = recorder.Count;
+        string error = string.Empty;
+        try
+        {
+            client.Call(switchMenu, disabledMethods);
+        }
+        catch (Exception e)
+        {
+            error = $", threw {e.GetType().Name}";
+        }
+        return (recorder.Count > before ? "recorded" : "NOT recorded") + error;
     }
 
     [Fact]
