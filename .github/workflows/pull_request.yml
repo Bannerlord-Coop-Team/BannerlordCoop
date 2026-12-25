@@ -61,7 +61,9 @@ jobs:
         working-directory: source
         run: dotnet build CoopTests.slnf -c Release
 
-      # Every shard downloads the E2E package, so it holds only what the shard script runs.
+      # upload-artifact roots an artifact at the folder its paths share before the first wildcard.
+      # Keep the E2E upload to one path, because every shard downloads it straight into source/E2E.Tests/bin.
+      # The unit package is rooted at source/, so the test job downloads it there.
       - name: Upload E2E Test Output
         uses: actions/upload-artifact@v7
         with:
@@ -175,7 +177,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
-      # The package's root is E2E.Tests/bin, because the upload names no other folder.
+      # Goes to the package's root, see the uploads in the build job.
       - name: Download E2E Test Output
         uses: actions/download-artifact@v8
         with:
@@ -185,6 +187,9 @@ jobs:
       # The shard script runs the built E2E.Tests.dll directly, so it needs no NuGet restore.
       - name: Run E2E Test Shard
         working-directory: source
+        env:
+          # A test process uses about one of the runner's four cores. Three is the count that was measured.
+          E2E_PROCESSES: 3
         run: sh ../.github/scripts/run-e2e-shard.sh "${{ matrix.shard }}" "${{ strategy.job-total }}"
 
   e2e-result:
