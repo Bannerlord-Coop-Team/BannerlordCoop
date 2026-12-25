@@ -531,25 +531,35 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
     public void EmptySiegeDefense_LeadAssaultResolvesToSettlementTaken()
     {
         var client = Clients.First();
+        string collectionsBefore = DescribeCollections();
         var (settlementId, partyId, mapEventId) = CreateEmptyDefenderAssault(client);
         // The harness has no encounter model for vanilla's hostile action, which changes nothing between sides already at war.
         var disabledMethods = BattleResultDisabledMethods.Union(WithoutNetworkDelivery())
             .Append(AccessTools.Method(typeof(BeHostileAction), nameof(BeHostileAction.ApplyEncounterHostileAction)))
             .ToList();
 
+        string setup = string.Join("\n",
+            $"diag gc before setup: {collectionsBefore}",
+            $"diag gc after setup: {DescribeCollections()}",
+            $"diag server: {DescribeBattle(Server, mapEventId)}",
+            string.Join("\n", Clients.Select((instance, index) => $"diag client {index}: {DescribeBattle(instance, mapEventId)}")),
+            $"diag server messages: {DescribePositionMessages(Server.InternalMessages)}",
+            $"diag server sent: {DescribePositionMessages(Server.NetworkSentMessages)}",
+            string.Join("\n", Clients.Select((instance, index) => $"diag client {index} messages: {DescribePositionMessages(instance.InternalMessages)}")));
+        var waitCalls = new List<string>();
+        AppDomain.CurrentDomain.SetData("coop.diagnosis", waitCalls);
+
         client.NetworkSentMessages.Clear();
         Server.NetworkSentMessages.Clear();
-        var switchToMenu = AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu), new[] { typeof(string) });
-        using var menuSwitches = new MethodCallRecorder(Priority.First, runOriginal: true, switchToMenu);
+        using var menuSwitches = new MethodCallRecorder(Priority.First, runOriginal: true,
+            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu), new[] { typeof(string) }));
         string encounterState = "not read";
         string openMenu = "not read";
-        MapEventComponent? battleComponent = null;
         client.Call(() =>
         {
             var party = client.GetRegisteredObject<MobileParty>(partyId);
             var settlement = client.GetRegisteredObject<Settlement>(settlementId);
             var localBattle = settlement.Party.MapEvent;
-            battleComponent = localBattle.Component;
             Assert.NotNull(PlayerSiege.PlayerSiegeEvent);
             Assert.True(localBattle.IsSiegeAssault);
 
@@ -564,21 +574,13 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         var battleStateRequest = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkChangeBattleState>());
         var menus = menuSwitches.MenusFor(client);
         bool allMenusRecorded = menus.SequenceEqual(new[] { "assault_town", "encounter", "menu_settlement_taken" });
-        string report = string.Join("; ",
-            allMenusRecorded ? "menus complete" : "MENU MISSING",
-            $"encounter {encounterState}",
-            $"open menu {openMenu}",
-            $"recorded {string.Join(">", menus)}",
-            $"calls from any instance {menuSwitches.Count}",
-            $"DOTNET_TC_CallCounting={System.Environment.GetEnvironmentVariable("DOTNET_TC_CallCounting") ?? "unset"}",
-            $"client sent {string.Join(">", client.NetworkSentMessages.Select(message => message.GetType().Name))}");
-        if (!allMenusRecorded)
-        {
-            report += "; prefixes on SwitchToMenu " +
-                string.Join(",", Harmony.GetPatchInfo(switchToMenu)?.Prefixes.Select(patch => patch.owner) ?? Array.Empty<string>()) +
-                $"; direct call {ProbeRecorder(client, menuSwitches, disabledMethods, () => GameMenu.SwitchToMenu("menu_settlement_taken"))}" +
-                $"; call through the battle {ProbeRecorder(client, menuSwitches, disabledMethods, () => battleComponent!.TryHandlePlayerEncounterEnd(true))}";
-        }
+        AppDomain.CurrentDomain.SetData("coop.diagnosis", null);
+        string report = string.Join("\n",
+            $"diag result: {(allMenusRecorded ? "complete" : "MISSING")}, encounter {encounterState}, open menu {openMenu}, menus {string.Join(">", menus)}",
+            setup,
+            $"diag wait: {(waitCalls.Count == 0 ? "never entered" : string.Join(" | ", waitCalls))}",
+            $"diag gc at the end: {DescribeCollections()}");
+        if (!allMenusRecorded) report += $"\ndiag setter probe: {ProbePositionSetter(client, mapEventId)}";
         string? reportPath = System.Environment.GetEnvironmentVariable("E2E_MENU_DIAGNOSIS");
         if (!string.IsNullOrEmpty(reportPath)) File.AppendAllText(reportPath, report + "\n");
         Assert.True(allMenusRecorded, report);
@@ -610,20 +612,68 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         }
     }
 
-    /// <summary>Diagnosis only: repeats a menu switch after a failure and tells whether the recorder still sees it.</summary>
-    private static string ProbeRecorder(EnvironmentInstance client, IMethodCallRecorder recorder, IEnumerable<MethodBase> disabledMethods, Action switchMenu)
+    /// <summary>Diagnosis only: collections so far, what was allocated for them and the settings that should drive them.</summary>
+    private static string DescribeCollections()
     {
-        int before = recorder.Count;
-        string error = string.Empty;
-        try
+        string Setting(string name) => $"{name}={System.Environment.GetEnvironmentVariable(name) ?? "unset"}";
+
+        return $"gen0={GC.CollectionCount(0)}, gen1={GC.CollectionCount(1)}, gen2={GC.CollectionCount(2)}, " +
+            $"allocated={GC.GetTotalAllocatedBytes() / 1048576}MB, serverGC={System.Runtime.GCSettings.IsServerGC}, " +
+            $"latency={System.Runtime.GCSettings.LatencyMode}, {Setting("DOTNET_GCgen0size")}, " +
+            $"{Setting("DOTNET_GCgen0MaxBudget")}, {Setting("DOTNET_GCConserveMemory")}, {Setting("DOTNET_TC_CallCounting")}";
+    }
+
+    /// <summary>Diagnosis only: one instance's copy of the battle with every input of WaitsForServerResults.</summary>
+    private static string DescribeBattle(EnvironmentInstance instance, string mapEventId)
+    {
+        string description = "not found";
+        instance.Call(() =>
         {
-            client.Call(switchMenu, disabledMethods);
-        }
-        catch (Exception e)
-        {
-            error = $", threw {e.GetType().Name}";
-        }
-        return (recorder.Count > before ? "recorded" : "NOT recorded") + error;
+            if (!instance.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var battle)) return;
+
+            var leaderPosition = battle.AttackerSide.LeaderParty.Position;
+            description = $"{mapEventId}, position={battle.Position.X},{battle.Position.Y}, land={battle.Position.IsOnLand}, " +
+                $"naval={battle.IsNavalMapEvent}, hideout={battle.IsHideoutBattle}, type={battle.EventType}, " +
+                $"component={battle.Component?.GetType().Name ?? "null"}, waits={battle.WaitsForServerResults()}, " +
+                $"attacker position={leaderPosition.X},{leaderPosition.Y}, attacker land={leaderPosition.IsOnLand}";
+        });
+        return description;
+    }
+
+    /// <summary>Diagnosis only: the messages that create a battle or carry its position, numbered in the order they were recorded.</summary>
+    private static string DescribePositionMessages(IEnumerable<IMessage> messages)
+    {
+        var found = messages
+            .Select((message, index) => (Index: index, Message: message, Type: message.GetType()))
+            .Where(entry => entry.Type.Name.StartsWith("MapEvent_Position_", StringComparison.Ordinal) ||
+                entry.Type.Name == "NetworkMapEventInitialized" ||
+                (entry.Type.IsGenericType && entry.Type.GetGenericArguments()[0] == typeof(MapEvent) &&
+                    entry.Type.Name.Contains("Creat", StringComparison.Ordinal)))
+            .Select(entry =>
+            {
+                object? value = entry.Type.GetProperty("Value")?.GetValue(entry.Message);
+                string text = value switch
+                {
+                    byte[] bytes => $"[bytes {(bytes.Length == 0 ? "none" : BitConverter.ToString(bytes))}]",
+                    CampaignVec2 position => $"[{position.X},{position.Y}, land={position.IsOnLand}]",
+                    _ => string.Empty,
+                };
+                return $"#{entry.Index} {entry.Type.Name}{text}";
+            })
+            .ToList();
+        return found.Count == 0 ? "none" : string.Join(" > ", found);
+    }
+
+    /// <summary>Diagnosis only: sets a new land position on the server after a failure and tells whether it is announced and applied.</summary>
+    private string ProbePositionSetter(EnvironmentInstance client, string mapEventId)
+    {
+        int CountAnnounced() => Server.InternalMessages.Count(message => message.GetType().Name == "MapEvent_Position_SetLocalMessage");
+
+        int before = CountAnnounced();
+        Server.Call(() => Server.GetRegisteredObject<MapEvent>(mapEventId).Position =
+            new CampaignVec2(new TaleWorlds.Library.Vec2(1f, 2f), isOnLand: true));
+        int patches = Harmony.GetPatchInfo(AccessTools.PropertySetter(typeof(MapEvent), nameof(MapEvent.Position)))?.Prefixes.Count ?? 0;
+        return $"prefixes on the setter={patches}, announced={CountAnnounced() - before}, client now: {DescribeBattle(client, mapEventId)}";
     }
 
     [Fact]

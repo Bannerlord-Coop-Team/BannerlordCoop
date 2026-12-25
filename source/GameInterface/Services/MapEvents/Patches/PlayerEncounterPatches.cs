@@ -567,6 +567,21 @@ internal class PlayerEncounterPatches
     [HarmonyPrefix]
     private static bool WaitForServerResults(PlayerEncounter __instance)
     {
+        bool runsResults = RunsResultsLocally(__instance);
+        // Diagnosis only: the test puts a list here and reads it after the encounter.
+        if (AppDomain.CurrentDomain.GetData("coop.diagnosis") is List<string> diagnosis)
+        {
+            var battle = __instance._mapEvent;
+            diagnosis.Add(battle == null
+                ? $"entered without a battle, isServer={ModInformation.IsServer}, returned {runsResults}"
+                : $"entered for {battle.StringId}, isServer={ModInformation.IsServer}, land={battle.Position.IsOnLand}, " +
+                  $"naval={battle.IsNavalMapEvent}, hideout={battle.IsHideoutBattle}, returned {runsResults}");
+        }
+        return runsResults;
+    }
+
+    private static bool RunsResultsLocally(PlayerEncounter __instance)
+    {
         if (ModInformation.IsServer) return true;
         var mapEvent = __instance._mapEvent;
         if (mapEvent == null) return true;

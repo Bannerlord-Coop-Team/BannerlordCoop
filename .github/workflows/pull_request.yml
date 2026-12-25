@@ -47,9 +47,9 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Parts 0 to 7 run the class alone, parts 8 to 19 run it beside two busy test processes.
+  # Every part runs the class four times with each of three garbage collector settings.
   siege-menu-loop:
-    name: Siege menu loop ${{ matrix.part }} (${{ matrix.part < 8 && 'one process' || 'three processes' }})
+    name: Siege menu loop ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     needs: build
@@ -81,4 +81,4 @@ jobs:
           path: source/E2E.Tests/bin
 
       - name: Loop the class
-        run: sh .github/scripts/diagnose-siege-menu.sh ${{ matrix.part < 8 && '1 13' || '3 9' }}
+        run: sh .github/scripts/diagnose-siege-menu.sh 4
