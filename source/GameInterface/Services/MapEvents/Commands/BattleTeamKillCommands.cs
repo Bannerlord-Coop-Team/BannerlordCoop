@@ -405,14 +405,14 @@ internal class BattleTeamKillCommands
 
             try
             {
-                Kill(agent);
+                return Kill(agent)
+                    ? Succeeded($"Killed enemy agent: {agent.Name}")
+                    : Failed($"Enemy agent is still alive, its owner has to kill it: {agent.Name}");
             }
             catch (Exception ex)
             {
                 return Failed(CommandHelpers.FormatException("Kill enemy", ex));
             }
-
-            return Succeeded($"Killed enemy agent: {agent.Name}");
         }
     }
 
@@ -502,8 +502,7 @@ internal class BattleTeamKillCommands
                 continue;
             try
             {
-                Kill(agent);
-                killed++;
+                if (Kill(agent)) killed++;
             }
             catch (Exception ex)
             {
@@ -514,7 +513,8 @@ internal class BattleTeamKillCommands
         return killed;
     }
 
-    internal static void Kill(Agent agent)
+    /// <summary>False when the agent survived, because only its owner can kill another client's agent.</summary>
+    internal static bool Kill(Agent agent)
     {
         var blow = new Blow(agent.Index)
         {
@@ -527,5 +527,6 @@ internal class BattleTeamKillCommands
             VictimBodyPart = BoneBodyPartType.Head,
         };
         agent.Die(blow, Agent.KillInfo.Invalid);
+        return !agent.IsActive();
     }
 }
