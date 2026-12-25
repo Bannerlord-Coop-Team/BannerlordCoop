@@ -67,12 +67,16 @@ public class SaveGameHandlerTests
     {
         var messageBroker = new TestMessageBroker();
         var saveManager = new StubSaveManager(null!);
-        using var handler = CreateSavingHandler(messageBroker, saveManager);
+        var current = CoopSession.Empty;
+        using var handler = CreateSavingHandler(messageBroker, saveManager, session: current);
 
         messageBroker.Publish(new object(), new GameSaved(SaveName, "Campaign_A"));
 
         Assert.Equal(new[] { SaveName }, saveManager.WrittenSaveNames);
-        Assert.Equal("Campaign_A", Assert.Single(saveManager.WrittenSessions).CampaignId);
+        var saved = Assert.Single(saveManager.WrittenSessions);
+        Assert.Equal("Campaign_A", saved.CampaignId);
+        // The health recorded for a running practice battle goes into the save.
+        Assert.Same(current.PracticeBattleData, saved.PracticeBattleData);
         var written = Assert.Single(messageBroker.Messages.GetMessages<CoopSessionWritten>());
         Assert.Equal(SaveName, written.SaveName);
         Assert.True(written.Success);
@@ -235,6 +239,7 @@ public class SaveGameHandlerTests
         playerRegistry.Verify(registry => registry.AddPlayer(sidecar.Players[0]), Times.Once);
         Assert.Equal(600, provider.Object.CoopSession.ClanFinance[LiveHeroId].DailyPayment);
         Assert.Equal(savedCampaignId, provider.Object.CoopSession.CampaignId);
+        Assert.Same(sidecar.PracticeBattleData, provider.Object.CoopSession.PracticeBattleData);
     }
 
     private delegate void TryRestoreCallback(Player input, out Player restored);
@@ -284,7 +289,8 @@ public class SaveGameHandlerTests
     private static SaveGameHandler CreateSavingHandler(
         TestMessageBroker messageBroker,
         StubSaveManager saveManager,
-        IPlayerManager? playerRegistry = null)
+        IPlayerManager? playerRegistry = null,
+        ICoopSession? session = null)
     {
         if (playerRegistry == null)
         {
@@ -296,7 +302,7 @@ public class SaveGameHandlerTests
         return new SaveGameHandler(
             messageBroker,
             saveManager,
-            new Mock<ICoopSessionProvider>().Object,
+            Mock.Of<ICoopSessionProvider>(provider => provider.CoopSession == session),
             playerRegistry,
             null!,
             new Mock<INetwork>().Object,

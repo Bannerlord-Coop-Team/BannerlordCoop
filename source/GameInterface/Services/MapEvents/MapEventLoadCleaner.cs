@@ -42,25 +42,30 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
     private readonly IPlayerManager playerManager;
     private readonly IObjectManager objectManager;
     private readonly IStalledMapEventResolver stalledMapEventResolver;
+    private readonly IPracticeBattleHealth practiceBattleHealth;
 
     public MapEventLoadCleaner(
         ILogger logger,
         IMessageBroker messageBroker,
         IPlayerManager playerManager,
         IObjectManager objectManager,
-        IStalledMapEventResolver stalledMapEventResolver)
+        IStalledMapEventResolver stalledMapEventResolver,
+        IPracticeBattleHealth practiceBattleHealth)
     {
         this.logger = logger;
         this.messageBroker = messageBroker;
         this.playerManager = playerManager;
         this.objectManager = objectManager;
         this.stalledMapEventResolver = stalledMapEventResolver;
+        this.practiceBattleHealth = practiceBattleHealth;
     }
 
     public void CleanUpLoadedMapEvents()
     {
         if (Campaign.Current?.MapEventManager == null)
             return;
+
+        practiceBattleHealth.MarkLoadedBattles();
 
         foreach (var mapEvent in GetLoadedPlayerMapEvents())
         {
@@ -70,6 +75,9 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         // A save can hold an AI battle left with no healthy troops on one side, which nothing ends on its own.
         stalledMapEventResolver.ResolveStalledMapEvents();
         ReleaseEndedMapEventLinks();
+
+        // Covers a party whose practice battle could not be cleaned up the normal way.
+        practiceBattleHealth.GiveBackAll();
     }
 
     // Each stage is caught on its own, so one broken battle cannot stop the server from starting.

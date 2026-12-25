@@ -26,6 +26,10 @@ internal class MapEventSideDestructionPatches
     [HarmonyPriority(Priority.First)]
     static bool Prefix(MapEventSide __instance, PartyBase party)
     {
+        // Every way out of a battle goes through here. It runs first, so the battle's end already sees the party healthy.
+        if (ModInformation.IsServer)
+            PracticeBattleHealthAccess.GiveBack(party);
+
         // Call original if we call this function
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
 

@@ -3,6 +3,7 @@ using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Heroes.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.ObjectManager;
 using Serilog;
 using System;
@@ -47,7 +48,7 @@ public class HeroHitPointsHandler : IHandler
 
         if (!objectManager.TryGetIdWithLogging(payload.What.Hero, out var heroId)) return;
 
-        network.SendAll(new NetworkHeroHitPointsChangeRequest(heroId, payload.What.HitPoints));
+        network.SendAll(new NetworkHeroHitPointsChangeRequest(heroId, payload.What.HitPoints, BattleSpawnGate.IsPracticeBattleActive));
     }
 
     // Server: apply authoritatively. Setting Hero.HitPoints runs the server-side property-sync intercept,
@@ -63,6 +64,10 @@ public class HeroHitPointsHandler : IHandler
         GameThread.RunSafe(() =>
         {
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.HeroId, out var hero)) return;
+
+            // The mission reports the final health while it closes, which can be after the party left the practice battle
+            // and got its health back.
+            if (data.IsFromPracticeBattle && !PracticeBattles.IsPracticeBattle(hero.PartyBelongedTo?.MapEvent)) return;
 
             hero.HitPoints = data.HitPoints;
         });
