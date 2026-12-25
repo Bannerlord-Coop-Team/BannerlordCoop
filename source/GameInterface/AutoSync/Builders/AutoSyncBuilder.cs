@@ -130,13 +130,13 @@ public class AutoSyncBuilder
         var generateTime = step.ElapsedMilliseconds;
 
         step.Restart();
-        using var assemblyStream = Compile(sources, assemblies);
+        var image = Compile(sources, assemblies);
         var compileTime = step.ElapsedMilliseconds;
 
         step.Restart();
-        var generated = Assembly.Load(assemblyStream.GetBuffer());
+        var generated = Assembly.Load(image);
         Logger.Information("[AutoSync] Generated {SourceCount} sources in {GenerateTime} ms, compiled them in {CompileTime} ms, loaded {AssemblySize} bytes in {LoadTime} ms",
-            sources.Count, generateTime, compileTime, assemblyStream.Length, step.ElapsedMilliseconds);
+            sources.Count, generateTime, compileTime, image.Length, step.ElapsedMilliseconds);
         return generated;
     }
 
@@ -151,7 +151,7 @@ public class AutoSyncBuilder
         return sources;
     }
 
-    private static MemoryStream Compile(IEnumerable<string> sources, IEnumerable<Assembly> assemblies)
+    private static byte[] Compile(IEnumerable<string> sources, IEnumerable<Assembly> assemblies)
     {
         // https://www.strathweb.com/2018/10/no-internalvisibleto-no-problem-bypassing-c-visibility-rules-with-roslyn/
         // Allow IgnoresAccessChecksTo for dynamic compilation
@@ -193,7 +193,7 @@ public class AutoSyncBuilder
             options: compilationOptions
         );
 
-        var assemblyStream = new MemoryStream();
+        using var assemblyStream = new MemoryStream();
         using var pdbStream = new MemoryStream();
 
         var emitOptions = new EmitOptions(
@@ -219,7 +219,7 @@ public class AutoSyncBuilder
             throw new InvalidOperationException(string.Join("\n", errors));
         }
 
-        return assemblyStream;
+        return assemblyStream.ToArray();
     }
 
     /// <summary>
