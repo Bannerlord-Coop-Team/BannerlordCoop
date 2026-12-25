@@ -57,7 +57,9 @@ done
 start_seconds=$(date +%s)
 tab=$(printf '\t')
 work_dir=$(mktemp -d)
-trap 'rm -rf "${work_dir:?}"' 0 1 2 3 15
+trap 'rm -rf "${work_dir:?}"' 0
+# Background jobs ignore Ctrl-C, so a signal has to stop the whole process group.
+trap 'trap "" 1 2 3 15; kill 0; exit 130' 1 2 3 15
 test_list=$work_dir/tests
 class_estimates=$work_dir/class-estimates
 shard_classes=$work_dir/shard-classes
@@ -65,7 +67,7 @@ shard_plan=$work_dir/shard-plan
 process_plan=$work_dir/process-plan
 
 # Greedy longest-first: each class goes to the group with the least estimated time so far.
-# Puts the group's index in front of every class estimate row it reads.
+# Reads class estimate rows and prints them with the group's index in front.
 assign_classes() {
     awk -F "$tab" -v group_count="$1" '
         BEGIN { for (i = 0; i < group_count; i++) loads[i] = 0 }
@@ -104,6 +106,7 @@ if [ ! -s "$test_list" ]; then
 fi
 
 # Estimates each discovered class as its case count times its table average, longest first.
+# Rows: estimate, cases, timed|default, class.
 awk -F "$tab" -v default_seconds="$default_seconds" '
     FNR == NR {
         sub(/\r$/, "")
@@ -179,32 +182,24 @@ echo "running E2E shard $shard_index/$shard_count with $assigned_case_count disc
 awk -F "$tab" -v i="$shard_index" '$1 == i' "$shard_classes" | cut -f2- \
     | assign_classes "$processes" | summarize_groups "$processes" > "$process_plan"
 
-process_filter() {
-    awk -F "$tab" -v i="$1" '$1 == i { print $4 }' "$process_plan"
-}
+awk -F "$tab" '
+    { printf "  process %d: ~%ss, %d test cases\n", $1, $2, $3 }
+    $3 == 0 { print "process " $1 " has no assigned E2E tests" > "/dev/stderr"; invalid = 1 }
+    END { if (invalid) exit 1 }' "$process_plan"
 
-process_index=0
-while [ "$process_index" -lt "$processes" ]; do
-    if [ -z "$(process_filter "$process_index")" ]; then
-        echo "process $process_index has no assigned E2E tests" >&2
-        exit 1
-    fi
-    process_index=$((process_index + 1))
-done
-awk -F "$tab" '{ printf "  process %d: ~%ss, %d test cases\n", $1, $2, $3 }' "$process_plan"
-
-process_ids=
 process_index=0
 while [ "$process_index" -lt "$processes" ]; do
     process_dir=$work_dir/p$process_index
+    process_filter=$(awk -F "$tab" -v i="$process_index" '$1 == i { print $4 }' "$process_plan")
     mkdir -p "$process_dir/tmp"
+    # The pipeline's status is the tag loop's (sh has no pipefail), so the test exit code goes through a file.
     {
         status=0
         # Per-test result lines (not ErrorsOnly): flake triage needs to reconstruct which tests ran,
         # in what order, before a failure — an errors-only log makes that unrecoverable afterwards.
         TMPDIR="$process_dir/tmp" "$dotnet_cmd" test "$test_dll" \
             --settings "$run_settings" \
-            --filter "$(process_filter "$process_index")" \
+            --filter "$process_filter" \
             --logger "console;verbosity=normal" \
             -- RunConfiguration.TreatNoTestsAsError=true 2>&1 || status=$?
         echo "$status" > "$process_dir/status"
@@ -212,13 +207,10 @@ while [ "$process_index" -lt "$processes" ]; do
         # Printed as it arrives: refresh-e2e-durations.sh times the classes by these lines and tells processes apart by tag.
         printf '[p%d] %s\n' "$process_index" "$line"
     done &
-    process_ids="$process_ids $!"
     process_index=$((process_index + 1))
 done
 
-for process_id in $process_ids; do
-    wait "$process_id" || true
-done
+wait
 
 failed=0
 process_index=0

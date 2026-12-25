@@ -188,6 +188,7 @@ jobs:
       - name: Run E2E Test Shard
         working-directory: source
         env:
+          # A test process uses about one of the runner's four cores. Three is the count that was measured.
           E2E_PROCESSES: 3
         run: sh ../.github/scripts/run-e2e-shard.sh "${{ matrix.shard }}" "${{ strategy.job-total }}"
 

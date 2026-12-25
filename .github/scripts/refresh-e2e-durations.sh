@@ -63,10 +63,11 @@ awk '
         # `gh run view --log` prefixes each line with its job name; a single job log has no prefix.
         job = FILENAME
         if (index($0, "\t")) job = job SUBSEP substr($0, 1, index($0, "\t") - 1)
-        # The test processes of a shard run side by side and tag their lines, so each one is timed on its own.
+        # run-e2e-shard.sh tags each test process'"'"'s lines with "[pN] " after the Actions timestamp, so each one is timed
+        # on its own.
         if (match($0, /Z \[p[0-9]+\] /)) {
             job = job SUBSEP substr($0, RSTART + 2, RLENGTH - 3)
-            $0 = substr($0, 1, RSTART + 1) substr($0, RSTART + RLENGTH)
+            sub(/Z \[p[0-9]+\] /, "Z ")
         }
 
         if ($0 ~ /Starting test execution, please wait/) {
