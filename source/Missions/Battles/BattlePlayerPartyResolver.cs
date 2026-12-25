@@ -18,7 +18,10 @@ public interface IBattlePlayerPartyResolver
     /// <summary>Whether an agent is the local player's hero or a troop whose origin party is the local player's party.</summary>
     bool IsLocalPartyAgent(Agent agent);
 
-    /// <summary>Whether an agent is the player's hero or a troop whose origin party is the player's party.</summary>
+    /// <summary>
+    /// Whether an agent is the player's hero or a troop from the player's party.
+    /// Safe for deleted agents because it only reads the agent's managed Character and Origin.
+    /// </summary>
     bool IsOwnPartyAgent(Agent agent, PartyBase playerParty, Hero playerHero);
 }
 

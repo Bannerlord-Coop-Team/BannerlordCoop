@@ -311,7 +311,8 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
     {
         if (!ControllerAgentMap.TryGetValue(agentInfo.CurrentAuthority, out var controlledAgents))
         {
-            Logger.Warning("Failed to remove agent. ControllerId {ControllerId}, AgentId {AgentId}");
+            Logger.Warning("Failed to remove agent. ControllerId {ControllerId}, AgentId {AgentId}",
+                agentInfo.CurrentAuthority, agentInfo.AgentId);
             return false;
         }
 

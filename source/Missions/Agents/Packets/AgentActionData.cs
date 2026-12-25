@@ -673,8 +673,7 @@ namespace Missions.Agents.Packets
                     actionIndex,
                     visualActionAccessor,
                     preserveVisibleAction:
-                        IsMounted && GuardActionChannel == channel,
-                    preserveCurrentGuardReaction: false))
+                        IsMounted && GuardActionChannel == channel))
             {
                 if (actionSpeed.HasValue
                     && actionIndex >= 0
@@ -830,12 +829,8 @@ namespace Missions.Agents.Packets
             int channel,
             int expectedActionIndex,
             IAgentVisualActionAccessor visualActionAccessor,
-            bool preserveVisibleAction,
-            bool preserveCurrentGuardReaction)
+            bool preserveVisibleAction)
         {
-            if (preserveCurrentGuardReaction)
-                return false;
-
             ActionIndexCache currentAction =
                 agent.GetCurrentAction(channel);
             if (currentAction != ActionIndexCache.act_none)
