@@ -17,20 +17,30 @@ fi
 [ -n "${BANNERLORD_DIR:-}" ] || die "BANNERLORD_DIR is not set; run runmefirst.cmd (Windows) or linux-only-runmefirst.sh, then restart the shell"
 # Git Bash opens C:/... paths as they are, only WSL needs them converted.
 ROOT="${BANNERLORD_DIR//\\//}"
-if [ ! -d "$ROOT" ] && command -v wslpath >/dev/null 2>&1; then ROOT=$(wslpath -u "$BANNERLORD_DIR"); fi
+if command -v wslpath >/dev/null 2>&1; then
+    [ -d "$ROOT" ] || ROOT=$(wslpath -u "$BANNERLORD_DIR")
+    NATIVE_ROOT=$(wslpath -w "${ROOT%/}")
+else
+    NATIVE_ROOT="${ROOT%/}"
+fi
 ROOT="${ROOT%/}"
 SUB="bin/Win64_Shipping_Client"
 [ -d "$ROOT/$SUB" ] || die "BANNERLORD_DIR=$BANNERLORD_DIR has no $SUB; point it at the Bannerlord install root"
 
 # Core/campaign assemblies are in the top-level bin, module assemblies (SandBox, GauntletUI, DLCs) under Modules.
-# The deployed co-op module is skipped because it ships copies of game DLLs, possibly from another game version.
+# Mods can ship stale copies of game DLLs. ModuleType can span lines (NavalDLC).
 shopt -s nullglob
 dlls=("$ROOT/$SUB"/TaleWorlds.*.dll "$ROOT/$SUB"/SandBox*.dll)
-refs=("$ROOT/$SUB")
-for dir in "$ROOT"/Modules/*/"$SUB"; do
-    case "$dir" in "$ROOT"/Modules/[Cc]oop*) continue ;; esac
+# Without module references, enums and casts can decompile incorrectly.
+ref_args=(-r "$NATIVE_ROOT/$SUB")
+official='<moduletype[[:space:]]+value[[:space:]]*=[[:space:]]*"official(optional)?"'
+for manifest in "$ROOT"/Modules/*/SubModule.xml; do
+    IFS= read -r -d '' xml < "$manifest" || true
+    [[ ${xml,,} =~ $official ]] || continue
+    dir="${manifest%/*}/$SUB"
+    [ -d "$dir" ] || continue
     dlls+=("$dir"/*.dll)
-    refs+=("$dir")
+    ref_args+=(-r "$NATIVE_ROOT${dir#"$ROOT"}")
 done
 [ ${#dlls[@]} -gt 0 ] || die "no DLLs found in $ROOT/$SUB"
 mapfile -t mtimes < <(stat -c %Y "${dlls[@]}")
@@ -55,18 +65,16 @@ find_ilspy() {
 
 # run_ilspy <cache file> <dll> <args...>: saves the output, or nothing when ilspycmd fails or prints nothing.
 run_ilspy() {
-    local file="$1" dll="$2" native="$ROOT" ref args=()
+    local file="$1" dll="$2"
     shift 2
-    [ -n "$ILSPY" ] || find_ilspy
-    # ilspycmd is a Windows exe under WSL and needs Windows paths there.
-    if command -v wslpath >/dev/null 2>&1; then native=$(wslpath -w "$ROOT"); fi
-    # Without these folders, module types decompile with unresolved enums and extra casts.
-    for ref in "${refs[@]}"; do args+=(-r "$native${ref#"$ROOT"}"); done
     [ -d "${file%/*}" ] || mkdir -p "${file%/*}"
     tmp="$file.$$.tmp"
-    if ! "$ILSPY" "$native${dll#"$ROOT"}" "$@" "${args[@]}" 2>/dev/null > "$tmp" || [ ! -s "$tmp" ] || ! mv -f "$tmp" "$file"; then
-        rm -f "$tmp"
+    if "$ILSPY" "$NATIVE_ROOT${dll#"$ROOT"}" "$@" "${ref_args[@]}" > "$tmp" &&
+        [ -s "$tmp" ] && mv -f "$tmp" "$file"; then
+        tmp=""
+        return 0
     fi
+    rm -f "$tmp"
     tmp=""
     [ -s "$file" ]
 }
@@ -74,60 +82,71 @@ run_ilspy() {
 # Sets entry to the cache folder of dlls[$1], one per full path and date, and fills its type list when missing.
 load_types() {
     entry="$CACHE_DIR/${dlls[$1]//[^A-Za-z0-9._-]/_}/${mtimes[$1]}"
-    [ -s "$entry/types" ] || run_ilspy "$entry/types" "${dlls[$1]}" -l cise
+    [ -s "$entry/types" ] && return 0
+    [ -n "$ILSPY" ] || find_ilspy
+    run_ilspy "$entry/types" "${dlls[$1]}" -l cise 2>/dev/null
 }
 
 if [ "$list_mode" = 1 ]; then
     lists=()
+    declare -A dll_of
     for i in "${!dlls[@]}"; do
-        if load_types "$i"; then lists[i]="$entry/types"; fi
+        if load_types "$i"; then
+            lists+=("$entry/types")
+            dll_of["$entry/types"]="${dlls[i]}"
+        fi
     done
     [ ${#lists[@]} -gt 0 ] || die "ilspycmd could not list any DLL in $ROOT"
-    # ilspycmd lists one FQN per line; nested types appear as Outer+Inner
     mapfile -t hits < <(grep -il -- "$1" "${lists[@]}")
     [ ${#hits[@]} -gt 0 ] || die "no type matching '$1'"
-    for i in "${!lists[@]}"; do
-        [[ " ${hits[*]} " == *" ${lists[i]} "* ]] || continue
-        grep -i -- "$1" "${lists[i]}"
-        echo "    <- ${dlls[i]#"$ROOT/"}"
+    for hit in "${hits[@]}"; do
+        grep -i -- "$1" "$hit"
+        echo "    <- ${dll_of[$hit]#"$ROOT/"}"
     done
     exit 0
 fi
 
-# ilspycmd separates nested types with '+'
+# -l prints "<Kind> <Full.Name>" (possibly CRLF), with Outer.Inner in 10.1 and Outer+Inner in 11.3.
+# Dots in the input denote namespaces. Use / or + to mark nesting for -t when the list is ambiguous.
 fqn="${1//\//+}"
+listed="${fqn//+/.}"
 
 # DLLs named after the type's namespace first, longest name first, then the rest in order.
 order=()
+declare -A seen
 prefix="$fqn"
 while [[ "$prefix" == *[.+]* ]]; do
     prefix="${prefix%[.+]*}"
     for i in "${!dlls[@]}"; do
-        if [ "${dlls[i]##*/}" = "$prefix.dll" ]; then order+=("$i"); fi
+        if [ "${dlls[i]##*/}" = "$prefix.dll" ]; then
+            order+=("$i")
+            seen[$i]=1
+        fi
     done
 done
 for i in "${!dlls[@]}"; do
-    [[ " ${order[*]-} " == *" $i "* ]] || order+=("$i")
+    [[ ${seen[$i]:-} ]] || order+=("$i")
 done
 
 owner=""
 for i in "${order[@]}"; do
     load_types "$i" || continue
     IFS= read -r -d '' types < "$entry/types" || true
-    if [[ "$types" == *" $fqn"[$'\r\n']* ]]; then
+    if [[ "$types" == *" $fqn"[$'\r\n']* || "$types" == *" $listed"[$'\r\n']* ]]; then
         owner="${dlls[i]}"
+        owner_entry="$entry"
         break
     fi
 done
-if [ -z "$owner" ]; then
-    echo "error: exact type '$1' not found; try: decompile.sh -l ${1##*[./+]}" >&2
-    exit 1
-fi
+[ -n "$owner" ] || die "exact type '$1' not found; try: decompile.sh -l ${1##*[./+]}"
 
 short="${1##*.}"
 out="${2:-/tmp/${short//[\/+]/_}.cs}"
-saved="$entry/$fqn.cs"
-[ -s "$saved" ] || run_ilspy "$saved" "$owner" -t "$fqn" || die "ilspycmd failed for $1 in ${owner#"$ROOT/"}"
+saved="$owner_entry/$fqn.cs"
+if [ ! -s "$saved" ]; then
+    [ -n "$ILSPY" ] || find_ilspy
+    run_ilspy "$saved" "$owner" -t "$fqn" || die "ilspycmd failed for $1 in ${owner#"$ROOT/"}"
+fi
 cp "$saved" "$out"
 mapfile -t lines < "$out"
 echo "$out (${#lines[@]} lines, from ${owner#"$ROOT/"})"

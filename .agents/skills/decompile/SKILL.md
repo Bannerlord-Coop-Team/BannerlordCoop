@@ -5,7 +5,7 @@ description: Decompile Bannerlord game types from the DLLs in the BANNERLORD_DIR
 
 # decompile
 
-Wraps `ilspycmd` so the game assemblies don't get rediscovered every session. Run it from anywhere; it reads the game install from the `BANNERLORD_DIR` environment variable (set by `runmefirst.cmd`, forwarded to WSL through `WSLENV`) and fails with a clear error if that's unset or has no `bin/Win64_Shipping_Client`. A Windows-style value is converted with `cygpath -u` under Git Bash or `wslpath -u` under WSL.
+Wraps `ilspycmd` so the game assemblies don't get rediscovered every session. Run it from anywhere; it reads the game install from the `BANNERLORD_DIR` environment variable (set by `runmefirst.cmd`, forwarded to WSL through `WSLENV`) and fails with a clear error if that's unset or has no `bin/Win64_Shipping_Client`. Backslashes become `/`. Git Bash uses that path directly. WSL converts a Windows path with `wslpath -u`.
 
 ## Usage
 
@@ -24,6 +24,6 @@ Wraps `ilspycmd` so the game assemblies don't get rediscovered every session. Ru
 - `$BANNERLORD_DIR/bin/Win64_Shipping_Client/TaleWorlds.*.dll` and `SandBox*.dll` (core engine/campaign types)
 - `$BANNERLORD_DIR/Modules/*/bin/Win64_Shipping_Client/*.dll` (SandBox/Alley/GauntletUI module types live here, not the top-level bin)
 
-`Modules/Coop*` is skipped, because the deployed co-op module ships copies of game DLLs that can be from another game version.
+Only modules marked `Official` or `OfficialOptional` in `SubModule.xml` are searched because mods can ship older copies of game DLLs.
 
-A lookup starts with the DLLs named after the type's namespace and only then tries the others. Type lists and decompiled types are cached in `~/.cache/bannerlord-decompile/`, one folder per DLL path and date, so a game update gets new entries. `*.types` files directly in that folder are from an older version of the script and can be deleted.
+A lookup starts with the DLLs named after the type's namespace and only then tries the others. Type lists and decompiled types are cached in `~/.cache/bannerlord-decompile/`, one folder per DLL path and date, so a game update gets new entries.
