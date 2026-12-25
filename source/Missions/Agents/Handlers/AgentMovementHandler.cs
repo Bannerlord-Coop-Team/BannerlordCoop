@@ -1712,49 +1712,6 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         puppetMountStateRepairer.PreserveRiderlessPuppet(mount);
     }
 
-    private static void AddToBatch<T>(
-        Dictionary<string, MovementBatch<T>> compactBatches,
-        ref MovementBatch<T> legacyBatch,
-        CoopAgentInfo agentInfo,
-        T data,
-        bool isPriority = false)
-    {
-        MovementBatch<T> batch;
-        if (agentInfo.MovementId == 0)
-        {
-            batch = legacyBatch ??= new MovementBatch<T>(null, isPriority);
-        }
-        else if (!compactBatches.TryGetValue(agentInfo.MovementScopeId, out batch))
-        {
-            batch = new MovementBatch<T>(agentInfo.MovementScopeId, isPriority);
-            compactBatches[agentInfo.MovementScopeId] = batch;
-        }
-
-        batch.Add(agentInfo, data);
-    }
-
-    private static void AddToBatch<T>(
-        Dictionary<string, MovementBatch<T>> compactBatches,
-        ref MovementBatch<T> legacyBatch,
-        CoopAgentInfo agentInfo,
-        T data,
-        MovementPriorityKey priority,
-        bool isPriority = false)
-    {
-        MovementBatch<T> batch;
-        if (agentInfo.MovementId == 0)
-        {
-            batch = legacyBatch ??= new MovementBatch<T>(null, isPriority);
-        }
-        else if (!compactBatches.TryGetValue(agentInfo.MovementScopeId, out batch))
-        {
-            batch = new MovementBatch<T>(agentInfo.MovementScopeId, isPriority);
-            compactBatches[agentInfo.MovementScopeId] = batch;
-        }
-
-        batch.Add(agentInfo, data, priority);
-    }
-
     // Stamp every candidate fragment with the current capture sequence.
     private IPacket CreateMovementPacket(
         string identityScopeId,

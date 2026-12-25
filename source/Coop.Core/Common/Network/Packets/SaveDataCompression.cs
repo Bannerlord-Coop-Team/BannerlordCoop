@@ -1,3 +1,5 @@
+using GameInterface.Services.ObjectManager;
+using ProtoBuf;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -6,14 +8,14 @@ using System.IO.Compression;
 namespace Coop.Core.Common.Network.Packets;
 
 /// <summary>
-/// Deflate compression for campaign saves sent during join.
+/// Deflate compression for the campaign save and the attachment id map sent during join.
 /// </summary>
 /// <remarks>
 /// The raw save is tens of MB and LiteNetLib fragments it into MTU-sized reliable packets that drain
 /// through a small fixed in-flight window — transfer time (and the joining peer's queue depth) scale
 /// linearly with size, so compressing 2-4x shortens every join by the same factor.
-/// <see cref="CompressionLevel.Fastest"/>: at these sizes deflate speed dwarfs the wire time saved by
-/// a tighter ratio. Compression runs on the poll thread after the game-thread snapshot.
+/// <see cref="CompressionLevel.Fastest"/>: compression runs on the poll thread after the game-thread snapshot,
+/// so a slower level holds up every other player's messages for longer.
 /// </remarks>
 public static class SaveDataCompression
 {
@@ -34,6 +36,23 @@ public static class SaveDataCompression
         using var output = new MemoryStream();
         deflate.CopyTo(output);
         return output.ToArray();
+    }
+
+    internal static byte[] CompressIdMap(AttachmentIdMap idMap)
+    {
+        using var output = new MemoryStream();
+        using (var deflate = new DeflateStream(output, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            Serializer.Serialize(deflate, idMap);
+        }
+        return output.ToArray();
+    }
+
+    internal static AttachmentIdMap DecompressIdMap(byte[] compressedIdMap)
+    {
+        using var input = new MemoryStream(compressedIdMap);
+        using var deflate = new DeflateStream(input, CompressionMode.Decompress);
+        return Serializer.Deserialize<AttachmentIdMap>(deflate);
     }
 
     /// <summary>Collects Deflate output directly into independently owned chunks.</summary>

@@ -1,9 +1,12 @@
-﻿using GameInterface.AutoSync;
+﻿using Common.Logging;
+using GameInterface.AutoSync;
 using GameInterface.Services.Addons;
 using HarmonyLib;
+using Serilog;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 
 namespace GameInterface;
@@ -17,6 +20,8 @@ public interface IGameInterface : IDisposable
 
 public class GameInterface : IGameInterface
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<GameInterface>();
+
     public const string HARMONY_STATIC_FIXES_CATEGORY = "HarmonyStaticFixes";
     public const string HARMONY_UI_LOADING_CATEGORY = "UILoadingPatches";
 
@@ -100,6 +105,10 @@ public class GameInterface : IGameInterface
 
     private void PatchAllCore()
     {
+        var step = Stopwatch.StartNew();
+        // First, because a method patched earlier can get a synced setter inlined, which skips the setter's sync patch.
+        autoSyncPatcher.DetourSetters();
+
         patchInstaller.Install(harmony);
 
         foreach (HarmonyPatchCategoryRegistration patchCategory in patchCategories)
@@ -111,6 +120,7 @@ public class GameInterface : IGameInterface
         }
 
         ApplyAddonPatches();
+        Logger.Information("Applied co-op and addon patches in {ApplyTime} ms", step.ElapsedMilliseconds);
 
         autoSyncPatcher.PatchAll();
     }

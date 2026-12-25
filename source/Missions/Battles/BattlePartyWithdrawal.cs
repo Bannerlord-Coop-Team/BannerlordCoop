@@ -77,13 +77,14 @@ public class BattlePartyWithdrawal : IBattlePartyWithdrawal
         foreach (var info in troops)
         {
             if (info.IsMount) continue;
-            var agent = info.Agent;
             candidates++;
 
             bool isRetreatersOwn = retreaterParty != null
                 ? playerParties.IsOwnPartyAgent(info.RegisteredAgent, retreaterParty, retreaterHero)
                 : info.OriginalOwner == controllerId;
             if (!isRetreatersOwn || !troopWithdrawal.Deregister(info.RegisteredAgent)) continue;
+
+            var agent = info.Agent;
             if (agent == null) continue; // already deleted here, so there is no body to fade
 
             fader.FadeOut(agent, hideInstantly: false, hideMount: true);
