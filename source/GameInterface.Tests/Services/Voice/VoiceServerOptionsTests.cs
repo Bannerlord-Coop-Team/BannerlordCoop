@@ -20,12 +20,13 @@ public class VoiceServerOptionsTests
     [InlineData(false)]
     public void ServerVoiceOptionRoundTripsAndCopyPreservesOtherOptions(bool enabled)
     {
-        var original = new ModOptions(new ModOptionsData { AutoPauseEnabled = false, WandererLimit = 75 });
+        var original = new ModOptions(new ModOptionsData { AutoPauseEnabled = false, PracticeBattlesEnabled = true, WandererLimit = 75 });
         Assert.True(original.VoiceEnabled);
         var options = new ModOptions(original, enabled);
         var received = Serializer.DeepClone(options);
         Assert.Equal(enabled, received.VoiceEnabled);
         Assert.False(received.AutoPauseEnabled);
+        Assert.True(received.PracticeBattlesEnabled);
         Assert.Equal(75, received.WandererLimit);
     }
 

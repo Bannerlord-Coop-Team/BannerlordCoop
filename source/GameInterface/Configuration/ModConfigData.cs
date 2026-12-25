@@ -261,6 +261,9 @@ public sealed class ModOptionsData
     [ManagedConfigOption(Label = "Allow wounded players to join battles", AvailableSince = "0.1.4")]
     public bool? PlayerWoundedBattleEntry { get; set; }
 
+    [ManagedConfigOption(Label = "Allow practice battles between players", AvailableSince = "0.1.10")]
+    public bool? PracticeBattlesEnabled { get; set; }
+
     [ManagedConfigOption(Label = "Show player nameplates", AvailableSince = "0.1.3")]
     public bool? ShowPlayerNameplates { get; set; }
 

@@ -644,6 +644,14 @@ Continue at your own risk. -->
     <string id="str_coop_player_trade_refused_last_ship_at_sea" text="거래 취소: 바다에 있는 부대는 마지막 배를 거래할 수 없습니다." /> <!-- Trade cancelled: a party at sea cannot trade away its last ship. -->
     <string id="str_coop_player_trade_refused_marriage_unavailable" text="거래 취소: 제안된 혼인이 더 이상 불가능합니다." /> <!-- Trade cancelled: an offered marriage is no longer possible. -->
     <string id="str_coop_player_trade_refused_party_missing" text="거래 취소: 부대 중 하나가 더 이상 지도에 없습니다." /> <!-- Trade cancelled: one of the parties is no longer on the map. -->
+    <string id="str_coop_practice_battle_accepted" text="연습 전투가 수락되었습니다. 병력은 기절할 뿐 죽지 않으며, 누구도 전리품이나 포로를 얻지 않습니다." /> <!-- Practice battle accepted. Troops are knocked out, never killed, and nobody gets loot or prisoners. -->
+    <string id="str_coop_practice_battle_at_war" text="이 연습 전투에 당신과 전쟁 중인 상대가 있습니다." /> <!-- You are at war with someone in this practice battle. -->
+    <string id="str_coop_practice_battle_declined" text="연습 전투가 거절되었습니다." /> <!-- Practice battle declined. -->
+    <string id="str_coop_practice_battle_start_failed" text="연습 전투를 시작할 수 없습니다." /> <!-- The practice battle could not start. -->
+    <string id="str_coop_practice_battle_host_off" text="호스트가 연습 전투를 켜야 합니다." /> <!-- The host needs to turn on practice battles. -->
+    <string id="str_coop_practice_battle_option_unavailable" text="연습 전투 중에는 사용할 수 없습니다." /> <!-- Not available in a practice battle. -->
+    <string id="str_coop_practice_battle_request" text="연습 전투 한 판 어떻소? 우리 병력은 기절할 뿐 죽지 않소." /> <!-- Fancy a practice battle? Our troops get knocked out, never killed. -->
+    <string id="str_coop_practice_battle_unavailable" text="지금은 사용할 수 없습니다. 예: 바다 위, 정착지 안, 전투 중, 둘 중 한 명이 부상당한 경우." /> <!-- Not available right now, for example at sea, in a settlement, in a battle or while one of you is wounded. -->
     <string id="str_coop_prison_break_in_progress" text="다른 플레이어가 이 지하감옥에서 포로를 탈출시키고 있습니다." /> <!-- Another player is breaking a prisoner out of this dungeon. -->
     <string id="str_coop_prison_break_not_enough_gold" text="경비병에게 줄 골드가 더 이상 부족합니다." /> <!-- You no longer have enough gold to pay the guard. -->
     <string id="str_coop_prison_break_player_prisoner" text="플레이어는 감옥에서 탈출시킬 수 없습니다." /> <!-- Players can't be broken out of prison. -->

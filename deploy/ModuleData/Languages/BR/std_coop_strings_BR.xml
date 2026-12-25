@@ -644,6 +644,14 @@ Continue at your own risk. -->
     <string id="str_coop_player_trade_refused_last_ship_at_sea" text="Troca cancelada: um grupo no mar não pode trocar seu último navio." /> <!-- Trade cancelled: a party at sea cannot trade away its last ship. -->
     <string id="str_coop_player_trade_refused_marriage_unavailable" text="Troca cancelada: um casamento oferecido não é mais possível." /> <!-- Trade cancelled: an offered marriage is no longer possible. -->
     <string id="str_coop_player_trade_refused_party_missing" text="Troca cancelada: um dos grupos não está mais no mapa." /> <!-- Trade cancelled: one of the parties is no longer on the map. -->
+    <string id="str_coop_practice_battle_accepted" text="Batalha de treino aceita. As tropas são nocauteadas, nunca mortas, e ninguém leva saque nem prisioneiros." /> <!-- Practice battle accepted. Troops are knocked out, never killed, and nobody gets loot or prisoners. -->
+    <string id="str_coop_practice_battle_at_war" text="Você está em guerra com alguém nesta batalha de treino." /> <!-- You are at war with someone in this practice battle. -->
+    <string id="str_coop_practice_battle_declined" text="Batalha de treino recusada." /> <!-- Practice battle declined. -->
+    <string id="str_coop_practice_battle_start_failed" text="A batalha de treino não pôde começar." /> <!-- The practice battle could not start. -->
+    <string id="str_coop_practice_battle_host_off" text="O anfitrião precisa ativar as batalhas de treino." /> <!-- The host needs to turn on practice battles. -->
+    <string id="str_coop_practice_battle_option_unavailable" text="Indisponível em uma batalha de treino." /> <!-- Not available in a practice battle. -->
+    <string id="str_coop_practice_battle_request" text="Que tal uma batalha de treino? Nossas tropas são nocauteadas, nunca mortas." /> <!-- Fancy a practice battle? Our troops get knocked out, never killed. -->
+    <string id="str_coop_practice_battle_unavailable" text="Indisponível agora, por exemplo no mar, em um assentamento, em batalha ou se um de vocês estiver ferido." /> <!-- Not available right now, for example at sea, in a settlement, in a battle or while one of you is wounded. -->
     <string id="str_coop_prison_break_in_progress" text="Outro jogador está libertando um prisioneiro desta masmorra." /> <!-- Another player is breaking a prisoner out of this dungeon. -->
     <string id="str_coop_prison_break_not_enough_gold" text="Você não tem mais ouro suficiente para pagar o guarda." /> <!-- You no longer have enough gold to pay the guard. -->
     <string id="str_coop_prison_break_player_prisoner" text="Jogadores não podem ser libertados da prisão." /> <!-- Players can't be broken out of prison. -->

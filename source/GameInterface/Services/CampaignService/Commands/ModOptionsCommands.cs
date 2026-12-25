@@ -20,6 +20,18 @@ internal class ModOptionsCommands
     private static CoopCommandResult Failed(string output) =>
         new CoopCommandResult(false, output, "command_failed");
 
+    // Changes one on/off option until the server restarts and sends the new options to every player.
+    private static CoopCommandResult SetForSession(ICoopCommand command, ICoopCommandArgs args, INetwork network,
+        IMessageBroker broker, string optionName, Func<bool, ModOptions> withOption)
+    {
+        if (args.Count != 1 || !bool.TryParse(args[0], out bool enabled))
+            return Failed($"Usage: {command.Prefix}.{command.Name} true|false");
+        ModConfigProvider.ModOptions = withOption(enabled);
+        broker.Publish(command, new ModConfigApplied(ModConfigProvider.ModOptions));
+        network.SendAll(new NetworkLoadModConfig(ModConfigProvider.ModOptions));
+        return Succeeded(optionName + (enabled ? " enabled" : " disabled") + " for this session.");
+    }
+
     public sealed class VoiceEnabledCoopCommand : ICoopCommand
     {
         private readonly INetwork network;
@@ -36,17 +48,29 @@ internal class ModOptionsCommands
         public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[] { new ExpectedArgs("value", "true or false", isRequired: true) };
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
-            if (ModInformation.IsServer)
-            {
-                if (args.Count != 1 || !bool.TryParse(args[0], out bool enabled))
-                    return Failed("Usage: coop.debug.mod_config.voice_enabled true|false");
-                ModConfigProvider.ModOptions = new ModOptions(ModConfigProvider.ModOptions, enabled);
-                broker.Publish(this, new ModConfigApplied(ModConfigProvider.ModOptions));
-                network.SendAll(new NetworkLoadModConfig(ModConfigProvider.ModOptions));
-                return Succeeded("Server voice " + (enabled ? "enabled" : "disabled") + " for this session.");
-            }
-            return Failed("Run this command on the server.");
+            if (!ModInformation.IsServer) return Failed("Run this command on the server.");
+            return SetForSession(this, args, network, broker,
+                "Server voice", enabled => new ModOptions(ModConfigProvider.ModOptions, voiceEnabled: enabled));
         }
+    }
+
+    /// <summary>[Server] Turns practice battles between players on or off until the server stops.</summary>
+    public sealed class PracticeBattlesEnabledCoopCommand : ICoopCommand
+    {
+        private readonly INetwork network;
+        private readonly IMessageBroker broker;
+        public PracticeBattlesEnabledCoopCommand(INetwork network, IMessageBroker broker)
+        {
+            this.network = network;
+            this.broker = broker;
+        }
+        public string Prefix => "coop.debug.mod_config";
+        public string Name => "practice_battles_enabled";
+        public CoopCommandSide Side => CoopCommandSide.Server;
+        public string Description => "Allows or blocks practice battles between players for this session.";
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[] { new ExpectedArgs("value", "true or false", isRequired: true) };
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args) => SetForSession(this, args, network, broker,
+            "Practice battles", enabled => new ModOptions(ModConfigProvider.ModOptions, practiceBattlesEnabled: enabled));
     }
 
     public sealed class ModConfigListCoopCommand : ICoopCommand

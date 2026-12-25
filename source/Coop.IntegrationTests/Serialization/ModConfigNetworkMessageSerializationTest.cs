@@ -130,6 +130,7 @@ namespace Coop.IntegrationTests.Serialization
             Assert.True(copy.SpeedLimitWhilePlayersInBattle);
             Assert.True(copy.ShowPlayerNameplates);
             Assert.True(copy.CoopClansEnabled);
+            Assert.False(copy.PracticeBattlesEnabled);
         }
 
         [Theory]
@@ -180,6 +181,7 @@ namespace Coop.IntegrationTests.Serialization
             EnablePlayerExecutions = false,
             ShowPlayerNameplates = false,
             PlayerWoundedBattleEntry = false,
+            PracticeBattlesEnabled = true,
             CoopClansEnabled = false,
             VoiceEnabled = false,
             BlockAiWarDeclarationsOnOfflinePlayers = false,
@@ -215,6 +217,7 @@ namespace Coop.IntegrationTests.Serialization
             Assert.False(copy.EnablePlayerExecutions);
             Assert.False(copy.ShowPlayerNameplates);
             Assert.False(copy.PlayerWoundedBattleEntry);
+            Assert.True(copy.PracticeBattlesEnabled);
             Assert.False(copy.CoopClansEnabled);
             Assert.False(copy.VoiceEnabled);
             Assert.False(copy.BlockAiWarDeclarationsOnOfflinePlayers);
