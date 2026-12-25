@@ -23,8 +23,6 @@ internal class RaidEventComponentRegistry : AutoRegistryBase<RaidEventComponent>
         IAutoSyncPatchCollector patchCollector)
         : base(logger, autoRegistryFactory, objectManager)
     {
-        // Queued so Update is compiled after the AutoSync setter patches, otherwise it inlines the unpatched
-        // SettlementHitPoints/Hearth setters and raid damage never syncs.
         var update = AccessTools.Method(typeof(RaidEventComponent), nameof(RaidEventComponent.Update));
         patchCollector.AddPrefix(update, AccessTools.Method(typeof(RaidEventComponentPatches), nameof(RaidEventComponentPatches.UpdatePrefix)));
         patchCollector.AddPostfix(update, AccessTools.Method(typeof(RaidEventComponentPatches), nameof(RaidEventComponentPatches.UpdatePostfix)));
