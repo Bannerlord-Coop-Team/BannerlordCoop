@@ -3467,7 +3467,7 @@ public class VillageHostileActionTests : MapEventTestBase
     }
 
     /// <summary>
-    /// A player who joins an AI lord's raid closes it to other AI parties, while the lord who already raids is still accepted.
+    /// With AI intervention off, a player who joins an AI lord's raid closes it to other AI parties. The raiding lord stays.
     /// </summary>
     [Fact]
     public void PlayerInAiRaid_WithAiInterventionDisabled_AcceptsTheCurrentRaiderAndRefusesAnotherAiParty()
