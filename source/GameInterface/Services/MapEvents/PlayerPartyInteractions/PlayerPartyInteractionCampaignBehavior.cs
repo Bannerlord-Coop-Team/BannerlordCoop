@@ -198,6 +198,17 @@ public class PlayerPartyInteractionCampaignBehavior : CampaignBehaviorBase
             null);
 
         starter.AddPlayerLine(
+            "coop_player_party_interaction_practice_battle",
+            InitialToken,
+            InitiatorWaitToken,
+            GameTexts.FindText("str_coop_practice_battle_request").ToString(),
+            () => PlayerPartyInteractionDialogState.HasOption(PlayerPartyInteractionOption.PracticeBattle),
+            () => PlayerPartyInteractionDialogState.Submit(PlayerPartyInteractionOption.PracticeBattle),
+            PlayerPartyDialogPriority,
+            IsPracticeBattleEnabled,
+            null);
+
+        starter.AddPlayerLine(
             "coop_player_party_interaction_hostile_demand",
             InitialToken,
             HostileConfirmToken,
@@ -488,6 +499,9 @@ public class PlayerPartyInteractionCampaignBehavior : CampaignBehaviorBase
         => PlayerPartyInteractionDialogState.IsOptionEnabled(PlayerPartyInteractionOption.Mercenary, out explanation);
     private static bool IsHostileDemandEnabled(out TextObject explanation)
         => PlayerPartyInteractionDialogState.IsOptionEnabled(PlayerPartyInteractionOption.HostileDemand, out explanation);
+
+    private static bool IsPracticeBattleEnabled(out TextObject explanation)
+        => PlayerPartyInteractionDialogState.IsOptionEnabled(PlayerPartyInteractionOption.PracticeBattle, out explanation);
 
     private static bool IsYieldHostileDemandEnabled(out TextObject explanation)
         => PlayerPartyInteractionDialogState.IsOptionEnabled(PlayerPartyInteractionOption.YieldHostileDemand, out explanation);

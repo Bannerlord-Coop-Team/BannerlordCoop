@@ -12,14 +12,17 @@ namespace GameInterface.Tests.Serialization;
 
 public class NetworkPlayerPartyInteractionSerializationTest
 {
-    [Fact]
-    public void HostileEncounterStarted_RoundTrip_PreservesFields()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HostileEncounterStarted_RoundTrip_PreservesFields(bool isPractice)
     {
         var original = new NetworkPlayerPartyHostileEncounterStarted(
             "session-1",
             "attacker-party",
             "defender-party",
-            "map-event-1");
+            "map-event-1",
+            isPractice);
 
         var result = RoundTrip(original);
 
@@ -27,6 +30,7 @@ public class NetworkPlayerPartyInteractionSerializationTest
         Assert.Equal(original.AttackerPartyId, result.AttackerPartyId);
         Assert.Equal(original.DefenderPartyId, result.DefenderPartyId);
         Assert.Equal(original.MapEventId, result.MapEventId);
+        Assert.Equal(isPractice, result.IsPractice);
     }
 
     [Fact]
@@ -120,6 +124,9 @@ public class NetworkPlayerPartyInteractionSerializationTest
     [InlineData(PlayerPartyInteractionOutcomeType.ClanMemberRemoved)]
     [InlineData(PlayerPartyInteractionOutcomeType.MarriageAccepted)]
     [InlineData(PlayerPartyInteractionOutcomeType.MarriageDeclined)]
+    [InlineData(PlayerPartyInteractionOutcomeType.PracticeBattleAccepted)]
+    [InlineData(PlayerPartyInteractionOutcomeType.PracticeBattleDeclined)]
+    [InlineData(PlayerPartyInteractionOutcomeType.PracticeBattleUnavailable)]
     public void Ended_RoundTrip_PreservesFields(PlayerPartyInteractionOutcomeType outcome)
     {
         var original = new NetworkPlayerPartyInteractionEnded(

@@ -97,7 +97,7 @@ public abstract class MapEventTestBase : IDisposable
             new[] { typeof(NetPeer), typeof(NetPeer), typeof(byte[]) }))
         .ToList();
 
-    public void Dispose() => TestEnvironment.Dispose();
+    public virtual void Dispose() => TestEnvironment.Dispose();
 
     /// <summary>
     /// Creates and registers a <see cref="MapEvent"/> on the server with two <see cref="MobileParty"/>
@@ -1201,6 +1201,15 @@ public abstract class MapEventTestBase : IDisposable
     // ------------------------------------------------------------------
     // PlayerEncounter
     // ------------------------------------------------------------------
+
+    /// <summary>Runs the real (Harmony-patched) encounter menu condition in the calling instance's scope.</summary>
+    protected static (bool shown, MenuCallbackArgs args) InvokeEncounterMenuCondition(string conditionName)
+    {
+        var args = new MenuCallbackArgs((MenuContext)null, null);
+        var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), conditionName);
+        Assert.NotNull(method);
+        return ((bool)method.Invoke(new EncounterGameMenuBehavior(), new object[] { args }), args);
+    }
 
     /// <summary>
     /// Installs a mocked <see cref="PlayerEncounter"/> as <c>PlayerEncounter.Current</c> on the given

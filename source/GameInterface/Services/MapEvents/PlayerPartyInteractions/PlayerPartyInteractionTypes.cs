@@ -46,7 +46,8 @@ public enum PlayerPartyInteractionOption
     DivorceStayInClan,
     DivorceLeaveClan,
     CancelDivorce,
-    WithdrawProposal
+    WithdrawProposal,
+    PracticeBattle
 }
 
 public enum PlayerPartyInteractionVassalUnavailableReason
@@ -96,7 +97,8 @@ public enum PlayerPartyInteractionProposal
     HostileDemand,
     PatrilinealMarriage,
     MatrilinealMarriage,
-    MapTracking
+    MapTracking,
+    PracticeBattle
 }
 
 public enum PlayerPartyInteractionOutcomeType
@@ -124,7 +126,10 @@ public enum PlayerPartyInteractionOutcomeType
     MapTrackingStopped,
     Divorced,
     DivorcedAndLeftClan,
-    ProposalWithdrawn
+    ProposalWithdrawn,
+    PracticeBattleAccepted,
+    PracticeBattleDeclined,
+    PracticeBattleUnavailable
 }
 
 public enum PlayerPartyInteractionDeniedReason

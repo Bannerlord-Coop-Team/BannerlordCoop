@@ -14,16 +14,20 @@ internal readonly struct NetworkPlayerPartyHostileEncounterStarted : ICommand
     public readonly string DefenderPartyId;
     [ProtoMember(4)]
     public readonly string MapEventId;
+    [ProtoMember(5)]
+    public readonly bool IsPractice;
 
     public NetworkPlayerPartyHostileEncounterStarted(
         string sessionId,
         string attackerPartyId,
         string defenderPartyId,
-        string mapEventId)
+        string mapEventId,
+        bool isPractice = false)
     {
         SessionId = sessionId;
         AttackerPartyId = attackerPartyId;
         DefenderPartyId = defenderPartyId;
         MapEventId = mapEventId;
+        IsPractice = isPractice;
     }
 }

@@ -2,6 +2,7 @@
 using GameInterface.Services.MobilePartyAIs.Patches;
 using GameInterface.Services.Issues.Quests.ArmyOfPoachers;
 using Serilog;
+using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -56,6 +57,16 @@ internal sealed class MapEventBattleFactory
             return mapEvent;
 
         return CreateFieldBattleEvent(attacker, defender, mapEventManager);
+    }
+
+    /// <summary>Creates the field battle <see cref="CreateMapEvent"/> would, running <paramref name="beforeInitialize"/> on it before
+    /// its parties join, or returns null when these parties would get no battle or another kind.</summary>
+    internal static MapEvent CreateFieldBattle(PartyBase attacker, PartyBase defender, BattleCreationFlags flags, Action<MapEvent> beforeInitialize)
+    {
+        if (!CanCreateMapEvent(attacker, defender, flags) || !WillCreateFieldBattle(attacker, defender, flags))
+            return null;
+
+        return CreateFieldBattleEvent(attacker, defender, Campaign.Current.MapEventManager, beforeInitialize);
     }
 
     internal static bool CanCreateMapEvent(PartyBase attacker, PartyBase defender, BattleCreationFlags flags)
@@ -216,9 +227,11 @@ internal sealed class MapEventBattleFactory
         return false;
     }
 
-    private static MapEvent CreateFieldBattleEvent(PartyBase attacker, PartyBase defender, MapEventManager mapEventManager)
+    private static MapEvent CreateFieldBattleEvent(
+        PartyBase attacker, PartyBase defender, MapEventManager mapEventManager, Action<MapEvent> beforeInitialize = null)
     {
         var mapEvent = new MapEvent();
+        beforeInitialize?.Invoke(mapEvent);
         mapEvent.Initialize(
             attacker,
             defender,

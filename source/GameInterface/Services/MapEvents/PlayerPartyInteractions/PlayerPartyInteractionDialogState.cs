@@ -131,6 +131,14 @@ public static class PlayerPartyInteractionDialogState
             return false;
         }
 
+        if (option == PlayerPartyInteractionOption.PracticeBattle)
+        {
+            explanation = GameTexts.FindText(ModConfigProvider.ModOptions.PracticeBattlesEnabled
+                ? "str_coop_practice_battle_unavailable"
+                : "str_coop_practice_battle_host_off");
+            return false;
+        }
+
         if (option == PlayerPartyInteractionOption.OfferServices && IsHostile)
         {
             explanation = new TextObject("{=coop_player_party_interaction_hostile_disabled}Not available while hostile");
@@ -635,6 +643,8 @@ public static class PlayerPartyInteractionDialogState
                 return GameTexts.FindText("str_coop_marriage_matrilineal_request").ToString();
             case PlayerPartyInteractionProposal.MapTracking:
                 return GameTexts.FindText("str_coop_map_tracking_request").ToString();
+            case PlayerPartyInteractionProposal.PracticeBattle:
+                return GameTexts.FindText("str_coop_practice_battle_request").ToString();
             default:
                 return new TextObject("{=str_coop_interaction_proposal_made}{PLAYER_NAME} has made a proposal.")
                     .SetTextVariable("PLAYER_NAME", OtherPlayerNameText)

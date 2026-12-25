@@ -8,6 +8,7 @@ using Common.Network.Messages;
 using Common.Util;
 using GameInterface.Localization;
 using GameInterface.Configuration;
+using GameInterface.Services.CampaignService.Messages;
 using GameInterface.Services.AnchorPoints.Interfaces;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans;
@@ -79,6 +80,7 @@ internal class PlayerPartyInteractionHandler : IHandler
     private readonly IPlayerPartyPvpRules pvpRules;
     private readonly IKingdomClanLimit kingdomClanLimit;
     private readonly ISendCoalescer sendCoalescer;
+    private readonly IPracticeBattleRegistry practiceBattles;
 
     private readonly ConcurrentDictionary<string, PlayerPartyInteractionSession> sessionsById = new ConcurrentDictionary<string, PlayerPartyInteractionSession>();
     private readonly ConcurrentDictionary<string, string> sessionsByPartyId = new ConcurrentDictionary<string, string>();
@@ -112,6 +114,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         IKingdomClanLimit kingdomClanLimit,
         IExecutionCampaignBehaviorInterface executionInterface,
         IAnchorPointInterface anchorPointInterface,
+        IPracticeBattleRegistry practiceBattles,
         // Only the server container registers a send coalescer.
         ISendCoalescer sendCoalescer = null)
     {
@@ -130,6 +133,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         this.pvpRules = pvpRules;
         this.kingdomClanLimit = kingdomClanLimit;
         this.sendCoalescer = sendCoalescer;
+        this.practiceBattles = practiceBattles;
         outcomeHandler = new PlayerPartyInteractionOutcomeHandler(
             objectManager,
             kingdomMembershipState,
@@ -154,6 +158,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         messageBroker.Subscribe<NetworkPlayerPartyTradeOfferUpdated>(Handle_NetworkPlayerPartyTradeOfferUpdated);
         messageBroker.Subscribe<NetworkPlayerPartyTradeAcceptChanged>(Handle_NetworkPlayerPartyTradeAcceptChanged);
         messageBroker.Subscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
+        messageBroker.Subscribe<ModConfigApplied>(Handle_ModConfigApplied);
 
         if (ModInformation.IsServer)
             pvpRulesTimer = new System.Threading.Timer(_ => QueuePvpRulesTick(), null, PvpRulesTickInterval, PvpRulesTickInterval);
@@ -179,6 +184,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         messageBroker.Unsubscribe<NetworkPlayerPartyTradeOfferUpdated>(Handle_NetworkPlayerPartyTradeOfferUpdated);
         messageBroker.Unsubscribe<NetworkPlayerPartyTradeAcceptChanged>(Handle_NetworkPlayerPartyTradeAcceptChanged);
         messageBroker.Unsubscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
+        messageBroker.Unsubscribe<ModConfigApplied>(Handle_ModConfigApplied);
 
         // The dialog state is a process-wide static, not container state: a session that ends mid-dialog
         // would otherwise leave HasActiveState set after this handler's container is torn down, and
@@ -281,6 +287,43 @@ internal class PlayerPartyInteractionHandler : IHandler
         }, context: "Apply player-party interaction state");
     }
 
+    // The host can turn practice battles on or off while two players talk.
+    private void Handle_ModConfigApplied(MessagePayload<ModConfigApplied> payload)
+    {
+        GameThread.RunSafe(() =>
+        {
+            if (ModInformation.IsClient)
+            {
+                // The reason shown on a disabled option comes from the client's own copy of the setting.
+                if (PlayerPartyInteractionDialogState.HasActiveState)
+                    PlayerPartyInteractionDialogState.RefreshConversation();
+                return;
+            }
+
+            foreach (var session in sessionsById.Values)
+                UpdatePracticeBattleOption(session);
+        }, context: nameof(Handle_ModConfigApplied));
+    }
+
+    private void UpdatePracticeBattleOption(PlayerPartyInteractionSession session)
+    {
+        if (!session.InitiatorOptions.Contains(PlayerPartyInteractionOption.PracticeBattle)) return;
+        if (!TryGetParties(session, out var initiatorParty, out var responderParty)) return;
+
+        var canStart = hostileEncounterService.CanStartPracticeBattle(initiatorParty, responderParty);
+        if (canStart == session.InitiatorEnabledOptions.Contains(PlayerPartyInteractionOption.PracticeBattle)) return;
+
+        if (canStart)
+            session.InitiatorEnabledOptions.Add(PlayerPartyInteractionOption.PracticeBattle);
+        else
+            session.InitiatorEnabledOptions.Remove(PlayerPartyInteractionOption.PracticeBattle);
+        if (session.Proposal != PlayerPartyInteractionProposal.None) return;
+
+        // Sent without SendInitiatorState, which would restart the response timer.
+        network.SendAll(CreateInitiatorState(session, PlayerPartyInteractionPhase.InitialOptions, PlayerPartyInteractionProposal.None,
+            session.InitiatorOptions.ToArray(), session.InitiatorEnabledOptions.ToArray()));
+    }
+
     private void Handle_PlayerPartyInteractionOptionSelected(MessagePayload<PlayerPartyInteractionOptionSelected> payload)
     {
         if (ModInformation.IsServer) return;
@@ -370,14 +413,16 @@ internal class PlayerPartyInteractionHandler : IHandler
             if (conversationWasOpened && conversationManager?.IsConversationInProgress == true)
                 conversationManager.EndConversation();
 
-            var hostileEncounterStarted = hostileEncounterSessionIds.Remove(message.SessionId);
-            if (message.OutcomeType != PlayerPartyInteractionOutcomeType.HostileDemandAccepted || !hostileEncounterStarted)
-            {
-                if (conversationWasOpened)
-                    CloseLocalPlayerPartyEncounter(localParty?.MobileParty);
-                else
-                    ClearLocalPartyEngageOrder(localParty?.MobileParty);
-            }
+            var battleOpened = hostileEncounterSessionIds.Remove(message.SessionId);
+            // The server creates a practice battle before this outcome, so the party can already be in it. Closing the talk's
+            // encounter then would finish or clear that battle, so the battle's own encounter replaces the talk instead.
+            var battleReached = battleOpened || localParty?.MobileParty?.MapEvent != null;
+            if (StartsBattle(message.OutcomeType) && battleReached) return;
+
+            if (conversationWasOpened)
+                CloseLocalPlayerPartyEncounter(localParty?.MobileParty);
+            else
+                ClearLocalPartyEngageOrder(localParty?.MobileParty);
         }, context: "End player-party interaction");
     }
 
@@ -712,6 +757,8 @@ internal class PlayerPartyInteractionHandler : IHandler
         if (session.Proposal != PlayerPartyInteractionProposal.None) return;
         var proposal = ToProposal(option);
         if (proposal == PlayerPartyInteractionProposal.None) return;
+        // A war, for one, may have started since the talk opened.
+        if (option == PlayerPartyInteractionOption.PracticeBattle) UpdatePracticeBattleOption(session);
         if (!session.InitiatorEnabledOptions.Contains(option)) return;
 
         if (IsMarriageProposal(proposal) && !CanProposeMarriage(session, proposal))
@@ -1036,6 +1083,12 @@ internal class PlayerPartyInteractionHandler : IHandler
         var outcome = new PlayerPartyInteractionOutcome(session, outcomeType, actorPartyId);
         var applied = outcomeHandler.Handle(outcome, out var tradeRefusedReason);
         var finalOutcomeType = applied ? outcomeType : GetFailedOutcome(outcomeType, session.Proposal);
+        // The practice battle exists and is marked before anyone hears the answer, or the answer is that it is unavailable.
+        string practiceMapEventId = null;
+        if (finalOutcomeType == PlayerPartyInteractionOutcomeType.PracticeBattleAccepted &&
+            !hostileEncounterService.TryPreparePracticeBattle(
+                session.SessionId, session.InitiatorPartyId, session.ResponderPartyId, out practiceMapEventId))
+            finalOutcomeType = PlayerPartyInteractionOutcomeType.PracticeBattleUnavailable;
 
         network.SendAll(new NetworkPlayerPartyInteractionEnded(
             session.SessionId,
@@ -1053,7 +1106,18 @@ internal class PlayerPartyInteractionHandler : IHandler
                 session.ResponderPartyId,
                 finalOutcomeType == PlayerPartyInteractionOutcomeType.HostileDemandYielded);
         }
+
+        // Started follows the outcome, as for a hostile encounter.
+        if (practiceMapEventId != null)
+            hostileEncounterService.SendPracticeBattleStarted(
+                session.SessionId, session.InitiatorPartyId, session.ResponderPartyId, practiceMapEventId);
     }
+
+    // Outcomes after which the server tries to open a battle between the two players: a demand's battle is created after
+    // the outcome is sent, a practice battle's before it.
+    internal static bool StartsBattle(PlayerPartyInteractionOutcomeType outcomeType)
+        => outcomeType == PlayerPartyInteractionOutcomeType.HostileDemandAccepted ||
+           outcomeType == PlayerPartyInteractionOutcomeType.PracticeBattleAccepted;
 
     private void AddInitialOptions(PlayerPartyInteractionSession session, PartyBase initiatorParty, PartyBase responderParty)
     {
@@ -1079,6 +1143,10 @@ internal class PlayerPartyInteractionHandler : IHandler
                 CanProposeMarriage(session, PlayerPartyInteractionProposal.MatrilinealMarriage));
         }
         AddInitiatorOption(session, PlayerPartyInteractionOption.HostileDemand, hostileEncounterService.CanStartHostileEncounter(initiatorParty, responderParty));
+        // Between enemies a battle is a real one, so practice is not offered at all. While the host has it turned off the
+        // option stays, disabled, so the client can say so.
+        if (!session.IsHostile)
+            AddInitiatorOption(session, PlayerPartyInteractionOption.PracticeBattle, hostileEncounterService.CanStartPracticeBattle(initiatorParty, responderParty));
         session.ClanJoinUnavailableReason = clanJoinRules.GetUnavailableReason(initiatorParty.LeaderHero, responderParty.LeaderHero);
         if (session.ClanJoinUnavailableReason != ClanJoinUnavailableReason.MissingClan &&
             session.ClanJoinUnavailableReason != ClanJoinUnavailableReason.SameClan)
@@ -1300,6 +1368,8 @@ internal class PlayerPartyInteractionHandler : IHandler
                 return PlayerPartyInteractionProposal.MatrilinealMarriage;
             case PlayerPartyInteractionOption.RequestMapTracking:
                 return PlayerPartyInteractionProposal.MapTracking;
+            case PlayerPartyInteractionOption.PracticeBattle:
+                return PlayerPartyInteractionProposal.PracticeBattle;
             default:
                 return PlayerPartyInteractionProposal.None;
         }
@@ -1317,6 +1387,8 @@ internal class PlayerPartyInteractionHandler : IHandler
                 return PlayerPartyInteractionOutcomeType.MercenaryAccepted;
             case PlayerPartyInteractionProposal.MapTracking:
                 return PlayerPartyInteractionOutcomeType.MapTrackingAccepted;
+            case PlayerPartyInteractionProposal.PracticeBattle:
+                return PlayerPartyInteractionOutcomeType.PracticeBattleAccepted;
             default:
                 return PlayerPartyInteractionOutcomeType.None;
         }
@@ -1339,6 +1411,8 @@ internal class PlayerPartyInteractionHandler : IHandler
                 return PlayerPartyInteractionOutcomeType.MercenaryDeclined;
             case PlayerPartyInteractionProposal.MapTracking:
                 return PlayerPartyInteractionOutcomeType.MapTrackingDeclined;
+            case PlayerPartyInteractionProposal.PracticeBattle:
+                return PlayerPartyInteractionOutcomeType.PracticeBattleDeclined;
             default:
                 return PlayerPartyInteractionOutcomeType.None;
         }
@@ -1429,6 +1503,12 @@ internal class PlayerPartyInteractionHandler : IHandler
                 return GameTexts.FindText("str_coop_map_tracking_declined");
             case PlayerPartyInteractionOutcomeType.MapTrackingStopped:
                 return GameTexts.FindText("str_coop_map_tracking_stopped");
+            case PlayerPartyInteractionOutcomeType.PracticeBattleAccepted:
+                return GameTexts.FindText("str_coop_practice_battle_accepted");
+            case PlayerPartyInteractionOutcomeType.PracticeBattleDeclined:
+                return GameTexts.FindText("str_coop_practice_battle_declined");
+            case PlayerPartyInteractionOutcomeType.PracticeBattleUnavailable:
+                return GameTexts.FindText("str_coop_practice_battle_start_failed");
             default:
                 return null;
         }
@@ -1509,6 +1589,10 @@ internal class PlayerPartyInteractionHandler : IHandler
     {
         if (!TryResolveHostileEncounter(message, out var attacker, out var defender, out var mapEvent))
             return;
+
+        // Marked before the local-side check, so the practice rules don't depend on this client having a side in it.
+        if (message.IsPractice)
+            practiceBattles.Mark(mapEvent);
 
         var localSide = GetLocalHostileEncounterSide(attacker, defender);
         if (localSide == BattleSideEnum.None)
