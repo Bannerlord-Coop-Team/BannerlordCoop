@@ -138,6 +138,19 @@ public class MapTimeTrackerInterfaceTests
     }
 
     [Fact]
+    public void PrepareCorrection_LongFrameKeepsStoppedClientStill()
+    {
+        // The client stands at the pause lead of 840 ticks when a one second frame adds 800.
+        const long serverTicks = 300L;
+        var tracker = CreateSynchronizedTracker();
+        RunHeartbeat(tracker, 100L, serverTicks);
+
+        tracker.PrepareCorrection(serverTicks + 840L + 800L, 800L);
+
+        Assert.Equal(-800L, tracker.GetTickCorrection(800L, 1f));
+    }
+
+    [Fact]
     public void PrepareCorrection_OneWayLatencyProjectsServerTimeForward()
     {
         var tracker = CreateTrackerWithServerRate();

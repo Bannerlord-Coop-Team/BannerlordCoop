@@ -95,7 +95,8 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
     internal const float MaximumJoinBaselineDelaySeconds = 2f;
     internal const float HeartbeatTimeoutSeconds = 1.25f;
     private const float MaximumCompensatedOneWayLatencySeconds = 0.25f;
-    private const float PauseClientLeadMultiplier = 3f;
+    // From the lead band to the pause lead. It doesn't grow with a long frame, or a loading hitch would move a stopped client.
+    private const float LeadSlowdownSeconds = 0.7f;
     private const float CatchUpSettleSeconds = 1.5f;
     private const double ServerRateSmoothingRatio = 0.25d;
     private const float PacingLogDebounceSeconds = ClientLeadBandSeconds * 2f;
@@ -324,7 +325,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         double projectedServerTicks = pendingServerTicks + (projectedServerTicksPerSecond *
             (secondsSinceServerSample + pendingServerOneWayLatencySeconds));
         double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
-        double pauseLeadTicks = leadBandTicks * PauseClientLeadMultiplier;
+        double pauseLeadTicks = leadBandTicks + (Math.Abs(localTicksPerSecond) * LeadSlowdownSeconds);
         double clientLeadTicks = localTicks - projectedServerTicks;
         // Next to a slow server the client stays ahead by up to the pause lead, so the join accepts that lead too.
         bool withinJoinRange = clientLeadTicks >= -leadBandTicks && clientLeadTicks <= pauseLeadTicks;
@@ -443,14 +444,12 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         double sampleAgeSeconds = secondsSinceServerSample + pendingServerOneWayLatencySeconds;
         double projectedServerTicks = pendingServerTicks + (projectedServerTicksPerSecond * sampleAgeSeconds);
         double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
-        double pauseLeadTicks = leadBandTicks * PauseClientLeadMultiplier;
         double clientLeadTicks = localTicks - projectedServerTicks;
 
         if (clientLeadTicks > leadBandTicks)
         {
-            // Slows in proportion to the lead. At the pause lead this cancels the whole frame, so the client stops.
-            correctionTicksPerSecond =
-                -(clientLeadTicks - leadBandTicks) / (pauseLeadTicks - leadBandTicks) * localTicksPerSecond;
+            // Slows in proportion to the lead. At a steady speed the client stops at the pause lead.
+            correctionTicksPerSecond = -(clientLeadTicks - leadBandTicks) / LeadSlowdownSeconds;
             return;
         }
 
