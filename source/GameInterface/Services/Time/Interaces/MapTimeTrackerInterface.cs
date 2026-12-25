@@ -68,11 +68,11 @@ public interface IMapTimeTrackerInterface : IGameAbstraction
 /// <inheritdoc cref="IMapTimeTrackerInterface"/>
 internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
 {
-    internal enum CampaignTimePacingState
+    private enum CampaignTimePacingState
     {
         Normal,
         Slowing,
-        NearlyStoppedForServer,
+        PausedForServer,
         PausedForHeartbeat,
         CatchingUp,
     }
@@ -96,13 +96,11 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
     internal const float HeartbeatTimeoutSeconds = 1.25f;
     private const float MaximumCompensatedOneWayLatencySeconds = 0.25f;
     // The client slows from full speed at the lead band to a stop this many seconds of lead later (the pause lead).
-    // Fixed, so a loading hitch can't move a stopped client.
-    private const float LeadSlowdownSeconds = 0.7f;
+    // Not a multiple of the lead band, because the band grows with a long frame and a stopped client would then move.
+    private const float SlowdownSettleSeconds = 0.7f;
     private const float CatchUpSettleSeconds = 1.5f;
     private const double ServerRateSmoothingRatio = 0.25d;
     private const float PacingLogDebounceSeconds = ClientLeadBandSeconds * 2f;
-    // The client fades to a stop, so the log already counts a near stop.
-    private const double NearStopSpeedRatio = 0.1d;
     private const float MapSecondsPerCampaignDelta = 4320f;
 
     private bool hasServerTime;
@@ -117,7 +115,6 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
     private int serverTimeApplyQueued;
     private double localTicksPerSecond;
     private double serverTicksPerSecond;
-    private double correctionTicksPerSecond;
     private double correctionAccumulator;
     private float secondsSinceHeartbeat;
     private float secondsSinceServerSample;
@@ -215,8 +212,8 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         }
 
         long originalDeltaTicks = tracker._deltaTimeInTicks;
-        PrepareCorrection(tracker._numTicks, originalDeltaTicks);
-        long correctionTicks = GetTickCorrection(originalDeltaTicks, realDt);
+        double correctionTicksPerSecond = GetCorrectionTicksPerSecond(tracker._numTicks, originalDeltaTicks);
+        long correctionTicks = GetTickCorrection(originalDeltaTicks, realDt, correctionTicksPerSecond);
         long correctedDeltaTicks = originalDeltaTicks + correctionTicks;
         UpdatePacingDiagnostics(tracker._numTicks + correctionTicks, originalDeltaTicks, correctedDeltaTicks, realDt);
         if (correctionTicks == 0) return;
@@ -255,7 +252,6 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         pendingServerOneWayLatencySeconds = 0f;
         localTicksPerSecond = 0d;
         serverTicksPerSecond = 0d;
-        correctionTicksPerSecond = 0d;
         correctionAccumulator = 0d;
         secondsSinceHeartbeat = 0f;
         secondsSinceServerSample = 0f;
@@ -322,7 +318,8 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
 
         double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
         double clientLeadTicks = localTicks - GetProjectedServerTicks();
-        // Next to a slow server the client stays ahead, so the join accepts any lead the slowdown can still hold.
+        // Next to a slow server the client stays ahead, so the join accepts a lead up to the pause lead,
+        // where the slowdown equals the client's full speed.
         bool withinJoinRange = clientLeadTicks >= -leadBandTicks &&
             GetLeadSlowdownTicksPerSecond(clientLeadTicks, leadBandTicks) <= localTicksPerSecond;
         if (withinJoinRange)
@@ -360,7 +357,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         Math.Max(localDeltaTicks, localTicksPerSecond * ClientLeadBandSeconds);
 
     private static double GetLeadSlowdownTicksPerSecond(double clientLeadTicks, double leadBandTicks) =>
-        (clientLeadTicks - leadBandTicks) / LeadSlowdownSeconds;
+        (clientLeadTicks - leadBandTicks) / SlowdownSettleSeconds;
 
     internal bool BeginCorrection(
         long serverTicks,
@@ -435,36 +432,32 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         hasEstimatedServerRate = false;
         localTicksPerSecond = 0d;
         serverTicksPerSecond = 0d;
-        correctionTicksPerSecond = 0d;
         correctionAccumulator = 0d;
         ResetPacingDiagnostics();
         return true;
     }
 
-    internal void PrepareCorrection(long localTicks, long localDeltaTicks)
+    internal double GetCorrectionTicksPerSecond(long localTicks, long localDeltaTicks)
     {
-        if (hasServerTime == false || localDeltaTicks <= 0L) return;
+        if (hasServerTime == false || localDeltaTicks <= 0L) return 0d;
 
         double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
         double clientLeadTicks = localTicks - GetProjectedServerTicks();
 
         if (clientLeadTicks > leadBandTicks)
         {
-            // Slows in proportion to the lead. At a steady speed the client stops at the pause lead.
-            correctionTicksPerSecond = -GetLeadSlowdownTicksPerSecond(clientLeadTicks, leadBandTicks);
-            return;
+            return -GetLeadSlowdownTicksPerSecond(clientLeadTicks, leadBandTicks);
         }
 
         if (clientLeadTicks < -leadBandTicks)
         {
-            correctionTicksPerSecond = (-clientLeadTicks - leadBandTicks) / CatchUpSettleSeconds;
-            return;
+            return (-clientLeadTicks - leadBandTicks) / CatchUpSettleSeconds;
         }
 
-        correctionTicksPerSecond = 0d;
+        return 0d;
     }
 
-    internal long GetTickCorrection(long localDeltaTicks, float realDt)
+    internal long GetTickCorrection(long localDeltaTicks, float realDt, double correctionTicksPerSecond)
     {
         if (hasServerTime == false || realDt <= 0f) return 0L;
 
@@ -488,8 +481,6 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
             return -localDeltaTicks;
         }
 
-        if (correctionTicksPerSecond == 0d) return 0L;
-
         correctionAccumulator += correctionTicksPerSecond * realDt;
         // Between a full stop and double speed. The excess is dropped, so a stopped client can move again at once.
         correctionAccumulator = Math.Max(-localDeltaTicks, Math.Min(localDeltaTicks, correctionAccumulator));
@@ -500,13 +491,13 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         return correctionTicks;
     }
 
-    internal static CampaignTimePacingState DeterminePacingState(
+    private static CampaignTimePacingState DeterminePacingState(
         long originalDeltaTicks,
         long correctedDeltaTicks,
         bool heartbeatStale)
     {
         if (heartbeatStale) return CampaignTimePacingState.PausedForHeartbeat;
-        if (correctedDeltaTicks < originalDeltaTicks * NearStopSpeedRatio) return CampaignTimePacingState.NearlyStoppedForServer;
+        if (correctedDeltaTicks == 0L && originalDeltaTicks > 0L) return CampaignTimePacingState.PausedForServer;
         if (correctedDeltaTicks < originalDeltaTicks) return CampaignTimePacingState.Slowing;
         if (correctedDeltaTicks > originalDeltaTicks) return CampaignTimePacingState.CatchingUp;
         return CampaignTimePacingState.Normal;
