@@ -145,6 +145,39 @@ public partial class PlayerPartyInteractionFlowTests
         }
     }
 
+    [Fact]
+    public void WoundedPlayer_StaysOutOfARunningPracticeBattleAlone_ButComesAlongWithTheirArmyLeader()
+    {
+        var mapEventId = StartPracticeBattle(CreateBattlePlayers("Practice"));
+        var (_, leaderId) = CreatePlayerHeroParty(JoinerId);
+        var (_, woundedId) = CreatePlayerHeroParty("WoundedMember");
+        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), JoinerId);
+        var aiFollowerId = AttachAiFollower(leaderId);
+        Server.Call(() =>
+        {
+            var wounded = Server.GetRegisteredObject<MobileParty>(woundedId);
+            wounded.LeaderHero.HitPoints = 1;
+            Assert.Equal((false, false), JoinDefenders(mapEventId, woundedId));
+
+            var leader = Server.GetRegisteredObject<MobileParty>(leaderId);
+            wounded.Army = leader.Army;
+            wounded.AttachedTo = leader;
+        }, JoinDisabledMethods);
+
+        Assert.True(RequestJoin(Clients.First(), mapEventId, leaderId, BattleSideEnum.Defender));
+
+        Server.Call(() =>
+        {
+            var defenders = Server.GetRegisteredObject<MapEvent>(mapEventId).DefenderSide;
+            foreach (var memberId in new[] { aiFollowerId, woundedId })
+            {
+                var member = Server.GetRegisteredObject<MobileParty>(memberId).Party;
+                Assert.Same(defenders, member.MapEventSide);
+                Assert.Single(defenders.Parties, party => party.Party == member);
+            }
+        });
+    }
+
     [Theory]
     [InlineData("initiator")]
     [InlineData("responder")]
