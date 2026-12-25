@@ -4,6 +4,7 @@ using E2E.Tests.Environment;
 using E2E.Tests.Services.Issues;
 using GameInterface.CoopSessionData;
 using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Messages;
 using HarmonyLib;
@@ -12,6 +13,7 @@ using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using Xunit.Abstractions;
@@ -22,6 +24,7 @@ namespace E2E.Tests.Services.MapEvents;
 public class LeaveSoldiersBehindDesertionTests : MapEventTestBase
 {
     private const int SacrificedTroops = 3;
+    private const int StackedItems = 7;
     private const string ValorId = "desertion_valor";
 
     private readonly QuestScenario scenario;
@@ -76,7 +79,46 @@ public class LeaveSoldiersBehindDesertionTests : MapEventTestBase
         });
     }
 
+    [Fact]
+    public void RetreatFromOrdinaryBattle_LeavesTroopsAndItemsBehind()
+    {
+        var losses = ArrangeRetreatLosses();
+
+        SendLeftSoldiersBehind(MapEventDisabledMethods);
+
+        Assert.True(GetPartyNonHeroManCount(Server, scenario.OwnerPartyId) < losses.TroopsBefore);
+        Server.Call(() => Assert.True(losses.Items() < StackedItems));
+    }
+
+    [Fact]
+    public void RetreatFromPracticeBattle_IsIgnored()
+    {
+        var quest = AttachListenerQuest(scenario.NotableId, QuestScenario.IssueId, QuestScenario.ControllerA);
+        var losses = ArrangeRetreatLosses();
+        Server.Call(() => Server.Resolve<IPracticeBattleRegistry>().Mark(Server.GetRegisteredObject<MapEvent>(losses.Battle.MapEventId)),
+            MapEventDisabledMethods);
+
+        SendLeftSoldiersBehind(MapEventDisabledMethods);
+
+        Assert.Equal(losses.TroopsBefore, GetPartyNonHeroManCount(Server, scenario.OwnerPartyId));
+        Server.Call(() =>
+        {
+            Assert.Empty(quest.Desertions);
+            Assert.NotNull(Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).MapEvent);
+            Assert.Equal(StackedItems, losses.Items());
+        });
+    }
+
     private void RetreatFromFieldBattle()
+    {
+        ArrangeFieldBattle();
+
+        // Removing troops needs a seeded roster, which these tests skip
+        SendLeftSoldiersBehind(MapEventDisabledMethods
+            .Append(AccessTools.Method(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.SacrificeTroopsWithRatio))));
+    }
+
+    private MapEventContext ArrangeFieldBattle()
     {
         foreach (var instance in Clients.Append(Server))
         {
@@ -110,12 +152,27 @@ public class LeaveSoldiersBehindDesertionTests : MapEventTestBase
 
         var battle = CreateServerMapEvent();
         JoinServerPartyToSide(battle.MapEventId, scenario.OwnerPartyId, BattleSideEnum.Attacker);
+        return battle;
+    }
 
-        // Removing troops needs a seeded roster, and the sacrifice count needs live strength models
-        var disabledMethods = MapEventDisabledMethods
-            .Append(AccessTools.Method(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.SacrificeTroopsWithRatio)))
-            .ToList();
+    /// <summary>A field battle whose retreating party has seeded troops and a stack of merchandise big enough to lose one item.</summary>
+    private (MapEventContext Battle, int TroopsBefore, Func<int> Items) ArrangeRetreatLosses()
+    {
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        var itemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
+        var battle = ArrangeFieldBattle();
+        SeedPartyTroopOnAll(scenario.OwnerPartyId, troopId, 5);
+        Server.Call(() => Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).Party.ItemRoster
+            .AddToCounts(Server.GetRegisteredObject<ItemObject>(itemId), StackedItems), MapEventDisabledMethods);
 
+        int Items() => Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).Party.ItemRoster
+            .GetItemNumber(Server.GetRegisteredObject<ItemObject>(itemId));
+        return (battle, GetPartyNonHeroManCount(Server, scenario.OwnerPartyId), Items);
+    }
+
+    // The sacrifice count needs live strength models, so it is fixed
+    private void SendLeftSoldiersBehind(IEnumerable<MethodBase> disabledMethods)
+    {
         using var sacrifice = new FixedTroopSacrifice();
         scenario.ClientA.Call(() => scenario.ClientA.Resolve<INetwork>().SendAll(
             new NetworkPlayerLeftSoldiersBehind(scenario.OwnerHeroId, scenario.OwnerPartyId)), disabledMethods);
