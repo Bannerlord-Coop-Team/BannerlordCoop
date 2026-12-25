@@ -31,7 +31,7 @@ Resolves #
 
 
 ## Bot Changelog Entry
-<!-- The bot publishes these entries verbatim in the nightly release changelog. Add concise, nontechnical bullet points for tester-visible changes. Prefer one bullet unless this PR has multiple distinct tester-visible changes. Every PR needs at least one entry. For changes testers can't see directly, describe the effect they'd notice. -->
+<!-- The bot publishes these entries verbatim in the nightly release changelog. Add concise, nontechnical bullet points for tester-visible changes. Prefer one bullet unless this PR has multiple distinct tester-visible changes. For changes testers can't see directly, like performance, sync or memory, describe the effect they'd notice. Keep the heading but leave this section blank when testers wouldn't notice the change, like review follow-ups, refactors, tests, CI, docs or developer tooling. Don't write filler such as "nothing changes in game" or "Skip". -->
 
 
 ## Other information

@@ -173,7 +173,7 @@ Before any `gh pr edit`, re-fetch the live PR (`gh pr view --json title,body`) a
 
 Don't update any repo documentation, including `AGENTS.md` files, `doc/` and READMEs, without explicit authorization from the user.
 
-Every PR must retain an exact `## Bot Changelog Entry` heading.
+Every PR must retain an exact `## Bot Changelog Entry` heading. Add one plain bullet when testers would notice the change, including performance, sync or memory. Leave the section blank for anything else, like review follow-ups, refactors, tests, CI, docs or developer tooling, and don't write filler such as "nothing changes in game" or "Skip", because the bot publishes the section verbatim. Check the entry before approving a PR.
 
 ### GitHub Etiquette
 
