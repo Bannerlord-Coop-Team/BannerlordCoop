@@ -46,7 +46,8 @@ for required in "$test_dll" "$run_settings" "$durations"; do
 done
 
 start_seconds=$(date +%s)
-# The shard's classes are split over this many test processes, each with its own copy of the test output and temp folder.
+# The shard's classes are split over this many test processes. E2E tests generate AutoSync source files, so each process
+# runs its own copy of the test output. The copies are per checkout: don't run several shards at once from one checkout.
 processes=${E2E_PROCESSES:-1}
 test_list=$(mktemp)
 class_estimates=$(mktemp)
@@ -200,8 +201,6 @@ fi
 
 work_dir=$(mktemp -d)
 output_dir=$(dirname "$test_dll")
-cpu_before=$(head -n 1 /proc/stat)
-tests_started=$(date +%s)
 process_ids=
 process_index=0
 while [ "$process_index" -lt "$processes" ]; do
@@ -216,38 +215,20 @@ while [ "$process_index" -lt "$processes" ]; do
         status=0
         # Per-test result lines (not ErrorsOnly): flake triage needs to reconstruct which tests ran,
         # in what order, before a failure — an errors-only log makes that unrecoverable afterwards.
-        TMPDIR="$process_dir/tmp" E2E_SETUP_TIMINGS="$process_dir/timings.tsv" \
-            "$dotnet_cmd" test "$process_dll" \
+        TMPDIR="$process_dir/tmp" "$dotnet_cmd" test "$process_dll" \
             --settings "$run_settings" \
             --filter "$process_filter" \
             --logger "console;verbosity=normal" \
             -- RunConfiguration.TreatNoTestsAsError=true > "$process_dir/log" 2>&1 || status=$?
-        echo "$(( $(date +%s) - tests_started ))" > "$process_dir/seconds"
         echo "$status" > "$process_dir/status"
     ) &
     process_ids="$process_ids $!"
     process_index=$((process_index + 1))
 done
-echo "started $processes test processes $(( $(date +%s) - start_seconds ))s after the shard"
-
-# Samples the runner's free memory and every .NET process's peak until the tests are done.
-(
-    while [ ! -e "$work_dir/done" ]; do
-        awk '/^MemTotal:/ { total = $2 } /^MemAvailable:/ { print total, $2 }' /proc/meminfo >> "$work_dir/memory"
-        cat /proc/[0-9]*/status 2>/dev/null \
-            | awk '/^Name:/ { name = $2 } /^Pid:/ { pid = $2 } /^VmHWM:/ && name ~ /dotnet|testhost/ { print pid, name, $2 }' \
-            >> "$work_dir/peaks" || true
-        sleep 2
-    done
-) &
-sampler_id=$!
 
 for process_id in $process_ids; do
     wait "$process_id" || true
 done
-cpu_after=$(head -n 1 /proc/stat)
-touch "$work_dir/done"
-wait "$sampler_id" || true
 
 failed=0
 process_index=0
@@ -260,35 +241,6 @@ while [ "$process_index" -lt "$processes" ]; do
     echo "::endgroup::"
     process_index=$((process_index + 1))
 done
-
-process_index=0
-while [ "$process_index" -lt "$processes" ]; do
-    process_dir="$work_dir/p$process_index"
-    awk -F "$(printf '\t')" -v i="$process_index" -v seconds="$(cat "$process_dir/seconds" 2>/dev/null || echo missing)" \
-        -v status="$(cat "$process_dir/status" 2>/dev/null || echo missing)" \
-        '$1 == i { printf "trial process %d: %d cases, estimated %ds, took %ss, exit code %s\n", i, $3, $2, seconds, status }' "$process_plan"
-    process_index=$((process_index + 1))
-done
-awk 'NR == 1 { least = $2 } { total = $1; if ($2 < least) least = $2 }
-    END { printf "trial memory: %.1f of %.1f GiB used at the peak, everything on the runner included\n", (total - least) / 1048576, total / 1048576 }' "$work_dir/memory"
-awk '{ name[$1] = $2; if ($3 > peak[$1]) peak[$1] = $3 }
-    END { for (pid in peak) if (peak[pid] > 204800) printf "trial memory: %s (pid %s) peaked at %.2f GiB\n", name[pid], pid, peak[pid] / 1048576 }' "$work_dir/peaks"
-printf '%s\n%s\n' "$cpu_before" "$cpu_after" | awk '
-    { idle[NR] = $5 + $6; steal[NR] = $9; total[NR] = 0; for (i = 2; i <= 9; i++) total[NR] += $i }
-    END {
-        span = total[2] - total[1]
-        printf "trial cpu: %.0f%% busy, %.0f%% stolen, %.0f core seconds\n", 100 * (span - idle[2] + idle[1]) / span, 100 * (steal[2] - steal[1]) / span, (span - idle[2] + idle[1]) / 100
-    }'
-# The first call in a process also pays for patching and compiling, so it is kept apart from the rest.
-cat "$work_dir"/p*/timings.tsv 2>/dev/null | awk -F "$(printf '\t')" '
-    { calls[$1]++; total[$1] += $3 }
-    $2 == 1 { first[$1] += $3; firsts[$1]++ }
-    END {
-        for (step in calls) {
-            later = calls[step] - firsts[step]
-            printf "trial timer: %s, %d calls, %.1fs in total, first call %.0f ms, later calls %.1f ms\n", step, calls[step], total[step] / 1000, first[step] / firsts[step], (later > 0 ? (total[step] - first[step]) / later : 0)
-        }
-    }' | sort
 
 elapsed_seconds=$(( $(date +%s) - start_seconds ))
 echo "E2E shard $shard_index completed in ${elapsed_seconds}s"

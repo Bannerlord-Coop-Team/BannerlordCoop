@@ -35,8 +35,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Trial only: runs on this draft, so it never has to be marked ready.
-    if: ${{ !github.event.pull_request.draft || github.head_ref == 'ci/e2e-parallel-trial' }}
+    if: ${{ !github.event.pull_request.draft }}
 
     permissions:
       contents: read
@@ -126,8 +125,7 @@ jobs:
     name: Verification plan and local harness profiles
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Trial only: runs on this draft, so it never has to be marked ready.
-    if: ${{ !github.event.pull_request.draft || github.head_ref == 'ci/e2e-parallel-trial' }}
+    if: ${{ !github.event.pull_request.draft }}
 
     steps:
       - name: Checkout

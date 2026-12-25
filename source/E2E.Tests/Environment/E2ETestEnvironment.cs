@@ -55,8 +55,6 @@ public class E2ETestEnvironment : IDisposable
     public E2ETestEnvironment(ITestOutputHelper output, int numClients = 2,
         Action<Autofac.ContainerBuilder>? configureDependencies = null)
     {
-        using var setupTimer = SetupTimer.Measure("whole environment");
-
         TestOutputCallback = (logMessage) => output.WriteLine(logMessage);
 
         // Setup logging for tests
@@ -68,10 +66,7 @@ public class E2ETestEnvironment : IDisposable
         // this environment's first pump, against a torn-down container and the wrong game statics.
         GameThread.Instance.DiscardQueuedActions();
 
-        using (SetupTimer.Measure("game bootstrap"))
-        {
-            GameBootStrap.Initialize();
-        }
+        GameBootStrap.Initialize();
 
         // Process-wide interaction state must not leak between E2E test environments.
         PlayerPartyInteractionDialogState.Clear();
@@ -81,25 +76,13 @@ public class E2ETestEnvironment : IDisposable
 
         StopCampaignTimeHeartbeat();
 
-        using (SetupTimer.Measure("main heroes"))
-        {
-            SetupMainHero();
-        }
+        SetupMainHero();
 
         Server.Resolve<TestMessageBroker>().SetStaticInstance();
-        using (SetupTimer.Measure("PatchAll with server rebind"))
-        {
-            Server.Resolve<IGameInterface>().PatchAll();
-        }
-        using (SetupTimer.Measure("AutoSync patch collector"))
-        {
-            Server.Resolve<IAutoSyncPatchCollector>().PatchAll();
-        }
+        Server.Resolve<IGameInterface>().PatchAll();
+        Server.Resolve<IAutoSyncPatchCollector>().PatchAll();
 
-        using (SetupTimer.Measure("SetupAutoSync, all instances"))
-        {
-            SetupAutoSync();
-        }
+        SetupAutoSync();
 
         Server.Call(() =>
         {
@@ -196,8 +179,6 @@ public class E2ETestEnvironment : IDisposable
         {
             if (disposed) return;
             disposed = true;
-
-            using var disposeTimer = SetupTimer.Measure("environment dispose");
 
             // Teardown disposes handlers whose Dispose bodies marshal via GameThread.RunSafe; make
             // this thread the game thread so that work runs inline here instead of queueing onto a
