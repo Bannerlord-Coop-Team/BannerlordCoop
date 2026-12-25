@@ -105,9 +105,10 @@ internal sealed class JoinSaveTransfer : IJoinSaveTransfer
             int uncompressedSize = snapshot.SaveData.Length;
             var (chunks, compressedSize) = SaveDataCompression.CompressChunks(
                 snapshot.SaveData, GameSaveDataChunkPacket.ChunkSize);
+            byte[] compressedIdMap = SaveDataCompression.Compress(snapshot.AttachmentIdMap);
             // Drop the raw save so the GC can reclaim it while the chunks are sent.
             snapshot.SaveData = null;
-            sent = SendSaveChunks(peer, snapshot, chunks, compressedSize, uncompressedSize);
+            sent = SendSaveChunks(peer, snapshot, chunks, compressedIdMap, compressedSize, uncompressedSize);
             return sent;
         }
         catch (Exception ex)
@@ -250,7 +251,7 @@ internal sealed class JoinSaveTransfer : IJoinSaveTransfer
         };
     }
 
-    private bool SendSaveChunks(NetPeer peer, JoinSaveSnapshot snapshot, Queue<byte[]> chunks, int compressedSize, int uncompressedSize)
+    private bool SendSaveChunks(NetPeer peer, JoinSaveSnapshot snapshot, Queue<byte[]> chunks, byte[] compressedIdMap, int compressedSize, int uncompressedSize)
     {
         // The client needs chunk zero for the session data even if compression produced no bytes.
         if (chunks.Count == 0) chunks.Enqueue(Array.Empty<byte>());
@@ -294,7 +295,7 @@ internal sealed class JoinSaveTransfer : IJoinSaveTransfer
                 chunkIndex == 0 ? snapshot.HeroMeetingData : null,
                 chunkIndex == 0 ? snapshot.AgingPlayerData : null,
                 chunkIndex == 0 ? snapshot.NavalPlayerData : null,
-                chunkIndex == 0 ? SaveDataCompression.CompressIdMap(snapshot.AttachmentIdMap) : null,
+                chunkIndex == 0 ? compressedIdMap : null,
                 chunkIndex == 0 ? snapshot.ServerOptions : null,
                 chunkIndex == 0 ? snapshot.ClanFinance : null,
                 chunkIndex == 0 ? snapshot.OrderOfBattlePlayerData : null,

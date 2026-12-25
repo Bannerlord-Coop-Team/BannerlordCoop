@@ -28,7 +28,6 @@ internal class SaveDataHandler : IHandler
 {
     private readonly IMessageBroker messageBroker;
     private readonly ISaveNotificationInterface saveNotificationInterface;
-    private NetworkGameSaveDataReceived saveDataMessage;
 
     public SaveDataHandler(
         IMessageBroker messageBroker,
@@ -58,7 +57,8 @@ internal class SaveDataHandler : IHandler
         // The loading screen is intentionally NOT ended here: save data has only just
         // arrived and the server world has not loaded yet. It is ended once the campaign
         // is ready (see LoadingState.Handle_CampaignLoaded).
-        saveDataMessage = obj.What;
+        // Not kept in a field, because this handler outlives the join and would hold the whole save.
+        var saveDataMessage = obj.What;
 
         // Send options on server not part of the save game to clients
         messageBroker.Publish(this, new InitializeServerOptionsOnClient(saveDataMessage.ServerOptions));
