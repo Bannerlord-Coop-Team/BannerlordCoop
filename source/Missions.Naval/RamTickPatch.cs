@@ -11,32 +11,20 @@ using TaleWorlds.MountAndBlade;
 namespace Missions.Naval;
 
 /// <summary>
-/// DEBUG: counts the puppets a ram impact would have killed here in <c>NavalContactProbe.ramPuppetsSpared</c>, read by the
-/// owner-side ram kill check in doc/NavalBattles.md. PuppetDeathPatch is what keeps them alive, in every build.
+/// DEBUG: counts the puppets a ram impact spared here in <c>NavalContactProbe.ramPuppetsSpared</c>, read by the owner-side
+/// ram kill check in doc/NavalBattles.md. PuppetDeathPatch is what spares them, in every build.
 /// </summary>
-internal static class NavalRamKills
-{
-    /// <summary>[Game thread] Counts another owner's puppet, then lets vanilla's ram kill blow through.</summary>
-    internal static void CountPuppetThenDie(Agent agent, Blow blow, Agent.KillInfo killInfo)
-    {
-        if (NavalMissionTracker.IsActiveHere() && agent.IsPuppet())
-            NavalContactProbe.CountSparedRamPuppet(agent);
-
-        agent.Die(blow, killInfo);
-    }
-}
-
 // Every client ticks every ram, so this is the one place that can tell a ram's kill from other deaths.
 [HarmonyPatch(typeof(MissionShipRam), nameof(MissionShipRam.OnTick))]
 [HarmonyPatchCategory(NavalMissionModule.PatchCategory)]
 internal class RamTickPatch
 {
-    // Routes the tick's one Agent.Die call through NavalRamKills.CountPuppetThenDie; fails closed when vanilla's tick changed.
+    // Routes the tick's one Agent.Die call through DieThenCountSparedPuppet; fails closed when vanilla's tick changed.
     [HarmonyTranspiler]
     internal static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         var die = AccessTools.DeclaredMethod(typeof(Agent), nameof(Agent.Die), new[] { typeof(Blow), typeof(Agent.KillInfo) });
-        var countPuppetThenDie = AccessTools.DeclaredMethod(typeof(NavalRamKills), nameof(NavalRamKills.CountPuppetThenDie));
+        var dieThenCount = AccessTools.DeclaredMethod(typeof(RamTickPatch), nameof(DieThenCountSparedPuppet));
         var result = instructions.ToList();
         int replaced = 0;
         foreach (var instruction in result)
@@ -44,12 +32,21 @@ internal class RamTickPatch
             if (!instruction.Calls(die)) continue;
 
             instruction.opcode = OpCodes.Call;
-            instruction.operand = countPuppetThenDie;
+            instruction.operand = dieThenCount;
             replaced++;
         }
 
         if (replaced != 1) throw new InvalidOperationException("Ram tick kill call changed.");
         return result;
+    }
+
+    /// <summary>[Game thread] Vanilla's ram kill blow, then counts another owner's puppet that survived it.</summary>
+    internal static void DieThenCountSparedPuppet(Agent agent, Blow blow, Agent.KillInfo killInfo)
+    {
+        agent.Die(blow, killInfo);
+
+        if (agent.IsActive() && NavalMissionTracker.IsActiveHere() && agent.IsPuppet())
+            NavalContactProbe.CountSparedRamPuppet(agent);
     }
 }
 #endif

@@ -476,6 +476,7 @@ internal class BattleTeamKillCommands
         return true;
     }
 
+    /// <summary>Kills every live agent it can, and fails only when all of them belong to other clients.</summary>
     private static CoopCommandResult KillAll(List<Agent> agents, string targets)
     {
         var killed = 0;
@@ -491,7 +492,9 @@ internal class BattleTeamKillCommands
         var output = $"Killed {killed} {targets}.";
         if (survived > 0)
             output += $" {survived} survived because they belong to other clients.";
-        return killed == 0 && survived > 0 ? Failed(output) : Succeeded(output);
+
+        if (killed == 0 && survived > 0) return Failed(output);
+        return Succeeded(output);
     }
 
     /// <summary>False when the agent survived, because only its owner can kill another client's agent.</summary>
