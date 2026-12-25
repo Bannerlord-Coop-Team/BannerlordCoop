@@ -294,7 +294,7 @@ internal sealed class JoinSaveTransfer : IJoinSaveTransfer
                 chunkIndex == 0 ? snapshot.HeroMeetingData : null,
                 chunkIndex == 0 ? snapshot.AgingPlayerData : null,
                 chunkIndex == 0 ? snapshot.NavalPlayerData : null,
-                chunkIndex == 0 ? snapshot.AttachmentIdMap : null,
+                chunkIndex == 0 ? SaveDataCompression.CompressIdMap(snapshot.AttachmentIdMap) : null,
                 chunkIndex == 0 ? snapshot.ServerOptions : null,
                 chunkIndex == 0 ? snapshot.ClanFinance : null,
                 chunkIndex == 0 ? snapshot.OrderOfBattlePlayerData : null,

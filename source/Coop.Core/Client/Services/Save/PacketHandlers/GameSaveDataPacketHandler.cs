@@ -14,7 +14,6 @@ using GameInterface.Services.Inventory;
 using GameInterface.Services.Inventory.TradeSkills;
 using GameInterface.Services.MobileParties;
 using GameInterface.Services.NavalDLC;
-using GameInterface.Services.ObjectManager;
 using GameInterface.Services.OrderOfBattle;
 using GameInterface.Services.Smithing;
 using GameInterface.Services.ViewData;
@@ -126,7 +125,7 @@ internal class GameSaveDataPacketHandler : IPacketHandler
             completedTransfer.HeroMeetingData,
             completedTransfer.AgingPlayerData,
             completedTransfer.NavalPlayerData,
-            completedTransfer.AttachmentIdMap,
+            SaveDataCompression.DecompressIdMap(completedTransfer.CompressedAttachmentIdMap),
             completedTransfer.ServerOptions,
             completedTransfer.ClanFinance,
             completedTransfer.OrderOfBattlePlayerData,
@@ -156,7 +155,7 @@ internal class GameSaveDataPacketHandler : IPacketHandler
             HeroMeetingData = firstChunk.HeroMeetingData;
             AgingPlayerData = firstChunk.AgingPlayerData;
             NavalPlayerData = firstChunk.NavalPlayerData;
-            AttachmentIdMap = firstChunk.AttachmentIdMap;
+            CompressedAttachmentIdMap = firstChunk.CompressedAttachmentIdMap;
             ServerOptions = firstChunk.ServerOptions;
             ClanFinance = firstChunk.ClanFinance;
             OrderOfBattlePlayerData = firstChunk.OrderOfBattlePlayerData;
@@ -179,7 +178,7 @@ internal class GameSaveDataPacketHandler : IPacketHandler
         public HeroMeetingData HeroMeetingData { get; }
         public AgingPlayerData AgingPlayerData { get; }
         public NavalPlayerData NavalPlayerData { get; }
-        public AttachmentIdMap AttachmentIdMap { get; }
+        public byte[] CompressedAttachmentIdMap { get; }
         public ServerOptions ServerOptions { get; }
         public Dictionary<string, ClanFinanceSettings> ClanFinance { get; }
         public OrderOfBattlePlayerData OrderOfBattlePlayerData { get; }

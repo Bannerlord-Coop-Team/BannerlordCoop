@@ -1,6 +1,4 @@
 ﻿using GameInterface.AutoSync.Templates;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -28,7 +26,7 @@ namespace GameInterface.AutoSync.Builders
             return ReadOnlyFields.Count - 1;
         }
 
-        public SyntaxTree Build()
+        public string Build()
         {
             var items = InterfaceTypes.OrderBy(t => t.Name).ToList();
             var constantsTemplate = TemplateParser.Parse("AutoConstantsTemplate", new
@@ -43,7 +41,7 @@ namespace GameInterface.AutoSync.Builders
 
             AutoSyncConfiguration.ExportFile("Constants.cs", constantsTemplate);
 
-            return CSharpSyntaxTree.ParseText(constantsTemplate);
+            return constantsTemplate;
         }
     }
 }

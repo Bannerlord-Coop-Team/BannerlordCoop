@@ -694,7 +694,7 @@ public class TestNetworkRouterTests : E2ETestEnvironment
             null!,
             null!,
             null!,
-            null!,
+            Array.Empty<byte>(),
             null!);
 
     [Fact]
