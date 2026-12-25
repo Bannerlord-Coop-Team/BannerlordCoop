@@ -16,14 +16,11 @@ namespace Missions.Naval;
 /// </summary>
 internal static class NavalRamKills
 {
-    /// <summary>[Game thread] Vanilla's ram kill blow, except that another owner's puppet is counted instead.</summary>
-    internal static void DieUnlessPuppet(Agent agent, Blow blow, Agent.KillInfo killInfo)
+    /// <summary>[Game thread] Counts another owner's puppet, then lets vanilla's ram kill blow through.</summary>
+    internal static void CountPuppetThenDie(Agent agent, Blow blow, Agent.KillInfo killInfo)
     {
         if (NavalMissionTracker.IsActiveHere() && agent.IsPuppet())
-        {
             NavalContactProbe.CountSparedRamPuppet(agent);
-            return;
-        }
 
         agent.Die(blow, killInfo);
     }
@@ -34,12 +31,12 @@ internal static class NavalRamKills
 [HarmonyPatchCategory(NavalMissionModule.PatchCategory)]
 internal class RamTickPatch
 {
-    // Routes the tick's one Agent.Die call through NavalRamKills.DieUnlessPuppet; fails closed when vanilla's tick changed.
+    // Routes the tick's one Agent.Die call through NavalRamKills.CountPuppetThenDie; fails closed when vanilla's tick changed.
     [HarmonyTranspiler]
     internal static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         var die = AccessTools.DeclaredMethod(typeof(Agent), nameof(Agent.Die), new[] { typeof(Blow), typeof(Agent.KillInfo) });
-        var dieUnlessPuppet = AccessTools.DeclaredMethod(typeof(NavalRamKills), nameof(NavalRamKills.DieUnlessPuppet));
+        var countPuppetThenDie = AccessTools.DeclaredMethod(typeof(NavalRamKills), nameof(NavalRamKills.CountPuppetThenDie));
         var result = instructions.ToList();
         int replaced = 0;
         foreach (var instruction in result)
@@ -47,7 +44,7 @@ internal class RamTickPatch
             if (!instruction.Calls(die)) continue;
 
             instruction.opcode = OpCodes.Call;
-            instruction.operand = dieUnlessPuppet;
+            instruction.operand = countPuppetThenDie;
             replaced++;
         }
 
