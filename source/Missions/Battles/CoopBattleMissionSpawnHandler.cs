@@ -490,9 +490,6 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         remaining = total - initial;
     }
 
-    private static int ReachableSpawnNumber(int sideNumber, CoopTroopSupplier supplier)
-        => ReachableSpawnNumber(sideNumber, supplier.OwnedShareOf(sideNumber));
-
     /// <summary>
     /// The largest spawn target this client can actually reach: never more than the side needs, and never more
     /// than the supplier will hand over when asked for that many.
