@@ -144,7 +144,6 @@ public class SiegeKingdomChangeTests : SiegeTestBase
     public void ClanSignsWithTheBesiegersKingdom_AiBesiegerStaysInTheAssaultClosedToAiJoins()
     {
         var battle = CreateSiegeMapEvent(MapEvent.BattleTypes.Siege);
-        var latecomerId = CreateServerParty();
         var mercenaryClanId = TestEnvironment.CreateRegisteredObject<Clan>();
         MapEvent mapEvent = null!;
         MobileParty besieger = null!;
@@ -153,7 +152,7 @@ public class SiegeKingdomChangeTests : SiegeTestBase
         {
             mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
             besieger = Server.GetRegisteredObject<MobileParty>(battle.AttackerPartyId);
-            latecomer = Server.GetRegisteredObject<MobileParty>(latecomerId);
+            latecomer = GameObjectCreator.CreateInitializedObject<MobileParty>();
             var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
             var besiegerKingdom = KingdomTestSetup.PutInNewKingdomAndActivate(besieger, latecomer);
             var defenderKingdom = KingdomTestSetup.PutInNewKingdomAndActivate(defender);
@@ -184,9 +183,13 @@ public class SiegeKingdomChangeTests : SiegeTestBase
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkRemoveMapEventParty>());
         foreach (var instance in Clients.Append(Server))
         {
-            instance.Call(() => Assert.Same(
-                instance.GetRegisteredObject<MobileParty>(battle.AttackerPartyId).Party,
-                Assert.Single(instance.GetRegisteredObject<MapEvent>(battle.MapEventId).AttackerSide.Parties).Party));
+            instance.Call(() =>
+            {
+                var besiegerParty = instance.GetRegisteredObject<MobileParty>(battle.AttackerPartyId).Party;
+                var assault = instance.GetRegisteredObject<MapEvent>(battle.MapEventId);
+                var remainingAttacker = Assert.Single(assault.AttackerSide.Parties);
+                Assert.Same(besiegerParty, remainingAttacker.Party);
+            });
         }
     }
 

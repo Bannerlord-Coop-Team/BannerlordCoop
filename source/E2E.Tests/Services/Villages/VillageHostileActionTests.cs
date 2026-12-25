@@ -3115,13 +3115,11 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         var client = Clients.First();
         using var raidAiIntervention = new RaidAiInterventionScope(allow: false);
-        Server.NetworkSentMessages.Clear();
+        client.InternalMessages.Clear();
 
         Server.SimulateMessage(this, new PlayerCampaignEntered(client.NetPeer));
 
-        var update = Server.NetworkSentMessages.GetMessages<NetworkRaidAiInterventionConfigChanged>().Single();
-        Assert.False(update.Allow);
-        client.Call(() => Assert.False(MapEventConfig.AllowRaidAiIntervention));
+        AssertClientTurnsRaidAiInterventionOff(client);
     }
 
     [Fact]
@@ -3489,10 +3487,9 @@ public class VillageHostileActionTests : MapEventTestBase
             Assert.True(mapEvent.CanPartyJoinBattle(raider.Party, BattleSideEnum.Attacker));
             Assert.True(mapEvent.CanPartyJoinBattle(outsider.Party, BattleSideEnum.Attacker));
 
-            AddSyntheticMapEventParty(mapEvent.AttackerSide, playerParty.Party);
-            // A real join opens this window. With it open, only the raid rule can refuse the outsider.
-            InteractionPatches.OpenAiJoinWindowAndPublish(mapEvent, () => { });
+            playerParty.Party.MapEventSide = mapEvent.AttackerSide;
 
+            // The join opened the AI join window, so only the raid rule can refuse the outsider.
             Assert.False(InteractionPatches.IsClosedToAiJoins(mapEvent));
             Assert.True(mapEvent.IsRaidAiInterventionSuppressed());
             Assert.True(mapEvent.CanPartyJoinBattle(raider.Party, BattleSideEnum.Attacker));
@@ -3557,7 +3554,7 @@ public class VillageHostileActionTests : MapEventTestBase
         Server.Call(() => Assert.False(MapEventConfig.AllowRaidAiIntervention));
         foreach (var syncedClient in Clients)
         {
-            syncedClient.Call(() => Assert.False(MapEventConfig.AllowRaidAiIntervention));
+            AssertClientTurnsRaidAiInterventionOff(syncedClient);
         }
     }
 
@@ -5810,6 +5807,17 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         var cooldowns = Server.NetworkSentMessages.GetMessages<NetworkVillageHostileActionCooldowns>().Single();
         Assert.Contains(cooldowns.Cooldowns, c => c.SettlementId == settlementId);
+    }
+
+    private void AssertClientTurnsRaidAiInterventionOff(EnvironmentInstance client)
+    {
+        var update = client.InternalMessages.GetMessages<NetworkRaidAiInterventionConfigChanged>().Single();
+        Assert.False(update.Allow);
+
+        // Every machine in the test shares this setting, so only the client applying the message can turn it off again.
+        MapEventConfig.AllowRaidAiIntervention = true;
+        client.SimulateMessage(Server.NetPeer, update);
+        client.Call(() => Assert.False(MapEventConfig.AllowRaidAiIntervention));
     }
 
     private void AssertCooldownSynced(EnvironmentInstance instance, string settlementId)
