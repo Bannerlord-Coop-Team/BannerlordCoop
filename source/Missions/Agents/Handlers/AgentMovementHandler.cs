@@ -9,6 +9,7 @@ using GameInterface.Services.Locations;
 using GameInterface.Services.MapEvents;
 using LiteNetLib;
 using Missions.Agents;
+using Missions.Agents.Extensions;
 using Missions.Agents.Packets;
 using Missions.Battles;
 using Missions.Messages;
@@ -2102,8 +2103,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                 riderIdentityScopeId,
                 data.MountData);
             if (horse == null) _dismountedHorses.TryGetValue(agent, out horse);
-            // The remembered horse can be deleted by now, so IsActive alone could read the agent in its reused slot.
-            if (horse != null && !horse._isDeleted && horse.IsActive() && horse.RiderAgent == null)
+            if (horse.IsLive() && horse.RiderAgent == null)
                 agent.MountAgent = horse;
             _dismountedHorses.Remove(agent);
             if (!agent.HasMount)
@@ -2194,9 +2194,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                 rider,
                 out ResolvedMountIdentity cached) &&
             cached.Identity.Equals(identity) &&
-            cached.Mount != null &&
-            !cached.Mount._isDeleted &&
-            cached.Mount.IsActive())
+            cached.Mount.IsLive())
         {
             return cached.Mount;
         }

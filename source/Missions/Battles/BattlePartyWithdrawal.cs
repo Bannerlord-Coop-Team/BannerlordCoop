@@ -76,8 +76,8 @@ public class BattlePartyWithdrawal : IBattlePartyWithdrawal
         var despawnedRiders = new HashSet<Agent>();
         foreach (var info in troops)
         {
+            if (info.IsMount) continue;
             var agent = info.Agent;
-            if (agent?.IsMount == true) continue;
             candidates++;
 
             bool isRetreatersOwn = retreaterParty != null
@@ -102,7 +102,7 @@ public class BattlePartyWithdrawal : IBattlePartyWithdrawal
     // the hull removal withdraws the crew first, so a miss only matters while agents are still keyed to the leaver.
     private void LogWithdrawal(string controllerId, bool wasHost, int despawned, int candidates)
     {
-        int stillKeyed = missionComponent.AgentRegistry.GetAgents(controllerId).Count(info => info.Agent != null && !info.Agent.IsMount);
+        int stillKeyed = missionComponent.AgentRegistry.GetAgents(controllerId).Count(info => info.Agent != null && !info.IsMount);
         if (despawned > 0)
             Logger.Information("[BattleSync] Despawned {Count} withdrawn own-party troop(s) of {Role} {Controller}",
                 despawned, wasHost ? "host" : "player", controllerId);
@@ -121,18 +121,17 @@ public class BattlePartyWithdrawal : IBattlePartyWithdrawal
         var changedIds = new List<Guid>();
         foreach (var info in registry.GetAgents(controllerId))
         {
+            if (!info.IsMount) continue;
+
             var agent = info.Agent;
             if (agent == null)
             {
-                // A deleted horse has no rider to ask, so it only goes with all the others. Only horses have no character.
-                if (allMounts && info.RegisteredAgent.Character == null)
-                {
-                    registry.RemoveAgent(info.AgentId);
-                    removed++;
-                }
+                // A deleted horse has no rider to ask, so it only goes with all the others.
+                if (!allMounts) continue;
+                registry.RemoveAgent(info.AgentId);
+                removed++;
                 continue;
             }
-            if (!agent.IsMount) continue;
 
             var rider = agent.RiderAgent;
             bool riderWithdrew = rider != null && despawnedRiders.Contains(rider);

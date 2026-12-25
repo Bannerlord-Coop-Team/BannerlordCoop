@@ -4,6 +4,7 @@ using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
+using Missions.Agents.Extensions;
 using Missions.Agents.Messages;
 using Missions.Agents.Packets;
 using Missions.Missiles.Message;
@@ -2187,10 +2188,8 @@ public class WeaponDropHandler : IWeaponDropHandler
         if (!observed.HasLaterAuthoritativeSlotTransition &&
             !networkAgentRegistry.IsLocallyControlled(key.AgentId) &&
             agent?.Equipment != null &&
-            // observed.Agent is kept from the drop, so its slot can be reused by now.
-            !agent._isDeleted &&
             agent.Mission == Mission.Current &&
-            agent.IsActive() &&
+            agent.IsLive() &&
             IsValidEquipmentIndex(observed.EquipmentIndex))
         {
             using (new AllowedThread())

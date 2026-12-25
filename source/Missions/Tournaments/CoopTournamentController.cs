@@ -642,11 +642,7 @@ public class CoopTournamentController : CoopMissionController
         if (victim == null || !victim.IsActive() || victim.Health <= 0) return;
         Blow blow = message.Blow;
         AttackCollisionData collisionData = message.CollisionData;
-        if (message.AttackerAgentId != Guid.Empty &&
-            attackerInfo != null)
-            blow.OwnerId = attackerInfo.Agent?.Index ?? -1;
-        else
-            blow.OwnerId = -1;
+        blow.OwnerId = attackerInfo?.Agent?.Index ?? -1;
 
         if (blow.IsMissile)
         {

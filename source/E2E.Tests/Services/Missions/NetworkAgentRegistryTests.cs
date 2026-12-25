@@ -1,6 +1,7 @@
 ﻿using Common.Util;
 using GameInterface.Services.Entity;
 using Missions;
+using Missions.Agents.Extensions;
 using Missions.Agents.Packets;
 using Moq;
 using System;
@@ -56,6 +57,7 @@ public class NetworkAgentRegistryTests
 
         Assert.True(registry.TryGetAgentInfo(id, out info));
         Assert.Null(info.Agent);
+        Assert.False(agent.IsLive());
         Assert.True(registry.RemoveAgent(id));
         Assert.False(registry.TryGetAgentInfo(agent, out _));
     }

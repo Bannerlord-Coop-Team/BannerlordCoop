@@ -35,8 +35,7 @@ public class BattleTroopWithdrawal : IBattleTroopWithdrawal
         var registry = missionComponent.AgentRegistry;
         if (agent == null || !registry.TryGetAgentInfo(agent, out var info)) return false;
 
-        // A deleted agent's IsActive reads whatever reused its slot.
-        if (info.Agent != null) lifecycle.RecordWithdrawnHealth(agent);
+        lifecycle.RecordWithdrawnHealth(info.Agent);
         registry.RemoveAgent(info.AgentId);
         casualties.Forget(info.AgentId);
         return true;

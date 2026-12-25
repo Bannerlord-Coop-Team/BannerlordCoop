@@ -694,7 +694,7 @@ public class CoopAgentInfo
 
     internal volatile StandingPoint ReplicatedPilotPoint;
 
-    // The registry's key for this entry. Read Agent for everything that touches the native agent.
+    // The registry's key for this entry. Once deleted only its managed members, like Character and Origin, are safe to read.
     internal Agent RegisteredAgent { get; }
 
     /// <summary>
@@ -702,6 +702,9 @@ public class CoopAgentInfo
     /// reuses its slot, so even its <c>IsActive</c> reads the new agent.
     /// </summary>
     public Agent Agent => RegisteredAgent?._isDeleted == true ? null : RegisteredAgent;
+
+    /// <summary>Whether this is a horse. A deleted one is told apart by having no character.</summary>
+    public bool IsMount => Agent?.IsMount ?? (RegisteredAgent?.Character == null);
     public Guid AgentId { get; }
     public ushort MovementId { get; }
     public string OriginalOwner { get; }
