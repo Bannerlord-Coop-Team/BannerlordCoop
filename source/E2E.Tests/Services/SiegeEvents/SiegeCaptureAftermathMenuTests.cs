@@ -30,7 +30,7 @@ public class SiegeCaptureAftermathMenuTests : MapEventTestBase
     public void RelieveOwnCastle_DuringWallAssault_ContinuesTheDefendersEncounter()
     {
         var client = Clients.First();
-        var (castleId, ownerPartyId, _) = CreateCastleAssault();
+        var (castleId, ownerPartyId, _, _) = CreateCastleAssault();
         StageClientOnAssault(client, castleId, ownerPartyId, playerIsBesieger: false);
         var router = client.Resolve<TestNetworkRouter>();
         router.SetLatency(client.NetPeer, Server.NetPeer, TimeSpan.FromMilliseconds(50));
@@ -71,7 +71,7 @@ public class SiegeCaptureAftermathMenuTests : MapEventTestBase
     public void CaptureCastle_AfterWinningWallAssault_OpensAftermathForBesieger()
     {
         var client = Clients.First();
-        var (castleId, _, besiegerId) = CreateCastleAssault();
+        var (castleId, _, besiegerId, _) = CreateCastleAssault();
         StageClientOnAssault(client, castleId, besiegerId, playerIsBesieger: true);
         client.Call(() =>
         {

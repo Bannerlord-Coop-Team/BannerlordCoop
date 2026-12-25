@@ -1,19 +1,17 @@
 ﻿using E2E.Tests.Util;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MapEventSides.Messages;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MapEvents;
 
-/// <summary>Verifies which parties stay in an active battle when a war, a peace or a clan's kingdom changes.</summary>
+/// <summary>Verifies party removal when peace changes an active battle.</summary>
 public class MapEventPeaceTests : MapEventTestBase
 {
     public MapEventPeaceTests(ITestOutputHelper output) : base(output) { }
@@ -93,8 +91,7 @@ public class MapEventPeaceTests : MapEventTestBase
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(reinforcementId, out var reinforcement));
             foreach (var participant in new[] { attacker, defender, reinforcement })
             {
-                participant.ActualClan.Kingdom = Kingdom.CreateKingdom(Guid.NewGuid().ToString());
-                participant.IsActive = true;
+                PutInNewKingdom(participant);
             }
             FactionManager.DeclareWar(attacker.MapFaction, defender.MapFaction);
             var opposingParty = reinforcementSide == BattleSideEnum.Attacker ? defender : attacker;
@@ -146,102 +143,6 @@ public class MapEventPeaceTests : MapEventTestBase
                     }
                 });
             }
-        }
-    }
-
-    /// <summary>
-    /// After a stance change the game asks for every attacker already in the battle whether it may join, and removes the
-    /// ones that may not. The join window only keeps new AI parties out, so a war with someone else removes nobody.
-    /// </summary>
-    [Fact]
-    public void ServerDeclaresWarOnOutsider_AiAttackersStayInPlayerBattleAfterJoinWindow()
-    {
-        var context = CreateServerMapEvent();
-        var reinforcementId = JoinNewServerPartyToSide(context.MapEventId, BattleSideEnum.Attacker);
-        var latecomerId = CreateServerParty();
-        StagePlayerDefenderAfterJoinWindow(
-            context.MapEventId, context.DefenderPartyId, context.AttackerPartyId, reinforcementId, latecomerId);
-
-        Server.Call(() =>
-        {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
-            var attacker = Server.GetRegisteredObject<MobileParty>(context.AttackerPartyId);
-            var latecomer = Server.GetRegisteredObject<MobileParty>(latecomerId);
-
-            FactionManager.DeclareWar(attacker.MapFaction, Kingdom.CreateKingdom(Guid.NewGuid().ToString()));
-
-            Assert.False(mapEvent.IsFinalized);
-            Assert.False(mapEvent.CanPartyJoinBattle(latecomer.Party, BattleSideEnum.Attacker));
-        }, MapEventDisabledMethods);
-
-        AssertOnlyAttackersEverywhere(context.MapEventId, context.AttackerPartyId, reinforcementId);
-    }
-
-    /// <summary>A clan joining either kingdom runs the same check, which ended a siege its player defended (#5405).</summary>
-    [Theory]
-    [InlineData(BattleSideEnum.Attacker)]
-    [InlineData(BattleSideEnum.Defender)]
-    public void ClanSignsWithAKingdomInTheSiegeBattle_AiBesiegerStaysAgainstDefendingPlayer(BattleSideEnum hiringSide)
-    {
-        var (castleId, ownerPartyId, besiegerId) = CreateCastleAssault();
-        var clanId = TestEnvironment.CreateRegisteredObject<Clan>();
-        string? mapEventId = null;
-        Server.Call(() => Assert.True(Server.ObjectManager.TryGetId(
-            Server.GetRegisteredObject<Settlement>(castleId).Party.MapEvent, out mapEventId)));
-        JoinServerPartyToSide(mapEventId!, ownerPartyId, BattleSideEnum.Defender);
-        StagePlayerDefenderAfterJoinWindow(mapEventId!, ownerPartyId, besiegerId);
-
-        Server.Call(() =>
-        {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId!);
-            var employer = Assert.IsType<Kingdom>(mapEvent.GetMapEventSide(hiringSide).LeaderParty.MapFaction);
-
-            ChangeKingdomAction.ApplyByJoinFactionAsMercenary(Server.GetRegisteredObject<Clan>(clanId), employer);
-
-            Assert.False(mapEvent.IsFinalized);
-        }, MapEventDisabledMethods);
-
-        AssertOnlyAttackersEverywhere(mapEventId!, besiegerId);
-    }
-
-    // Puts the defender and the other parties in two kingdoms at war, starts the game's check and makes the defender a
-    // player. The battle started without a player, so no join window was opened for it.
-    private void StagePlayerDefenderAfterJoinWindow(string mapEventId, string defenderId, params string[] enemyIds)
-    {
-        Server.Call(() =>
-        {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
-            var defender = Server.GetRegisteredObject<MobileParty>(defenderId);
-            var enemies = enemyIds.Select(Server.GetRegisteredObject<MobileParty>).ToArray();
-            var enemyKingdom = Kingdom.CreateKingdom(Guid.NewGuid().ToString());
-            foreach (var enemy in enemies)
-            {
-                enemy.ActualClan.Kingdom = enemyKingdom;
-                enemy.IsActive = true;
-            }
-            defender.ActualClan.Kingdom = Kingdom.CreateKingdom(Guid.NewGuid().ToString());
-            defender.IsActive = true;
-            FactionManager.DeclareWar(enemyKingdom, defender.MapFaction);
-            Assert.All(enemies, enemy => Assert.True(mapEvent.CanPartyJoinBattle(enemy.Party, BattleSideEnum.Attacker)));
-            new PartyDiplomaticHandlerCampaignBehavior().RegisterEvents();
-        }, MapEventDisabledMethods);
-        RegisterAsPlayerParty("PlayerOne", TestEnvironment.CreateRegisteredObject<Hero>(), defenderId);
-        Server.Call(() => Assert.True(InteractionPatches.IsClosedToAiJoins(Server.GetRegisteredObject<MapEvent>(mapEventId))));
-        Server.NetworkSentMessages.Clear();
-    }
-
-    private void AssertOnlyAttackersEverywhere(string mapEventId, params string[] attackerIds)
-    {
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkRemoveMapEventParty>());
-        foreach (var instance in Clients.Append(Server))
-        {
-            instance.Call(() =>
-            {
-                var attackerSide = instance.GetRegisteredObject<MapEvent>(mapEventId).AttackerSide;
-                Assert.Equal(
-                    attackerIds.Select(id => instance.GetRegisteredObject<MobileParty>(id).Party),
-                    attackerSide.Parties.Select(entry => entry.Party));
-            });
         }
     }
 

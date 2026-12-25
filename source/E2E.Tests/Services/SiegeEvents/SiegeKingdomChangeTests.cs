@@ -1,6 +1,8 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
+using GameInterface.Services.MapEvents.Patches;
+using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
@@ -8,6 +10,7 @@ using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.GameState;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Siege;
@@ -21,6 +24,7 @@ namespace E2E.Tests.Services.SiegeEvents;
 /// <summary>
 /// A clan changing kingdom runs vanilla's siege continuity check on the server. A player it pulls out of its own
 /// siege gets the "no longer enemies" menu, which the client's own run never shows because the leave arrives first.
+/// The same change makes vanilla check the attackers of a running assault again.
 /// </summary>
 public class SiegeKingdomChangeTests : SiegeTestBase
 {
@@ -130,6 +134,59 @@ public class SiegeKingdomChangeTests : SiegeTestBase
         Assert.Equal(new[] { PeaceMenuId }, menus.CallsFor(client));
         Assert.Empty(menus.CallsFor(bystander));
         AssertPeaceMenuFaction(client, scenario.Participants.BesiegerKingdomId);
+    }
+
+    /// <summary>
+    /// When a clan joins a kingdom in the battle, the game checks again whether each attacker may be in it. After the AI
+    /// join window that used to remove every AI attacker from a siege a player defended (#5405).
+    /// </summary>
+    [Fact]
+    public void ClanSignsWithTheBesiegersKingdom_AiBesiegerStaysInTheAssaultClosedToAiJoins()
+    {
+        var (_, ownerPartyId, besiegerId, mapEventId) = CreateCastleAssault();
+        var latecomerId = CreateServerParty();
+        var mercenaryClanId = TestEnvironment.CreateRegisteredObject<Clan>();
+        // The assault starts against the castle's own party, so the owner's party still has to join it.
+        JoinServerPartyToSide(mapEventId, ownerPartyId, BattleSideEnum.Defender);
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
+            var besieger = Server.GetRegisteredObject<MobileParty>(besiegerId);
+            var latecomer = Server.GetRegisteredObject<MobileParty>(latecomerId);
+            var besiegerKingdom = PutInNewKingdom(besieger, latecomer);
+            var ownerKingdom = PutInNewKingdom(Server.GetRegisteredObject<MobileParty>(ownerPartyId));
+
+            FactionManager.DeclareWar(besiegerKingdom, ownerKingdom);
+
+            Assert.True(mapEvent.CanPartyJoinBattle(besieger.Party, BattleSideEnum.Attacker));
+            Assert.True(mapEvent.CanPartyJoinBattle(latecomer.Party, BattleSideEnum.Attacker));
+        }, MapEventDisabledMethods);
+        // The battle started without a player, so it never got a join window for AI parties.
+        RegisterAsPlayerParty(PlayerControllerId, TestEnvironment.CreateRegisteredObject<Hero>(), ownerPartyId);
+        AttachDiplomaticHandler(new[] { Server });
+        Server.NetworkSentMessages.Clear();
+
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
+            var besieger = Server.GetRegisteredObject<MobileParty>(besiegerId);
+            var latecomer = Server.GetRegisteredObject<MobileParty>(latecomerId);
+            Assert.True(InteractionPatches.IsClosedToAiJoins(mapEvent));
+
+            ChangeKingdomAction.ApplyByJoinFactionAsMercenary(
+                Server.GetRegisteredObject<Clan>(mercenaryClanId), Assert.IsType<Kingdom>(besieger.MapFaction));
+
+            Assert.False(mapEvent.IsFinalized);
+            Assert.False(mapEvent.CanPartyJoinBattle(latecomer.Party, BattleSideEnum.Attacker));
+        }, MapEventDisabledMethods);
+
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkRemoveMapEventParty>());
+        foreach (var instance in Clients.Append(Server))
+        {
+            instance.Call(() => Assert.Same(
+                instance.GetRegisteredObject<MobileParty>(besiegerId).Party,
+                Assert.Single(instance.GetRegisteredObject<MapEvent>(mapEventId).AttackerSide.Parties).Party));
+        }
     }
 
     // Records, without running them, every way the prompts open or leave a menu, in call order.

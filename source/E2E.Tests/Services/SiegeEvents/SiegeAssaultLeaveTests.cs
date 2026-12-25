@@ -1059,7 +1059,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
 
     private (string settlementId, string partyId, string mapEventId) CreateEmptyDefenderAssault(EnvironmentInstance client)
     {
-        var (settlementId, _, partyId) = CreateCastleAssault();
+        var (settlementId, _, partyId, mapEventId) = CreateCastleAssault();
         foreach (var instance in Clients.Append(Server))
         {
             instance.Call(() =>
@@ -1086,10 +1086,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             Campaign.Current.CurrentMenuContext.GameMenu = Campaign.Current.GameMenuManager.GetGameMenu("menu_siege_strategies");
         });
 
-        string? mapEventId = null;
-        Server.Call(() => Assert.True(Server.ObjectManager.TryGetId(
-            Server.GetRegisteredObject<Settlement>(settlementId).Party.MapEvent, out mapEventId)));
-        return (settlementId, partyId, mapEventId!);
+        return (settlementId, partyId, mapEventId);
     }
 
     private void SetMapEventType(string mapEventId, MapEvent.BattleTypes battleType)
