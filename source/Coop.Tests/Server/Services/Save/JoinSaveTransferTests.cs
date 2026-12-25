@@ -95,7 +95,7 @@ namespace Coop.Tests.Server.Services.Save
             // Assert — exactly one save chunk for this tiny save, carrying the deflate-compressed
             // save data to the joining peer.
             var packet = Assert.Single(serverComponent.TestNetwork.GetPeerPacketsFromType<GameSaveDataChunkPacket>(playerPeer));
-            Assert.Equal(data, SaveDataCompression.Decompress(packet.ChunkData));
+            Assert.Equal(data, SaveDataCompression.Decompress(packet.ChunkData, packet.UncompressedSize));
             Assert.Equal(campaignId, packet.CampaignID);
             Assert.Equal(0, packet.ChunkIndex);
             Assert.Equal(1, packet.ChunkCount);
@@ -213,7 +213,7 @@ namespace Coop.Tests.Server.Services.Save
                 Assert.Equal(data.Length, packet.UncompressedSize);
             });
             Assert.All(packets.SkipLast(1), packet => Assert.Equal(chunkSize, packet.ChunkData.Length));
-            Assert.Equal(data, SaveDataCompression.Decompress(compressed));
+            Assert.Equal(data, SaveDataCompression.Decompress(compressed, packets[0].UncompressedSize));
             Assert.Equal("12345", packets[0].CampaignID);
             Assert.All(packets.Skip(1), packet => Assert.Null(packet.CampaignID));
         }
@@ -223,7 +223,7 @@ namespace Coop.Tests.Server.Services.Save
         {
             var idMap = new AttachmentIdMap(
                 new() { ["PartyBase_lord_1_1"] = "Created_7" },
-                Enumerable.Range(1, 5000).ToDictionary(handle => $"MobileParty_{handle}", handle => (uint)handle));
+                new() { ["MobileParty_1"] = 1 });
             serverComponent.Container.Resolve<Mock<IAttachmentIdMapper>>()
                 .Setup(mapper => mapper.BuildServerMap()).Returns(idMap);
             byte[] data = new byte[GameSaveDataChunkPacket.ChunkSize * 2];

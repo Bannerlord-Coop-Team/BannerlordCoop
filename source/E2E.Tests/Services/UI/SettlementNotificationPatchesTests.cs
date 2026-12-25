@@ -22,6 +22,7 @@ public class SettlementNotificationPatchesTests : IDisposable
     [Fact]
     public void Recruit_WithNameplatesOfOtherSettlementsListening_IsSentOnce()
     {
+        const int amount = 3;
         var server = testEnvironment.Server;
         var recruiterId = testEnvironment.CreateRegisteredObject<Hero>();
         var troopId = testEnvironment.CreateRegisteredObject<CharacterObject>();
@@ -42,13 +43,13 @@ public class SettlementNotificationPatchesTests : IDisposable
             CampaignEventDispatcher.Instance.OnTroopRecruited(
                 server.GetRegisteredObject<Hero>(recruiterId),
                 server.GetRegisteredObject<Settlement>(settlementId),
-                null,
+                recruitmentSource: null,
                 server.GetRegisteredObject<CharacterObject>(troopId),
-                3);
+                amount);
         });
 
         var message = Assert.Single(server.NetworkSentMessages.GetMessages<NetworkNotifyTroopRecruited>());
         Assert.Equal(settlementId, message.SettlementId);
-        Assert.Equal(3, message.Amount);
+        Assert.Equal(amount, message.Amount);
     }
 }
