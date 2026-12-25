@@ -61,6 +61,7 @@ internal class MapEventCreationCoordinator : IHandler
     private readonly IPlayerManager playerManager;
     private readonly INetworkConfig configuration;
     private readonly IVillageHostileActionInterface villageHostileActionInterface;
+    private readonly IPracticeBattleRegistry practiceBattles;
     private readonly ConcurrentDictionary<string, PendingRequest> pendingRequests = new ConcurrentDictionary<string, PendingRequest>();
 
     public MapEventCreationCoordinator(
@@ -69,7 +70,8 @@ internal class MapEventCreationCoordinator : IHandler
         IObjectManager objectManager,
         IPlayerManager playerManager,
         INetworkConfig configuration,
-        IVillageHostileActionInterface villageHostileActionInterface)
+        IVillageHostileActionInterface villageHostileActionInterface,
+        IPracticeBattleRegistry practiceBattles)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -77,6 +79,7 @@ internal class MapEventCreationCoordinator : IHandler
         this.playerManager = playerManager;
         this.configuration = configuration;
         this.villageHostileActionInterface = villageHostileActionInterface;
+        this.practiceBattles = practiceBattles;
 
         Instance = this;
 
@@ -411,8 +414,9 @@ internal class MapEventCreationCoordinator : IHandler
         var mapEvent = occupiedSide?.MapEvent;
         var joiningSide = occupiedSide?.OtherSide;
         var joiningMobileParty = joiningParty.MobileParty;
+        // No new party enters a practice battle here; the branch above still returns its id to its own two opponents.
         if (!ReferenceEquals(joiningMobileParty, requestingParty) || !IsActiveFieldBattle(mapEvent) ||
-            !IsExpectedMapEvent(request, mapEvent) ||
+            practiceBattles.IsPractice(mapEvent) || !IsExpectedMapEvent(request, mapEvent) ||
             joiningSide == null || joiningMobileParty?.IsActive != true ||
             joiningMobileParty.CurrentSettlement != null || !CanJoinFieldBattle(joiningParty, joiningSide))
             return true;

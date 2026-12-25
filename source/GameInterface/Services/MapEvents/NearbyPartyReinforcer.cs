@@ -30,9 +30,15 @@ internal sealed class NearbyPartyReinforcer : INearbyPartyReinforcer
         public long NextScanAtTicks { get; set; }
     }
 
+    private readonly IPracticeBattleRegistry practiceBattles;
     private readonly Dictionary<MapEvent, FollowUpScanState> followUpScans = new();
     private readonly List<MapEvent> completedFollowUpScans = new();
     private long nextFollowUpScanAtTicks = long.MaxValue;
+
+    public NearbyPartyReinforcer(IPracticeBattleRegistry practiceBattles)
+    {
+        this.practiceBattles = practiceBattles;
+    }
 
     public void Reinforce(MapEvent mapEvent)
     {
@@ -216,9 +222,13 @@ internal sealed class NearbyPartyReinforcer : INearbyPartyReinforcer
         nextFollowUpScanAtTicks = Math.Min(nextFollowUpScanAtTicks, state.NextScanAtTicks);
     }
 
-    internal static bool CanReinforce(MapEvent mapEvent)
+    internal bool CanReinforce(MapEvent mapEvent)
     {
         if (mapEvent == null || mapEvent.IsFinalized || mapEvent.BattleState != BattleState.None)
+            return false;
+
+        // A practice battle takes no reinforcements.
+        if (practiceBattles.IsPractice(mapEvent))
             return false;
 
         if (mapEvent.IsRaid || mapEvent.IsSiegeAssault || mapEvent.IsForcingSupplies ||

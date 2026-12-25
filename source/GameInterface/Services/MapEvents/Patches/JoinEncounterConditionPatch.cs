@@ -12,14 +12,16 @@ using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents.Patches;
 
-/// <summary>
-/// Gates client Help options while a battle is unready or a join reply is pending, and for hideouts and active slow raids.
-/// </summary>
+/// <summary>Gates client Help options while a battle is unready or a join reply is pending, and for hideouts, active
+/// slow raids, and offers them in practice battles by the practice join rule.</summary>
 [HarmonyPatch]
 internal class JoinEncounterConditionPatch
 {
     internal static readonly TextObject PendingJoinTooltip =
         new("{=str_coop_battle_join_pending}Waiting for the server to finish your battle join.");
+
+    // The game's own text.
+    private static readonly TextObject NoHealthyTroopsTooltip = new("{=Z6kgb8go}You have no healthy members of your party who can fight");
 
     private const string HelpAttackersCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_help_attackers_on_condition);
     private const string HelpDefendersCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_help_defenders_on_condition);
@@ -45,7 +47,15 @@ internal class JoinEncounterConditionPatch
             return false;
         }
 
-        if (HasLeaderParties(battle)) return true;
+        if (HasLeaderParties(battle))
+        {
+            if (!PracticeBattles.IsPracticeBattle(battle)) return true;
+
+            // Vanilla only offers Help against an enemy, and a practice battle is for players who are not at war.
+            __result = true;
+            SetPracticeHelp(args, battle);
+            return false;
+        }
 
         __result = false;
         args.IsEnabled = false;
@@ -53,11 +63,24 @@ internal class JoinEncounterConditionPatch
         return false;
     }
 
+    private static void SetPracticeHelp(MenuCallbackArgs args, MapEvent practiceBattle)
+    {
+        args.optionLeaveType = GameMenuOption.LeaveType.DefendAction;
+        var refusal = PracticeBattleJoinRule.GetRefusal(practiceBattle, PartyBase.MainParty);
+        if (refusal == null && PartyBase.MainParty.MemberRoster.TotalHealthyCount == 0)
+            refusal = NoHealthyTroopsTooltip;
+        if (refusal == null) return;
+
+        args.IsEnabled = false;
+        args.Tooltip = refusal;
+    }
+
     // Vanilla reads the leader of the side not being joined, and a client's sides and leaders arrive after the battle.
     private static bool HasLeaderParties(MapEvent battle) =>
         battle?.AttackerSide?.LeaderParty != null && battle.DefenderSide?.LeaderParty != null;
 
-    // Refuses helping the attackers of an active slow village raid, and disables Help while the main party awaits a server join reply.
+    // Refuses helping the attackers of an active slow village raid, and disables Help while the main party awaits a server
+    // join reply.
     [HarmonyPostfix]
     private static void Postfix(MethodBase __originalMethod, MenuCallbackArgs args, ref bool __result)
     {

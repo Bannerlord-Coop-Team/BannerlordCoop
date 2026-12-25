@@ -422,7 +422,7 @@ public sealed class NearbyPartyReinforcerTests : IDisposable
     }
 
     private static NearbyPartyReinforcer CreateReinforcer()
-        => new NearbyPartyReinforcer();
+        => new NearbyPartyReinforcer(new PracticeBattleRegistry());
 
     private MapEvent CreatePlayerBattle(MobileParty playerParty, MobileParty enemyParty)
     {

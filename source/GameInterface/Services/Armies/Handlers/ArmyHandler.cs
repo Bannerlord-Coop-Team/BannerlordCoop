@@ -5,8 +5,11 @@ using Common.Network;
 using Common.Util;
 using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.Armies.Patches;
+using GameInterface.Services.MapEvents;
+using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -94,6 +97,16 @@ public class ArmyHandler : IHandler
         {
             if (objectManager.TryGetObjectWithLogging(obj.MobilePartyId, out MobileParty mobileParty) == false) return;
             if (objectManager.TryGetObjectWithLogging<Army>(obj.ArmyId, out var army) == false) return;
+
+            // A player in an army joins its leader's battles, so one who may not join a practice battle stays out of the army
+            // too. Only the requesting client added the party, so only it is told to take it out again.
+            if (ModInformation.IsServer && mobileParty.IsPlayerParty() && !PracticeBattleJoinRule.CanMergeInto(army, mobileParty))
+            {
+                Logger.Warning("Refusing {PartyId} joining army {ArmyId}: it may not join its leader's practice battle", obj.MobilePartyId, obj.ArmyId);
+                if (payload.Who is NetPeer requestingPeer)
+                    network.Send(requestingPeer, new NetworkRemovePartyInArmy(obj.ArmyId, obj.MobilePartyId, string.Empty));
+                return;
+            }
 
             // Sent before the add because the add fires the joined army notification, and clients
             // need the party in the army when it arrives

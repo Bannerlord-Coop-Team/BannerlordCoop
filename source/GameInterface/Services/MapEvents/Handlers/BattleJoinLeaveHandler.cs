@@ -3,6 +3,7 @@ using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
+using GameInterface.Services.CampaignService.Messages;
 using GameInterface.Services.GameMenus;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Logging;
@@ -53,6 +54,7 @@ internal class BattleJoinLeaveHandler : IHandler
     private readonly ISiegeJoinMenuDeferralTracker siegeJoinMenuDeferralTracker;
     private readonly IBattleJoinRequestTracker joinRequests;
     private readonly IMenuOptionsRefresher menuOptionsRefresher;
+    private readonly IPracticeBattleRegistry practiceBattles;
 
     public BattleJoinLeaveHandler(
         IMessageBroker messageBroker,
@@ -65,7 +67,8 @@ internal class BattleJoinLeaveHandler : IHandler
         ISiegeMapEventLeaderReconciler siegeMapEventLeaderReconciler,
         ISiegeJoinMenuDeferralTracker siegeJoinMenuDeferralTracker,
         IBattleJoinRequestTracker joinRequests,
-        IMenuOptionsRefresher menuOptionsRefresher)
+        IMenuOptionsRefresher menuOptionsRefresher,
+        IPracticeBattleRegistry practiceBattles)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
@@ -78,6 +81,7 @@ internal class BattleJoinLeaveHandler : IHandler
         this.siegeJoinMenuDeferralTracker = siegeJoinMenuDeferralTracker;
         this.joinRequests = joinRequests;
         this.menuOptionsRefresher = menuOptionsRefresher;
+        this.practiceBattles = practiceBattles;
 
         messageBroker.Subscribe<NetworkAddInvolvedParties>(Handle_NetworkAddInvolvedParties);
         messageBroker.Subscribe<PlayerJoinBattleAttempted>(Handle_PlayerJoinBattleAttempted);
@@ -86,6 +90,7 @@ internal class BattleJoinLeaveHandler : IHandler
         messageBroker.Subscribe<PlayerLeaveBattleAttempted>(Handle_PlayerLeaveBattleAttempted);
         messageBroker.Subscribe<NetworkRequestLeaveBattle>(Handle_NetworkRequestLeaveBattle);
         messageBroker.Subscribe<NetworkPartyLeftBattle>(Handle_NetworkPartyLeftBattle);
+        messageBroker.Subscribe<ModConfigApplied>(Handle_ModConfigApplied);
     }
 
     public void Dispose()
@@ -97,6 +102,7 @@ internal class BattleJoinLeaveHandler : IHandler
         messageBroker.Unsubscribe<PlayerLeaveBattleAttempted>(Handle_PlayerLeaveBattleAttempted);
         messageBroker.Unsubscribe<NetworkRequestLeaveBattle>(Handle_NetworkRequestLeaveBattle);
         messageBroker.Unsubscribe<NetworkPartyLeftBattle>(Handle_NetworkPartyLeftBattle);
+        messageBroker.Unsubscribe<ModConfigApplied>(Handle_ModConfigApplied);
         joinRequests.Clear();
         siegeJoinMenuDeferralTracker.Clear();
     }
@@ -247,6 +253,13 @@ internal class BattleJoinLeaveHandler : IHandler
             GameMenu.SwitchToMenu("join_encounter");
     }
 
+    // [Client] The host may have turned practice battles on or off while this player looks at the Help options of one.
+    private void Handle_ModConfigApplied(MessagePayload<ModConfigApplied> payload)
+    {
+        if (ModInformation.IsClient)
+            GameThread.RunSafe(RefreshOpenJoinMenu, context: nameof(Handle_ModConfigApplied));
+    }
+
     private void RefreshOpenJoinMenu()
     {
         var menuContext = Campaign.Current?.CurrentMenuContext;
@@ -327,6 +340,16 @@ internal class BattleJoinLeaveHandler : IHandler
         {
             Logger.Warning("Ignoring join request: map event {MapEventId} is already concluded", data.MapEventId);
             return false;
+        }
+        if (practiceBattles.IsPractice(mapEvent))
+        {
+            // Sent before the answer, so the player fights by the practice rules, or the Help option shows why not.
+            network.Send(requestingPeer, new NetworkPracticeBattleMarked(data.MapEventId));
+            if (!PracticeBattleJoinRule.CanJoin(mapEvent, party))
+            {
+                Logger.Warning("Ignoring join request: party {PartyId} may not join practice battle {MapEventId}", data.PartyId, data.MapEventId);
+                return false;
+            }
         }
         if (party.MapEventSide != null)
         {

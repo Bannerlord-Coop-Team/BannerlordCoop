@@ -4,6 +4,7 @@ using Common.Messaging;
 using Common.Util;
 using GameInterface.Policies;
 using GameInterface.Services.Armies.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Utils;
 using HarmonyLib;
@@ -50,6 +51,12 @@ public class ArmyPatches
 
         return true;
     }
+
+    // A party that may not merge yet stays in the army. Army.Tick retries the merge every tick, so nothing is logged.
+    [HarmonyPatch(nameof(Army.AddPartyToMergedParties))]
+    [HarmonyPrefix]
+    private static bool AddPartyToMergedPartiesPrefix(Army __instance, MobileParty mobileParty)
+        => ModInformation.IsClient || PracticeBattleJoinRule.CanMergeInto(__instance, mobileParty);
 
     [HarmonyPatch(nameof(Army.OnRemovePartyInternal))]
     [HarmonyPrefix]
