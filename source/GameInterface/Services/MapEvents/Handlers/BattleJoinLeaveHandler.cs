@@ -55,6 +55,7 @@ internal class BattleJoinLeaveHandler : IHandler
     private readonly IBattleJoinRequestTracker joinRequests;
     private readonly IMenuOptionsRefresher menuOptionsRefresher;
     private readonly IPracticeBattleRegistry practiceBattles;
+    private readonly IPracticeBattleService practiceBattleService;
 
     public BattleJoinLeaveHandler(
         IMessageBroker messageBroker,
@@ -68,7 +69,8 @@ internal class BattleJoinLeaveHandler : IHandler
         ISiegeJoinMenuDeferralTracker siegeJoinMenuDeferralTracker,
         IBattleJoinRequestTracker joinRequests,
         IMenuOptionsRefresher menuOptionsRefresher,
-        IPracticeBattleRegistry practiceBattles)
+        IPracticeBattleRegistry practiceBattles,
+        IPracticeBattleService practiceBattleService)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
@@ -82,6 +84,7 @@ internal class BattleJoinLeaveHandler : IHandler
         this.joinRequests = joinRequests;
         this.menuOptionsRefresher = menuOptionsRefresher;
         this.practiceBattles = practiceBattles;
+        this.practiceBattleService = practiceBattleService;
 
         messageBroker.Subscribe<NetworkAddInvolvedParties>(Handle_NetworkAddInvolvedParties);
         messageBroker.Subscribe<PlayerJoinBattleAttempted>(Handle_PlayerJoinBattleAttempted);
@@ -345,7 +348,7 @@ internal class BattleJoinLeaveHandler : IHandler
         {
             // Sent before the answer, so the player fights by the practice rules, or the Help option shows why not.
             network.Send(requestingPeer, new NetworkPracticeBattleMarked(data.MapEventId));
-            if (!PracticeBattleJoinRule.CanJoin(mapEvent, party))
+            if (!practiceBattleService.MayBeAdded(mapEvent, party))
             {
                 Logger.Warning("Ignoring join request: party {PartyId} may not join practice battle {MapEventId}", data.PartyId, data.MapEventId);
                 return false;

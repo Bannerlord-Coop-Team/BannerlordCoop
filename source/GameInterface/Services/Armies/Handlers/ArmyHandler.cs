@@ -100,7 +100,7 @@ public class ArmyHandler : IHandler
 
             // A player who picked "Join army" as its leader's practice battle started stays out of the army. Only the
             // requesting client added the party, so only it is told to take it out again.
-            if (ModInformation.IsServer && mobileParty.IsPlayerParty() && !PracticeBattleJoinRule.CanMergeInto(army))
+            if (ModInformation.IsServer && mobileParty.IsPlayerParty() && PracticeBattles.IsPracticeBattle(army.LeaderParty?.MapEvent))
             {
                 Logger.Warning("Refusing {PartyId} joining army {ArmyId}: its leader is in a practice battle", obj.MobilePartyId, obj.ArmyId);
                 if (payload.Who is NetPeer requestingPeer)

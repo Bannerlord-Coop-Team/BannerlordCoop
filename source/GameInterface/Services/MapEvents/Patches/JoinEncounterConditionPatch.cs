@@ -8,6 +8,7 @@ using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Core;
 using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents.Patches;
@@ -19,9 +20,6 @@ internal class JoinEncounterConditionPatch
 {
     internal static readonly TextObject PendingJoinTooltip =
         new("{=str_coop_battle_join_pending}Waiting for the server to finish your battle join.");
-
-    // The game's own text.
-    private static readonly TextObject NoHealthyTroopsTooltip = new("{=Z6kgb8go}You have no healthy members of your party who can fight");
 
     private const string HelpAttackersCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_help_attackers_on_condition);
     private const string HelpDefendersCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_help_defenders_on_condition);
@@ -66,13 +64,18 @@ internal class JoinEncounterConditionPatch
     private static void SetPracticeHelp(MenuCallbackArgs args, MapEvent practiceBattle)
     {
         args.optionLeaveType = GameMenuOption.LeaveType.DefendAction;
-        var refusal = PracticeBattleJoinRule.GetRefusal(practiceBattle, PartyBase.MainParty);
-        if (refusal == null && PartyBase.MainParty.MemberRoster.TotalHealthyCount == 0)
-            refusal = NoHealthyTroopsTooltip;
-        if (refusal == null) return;
+        if (!ContainerProvider.TryResolve<IPracticeBattleService>(out var practiceBattles)) return;
+
+        var refusal = practiceBattles.GetJoinRefusal(practiceBattle, PartyBase.MainParty);
+        if (refusal == PracticeBattleRefusal.None) return;
 
         args.IsEnabled = false;
-        args.Tooltip = refusal;
+        args.Tooltip = GameTexts.FindText(refusal switch
+        {
+            PracticeBattleRefusal.HostOff => "str_coop_practice_battle_host_off",
+            PracticeBattleRefusal.AtWar => "str_coop_practice_battle_at_war",
+            _ => "str_coop_practice_battle_unavailable",
+        });
     }
 
     // Vanilla reads the leader of the side not being joined, and a client's sides and leaders arrive after the battle.

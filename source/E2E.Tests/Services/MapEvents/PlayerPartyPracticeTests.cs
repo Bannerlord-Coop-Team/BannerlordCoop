@@ -1,4 +1,5 @@
-﻿using Common.Util;
+﻿using Common.Network;
+using Common.Util;
 using Coop.Api.Messaging;
 using Coop.Core.Server.Services.Stances.Messages;
 using E2E.Tests.Environment;
@@ -17,6 +18,7 @@ using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Party.PartyComponents;
 using TaleWorlds.CampaignSystem.Settlements;
 using Xunit.Abstractions;
 
@@ -305,8 +307,8 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         AssignDistinctClans(initiatorPartyId, responderPartyId);
         var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
         // Call inside Server.Call.
-        bool CanStartFor(string initiatorId, string responderId) => Server.Resolve<IPlayerPartyHostileEncounterService>()
-            .CanStartPracticeBattle(Server.GetRegisteredObject<PartyBase>(initiatorId), Server.GetRegisteredObject<PartyBase>(responderId));
+        bool CanStartFor(string initiatorId, string responderId) => Server.Resolve<IPracticeBattleService>()
+            .CanStart(Server.GetRegisteredObject<PartyBase>(initiatorId), Server.GetRegisteredObject<PartyBase>(responderId));
         bool CanStart() => CanStartFor(initiatorPartyId, responderPartyId);
         Server.Call(() =>
         {
@@ -338,11 +340,12 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
             using (new AllowedThread()) initiator.IsCurrentlyAtSea = false;
             Assert.True(CanStart());
 
-            foreach (var leader in new[] { initiator.LeaderHero, responder.LeaderHero })
+            foreach (var party in new[] { initiator, responder })
             {
-                leader.HitPoints = 1;
+                WithoutItsHero(party, () => Assert.False(CanStart()));
+                party.LeaderHero.HitPoints = 1;
                 Assert.False(CanStart());
-                leader.HitPoints = 100;
+                party.LeaderHero.HitPoints = 100;
                 Assert.True(CanStart());
             }
         });
@@ -372,8 +375,8 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
             playerMember.Army = army;
             playerMember.AttachedTo = responder;
             Assert.True(CanStart());
-            Assert.False(Server.Resolve<IPlayerPartyHostileEncounterService>()
-                .CanStartPracticeBattle(playerMember.Party, Server.GetRegisteredObject<PartyBase>(initiatorPartyId)));
+            Assert.False(Server.Resolve<IPracticeBattleService>()
+                .CanStart(playerMember.Party, Server.GetRegisteredObject<PartyBase>(initiatorPartyId)));
 
             var enemyClan = Server.GetRegisteredObject<Clan>(enemyClanId);
             VillageHostileFactionStanceHelper.ApplyWarStance(enemyClan, Server.GetRegisteredObject<PartyBase>(initiatorPartyId).MapFaction);
@@ -409,8 +412,8 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
             broker.Subscribe(recordMark);
             try
             {
-                Assert.True(Server.Resolve<IPlayerPartyHostileEncounterService>()
-                    .TryPreparePracticeBattle("practice", initiatorPartyId, responderPartyId, out _));
+                Assert.NotNull(Server.Resolve<IPracticeBattleService>().Start(
+                    Server.GetRegisteredObject<PartyBase>(initiatorPartyId), Server.GetRegisteredObject<PartyBase>(responderPartyId)));
             }
             finally
             {
@@ -419,6 +422,22 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         }, MapEventDisabledMethods);
 
         Assert.Equal(new[] { true }, markedWhenPublished);
+    }
+
+    // As while the player's hero is a prisoner: the party has no leader then.
+    private static void WithoutItsHero(MobileParty party, Action check)
+    {
+        var component = (LordPartyComponent)party.PartyComponent;
+        var hero = component._leader;
+        component._leader = null;
+        try
+        {
+            check();
+        }
+        finally
+        {
+            component._leader = hero;
+        }
     }
 
     // Each player hears Unavailable once for the session; no battle starts or holds either party, and no war goes out.
@@ -478,9 +497,11 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         string mapEventId = null!;
         Server.Call(() =>
         {
-            var service = Server.Resolve<IPlayerPartyHostileEncounterService>();
-            Assert.True(service.TryPreparePracticeBattle("practice", initiatorPartyId, responderPartyId, out mapEventId));
-            service.SendPracticeBattleStarted("practice", initiatorPartyId, responderPartyId, mapEventId);
+            mapEventId = Server.Resolve<IPracticeBattleService>().Start(
+                Server.GetRegisteredObject<PartyBase>(initiatorPartyId), Server.GetRegisteredObject<PartyBase>(responderPartyId));
+            Assert.NotNull(mapEventId);
+            Server.Resolve<INetwork>().SendAll(
+                new NetworkPlayerPartyHostileEncounterStarted("practice", initiatorPartyId, responderPartyId, mapEventId));
         }, MapEventDisabledMethods);
         bystander.PumpGameThread();
 

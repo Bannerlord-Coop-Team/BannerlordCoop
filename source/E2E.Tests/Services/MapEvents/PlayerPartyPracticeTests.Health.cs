@@ -14,7 +14,6 @@ using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Patches;
-using GameInterface.Services.MapEvents.PlayerPartyInteractions;
 using GameInterface.Services.Players.Messages;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
@@ -118,7 +117,7 @@ public partial class PlayerPartyPracticeTests
 
         AssertBattleEnded(mapEventId);
         AssertHealthEverywhere(Before, troopId, players.InitiatorId, players.ResponderId);
-        Server.Call(() => Assert.False(Server.Resolve<IPlayerPartyHostileEncounterService>().CanStartPracticeBattle(
+        Server.Call(() => Assert.False(Server.Resolve<IPracticeBattleService>().CanStart(
             Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party, Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party)));
     }
 

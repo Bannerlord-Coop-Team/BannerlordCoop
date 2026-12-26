@@ -52,11 +52,12 @@ public class ArmyPatches
         return true;
     }
 
-    // A party that may not merge yet stays in the army. Army.Tick retries the merge every tick, so nothing is logged.
+    // Merging puts a party on its leader's battle side without a join request, so it waits while the leader is in a practice
+    // battle. Army.Tick retries the merge every tick, so nothing is logged.
     [HarmonyPatch(nameof(Army.AddPartyToMergedParties))]
     [HarmonyPrefix]
     private static bool AddPartyToMergedPartiesPrefix(Army __instance)
-        => ModInformation.IsClient || PracticeBattleJoinRule.CanMergeInto(__instance);
+        => ModInformation.IsClient || !PracticeBattles.IsPracticeBattle(__instance.LeaderParty?.MapEvent);
 
     [HarmonyPatch(nameof(Army.OnRemovePartyInternal))]
     [HarmonyPrefix]

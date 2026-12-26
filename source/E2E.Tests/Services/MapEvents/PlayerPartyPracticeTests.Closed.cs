@@ -11,7 +11,6 @@ using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Patches;
-using GameInterface.Services.MapEvents.PlayerPartyInteractions;
 using GameInterface.Services.Players;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
@@ -155,6 +154,7 @@ public partial class PlayerPartyPracticeTests
         Server.Call(() =>
         {
             var wounded = Server.GetRegisteredObject<MobileParty>(woundedId);
+            WithoutItsHero(wounded, () => Assert.Equal((false, false), JoinDefenders(mapEventId, woundedId)));
             wounded.LeaderHero.HitPoints = 1;
             Assert.Equal((false, false), JoinDefenders(mapEventId, woundedId));
 
@@ -296,9 +296,12 @@ public partial class PlayerPartyPracticeTests
                 Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(joinerId);
                 try
                 {
-                    var (shown, args) = InvokeEncounterMenuCondition(helpCondition);
-                    Assert.True(shown);
-                    refusal = args.IsEnabled ? null : args.Tooltip.ToString();
+                    WithGlobalStrings(() =>
+                    {
+                        var (shown, args) = InvokeEncounterMenuCondition(helpCondition);
+                        Assert.True(shown);
+                        refusal = args.IsEnabled ? null : args.Tooltip.ToString();
+                    });
                 }
                 finally
                 {
@@ -412,12 +415,12 @@ public partial class PlayerPartyPracticeTests
 
     private string StartPracticeBattle((string InitiatorId, string ResponderId) players)
     {
-        var initiatorId = GetPartyBaseId(Server, players.InitiatorId);
-        var responderId = GetPartyBaseId(Server, players.ResponderId);
         string? mapEventId = null;
-        Server.Call(() => Assert.True(Server.Resolve<IPlayerPartyHostileEncounterService>()
-            .TryPreparePracticeBattle("practice", initiatorId, responderId, out mapEventId)), MapEventDisabledMethods);
+        Server.Call(() => mapEventId = Server.Resolve<IPracticeBattleService>().Start(
+            Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party,
+            Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party), MapEventDisabledMethods);
         PumpServerAndClients();
+        Assert.NotNull(mapEventId);
         return mapEventId!;
     }
 

@@ -70,6 +70,7 @@ internal class PlayerPartyInteractionHandler : IHandler
     private readonly ConversationPartyTracker conversationPartyTracker;
     private readonly INetworkConfig configuration;
     private readonly IPlayerPartyHostileEncounterService hostileEncounterService;
+    private readonly IPracticeBattleService practiceBattles;
     private readonly IClanJoinRules clanJoinRules;
     private readonly IClanLeaveRules clanLeaveRules;
     private readonly IPlayerMarriageRules playerMarriageRules;
@@ -102,6 +103,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         ConversationPartyTracker conversationPartyTracker,
         INetworkConfig configuration,
         IPlayerPartyHostileEncounterService hostileEncounterService,
+        IPracticeBattleService practiceBattles,
         IKingdomMembershipState kingdomMembershipState,
         IClanJoinRules clanJoinRules,
         IClanLeaveRules clanLeaveRules,
@@ -122,6 +124,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         this.conversationPartyTracker = conversationPartyTracker;
         this.configuration = configuration;
         this.hostileEncounterService = hostileEncounterService;
+        this.practiceBattles = practiceBattles;
         this.clanJoinRules = clanJoinRules;
         this.clanLeaveRules = clanLeaveRules;
         this.playerMarriageRules = playerMarriageRules;
@@ -215,7 +218,7 @@ internal class PlayerPartyInteractionHandler : IHandler
                 GetPartyName(initiatorParty, "Player"),
                 GetPartyName(responderParty, "Player"),
                 initiatorPeer,
-                AreHostile(initiatorParty, responderParty));
+                PlayerPartyHostileEncounterService.AreHostile(initiatorParty, responderParty));
             AddInitialOptions(session, initiatorParty, responderParty);
             if (!sessionsById.TryAdd(session.SessionId, session)) return false;
             sessionsByPartyId[session.InitiatorPartyId] = session.SessionId;
@@ -304,15 +307,7 @@ internal class PlayerPartyInteractionHandler : IHandler
 
     private void UpdatePracticeBattleOption(PlayerPartyInteractionSession session)
     {
-        if (!session.InitiatorOptions.Contains(PlayerPartyInteractionOption.PracticeBattle)) return;
-
-        var canStart = CanStartPracticeBattle(session);
-        if (canStart == session.InitiatorEnabledOptions.Contains(PlayerPartyInteractionOption.PracticeBattle)) return;
-
-        if (canStart)
-            session.InitiatorEnabledOptions.Add(PlayerPartyInteractionOption.PracticeBattle);
-        else
-            session.InitiatorEnabledOptions.Remove(PlayerPartyInteractionOption.PracticeBattle);
+        if (!session.SetInitiatorOptionEnabled(PlayerPartyInteractionOption.PracticeBattle, CanStartPracticeBattle(session))) return;
         if (session.Proposal != PlayerPartyInteractionProposal.None) return;
 
         // Sent without SendInitiatorState, which would restart the response timer.
@@ -322,7 +317,7 @@ internal class PlayerPartyInteractionHandler : IHandler
 
     private bool CanStartPracticeBattle(PlayerPartyInteractionSession session)
         => TryGetParties(session, out var initiatorParty, out var responderParty) &&
-            hostileEncounterService.CanStartPracticeBattle(initiatorParty, responderParty);
+            practiceBattles.CanStart(initiatorParty, responderParty);
 
     private void Handle_PlayerPartyInteractionOptionSelected(MessagePayload<PlayerPartyInteractionOptionSelected> payload)
     {
@@ -938,7 +933,7 @@ internal class PlayerPartyInteractionHandler : IHandler
     // Asked again each time, so peace made during the meeting counts.
     private bool IsAtWarNow(PlayerPartyInteractionSession session)
         => TryGetParties(session, out var initiatorParty, out var responderParty) &&
-           AreHostile(initiatorParty, responderParty);
+           PlayerPartyHostileEncounterService.AreHostile(initiatorParty, responderParty);
 
     private bool TryGetParties(PlayerPartyInteractionSession session, out PartyBase initiatorParty, out PartyBase responderParty)
     {
@@ -984,7 +979,7 @@ internal class PlayerPartyInteractionHandler : IHandler
                 continue;
             }
 
-            var atWar = AreHostile(initiatorParty, responderParty);
+            var atWar = PlayerPartyHostileEncounterService.AreHostile(initiatorParty, responderParty);
             if (!RestoreLeaveAfterPeace(session, modOptions, atWar))
                 EndIfUnanswered(session, utcNow, modOptions, atWar);
         }
@@ -1113,8 +1108,8 @@ internal class PlayerPartyInteractionHandler : IHandler
         string mapEventId = null;
         try
         {
-            hostileEncounterService.TryPreparePracticeBattle(
-                session.SessionId, session.InitiatorPartyId, session.ResponderPartyId, out mapEventId);
+            if (TryGetParties(session, out var initiatorParty, out var responderParty))
+                mapEventId = practiceBattles.Start(initiatorParty, responderParty);
         }
         finally
         {
@@ -1124,9 +1119,11 @@ internal class PlayerPartyInteractionHandler : IHandler
                 : PlayerPartyInteractionOutcomeType.PracticeBattleUnavailable);
         }
 
-        if (mapEventId != null)
-            hostileEncounterService.SendPracticeBattleStarted(
-                session.SessionId, session.InitiatorPartyId, session.ResponderPartyId, mapEventId);
+        if (mapEventId == null)
+            Logger.Warning("Unable to start player-party practice battle. SessionId={SessionId}", session.SessionId);
+        else
+            network.SendAll(new NetworkPlayerPartyHostileEncounterStarted(
+                session.SessionId, session.InitiatorPartyId, session.ResponderPartyId, mapEventId));
     }
 
     private void SendEnded(PlayerPartyInteractionSession session, PlayerPartyInteractionOutcomeType outcomeType,
@@ -1171,7 +1168,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         // Between enemies a battle is a real one, so practice is not offered at all. While the host has it turned off the
         // option stays, disabled, so the client can say so.
         if (!session.IsHostile)
-            AddInitiatorOption(session, PlayerPartyInteractionOption.PracticeBattle, hostileEncounterService.CanStartPracticeBattle(initiatorParty, responderParty));
+            AddInitiatorOption(session, PlayerPartyInteractionOption.PracticeBattle, practiceBattles.CanStart(initiatorParty, responderParty));
         session.ClanJoinUnavailableReason = clanJoinRules.GetUnavailableReason(initiatorParty.LeaderHero, responderParty.LeaderHero);
         if (session.ClanJoinUnavailableReason != ClanJoinUnavailableReason.MissingClan &&
             session.ClanJoinUnavailableReason != ClanJoinUnavailableReason.SameClan)
@@ -1554,31 +1551,6 @@ internal class PlayerPartyInteractionHandler : IHandler
     private static bool IsSamePair(PlayerPartyInteractionSession session, string partyA, string partyB)
         => (session.InitiatorPartyId == partyA && session.ResponderPartyId == partyB) ||
            (session.InitiatorPartyId == partyB && session.ResponderPartyId == partyA);
-
-    private static bool AreHostile(PartyBase initiatorParty, PartyBase responderParty)
-    {
-        var initiatorFaction = initiatorParty?.MapFaction;
-        var responderFaction = responderParty?.MapFaction;
-
-        if (initiatorFaction == null || responderFaction == null) return false;
-        if (initiatorFaction == responderFaction) return false;
-
-        return FactionManager.IsAtWarAgainstFaction(initiatorFaction, responderFaction) ||
-               HasFactionWar(initiatorFaction, responderFaction) ||
-               HasFactionWar(responderFaction, initiatorFaction);
-    }
-
-    private static bool HasFactionWar(IFaction faction, IFaction otherFaction)
-    {
-        try
-        {
-            return faction.FactionsAtWarWith?.Contains(otherFaction) == true;
-        }
-        catch (NullReferenceException)
-        {
-            return false;
-        }
-    }
 
     private static void HoldParty(MobileParty party)
     {

@@ -30,7 +30,7 @@ internal class ArmyDialogPatches
     private static bool Prefix(EncounterGameMenuBehavior __instance, MenuCallbackArgs args)
     {
         // The server refuses this. Merging here first would lose the battle's upgrade tracker on this client.
-        if (!PracticeBattleJoinRule.CanMergeInto(PlayerEncounter.EncounteredMobileParty.Army))
+        if (PracticeBattles.IsPracticeBattle(PlayerEncounter.EncounteredMobileParty.Army.LeaderParty?.MapEvent))
         {
             PlayerEncounter.Finish(true);
             return false;

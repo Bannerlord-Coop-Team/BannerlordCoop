@@ -98,6 +98,7 @@
     <string id="str_coop_practice_battle_request" text="{=str_coop_practice_battle_request}Fancy a practice battle? Our troops get knocked out, never killed." />
     <string id="str_coop_practice_battle_host_off" text="{=str_coop_practice_battle_host_off}The host needs to turn on practice battles." />
     <string id="str_coop_practice_battle_unavailable" text="{=str_coop_practice_battle_unavailable}Not available right now, for example at sea, in a settlement, in a battle or while one of you is wounded." />
+    <string id="str_coop_practice_battle_at_war" text="{=str_coop_practice_battle_at_war}You are at war with someone in this practice battle." />
     <string id="str_coop_marriage_proposal_title" text="{=str_coop_marriage_proposal_title}Propose marriage to {LEADER_NAME}?" />
     <string id="str_coop_marriage_proposal_description" text="{=str_coop_marriage_proposal_description}You are proposing marriage to {LEADER_NAME}. If they accept, you will join {CLAN_NAME}. They will remain clan leader and manage its shared assets." />
     <string id="str_coop_marriage_acceptance_title" text="{=str_coop_marriage_acceptance_title}Accept marriage proposal?" />

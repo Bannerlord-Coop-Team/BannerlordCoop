@@ -2,18 +2,15 @@
 using Common.Logging;
 using Common.Network;
 using Common.Util;
-using GameInterface.Configuration;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.Heroes.Patches;
-using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Villages.Interfaces;
 using Serilog;
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -30,18 +27,15 @@ internal class PlayerPartyHostileEncounterService : IPlayerPartyHostileEncounter
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
     private readonly IPlayerManager playerManager;
-    private readonly IPracticeBattleRegistry practiceBattles;
 
     public PlayerPartyHostileEncounterService(
         IObjectManager objectManager,
         INetwork network,
-        IPlayerManager playerManager,
-        IPracticeBattleRegistry practiceBattles)
+        IPlayerManager playerManager)
     {
         this.objectManager = objectManager;
         this.network = network;
         this.playerManager = playerManager;
-        this.practiceBattles = practiceBattles;
     }
 
     public bool CanStartHostileEncounter(PartyBase initiatorParty, PartyBase responderParty)
@@ -59,78 +53,6 @@ internal class PlayerPartyHostileEncounterService : IPlayerPartyHostileEncounter
             "Start player-party hostile encounter");
 
         return started;
-    }
-
-    // A practice battle needs no war, so it works between friends in the same kingdom or clan, and never between
-    // enemies, whose battle is a real one. Not at sea for now: ship damage in a practice battle isn't covered.
-    public bool CanStartPracticeBattle(PartyBase initiatorParty, PartyBase responderParty)
-    {
-        // Checked again at the start, so turning practice battles off also stops one that is only agreed on.
-        if (!ModConfigProvider.ModOptions.PracticeBattlesEnabled) return false;
-        if (!AreFreeMobileParties(initiatorParty, responderParty)) return false;
-        var initiator = initiatorParty.MobileParty;
-        var responder = responderParty.MobileParty;
-        if (initiator.CurrentSettlement != null || responder.CurrentSettlement != null) return false;
-        if (initiator.IsCurrentlyAtSea || responder.IsCurrentlyAtSea) return false;
-        // An attack drops a wounded player's party from the battle, which would end it before anyone fights.
-        if (initiator.LeaderHero?.IsWounded == true || responder.LeaderHero?.IsWounded == true) return false;
-        // Attached parties fight their army leader's battles, so they start none and may not be at war with the other side.
-        if (initiator.AttachedTo != null || responder.AttachedTo != null) return false;
-        if (WithAttachedParties(initiator).Any(party => WithAttachedParties(responder).Any(other => AreHostile(party, other)))) return false;
-        // Not from a siege camp: a besieging responder would get a siege battle, and Leave isn't ours for a besieging initiator.
-        if (initiator.BesiegedSettlement != null || responder.BesiegedSettlement != null) return false;
-
-        // The factory's own refusals too, such as safe passage and attack protection, so an accepted battle can start.
-        return MapEventBattleFactory.CanCreateMapEvent(initiatorParty, responderParty, DefaultFieldBattleFlags());
-    }
-
-    private static IEnumerable<PartyBase> WithAttachedParties(MobileParty leader)
-        => leader.AttachedParties.Append(leader).Select(party => party.Party);
-
-    public bool TryPreparePracticeBattle(string sessionId, string initiatorPartyId, string responderPartyId, out string mapEventId)
-    {
-        string preparedId = null;
-        if (ModInformation.IsServer)
-        {
-            RunOnGameThread(
-                () => preparedId = PreparePracticeBattleOnGameThread(sessionId, initiatorPartyId, responderPartyId),
-                "Prepare player-party practice battle");
-        }
-
-        mapEventId = preparedId;
-        return mapEventId != null;
-    }
-
-    public void SendPracticeBattleStarted(string sessionId, string initiatorPartyId, string responderPartyId, string mapEventId)
-        => network.SendAll(new NetworkPlayerPartyHostileEncounterStarted(sessionId, initiatorPartyId, responderPartyId, mapEventId));
-
-    // Returns the id of the created and marked battle, or null when none is left behind.
-    private string PreparePracticeBattleOnGameThread(string sessionId, string initiatorPartyId, string responderPartyId)
-    {
-        if (!TryResolveParties(initiatorPartyId, responderPartyId, out var initiatorParty, out var responderParty))
-            return null;
-
-        if (!CanStartPracticeBattle(initiatorParty, responderParty))
-        {
-            Logger.Warning(
-                "Unable to start player-party practice battle. SessionId={SessionId}, InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
-                sessionId,
-                initiatorPartyId,
-                responderPartyId);
-            return null;
-        }
-
-        // Marked before its parties join, so its join refusals and the reinforcement check apply from its start.
-        var mapEvent = MapEventBattleFactory.CreateFieldBattle(initiatorParty, responderParty, DefaultFieldBattleFlags(), practiceBattles.Mark);
-        if (mapEvent == null)
-        {
-            Logger.Error("Unable to start player-party practice battle: field map event was not created. SessionId={SessionId}", sessionId);
-            return null;
-        }
-
-        // A battle that failed to commit has no id and is already torn down. Finalizing it too would never return, because
-        // its sides still list parties that are no longer in it.
-        return objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId) ? mapEventId : null;
     }
 
     private bool TryStartHostileEncounterOnGameThread(string sessionId, string initiatorPartyId, string responderPartyId, bool responderSurrenders)
@@ -261,15 +183,12 @@ internal class PlayerPartyHostileEncounterService : IPlayerPartyHostileEncounter
         }
     }
 
-    // Both battle kinds need two distinct mobile parties outside any battle.
-    private static bool AreFreeMobileParties(PartyBase initiatorParty, PartyBase responderParty)
-        => initiatorParty.MobileParty != null && responderParty.MobileParty != null &&
-           initiatorParty.MobileParty != responderParty.MobileParty &&
-           initiatorParty.MapEvent == null && responderParty.MapEvent == null;
-
     private static bool HasValidHostileEncounterParties(PartyBase initiatorParty, PartyBase responderParty)
     {
-        if (!AreFreeMobileParties(initiatorParty, responderParty))
+        if (initiatorParty?.MobileParty == null || responderParty?.MobileParty == null)
+            return false;
+
+        if (initiatorParty.MapEvent != null || responderParty.MapEvent != null)
             return false;
 
         var initiatorFaction = GetMapFaction(initiatorParty);
