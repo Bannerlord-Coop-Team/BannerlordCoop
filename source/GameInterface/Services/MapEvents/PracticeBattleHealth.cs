@@ -14,7 +14,7 @@ namespace GameInterface.Services.MapEvents;
 /// <summary>[Server] Gives every party that leaves a practice battle the health it joined with.</summary>
 internal interface IPracticeBattleHealth
 {
-    /// <summary>Records the health a party joins a practice battle with.</summary>
+    /// <summary>Records the health a party joins a practice battle with. A record that is still open stays as it is.</summary>
     void Remember(PartyBase party);
 
     /// <summary>Takes back the wounds a party got since it was recorded; does nothing for a party without a record. A failure is
@@ -48,7 +48,8 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
 
     public void Remember(PartyBase party)
     {
-        if (party.MobileParty == null) return;
+        // An open one is from an earlier practice battle whose wounds the party still has.
+        if (party.MobileParty == null || HasRecord(party)) return;
 
         var health = new PartyHealthData(new(), new());
         foreach (var element in party.MemberRoster.GetTroopRoster())

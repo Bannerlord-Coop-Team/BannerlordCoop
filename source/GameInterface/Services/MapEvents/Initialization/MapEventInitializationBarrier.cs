@@ -6,7 +6,8 @@ using Common.Network.Coalescing;
 using Common.Util;
 using GameInterface.Services.GuantletMapEventVisuals;
 using GameInterface.Services.MapEvents.Messages.Start;
-using GameInterface.Services.MobileParties.Patches;
+using GameInterface.Services.MobileParties.Extensions;
+using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.SiegeEvents;
@@ -60,7 +61,6 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
     private readonly ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer;
     private readonly IPlayerEncounterCleanup playerEncounterCleanup;
     private readonly IPracticeBattleRegistry practiceBattles;
-    private readonly IPracticeBattleHealth practiceBattleHealth;
     private readonly Dictionary<MapEvent, State> states = new Dictionary<MapEvent, State>();
     private HashSet<PartyBase> pendingParties = new HashSet<PartyBase>();
     private DeferredEncounterCleanup deferredEncounterCleanup;
@@ -73,7 +73,6 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer,
         IPlayerEncounterCleanup playerEncounterCleanup,
         IPracticeBattleRegistry practiceBattles,
-        IPracticeBattleHealth practiceBattleHealth,
         ISendCoalescer coalescer = null)
     {
         this.messageBroker = messageBroker;
@@ -83,7 +82,6 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         this.siegeEventGraphSynchronizer = siegeEventGraphSynchronizer;
         this.playerEncounterCleanup = playerEncounterCleanup;
         this.practiceBattles = practiceBattles;
-        this.practiceBattleHealth = practiceBattleHealth;
         messageBroker.Subscribe<NetworkMapEventPartyPending>(HandlePendingParty);
         messageBroker.Subscribe<NetworkMapEventInitialized>(HandleCommit);
         messageBroker.Subscribe<CampaignTick>(Handle_CampaignTick);
@@ -208,11 +206,11 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         Logger.Error("Aborting MapEvent {MapEventId}: destroying its graph on the server and every notified client",
             objectManager.TryGetId(mapEvent, out var id) ? id : "<unregistered>");
         DestroyGraph(mapEvent);
-        // Its parties are let go without leaving it, and only leaving ends their records and the pause.
+        // An aborted battle never runs the normal removal of its parties, so the players' changed occupancy is announced here.
         foreach (var mapEventParty in state.Owned.OfType<MapEventParty>())
         {
-            if (practiceBattles.IsPractice(mapEvent)) practiceBattleHealth.Forget(mapEventParty.Party);
-            PartyOccupancyPatches.Announce(mapEventParty.Party?.MobileParty);
+            var party = mapEventParty.Party?.MobileParty;
+            if (party != null && party.IsPlayerParty()) messageBroker.Publish(this, new PartyOccupancyChanged(party));
         }
         if (notified) network.SendAll(new NetworkMapEventInitialized(handle, true));
     }

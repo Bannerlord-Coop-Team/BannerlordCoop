@@ -3,7 +3,6 @@ using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Util;
-using GameInterface.CoopSessionData;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.ObjectManager;
@@ -168,7 +167,6 @@ public class MapEventInitializationBarrierTests
             new StubSiegeEventGraphSynchronizer(),
             new StubPlayerEncounterCleanup(),
             new PracticeBattleRegistry(),
-            new PracticeBattleHealth(new Mock<ICoopSessionProvider>().Object),
             new SendCoalescer());
     }
 

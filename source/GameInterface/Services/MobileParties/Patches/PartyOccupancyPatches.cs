@@ -31,7 +31,7 @@ internal static class PartyOccupancyPatches
         Announce(__instance);
     }
 
-    internal static void Announce(MobileParty party)
+    private static void Announce(MobileParty party)
     {
         // Server-only (only the server drives time). Settlement/garrison parties on the map-event side have no
         // MobileParty — skip them.
