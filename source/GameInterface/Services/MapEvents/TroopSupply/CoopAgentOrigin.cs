@@ -188,7 +188,8 @@ public class CoopAgentOrigin : IAgentOriginBase
     // re-flatten, so the server can resolve the current descriptor before accounting the hit.
     void IAgentOriginBase.OnScoreHit(BasicCharacterObject victim, BasicCharacterObject formationCaptain, int damage, bool isFatal, bool isTeamKill, WeaponComponentData attackerWeapon)
     {
-        if (isTeamKill || damage <= 0) return;
+        // A practice hit earns nothing, and the server can't tell once the attacker's party has left the battle.
+        if (isTeamKill || damage <= 0 || PracticeBattles.IsInPracticeMission) return;
         if (victim is not CharacterObject attackedTroop) return;
 
         var mapEventParty = FindMapEventParty();

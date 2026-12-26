@@ -10,6 +10,7 @@ using GameInterface.Services.CampaignService.Statistics.Data;
 using GameInterface.Services.CampaignService.Statistics.Interfaces;
 using GameInterface.Services.CampaignService.Statistics.Messages;
 using GameInterface.Services.Incidents.Interfaces;
+using GameInterface.Services.MapEventParties.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Interfaces;
@@ -17,6 +18,7 @@ using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Patches;
+using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using HarmonyLib;
@@ -242,6 +244,34 @@ public class PracticeBattleTests : MapEventTestBase
         // Without any count to report, nothing is sent at all. The ordinary battle comes second, so it must replace the practice one.
         Assert.Empty(KnockoutsSentAfter(practice));
         Assert.Equal(new[] { 1 }, KnockoutsSentAfter(ordinary));
+    }
+
+    // The server can't tell a late report of a practice hit from an ordinary one once the attacker's party has left.
+    [Fact]
+    public void HitInPracticeMission_IsNotReportedToTheServer_WhileInAnOrdinaryMissionItIs()
+    {
+        var ordinary = CreateServerMapEvent();
+        var practice = CreateServerMapEvent();
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        var client = Clients.First();
+        MarkPracticeBattle(client, practice.MapEventId);
+
+        int HitsReportedFrom(MapEventContext battle)
+        {
+            EnterMission(client, battle.MapEventId);
+            client.NetworkSentMessages.Clear();
+            client.Call(() =>
+            {
+                var troop = client.GetRegisteredObject<CharacterObject>(troopId);
+                var party = client.GetRegisteredObject<MapEvent>(battle.MapEventId).AttackerSide.Parties[0].Party;
+                IAgentOriginBase attacker = new CoopAgentOrigin(troop, party, 0, null, default);
+                attacker.OnScoreHit(troop, null, damage: 30, isFatal: true, isTeamKill: false, attackerWeapon: null);
+            }, MapEventDisabledMethods);
+            return client.NetworkSentMessages.GetMessageCount<NetworkTroopScoreHit>();
+        }
+
+        Assert.Equal(0, HitsReportedFrom(practice));
+        Assert.Equal(1, HitsReportedFrom(ordinary));
     }
 
     [Fact]
