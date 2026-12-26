@@ -317,11 +317,9 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
 
         double clientLeadTicks = localTicks - GetProjectedServerTicks();
         double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
-        double correctionTicksPerSecond = GetCorrectionTicksPerSecond(clientLeadTicks, leadBandTicks);
-        // At most the lead band behind, where no catching up is needed, and at most the pause lead ahead, where the
-        // correction takes off the client's whole speed. Next to a slow server the client stays ahead, so a smaller
-        // limit could keep it from joining.
-        bool withinJoinRange = correctionTicksPerSecond <= 0d && correctionTicksPerSecond >= -localTicksPerSecond;
+        double pauseLeadTicks = leadBandTicks + (localTicksPerSecond * SlowdownLeadRangeSeconds);
+        // Next to a slow server the client stays ahead, so a limit below the pause lead could keep it from joining.
+        bool withinJoinRange = clientLeadTicks >= -leadBandTicks && clientLeadTicks <= pauseLeadTicks;
         if (withinJoinRange)
         {
             joinCatchUpActive = false;
@@ -435,8 +433,8 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
     }
 
     /// <summary>
-    /// Paces one frame, moves the heartbeat clocks on and returns the ticks to add to the frame, from minus the whole
-    /// frame to one more frame.
+    /// Paces one frame, moves the heartbeat clocks on, measures the client's speed and returns the ticks to add to the
+    /// frame, from minus the whole frame to one more frame.
     /// </summary>
     /// <param name="localTicks">The local campaign time, with this frame already added.</param>
     internal long PaceFrame(long localTicks, long localDeltaTicks, float realDt)
@@ -450,8 +448,11 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
         double correctionTicksPerSecond = GetCorrectionTicksPerSecond(clientLeadTicks, leadBandTicks);
 
-        AdvanceClocks(localDeltaTicks, realDt);
+        AdvanceClocks(realDt);
+        // A paused frame has no ticks and keeps the speed from before the pause.
         if (localDeltaTicks <= 0L) return 0L;
+
+        localTicksPerSecond = localDeltaTicks / realDt;
 
         if (secondsSinceHeartbeat > HeartbeatTimeoutSeconds)
         {
@@ -468,7 +469,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         return correctionTicks;
     }
 
-    private void AdvanceClocks(long localDeltaTicks, float realDt)
+    private void AdvanceClocks(float realDt)
     {
         secondsSinceServerSample += realDt;
         if (skipNextHeartbeatAgeIncrement)
@@ -478,12 +479,6 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         else
         {
             secondsSinceHeartbeat += realDt;
-        }
-
-        // A paused frame has no ticks and keeps the speed from before the pause.
-        if (localDeltaTicks > 0L)
-        {
-            localTicksPerSecond = localDeltaTicks / realDt;
         }
     }
 
@@ -499,7 +494,8 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
 
         if (clientLeadTicks < -leadBandTicks)
         {
-            return (-clientLeadTicks - leadBandTicks) / CatchUpSettleSeconds;
+            double excessLagTicks = -clientLeadTicks - leadBandTicks;
+            return excessLagTicks / CatchUpSettleSeconds;
         }
 
         return 0d;
