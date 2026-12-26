@@ -18,9 +18,9 @@ internal class ScoutEnemyGarrisonsHandedOffListenerPatch
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnClanChangedKingdom));
     }
 
-    // An early timeout can be refused. Resume scouting if the clock or deadline is corrected.
+    // Only the hourly tick repeats after a clock correction. Ownership and kingdom changes don't.
     [HarmonyPrefix]
-    internal static bool Prefix(Quest __instance) =>
+    internal static bool Prefix(Quest __instance, MethodBase __originalMethod) =>
         !ScoutEnemyGarrisonsBranchPatches.IsHandedOff(__instance) &&
-        (ModInformation.IsServer || !__instance.QuestDueTime.IsPast);
+        (ModInformation.IsServer || __originalMethod.Name != nameof(Quest.HourlyTick) || !__instance.QuestDueTime.IsPast);
 }
