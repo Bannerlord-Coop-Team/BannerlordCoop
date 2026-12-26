@@ -8,6 +8,7 @@ using GameInterface.Services.Tournaments.Data;
 using GameInterface.Services.Tournaments.Messages;
 using GameInterface.Services.UI.PlayerNameplates;
 using Missions;
+using Missions.Agents;
 using Missions.Battles;
 using Missions.Services.Network;
 using Missions.Taverns;
@@ -89,7 +90,7 @@ public class MissionLifetimeTests : MissionTestEnvironment
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference[] CreateAndEnd(EnvironmentInstance client, Type controllerType, int exitPath)
+    private static List<WeakReference> CreateAndEnd(EnvironmentInstance client, Type controllerType, int exitPath)
     {
         CoopMissionController controller;
         PlayerNameplateMissionView nameplates;
@@ -123,7 +124,7 @@ public class MissionLifetimeTests : MissionTestEnvironment
         var component = (ICoopMissionComponent)typeof(CoopMissionController)
             .GetField("coopMissionComponent", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(controller)!;
-        var references = new[]
+        var references = new List<WeakReference>
         {
             new WeakReference(controller), new WeakReference(component),
             new WeakReference(nameplates), new WeakReference(mapTime), new WeakReference(nameplateResolver),
@@ -131,6 +132,12 @@ public class MissionLifetimeTests : MissionTestEnvironment
             new WeakReference(component.MissileHandler), new WeakReference(component.WeaponDropHandler),
             new WeakReference(component.WeaponPickupHandler), new WeakReference(component.AgentDeathHandler)
         };
+        if (controller is CoopLocationsController)
+        {
+            var item = ObjectHelper.SkipConstructor<SpawnedItemEntity>();
+            client.Resolve<INetworkWorldItemRegistry>().Register(Guid.NewGuid(), item);
+            references.Add(new WeakReference(item));
+        }
         if (exitPath == 0) controller.OnEndMissionInternal();
         else if (exitPath == 1) controller.OnRemoveBehavior();
         else controller.Dispose();
