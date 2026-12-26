@@ -8,6 +8,7 @@ using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using GameInterface.Services.Stances;
 using GameInterface.Services.Villages.Interfaces;
 using Serilog;
 using System;
@@ -191,19 +192,19 @@ internal class PlayerPartyHostileEncounterService : IPlayerPartyHostileEncounter
         if (initiatorParty.MapEvent != null || responderParty.MapEvent != null)
             return false;
 
-        var initiatorFaction = VillageHostileFactionStanceHelper.GetMapFaction(initiatorParty);
-        var responderFaction = VillageHostileFactionStanceHelper.GetMapFaction(responderParty);
+        var initiatorFaction = FactionHostility.GetMapFaction(initiatorParty);
+        var responderFaction = FactionHostility.GetMapFaction(responderParty);
         return initiatorFaction != null && responderFaction != null && initiatorFaction != responderFaction;
     }
 
     private static void DeclareWar(PartyBase initiatorParty, PartyBase responderParty)
     {
-        var initiatorFaction = VillageHostileFactionStanceHelper.GetMapFaction(initiatorParty);
-        var responderFaction = VillageHostileFactionStanceHelper.GetMapFaction(responderParty);
+        var initiatorFaction = FactionHostility.GetMapFaction(initiatorParty);
+        var responderFaction = FactionHostility.GetMapFaction(responderParty);
         if (initiatorFaction == null || responderFaction == null || initiatorFaction == responderFaction)
             return;
 
-        if (VillageHostileFactionStanceHelper.AreHostile(initiatorFaction, responderFaction))
+        if (FactionHostility.AreHostile(initiatorFaction, responderFaction))
             return;
 
         Logger.Debug(

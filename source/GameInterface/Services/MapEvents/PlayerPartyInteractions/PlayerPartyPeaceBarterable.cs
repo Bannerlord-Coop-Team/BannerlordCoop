@@ -1,4 +1,4 @@
-using GameInterface.Services.Villages.Interfaces;
+using GameInterface.Services.Stances;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Localization;
@@ -23,8 +23,8 @@ internal class PlayerPartyPeaceBarterable : PlayerPartyAgreementBarterable
         if (ownerParty?.LeaderHero == null || otherParty?.LeaderHero == null)
             return false;
 
-        var ownerFaction = VillageHostileFactionStanceHelper.GetMapFaction(ownerParty);
-        var otherFaction = VillageHostileFactionStanceHelper.GetMapFaction(otherParty);
+        var ownerFaction = FactionHostility.GetMapFaction(ownerParty);
+        var otherFaction = FactionHostility.GetMapFaction(otherParty);
         if (ownerFaction == null || otherFaction == null || ownerFaction == otherFaction)
             return false;
 
@@ -34,7 +34,7 @@ internal class PlayerPartyPeaceBarterable : PlayerPartyAgreementBarterable
         if (!IsFactionLeader(otherParty.LeaderHero, otherFaction))
             return false;
 
-        return VillageHostileFactionStanceHelper.AreHostile(ownerFaction, otherFaction);
+        return FactionHostility.AreHostile(ownerFaction, otherFaction);
     }
 
     private static bool IsFactionLeader(Hero hero, IFaction faction)

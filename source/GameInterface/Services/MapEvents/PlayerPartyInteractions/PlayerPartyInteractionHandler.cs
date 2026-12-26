@@ -18,7 +18,7 @@ using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
-using GameInterface.Services.Villages.Interfaces;
+using GameInterface.Services.Stances;
 using LiteNetLib;
 using SandBox.View.Map;
 using Serilog;
@@ -70,7 +70,8 @@ internal class PlayerPartyInteractionHandler : IHandler
     private readonly ConversationPartyTracker conversationPartyTracker;
     private readonly INetworkConfig configuration;
     private readonly IPlayerPartyHostileEncounterService hostileEncounterService;
-    private readonly IPracticeBattleTalk practiceBattleTalk;
+    private readonly IPracticeBattleRules practiceBattleRules;
+    private readonly IPracticeBattleService practiceBattleService;
     private readonly IClanJoinRules clanJoinRules;
     private readonly IClanLeaveRules clanLeaveRules;
     private readonly IPlayerMarriageRules playerMarriageRules;
@@ -85,10 +86,10 @@ internal class PlayerPartyInteractionHandler : IHandler
     private readonly ConcurrentDictionary<string, PlayerPartyInteractionSession> sessionsById = new ConcurrentDictionary<string, PlayerPartyInteractionSession>();
     private readonly ConcurrentDictionary<string, string> sessionsByPartyId = new ConcurrentDictionary<string, string>();
     private readonly object sessionGate = new object();
-    internal readonly HashSet<string> openedConversationSessionIds = new HashSet<string>();
+    private readonly HashSet<string> openedConversationSessionIds = new HashSet<string>();
     private readonly HashSet<string> endedInteractionSessionIds = new HashSet<string>();
     private readonly HashSet<string> openedBattleSessionIds = new HashSet<string>();
-    // Player party id to the map event its close named; a null id closes any hostile encounter start of that party.
+    // Player party id to the map event its close named; a null id closes any battle start of that party.
     private readonly Dictionary<string, string> closedBattleMapEventIds = new Dictionary<string, string>();
     private bool presentationTickRegistered;
     private readonly System.Threading.Timer pvpRulesTimer;
@@ -103,7 +104,8 @@ internal class PlayerPartyInteractionHandler : IHandler
         ConversationPartyTracker conversationPartyTracker,
         INetworkConfig configuration,
         IPlayerPartyHostileEncounterService hostileEncounterService,
-        IPracticeBattleTalk practiceBattleTalk,
+        IPracticeBattleRules practiceBattleRules,
+        IPracticeBattleService practiceBattleService,
         IKingdomMembershipState kingdomMembershipState,
         IClanJoinRules clanJoinRules,
         IClanLeaveRules clanLeaveRules,
@@ -124,7 +126,8 @@ internal class PlayerPartyInteractionHandler : IHandler
         this.conversationPartyTracker = conversationPartyTracker;
         this.configuration = configuration;
         this.hostileEncounterService = hostileEncounterService;
-        this.practiceBattleTalk = practiceBattleTalk;
+        this.practiceBattleRules = practiceBattleRules;
+        this.practiceBattleService = practiceBattleService;
         this.clanJoinRules = clanJoinRules;
         this.clanLeaveRules = clanLeaveRules;
         this.playerMarriageRules = playerMarriageRules;
@@ -216,7 +219,7 @@ internal class PlayerPartyInteractionHandler : IHandler
                 GetPartyName(initiatorParty, "Player"),
                 GetPartyName(responderParty, "Player"),
                 initiatorPeer,
-                VillageHostileFactionStanceHelper.AreHostile(initiatorParty, responderParty));
+                FactionHostility.AreHostile(initiatorParty, responderParty));
             AddInitialOptions(session, initiatorParty, responderParty);
             if (!sessionsById.TryAdd(session.SessionId, session)) return false;
             sessionsByPartyId[session.InitiatorPartyId] = session.SessionId;
@@ -404,7 +407,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         var message = payload.What;
         GameThread.RunSafe(
             () => TryOpenPlayerBattle(message),
-            context: "Open player-party hostile encounter");
+            context: "Open player-party battle");
     }
 
     private void Handle_NetworkClosePvpEncounter(MessagePayload<NetworkClosePvpEncounter> payload)
@@ -415,7 +418,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         {
             foreach (var partyId in payload.What.PartyIds ?? Array.Empty<string>())
                 closedBattleMapEventIds[partyId] = payload.What.MapEventId;
-        }, context: "Record closed player-party hostile encounter");
+        }, context: "Record closed player-party battle");
     }
 
     private void Handle_NetworkPlayerPartyTradeOfferUpdated(MessagePayload<NetworkPlayerPartyTradeOfferUpdated> payload)
@@ -717,7 +720,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         var proposal = ToProposal(option);
         if (proposal == PlayerPartyInteractionProposal.None) return;
         // A war, for one, may have started since the talk opened. The asker's dialogue already waits for an answer, so the talk ends.
-        if (proposal == PlayerPartyInteractionProposal.PracticeBattle && practiceBattleTalk.GetRefusal(session) != PracticeBattleRefusal.None)
+        if (proposal == PlayerPartyInteractionProposal.PracticeBattle && !CanStartPracticeBattle(session))
         {
             EndSession(session, PlayerPartyInteractionOutcomeType.PracticeBattleUnavailable);
             return;
@@ -897,7 +900,7 @@ internal class PlayerPartyInteractionHandler : IHandler
     // Asked again each time, so peace made during the meeting counts.
     private bool IsAtWarNow(PlayerPartyInteractionSession session)
         => TryGetParties(session, out var initiatorParty, out var responderParty) &&
-           VillageHostileFactionStanceHelper.AreHostile(initiatorParty, responderParty);
+           FactionHostility.AreHostile(initiatorParty, responderParty);
 
     private bool TryGetParties(PlayerPartyInteractionSession session, out PartyBase initiatorParty, out PartyBase responderParty)
     {
@@ -943,7 +946,7 @@ internal class PlayerPartyInteractionHandler : IHandler
                 continue;
             }
 
-            var atWar = VillageHostileFactionStanceHelper.AreHostile(initiatorParty, responderParty);
+            var atWar = FactionHostility.AreHostile(initiatorParty, responderParty);
             if (!RestoreLeaveAfterPeace(session, modOptions, atWar))
                 EndIfUnanswered(session, utcNow, modOptions, atWar);
         }
@@ -1048,10 +1051,12 @@ internal class PlayerPartyInteractionHandler : IHandler
         var outcome = new PlayerPartyInteractionOutcome(session, outcomeType, actorPartyId);
         var applied = outcomeHandler.Handle(outcome, out var tradeRefusedReason);
         var finalOutcomeType = applied ? outcomeType : GetFailedOutcome(outcomeType, session.Proposal);
+        string practiceBattleId = null;
         if (finalOutcomeType == PlayerPartyInteractionOutcomeType.PracticeBattleAccepted)
         {
-            practiceBattleTalk.Start(session);
-            return;
+            // Created before the outcome is sent, so a failed start is reported as unavailable.
+            practiceBattleId = StartPracticeBattle(session);
+            if (practiceBattleId == null) finalOutcomeType = PlayerPartyInteractionOutcomeType.PracticeBattleUnavailable;
         }
 
         network.SendAll(new NetworkPlayerPartyInteractionEnded(
@@ -1070,6 +1075,23 @@ internal class PlayerPartyInteractionHandler : IHandler
                 session.ResponderPartyId,
                 finalOutcomeType == PlayerPartyInteractionOutcomeType.HostileDemandYielded);
         }
+
+        if (practiceBattleId != null)
+            network.SendAll(new NetworkPlayerPartyBattleStarted(
+                session.SessionId, session.InitiatorPartyId, session.ResponderPartyId, practiceBattleId));
+    }
+
+    // Returns the battle's id, or null when it could not start.
+    private string StartPracticeBattle(PlayerPartyInteractionSession session)
+    {
+        string mapEventId = null;
+        if (TryGetParties(session, out var initiatorParty, out var responderParty))
+            mapEventId = practiceBattleService.Start(initiatorParty, responderParty);
+
+        if (mapEventId == null)
+            Logger.Warning("Unable to start player-party practice battle. SessionId={SessionId}", session.SessionId);
+
+        return mapEventId;
     }
 
     // The server creates a practice battle before it sends the outcome, so the party can already be in it. Closing the talk's
@@ -1109,7 +1131,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         // option stays, disabled, so the client can say so.
         if (!session.IsHostile)
         {
-            session.PracticeBattleRefusal = practiceBattleTalk.GetRefusal(session);
+            session.PracticeBattleRefusal = practiceBattleRules.GetStartRefusal(initiatorParty, responderParty);
             AddInitiatorOption(session, PlayerPartyInteractionOption.PracticeBattle, session.PracticeBattleRefusal == PracticeBattleRefusal.None);
         }
         session.ClanJoinUnavailableReason = clanJoinRules.GetUnavailableReason(initiatorParty.LeaderHero, responderParty.LeaderHero);
@@ -1134,6 +1156,10 @@ internal class PlayerPartyInteractionHandler : IHandler
         }
         AddInitiatorOption(session, PlayerPartyInteractionOption.Leave, enabled: true);
     }
+
+    private bool CanStartPracticeBattle(PlayerPartyInteractionSession session)
+        => TryGetParties(session, out var initiatorParty, out var responderParty) &&
+           practiceBattleRules.GetStartRefusal(initiatorParty, responderParty) == PracticeBattleRefusal.None;
 
     private bool CanJoinClan(PlayerPartyInteractionSession session)
     {
@@ -1527,14 +1553,14 @@ internal class PlayerPartyInteractionHandler : IHandler
 
     private void TryOpenPlayerBattle(NetworkPlayerPartyBattleStarted message)
     {
-        if (!TryResolveHostileEncounter(message, out var attacker, out var defender, out var mapEvent))
+        if (!TryResolvePlayerBattle(message, out var attacker, out var defender, out var mapEvent))
             return;
 
-        var localSide = GetLocalHostileEncounterSide(attacker, defender);
+        var localSide = GetLocalBattleSide(attacker, defender);
         if (localSide == BattleSideEnum.None)
             return;
 
-        if (IsHostileEncounterClosed(message))
+        if (IsPlayerBattleClosed(message))
         {
             CloseLocalPlayerPartyEncounter(localSide == BattleSideEnum.Attacker ? attacker.MobileParty : defender.MobileParty);
             closedBattleMapEventIds.Remove(message.AttackerPartyId);
@@ -1545,23 +1571,23 @@ internal class PlayerPartyInteractionHandler : IHandler
         if (IsCurrentLocalInteractionSession(message.SessionId))
             openedBattleSessionIds.Add(message.SessionId);
 
-        OpenHostileEncounter(attacker, defender, mapEvent, localSide);
+        OpenPlayerBattle(attacker, defender, mapEvent, localSide);
     }
 
-    private bool IsHostileEncounterClosed(NetworkPlayerPartyBattleStarted message)
+    private bool IsPlayerBattleClosed(NetworkPlayerPartyBattleStarted message)
         => IsPartyEncounterClosed(message.AttackerPartyId, message.MapEventId) ||
            IsPartyEncounterClosed(message.DefenderPartyId, message.MapEventId);
 
-    // A battle's close names its map event, so it must not close that party's hostile encounter in a later battle.
+    // A battle's close names its map event, so it must not close that party's encounter in a later battle.
     private bool IsPartyEncounterClosed(string partyId, string mapEventId)
         => partyId != null &&
            closedBattleMapEventIds.TryGetValue(partyId, out var closedMapEventId) &&
-           ClosesHostileEncounter(closedMapEventId, mapEventId);
+           ClosesPlayerBattle(closedMapEventId, mapEventId);
 
-    internal static bool ClosesHostileEncounter(string closedMapEventId, string startedMapEventId)
+    internal static bool ClosesPlayerBattle(string closedMapEventId, string startedMapEventId)
         => closedMapEventId == null || closedMapEventId == startedMapEventId;
 
-    private bool TryResolveHostileEncounter(
+    private bool TryResolvePlayerBattle(
         NetworkPlayerPartyBattleStarted message,
         out PartyBase attacker,
         out PartyBase defender,
@@ -1579,7 +1605,7 @@ internal class PlayerPartyInteractionHandler : IHandler
             objectManager.TryGetObject(message.AttackerPartyId, out resolvedAttacker) &&
             objectManager.TryGetObject(message.DefenderPartyId, out resolvedDefender) &&
             objectManager.TryGetObject(message.MapEventId, out resolvedMapEvent) &&
-            IsHostileEncounterReady(resolvedMapEvent, resolvedAttacker, resolvedDefender);
+            IsPlayerBattleReady(resolvedMapEvent, resolvedAttacker, resolvedDefender);
 
         if (GameThread.WaitWhilePumping(IsReady, deadline))
         {
@@ -1589,7 +1615,7 @@ internal class PlayerPartyInteractionHandler : IHandler
             return true;
         }
         Logger.Error(
-            "Timed out waiting for player-party hostile encounter map event. SessionId={SessionId}, MapEventId={MapEventId}, AttackerPartyId={AttackerPartyId}, DefenderPartyId={DefenderPartyId}",
+            "Timed out waiting for player-party battle map event. SessionId={SessionId}, MapEventId={MapEventId}, AttackerPartyId={AttackerPartyId}, DefenderPartyId={DefenderPartyId}",
             message.SessionId,
             message.MapEventId,
             message.AttackerPartyId,
@@ -1597,7 +1623,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         return false;
     }
 
-    private static bool IsHostileEncounterReady(MapEvent mapEvent, PartyBase attacker, PartyBase defender)
+    private static bool IsPlayerBattleReady(MapEvent mapEvent, PartyBase attacker, PartyBase defender)
     {
         if (mapEvent == null || attacker == null || defender == null)
             return false;
@@ -1614,7 +1640,7 @@ internal class PlayerPartyInteractionHandler : IHandler
     private static bool HasMapEventParty(MapEventSide side, PartyBase party)
         => side?.Parties?.Any(p => p.Party == party) == true;
 
-    private static void OpenHostileEncounter(PartyBase attacker, PartyBase defender, MapEvent mapEvent, BattleSideEnum localSide)
+    private static void OpenPlayerBattle(PartyBase attacker, PartyBase defender, MapEvent mapEvent, BattleSideEnum localSide)
     {
         if (PlayerEncounter.Current != null && PlayerEncounter.Battle != mapEvent)
             PlayerEncounter.Finish(true);
@@ -1626,7 +1652,7 @@ internal class PlayerPartyInteractionHandler : IHandler
             RestoreTroopUpgradeTracker(mapEvent, tracker);
         }
 
-        AssignLocalHostileEncounter(attacker, defender, mapEvent, localSide);
+        AssignLocalPlayerBattle(attacker, defender, mapEvent, localSide);
     }
 
     /// <summary>
@@ -1640,7 +1666,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         mapEvent.TroopUpgradeTracker = tracker;
     }
 
-    private static BattleSideEnum GetLocalHostileEncounterSide(PartyBase attacker, PartyBase defender)
+    private static BattleSideEnum GetLocalBattleSide(PartyBase attacker, PartyBase defender)
     {
         if (attacker.MobileParty?.IsControlledByThisInstance() == true)
             return BattleSideEnum.Attacker;
@@ -1651,7 +1677,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         return BattleSideEnum.None;
     }
 
-    private static void AssignLocalHostileEncounter(PartyBase attacker, PartyBase defender, MapEvent mapEvent, BattleSideEnum localSide)
+    private static void AssignLocalPlayerBattle(PartyBase attacker, PartyBase defender, MapEvent mapEvent, BattleSideEnum localSide)
     {
         var encounter = PlayerEncounter.Current;
         if (encounter == null) return;
@@ -1848,9 +1874,14 @@ internal class PlayerPartyInteractionHandler : IHandler
         MessageBroker.Instance.Publish(party.Ai, new PartyBehaviorChangeAttempted(party));
     }
 
+    /// <summary>[Client] Whether this client has shown that session's talk and not ended it yet.</summary>
+    internal bool IsTalkOpen(string sessionId) => openedConversationSessionIds.Contains(sessionId);
+
+    internal void MarkTalkOpened(string sessionId) => openedConversationSessionIds.Add(sessionId);
+
     private void TryOpenMapConversation(string sessionId, string myPartyId, string otherPartyId)
     {
-        if (openedConversationSessionIds.Contains(sessionId)) return;
+        if (IsTalkOpen(sessionId)) return;
         if (endedInteractionSessionIds.Contains(sessionId)) return;
 
         if (!objectManager.TryGetObject<PartyBase>(myPartyId, out var myParty)) return;
@@ -1877,7 +1908,7 @@ internal class PlayerPartyInteractionHandler : IHandler
                 conversationManager.OpenMapConversation(playerData, otherData);
 
             PlayerPartyInteractionDialogState.RefreshConversation();
-            openedConversationSessionIds.Add(sessionId);
+            MarkTalkOpened(sessionId);
         }
         catch (NullReferenceException ex)
         {
