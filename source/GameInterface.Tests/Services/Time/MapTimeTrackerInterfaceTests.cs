@@ -16,6 +16,8 @@ public class MapTimeTrackerInterfaceTests
 
     // Normal speed is 200 ticks per second, fast forward 800. The lead band is 0.35 s of that and the pause lead 1.05 s.
     private const long NormalSpeedFrameTicks = 10L;
+    private const long NormalSpeedHeartbeatTicks = FramesPerHeartbeat * NormalSpeedFrameTicks;
+    private const long NormalSpeedServerTicks = StartTicks + NormalSpeedHeartbeatTicks;
     private const long NormalSpeedLeadBandTicks = 70L;
     private const long NormalSpeedPauseLeadTicks = 210L;
     private const long FastForwardFrameTicks = 40L;
@@ -37,18 +39,17 @@ public class MapTimeTrackerInterfaceTests
     [Fact]
     public void PaceFrame_ClientWithinLeadBandKeepsVanillaFastForwardRate()
     {
-        const long serverTicks = 150L;
-        var tracker = CreateTrackerWithServerRate(serverTicks);
+        var tracker = CreateTrackerWithServerRate(NormalSpeedServerTicks, NormalSpeedFrameTicks);
 
-        Assert.Equal(0L, tracker.PaceFrame(serverTicks + 40L, FastForwardFrameTicks, FrameSeconds));
+        Assert.Equal(0L, tracker.PaceFrame(NormalSpeedServerTicks + 40L, FastForwardFrameTicks, FrameSeconds));
     }
 
     [Fact]
     public void PaceFrame_SlowerServerDoesNotShrinkClientLeadBand()
     {
         // The server runs at half the client's speed. A band of its speed would be 35 ticks, less than this lead.
-        const long serverTicks = 125L;
-        var tracker = CreateTrackerWithServerRate(serverTicks);
+        const long serverTicks = StartTicks + (NormalSpeedHeartbeatTicks / 2L);
+        var tracker = CreateTrackerWithServerRate(serverTicks, NormalSpeedFrameTicks);
 
         Assert.Equal(0L, tracker.PaceFrame(
             serverTicks + NormalSpeedLeadBandTicks - 5L, NormalSpeedFrameTicks, FrameSeconds));
@@ -62,8 +63,8 @@ public class MapTimeTrackerInterfaceTests
 
         for (int heartbeat = 0; heartbeat < 8; heartbeat++)
         {
-            long serverTicks = localTicks + 50L;
-            localTicks = RunHeartbeat(tracker, localTicks, serverTicks, vanillaDeltaTicks: NormalSpeedFrameTicks);
+            long serverTicks = localTicks + NormalSpeedHeartbeatTicks;
+            localTicks = RunHeartbeat(tracker, localTicks, serverTicks, NormalSpeedFrameTicks);
             Assert.Equal(serverTicks, localTicks);
         }
     }
@@ -84,9 +85,11 @@ public class MapTimeTrackerInterfaceTests
         void RunPair()
         {
             serverTicks += firstServerDelta;
-            localTicks = RunHeartbeat(tracker, localTicks, serverTicks, minimumFrameProgress: 1L);
+            localTicks = RunHeartbeat(
+                tracker, localTicks, serverTicks, FastForwardFrameTicks, minimumFrameProgress: 1L);
             serverTicks += secondServerDelta;
-            localTicks = RunHeartbeat(tracker, localTicks, serverTicks, minimumFrameProgress: 1L);
+            localTicks = RunHeartbeat(
+                tracker, localTicks, serverTicks, FastForwardFrameTicks, minimumFrameProgress: 1L);
         }
 
         for (int settlingPair = 0; settlingPair < 30; settlingPair++)
@@ -109,7 +112,8 @@ public class MapTimeTrackerInterfaceTests
         var tracker = CreateSynchronizedTracker();
         long stoppedLocalTicks = RunUntilClientStops(tracker, serverTicks);
 
-        Assert.Equal(stoppedLocalTicks, RunHeartbeat(tracker, stoppedLocalTicks, serverTicks));
+        Assert.Equal(stoppedLocalTicks, RunHeartbeat(
+            tracker, stoppedLocalTicks, serverTicks, FastForwardFrameTicks));
     }
 
     [Fact]
@@ -123,7 +127,7 @@ public class MapTimeTrackerInterfaceTests
         for (int heartbeat = 0; heartbeat < 2; heartbeat++)
         {
             serverTicks += FastForwardHeartbeatTicks;
-            localTicks = RunHeartbeat(tracker, localTicks, serverTicks);
+            localTicks = RunHeartbeat(tracker, localTicks, serverTicks, FastForwardFrameTicks);
         }
 
         // The lead is now under the pause lead but still above the lead band, and the client already moves.
@@ -132,12 +136,13 @@ public class MapTimeTrackerInterfaceTests
         for (int heartbeat = 0; heartbeat < 8; heartbeat++)
         {
             serverTicks += FastForwardHeartbeatTicks;
-            localTicks = RunHeartbeat(tracker, localTicks, serverTicks);
+            localTicks = RunHeartbeat(tracker, localTicks, serverTicks, FastForwardFrameTicks);
         }
 
         // The client is back near 200 ticks per heartbeat.
         long resumedLocalTicks = localTicks;
-        localTicks = RunHeartbeat(tracker, localTicks, serverTicks + FastForwardHeartbeatTicks);
+        localTicks = RunHeartbeat(
+            tracker, localTicks, serverTicks + FastForwardHeartbeatTicks, FastForwardFrameTicks);
         Assert.InRange(localTicks - resumedLocalTicks, 190L, 210L);
     }
 
@@ -149,7 +154,7 @@ public class MapTimeTrackerInterfaceTests
     public void PaceFrame_ClientSlowsInProportionToLeadUntilStop(long clientLeadTicks, long expectedCorrection)
     {
         // Between the lead band and the pause lead, every 14 ticks of lead take one tick off the frame, rounded down.
-        var tracker = CreateFastForwardTracker();
+        var tracker = CreateTrackerWithServerRate(FastForwardServerTicks, FastForwardFrameTicks);
 
         Assert.Equal(expectedCorrection, tracker.PaceFrame(
             FastForwardServerTicks + clientLeadTicks, FastForwardFrameTicks, FrameSeconds));
@@ -159,7 +164,7 @@ public class MapTimeTrackerInterfaceTests
     public void PaceFrame_StoppedClientMovesAgainAsSoonAsLeadShrinks()
     {
         const long localTicks = FastForwardServerTicks + FastForwardPauseLeadTicks + 30L;
-        var tracker = CreateFastForwardTracker();
+        var tracker = CreateTrackerWithServerRate(FastForwardServerTicks, FastForwardFrameTicks);
 
         // This lead asks for 42 ticks off a frame that only has 40, so the client stands still.
         Assert.Equal(-FastForwardFrameTicks, tracker.PaceFrame(localTicks, FastForwardFrameTicks, FrameSeconds));
@@ -173,7 +178,7 @@ public class MapTimeTrackerInterfaceTests
     public void PaceFrame_LongFrameKeepsStoppedClientStill()
     {
         // The client stands at the pause lead when a one second frame adds 800 ticks.
-        var tracker = CreateFastForwardTracker();
+        var tracker = CreateTrackerWithServerRate(FastForwardServerTicks, FastForwardFrameTicks);
 
         Assert.Equal(-800L, tracker.PaceFrame(FastForwardServerTicks + FastForwardPauseLeadTicks + 800L, 800L, 1f));
     }
@@ -183,14 +188,14 @@ public class MapTimeTrackerInterfaceTests
     public void ApplyClientSimulationTime_ClientAheadSlowsCampaignClock()
     {
         // A lead of 430 is 150 past the lead band, which takes 10 of the frame's 40 ticks off.
-        var mapTimeTracker = new MapTimeTracker
+        var campaignClock = new MapTimeTracker
         {
             _numTicks = FastForwardServerTicks + 430L,
             _deltaTimeInTicks = FastForwardFrameTicks,
         };
         var campaign = ObjectHelper.SkipConstructor<Campaign>();
-        campaign.MapTimeTracker = mapTimeTracker;
-        var tracker = CreateFastForwardTracker();
+        campaign.MapTimeTracker = campaignClock;
+        var tracker = CreateTrackerWithServerRate(FastForwardServerTicks, FastForwardFrameTicks);
         long originalTicksPerSecond = CampaignTime.TimeTicksPerSecond;
 
         try
@@ -203,8 +208,8 @@ public class MapTimeTrackerInterfaceTests
             CampaignTime.TimeTicksPerSecond = originalTicksPerSecond;
         }
 
-        Assert.Equal(FastForwardServerTicks + 420L, mapTimeTracker._numTicks);
-        Assert.Equal(30L, mapTimeTracker._deltaTimeInTicks);
+        Assert.Equal(FastForwardServerTicks + 420L, campaignClock._numTicks);
+        Assert.Equal(30L, campaignClock._deltaTimeInTicks);
         // The campaign's frame delta counts in units of 4320 map seconds, here of 1000 ticks each.
         Assert.Equal(30f, campaign.CampaignDt * 4320f * 1000f, 3);
     }
@@ -212,17 +217,17 @@ public class MapTimeTrackerInterfaceTests
     [Fact]
     public void PaceFrame_OneWayLatencyProjectsServerTimeForward()
     {
-        // In 0.2 s the server moves on from 150 to 190, so this lead is just inside the band.
+        // In 0.2 s the server moves on by 40 ticks, so this lead is just inside the band.
         // Without the latency it would be 105 ticks.
-        var tracker = CreateTrackerWithServerRate();
+        var tracker = CreateTrackerWithServerRate(NormalSpeedServerTicks, NormalSpeedFrameTicks);
 
-        tracker.BeginCorrection(150L, 1000L, 0.2f);
+        tracker.BeginCorrection(NormalSpeedServerTicks, 1000L, 0.2f);
         Assert.Equal(0L, tracker.PaceFrame(
-            190L + NormalSpeedLeadBandTicks - 5L, NormalSpeedFrameTicks, FrameSeconds));
+            NormalSpeedServerTicks + 40L + NormalSpeedLeadBandTicks - 5L, NormalSpeedFrameTicks, FrameSeconds));
     }
 
     [Theory]
-    [InlineData(150L, 2L)]
+    [InlineData(NormalSpeedServerTicks, 2L)]
     [InlineData(600L, 10L)]
     public void PaceFrame_BehindClientCatchesUpInProportionUpToDoubleSpeed(
         long serverTicks,
@@ -230,7 +235,7 @@ public class MapTimeTrackerInterfaceTests
     {
         // A client 150 behind is 80 past the lead band and gets 80 / 1.5 * 0.05, rounded down to 2.
         // A client 600 behind would get 17, but a frame adds at most its own 10 ticks.
-        var tracker = CreateTrackerWithServerRate();
+        var tracker = CreateTrackerWithServerRate(NormalSpeedServerTicks, NormalSpeedFrameTicks);
 
         tracker.BeginCorrection(serverTicks, 1000L);
         Assert.Equal(expectedCorrection, tracker.PaceFrame(0L, NormalSpeedFrameTicks, FrameSeconds));
@@ -242,12 +247,11 @@ public class MapTimeTrackerInterfaceTests
         // The client moves with the server, 160 ticks per 0.8 s frame, so only the heartbeat timeout can stop it.
         // The first frame after a heartbeat doesn't count toward its age, so the age is 0, 0.8 and then 1.6 s, past the
         // 1.25 s timeout.
-        const long serverTicks = 150L;
-        var tracker = CreateTrackerWithServerRate(serverTicks);
+        var tracker = CreateTrackerWithServerRate(NormalSpeedServerTicks, NormalSpeedFrameTicks);
 
-        Assert.Equal(0L, tracker.PaceFrame(serverTicks + 160L, 160L, 0.8f));
-        Assert.Equal(0L, tracker.PaceFrame(serverTicks + 320L, 160L, 0.8f));
-        Assert.Equal(-160L, tracker.PaceFrame(serverTicks + 480L, 160L, 0.8f));
+        Assert.Equal(0L, tracker.PaceFrame(NormalSpeedServerTicks + 160L, 160L, 0.8f));
+        Assert.Equal(0L, tracker.PaceFrame(NormalSpeedServerTicks + 320L, 160L, 0.8f));
+        Assert.Equal(-160L, tracker.PaceFrame(NormalSpeedServerTicks + 480L, 160L, 0.8f));
     }
 
     [Fact]
@@ -379,11 +383,11 @@ public class MapTimeTrackerInterfaceTests
     [InlineData(NormalSpeedPauseLeadTicks + 1L, false)]
     public void CompleteCampaignJoinBaseline_ClientAheadUpToPauseLeadCompletesJoin(long clientLeadTicks, bool completes)
     {
-        const long serverTicks = 150L;
-        var tracker = CreateJoinTracker(100L);
-        RunHeartbeat(tracker, 100L, serverTicks, NormalSpeedFrameTicks);
+        var tracker = CreateJoinTracker(StartTicks);
+        RunHeartbeat(tracker, StartTicks, NormalSpeedServerTicks, NormalSpeedFrameTicks);
 
-        AssertJoinStatus(tracker, serverTicks + clientLeadTicks, 10L, completes, expectedRefresh: false);
+        long localTicks = NormalSpeedServerTicks + clientLeadTicks;
+        AssertJoinStatus(tracker, localTicks, NormalSpeedFrameTicks, completes, expectedRefresh: false);
     }
 
     [Fact]
@@ -397,7 +401,7 @@ public class MapTimeTrackerInterfaceTests
     [Fact]
     public void PaceFrame_PausedClientDoesNotCatchUpOrRunBackward()
     {
-        var tracker = CreateTrackerWithServerRate();
+        var tracker = CreateTrackerWithServerRate(NormalSpeedServerTicks, NormalSpeedFrameTicks);
 
         Assert.Equal(0L, tracker.PaceFrame(0L, 0L, 1f));
         Assert.Equal(0L, tracker.PaceFrame(1000L, 0L, 1f));
@@ -408,7 +412,7 @@ public class MapTimeTrackerInterfaceTests
     {
         // The client pauses 50 ticks ahead of a server that stands still. The next frame makes that 60, inside the lead
         // band of its speed before the pause.
-        var tracker = CreateTrackerWithServerRate(StartTicks);
+        var tracker = CreateTrackerWithServerRate(StartTicks, NormalSpeedFrameTicks);
 
         Assert.Equal(0L, tracker.PaceFrame(StartTicks + 50L, 0L, FrameSeconds));
         Assert.Equal(0L, tracker.PaceFrame(StartTicks + 60L, NormalSpeedFrameTicks, FrameSeconds));
@@ -417,10 +421,10 @@ public class MapTimeTrackerInterfaceTests
     [Fact]
     public void PaceFrame_LongFrameAloneDoesNotSlowClient()
     {
-        // The server is at 150, so the whole lead of 100 ticks is this one frame.
-        var tracker = CreateTrackerWithServerRate();
+        // The whole lead of 100 ticks is this one frame.
+        var tracker = CreateTrackerWithServerRate(NormalSpeedServerTicks, NormalSpeedFrameTicks);
 
-        Assert.Equal(0L, tracker.PaceFrame(250L, 100L, 1f));
+        Assert.Equal(0L, tracker.PaceFrame(NormalSpeedServerTicks + 100L, 100L, 1f));
     }
 
     // Runs the frames between two heartbeats, then delivers the next one. Fails if a frame moves the client by less than
@@ -429,7 +433,7 @@ public class MapTimeTrackerInterfaceTests
         MapTimeTrackerInterface tracker,
         long localTicks,
         long serverTicks,
-        long vanillaDeltaTicks = FastForwardFrameTicks,
+        long vanillaDeltaTicks,
         long minimumFrameProgress = 0L)
     {
         for (int frame = 0; frame < FramesPerHeartbeat; frame++)
@@ -450,7 +454,7 @@ public class MapTimeTrackerInterfaceTests
         long localTicks = serverTicks;
         for (int heartbeat = 0; heartbeat < 40; heartbeat++)
         {
-            localTicks = RunHeartbeat(tracker, localTicks, serverTicks);
+            localTicks = RunHeartbeat(tracker, localTicks, serverTicks, FastForwardFrameTicks);
         }
 
         return localTicks;
@@ -465,18 +469,12 @@ public class MapTimeTrackerInterfaceTests
     }
 
     // One heartbeat after the start, so both speeds are known.
-    private static MapTimeTrackerInterface CreateTrackerWithServerRate(
-        long serverTicks = 150L,
-        long frameTicks = NormalSpeedFrameTicks)
+    private static MapTimeTrackerInterface CreateTrackerWithServerRate(long serverTicks, long frameTicks)
     {
         var tracker = CreateSynchronizedTracker();
         RunHeartbeat(tracker, StartTicks, serverTicks, frameTicks);
         return tracker;
     }
-
-    // The same at fast forward, with the server at FastForwardServerTicks.
-    private static MapTimeTrackerInterface CreateFastForwardTracker() =>
-        CreateTrackerWithServerRate(FastForwardServerTicks, FastForwardFrameTicks);
 
     private static MapTimeTrackerInterface CreateJoinTracker(long baselineTicks)
     {
