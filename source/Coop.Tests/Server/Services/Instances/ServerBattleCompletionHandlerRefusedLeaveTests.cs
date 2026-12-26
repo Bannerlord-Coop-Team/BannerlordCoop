@@ -75,6 +75,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
             network,
             missionManager,
             new BattleJoinLedger(),
+            Mock.Of<IBattleMissionClaim>(),
             objectManager.Object,
             playerManager,
             hostRegistry.Object,

@@ -39,6 +39,7 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly INetwork network;
     private readonly IMissionManager missionManager;
     private readonly IBattleJoinLedger joinLedger;
+    private readonly IBattleMissionClaim missionClaim;
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
     private readonly IBattleHostRegistry hostRegistry;
@@ -61,6 +62,7 @@ public class ServerBattleCompletionHandler : IHandler
         INetwork network,
         IMissionManager missionManager,
         IBattleJoinLedger joinLedger,
+        IBattleMissionClaim missionClaim,
         IObjectManager objectManager,
         IPlayerManager playerManager,
         IBattleHostRegistry hostRegistry,
@@ -73,6 +75,7 @@ public class ServerBattleCompletionHandler : IHandler
         this.network = network;
         this.missionManager = missionManager;
         this.joinLedger = joinLedger;
+        this.missionClaim = missionClaim;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.hostRegistry = hostRegistry;
@@ -225,7 +228,7 @@ public class ServerBattleCompletionHandler : IHandler
     private void ReleaseVacatedMission(string instanceId)
     {
         if (!missionManager.TryGetControllers(instanceId, out _) && !joinLedger.IsAnyoneLoading(instanceId))
-            messageBroker.Publish(this, new BattleMissionVacated(instanceId));
+            missionClaim.Release(instanceId);
     }
 
     // Concludes the battle once its reports agree, or ends an emptied one whose side leader's finalize was refused,
@@ -406,6 +409,8 @@ public class ServerBattleCompletionHandler : IHandler
     private void Handle_MissionMemberEntered(MessagePayload<MissionMemberEntered> payload)
     {
         var entry = payload.What;
+        // In a call of its own, so an error in either doesn't stop the other.
+        RunSerialized(() => RetakeMissionClaim(entry));
         RunSerialized(() =>
         {
             // Only battles get a refused finalize; nothing would clear a non-battle instance's start once it ends.
@@ -419,6 +424,20 @@ public class ServerBattleCompletionHandler : IHandler
             joinLedger.RemoveJoins(entry.InstanceId, entry.ControllerId);
             // Keep campaign objects alive until the entrant's loaded mission reports its own result.
         });
+    }
+
+    // A player who gets in after their join ran out finds the battle given back (BR-003).
+    private void RetakeMissionClaim(MissionMemberEntered entry)
+    {
+        // Towns and tournaments are instances too, but have no battle to claim.
+        if (!objectManager.TryGetObject<MapEvent>(entry.InstanceId, out _))
+            return;
+
+        if (!missionClaim.TryRetake(entry.InstanceId))
+        {
+            Logger.Warning("[BattleHost] {Controller} entered the mission of battle {MapEventId} while a player simulation resolves it",
+                entry.ControllerId, entry.InstanceId);
+        }
     }
 
     private void Handle_PlayerDisconnected(MessagePayload<PlayerDisconnected> payload)
