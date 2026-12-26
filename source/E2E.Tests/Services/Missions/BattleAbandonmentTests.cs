@@ -302,6 +302,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
             else
                 broker.Publish(this, new PlayerDisconnected(Clients.ElementAt(1).NetPeer, default));
         });
+        Server.PumpGameThread();
 
         AssertBattleInstanceDestroyed(mapEventId);
         AssertMapEventPersistsUnresolved(mapEventId);
@@ -384,6 +385,31 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         AssertMissionKeepsTheBattle(mapEventId);
 
         Server.SimulateMessage(clients[0].NetPeer, new NetworkMissionLeft("ctrl-A", mapEventId));
+        AssertBattleInstanceDestroyed(mapEventId);
+        AssertMapEventPersistsUnresolved(mapEventId);
+    }
+
+    /// <summary>#2987: two players attack at once, so each is sent into the mission twice. A teammate who can't open the first
+    /// one may still be loading the second.</summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    [Trait("Requirement", "BR-017")]
+    public void TeammateCannotOpenTheFirstOfTwoStarts_KeepsTheBattleUntilTheSecondIsRefusedToo()
+    {
+        var (mapEventId, partyIds) = SetupCoopBattle("ctrl-A", "ctrl-B");
+        var clients = Clients.ToArray();
+        PreparePlayersForMissionStart(new[] { "ctrl-A", "ctrl-B" }, partyIds);
+        RequestMissionStart(clients[0], mapEventId, partyIds[0]);
+        RequestMissionStart(clients[1], mapEventId, partyIds[1]);
+        Assert.Equal(4, Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().Count());
+        Server.NetworkSentMessages.Clear();
+
+        RefuseToOpen(clients[1], mapEventId);
+        Server.SimulateMessage(clients[0].NetPeer, new NetworkMissionEntered("ctrl-A", mapEventId, 0));
+        Server.SimulateMessage(clients[0].NetPeer, new NetworkMissionLeft("ctrl-A", mapEventId));
+        AssertMissionKeepsTheBattle(mapEventId);
+
+        RefuseToOpen(clients[1], mapEventId);
         AssertBattleInstanceDestroyed(mapEventId);
         AssertMapEventPersistsUnresolved(mapEventId);
     }

@@ -419,7 +419,7 @@ public class ServerBattleCompletionHandler : IHandler
 
         RunSerialized(() =>
         {
-            int released = RemovePeerReservations(mapEventId, controllerId, peer);
+            int released = RemoveRefusedReservations(mapEventId, controllerId, peer);
             if (released == 0)
             {
                 // The reservation already expired or the player entered, so there is nothing left to release.
@@ -497,7 +497,8 @@ public class ServerBattleCompletionHandler : IHandler
             ForgetConclusionState(mapEventId);
             // Membership only changes on the game thread, so the members read here are the ones the fence checks.
             bool hasMembers = missionManager.TryGetControllers(mapEventId, out var members);
-            if (TryFenceFinalizedBattle(mapEventId, hasMembers, members) && (hasMembers || joinerPeers.Count > 0))
+            bool hasPlayersToSendOut = hasMembers || joinerPeers.Count > 0;
+            if (TryFenceFinalizedBattle(mapEventId, hasMembers, members) && hasPlayersToSendOut)
                 EndMissionsOfFinalizedBattle(mapEvent, mapEventId, members, joinerPeers);
         });
     }
@@ -696,24 +697,28 @@ public class ServerBattleCompletionHandler : IHandler
     }
 
     // Only reservations made through the sending peer, so a refusal never releases a join another connection holds.
-    private int RemovePeerReservations(string instanceId, string controllerId, NetPeer peer)
+    // Each start the client can't open sends its own refusal, so only the oldest one goes: a newer start may still load.
+    private int RemoveRefusedReservations(string instanceId, string controllerId, NetPeer peer)
     {
         lock (pendingJoinersGate)
         {
             if (!pendingJoiners.TryGetValue(instanceId, out var joiners))
                 return 0;
 
-            var peerReservations = joiners
+            var ownJoins = joiners
                 .Where(entry => entry.Value.ControllerId == controllerId && ReferenceEquals(entry.Value.Peer, peer))
-                .Select(entry => entry.Key)
+                .OrderBy(entry => entry.Value.ExpiresUtc)
                 .ToList();
-            foreach (var reservationId in peerReservations)
-                joiners.Remove(reservationId);
+            var refused = ownJoins.Where(entry => !entry.Value.EntersMission)
+                .Concat(ownJoins.Where(entry => entry.Value.EntersMission).Take(1))
+                .ToList();
+            foreach (var join in refused)
+                joiners.Remove(join.Key);
 
             if (joiners.Count == 0)
                 pendingJoiners.Remove(instanceId);
 
-            return peerReservations.Count;
+            return refused.Count;
         }
     }
 
