@@ -2,6 +2,7 @@
 using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
+using E2E.Tests.Util;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Time.UI;
 using GameInterface.Services.Tournaments.Data;
@@ -134,7 +135,7 @@ public class MissionLifetimeTests : MissionTestEnvironment
         };
         if (controller is CoopLocationsController)
         {
-            var item = ObjectHelper.SkipConstructor<SpawnedItemEntity>();
+            var item = MissionTestObjects.CreateWorldItem();
             client.Resolve<INetworkWorldItemRegistry>().Register(Guid.NewGuid(), item);
             references.Add(new WeakReference(item));
         }
