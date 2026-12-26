@@ -310,8 +310,8 @@ public class MissionReadyElectionTests : MissionTestEnvironment
         EnterBattle(teammate, mapEventId);
 
         AssertHost(Server, mapEventId, "loading-ctrl");
-        var enemies = teammate.InternalMessages.GetMessages<NetworkBattleTroopReserve>()
-            .Last(message => message.MapEventId == mapEventId && message.Side == (int)BattleSideEnum.Defender);
+        var enemies = Assert.Single(teammate.InternalMessages.GetMessages<NetworkBattleTroopReserve>(),
+            message => message.MapEventId == mapEventId && message.Side == (int)BattleSideEnum.Defender);
         Assert.Contains(enemies.Parties, party => party.PartyId == enemyMapEventPartyId);
     }
 

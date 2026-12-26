@@ -190,10 +190,11 @@ public class BattleSimulationCompletionTests : MapEventTestBase
             Server.Resolve<ServerBattleCompletionHandler>().ConclusionRetryDelay = TimeSpan.Zero;
             StartAcceptedSimulation(client, context, joinerPartyId);
             broker.Publish(this, new SideLeaderFinalizeRefused(context.MapEventId, Stopwatch.GetTimestamp()));
+            int modesBefore = Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>().Count();
             broker.Publish(this, new PlayerDisconnected(client.NetPeer, default));
             Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleSimulationCancelled>());
             Assert.Equal((int)BattleStartMode.Unclaimed,
-                Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>().Last().Mode);
+                Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>().Skip(modesBefore)).Mode);
             Assert.False(ServerBattleModeArbiter.IsClaimed(context.MapEventId));
         }, undecidedRounds);
         // Other handlers queue their own disconnect cleanup; none of it applies the refusal.
