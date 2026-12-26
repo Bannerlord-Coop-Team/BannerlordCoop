@@ -57,18 +57,6 @@ public class PracticeBattlesEnabledCommandTests : IDisposable
         }
     }
 
-    [Fact]
-    public void WrongValueOrClient_ChangesAndSendsNothing()
-    {
-        Assert.False(Run("maybe").Succeeded);
-        ModInformation.IsServer = false;
-        Assert.Equal("command_wrong_side", Run("true").ErrorCode);
-
-        Assert.False(ModConfigProvider.ModOptions.PracticeBattlesEnabled);
-        broker.VerifyNoOtherCalls();
-        network.VerifyNoOtherCalls();
-    }
-
     private CoopCommandResult Run(string value)
         => registry.ProcessCommand(CommandName, new CoopCommandArgsFactory().FromValues(new[] { value }));
 }

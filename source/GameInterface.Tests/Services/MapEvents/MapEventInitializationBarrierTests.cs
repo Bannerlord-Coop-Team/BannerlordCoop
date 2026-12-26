@@ -6,6 +6,7 @@ using Common.Util;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players;
 using GameInterface.Services.SiegeEvents;
 using Moq;
 using System;
@@ -166,6 +167,7 @@ public class MapEventInitializationBarrierTests
             objectManager.Object,
             new StubSiegeEventGraphSynchronizer(),
             new StubPlayerEncounterCleanup(),
+            Mock.Of<IPlayerManager>(),
             new PracticeBattleRegistry(),
             new SendCoalescer());
     }

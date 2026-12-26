@@ -5,6 +5,7 @@ using Common.Serialization;
 using Coop.Api.Messaging;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Util;
 using GameInterface.CoopSessionData;
 using GameInterface.CoopSessionData.Save.Data;
 using GameInterface.Policies;
@@ -16,7 +17,6 @@ using GameInterface.Services.Players.Messages;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using LiteNetLib;
-using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -77,8 +77,7 @@ public partial class PlayerPartyPracticeTests
     public void PlayerWhoJoinedLater_LeavesWithTheirHealthBack_WhileTheOthersFightOn()
     {
         var players = CreateBattlePlayers("Health");
-        var (_, joinerId) = CreatePlayerHeroParty(JoinerId);
-        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), JoinerId);
+        var joinerId = CreateConnectedJoiner();
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId, joinerId);
         var mapEventId = StartPracticeBattle(players);
         Assert.True(RequestJoin(Clients.First(), mapEventId, joinerId, BattleSideEnum.Defender));
@@ -96,7 +95,7 @@ public partial class PlayerPartyPracticeTests
 
         // Each record goes with its party, so a later load gives nobody old health back.
         AssertHealthRecords(players.InitiatorId, players.ResponderId);
-        LeaveAsLeader(mapEventId);
+        LeaveAsLeader(mapEventId, Clients.Last());
         AssertHealthRecords();
     }
 
@@ -119,7 +118,7 @@ public partial class PlayerPartyPracticeTests
 
         AssertBattleEnded(mapEventId);
         AssertHealthEverywhere(Before, troopId, players.InitiatorId, players.ResponderId);
-        Server.Call(() => Assert.Equal(PracticeBattleRefusal.AtWar, Server.Resolve<IPracticeBattleService>().GetStartRefusal(
+        Server.Call(() => Assert.Equal(PracticeBattleRefusal.AtWar, Server.Resolve<IPracticeBattleRules>().GetStartRefusal(
             Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party, Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party)));
     }
 
@@ -133,22 +132,16 @@ public partial class PlayerPartyPracticeTests
         var mapEventId = StartPracticeBattle(players);
         var client = Clients.First();
         EnterMission(client, mapEventId);
-        try
-        {
-            ReportHitPoints(client, players.InitiatorId, 40);
-            Assert.Equal(40, HealthOn(Server, players.InitiatorId, troopId).HeroHitPoints);
+        ReportHitPoints(client, players.InitiatorId, 40);
+        Assert.Equal(40, HealthOn(Server, players.InitiatorId, troopId).HeroHitPoints);
 
-            LeaveAsLeader(mapEventId);
-            if (isInTheNextOne) StartPracticeBattle(players);
-            ReportHitPoints(client, players.InitiatorId, 5);
-            AssertHealthEverywhere(Before, troopId, players.InitiatorId);
-        }
-        finally
-        {
-            client.Call(BattleSpawnGate.EndBattle);
-        }
+        LeaveAsLeader(mapEventId);
+        if (isInTheNextOne) StartPracticeBattle(players);
+        ReportHitPoints(client, players.InitiatorId, 5);
+        AssertHealthEverywhere(Before, troopId, players.InitiatorId);
 
         // Once that mission is closed, the player's other health changes count again.
+        LeaveMission(client, mapEventId);
         ReportHitPoints(client, players.InitiatorId, 60);
         Assert.Equal(60, HealthOn(Server, players.InitiatorId, troopId).HeroHitPoints);
     }
@@ -169,15 +162,13 @@ public partial class PlayerPartyPracticeTests
             foreach (var partyId in new[] { players.InitiatorId, players.ResponderId })
                 health.Remember(Server.GetRegisteredObject<MobileParty>(partyId).Party);
 
-            var sessions = Server.Resolve<ICoopSessionProvider>();
-            var options = new JsonFileIO().JsonOptions;
-            var file = JsonNode.Parse(JsonSerializer.Serialize((CoopSession)sessions.CoopSession, options))!;
-            if (oneCountIsDamaged)
+            var initiatorStringId = Server.GetRegisteredObject<MobileParty>(players.InitiatorId).StringId;
+            var troopStringId = Server.GetRegisteredObject<CharacterObject>(troopId).StringId;
+            SaveAndReloadSession(file =>
             {
-                var record = file["PracticeBattleData"]!["PartyHealth"]![Server.GetRegisteredObject<MobileParty>(players.InitiatorId).StringId]!;
-                record["WoundedTroops"]![Server.GetRegisteredObject<CharacterObject>(troopId).StringId] = -1;
-            }
-            sessions.CoopSession = file.Deserialize<CoopSession>(options)!;
+                if (oneCountIsDamaged)
+                    file["PracticeBattleData"]!["PartyHealth"]![initiatorStringId]!["WoundedTroops"]![troopStringId] = -1;
+            });
         });
         Wound(troopId, players.InitiatorId, players.ResponderId);
 
@@ -199,21 +190,38 @@ public partial class PlayerPartyPracticeTests
         AssertHealthEverywhere(Before, troopId, players.ResponderId);
     }
 
-    [Fact]
-    public void HealthGivenBackBeforeTheServerRuns_AlsoLowersTheWoundedTotal()
+    // Writes the session file and reads it back, as a save and a load do, after a change to the file. Call inside Server.Call.
+    private void SaveAndReloadSession(Action<JsonNode> changeFile)
+    {
+        var sessions = Server.Resolve<ICoopSessionProvider>();
+        var options = new JsonFileIO().JsonOptions;
+        var file = JsonNode.Parse(JsonSerializer.Serialize((CoopSession)sessions.CoopSession, options))!;
+        changeFile(file);
+        sessions.CoopSession = file.Deserialize<CoopSession>(options)!;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HealthGivenBackBeforeTheServerRuns_AlsoLowersTheWoundedTotal(bool failsAfterTheFirstTroop)
     {
         var (partyId, _) = CreateBattlePlayers("Health");
-        var troopId = SeedHealth(partyId);
+        var firstTroopId = SeedHealth(partyId);
+        var secondTroopId = SeedHealth(partyId);
         Server.Call(() => Server.Resolve<IPracticeBattleHealth>().Remember(Server.GetRegisteredObject<MobileParty>(partyId).Party));
-        Wound(troopId, partyId);
+        Wound(firstTroopId, partyId);
+        Wound(secondTroopId, partyId);
 
         Server.Call(() =>
         {
             var roster = Server.GetRegisteredObject<MobileParty>(partyId).MemberRoster;
-            Assert.Equal(Beaten.WoundedTroops, roster.TotalWoundedRegulars);
+            Assert.Equal(2 * Beaten.WoundedTroops, roster.TotalWoundedRegulars);
 
             // A load is repaired before the server runs, and until then the policy lets every original through.
             var policy = (TestPolicy)Server.Resolve<ISyncPolicy>();
+            using var failure = failsAfterTheFirstTroop
+                ? ThrowingMethodsScope.After(AccessTools.Method(typeof(TroopRoster), nameof(TroopRoster.SetElementWoundedNumber)))
+                : null;
             policy.AllowOriginals = true;
             try
             {
@@ -224,7 +232,8 @@ public partial class PlayerPartyPracticeTests
                 policy.AllowOriginals = false;
             }
 
-            Assert.Equal(Before.WoundedTroops, roster.TotalWoundedRegulars);
+            var secondTroopsWounded = failsAfterTheFirstTroop ? Beaten.WoundedTroops : Before.WoundedTroops;
+            Assert.Equal(Before.WoundedTroops + secondTroopsWounded, roster.TotalWoundedRegulars);
         });
     }
 
@@ -306,7 +315,7 @@ public partial class PlayerPartyPracticeTests
         Server.Call(() =>
         {
             var joiner = Server.GetRegisteredObject<MobileParty>(joinerId).Party;
-            using (new FailingCall(AccessTools.Method(typeof(PracticeBattleHealth), nameof(PracticeBattleHealth.Remember)), joiner))
+            using (FailHealthRecord(joiner))
                 Assert.Throws<InvalidOperationException>(() => JoinDefenders(mapEventId, joinerId));
             Assert.Null(joiner.MapEventSide);
             Assert.DoesNotContain(joiner, Server.GetRegisteredObject<MapEvent>(mapEventId).InvolvedParties);
@@ -319,24 +328,20 @@ public partial class PlayerPartyPracticeTests
     public void FollowerWhoseHealthCannotBeRecorded_StaysOutside_WhileTheRestOfTheArmyJoins()
     {
         var mapEventId = StartPracticeBattle(CreateBattlePlayers("Practice"));
-        var (_, leaderId) = CreatePlayerHeroParty(JoinerId);
-        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), JoinerId);
+        var leaderId = CreateConnectedJoiner();
         var failingId = AttachAiFollower(leaderId);
-        var otherId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var otherId = AttachAiFollower(leaderId);
         PartyBase failing = null!;
         Server.Call(() =>
         {
             failing = Server.GetRegisteredObject<MobileParty>(failingId).Party;
             var leader = Server.GetRegisteredObject<MobileParty>(leaderId);
             var other = Server.GetRegisteredObject<MobileParty>(otherId);
-            other.ActualClan = leader.ActualClan;
-            other.Army = leader.Army;
-            other.AttachedTo = leader;
             // The failing one comes first, so the other shows that the join goes on after it.
             Assert.True(leader.AttachedParties.IndexOf(failing.MobileParty) < leader.AttachedParties.IndexOf(other));
-        }, JoinDisabledMethods);
+        });
 
-        using (new FailingCall(AccessTools.Method(typeof(PracticeBattleHealth), nameof(PracticeBattleHealth.Remember)), failing))
+        using (FailHealthRecord(failing))
             Assert.True(RequestJoin(Clients.First(), mapEventId, leaderId, BattleSideEnum.Defender));
 
         foreach (var instance in Clients.Append(Server))
@@ -361,33 +366,14 @@ public partial class PlayerPartyPracticeTests
     // A party's leader comes first in its roster, so only its troops stay wounded.
     private static PartyHealth OnlyLeaderRecovered => Beaten with { HeroHitPoints = Before.HeroHitPoints };
 
-    private FailingCall FailTroopRecovery(string partyId)
+    private static ThrowingMethodsScope FailHealthRecord(PartyBase party)
+        => ThrowingMethodsScope.OnlyFor(party, AccessTools.Method(typeof(PracticeBattleHealth), nameof(PracticeBattleHealth.Remember)));
+
+    private ThrowingMethodsScope FailTroopRecovery(string partyId)
     {
         TroopRoster roster = null!;
         Server.Call(() => roster = Server.GetRegisteredObject<MobileParty>(partyId).MemberRoster);
-        return new FailingCall(AccessTools.Method(typeof(TroopRoster), nameof(TroopRoster.SetElementWoundedNumber)), roster);
-    }
-
-    /// <summary>Makes the method throw when it is called on, or with, the target.</summary>
-    private sealed class FailingCall : IDisposable
-    {
-        private static object? failingTarget;
-
-        private readonly Harmony harmony = new($"failing-call-{Guid.NewGuid()}");
-
-        public FailingCall(MethodInfo method, object target)
-        {
-            failingTarget = target;
-            harmony.Patch(method, prefix: new HarmonyMethod(typeof(FailingCall), nameof(Fail)) { priority = Priority.First });
-        }
-
-        public void Dispose() => harmony.UnpatchAll(harmony.Id);
-
-        private static void Fail(object __instance, object[] __args)
-        {
-            if (__args.Append(__instance).Any(value => ReferenceEquals(value, failingTarget)))
-                throw new InvalidOperationException("Test failure while health is recorded or given back.");
-        }
+        return ThrowingMethodsScope.OnlyFor(roster, AccessTools.Method(typeof(TroopRoster), nameof(TroopRoster.SetElementWoundedNumber)));
     }
 
     /// <summary>The health of a party's leader and how many of its test troops are wounded.</summary>
@@ -452,10 +438,12 @@ public partial class PlayerPartyPracticeTests
                 Assert.Equal(expected, HealthOn(instance, partyId, troopId));
     }
 
-    // A side leader's Leave asks the server to end the battle.
-    private void LeaveAsLeader(string mapEventId)
+    // The attacking player's Leave asks the server to end the battle. That player is on the first client unless another is given.
+    private void LeaveAsLeader(string mapEventId, EnvironmentInstance? client = null)
     {
-        Server.Call(() => Server.SimulateMessage(Clients.First().NetPeer, new NetworkMapEventFinalizeAttempted(mapEventId)), JoinDisabledMethods);
+        client ??= Clients.First();
+        TestEnvironment.ConnectRegisteredPlayer(client, "HealthInitiator");
+        Server.Call(() => Server.SimulateMessage(client.NetPeer, new NetworkMapEventFinalizeAttempted(mapEventId)), JoinDisabledMethods);
         TestEnvironment.PumpAndFlush();
     }
 

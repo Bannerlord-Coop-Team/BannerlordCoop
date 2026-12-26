@@ -1,5 +1,6 @@
 using Coop.Core.Server.Services.Time.Messages;
 using GameInterface.CoopSessionData;
+using GameInterface.Registry.Auto;
 using GameInterface.Services.Heroes.Enum;
 using GameInterface.Services.Heroes.Interaces;
 using GameInterface.Services.MapEvents;
@@ -47,10 +48,9 @@ public partial class PlayerPartyPracticeTests
         TestEnvironment.PumpAndFlush();
 
         AssertPracticeBattleUnavailable(sessionId, initiatorPartyId, responderPartyId, client1, client2);
+        AssertFailedBattleIsGoneEverywhere(players.InitiatorId, players.ResponderId, followerId);
         Server.Call(() =>
         {
-            Assert.Null(Server.GetRegisteredObject<MobileParty>(followerId).MapEvent);
-            Assert.Empty(Campaign.Current.MapEventManager.MapEvents);
             Assert.Empty(Server.Resolve<ICoopSessionProvider>().CoopSession.PracticeBattleData.PartyHealth);
             // Both players were busy for a moment, which pauses the game and blocks fast forward.
             Assert.Equal(TimeControlEnum.Play_1x, Server.Resolve<ITimeControlInterface>().GetTimeControl());
@@ -58,6 +58,27 @@ public partial class PlayerPartyPracticeTests
         Assert.Equal(0, Server.NetworkSentMessages.GetMessages<NetworkMapEventLockChanged>().Last().PlayersInMapEvent);
         // Nothing of the failed start is in the way of the next one.
         StartPracticeBattle(players);
+    }
+
+    private void AssertFailedBattleIsGoneEverywhere(params string[] partyIds)
+    {
+        // The clients were told of the battle before it failed.
+        var failedBattleId = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkCreateInstance<MapEvent>>()).InstanceId;
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                Assert.False(instance.ObjectManager.Contains(failedBattleId));
+                Assert.Empty(Campaign.Current.MapEventManager.MapEvents);
+                var barrier = instance.Resolve<IMapEventInitializationBarrier>();
+                foreach (var partyId in partyIds)
+                {
+                    var party = instance.GetRegisteredObject<MobileParty>(partyId).Party;
+                    Assert.Null(party.MapEvent);
+                    Assert.False(barrier.IsPartyPending(party));
+                }
+            });
+        }
     }
 
     private void SetServerTime(TimeControlEnum mode) => Server.Call(() =>

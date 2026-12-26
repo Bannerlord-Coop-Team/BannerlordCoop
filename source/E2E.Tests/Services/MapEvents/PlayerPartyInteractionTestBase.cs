@@ -12,6 +12,7 @@ using GameInterface.Services.MapEvents.PlayerPartyInteractions;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using GameInterface.Services.Stances;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using LiteNetLib;
@@ -554,7 +555,7 @@ public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
             Assert.NotNull(initiatorMapFaction);
             Assert.NotNull(responderMapFaction);
             Assert.False(
-                VillageHostileFactionStanceHelper.AreHostile(initiatorMapFaction, responderMapFaction),
+                FactionHostility.AreHostile(initiatorMapFaction, responderMapFaction),
                 $"Expected {GetFactionDebugName(instance, initiatorMapFaction)} to be at peace with {GetFactionDebugName(instance, responderMapFaction)}. InitiatorWarsContainsResponder={initiatorMapFaction.FactionsAtWarWith?.Contains(responderMapFaction) == true}, ResponderWarsContainsInitiator={responderMapFaction.FactionsAtWarWith?.Contains(initiatorMapFaction) == true}");
         });
     }
@@ -627,12 +628,7 @@ public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
         var map = new Mock<IMapScene>();
         map.Setup(scene => scene.GetFaceTerrainType(It.IsAny<PathFaceRecord>())).Returns(TerrainType.Water);
         Campaign.Current._mapSceneWrapper = map.Object;
-        var models = Campaign.Current.Models.GetGameModels().ToList();
-        models.Add(new DefaultEncounterModel());
-        models.Add(new NavalPartyNavigationModel());
-        var gameModels = new GameModels(models);
-        Server.GameInstance.Game._gameModelManagers[typeof(GameModels)] = gameModels;
-        Campaign.Current._gameModels = gameModels;
+        Server.UseModels(new DefaultEncounterModel(), new NavalPartyNavigationModel());
     }
 
     private sealed class NavalPartyNavigationModel : DefaultPartyNavigationModel

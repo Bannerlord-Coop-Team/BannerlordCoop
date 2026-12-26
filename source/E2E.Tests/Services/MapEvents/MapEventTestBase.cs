@@ -99,11 +99,7 @@ public abstract class MapEventTestBase : IDisposable
             new[] { typeof(NetPeer), typeof(NetPeer), typeof(byte[]) }))
         .ToList();
 
-    public virtual void Dispose()
-    {
-        BattleSpawnGate.EndBattle();
-        TestEnvironment.Dispose();
-    }
+    public virtual void Dispose() => TestEnvironment.Dispose();
 
     /// <summary>
     /// Creates and registers a <see cref="MapEvent"/> on the server with two <see cref="MobileParty"/>
@@ -458,14 +454,16 @@ public abstract class MapEventTestBase : IDisposable
         Assert.Contains(mapEventParty, side.Parties);
     }
 
-    /// <summary>Attaches the party to the leader in a new army, which puts it on the leader's battle side after it.</summary>
+    /// <summary>Attaches the party to the leader in the leader's army, a new one if there is none yet, which puts it on the leader's
+    /// battle side after it.</summary>
     protected void FollowLeader(string leaderId, string partyId)
     {
         Server.Call(() =>
         {
             var leader = Server.GetRegisteredObject<MobileParty>(leaderId);
             var party = Server.GetRegisteredObject<MobileParty>(partyId);
-            party.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leader, Army.ArmyTypes.Patrolling);
+            party.Army = leader.Army ??
+                new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leader, Army.ArmyTypes.Patrolling);
             party.AttachedTo = leader;
         }, MapEventDisabledMethods);
     }
@@ -481,12 +479,13 @@ public abstract class MapEventTestBase : IDisposable
         return isPractice;
     }
 
-    /// <summary>Puts the client in the battle's mission without opening one. The test's dispose closes it.</summary>
+    /// <summary>Tells the client that its player entered the battle's mission, without opening one.</summary>
     protected static void EnterMission(EnvironmentInstance client, string mapEventId) => client.Call(() =>
-    {
-        BattleSpawnGate.BeginBattle(mapEventId);
-        client.Resolve<IMessageBroker>().Publish(client, new PlayerEnteredBattle(client.GetRegisteredObject<MapEvent>(mapEventId)));
-    });
+        client.Resolve<IMessageBroker>().Publish(client, new PlayerEnteredBattle(client.GetRegisteredObject<MapEvent>(mapEventId))));
+
+    /// <summary>Tells the client that the battle's mission closed.</summary>
+    protected static void LeaveMission(EnvironmentInstance client, string mapEventId) => client.Call(() =>
+        client.Resolve<IMessageBroker>().Publish(client, new BattleMissionEnded(mapEventId)));
 
     // ------------------------------------------------------------------
     // Player party / hero designation

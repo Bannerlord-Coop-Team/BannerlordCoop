@@ -4,7 +4,6 @@ using Coop.Api.Messaging;
 using E2E.Tests.Util;
 using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.Armies.Patches;
-using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -166,8 +165,7 @@ public partial class PlayerPartyPracticeTests
     // An army the leader leads, and a third player on the first client who is not in it yet.
     private (string ArmyId, string JoinerId) CreateArmyAndJoiner(string leaderId)
     {
-        var (_, joinerId) = CreatePlayerHeroParty(JoinerId);
-        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), JoinerId);
+        var joinerId = CreateConnectedJoiner();
 
         string? armyId = null;
         Server.Call(() =>

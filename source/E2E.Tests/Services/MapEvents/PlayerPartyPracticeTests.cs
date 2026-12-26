@@ -8,7 +8,6 @@ using E2E.Tests.Util;
 using GameInterface.Configuration;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
-using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
@@ -77,7 +76,7 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
             router.SetLatency(Server.NetPeer, client1.NetPeer, TimeSpan.FromSeconds(1));
             SubmitOption(client2, sessionId, responderPartyId, PlayerPartyInteractionOption.AcceptProposal, MapEventDisabledMethods);
             AssertTalkEnded(client2, sessionId);
-            client1.Call(() => Assert.Contains(sessionId, OpenedTalkSessions(client1)));
+            client1.Call(() => Assert.True(client1.Resolve<PlayerPartyInteractionHandler>().IsTalkOpen(sessionId)));
         }
         finally
         {
@@ -321,18 +320,35 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
                     () => party.LeaderHero.HitPoints = 100);
             }
         });
+    }
+
+    [Fact]
+    public void PracticeBattle_Eligibility_RefusesAPartyInASiegeCamp_UntilItLeavesIt()
+    {
+        var (_, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
+        AssignDistinctClans(initiatorPartyId, responderPartyId);
 
         CreateSyncedSiege(GetMobilePartyId(Server, responderPartyId));
+
         Server.Call(() =>
         {
-            Assert.Equal(PracticeBattleRefusal.Unavailable, Refusal());
+            Assert.Equal(PracticeBattleRefusal.Unavailable, StartRefusal(initiatorPartyId, responderPartyId));
             Assert.Equal(PracticeBattleRefusal.Unavailable, StartRefusal(responderPartyId, initiatorPartyId));
             using (new AllowedThread()) Server.GetRegisteredObject<PartyBase>(responderPartyId).MobileParty._besiegerCamp = null;
-            Assert.Equal(PracticeBattleRefusal.None, Refusal());
+            Assert.Equal(PracticeBattleRefusal.None, StartRefusal(initiatorPartyId, responderPartyId));
         });
+    }
+
+    [Fact]
+    public void PracticeBattle_Eligibility_RefusesAPartyInAnotherBattle()
+    {
+        var (_, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
+        AssignDistinctClans(initiatorPartyId, responderPartyId);
+        Server.Call(() => Assert.Equal(PracticeBattleRefusal.None, StartRefusal(initiatorPartyId, responderPartyId)));
 
         CreateServerMapEvent(attackerId: GetMobilePartyId(Server, responderPartyId));
-        Server.Call(() => Assert.Equal(PracticeBattleRefusal.Unavailable, Refusal()));
+
+        Server.Call(() => Assert.Equal(PracticeBattleRefusal.Unavailable, StartRefusal(initiatorPartyId, responderPartyId)));
     }
 
     // Attached parties fight on their leader's side: none of them may be at war with the other side, or start a battle itself.
@@ -343,19 +359,16 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         AssignDistinctClans(initiatorPartyId, responderPartyId);
         var aiMemberId = AttachAiFollower(GetMobilePartyId(Server, responderPartyId));
         var (_, playerMemberId) = CreatePlayerHeroParty("PracticeArmyMember");
+        FollowLeader(GetMobilePartyId(Server, responderPartyId), playerMemberId);
         var enemyClanId = TestEnvironment.CreateRegisteredObject<Clan>();
         PracticeBattleRefusal Refusal() => StartRefusal(initiatorPartyId, responderPartyId);
         Server.Call(() =>
         {
             Assert.Equal(PracticeBattleRefusal.None, Refusal());
-            var responder = Server.GetRegisteredObject<PartyBase>(responderPartyId).MobileParty;
             var aiMember = Server.GetRegisteredObject<MobileParty>(aiMemberId);
             var playerMember = Server.GetRegisteredObject<MobileParty>(playerMemberId);
-            playerMember.Army = responder.Army;
-            playerMember.AttachedTo = responder;
-            Assert.Equal(PracticeBattleRefusal.None, Refusal());
             // An army member starts none itself.
-            Assert.Equal(PracticeBattleRefusal.Unavailable, Server.Resolve<IPracticeBattleService>()
+            Assert.Equal(PracticeBattleRefusal.Unavailable, Server.Resolve<IPracticeBattleRules>()
                 .GetStartRefusal(playerMember.Party, Server.GetRegisteredObject<PartyBase>(initiatorPartyId)));
 
             var enemyClan = Server.GetRegisteredObject<Clan>(enemyClanId);
@@ -374,7 +387,7 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
     }
 
     // Call inside Server.Call.
-    private PracticeBattleRefusal StartRefusal(string initiatorPartyId, string responderPartyId) => Server.Resolve<IPracticeBattleService>()
+    private PracticeBattleRefusal StartRefusal(string initiatorPartyId, string responderPartyId) => Server.Resolve<IPracticeBattleRules>()
         .GetStartRefusal(Server.GetRegisteredObject<PartyBase>(initiatorPartyId), Server.GetRegisteredObject<PartyBase>(responderPartyId));
 
     private static void AssertRefusedWhile(PracticeBattleRefusal expected, Func<PracticeBattleRefusal> refusal, string reason,
@@ -511,55 +524,60 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         }
     }
 
-    [Fact]
-    public void BothPlayersMissions_ArePracticeMissions_WhileAnOrdinaryBattlesAreNot()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PracticeMissionOfOnePlayer_IsNotTouchedByTheOrdinaryMissionOfAnother(bool firstClientPractices)
     {
-        var practicePlayers = CreateBattlePlayers("Practice");
-        var ordinaryPlayers = CreateBattlePlayers("Ordinary");
-        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), "PracticeInitiator");
-        TestEnvironment.ConnectRegisteredPlayer(Clients.Last(), "PracticeResponder");
-        var practiceId = StartPracticeBattle(practicePlayers);
-        var ordinaryId = StartOrdinaryBattle(ordinaryPlayers);
+        var practiceId = StartPracticeBattle(CreateBattlePlayers("Practice"));
+        var ordinaryId = StartOrdinaryBattle(CreateBattlePlayers("Ordinary"));
+        var practicing = firstClientPractices ? Clients.First() : Clients.Last();
+        var other = firstClientPractices ? Clients.Last() : Clients.First();
 
-        foreach (var client in Clients)
-        {
-            Assert.True(OpensPracticeMission(client, practiceId));
-            Assert.False(OpensPracticeMission(client, ordinaryId));
+        EnterMission(practicing, practiceId);
+        EnterMission(other, ordinaryId);
+        Assert.True(IsInPracticeMission(practicing));
+        Assert.False(IsInPracticeMission(other));
 
-            // The spawn gate still names the battle here, so only the message can end the practice mission.
-            Assert.True(OpensPracticeMission(client, practiceId));
-            client.Call(() => client.Resolve<IMessageBroker>().Publish(this, new BattleMissionEnded(practiceId)));
-            Assert.False(IsInPracticeMission(client));
-        }
+        LeaveMission(other, ordinaryId);
+        Assert.True(IsInPracticeMission(practicing));
 
-        static bool OpensPracticeMission(EnvironmentInstance client, string mapEventId)
-        {
-            EnterMission(client, mapEventId);
-            return IsInPracticeMission(client);
-        }
+        LeaveMission(practicing, practiceId);
+        Assert.False(IsInPracticeMission(practicing));
+    }
 
-        static bool IsInPracticeMission(EnvironmentInstance client)
-        {
-            var isPractice = false;
-            client.Call(() => isPractice = client.Resolve<IPracticeBattleRegistry>().IsInPracticeMission);
-            return isPractice;
-        }
+    [Fact]
+    public void PracticeMission_OutlastsTheEndOfAnotherBattle_ButNotTheNextMission()
+    {
+        var practiceId = StartPracticeBattle(CreateBattlePlayers("Practice"));
+        var ordinaryId = StartOrdinaryBattle(CreateBattlePlayers("Ordinary"));
+        var client = Clients.First();
+
+        EnterMission(client, practiceId);
+        LeaveMission(client, ordinaryId);
+        Assert.True(IsInPracticeMission(client));
+
+        EnterMission(client, ordinaryId);
+        Assert.False(IsInPracticeMission(client));
+    }
+
+    private static bool IsInPracticeMission(EnvironmentInstance client)
+    {
+        var isPractice = false;
+        client.Call(() => isPractice = client.Resolve<IPracticeBattleRegistry>().IsInPracticeMission);
+        return isPractice;
     }
 
     // A headless client cannot show the map conversation, so this records the session as opened, as a shown talk is.
     private static void MarkTalkOpened(EnvironmentInstance client, string sessionId)
-        => client.Call(() => OpenedTalkSessions(client).Add(sessionId));
+        => client.Call(() => client.Resolve<PlayerPartyInteractionHandler>().MarkTalkOpened(sessionId));
 
     // That client let go of the opened session and cleared its dialogue.
     private static void AssertTalkEnded(EnvironmentInstance client, string sessionId)
     {
-        client.Call(() => Assert.DoesNotContain(sessionId, OpenedTalkSessions(client)));
+        client.Call(() => Assert.False(client.Resolve<PlayerPartyInteractionHandler>().IsTalkOpen(sessionId)));
         AssertInteractionStateCleared(client);
     }
-
-    // The sessions that client's handler has shown a talk for; use it inside that client's Call.
-    private static HashSet<string> OpenedTalkSessions(EnvironmentInstance client)
-        => client.Resolve<PlayerPartyInteractionHandler>().openedConversationSessionIds;
 
     // Records, without running it, each client's close of the encounter its ended talk ran in.
     private static MethodCallRecorder RecordTalkCloses()
@@ -595,8 +613,8 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         string? mapEventId = null;
         Server.Call(() =>
         {
-            var mapEvent = MapEventBattleFactory.CreateFieldBattle(Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party,
-                Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party, default, beforeInitialize: null);
+            var mapEvent = Server.Resolve<IFieldBattleFactory>().Create(Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party,
+                Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party, beforeInitialize: null);
             Assert.True(Server.ObjectManager.TryGetId(mapEvent, out mapEventId));
         }, MapEventDisabledMethods);
         TestEnvironment.PumpAndFlush();
@@ -610,6 +628,14 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         var party = Server.GetRegisteredObject<MobileParty>(partyId).Party;
         party.MapEventSide = side;
         return (party.MapEventSide == side, side.Parties.Any(mapEventParty => mapEventParty.Party == party));
+    }
+
+    // A third player, connected on the first client, who is in no battle yet.
+    private string CreateConnectedJoiner()
+    {
+        var (_, joinerId) = CreatePlayerHeroParty(JoinerId);
+        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), JoinerId);
+        return joinerId;
     }
 
     // An AI party of the leader's clan, attached to the leader in its army.

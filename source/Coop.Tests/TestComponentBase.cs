@@ -191,6 +191,7 @@ internal abstract class TestComponentBase
         builder.RegisterType<CoopCommandArgsFactory>().As<ICoopCommandArgsFactory>().InstancePerDependency();
         RegisterMock<IRaidAiInterventionConfigInterface>(builder);
         RegisterMock<ITacticalUnitSymbolsConfigInterface>(builder);
+        RegisterMock<IPracticeBattleMarkInterface>(builder);
         RegisterMock<IVillageHostileActionInterface>(builder);
         RegisterMock<IClientVillageHostileActionTracker>(builder);
         RegisterMock<IClientForceActionDenialTracker>(builder);

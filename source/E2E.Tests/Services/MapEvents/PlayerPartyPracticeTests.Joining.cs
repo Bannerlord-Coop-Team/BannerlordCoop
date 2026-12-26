@@ -140,8 +140,7 @@ public partial class PlayerPartyPracticeTests
     public void PlayerWhoEntersTheCampaignLater_IsToldItIsPractice_BeforeTheirJoinIsAnswered()
     {
         var client = Clients.First();
-        var (_, joinerId) = CreatePlayerHeroParty(JoinerId);
-        TestEnvironment.ConnectRegisteredPlayer(client, JoinerId);
+        var joinerId = CreateConnectedJoiner();
         // An ordinary start sends no mark.
         var mapEventId = StartOrdinaryBattle(CreateBattlePlayers("Practice"));
         MarkPracticeBattle(Server, mapEventId);
@@ -162,8 +161,7 @@ public partial class PlayerPartyPracticeTests
     public void PlayerInASiegeCamp_JoinsAPracticeBattleOnlyAfterLeavingIt()
     {
         var mapEventId = StartPracticeBattle(CreateBattlePlayers("Practice"));
-        var (_, joinerId) = CreatePlayerHeroParty(JoinerId);
-        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), JoinerId);
+        var joinerId = CreateConnectedJoiner();
         CreateSyncedSiege(joinerId);
 
         Assert.False(RequestJoin(Clients.First(), mapEventId, joinerId, BattleSideEnum.Defender));
@@ -180,9 +178,9 @@ public partial class PlayerPartyPracticeTests
     public void WoundedPlayer_StaysOutOfARunningPracticeBattle_AloneAndInTheArmyOfAPlayerWhoJoins()
     {
         var mapEventId = StartPracticeBattle(CreateBattlePlayers("Practice"));
-        var (_, leaderId) = CreatePlayerHeroParty(JoinerId);
+        var leaderId = CreateConnectedJoiner();
         var (_, woundedId) = CreatePlayerHeroParty("WoundedMember");
-        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), JoinerId);
+        var (_, healthyId) = CreatePlayerHeroParty("HealthyMember");
         var aiFollowerId = AttachAiFollower(leaderId);
         Server.Call(() =>
         {
@@ -190,43 +188,43 @@ public partial class PlayerPartyPracticeTests
             WithoutItsHero(wounded, () => Assert.Equal((false, false), JoinDefenders(mapEventId, woundedId)));
             wounded.LeaderHero.HitPoints = 1;
             Assert.Equal((false, false), JoinDefenders(mapEventId, woundedId));
-
-            var leader = Server.GetRegisteredObject<MobileParty>(leaderId);
-            wounded.Army = leader.Army;
-            wounded.AttachedTo = leader;
         }, JoinDisabledMethods);
+        FollowLeader(leaderId, woundedId);
+        FollowLeader(leaderId, healthyId);
 
         Assert.True(RequestJoin(Clients.First(), mapEventId, leaderId, BattleSideEnum.Defender));
 
-        Server.Call(() =>
-        {
-            var defenders = Server.GetRegisteredObject<MapEvent>(mapEventId).DefenderSide;
-            var aiFollower = Server.GetRegisteredObject<MobileParty>(aiFollowerId).Party;
-            Assert.Same(defenders, aiFollower.MapEventSide);
-            Assert.Single(defenders.Parties, party => party.Party == aiFollower);
-
-            var wounded = Server.GetRegisteredObject<MobileParty>(woundedId);
-            Assert.DoesNotContain(defenders.Parties, party => party.Party == wounded.Party);
-            Assert.Same(Server.GetRegisteredObject<MobileParty>(leaderId), wounded.AttachedTo);
-        });
         foreach (var instance in Clients.Append(Server))
-            instance.Call(() => Assert.Null(instance.GetRegisteredObject<MobileParty>(woundedId).Party.MapEventSide));
+        {
+            instance.Call(() =>
+            {
+                var defenders = instance.GetRegisteredObject<MapEvent>(mapEventId).DefenderSide;
+                foreach (var joinedId in new[] { leaderId, aiFollowerId, healthyId })
+                {
+                    var joined = instance.GetRegisteredObject<MobileParty>(joinedId).Party;
+                    Assert.Same(defenders, joined.MapEventSide);
+                    Assert.Single(defenders.Parties, party => party.Party == joined);
+                }
+
+                var wounded = instance.GetRegisteredObject<MobileParty>(woundedId).Party;
+                Assert.Null(wounded.MapEventSide);
+                Assert.DoesNotContain(defenders.Parties, party => party.Party == wounded);
+            });
+        }
+        Server.Call(() => Assert.Same(Server.GetRegisteredObject<MobileParty>(leaderId),
+            Server.GetRegisteredObject<MobileParty>(woundedId).AttachedTo));
     }
 
-    [Fact]
-    public void WoundedPlayerInTheArmyOfAPlayerWhoStarts_StaysOutOfThePracticeBattleEverywhere()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PlayerInTheArmyOfAPlayerWhoStarts_FightsAlongEverywhere_UnlessWounded(bool isWounded)
     {
         var players = CreateBattlePlayers("Practice");
-        var (_, woundedId) = CreatePlayerHeroParty("WoundedMember");
+        var (_, memberId) = CreatePlayerHeroParty("PracticeArmyMember");
         var aiFollowerId = AttachAiFollower(players.InitiatorId);
-        Server.Call(() =>
-        {
-            var wounded = Server.GetRegisteredObject<MobileParty>(woundedId);
-            var leader = Server.GetRegisteredObject<MobileParty>(players.InitiatorId);
-            wounded.LeaderHero.HitPoints = 1;
-            wounded.Army = leader.Army;
-            wounded.AttachedTo = leader;
-        }, JoinDisabledMethods);
+        FollowLeader(players.InitiatorId, memberId);
+        if (isWounded) Server.Call(() => Server.GetRegisteredObject<MobileParty>(memberId).LeaderHero.HitPoints = 1);
 
         var mapEventId = StartPracticeBattle(players);
 
@@ -239,8 +237,10 @@ public partial class PlayerPartyPracticeTests
                 var aiFollower = instance.GetRegisteredObject<MobileParty>(aiFollowerId).Party;
                 Assert.Same(attackers, aiFollower.MapEventSide);
                 Assert.Contains(attackers.Parties, party => party.Party == aiFollower);
-                Assert.Null(instance.GetRegisteredObject<MobileParty>(woundedId).Party.MapEventSide);
-                Assert.Equal(2, attackers.Parties.Count);
+                var member = instance.GetRegisteredObject<MobileParty>(memberId).Party;
+                Assert.Same(isWounded ? null : attackers, member.MapEventSide);
+                Assert.Equal(isWounded ? 0 : 1, attackers.Parties.Count(party => party.Party == member));
+                Assert.Equal(isWounded ? 2 : 3, attackers.Parties.Count);
             });
         }
     }
@@ -396,6 +396,9 @@ public partial class PlayerPartyPracticeTests
         TestEnvironment.PumpAndFlush();
         var reconnected = Assert.Single(Server.InternalMessages.GetMessages<PlayerReconnectedToMapEvent>());
         Assert.Equal("PracticeInitiator", reconnected.ControllerId);
+        // The first mark came with the battle's start, so this one is for a client that lost it.
+        var mark = Assert.Single(client.InternalMessages.GetMessages<NetworkPracticeBattleMarked>());
+        Assert.Equal(mapEventId, mark.MapEventId);
 
         foreach (var instance in new[] { Server, client })
         {
@@ -424,10 +427,8 @@ public partial class PlayerPartyPracticeTests
     // A third player on the first client, at war with the responder's clan and at peace with the initiator's.
     private string CreateConnectedJoinerAtWarWith(string responderId)
     {
-        var client = Clients.First();
-        var (_, joinerId) = CreatePlayerHeroParty(JoinerId);
-        client.Resolve<IControllerIdProvider>().SetControllerId(JoinerId);
-        TestEnvironment.ConnectRegisteredPlayer(client, JoinerId);
+        var joinerId = CreateConnectedJoiner();
+        Clients.First().Resolve<IControllerIdProvider>().SetControllerId(JoinerId);
         PutInClanAtWarWith(joinerId, responderId);
         return joinerId;
     }
