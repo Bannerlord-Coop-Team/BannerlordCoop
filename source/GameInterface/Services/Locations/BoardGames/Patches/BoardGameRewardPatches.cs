@@ -4,7 +4,10 @@ using GameInterface.Services.Locations.BoardGames.Messages;
 using HarmonyLib;
 using Helpers;
 using SandBox.CampaignBehaviors;
+using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 
 namespace GameInterface.Services.Locations.BoardGames.Patches;
 
@@ -24,6 +27,22 @@ internal static class BoardGameRewardPatches
         __instance._influenceGained = false;
         __instance._renownGained = false;
         __instance._gainedNothing = false;
+    }
+
+    // Keep vanilla's _renownGained roll for the postfix. The server pays it in BoardGameRewardHandler.
+    [HarmonyTranspiler]
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+    {
+        var code = instructions.ToList();
+        var award = AccessTools.Method(typeof(GainRenownAction), nameof(GainRenownAction.Apply));
+        code.Single(instruction => instruction.Calls(award)).operand =
+            AccessTools.Method(typeof(BoardGameRewardPatches), nameof(ApplyRenownOnServer));
+        return code;
+    }
+
+    private static void ApplyRenownOnServer(Hero hero, float renown, bool doNotNotify)
+    {
+        if (ModInformation.IsServer) GainRenownAction.Apply(hero, renown, doNotNotify);
     }
 
     internal static void Postfix(BoardGameCampaignBehavior __instance, Hero opposingHero, BoardGameHelper.BoardGameState state, int __state)
