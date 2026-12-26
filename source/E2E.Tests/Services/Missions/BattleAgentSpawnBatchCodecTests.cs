@@ -209,8 +209,7 @@ public sealed class BattleAgentSpawnBatchCodecTests
                 i == 0 ? modifierId : null,
                 null,
                 0,
-                0,
-                null));
+                0));
         }
 
         return new BattleAgentSpawnData(
