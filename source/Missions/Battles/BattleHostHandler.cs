@@ -271,6 +271,7 @@ internal class BattleHostHandler : IHandler
         messageBroker.Subscribe<BattleMissionReady>(Handle_BattleMissionReady);
         messageBroker.Subscribe<NetworkRequestBattleHost>(Handle_NetworkRequestBattleHost);
         messageBroker.Subscribe<NetworkBattleHostAssigned>(Handle_NetworkBattleHostAssigned);
+        messageBroker.Subscribe<MissionMemberEntered>(Handle_MissionMemberEntered);
         messageBroker.Subscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
         messageBroker.Subscribe<BattleMissionVacated>(Handle_BattleMissionVacated);
         messageBroker.Subscribe<PlayerDisconnectedFromMapEvent>(Handle_PlayerDisconnectedFromMapEvent);
@@ -290,6 +291,7 @@ internal class BattleHostHandler : IHandler
         messageBroker.Unsubscribe<BattleMissionReady>(Handle_BattleMissionReady);
         messageBroker.Unsubscribe<NetworkRequestBattleHost>(Handle_NetworkRequestBattleHost);
         messageBroker.Unsubscribe<NetworkBattleHostAssigned>(Handle_NetworkBattleHostAssigned);
+        messageBroker.Unsubscribe<MissionMemberEntered>(Handle_MissionMemberEntered);
         messageBroker.Unsubscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
         messageBroker.Unsubscribe<BattleMissionVacated>(Handle_BattleMissionVacated);
         messageBroker.Unsubscribe<PlayerDisconnectedFromMapEvent>(Handle_PlayerDisconnectedFromMapEvent);
@@ -1165,6 +1167,18 @@ internal class BattleHostHandler : IHandler
         var mapEventId = payload.What.MapEventId;
         if (ServerBattleModeArbiter.ReleaseMission(mapEventId))
             network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
+    }
+
+    /// <summary>[Server] A player who gets in after their join ran out finds the battle given back, so the mission claims it
+    /// again unless a simulation has it (BR-003). Towns and tournaments are instances too, but have no battle to claim.</summary>
+    private void Handle_MissionMemberEntered(MessagePayload<MissionMemberEntered> payload)
+    {
+        var mapEventId = payload.What.InstanceId;
+        if (objectManager.TryGetObject<MapEvent>(mapEventId, out _) &&
+            ServerBattleModeArbiter.TryClaimMission(mapEventId, out var isNewClaim) && isNewClaim)
+        {
+            network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Mission));
+        }
     }
 
     /// <summary>[Server] A member departed a battle: promote the next successor if it was the host (host

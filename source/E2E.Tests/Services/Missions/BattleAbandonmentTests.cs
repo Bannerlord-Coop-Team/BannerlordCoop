@@ -327,6 +327,36 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     }
 
     /// <summary>
+    /// #2987: a teammate who gets in after their join expired, as after a long campaign load, takes the battle back until
+    /// they leave.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    [Trait("Requirement", "BR-017")]
+    public void TeammateEntersAfterTheirJoinExpired_RefusesSimulationUntilTheyLeave()
+    {
+        var (mapEventId, _) = AbandonWhileTeammateLoads(TimeSpan.Zero);
+        var teammate = Clients.ElementAt(1);
+        Server.Call(() =>
+        {
+            Server.Resolve<IPlayerManager>().BindRegisteredPeer("ctrl-B", teammate.NetPeer);
+            Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick());
+        });
+        AssertBattleInstanceDestroyed(mapEventId);
+        Server.NetworkSentMessages.Clear();
+
+        Server.SimulateMessage(teammate.NetPeer, new NetworkMissionEntered("ctrl-B", mapEventId, 0));
+        var modeChange = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>());
+        Assert.Equal((int)BattleStartMode.Mission, modeChange.Mode);
+        Server.NetworkSentMessages.Clear();
+        AssertMissionKeepsTheBattle(mapEventId);
+
+        Server.SimulateMessage(teammate.NetPeer, new NetworkMissionLeft("ctrl-B", mapEventId));
+        AssertBattleInstanceDestroyed(mapEventId);
+        AssertMapEventPersistsUnresolved(mapEventId);
+    }
+
+    /// <summary>
     /// #2987: when none of the players the server sent into the mission can open it, nobody is left to leave it, so the
     /// last refusal frees the battle.
     /// </summary>
