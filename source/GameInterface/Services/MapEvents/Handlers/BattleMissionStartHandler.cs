@@ -995,10 +995,17 @@ internal class BattleMissionStartHandler : IHandler
     {
         if (PlayerEncounter.Battle == battle)
         {
-            // A winner who waits for the server's loot can fight again. Wait reads the new mission's result, while ApplyResults
-            // would still count the old win after a defeat.
+            // A winner who waits for the server's loot can fight again. The old win has to go, or a defeat or a retreat
+            // from the new mission would count it once more.
             if (StagedBattleResultUpdatePatch.WaitsForWonLoot(PlayerEncounter.Current))
+            {
+                PlayerEncounter.Current._campaignBattleResult = null;
                 PlayerEncounter.Current.EncounterState = PlayerEncounterState.Wait;
+                using (new AllowedThread())
+                {
+                    battle.ResetBattleState();
+                }
+            }
             return;
         }
 

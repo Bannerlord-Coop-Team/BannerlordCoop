@@ -308,9 +308,13 @@ public class CaptureEnemyOptionTests : MapEventTestBase
 
         client.Call(() =>
         {
-            BattleMissionStartHandler.InitializePlayerEncounter(client.GetRegisteredObject<MapEvent>(context.MapEventId));
+            var mapEvent = client.GetRegisteredObject<MapEvent>(context.MapEventId);
+
+            BattleMissionStartHandler.InitializePlayerEncounter(mapEvent);
 
             Assert.Equal(PlayerEncounterState.Wait, PlayerEncounter.Current.EncounterState);
+            Assert.Null(PlayerEncounter.Current._campaignBattleResult);
+            Assert.Equal(BattleState.None, mapEvent.BattleState);
         }, MapEventDisabledMethods);
     }
 
