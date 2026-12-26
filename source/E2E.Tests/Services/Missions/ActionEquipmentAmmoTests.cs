@@ -21,7 +21,7 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.Missions;
 
 /// <summary>Checks ammunition changes, refills and replay.</summary>
-public class ActionEquipmentAmmoTests : ActionEquipmentTestBase
+public class ActionEquipmentAmmoTests : AgentActionTestBase
 {
     public ActionEquipmentAmmoTests(ITestOutputHelper output) : base(output) { }
 

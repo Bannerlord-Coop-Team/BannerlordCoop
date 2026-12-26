@@ -10,7 +10,7 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.Missions;
 
 /// <summary>#4492: the poll compares stored equipment with the live agent instead of capturing it every frame.</summary>
-public class ActionEquipmentLiveMatchTests : ActionEquipmentTestBase
+public class ActionEquipmentLiveMatchTests : AgentActionTestBase
 {
     public ActionEquipmentLiveMatchTests(ITestOutputHelper output) : base(output) { }
 

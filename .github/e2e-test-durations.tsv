@@ -196,6 +196,7 @@ E2E.Tests.Services.MapEvents.MapEventUpdateAuthorityTests	0.95
 E2E.Tests.Services.MapEvents.PlayerEncounterVictoryTests	1.07
 E2E.Tests.Services.MapEvents.PlayerPartyHostileDemandTests	1.01
 E2E.Tests.Services.MapEvents.PlayerPartyInteractionFlowTests	1.01
+E2E.Tests.Services.MapEvents.PlayerPartyNpcBarterTests	1.01
 E2E.Tests.Services.MapEvents.PlayerPartyServiceTests	1.01
 E2E.Tests.Services.MapEvents.PlayerPartySiegeTests	1.01
 E2E.Tests.Services.MapEvents.PlayerPartyTradeTests	1.01

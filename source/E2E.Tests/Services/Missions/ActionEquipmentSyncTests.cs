@@ -20,7 +20,7 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.Missions;
 
 /// <summary>Checks equipment snapshots, action ordering and authority changes.</summary>
-public class ActionEquipmentSyncTests : ActionEquipmentTestBase
+public class ActionEquipmentSyncTests : AgentActionTestBase
 {
     public ActionEquipmentSyncTests(ITestOutputHelper output) : base(output) { }
 

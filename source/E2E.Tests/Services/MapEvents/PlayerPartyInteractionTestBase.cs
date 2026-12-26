@@ -31,12 +31,25 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MapEvents;
 
-/// <summary>Sets up the two parties and clears interaction state for each scenario.</summary>
+/// <summary>Shares party, faction, siege, dialog, network and map setup across player party interaction tests.</summary>
 public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
 {
     protected PlayerPartyInteractionTestBase(ITestOutputHelper output) : base(output)
     {
         ClearPlayerPartyInteractionState();
+    }
+
+    private void ClearPlayerPartyInteractionState()
+    {
+        Server.Call(ClearPlayerPartyInteractionStateForInstance);
+
+        foreach (var client in Clients)
+            client.Call(ClearPlayerPartyInteractionStateForInstance);
+    }
+
+    private static void ClearPlayerPartyInteractionStateForInstance()
+    {
+        PlayerPartyInteractionDialogState.Clear();
     }
 
     protected (EnvironmentInstance client1, EnvironmentInstance client2, string initiatorPartyId, string responderPartyId) CreateTwoPlayerParties()
@@ -81,6 +94,25 @@ public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
             GetPartyBaseId(Server, responderMobilePartyId));
     }
 
+    protected (string heroId, string mobilePartyId, string partyId) CreateAiPartyWithRegisteredLeader()
+    {
+        var mobilePartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        string? heroId = null;
+        string? partyId = null;
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(mobilePartyId, out var party));
+            Assert.NotNull(party.LeaderHero);
+            Assert.True(Server.ObjectManager.TryGetId(party.LeaderHero, out heroId));
+            Assert.True(Server.ObjectManager.TryGetId(party.Party, out partyId));
+        });
+
+        Assert.NotNull(heroId);
+        Assert.NotNull(partyId);
+        return (heroId!, mobilePartyId, partyId!);
+    }
+
     protected void SetMainParty(EnvironmentInstance instance, string partyId)
     {
         instance.Call(() =>
@@ -89,6 +121,157 @@ public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
             Assert.NotNull(party.MobileParty);
             Campaign.Current.MainParty = party.MobileParty;
         }, MapEventDisabledMethods);
+    }
+
+    protected void PreparePlayerPartyForCapture(string heroId, string partyId)
+    {
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
+            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(partyId, out var party));
+
+            using (new AllowedThread())
+            {
+                party.MobileParty.MemberRoster.AddToCounts(hero.CharacterObject, 1);
+                hero.PartyBelongedTo = party.MobileParty;
+                party.MobileParty.ChangePartyLeader(hero);
+            }
+        });
+    }
+
+    protected static string GetMobilePartyId(EnvironmentInstance instance, string partyId)
+    {
+        string? mobilePartyId = null;
+
+        instance.Call(() =>
+        {
+            Assert.True(instance.ObjectManager.TryGetObject<PartyBase>(partyId, out var party));
+            Assert.NotNull(party.MobileParty);
+            Assert.True(instance.ObjectManager.TryGetId(party.MobileParty, out mobilePartyId));
+        });
+
+        Assert.NotNull(mobilePartyId);
+        return mobilePartyId!;
+    }
+
+    protected static string GetPartyBaseId(EnvironmentInstance instance, string mobilePartyId)
+    {
+        string? partyBaseId = null;
+
+        instance.Call(() =>
+        {
+            Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(mobilePartyId, out var party));
+            Assert.True(instance.ObjectManager.TryGetId(party.Party, out partyBaseId));
+        });
+
+        Assert.NotNull(partyBaseId);
+        return partyBaseId!;
+    }
+
+    protected (string initiatorClanId, string responderClanId) AssignDistinctClans(string initiatorPartyId, string responderPartyId)
+    {
+        var initiatorClanId = TestEnvironment.CreateRegisteredObject<Clan>();
+        var responderClanId = TestEnvironment.CreateRegisteredObject<Clan>();
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(initiatorPartyId, out var initiatorParty));
+            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(responderPartyId, out var responderParty));
+            Assert.True(Server.ObjectManager.TryGetObject<Clan>(initiatorClanId, out var initiatorClan));
+            Assert.True(Server.ObjectManager.TryGetObject<Clan>(responderClanId, out var responderClan));
+
+            initiatorParty.LeaderHero.Clan = initiatorClan;
+            responderParty.LeaderHero.Clan = responderClan;
+            initiatorParty.MobileParty.ActualClan = initiatorClan;
+            responderParty.MobileParty.ActualClan = responderClan;
+            Assert.Equal(initiatorClan, initiatorParty.MapFaction);
+            Assert.Equal(responderClan, responderParty.MapFaction);
+        });
+
+        return (initiatorClanId, responderClanId);
+    }
+
+    protected string AssignSameClan(string initiatorPartyId, string responderPartyId)
+    {
+        var clanId = TestEnvironment.CreateRegisteredObject<Clan>();
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(initiatorPartyId, out var initiatorParty));
+            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(responderPartyId, out var responderParty));
+            Assert.True(Server.ObjectManager.TryGetObject<Clan>(clanId, out var clan));
+
+            initiatorParty.LeaderHero.Clan = clan;
+            responderParty.LeaderHero.Clan = clan;
+            initiatorParty.MobileParty.ActualClan = clan;
+            responderParty.MobileParty.ActualClan = clan;
+            Assert.Equal(clan, initiatorParty.MapFaction);
+            Assert.Equal(clan, responderParty.MapFaction);
+        });
+
+        return clanId;
+    }
+
+    protected (string initiatorClanId, string responderClanId) MakePartiesHostile(string initiatorPartyId, string responderPartyId)
+    {
+        var initiatorClanId = TestEnvironment.CreateRegisteredObject<Clan>();
+        var responderClanId = TestEnvironment.CreateRegisteredObject<Clan>();
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(initiatorPartyId, out var initiatorParty));
+            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(responderPartyId, out var responderParty));
+            Assert.True(Server.ObjectManager.TryGetObject<Clan>(initiatorClanId, out var initiatorClan));
+            Assert.True(Server.ObjectManager.TryGetObject<Clan>(responderClanId, out var responderClan));
+
+            initiatorParty.LeaderHero.Clan = initiatorClan;
+            responderParty.LeaderHero.Clan = responderClan;
+            initiatorClan.SetLeader(initiatorParty.LeaderHero);
+            responderClan.SetLeader(responderParty.LeaderHero);
+            initiatorParty.MobileParty.ActualClan = initiatorClan;
+            responderParty.MobileParty.ActualClan = responderClan;
+            VillageHostileFactionStanceHelper.ApplyWarStance(initiatorClan, responderClan);
+            Assert.Equal(initiatorClan, initiatorParty.MapFaction);
+            Assert.Equal(responderClan, responderParty.MapFaction);
+            Assert.Contains(responderClan, initiatorClan.FactionsAtWarWith);
+            Assert.Contains(initiatorClan, responderClan.FactionsAtWarWith);
+        });
+
+        return (initiatorClanId, responderClanId);
+    }
+
+    private static string GetFactionDebugName(EnvironmentInstance instance, IFaction faction)
+    {
+        if (instance.ObjectManager.TryGetId(faction, out var factionId))
+            return $"{faction.GetType().Name}:{factionId}";
+
+        return faction.GetType().Name;
+    }
+
+    protected static bool TryGetFaction(EnvironmentInstance instance, string factionId, out IFaction? faction)
+    {
+        if (instance.ObjectManager.TryGetObject<Kingdom>(factionId, out var kingdom))
+        {
+            faction = kingdom;
+            return true;
+        }
+
+        if (instance.ObjectManager.TryGetObject<Clan>(factionId, out var clan))
+        {
+            faction = clan;
+            return true;
+        }
+
+        faction = null;
+        return false;
+    }
+
+    protected static void SetupFief(Settlement settlement, Town town, PartyBase ownerParty)
+    {
+        settlement.Town = town;
+        settlement.SetSettlementComponent(town);
+        town.OwnerClan = ownerParty.LeaderHero.Clan;
+        town.IsOwnerUnassigned = false;
     }
 
     protected (string SiegeEventId, string SettlementId, string LeaderPartyId) CreateSyncedSiege(
@@ -151,91 +334,13 @@ public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
         return (siegeEventId!, settlementId, leaderPartyId);
     }
 
-    protected sealed class ReliableMessageDeliveryBlocker<TMessage> : IDisposable
-        where TMessage : IMessage
+    protected static bool InvokeEncounterPrefix(string methodName, params object[] arguments)
     {
-        private static readonly MethodInfo DeliveryMethod = AccessTools.Method(
-            typeof(TestNetworkRouter),
-            nameof(TestNetworkRouter.SendReliablePayload),
-            new[] { typeof(NetPeer), typeof(NetPeer), typeof(byte[]) });
+        var patchType = AccessTools.TypeByName("GameInterface.Services.MapEvents.Patches.EncounterManagerPatches");
+        var prefix = AccessTools.Method(patchType, methodName);
+        Assert.NotNull(prefix);
 
-        private readonly Harmony harmony = new($"reliable-message-blocker-{typeof(TMessage).Name}-{Guid.NewGuid()}");
-
-        public ReliableMessageDeliveryBlocker()
-        {
-            harmony.Patch(
-                DeliveryMethod,
-                prefix: new HarmonyMethod(typeof(ReliableMessageDeliveryBlocker<TMessage>), nameof(AllowDelivery)));
-        }
-
-        public void Dispose()
-        {
-            harmony.Unpatch(DeliveryMethod, HarmonyPatchType.Prefix, harmony.Id);
-        }
-
-        private static bool AllowDelivery(ref byte[] payload)
-        {
-            if (!GameInterface.ContainerProvider.TryResolve<ICommonSerializer>(out var serializer))
-                return true;
-
-            object received = serializer.Deserialize(payload);
-            if (received is IMessage message)
-                return message is not TMessage;
-            if (received is not AggregateMessagePacket aggregate || aggregate.Messages == null)
-                return true;
-
-            byte[][] deliverable = aggregate.Messages
-                .Where(inner => serializer.Deserialize<IMessage>(inner) is not TMessage)
-                .ToArray();
-            if (deliverable.Length == 0)
-                return false;
-
-            payload = deliverable.Length == 1
-                ? deliverable[0]
-                : serializer.Serialize(new AggregateMessagePacket(deliverable));
-            return true;
-        }
-    }
-
-    protected static MethodBase GetNetworkRoutingMethod()
-    {
-        var method = AccessTools.Method(
-            typeof(TestNetworkRouter),
-            nameof(TestNetworkRouter.SendReliablePayload),
-            new[] { typeof(NetPeer), typeof(NetPeer), typeof(byte[]) });
-        Assert.NotNull(method);
-        return method;
-    }
-
-    protected void PreparePlayerPartyForCapture(string heroId, string partyId)
-    {
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
-            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(partyId, out var party));
-
-            using (new AllowedThread())
-            {
-                party.MobileParty.MemberRoster.AddToCounts(hero.CharacterObject, 1);
-                hero.PartyBelongedTo = party.MobileParty;
-                party.MobileParty.ChangePartyLeader(hero);
-            }
-        });
-    }
-
-    protected static string GetMobilePartyId(EnvironmentInstance instance, string partyId)
-    {
-        string? mobilePartyId = null;
-
-        instance.Call(() =>
-        {
-            Assert.True(instance.ObjectManager.TryGetObject<PartyBase>(partyId, out var party));
-            Assert.NotNull(party.MobileParty);
-            Assert.True(instance.ObjectManager.TryGetId(party.MobileParty, out mobilePartyId));
-        });
-
-        Assert.NotNull(mobilePartyId);
-        return mobilePartyId!;
+        return (bool)prefix.Invoke(null, arguments)!;
     }
 
     protected void RequestInteraction(
@@ -313,6 +418,62 @@ public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
         });
     }
 
+    protected sealed class ReliableMessageDeliveryBlocker<TMessage> : IDisposable
+        where TMessage : IMessage
+    {
+        private static readonly MethodInfo DeliveryMethod = AccessTools.Method(
+            typeof(TestNetworkRouter),
+            nameof(TestNetworkRouter.SendReliablePayload),
+            new[] { typeof(NetPeer), typeof(NetPeer), typeof(byte[]) });
+
+        private readonly Harmony harmony = new($"reliable-message-blocker-{typeof(TMessage).Name}-{Guid.NewGuid()}");
+
+        public ReliableMessageDeliveryBlocker()
+        {
+            harmony.Patch(
+                DeliveryMethod,
+                prefix: new HarmonyMethod(typeof(ReliableMessageDeliveryBlocker<TMessage>), nameof(AllowDelivery)));
+        }
+
+        public void Dispose()
+        {
+            harmony.Unpatch(DeliveryMethod, HarmonyPatchType.Prefix, harmony.Id);
+        }
+
+        private static bool AllowDelivery(ref byte[] payload)
+        {
+            if (!GameInterface.ContainerProvider.TryResolve<ICommonSerializer>(out var serializer))
+                return true;
+
+            object received = serializer.Deserialize(payload);
+            if (received is IMessage message)
+                return message is not TMessage;
+            if (received is not AggregateMessagePacket aggregate || aggregate.Messages == null)
+                return true;
+
+            byte[][] deliverable = aggregate.Messages
+                .Where(inner => serializer.Deserialize<IMessage>(inner) is not TMessage)
+                .ToArray();
+            if (deliverable.Length == 0)
+                return false;
+
+            payload = deliverable.Length == 1
+                ? deliverable[0]
+                : serializer.Serialize(new AggregateMessagePacket(deliverable));
+            return true;
+        }
+    }
+
+    protected static MethodBase GetNetworkRoutingMethod()
+    {
+        var method = AccessTools.Method(
+            typeof(TestNetworkRouter),
+            nameof(TestNetworkRouter.SendReliablePayload),
+            new[] { typeof(NetPeer), typeof(NetPeer), typeof(byte[]) });
+        Assert.NotNull(method);
+        return method;
+    }
+
     protected static void AssertInteractionStateCleared(EnvironmentInstance client)
     {
         client.Call(() =>
@@ -320,85 +481,6 @@ public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
             Assert.False(PlayerPartyInteractionDialogState.HasActiveState);
             Assert.False(client.Resolve<IPlayerPartyTradeContext>().IsActive);
         });
-    }
-
-    private void ClearPlayerPartyInteractionState()
-    {
-        Server.Call(ClearPlayerPartyInteractionStateForInstance);
-
-        foreach (var client in Clients)
-            client.Call(ClearPlayerPartyInteractionStateForInstance);
-    }
-
-    private static void ClearPlayerPartyInteractionStateForInstance()
-    {
-        PlayerPartyInteractionDialogState.Clear();
-    }
-
-    protected static string GetPartyBaseId(EnvironmentInstance instance, string mobilePartyId)
-    {
-        string? partyBaseId = null;
-
-        instance.Call(() =>
-        {
-            Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(mobilePartyId, out var party));
-            Assert.True(instance.ObjectManager.TryGetId(party.Party, out partyBaseId));
-        });
-
-        Assert.NotNull(partyBaseId);
-        return partyBaseId!;
-    }
-
-    protected static void SetupFief(Settlement settlement, Town town, PartyBase ownerParty)
-    {
-        settlement.Town = town;
-        settlement.SetSettlementComponent(town);
-        town.OwnerClan = ownerParty.LeaderHero.Clan;
-        town.IsOwnerUnassigned = false;
-    }
-
-    protected (string initiatorClanId, string responderClanId) AssignDistinctClans(string initiatorPartyId, string responderPartyId)
-    {
-        var initiatorClanId = TestEnvironment.CreateRegisteredObject<Clan>();
-        var responderClanId = TestEnvironment.CreateRegisteredObject<Clan>();
-
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(initiatorPartyId, out var initiatorParty));
-            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(responderPartyId, out var responderParty));
-            Assert.True(Server.ObjectManager.TryGetObject<Clan>(initiatorClanId, out var initiatorClan));
-            Assert.True(Server.ObjectManager.TryGetObject<Clan>(responderClanId, out var responderClan));
-
-            initiatorParty.LeaderHero.Clan = initiatorClan;
-            responderParty.LeaderHero.Clan = responderClan;
-            initiatorParty.MobileParty.ActualClan = initiatorClan;
-            responderParty.MobileParty.ActualClan = responderClan;
-            Assert.Equal(initiatorClan, initiatorParty.MapFaction);
-            Assert.Equal(responderClan, responderParty.MapFaction);
-        });
-
-        return (initiatorClanId, responderClanId);
-    }
-
-    protected string AssignSameClan(string initiatorPartyId, string responderPartyId)
-    {
-        var clanId = TestEnvironment.CreateRegisteredObject<Clan>();
-
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(initiatorPartyId, out var initiatorParty));
-            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(responderPartyId, out var responderParty));
-            Assert.True(Server.ObjectManager.TryGetObject<Clan>(clanId, out var clan));
-
-            initiatorParty.LeaderHero.Clan = clan;
-            responderParty.LeaderHero.Clan = clan;
-            initiatorParty.MobileParty.ActualClan = clan;
-            responderParty.MobileParty.ActualClan = clan;
-            Assert.Equal(clan, initiatorParty.MapFaction);
-            Assert.Equal(clan, responderParty.MapFaction);
-        });
-
-        return clanId;
     }
 
     protected void AssertWarDeclared(EnvironmentInstance instance, string initiatorFactionId, string responderFactionId)
@@ -448,60 +530,6 @@ public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
         {
             GameTexts._gameTextManager = previousTexts;
         }
-    }
-
-    private static string GetFactionDebugName(EnvironmentInstance instance, IFaction faction)
-    {
-        if (instance.ObjectManager.TryGetId(faction, out var factionId))
-            return $"{faction.GetType().Name}:{factionId}";
-
-        return faction.GetType().Name;
-    }
-
-    protected static bool TryGetFaction(EnvironmentInstance instance, string factionId, out IFaction? faction)
-    {
-        if (instance.ObjectManager.TryGetObject<Kingdom>(factionId, out var kingdom))
-        {
-            faction = kingdom;
-            return true;
-        }
-
-        if (instance.ObjectManager.TryGetObject<Clan>(factionId, out var clan))
-        {
-            faction = clan;
-            return true;
-        }
-
-        faction = null;
-        return false;
-    }
-
-    protected (string initiatorClanId, string responderClanId) MakePartiesHostile(string initiatorPartyId, string responderPartyId)
-    {
-        var initiatorClanId = TestEnvironment.CreateRegisteredObject<Clan>();
-        var responderClanId = TestEnvironment.CreateRegisteredObject<Clan>();
-
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(initiatorPartyId, out var initiatorParty));
-            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(responderPartyId, out var responderParty));
-            Assert.True(Server.ObjectManager.TryGetObject<Clan>(initiatorClanId, out var initiatorClan));
-            Assert.True(Server.ObjectManager.TryGetObject<Clan>(responderClanId, out var responderClan));
-
-            initiatorParty.LeaderHero.Clan = initiatorClan;
-            responderParty.LeaderHero.Clan = responderClan;
-            initiatorClan.SetLeader(initiatorParty.LeaderHero);
-            responderClan.SetLeader(responderParty.LeaderHero);
-            initiatorParty.MobileParty.ActualClan = initiatorClan;
-            responderParty.MobileParty.ActualClan = responderClan;
-            VillageHostileFactionStanceHelper.ApplyWarStance(initiatorClan, responderClan);
-            Assert.Equal(initiatorClan, initiatorParty.MapFaction);
-            Assert.Equal(responderClan, responderParty.MapFaction);
-            Assert.Contains(responderClan, initiatorClan.FactionsAtWarWith);
-            Assert.Contains(initiatorClan, responderClan.FactionsAtWarWith);
-        });
-
-        return (initiatorClanId, responderClanId);
     }
 
     // Call inside Server.Call. Gives the headless campaign a sea face and the town encounter distance AnchorPoint.IsAtSettlement reads.

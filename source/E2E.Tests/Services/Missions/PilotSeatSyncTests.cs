@@ -24,7 +24,7 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.Missions;
 
 /// <summary>Checks pilot seat occupancy, deferred attachment and authority changes.</summary>
-public class PilotSeatSyncTests : ActionEquipmentTestBase
+public class PilotSeatSyncTests : AgentActionTestBase
 {
     public PilotSeatSyncTests(ITestOutputHelper output) : base(output) { }
 

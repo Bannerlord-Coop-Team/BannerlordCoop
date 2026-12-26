@@ -24,7 +24,7 @@ using TaleWorlds.Library;
 
 namespace E2E.Tests.Services.MapEvents;
 
-// Break in and break out flows, kept next to the other siege tests.
+// Break in and break out flows.
 public partial class PlayerPartySiegeTests
 {
     [Fact]

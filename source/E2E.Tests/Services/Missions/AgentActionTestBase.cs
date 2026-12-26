@@ -16,10 +16,10 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Missions;
 
-/// <summary>Shares the three-client mission and packet setup across equipment scenarios.</summary>
-public abstract class ActionEquipmentTestBase : MissionTestEnvironment
+/// <summary>Shares the three-client mission and packet setup across agent action scenarios.</summary>
+public abstract class AgentActionTestBase : MissionTestEnvironment
 {
-    protected ActionEquipmentTestBase(ITestOutputHelper output) : base(output, 3) { }
+    protected AgentActionTestBase(ITestOutputHelper output) : base(output, 3) { }
 
     protected static AgentActionPacket RevisionPacket(Agent owner, Guid id, long sequence,
         long revision, bool includeEquipment, string controller = "owner", int epoch = 0, long authorityRevision = 0)
