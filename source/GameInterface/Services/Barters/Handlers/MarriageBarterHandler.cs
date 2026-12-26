@@ -170,7 +170,7 @@ internal sealed class MarriageBarterHandler : IHandler
                     request.ContextId,
                     request.HeroBeingProposedToId,
                     request.ProposingHeroId,
-                    requireActiveConversation: false,
+                    isFinalOffer: true,
                     out var counterpartyHero,
                     out var heroBeingProposedTo,
                     out var proposingHero,
@@ -303,7 +303,7 @@ internal sealed class MarriageBarterHandler : IHandler
                 request.ContextId,
                 request.HeroBeingProposedToId,
                 request.ProposingHeroId,
-                requireActiveConversation: true,
+                isFinalOffer: false,
                 out _,
                 out var heroBeingProposedTo,
                 out var proposingHero,
@@ -405,7 +405,7 @@ internal sealed class MarriageBarterHandler : IHandler
         string contextId,
         string heroBeingProposedToId,
         string proposingHeroId,
-        bool requireActiveConversation,
+        bool isFinalOffer,
         out Hero counterpartyHero,
         out Hero heroBeingProposedTo,
         out Hero proposingHero,
@@ -426,8 +426,7 @@ internal sealed class MarriageBarterHandler : IHandler
         }
 
         var context = (MarriageConversationContext)contextValue;
-        if ((requireActiveConversation || context == MarriageConversationContext.Settlement) &&
-            !IsActiveConversation(peer, player, counterpartyHero, context, contextId))
+        if (!IsActiveConversation(peer, player, counterpartyHero, context, contextId))
         {
             reason = "The marriage conversation is no longer active.";
             return false;
@@ -471,7 +470,7 @@ internal sealed class MarriageBarterHandler : IHandler
         }
         else
         {
-            if (!requireActiveConversation && romanticLevel != Romance.RomanceLevelEnum.MatchMadeByFamily)
+            if (isFinalOffer && romanticLevel != Romance.RomanceLevelEnum.MatchMadeByFamily)
             {
                 reason = "The arranged marriage has not been agreed by both clans.";
                 return false;
