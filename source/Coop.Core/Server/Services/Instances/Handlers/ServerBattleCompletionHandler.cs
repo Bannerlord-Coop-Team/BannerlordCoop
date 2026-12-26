@@ -46,8 +46,9 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly IServerMapEventFinalizer mapEventFinalizer;
     private readonly object pendingJoinersGate = new object();
     private readonly Dictionary<string, Dictionary<Guid, (string ControllerId, NetPeer Peer, DateTime ExpiresUtc, bool MissionStartSent)>> pendingJoiners = new();
-    // Instances whose last member left; the mission claim ends once nobody the server sent into it is loading either.
-    private readonly HashSet<string> emptiedInstances = new();
+    // Instances whose mission claim still has to end, once nobody is in the mission or loading into it. Only a start or a
+    // last departure adds one, because a start that is still taking wounded players out has claimed a mission nobody loads yet.
+    private readonly HashSet<string> vacatingInstances = new();
     private readonly Dictionary<string, DateTime> conclusionRetries = new();
     // When each kept host's battle stops waiting for members that never match its report (Q7).
     private readonly Dictionary<string, DateTime> keptHostDeadlines = new();
@@ -195,7 +196,7 @@ public class ServerBattleCompletionHandler : IHandler
             RemovePendingJoiner(departure.InstanceId, departure.ControllerId, Guid.Empty);
             completionTracker.MemberDeparted(departure.InstanceId, departure.ControllerId);
             if (departure.IsInstanceEmpty)
-                emptiedInstances.Add(departure.InstanceId);
+                vacatingInstances.Add(departure.InstanceId);
             TryConcludeReportedBattle(departure.InstanceId);
         });
     }
@@ -228,7 +229,7 @@ public class ServerBattleCompletionHandler : IHandler
             bool hasPendingJoiners = HasPendingJoiners(instanceId);
             if (!missionManager.TryGetControllers(instanceId, out var currentMembers))
             {
-                if (!HasLoadingJoiners(instanceId) && emptiedInstances.Remove(instanceId))
+                if (!HasLoadingJoiners(instanceId) && vacatingInstances.Remove(instanceId))
                     messageBroker.Publish(this, new BattleMissionVacated(instanceId));
 
                 if (hasPendingJoiners)
@@ -382,6 +383,8 @@ public class ServerBattleCompletionHandler : IHandler
                     peer,
                     DateTime.UtcNow + JoinReservationTimeout,
                     reservation.MissionStartSent);
+                if (reservation.MissionStartSent)
+                    vacatingInstances.Add(reservation.InstanceId);
             }
         });
     }
@@ -439,7 +442,7 @@ public class ServerBattleCompletionHandler : IHandler
             // A new instance of the map event must not inherit the kept-host deadline of the one that emptied.
             if (entry.IsFirstMember)
                 keptHostDeadlines.Remove(entry.InstanceId);
-            emptiedInstances.Remove(entry.InstanceId);
+            vacatingInstances.Remove(entry.InstanceId);
             RemovePendingJoiner(entry.InstanceId, entry.ControllerId, Guid.Empty);
             // Keep campaign objects alive until the entrant's loaded mission reports its own result.
         });
@@ -768,7 +771,7 @@ public class ServerBattleCompletionHandler : IHandler
     // Everything this handler holds for one battle's conclusion: its retry, kept-host deadline, joins and reports.
     private void ForgetConclusionState(string mapEventId)
     {
-        emptiedInstances.Remove(mapEventId);
+        vacatingInstances.Remove(mapEventId);
         conclusionRetries.Remove(mapEventId);
         keptHostDeadlines.Remove(mapEventId);
         lock (pendingJoinersGate)

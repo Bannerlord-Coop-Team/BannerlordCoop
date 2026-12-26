@@ -1,9 +1,12 @@
 ﻿using Coop.Api.Messaging;
+using Common.Network;
 using Common.Network.Messages;
+using Common.Util;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Instances.Handlers;
 using Coop.Core.Server.Services.Time.Messages;
+using E2E.Tests.Environment.Instance;
 using GameInterface.Services.Heroes.Enum;
 using GameInterface.Services.Heroes.Interaces;
 using GameInterface.Services.MapEvents;
@@ -324,6 +327,26 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     }
 
     /// <summary>
+    /// #2987: when none of the players the server sent into the mission can open it, nobody is left to leave it, so the
+    /// last refusal frees the battle.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    [Trait("Requirement", "BR-017")]
+    public void NobodyCanOpenTheMission_FreesTheBattle()
+    {
+        var mapEventId = SendBothPlayersIntoTheMission();
+        var clients = Clients.ToArray();
+
+        RefuseToOpen(clients[0], mapEventId);
+        AssertMissionKeepsTheBattle(mapEventId);
+
+        RefuseToOpen(clients[1], mapEventId);
+        AssertBattleInstanceDestroyed(mapEventId);
+        AssertMapEventPersistsUnresolved(mapEventId);
+    }
+
+    /// <summary>
     /// #2987: a teammate who only joined the battle and stands in the encounter menu isn't loading into the mission, so the
     /// last player leaving frees the battle at once.
     /// </summary>
@@ -586,6 +609,37 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         DepartBattle("ctrl-A", mapEventId, wasRetreat: true, isInstanceEmpty: true);
         return (mapEventId, reservationId);
     }
+
+    // ctrl-A attacks and the server sends ctrl-A and ctrl-B into the mission. Neither has opened it yet.
+    private string SendBothPlayersIntoTheMission()
+    {
+        var (mapEventId, partyIds) = SetupCoopBattle("ctrl-A", "ctrl-B");
+        var clients = Clients.ToArray();
+        var troopId = CreateRegisteredObject<CharacterObject>();
+        Server.Call(() =>
+        {
+            var playerManager = Server.Resolve<IPlayerManager>();
+            playerManager.BindRegisteredPeer("ctrl-A", clients[0].NetPeer);
+            playerManager.BindRegisteredPeer("ctrl-B", clients[1].NetPeer);
+
+            // The server only sends the mission once both sides have troops to field.
+            var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
+            using (new AllowedThread())
+            {
+                foreach (var partyId in partyIds)
+                    Server.GetRegisteredObject<MobileParty>(partyId).MemberRoster.AddToCounts(troop, 5);
+            }
+        }, MapEventDisabledMethods);
+
+        clients[0].Call(() => clients[0].Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
+            Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, mapEventId, partyIds[0])), MapEventDisabledMethods);
+        Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().Count());
+        Server.NetworkSentMessages.Clear();
+        return mapEventId;
+    }
+
+    private static void RefuseToOpen(EnvironmentInstance client, string mapEventId)
+        => client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkFieldBattleOpenRefused(mapEventId)));
 
     private void AssertMissionKeepsTheBattle(string mapEventId)
     {
