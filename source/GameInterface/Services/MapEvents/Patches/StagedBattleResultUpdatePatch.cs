@@ -58,8 +58,11 @@ internal static class StagedBattleResultUpdatePatch
     /// </summary>
     internal static bool HasLootFromParties(PlayerEncounter encounter)
     {
-        bool isOverSettlement = encounter._mapEvent.IsSiegeAssault || encounter._mapEvent.IsVillageHostileAction();
-        bool attacksSettlement = isOverSettlement && encounter.PlayerSide == BattleSideEnum.Attacker;
+        var mapEvent = encounter._mapEvent;
+        bool isOverVillage = mapEvent.IsVillageHostileAction();
+        bool attacksSettlement = (mapEvent.IsSiegeAssault || isOverVillage) && encounter.PlayerSide == BattleSideEnum.Attacker;
+        // Every village visitor's encounter starts on the defender side, so a raider's can still say that after the raid.
+        attacksSettlement |= isOverVillage && mapEvent.WinningSide == BattleSideEnum.Attacker;
         return !attacksSettlement &&
             encounter.BattleSimulation == null &&
             encounter.EncounterState != PlayerEncounterState.End;

@@ -189,6 +189,8 @@ public class CaptureEnemyOptionTests : MapEventTestBase
 
         client.Call(() =>
         {
+            // The game's own check for "Leave..." reads the encountered party.
+            PlayerEncounter.Current._encounteredParty = client.GetRegisteredObject<MobileParty>(context.DefenderPartyId).Party;
             BattleModeRegistry.Begin(context.MapEventId, BattleStartMode.Mission);
             try
             {
