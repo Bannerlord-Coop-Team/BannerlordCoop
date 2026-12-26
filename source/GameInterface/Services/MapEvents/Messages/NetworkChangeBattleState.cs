@@ -27,7 +27,8 @@ public readonly struct NetworkChangeBattleState : ICommand
     }
 }
 
-/// <summary>[Local] Requests the server to commit a battle conclusion reconciled from mission members.</summary>
+/// <summary>[Local] Requests the server to commit a battle conclusion, reconciled from mission members or reached by the
+/// server itself.</summary>
 public readonly struct AuthoritativeBattleConclusionRequested : IEvent
 {
     public readonly string MapEventId;
