@@ -305,9 +305,8 @@ internal class PlayerPartyInteractionHandler : IHandler
     private void UpdatePracticeBattleOption(PlayerPartyInteractionSession session)
     {
         if (!session.InitiatorOptions.Contains(PlayerPartyInteractionOption.PracticeBattle)) return;
-        if (!TryGetParties(session, out var initiatorParty, out var responderParty)) return;
 
-        var canStart = hostileEncounterService.CanStartPracticeBattle(initiatorParty, responderParty);
+        var canStart = CanStartPracticeBattle(session);
         if (canStart == session.InitiatorEnabledOptions.Contains(PlayerPartyInteractionOption.PracticeBattle)) return;
 
         if (canStart)
@@ -320,6 +319,10 @@ internal class PlayerPartyInteractionHandler : IHandler
         network.SendAll(CreateInitiatorState(session, PlayerPartyInteractionPhase.InitialOptions, PlayerPartyInteractionProposal.None,
             session.InitiatorOptions.ToArray(), session.InitiatorEnabledOptions.ToArray()));
     }
+
+    private bool CanStartPracticeBattle(PlayerPartyInteractionSession session)
+        => TryGetParties(session, out var initiatorParty, out var responderParty) &&
+            hostileEncounterService.CanStartPracticeBattle(initiatorParty, responderParty);
 
     private void Handle_PlayerPartyInteractionOptionSelected(MessagePayload<PlayerPartyInteractionOptionSelected> payload)
     {
@@ -754,8 +757,13 @@ internal class PlayerPartyInteractionHandler : IHandler
         if (session.Proposal != PlayerPartyInteractionProposal.None) return;
         var proposal = ToProposal(option);
         if (proposal == PlayerPartyInteractionProposal.None) return;
-        // A war, for one, may have started since the talk opened.
-        if (option == PlayerPartyInteractionOption.PracticeBattle) UpdatePracticeBattleOption(session);
+        // A war, for one, may have started since the talk opened. The asker's dialogue already waits for an answer, so the talk ends.
+        if (proposal == PlayerPartyInteractionProposal.PracticeBattle && !CanStartPracticeBattle(session))
+        {
+            EndSession(session, PlayerPartyInteractionOutcomeType.PracticeBattleUnavailable);
+            return;
+        }
+
         if (!session.InitiatorEnabledOptions.Contains(option)) return;
 
         if (IsMarriageProposal(proposal) && !CanProposeMarriage(session, proposal))

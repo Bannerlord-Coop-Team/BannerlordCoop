@@ -15,7 +15,8 @@ using TaleWorlds.Core;
 namespace GameInterface.Services.MapEvents.Handlers;
 
 /// <summary>Marks are not saved, so a player who enters the campaign has none. The server sends that player the mark of every
-/// running practice battle, to come back into or to join.</summary>
+/// running practice battle, to come back into or to join. <see cref="BattleMissionStartHandler"/> sends one with each
+/// mission start too.</summary>
 internal class PracticeBattleMarkHandler : IHandler
 {
     private readonly IMessageBroker messageBroker;
@@ -61,6 +62,7 @@ internal class PracticeBattleMarkHandler : IHandler
         GameThread.RunSafe(() =>
         {
             if (!objectManager.TryGetObjectWithLogging(mapEventId, out MapEvent mapEvent)) return;
+            if (practiceBattles.IsPractice(mapEvent)) return;
 
             practiceBattles.Mark(mapEvent);
 

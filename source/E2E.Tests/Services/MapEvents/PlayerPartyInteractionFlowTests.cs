@@ -2708,7 +2708,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
     [Fact]
     public void PracticeBattle_TurnedOffByTheHost_IsShownDisabledWithTheReason_AndFollowsTheHostDuringTheTalk()
     {
-        var (client1, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
+        var (client1, client2, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
         AssignDistinctClans(initiatorPartyId, responderPartyId);
 
         WithModOptions(new ModOptionsData(), () =>
@@ -2722,16 +2722,15 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             client1.Call(() => PlayerPartyInteractionDialogState.Apply(initialState));
             AssertDisabledByTheHost();
 
-            // The server refuses it by itself, whatever a client sends.
-            SubmitOption(client1, initialState.SessionId, initiatorPartyId, PlayerPartyInteractionOption.PracticeBattle);
-            Assert.DoesNotContain(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionState>(),
-                s => s.Phase == PlayerPartyInteractionPhase.ProposalPending);
-
             HostSetsPracticeBattles(true);
             client1.Call(() => Assert.True(PlayerPartyInteractionDialogState.IsOptionEnabled(PlayerPartyInteractionOption.PracticeBattle)));
 
             HostSetsPracticeBattles(false);
             AssertDisabledByTheHost();
+
+            // A click made just before the host turned it off still arrives, and its dialogue already waits for an answer.
+            SubmitOption(client1, initialState.SessionId, initiatorPartyId, PlayerPartyInteractionOption.PracticeBattle, MapEventDisabledMethods);
+            AssertPracticeBattleUnavailable(initialState.SessionId, initiatorPartyId, responderPartyId, client1, client2);
         });
 
         void HostSetsPracticeBattles(bool enabled)
@@ -2752,18 +2751,53 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
     }
 
     [Fact]
-    public void PracticeBattle_WarStartedDuringTheTalk_IsRefusedAtTheAsk()
+    public void NewInitialOptions_KeepTheChoicesTheClientHasOpen_AndCancelShowsThem()
     {
-        var (client1, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
+        Clients.First().Call(() =>
+        {
+            PlayerPartyInteractionDialogState.Apply(InitialState(practiceEnabled: true));
+            PlayerPartyInteractionDialogState.ShowMarriageOptions();
+
+            PlayerPartyInteractionDialogState.Apply(InitialState(practiceEnabled: false));
+            Assert.Equal(PlayerPartyInteractionPhase.MarriageOptions, PlayerPartyInteractionDialogState.Phase);
+            Assert.True(PlayerPartyInteractionDialogState.IsOptionEnabled(PlayerPartyInteractionOption.CancelMarriage));
+
+            PlayerPartyInteractionDialogState.CancelMarriageOptions();
+            Assert.Equal(PlayerPartyInteractionPhase.InitialOptions, PlayerPartyInteractionDialogState.Phase);
+            Assert.False(PlayerPartyInteractionDialogState.IsOptionEnabled(PlayerPartyInteractionOption.PracticeBattle));
+
+            PlayerPartyInteractionDialogState.ShowServiceOptions();
+            PlayerPartyInteractionDialogState.Apply(InitialState(practiceEnabled: true));
+            Assert.Equal(PlayerPartyInteractionPhase.OfferServices, PlayerPartyInteractionDialogState.Phase);
+        });
+
+        NetworkPlayerPartyInteractionState InitialState(bool practiceEnabled)
+        {
+            var others = new[]
+            {
+                PlayerPartyInteractionOption.ProposeMarriage,
+                PlayerPartyInteractionOption.OfferServices,
+                PlayerPartyInteractionOption.Leave
+            };
+            var options = others.Append(PlayerPartyInteractionOption.PracticeBattle).ToArray();
+            return new NetworkPlayerPartyInteractionState("talk", "asker", "asked", "Asked", PlayerPartyInteractionPhase.InitialOptions,
+                PlayerPartyInteractionProposal.None, options, isInitiator: true, enabledOptions: practiceEnabled ? options : others);
+        }
+    }
+
+    [Fact]
+    public void PracticeBattle_WarStartedDuringTheTalk_EndsTheTalkForBothAtTheAsk()
+    {
+        var (client1, client2, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
         var clans = AssignDistinctClans(initiatorPartyId, responderPartyId);
         RequestInteraction(client1, initiatorPartyId, responderPartyId);
         var sessionId = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionStarted>().Single().SessionId;
 
         StartWar(clans);
-        SubmitOption(client1, sessionId, initiatorPartyId, PlayerPartyInteractionOption.PracticeBattle);
+        Server.NetworkSentMessages.Clear();
+        SubmitOption(client1, sessionId, initiatorPartyId, PlayerPartyInteractionOption.PracticeBattle, MapEventDisabledMethods);
 
-        Assert.DoesNotContain(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionState>(),
-            s => s.Phase == PlayerPartyInteractionPhase.ProposalPending);
+        AssertPracticeBattleUnavailable(sessionId, initiatorPartyId, responderPartyId, client1, client2);
     }
 
     [Fact]

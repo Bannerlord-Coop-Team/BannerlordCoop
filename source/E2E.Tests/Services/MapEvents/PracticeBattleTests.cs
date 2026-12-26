@@ -619,6 +619,8 @@ public class PracticeBattleTests : MapEventTestBase
         var client = Clients.First();
         var practice = CreateServerMapEvent();
         var otherPractice = CreateServerMapEvent();
+        var practiceUnderOtherMenu = CreateServerMapEvent();
+        var practiceUnderMission = CreateServerMapEvent();
         SetMockPlayerEncounter(client, practice.DefenderPartyId, practice.MapEventId);
         MapState? map = null;
         client.Call(() =>
@@ -638,15 +640,20 @@ public class PracticeBattleTests : MapEventTestBase
         Assert.True(IsMarkedOn(client, practice.MapEventId));
         Assert.Equal(new[] { "encounter" }, menus.MenusFor(client));
 
-        // Another menu stays open, and so does the battle menu under a mission.
-        client.Call(() => map!._menuContext.GameMenu.StringId = "join_encounter");
+        // The mark that comes with a mission start changes nothing for a player who has it.
         ReceiveMark(practice.MapEventId);
+
+        // Another menu stays open, and so does the battle menu under a mission.
+        SetMockPlayerEncounter(client, practiceUnderOtherMenu.DefenderPartyId, practiceUnderOtherMenu.MapEventId);
+        client.Call(() => map!._menuContext.GameMenu.StringId = "join_encounter");
+        ReceiveMark(practiceUnderOtherMenu.MapEventId);
+        SetMockPlayerEncounter(client, practiceUnderMission.DefenderPartyId, practiceUnderMission.MapEventId);
         client.Call(() =>
         {
             map!._menuContext.GameMenu.StringId = "encounter";
             Game.Current.GameStateManager._gameStates.Add(ObjectHelper.SkipConstructor<MissionState>());
         });
-        ReceiveMark(practice.MapEventId);
+        ReceiveMark(practiceUnderMission.MapEventId);
         Assert.Single(menus.MenusFor(client));
 
         void ReceiveMark(string mapEventId)

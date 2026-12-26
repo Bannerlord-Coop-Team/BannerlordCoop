@@ -55,8 +55,19 @@ public static class PlayerPartyInteractionDialogState
     internal static bool CanCancelWaiting => Phase == PlayerPartyInteractionPhase.WaitingForResponse &&
         Proposal != PlayerPartyInteractionProposal.HostileDemand;
 
+    // The choices the client shows by itself under the initial options.
+    private static bool ShowsLocalOptions => Phase == PlayerPartyInteractionPhase.MarriageOptions ||
+        Phase == PlayerPartyInteractionPhase.DivorceOptions || Phase == PlayerPartyInteractionPhase.OfferServices;
+
     internal static void Apply(NetworkPlayerPartyInteractionState state)
     {
+        // The host changed a setting. The open choices and their way back stay, and Cancel returns to the new options.
+        if (ShowsLocalOptions && state.SessionId == SessionId && state.Phase == PlayerPartyInteractionPhase.InitialOptions)
+        {
+            localOptionsInitialState = state;
+            return;
+        }
+
         if (confirmationSessionId != null &&
             (state.SessionId != SessionId || state.Phase != Phase || state.OtherPartyId != OtherPartyId))
             ClearConfirmation();
