@@ -5,6 +5,7 @@ using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.TroopSupply;
+using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using GameInterface.Services.ObjectManager;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
@@ -302,6 +303,53 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
                 BattleSpawnGate.EndBattle();
             }
         });
+    }
+
+    [Fact]
+    [Trait("Requirement", "BR-033")]
+    public void ReturningOwner_ReclaimsQueuedTroopsBeforeTheHostAcknowledgesTheRefresh()
+    {
+        const string battleId = "pending-wave";
+        var characterId = CreateRegisteredObject<CharacterObject>();
+        var client = Clients.First();
+        var supplier = new CoopTroopSupplier(battleId, BattleSideEnum.Defender, client.ObjectManager, new BattleAgentBudget());
+        var kept = new PartyReserve("kept", 0, Entries(characterId, 2, seedBase: 200));
+        var returning = new PartyReserve("returning", 1, Entries(characterId, 3, seedBase: 100));
+        var context = new MissionBattleSideSpawnContext(
+            new StubBattleSpawnLogic(default), supplier.Side, supplier, isPlayerSide: true);
+        supplier.SpawnContext = context;
+        CoopTroopSupplierRegistry.Register(supplier);
+        try
+        {
+            client.Call(() =>
+            {
+                supplier.SetReserve(new[] { returning, kept }, 5, 0, 1000);
+                context.SetSpawnWithHorses(false);
+                context.ReserveTroops(3);
+                context._reinforcementBatchSize = 3;
+                context.UpdateReinforcementQuotaRequirement(0);
+                Assert.Equal(3, context.ReinforcementQuotaRequirement);
+                Assert.Equal(1, supplier.GetSuppliedByParty().Single(p => p.partyId == "returning").supplied);
+            });
+
+            client.SimulateMessage(Server.NetPeer, new NetworkBattleTroopReserve(battleId, (int)supplier.Side,
+                new[] { kept }, 5, 0, 2, 1000, flushRequested: true), markGameThread: false);
+            Assert.Equal(3, context.ReservedTroopsCount);
+            client.PumpGameThread();
+
+            var ack = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBattleSupplyProgress>(),
+                message => message.MapEventId == battleId && message.IsFlush);
+            var entry = Assert.Single(ack.Entries);
+            Assert.Equal("returning", entry.PartyId);
+            Assert.Equal(1, entry.SuppliedCount);
+            Assert.Equal(200, Assert.IsType<CoopAgentOrigin>(Assert.Single(context._reservedTroops)).UniqueSeed);
+            Assert.Equal(1, context.ReinforcementQuotaRequirement);
+            Assert.Equal(1, supplier.NumTroopsNotSupplied);
+        }
+        finally
+        {
+            CoopTroopSupplierRegistry.ClearBattle(battleId);
+        }
     }
 
     /// <summary>Minimal spawn-logic stand-in for the per-side context: only <c>SpawnSettings</c> is read by

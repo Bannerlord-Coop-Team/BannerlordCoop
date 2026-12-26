@@ -21,8 +21,8 @@ namespace GameInterface.Services.MapEvents.TroopSupply;
 /// <para>
 /// State is per party (the side aggregates one or more), so the supplied pointer maps cleanly to the server's
 /// per-party ledger and to migration. Substituted into the mission by <c>BattleTroopSupplierInjectionPatch</c>
-/// and fed via <c>CoopTroopSupplierRegistry</c>. Supply runs on the game thread, <see cref="SetReserve"/> on
-/// the network thread — hence the lock.
+/// and fed via <c>CoopTroopSupplierRegistry</c>. The first grant can arrive on the network thread during
+/// scene load. Replacements share the game thread with the native spawn queue.
 /// </para>
 /// </summary>
 public class CoopTroopSupplier : IMissionTroopSupplier
@@ -159,6 +159,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     private readonly IBattleAgentBudget agentBudget;
     public string MapEventId { get; }
     public BattleSideEnum Side { get; }
+    internal MissionBattleSideSpawnContext SpawnContext { private get; set; }
 
     public CoopTroopSupplier(string mapEventId, BattleSideEnum side, IObjectManager objectManager,
         IBattleAgentBudget agentBudget)
@@ -170,7 +171,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     }
 
     /// <summary>
-    /// [Network thread] Replace this side's reserve with the server's authoritative set (each party with its
+    /// Replace this side's reserve with the server's authoritative set (each party with its
     /// current supplied pointer — 0 at battle start, the server's pointer on migration). Marks us populated,
     /// so a side this client owns nothing on (empty set) reports "done" instead of blocking deployment.
     /// A party's pointer never rewinds: if we have already supplied further than a (possibly stale) resend
@@ -198,9 +199,9 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             // our OWN party at that lagging value. Resuming from the server value alone would rewind a party we
             // have already supplied further and re-spawn troops already on the field (with duplicate seeds). So
             // resume from max(local, server), mirroring the server ledger's own monotonic ReportSupplied.
-            var priorSupplied = new Dictionary<string, int>(parties.Count);
+            var priorParties = new Dictionary<string, PartyState>(parties.Count);
             foreach (var existing in parties)
-                priorSupplied[existing.PartyId] = existing.Supplied;
+                priorParties[existing.PartyId] = existing;
 
             parties.Clear();
             seedToPartyId.Clear();
@@ -211,9 +212,9 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                 {
                     var entries = party.Entries ?? Array.Empty<TroopReserveEntry>();
                     int supplied = Math.Min(Math.Max(0, party.SuppliedCount), entries.Length);
-                    if (priorSupplied.TryGetValue(party.PartyId, out var local) && local > supplied)
-                        supplied = Math.Min(local, entries.Length);
-                    priorSupplied.Remove(party.PartyId); // kept — not part of the dropped set
+                    if (priorParties.TryGetValue(party.PartyId, out var local) && local.Supplied > supplied)
+                        supplied = Math.Min(local.Supplied, entries.Length);
+                    priorParties.Remove(party.PartyId); // kept — not part of the dropped set
                     var state = new PartyState
                     {
                         PartyId = party.PartyId,
@@ -252,9 +253,11 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             populated = true;
             reserveRevision++;
 
-            // Whatever the new set did not re-claim was DROPPED by this replace.
-            foreach (var prior in priorSupplied)
-                dropped.Add((prior.Key, prior.Value));
+            // The returner resumes at its first unspawned troop. Read that position before pruning the queue.
+            foreach (var prior in priorParties.Values)
+                dropped.Add((prior.PartyId, GetCommittedSupply(prior)));
+            if (priorParties.Count > 0 && SpawnContext != null)
+                RemoveDroppedReservations(priorParties);
         }
 
         Logger.Information("[TroopSupply] Supplier {MapEvent} side {Side}: SetReserve {Parties} parties / {Entries} troops ({Dropped} parties dropped), receiver party {PlayerParty}",
@@ -262,14 +265,54 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         return dropped;
     }
 
-    /// <summary>How many troops have been supplied per party — reported back to the server for the ledger.</summary>
+    private void RemoveDroppedReservations(Dictionary<string, PartyState> dropped)
+    {
+        var context = SpawnContext;
+        int removed = context._reservedTroops.RemoveAll(origin =>
+        {
+            if (origin is not CoopAgentOrigin troop || !dropped.ContainsKey(troop.MapEventPartyId)) return false;
+
+            if (context._reinforcementTroopFormationAssignments.TryGetValue(origin, out int formation))
+            {
+                context._reinforcementTroopFormationAssignments.Remove(origin);
+                context._reinforcementSpawnedUnitCountPerFormation[formation].troopCount--;
+            }
+            return true;
+        });
+        if (removed == 0) return;
+
+        // Vanilla charges the front of the batch, including horses. A different troop can now occupy each slot.
+        context._reinforcementQuotaRequirement = 0;
+        context.UpdateReinforcementQuotaRequirement(0);
+        if (!context.HasReservedTroops)
+        {
+            context.ReinforcementSpawnActive = false;
+            context._reinforcementBatchPriority = 0;
+        }
+    }
+
+    // The server ledger never rewinds. Even periodic reports must stop at the first queued seed.
+    private int GetCommittedSupply(PartyState party)
+    {
+        if (SpawnContext == null) return party.Supplied;
+        foreach (var origin in SpawnContext._reservedTroops)
+        {
+            if (origin is not CoopAgentOrigin troop || troop.MapEventPartyId != party.PartyId) continue;
+            for (int i = party.Supplied - 1; i >= 0; i--)
+                if (party.Entries[i].Seed == troop.UniqueSeed)
+                    return i;
+        }
+        return party.Supplied;
+    }
+
+    /// <summary>[Game thread] Each party's progress for the server ledger, excluding queued origins.</summary>
     public IReadOnlyList<(string partyId, int supplied)> GetSuppliedByParty()
     {
         lock (gate)
         {
             var result = new List<(string, int)>(parties.Count);
             foreach (var party in parties)
-                result.Add((party.PartyId, party.Supplied));
+                result.Add((party.PartyId, GetCommittedSupply(party)));
             return result;
         }
     }

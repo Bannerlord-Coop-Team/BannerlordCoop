@@ -23,7 +23,7 @@ namespace Missions.Battles;
 /// </summary>
 public interface IReinforcementFielder : IDisposable
 {
-    /// <summary>[Network thread] Snapshot current reserves before this host receives newly-owned parties.</summary>
+    /// <summary>Queue a snapshot before this host receives newly-owned parties.</summary>
     void PrepareForReserveOwnershipExpansion();
 
     /// <summary>[Game thread] Field queued migration reserves as battle capacity becomes available.</summary>
@@ -169,6 +169,12 @@ public class ReinforcementFielder : IReinforcementFielder
     }
 
     public void PrepareForReserveOwnershipExpansion()
+    {
+        // Keep this snapshot ordered with reserve replacements already queued on the game thread.
+        GameThread.RunSafe(CaptureReserveOwnership);
+    }
+
+    private void CaptureReserveOwnership()
     {
         if (!TryGetSuppliers(out var defenderSupplier, out var attackerSupplier)) return;
 

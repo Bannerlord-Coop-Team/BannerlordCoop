@@ -1,4 +1,4 @@
-﻿using System;
+﻿using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using System.Collections.Generic;
 using TaleWorlds.Core;
 
@@ -15,8 +15,7 @@ public static class CoopTroopSupplierRegistry
 {
     private static readonly object Gate = new object();
     private static readonly Dictionary<string, CoopTroopSupplier> Suppliers = new Dictionary<string, CoopTroopSupplier>();
-    private static readonly Dictionary<string, (PartyReserve[] Reserve, int SideTotal, int PlayerParties, long AllocationRevision, int BattleSize)> Pending =
-        new Dictionary<string, (PartyReserve[], int, int, long, int)>();
+    private static readonly Dictionary<string, NetworkBattleTroopReserve> Pending = new();
 
     private static string Key(string mapEventId, BattleSideEnum side) => mapEventId + "|" + (int)side;
 
@@ -30,31 +29,24 @@ public static class CoopTroopSupplierRegistry
 
             if (Pending.TryGetValue(key, out var buffered))
             {
-                supplier.SetReserve(buffered.Reserve, buffered.SideTotal, buffered.PlayerParties,
+                supplier.SetReserve(buffered.Parties, buffered.SideTotalTroops, buffered.PlayerOwnedPartyCount,
                     buffered.BattleSize, buffered.AllocationRevision);
                 Pending.Remove(key);
             }
         }
     }
 
-    /// <summary>[Network thread] Set a side's reserve (full authoritative set), or buffer it until a supplier
-    /// exists. Returns the final local pointers of the parties the REPLACE dropped (the BR-033 flush payload;
-    /// see <see cref="CoopTroopSupplier.SetReserve"/>) — empty when buffered: with no supplier, nothing was
-    /// ever supplied locally, so there is nothing beyond the server's own ledger to flush.</summary>
-    /// <param name="sideTotalTroops">Every troop on this side across all owners.</param>
-    public static IReadOnlyList<(string PartyId, int Supplied)> Feed(string mapEventId, BattleSideEnum side,
-        PartyReserve[] reserve, int sideTotalTroops, int playerOwnedPartyCount, long allocationRevision,
-        int battleSize)
+    /// <summary>[Network thread] Find the supplier or buffer the reserve until it registers.</summary>
+    internal static CoopTroopSupplier GetOrBuffer(NetworkBattleTroopReserve message)
     {
         lock (Gate)
         {
-            var key = Key(mapEventId, side);
+            var key = Key(message.MapEventId, (BattleSideEnum)message.Side);
             if (Suppliers.TryGetValue(key, out var supplier))
-                return supplier.SetReserve(reserve, sideTotalTroops, playerOwnedPartyCount, battleSize,
-                    allocationRevision);
+                return supplier;
 
-            Pending[key] = (reserve, sideTotalTroops, playerOwnedPartyCount, allocationRevision, battleSize);
-            return Array.Empty<(string, int)>();
+            Pending[key] = message;
+            return null;
         }
     }
 
