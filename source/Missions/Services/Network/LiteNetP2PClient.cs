@@ -755,12 +755,13 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             alreadyTracked = HasTrackedPeer(entered.ControllerId);
         }
 
-        // Bind the buffered markers before promotion. A socket can also close while promotion waits on the batcher.
+        // Match each confirmed socket to its marker before the campaign poller releases held relays.
         foreach (var peer in disconnectedPeers) AcceptBufferedDirectStreamStart(peer);
         foreach (var peer in peersToPromote)
         {
             AcceptBufferedDirectStreamStart(peer);
-            PromotePeer(peer, entered.ControllerId);
+            // The marker can arrive and the socket close while FlushThen waits for an in-flight send.
+            if (!PromotePeer(peer, entered.ControllerId)) AcceptBufferedDirectStreamStart(peer);
         }
         foreach (var invalidPeer in invalidPeers) netManager.DisconnectPeer(invalidPeer);
         if (alreadyTracked) return;
@@ -986,6 +987,16 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     {
         if (!transportLost)
         {
+            // A replacement's relay marker can beat its credential announcement. Keep unmatched ids across
+            // rotation, but forget them when membership ends or the stream fails.
+            foreach (Guid id in receivedRelayMarkers
+                .Where(pair => pair.Value == controllerId)
+                .Select(pair => pair.Key)
+                .ToArray())
+            {
+                receivedRelayMarkers.Remove(id);
+            }
+
             foreach (var pair in pendingReliablePayloads
                 .Where(pair => pair.Value.DisconnectedPeer?.ControllerId == controllerId).ToArray())
                 DropPendingPayloads(pair.Key, pair.Value);
@@ -1105,7 +1116,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                 receivedRelayMarkers[streamStart.Id] = streamStart.ControllerId;
                 peer = pendingReliablePayloads.FirstOrDefault(pair =>
                     !pair.Value.DisconnectedPeer.HasValue &&
-                    TryGetTrackedController(pair.Key, out string trackedController) &&
+                    mappedPeerControllers.TryGetValue(pair.Key, out string trackedController) &&
                     trackedController == streamStart.ControllerId).Key;
                 if (peer == null) return;
             }
@@ -1126,7 +1137,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         byte[] markerData;
         lock (peerGate)
         {
-            if (!pendingReliablePayloads.TryGetValue(peer, out var pending)) return;
+            if (!pendingReliablePayloads.TryGetValue(peer, out var pending) || pending.WaitingStream != null) return;
 
             var first = pending.Payloads.FirstOrDefault(item => item.Method == DeliveryMethod.ReliableOrdered);
             if (first.Data == null) return;
@@ -1216,14 +1227,6 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             streamPeers.Add(pair.Value.Peer);
             pair.Value.Close();
             receivedDirectStreams.Remove(pair.Key);
-        }
-
-        foreach (Guid id in receivedRelayMarkers
-            .Where(pair => pair.Value == controllerId)
-            .Select(pair => pair.Key)
-            .ToArray())
-        {
-            receivedRelayMarkers.Remove(id);
         }
 
         foreach (var pair in pendingReliablePayloads.ToArray())

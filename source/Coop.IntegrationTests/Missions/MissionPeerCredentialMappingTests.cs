@@ -400,7 +400,7 @@ public class MissionPeerCredentialMappingTests
     [InlineData("credential-mismatch")]
     [InlineData("steam-mismatch")]
     [InlineData("departure")]
-    [InlineData("disconnect")]
+    [InlineData("disconnect-then-credential-mismatch")]
     [InlineData("local-rotation")]
     [InlineData("instance-change")]
     [InlineData("mission-end")]
@@ -429,8 +429,12 @@ public class MissionPeerCredentialMappingTests
                     case "departure":
                         fixture.Depart("direct-host");
                         break;
-                    case "disconnect":
+                    case "disconnect-then-credential-mismatch":
                         remotePeer.Disconnect();
+                        Assert.True(SpinWait.SpinUntil(() => fixture.MissionContext.Invocations.Any(
+                            call => call.Method.Name == nameof(IMissionContext.RemovePeer)), TimeSpan.FromSeconds(5)));
+                        fixture.WaitForBufferedPayloads(1);
+                        fixture.Announce("direct-host", steamId: 0, Guid.NewGuid());
                         break;
                     case "local-rotation":
                         fixture.IssueLocalCredential(Guid.NewGuid());
@@ -443,6 +447,7 @@ public class MissionPeerCredentialMappingTests
                         break;
                 }
                 fixture.WaitForBufferedPayloads(0);
+                fixture.MissionContext.Verify(context => context.MapPeer(It.IsAny<string>(), It.IsAny<NetPeer>()), Times.Never);
                 fixture.Serializer.Verify(value => value.Deserialize(It.IsAny<byte[]>()), Times.Never);
                 Assert.Empty(fixture.ReceivedPayloads);
             });
@@ -486,6 +491,10 @@ public class MissionPeerCredentialMappingTests
         fixture.Serializer.Setup(value => value.Deserialize(It.IsAny<byte[]>()))
             .Returns<byte[]>(data =>
             {
+                // Membership checks for a buffered stream marker before mapping. Block only the mapped dispatch.
+                if (!fixture.MissionContext.Invocations.Any(call => call.Method.Name == nameof(IMissionContext.MapPeer)))
+                    return new ReceivedMessage(data[0]);
+
                 deserializing.Set();
                 if (!allowDispatch.Wait(TimeSpan.FromSeconds(5)))
                     throw new TimeoutException("The test did not release buffered dispatch.");

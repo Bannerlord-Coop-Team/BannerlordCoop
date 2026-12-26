@@ -1,5 +1,4 @@
-﻿using Common.Network;
-using LiteNetLib;
+﻿using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -19,8 +18,6 @@ internal class HeldRelayPayloads
     private readonly ILogger logger;
     private readonly Func<DateTime> getUtcNow;
     private readonly Dictionary<string, SenderHold> held = new();
-    // An ordered relay can expire even before its marker reaches the hold. Remember the gap for this visit.
-    private readonly Dictionary<string, (string InstanceId, int Generation)> expiredOrdered = new();
 
     // Logs drops through its owner's logger and stamps and expires payloads by the given clock.
     public HeldRelayPayloads(ILogger logger, Func<DateTime> getUtcNow)
@@ -32,13 +29,9 @@ internal class HeldRelayPayloads
     // Whether any payload from the sender is held.
     public bool IsHolding(string sender) => held.ContainsKey(sender);
 
-    public bool HasExpiredPrefix(string sender, string instanceId, int generation) =>
-        expiredOrdered.TryGetValue(sender, out var visit) && visit == (instanceId, generation);
-
     // Queues a payload until its sender joins, after expiring old ones; counts instead of logging those past the cap.
-    public void Hold(NetPeer peer, RelayPacket relay, int generation)
+    public void Hold(string sender, NetPeer peer, string instanceId, int generation, byte[] data)
     {
-        string sender = relay.ControllerId;
         DateTime utcNow = getUtcNow();
         DropExpired(utcNow);
 
@@ -54,7 +47,7 @@ internal class HeldRelayPayloads
             return;
         }
 
-        senderHold.Payloads.Enqueue(new HeldPayload(peer, relay, generation, utcNow));
+        senderHold.Payloads.Enqueue(new HeldPayload(peer, instanceId, generation, data, utcNow));
     }
 
     // Removes the sender's payloads, returning its unexpired ones for its instance and this client's visit and dropping
@@ -66,7 +59,7 @@ internal class HeldRelayPayloads
 
         held.Remove(sender);
         var released = senderHold.Payloads
-            .Where(payload => payload.Relay.InstanceId == instanceId && payload.Generation == generation)
+            .Where(payload => payload.InstanceId == instanceId && payload.Generation == generation)
             .ToArray();
         LogDropped(senderHold.Payloads.Count - released.Length, senderHold.Overflowed, sender,
             "they were for an earlier visit or an instance other than " + instanceId);
@@ -76,7 +69,6 @@ internal class HeldRelayPayloads
     // Removes and logs everything held from the sender.
     public void DropSender(string sender, string reason)
     {
-        expiredOrdered.Remove(sender);
         if (!held.TryGetValue(sender, out var senderHold)) return;
 
         held.Remove(sender);
@@ -90,7 +82,6 @@ internal class HeldRelayPayloads
             LogDropped(entry.Value.Payloads.Count, entry.Value.Overflowed, entry.Key, reason);
 
         held.Clear();
-        expiredOrdered.Clear();
     }
 
     // Drops and logs payloads held for HoldTimeout or longer, so a sender that never joins or left for good frees its hold.
@@ -116,14 +107,12 @@ internal class HeldRelayPayloads
     }
 
     // Dequeues the expired payloads from the front of an arrival-ordered queue, returning how many.
-    private int DequeueExpired(Queue<HeldPayload> payloads, DateTime utcNow)
+    private static int DequeueExpired(Queue<HeldPayload> payloads, DateTime utcNow)
     {
         int expired = 0;
         while (payloads.Count > 0 && IsExpired(payloads.Peek(), utcNow))
         {
-            var payload = payloads.Dequeue();
-            if (payload.Relay.DeliveryMethod == DeliveryMethod.ReliableOrdered)
-                expiredOrdered[payload.Relay.ControllerId] = (payload.Relay.InstanceId, payload.Generation);
+            payloads.Dequeue();
             expired++;
         }
         return expired;
@@ -152,17 +141,19 @@ internal class HeldRelayPayloads
     internal readonly struct HeldPayload
     {
         // Records the payload with the instance and local visit it arrived in and when it was held.
-        public HeldPayload(NetPeer peer, RelayPacket relay, int generation, DateTime heldSinceUtc)
+        public HeldPayload(NetPeer peer, string instanceId, int generation, byte[] data, DateTime heldSinceUtc)
         {
             Peer = peer;
-            Relay = relay;
+            InstanceId = instanceId;
             Generation = generation;
+            Data = data;
             HeldSinceUtc = heldSinceUtc;
         }
 
         public NetPeer Peer { get; }
-        public RelayPacket Relay { get; }
+        public string InstanceId { get; }
         public int Generation { get; }
+        public byte[] Data { get; }
         public DateTime HeldSinceUtc { get; }
     }
 }
