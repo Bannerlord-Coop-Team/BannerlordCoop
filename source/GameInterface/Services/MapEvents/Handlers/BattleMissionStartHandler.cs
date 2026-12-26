@@ -339,7 +339,8 @@ internal class BattleMissionStartHandler : IHandler
                         () => missionInitializerResolver.Create(
                             mapEvent,
                             RollTerrainSeed(),
-                            GetAtmosphereOnCampaign(mapEvent)));
+                            GetAtmosphereOnCampaign(mapEvent),
+                            payload.What.MapPatch));
                     missionStartMessage = new NetworkStartAttackMission(
                         payload.What.MapEventId, missionInitializer,
                         initiatingPartyId, woundedEntryPartyId: payload.What.AttackerPartyId);

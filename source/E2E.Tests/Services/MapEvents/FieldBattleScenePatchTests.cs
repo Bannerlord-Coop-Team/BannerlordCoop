@@ -1,0 +1,147 @@
+﻿using Common.Util;
+using E2E.Tests.Environment.Instance;
+using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Messages.Start;
+using Moq;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.ComponentInterfaces;
+using TaleWorlds.CampaignSystem.Map;
+using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.Core;
+using TaleWorlds.Library;
+using Xunit.Abstractions;
+
+namespace E2E.Tests.Services.MapEvents;
+
+/// <summary>
+/// The dedicated server's map has no battle terrain index map, so the field battle scene comes from the requesting client's patch.
+/// </summary>
+public class FieldBattleScenePatchTests : MapEventTestBase
+{
+    private const string IndexZeroScene = "e2e_index_0_scene";
+    private const string IndexFiveScene = "e2e_index_5_scene";
+    private static readonly MapPatchData RequesterPatch = new() { sceneIndex = 5, normalizedCoordinates = new Vec2(0.4f, 0.6f) };
+
+    public FieldBattleScenePatchTests(ITestOutputHelper output) : base(output)
+    {
+    }
+
+    [Fact]
+    public void FieldBattleStart_ServerWithMapPatches_IgnoresRequesterPatch()
+    {
+        var battle = CreateServerMapEvent();
+        var ownPatch = new MapPatchData { sceneIndex = 0, normalizedCoordinates = new Vec2(0.5f, 0.5f) };
+
+        var record = WithServerScenes(ownPatch, () =>
+        {
+            MissionInitializerRecord created = default;
+            Server.Call(() => created = new FieldBattleMissionInitializer().Create(
+                Server.GetRegisteredObject<MapEvent>(battle.MapEventId), 1, default, RequesterPatch));
+            return created;
+        });
+
+        Assert.Equal(IndexZeroScene, record.SceneName);
+        Assert.Equal(0.5f, record.PatchCoordinates.X);
+    }
+
+    [Fact]
+    public void FieldBattleStart_FromRegisteredClient_UsesItsPatchAtBattlePosition()
+    {
+        var client = Clients.First();
+        var (heroId, partyId) = CreatePlayerHeroParty("Attacker");
+        var battle = CreateServerMapEvent(attackerId: partyId);
+        TestEnvironment.ConnectRegisteredPlayer(client, "Attacker");
+        Server.Call(() => Server.GetRegisteredObject<Hero>(heroId).HitPoints = 100);
+        Server.NetworkSentMessages.Clear();
+
+        bool accepted = WithServerScenes(new MapPatchData(), () => WithClientPatchAtBattle(client, battle.MapEventId,
+            () => client.Resolve<BattleStartCoordinator>().RequestBlocking(BattleStartMode.Mission, battle.MapEventId, partyId)));
+
+        Assert.True(accepted);
+        var start = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>());
+        Assert.Equal(IndexFiveScene, start.MissionInitializer.SceneName);
+        Assert.Equal(RequesterPatch.normalizedCoordinates.X, start.MissionInitializer.PatchCoordinates.X);
+        Assert.Equal(RequesterPatch.normalizedCoordinates.Y, start.MissionInitializer.PatchCoordinates.Y);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="action"/> on <paramref name="client"/> with the map event away from both parties so only a lookup at the event returns <see cref="RequesterPatch"/>.
+    /// </summary>
+    private T WithClientPatchAtBattle<T>(EnvironmentInstance client, string mapEventId, Func<T> action)
+    {
+        T result = default!;
+        client.Call(() =>
+        {
+            var campaign = Campaign.Current;
+            var previousScene = campaign._mapSceneWrapper;
+            var mapEvent = client.GetRegisteredObject<MapEvent>(mapEventId);
+            var previousPosition = mapEvent.Position;
+            var battlePosition = new CampaignVec2(new Vec2(3f, 4f), isOnLand: true);
+            var map = new Mock<IMapScene>();
+            map.Setup(scene => scene.GetMapPatchAtPosition(in battlePosition)).Returns(RequesterPatch);
+            try
+            {
+                using (new AllowedThread()) mapEvent.Position = battlePosition;
+                campaign._mapSceneWrapper = map.Object;
+                result = action();
+            }
+            finally
+            {
+                campaign._mapSceneWrapper = previousScene;
+                using (new AllowedThread()) mapEvent.Position = previousPosition;
+            }
+        }, AttackStartDisabledMethods);
+        return result;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="action"/> with a server patch lookup returning <paramref name="serverPatch"/> and land index 0 and 5 scenes.
+    /// </summary>
+    private T WithServerScenes<T>(MapPatchData serverPatch, Func<T> action)
+    {
+        var previousManager = GameSceneDataManager.Instance;
+        IMapScene? previousScene = null;
+        DifficultyModel? previousDifficulty = null;
+        MapWeatherModel? previousWeather = null;
+
+        Server.Call(() =>
+        {
+            var campaign = Campaign.Current;
+            previousScene = campaign._mapSceneWrapper;
+            previousDifficulty = campaign.Models.DifficultyModel;
+            previousWeather = campaign.Models.MapWeatherModel;
+
+            var map = new Mock<IMapScene>();
+            map.Setup(scene => scene.GetMapPatchAtPosition(in It.Ref<CampaignVec2>.IsAny)).Returns(serverPatch);
+            campaign._mapSceneWrapper = map.Object;
+            campaign.Models.DifficultyModel = Mock.Of<DifficultyModel>();
+            campaign.Models.MapWeatherModel = Mock.Of<MapWeatherModel>();
+        });
+
+        var manager = new GameSceneDataManager();
+        manager._singleplayerBattleScenes.Add(Scene(IndexZeroScene, 0));
+        manager._singleplayerBattleScenes.Add(Scene(IndexFiveScene, 5));
+        GameSceneDataManager.Instance = manager;
+
+        try
+        {
+            return action();
+        }
+        finally
+        {
+            GameSceneDataManager.Instance = previousManager;
+            Server.Call(() =>
+            {
+                var campaign = Campaign.Current;
+                campaign._mapSceneWrapper = previousScene;
+                campaign.Models.DifficultyModel = previousDifficulty;
+                campaign.Models.MapWeatherModel = previousWeather;
+            });
+        }
+    }
+
+    private static SingleplayerBattleSceneData Scene(string sceneId, int mapIndex) =>
+        new(sceneId, TerrainType.Plain, new List<TerrainType> { TerrainType.Plain }, ForestDensity.None,
+            new List<int> { mapIndex }, isNaval: false);
+}

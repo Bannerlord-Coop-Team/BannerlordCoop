@@ -92,6 +92,11 @@ public abstract class MapEventTestBase : IDisposable
         .Append(AccessTools.Method(typeof(MapEvent), "MovePartyToSuitablePositionOnMapEventFinalize"))
         .ToList();
 
+    /// <summary>The map event methods plus the spawn setting getter an accepted attack mission start reads.</summary>
+    protected IReadOnlyList<MethodBase> AttackStartDisabledMethods => MapEventDisabledMethods
+        .Append(AccessTools.PropertyGetter(typeof(MBGameManager), nameof(MBGameManager.UnitSpawnPrioritization)))
+        .ToList();
+
     protected IReadOnlyList<MethodBase> WithoutNetworkDelivery() => MapEventDisabledMethods
         .Append(AccessTools.Method(typeof(TestNetworkRouter), nameof(TestNetworkRouter.SendReliablePayload),
             new[] { typeof(NetPeer), typeof(NetPeer), typeof(byte[]) }))

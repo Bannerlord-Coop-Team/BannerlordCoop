@@ -1,4 +1,6 @@
-﻿using System.Linq;
+﻿using Common.Logging;
+using Serilog;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Map;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -9,17 +11,24 @@ namespace GameInterface.Services.MapEvents;
 
 internal class FieldBattleMissionInitializer : IBattleMissionInitializer
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<FieldBattleMissionInitializer>();
+
     public int Priority => 0;
 
     public bool CanHandle(MapEvent mapEvent) => true;
 
-    public MissionInitializerRecord Create(MapEvent battle, int randomTerrainSeed, AtmosphereInfo atmosphereOnCampaign)
+    public MissionInitializerRecord Create(MapEvent battle, int randomTerrainSeed, AtmosphereInfo atmosphereOnCampaign,
+        MapPatchData? requesterMapPatch)
     {
         bool isNavalEncounter = battle.IsNavalMapEvent;
         CampaignVec2 position = battle.Position;
 
         IMapScene mapSceneWrapper = Campaign.Current.MapSceneWrapper;
-        MapPatchData mapPatchAtPosition = mapSceneWrapper.GetMapPatchAtPosition(position);
+        MapPatchData? chosenMapPatch = ChooseMapPatch(mapSceneWrapper.GetMapPatchAtPosition(position), requesterMapPatch);
+        if (chosenMapPatch == null)
+            Logger.Warning("[BattleSync] No map patch from the requester of battle {MapEventId}, so the server's empty map patch picks its scene",
+                battle.StringId);
+        MapPatchData mapPatchAtPosition = chosenMapPatch ?? default;
 
         string battleScene = GetBattleSceneForMapPatch(mapPatchAtPosition, position, isNavalEncounter);
         MissionInitializerRecord record = new MissionInitializerRecord(battleScene);
@@ -44,6 +53,12 @@ internal class FieldBattleMissionInitializer : IBattleMissionInitializer
 
         return record;
     }
+
+    /// <summary>
+    /// A default server patch (a dedicated server's map has no battle terrain index map) gives way to the requester's; null if it sent none.
+    /// </summary>
+    internal static MapPatchData? ChooseMapPatch(MapPatchData serverPatch, MapPatchData? requesterPatch) =>
+        serverPatch.Equals(default(MapPatchData)) ? requesterPatch : serverPatch;
 
     private static string GetBattleSceneForMapPatch(MapPatchData mapPatch, CampaignVec2 position, bool isNavalEncounter)
     {

@@ -475,7 +475,7 @@ public class ArmyOfPoachersTests : IDisposable
             var initializer = new PoachersBattleMissionInitializer();
             Assert.True(initializer.CanHandle(battle));
 
-            var record = initializer.Create(battle, 7, default);
+            var record = initializer.Create(battle, 7, default, null);
 
             Assert.Equal("test_village_center", record.SceneName);
             Assert.Equal("land_raid", record.SceneLevels);
