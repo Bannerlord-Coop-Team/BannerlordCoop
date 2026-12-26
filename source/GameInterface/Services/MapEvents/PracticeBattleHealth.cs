@@ -77,6 +77,9 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
             }
         }
 
+        // On a load the sync patches, which count the wounded again after such a change, are not active yet.
+        roster.InitializeCachedData();
+
         // Last, so a failed restore keeps its record for the next load.
         Records.Remove(party.MobileParty.StringId);
     }

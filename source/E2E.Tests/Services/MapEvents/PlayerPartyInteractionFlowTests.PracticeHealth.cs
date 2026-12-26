@@ -2,9 +2,11 @@
 using Common.Network.Messages;
 using Common.Serialization;
 using Coop.Api.Messaging;
+using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using GameInterface.CoopSessionData;
 using GameInterface.CoopSessionData.Save.Data;
+using GameInterface.Policies;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Leave;
@@ -178,6 +180,35 @@ public partial class PlayerPartyInteractionFlowTests
 
         AssertBattleEnded(mapEventId);
         AssertHealthEverywhere(Before, troopId, players.InitiatorId, players.ResponderId);
+    }
+
+    [Fact]
+    public void HealthGivenBackBeforeTheServerRuns_AlsoLowersTheWoundedTotal()
+    {
+        var (partyId, _) = CreateBattlePlayers("Health");
+        var troopId = SeedHealth(partyId);
+        Server.Call(() => Server.Resolve<IPracticeBattleHealth>().Remember(Server.GetRegisteredObject<MobileParty>(partyId).Party));
+        Wound(troopId, partyId);
+
+        Server.Call(() =>
+        {
+            var roster = Server.GetRegisteredObject<MobileParty>(partyId).MemberRoster;
+            Assert.Equal(Beaten.WoundedTroops, roster.TotalWoundedRegulars);
+
+            // A load is repaired before the server runs, and until then the policy lets every original through.
+            var policy = (TestPolicy)Server.Resolve<ISyncPolicy>();
+            policy.AllowOriginals = true;
+            try
+            {
+                Server.Resolve<IPracticeBattleHealth>().GiveBackAll();
+            }
+            finally
+            {
+                policy.AllowOriginals = false;
+            }
+
+            Assert.Equal(Before.WoundedTroops, roster.TotalWoundedRegulars);
+        });
     }
 
     private readonly record struct PartyHealth(int HeroHitPoints, int WoundedTroops);
