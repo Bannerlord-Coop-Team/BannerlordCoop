@@ -137,8 +137,8 @@ public class SiegeKingdomChangeTests : SiegeTestBase
     }
 
     /// <summary>
-    /// When a clan joins a kingdom in the battle, the game checks again whether each attacker may stay. Once the AI join
-    /// window had closed, that check removed every AI attacker from a siege a player defended (#5405).
+    /// When a clan joins a kingdom in the battle, the server and every client check again whether each attacker may stay.
+    /// Once the AI join window had closed, that check removed every AI attacker from a siege a player defended (#5405).
     /// </summary>
     [Fact]
     public void ClanSignsWithTheBesiegersKingdom_AiBesiegerStaysInTheAssaultClosedToAiJoins()
@@ -157,7 +157,8 @@ public class SiegeKingdomChangeTests : SiegeTestBase
             var besiegerKingdom = KingdomTestSetup.PutInNewKingdomAndActivate(besieger, latecomer);
             var defenderKingdom = KingdomTestSetup.PutInNewKingdomAndActivate(defender);
 
-            FactionManager.DeclareWar(besiegerKingdom, defenderKingdom);
+            // Unlike FactionManager.DeclareWar, this also reaches the clients.
+            DeclareWarAction.ApplyByDefault(besiegerKingdom, defenderKingdom);
 
             Assert.True(mapEvent.CanPartyJoinBattle(besieger.Party, BattleSideEnum.Attacker));
             Assert.True(mapEvent.CanPartyJoinBattle(latecomer.Party, BattleSideEnum.Attacker));
@@ -166,7 +167,7 @@ public class SiegeKingdomChangeTests : SiegeTestBase
         // The defender becomes a player only after the battle started, so no AI join window was opened and the battle is
         // now closed to AI joins, as if the window had run out.
         RegisterAsPlayerParty(PlayerControllerId, TestEnvironment.CreateRegisteredObject<Hero>(), battle.DefenderPartyId);
-        AttachDiplomaticHandler(new[] { Server });
+        AttachDiplomaticHandler(Clients.Append(Server).ToArray());
         Server.NetworkSentMessages.Clear();
 
         Server.Call(() =>

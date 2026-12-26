@@ -1,5 +1,4 @@
-﻿using Common;
-using Common.Util;
+﻿using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using System.Collections.Generic;
@@ -98,7 +97,6 @@ internal static class KingdomTestSetup
     /// </summary>
     public static Kingdom PutInNewKingdomAndActivate(params MobileParty[] parties)
     {
-        Assert.True(ModInformation.IsServer);
         var kingdom = Kingdom.CreateKingdom(Guid.NewGuid().ToString());
         foreach (var party in parties)
         {
