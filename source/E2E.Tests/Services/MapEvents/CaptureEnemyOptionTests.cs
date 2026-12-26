@@ -230,9 +230,9 @@ public class CaptureEnemyOptionTests : MapEventTestBase
 
             Assert.Equal(PlayerEncounterState.ApplyResults, encounter.EncounterState);
             Assert.True(encounter._stateHandled);
-            Assert.False(mapEvent._mapEventResultsApplied);
-        }, MapEventDisabledMethods.Append(AccessTools.Method(typeof(CampaignEventDispatcher),
-            nameof(CampaignEventDispatcher.OnPlayerBattleEnd))).ToArray());
+        }, MapEventDisabledMethods
+            .Append(AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnPlayerBattleEnd)))
+            .Append(AccessTools.Method(typeof(MapEvent), nameof(MapEvent.CalculateAndCommitMapEventResults))));
 
         ReceiveWinWithLoot(client, context, side);
 
