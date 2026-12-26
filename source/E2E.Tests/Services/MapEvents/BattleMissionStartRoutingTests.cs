@@ -27,12 +27,12 @@ public class BattleMissionStartRoutingTests
         objectManager.Setup(m => m.TryGetId(currentBattle, out currentId)).Returns(true);
 
         // Only a message addressed to the current battle's own instance id is routed to it...
-        Assert.True(BattleMissionStartHandler.MatchesMapEventId(
+        Assert.True(BattleMissionOpenHandler.MatchesMapEventId(
             objectManager.Object, currentBattle, "current-battle"));
         // ...a message carrying a previous or unrelated battle's id is dropped, so it cannot affect this mission.
-        Assert.False(BattleMissionStartHandler.MatchesMapEventId(
+        Assert.False(BattleMissionOpenHandler.MatchesMapEventId(
             objectManager.Object, currentBattle, "previous-battle"));
-        Assert.False(BattleMissionStartHandler.MatchesMapEventId(
+        Assert.False(BattleMissionOpenHandler.MatchesMapEventId(
             objectManager.Object, currentBattle, "unrelated-battle"));
     }
 
@@ -42,7 +42,7 @@ public class BattleMissionStartRoutingTests
         BattleSpawnGate.BeginBattle("battle-1");
         try
         {
-            BattleMissionStartHandler.UnwindSpawnGateAfterFailedOpen(spawnGateEngaged: true);
+            BattleMissionOpenHandler.UnwindSpawnGateAfterFailedOpen(spawnGateEngaged: true);
 
             Assert.False(BattleSpawnGate.IsCoopBattleActive);
         }
@@ -61,7 +61,7 @@ public class BattleMissionStartRoutingTests
     public void MissionStart_WoundedPlayerOnlyOpensStartItRequested(
         bool isPlayerWounded, string? localPartyId, string? woundedEntryPartyId, bool expected)
     {
-        Assert.Equal(expected, BattleMissionStartHandler.ShouldOpenBattleMission(
+        Assert.Equal(expected, BattleMissionOpenHandler.ShouldOpenBattleMission(
             isPlayerWounded, localPartyId, woundedEntryPartyId));
     }
 }
