@@ -4881,8 +4881,9 @@ public class VillageHostileActionTests : MapEventTestBase
 
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>());
         Assert.True(ServerBattleModeArbiter.IsMissionClaimed(raid.MapEventId));
-        var untold = Assert.Single(Server.InternalMessages.GetMessages<BattleJoinCancelled>()).ControllerId;
-        var told = untold == "PlayerOne" ? Clients.ElementAt(1) : Clients.First();
+        var told = Assert.Single(Clients, client => client.InternalMessages.GetMessages<NetworkStartAttackMission>().Any());
+        var untold = told == Clients.First() ? "PlayerTwo" : "PlayerOne";
+        Assert.Equal(untold, Assert.Single(Server.InternalMessages.GetMessages<BattleJoinCancelled>()).ControllerId);
 
         told.Call(() => told.Resolve<INetwork>().SendAll(new NetworkFieldBattleOpenRefused(raid.MapEventId)), MapEventDisabledMethods);
 

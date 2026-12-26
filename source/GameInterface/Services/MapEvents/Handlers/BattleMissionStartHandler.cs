@@ -209,8 +209,8 @@ internal class BattleMissionStartHandler : IHandler
                 }
 
                 // Server-authoritative mode gate: accept the live mission only if no auto-resolve simulation already
-                // owns this event. On reject, don't make the sides mission-ready or reply — the requesting client
-                // waits for NetworkStartAttackMission to open the mission, so it simply stays at the encounter menu.
+                // owns this event. On reject, don't make the sides mission-ready. The requester gets the refusal reply below
+                // and stays at the encounter menu.
                 operation = "claim mission mode";
                 if (!ServerBattleModeArbiter.TryClaimMission(payload.What.MapEventId, out isNewMissionClaim))
                 {
