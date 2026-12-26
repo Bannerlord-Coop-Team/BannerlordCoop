@@ -89,6 +89,7 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
             broker,
             Mock.Of<INetwork>(),
             missionManager,
+            new BattleJoinLedger(),
             Mock.Of<IObjectManager>(),
             playerManager,
             hostRegistry.Object,

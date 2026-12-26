@@ -78,6 +78,7 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
             broker,
             Mock.Of<INetwork>(),
             missionManager,
+            new BattleJoinLedger(),
             Mock.Of<IObjectManager>(),
             playerManager,
             hostRegistry.Object,

@@ -38,6 +38,7 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IMissionManager missionManager;
+    private readonly IBattleJoinLedger joinLedger;
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
     private readonly IBattleHostRegistry hostRegistry;
@@ -45,8 +46,6 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly IBattleTroopReserveBuilder reserveBuilder;
     private readonly IStalledMapEventResolver stalledMapEventResolver;
     private readonly IServerMapEventFinalizer mapEventFinalizer;
-    // In the order the server accepted them. Used on the game thread only.
-    private readonly List<PendingJoin> pendingJoins = new();
     private readonly Dictionary<string, DateTime> conclusionRetries = new();
     // When each kept host's battle stops waiting for members that never match its report (Q7).
     private readonly Dictionary<string, DateTime> keptHostDeadlines = new();
@@ -61,6 +60,7 @@ public class ServerBattleCompletionHandler : IHandler
         IMessageBroker messageBroker,
         INetwork network,
         IMissionManager missionManager,
+        IBattleJoinLedger joinLedger,
         IObjectManager objectManager,
         IPlayerManager playerManager,
         IBattleHostRegistry hostRegistry,
@@ -72,6 +72,7 @@ public class ServerBattleCompletionHandler : IHandler
         this.messageBroker = messageBroker;
         this.network = network;
         this.missionManager = missionManager;
+        this.joinLedger = joinLedger;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.hostRegistry = hostRegistry;
@@ -142,7 +143,7 @@ public class ServerBattleCompletionHandler : IHandler
         if (!IsSupportedBattleResult(instanceId, result.BattleState))
             return;
 
-        bool canConclude = !HasJoins(instanceId);
+        bool canConclude = !joinLedger.HasJoins(instanceId);
         bool isCurrentHostResult =
             currentMembers.Contains(controllerId) &&
             controllerId == assignment.HostControllerId &&
@@ -188,7 +189,7 @@ public class ServerBattleCompletionHandler : IHandler
         var departure = payload.What;
         RunSerialized(() =>
         {
-            RemoveJoins(departure.InstanceId, departure.ControllerId);
+            joinLedger.RemoveJoins(departure.InstanceId, departure.ControllerId);
             completionTracker.MemberDeparted(departure.InstanceId, departure.ControllerId);
             RecheckBattle(departure.InstanceId);
         });
@@ -223,7 +224,7 @@ public class ServerBattleCompletionHandler : IHandler
     // The claim doesn't wait for a player who only joined the battle, but the conclusion does.
     private void ReleaseVacatedMission(string instanceId)
     {
-        if (!missionManager.TryGetControllers(instanceId, out _) && !IsAnyoneLoading(instanceId))
+        if (!missionManager.TryGetControllers(instanceId, out _) && !joinLedger.IsAnyoneLoading(instanceId))
             messageBroker.Publish(this, new BattleMissionVacated(instanceId));
     }
 
@@ -231,7 +232,7 @@ public class ServerBattleCompletionHandler : IHandler
     // holding both while an accepted join has not entered yet.
     private void TryConcludeReportedBattle(string instanceId)
     {
-        bool hasPendingJoiners = HasJoins(instanceId);
+        bool hasPendingJoiners = joinLedger.HasJoins(instanceId);
         if (!missionManager.TryGetControllers(instanceId, out var currentMembers))
         {
             if (hasPendingJoiners)
@@ -355,7 +356,7 @@ public class ServerBattleCompletionHandler : IHandler
                 return;
             }
 
-            AddJoin(new PendingJoin(
+            joinLedger.AddJoin(new PendingJoin(
                 reservation.InstanceId,
                 reservation.ControllerId,
                 reservation.ReservationId,
@@ -370,7 +371,7 @@ public class ServerBattleCompletionHandler : IHandler
         var cancellation = payload.What;
         RunSerialized(() =>
         {
-            RemoveJoins(cancellation.InstanceId, cancellation.ControllerId, cancellation.ReservationId);
+            joinLedger.RemoveJoins(cancellation.InstanceId, cancellation.ControllerId, cancellation.ReservationId);
             RecheckBattle(cancellation.InstanceId);
         });
     }
@@ -387,7 +388,7 @@ public class ServerBattleCompletionHandler : IHandler
 
         RunSerialized(() =>
         {
-            int released = RemoveRefusedJoins(mapEventId, controllerId, peer);
+            int released = joinLedger.RemoveRefusedJoins(mapEventId, controllerId, peer);
             if (released == 0)
             {
                 // The reservation already expired or the player entered, so there is nothing left to release.
@@ -415,7 +416,7 @@ public class ServerBattleCompletionHandler : IHandler
             // A new instance of the map event must not inherit the kept-host deadline of the one that emptied.
             if (entry.IsFirstMember)
                 keptHostDeadlines.Remove(entry.InstanceId);
-            RemoveJoins(entry.InstanceId, entry.ControllerId);
+            joinLedger.RemoveJoins(entry.InstanceId, entry.ControllerId);
             // Keep campaign objects alive until the entrant's loaded mission reports its own result.
         });
     }
@@ -425,7 +426,7 @@ public class ServerBattleCompletionHandler : IHandler
         var peer = payload.What.PlayerId;
         RunSerialized(() =>
         {
-            foreach (var instanceId in RemoveJoinsOf(peer).Select(join => join.InstanceId).Distinct())
+            foreach (var instanceId in joinLedger.RemoveJoinsOf(peer).Select(join => join.InstanceId).Distinct())
                 RecheckBattle(instanceId);
         });
     }
@@ -438,7 +439,7 @@ public class ServerBattleCompletionHandler : IHandler
             if (!objectManager.TryGetId(mapEvent, out var mapEventId))
                 return;
 
-            var joinerPeers = GetJoiningPeers(mapEventId);
+            var joinerPeers = joinLedger.GetJoiningPeers(mapEventId);
             ForgetConclusionState(mapEventId);
             // Membership only changes on the game thread, so the members read here are the ones the fence checks.
             bool hasMembers = missionManager.TryGetControllers(mapEventId, out var members);
@@ -516,7 +517,7 @@ public class ServerBattleCompletionHandler : IHandler
         RunSerialized(() =>
         {
             var now = DateTime.UtcNow;
-            var expired = RemoveExpiredJoins(now);
+            var expired = joinLedger.RemoveExpiredJoins(now);
             foreach (var join in expired)
             {
                 Logger.Warning("Battle join reservation for {Controller} in {Instance} expired after {Timeout}",
@@ -594,51 +595,6 @@ public class ServerBattleCompletionHandler : IHandler
         conclusionRetries[instanceId] = DateTime.UtcNow + ConclusionRetryDelay;
     }
 
-    private void AddJoin(PendingJoin join) => pendingJoins.Add(join);
-
-    private bool HasJoins(string instanceId) => pendingJoins.Any(join => join.InstanceId == instanceId);
-
-    // A player who joined the battle but still stands in the encounter menu is pending without loading.
-    private bool IsAnyoneLoading(string instanceId) =>
-        pendingJoins.Any(join => join.InstanceId == instanceId && join.EntersMission);
-
-    private List<NetPeer> GetJoiningPeers(string instanceId) =>
-        pendingJoins.Where(join => join.InstanceId == instanceId).Select(join => join.Peer).ToList();
-
-    // Without a reservation id it removes all of the player's joins for the battle.
-    private void RemoveJoins(string instanceId, string controllerId, Guid reservationId = default) =>
-        RemoveWhere(join => join.InstanceId == instanceId && join.ControllerId == controllerId &&
-            (reservationId == Guid.Empty || join.ReservationId == reservationId));
-
-    // Only joins made through the sending peer, so a refusal never releases a join another connection holds.
-    // A refusal answers one start, so it takes back at most the oldest one: a newer start may still load.
-    private int RemoveRefusedJoins(string instanceId, string controllerId, NetPeer peer)
-    {
-        var ownJoins = pendingJoins
-            .Where(join => join.InstanceId == instanceId && join.ControllerId == controllerId && ReferenceEquals(join.Peer, peer))
-            .ToList();
-        var refused = ownJoins.Where(join => !join.EntersMission)
-            .Concat(ownJoins.Where(join => join.EntersMission).Take(1))
-            .ToList();
-        foreach (var join in refused)
-            pendingJoins.Remove(join);
-
-        return refused.Count;
-    }
-
-    private List<PendingJoin> RemoveJoinsOf(NetPeer peer) => RemoveWhere(join => ReferenceEquals(join.Peer, peer));
-
-    private List<PendingJoin> RemoveExpiredJoins(DateTime now) => RemoveWhere(join => now >= join.ExpiresUtc);
-
-    private void ForgetJoins(string instanceId) => RemoveWhere(join => join.InstanceId == instanceId);
-
-    private List<PendingJoin> RemoveWhere(Predicate<PendingJoin> match)
-    {
-        var removed = pendingJoins.FindAll(match);
-        pendingJoins.RemoveAll(match);
-        return removed;
-    }
-
     private void PublishConclusion(string instanceId, int memberCount, BattleState concludedState, int hostEpoch)
     {
         Logger.Information("All {Count} mission member(s) reconciled {State} for battle {Instance}; concluding at host epoch {Epoch}",
@@ -696,15 +652,10 @@ public class ServerBattleCompletionHandler : IHandler
     {
         conclusionRetries.Remove(mapEventId);
         keptHostDeadlines.Remove(mapEventId);
-        ForgetJoins(mapEventId);
+        joinLedger.ForgetJoins(mapEventId);
     }
 
     // Keep membership signals, host changes, and result decisions on one FIFO queue.
     private static void RunSerialized(Action action, [CallerMemberName] string context = null)
         => GameThread.RunSafe(action, context: context);
-
-    // An accepted join whose player hasn't entered the mission yet. One who only joined the battle still stands in the
-    // encounter menu and isn't loading into it.
-    private record struct PendingJoin(string InstanceId, string ControllerId, Guid ReservationId, NetPeer Peer,
-        DateTime ExpiresUtc, bool EntersMission);
 }
