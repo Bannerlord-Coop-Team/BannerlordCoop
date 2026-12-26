@@ -194,12 +194,19 @@ E2E.Tests.Services.MapEvents.MapEventRobustnessPatchesTests	0.91
 E2E.Tests.Services.MapEvents.MapEventSideLifetimeTests	1.03
 E2E.Tests.Services.MapEvents.MapEventUpdateAuthorityTests	0.95
 E2E.Tests.Services.MapEvents.PlayerEncounterVictoryTests	1.07
+E2E.Tests.Services.MapEvents.PlayerPartyHostileDemandTests	1.01
 E2E.Tests.Services.MapEvents.PlayerPartyInteractionFlowTests	1.01
+E2E.Tests.Services.MapEvents.PlayerPartyNpcBarterTests	1.01
+E2E.Tests.Services.MapEvents.PlayerPartyServiceTests	1.01
+E2E.Tests.Services.MapEvents.PlayerPartySiegeTests	1.01
+E2E.Tests.Services.MapEvents.PlayerPartyTradeTests	1.01
 E2E.Tests.Services.MapEvents.RejectedEncounterRecoveryTests	0.96
 E2E.Tests.Services.MapEvents.SiegeDefenderVictoryLootTests	1.19
 E2E.Tests.Services.MapEvents.SiegeDefenseSideTests	0.94
 E2E.Tests.Services.MapEvents.StalledMapEventTests	1.09
 E2E.Tests.Services.MapTracks.MapTrackFactionTests	0.89
+E2E.Tests.Services.Missions.ActionEquipmentAmmoTests	1.69
+E2E.Tests.Services.Missions.ActionEquipmentLiveMatchTests	1.69
 E2E.Tests.Services.Missions.ActionEquipmentSyncTests	1.69
 E2E.Tests.Services.Missions.AgentActionPacketSerializationTests	0.42
 E2E.Tests.Services.Missions.AgentDataNavalDeckWireTests	0.13
@@ -316,6 +323,7 @@ E2E.Tests.Services.Missions.NetworkMissionJoinInfoSerializationTests	0.00
 E2E.Tests.Services.Missions.NonHostDisconnectAuthorityTests	1.33
 E2E.Tests.Services.Missions.PartyIdentityTests	1.12
 E2E.Tests.Services.Missions.PilotSeatPatchRegistrationTests	0.62
+E2E.Tests.Services.Missions.PilotSeatSyncTests	1.69
 E2E.Tests.Services.Missions.RapidGuardTransitionSyncTests	1.33
 E2E.Tests.Services.Missions.ReinforcementFielderMigrationReserveTests	1.40
 E2E.Tests.Services.Missions.ReinforcementFormationOrderTests	0.40

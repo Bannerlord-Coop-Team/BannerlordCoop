@@ -16,11 +16,15 @@ using Missions.Agents.Packets;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Missions;
 
-public partial class ActionEquipmentSyncTests
+/// <summary>Checks ammunition changes, refills and replay.</summary>
+public class ActionEquipmentAmmoTests : AgentActionTestBase
 {
+    public ActionEquipmentAmmoTests(ITestOutputHelper output) : base(output) { }
+
     [Fact]
     public void ArcherAmmoBurst_SplitsActionPacketsToFitOneDatagram()
     {

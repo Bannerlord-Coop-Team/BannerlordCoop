@@ -5,12 +5,15 @@ using Missions.Agents.Packets;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Missions;
 
-// #4492: the poll compares the stored equipment with the live agent instead of capturing it every frame.
-public partial class ActionEquipmentSyncTests
+/// <summary>#4492: the poll compares stored equipment with the live agent instead of capturing it every frame.</summary>
+public class ActionEquipmentLiveMatchTests : AgentActionTestBase
 {
+    public ActionEquipmentLiveMatchTests(ITestOutputHelper output) : base(output) { }
+
     // Mutation name, and whether TryCapture would see a different loadout afterwards.
     public static IEnumerable<object[]> LiveLoadoutMutations => new[]
     {
