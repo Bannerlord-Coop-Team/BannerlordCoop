@@ -2253,7 +2253,8 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         });
     }
 
-    // A fresh join can also trigger cleanup if the previous departure was missed.
+    // Despawns and deregisters another controller's agents. Join, leave and disconnect can all call it
+    // for one controller, so it must stay safe to repeat.
     private void RemoveControllerParty(string controllerId, string reason)
     {
         if (string.IsNullOrEmpty(controllerId)) return;
