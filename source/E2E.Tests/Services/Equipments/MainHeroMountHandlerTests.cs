@@ -6,6 +6,7 @@ using E2E.Tests.Services.MapEvents;
 using GameInterface.Services.Equipments.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using HarmonyLib;
 using SandBox.Missions.MissionLogics;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -144,11 +145,14 @@ public class MainHeroMountHandlerTests : MapEventTestBase
                 Assert.False(client.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out _));
                 var hero = client.GetRegisteredObject<Hero>(heroId);
                 Game.Current.PlayerTroop = hero.CharacterObject;
-                // A horse that is already lame is always lost, whatever the roll.
+                // A horse that is already lame is always lost, whatever the roll. Only an allowed thread may name an object.
                 var lame = ObjectHelper.SkipConstructor<ItemModifier>();
-                lame.StringId = MainHeroMountKilled.LameHorseModifierId;
                 using (new AllowedThread())
+                {
+                    lame.StringId = MainHeroMountKilled.LameHorseModifierId;
                     hero.BattleEquipment[EquipmentIndex.Horse] = new EquipmentElement(client.GetRegisteredObject<ItemObject>(horseId), lame);
+                }
+                Assert.Equal(MainHeroMountKilled.LameHorseModifierId, hero.BattleEquipment[EquipmentIndex.Horse].ItemModifier.StringId);
                 var horse = fixture.CreateMission(client).SpawnMount();
                 Assert.True(AgentMirror.TryGet(horse, out var mirror));
                 NativeAgentFields.Back(horse, mirror);
@@ -156,7 +160,7 @@ public class MainHeroMountHandlerTests : MapEventTestBase
                 logic._mainHeroMountAgent = horse;
 
                 logic.OnAgentRemoved(horse, null, AgentState.Killed, default);
-            }, MapEventDisabledMethods);
+            }, MapEventDisabledMethods.Append(AccessTools.Method(typeof(MBInformationManager), nameof(MBInformationManager.AddQuickInformation))));
             return client.InternalMessages.GetMessages<MainHeroMountKilled>().Count();
         }
 

@@ -42,6 +42,22 @@ public partial class PlayerPartyPracticeTests
         });
     }
 
+    // Its players can all have left before the server ends it.
+    [Fact]
+    public void PracticeBattleWithoutAPlayer_IsStillClosedToAiJoins_WhileAnAiBattleIsOpen()
+    {
+        var practice = CreateServerMapEvent();
+        var ordinary = CreateServerMapEvent();
+        MarkPracticeBattle(Server, practice.MapEventId);
+
+        Server.Call(() =>
+        {
+            Assert.False(Server.GetRegisteredObject<MapEvent>(practice.MapEventId).ContainsPlayerParty());
+            Assert.True(InteractionPatches.IsClosedToAiJoins(Server.GetRegisteredObject<MapEvent>(practice.MapEventId)));
+            Assert.False(InteractionPatches.IsClosedToAiJoins(Server.GetRegisteredObject<MapEvent>(ordinary.MapEventId)));
+        });
+    }
+
     [Fact]
     public void AiWalkingIn_IsRefusedByPracticeBattle_ButJoinsOrdinaryPlayerBattle()
     {
