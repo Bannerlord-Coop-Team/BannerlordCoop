@@ -878,7 +878,9 @@ internal class BattleHostHandler : IHandler
             // Told of an empty side while loading, a player would start without enemies if the host leaves before they get in.
             bool isMissionReady = player.ControllerId == assignment.HostControllerId
                 || assignment.SuccessorControllerIds.Contains(player.ControllerId);
-            SendOwnedReserves(mapEventId, mapEvent, peer, player.ControllerId, includeEmptySides: isMissionReady);
+            // A returning player waits for the host's last troop count, or troops the host already fielded come twice.
+            if (!TryDeferToPendingReturn(mapEventId, player.ControllerId, peer, isMissionReady))
+                SendOwnedReserves(mapEventId, mapEvent, peer, player.ControllerId, includeEmptySides: isMissionReady);
         }
     }
 

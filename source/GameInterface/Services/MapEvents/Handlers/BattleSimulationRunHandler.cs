@@ -265,7 +265,8 @@ internal class BattleSimulationRunHandler : IHandler
     }
 
     /// <summary>
-    /// Cancels an unfinished simulation for the client pacing it and retreats: a side leader finalizes the event, a joiner leaves it.
+    /// Cancels an unfinished simulation for the client pacing it and retreats: a joiner leaves the event, and a side leader
+    /// finalizes it unless a teammate is fighting in its mission.
     /// </summary>
     private void Handle_NetworkCancelBattleSimulation(MessagePayload<NetworkCancelBattleSimulation> payload)
     {
@@ -1000,10 +1001,10 @@ internal class BattleSimulationRunHandler : IHandler
             return false;
 
         network.SendAll(new NetworkBattleSimulationCancelled(mapEventId));
-        if (missionMembership?.IsInstanceOccupied(mapEventId) == true)
-            missionClaim.TryRetake(mapEventId);
-        else
+        if (missionMembership?.IsInstanceOccupied(mapEventId) != true)
             network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
+        else if (!missionClaim.TryRetake(mapEventId))
+            Logger.Warning("Could not lock battle {MapEventId} for the player fighting in its mission after the simulation was stopped", mapEventId);
         return true;
     }
 
