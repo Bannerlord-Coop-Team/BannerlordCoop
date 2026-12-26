@@ -60,32 +60,6 @@ public partial class PlayerPartyPracticeTests
         StartPracticeBattle(players);
     }
 
-    // The cleanup of an ended battle can let a party go without giving its health back, so its record is still open.
-    [Fact]
-    public void RecordOfAnEarlierPracticeBattle_SurvivesAFailedStart_AndIsGivenBackAfterTheNextBattle()
-    {
-        var players = CreateBattlePlayers("Health");
-        var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
-        Server.Call(() => Server.Resolve<IPracticeBattleHealth>().Remember(Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party));
-        SetHealth(new PartyHealth(HeroHitPoints: 40, WoundedTroops: 4), troopId, new[] { players.InitiatorId });
-
-        using (var failingStart = new FailingStart(FailedStep.CommitIsAborted))
-        {
-            failingStart.Install();
-            Server.Call(() => Assert.Null(Server.Resolve<IPracticeBattleService>().Start(
-                Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party,
-                Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party)), MapEventDisabledMethods);
-            Assert.True(FailingStart.ReachedStep);
-        }
-        TestEnvironment.PumpAndFlush();
-        AssertHealthRecords(players.InitiatorId);
-
-        LeaveAsLeader(StartPracticeBattle(players));
-
-        AssertHealthEverywhere(Before, troopId, players.InitiatorId, players.ResponderId);
-        AssertHealthRecords();
-    }
-
     private void SetServerTime(TimeControlEnum mode) => Server.Call(() =>
     {
         var time = Server.Resolve<ITimeControlInterface>();

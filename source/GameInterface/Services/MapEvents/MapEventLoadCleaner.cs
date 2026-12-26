@@ -288,6 +288,9 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
 
         foreach (var party in released)
         {
+            // A party its side didn't list left without the normal removal, which gives the health back after practice.
+            practiceBattleHealth.GiveBack(party);
+
             var mobileParty = party.MobileParty;
             if (mobileParty != null && mobileParty.IsActive && !mobileParty.IsPlayerParty())
                 mobileParty.ResetNavigationToHold();

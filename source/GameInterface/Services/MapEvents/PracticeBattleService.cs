@@ -65,11 +65,6 @@ internal sealed class PracticeBattleService : IPracticeBattleService
     {
         if (GetPracticeRefusal(initiatorParty, responderParty) != PracticeBattleRefusal.None) return null;
 
-        // A party can still hold the record of an earlier battle, because a broken link to an ended battle is cleared without
-        // giving the health back. That record isn't this start's to drop.
-        var partiesWithoutRecord = WithAttachedParties(initiatorParty).Concat(WithAttachedParties(responderParty))
-            .Where(party => !practiceBattleHealth.HasRecord(party))
-            .ToList();
         try
         {
             // Marked before its parties join, so its join refusals and the reinforcement check apply from its start.
@@ -82,8 +77,10 @@ internal sealed class PracticeBattleService : IPracticeBattleService
         finally
         {
             // A failed start lets its parties go without the normal removal, which would have ended their records.
-            foreach (var party in partiesWithoutRecord.Where(party => party.MapEventSide == null))
-                practiceBattleHealth.Forget(party);
+            foreach (var party in WithAttachedParties(initiatorParty).Concat(WithAttachedParties(responderParty)))
+            {
+                if (party.MapEventSide == null) practiceBattleHealth.Forget(party);
+            }
         }
     }
 

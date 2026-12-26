@@ -271,6 +271,32 @@ public partial class PlayerPartyPracticeTests
         AssertHealthRecords();
     }
 
+    // The server's cleanup of a battle that broke while it ended, also behind the unstuck command.
+    [Fact]
+    public void PartyItsEndedPracticeBattleNoLongerLists_GetsItsHealthBackWhenReleased()
+    {
+        var players = CreateBattlePlayers("Health");
+        var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
+        var mapEventId = StartPracticeBattle(players);
+        Wound(troopId, players.InitiatorId, players.ResponderId);
+
+        Server.Call(() =>
+        {
+            var responder = Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party;
+            Assert.Equal(1, responder.MapEventSide._battleParties.RemoveAll(entry => entry.Party == responder));
+            Server.GetRegisteredObject<MapEvent>(mapEventId).State = MapEventState.WaitingRemoval;
+
+            var (releasedParties, failedMapEventIds) = Server.Resolve<IMapEventLoadCleaner>().ReleaseEndedMapEventLinks();
+
+            Assert.Contains(responder, releasedParties);
+            Assert.Empty(failedMapEventIds);
+        }, JoinDisabledMethods);
+        TestEnvironment.PumpAndFlush();
+
+        AssertHealthEverywhere(Before, troopId, players.InitiatorId, players.ResponderId);
+        AssertHealthRecords();
+    }
+
     [Fact]
     public void JoinerWhoseHealthCannotBeRecorded_StaysOutside_AndCanJoinTheNextTime()
     {
