@@ -8,7 +8,6 @@ using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.Hideouts;
 using GameInterface.Services.Hideouts.Handlers;
 using GameInterface.Services.MapEvents.Logging;
-using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Patches;
@@ -364,13 +363,6 @@ internal class BattleMissionStartHandler : IHandler
                     missionInitiators.TryAdd(payload.What.MapEventId, initiatingPartyId);
 
                 operation = "send mission start";
-                // A returning player can get the start before the marks sent after their catch-up, and the mission reads the
-                // mark once, as it opens.
-                if (PracticeBattles.IsPracticeBattle(mapEvent))
-                {
-                    foreach (var participant in participants)
-                        network.Send(participant.Peer, new NetworkPracticeBattleMarked(payload.What.MapEventId));
-                }
                 SendMissionStart(participants, missionStartMessage);
 
                 // Claim the event for the mission mode on every client, so one still sitting at the encounter menu

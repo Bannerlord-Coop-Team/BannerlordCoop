@@ -6,6 +6,7 @@ using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEventParties;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.Party.Data;
@@ -97,7 +98,11 @@ public abstract class MapEventTestBase : IDisposable
             new[] { typeof(NetPeer), typeof(NetPeer), typeof(byte[]) }))
         .ToList();
 
-    public virtual void Dispose() => TestEnvironment.Dispose();
+    public virtual void Dispose()
+    {
+        BattleSpawnGate.EndBattle();
+        TestEnvironment.Dispose();
+    }
 
     /// <summary>
     /// Creates and registers a <see cref="MapEvent"/> on the server with two <see cref="MobileParty"/>
@@ -451,6 +456,13 @@ public abstract class MapEventTestBase : IDisposable
 
         Assert.Contains(mapEventParty, side.Parties);
     }
+
+    /// <summary>Puts the client in the battle's mission without opening one. The test's dispose closes it.</summary>
+    protected static void EnterMission(EnvironmentInstance client, string mapEventId) => client.Call(() =>
+    {
+        BattleSpawnGate.BeginBattle(mapEventId);
+        client.Resolve<IPracticeBattleRegistry>().EnterMission(client.GetRegisteredObject<MapEvent>(mapEventId));
+    });
 
     // ------------------------------------------------------------------
     // Player party / hero designation

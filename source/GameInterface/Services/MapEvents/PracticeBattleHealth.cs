@@ -108,17 +108,3 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
         return false;
     }
 }
-
-/// <summary>The practice health for code that can't take it as a dependency, such as Harmony patches.</summary>
-internal static class PracticeBattleHealthAccess
-{
-    internal static void Remember(PartyBase party)
-    {
-        if (ContainerProvider.TryResolve<IPracticeBattleHealth>(out var health)) health.Remember(party);
-    }
-
-    internal static void GiveBack(PartyBase party)
-    {
-        if (ContainerProvider.TryResolve<IPracticeBattleHealth>(out var health)) health.GiveBack(party);
-    }
-}

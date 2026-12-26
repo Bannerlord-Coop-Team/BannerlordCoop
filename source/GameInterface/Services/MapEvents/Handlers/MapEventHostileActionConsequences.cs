@@ -37,7 +37,7 @@ internal static class MapEventHostileActionConsequences
                 return;
 
             // Both players agreed to a practice battle, so attacking in it is no hostile action.
-            if (PracticeBattles.IsPracticeBattle(mapEvent))
+            if (PracticeBattles.IsPractice(mapEvent))
                 return;
 
             var defenderParty = mapEvent.GetLeaderParty(attackerParty.OpponentSide);

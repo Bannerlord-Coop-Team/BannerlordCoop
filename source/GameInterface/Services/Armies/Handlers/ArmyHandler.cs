@@ -32,13 +32,16 @@ public class ArmyHandler : IHandler
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
+    private readonly IPracticeBattleRegistry practiceBattles;
 
-    public ArmyHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager, IPlayerManager playerManager)
+    public ArmyHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager, IPlayerManager playerManager,
+        IPracticeBattleRegistry practiceBattles)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
+        this.practiceBattles = practiceBattles;
 
         messageBroker.Subscribe<MobilePartyInArmyAdded>(HandleAddMobilePartyInArmy);
         messageBroker.Subscribe<NetworkAddMobilePartyInArmy>(HandleChangeAddMobilePartyInArmy);
@@ -100,7 +103,7 @@ public class ArmyHandler : IHandler
 
             // A player who picked "Join army" as its leader's practice battle started stays out of the army. Only the
             // requesting client added the party, so only it is told to take it out again.
-            if (ModInformation.IsServer && mobileParty.IsPlayerParty() && PracticeBattles.IsPracticeBattle(army.LeaderParty?.MapEvent))
+            if (ModInformation.IsServer && mobileParty.IsPlayerParty() && practiceBattles.IsPractice(army.LeaderParty?.MapEvent))
             {
                 Logger.Warning("Refusing {PartyId} joining army {ArmyId}: its leader is in a practice battle", obj.MobilePartyId, obj.ArmyId);
                 if (payload.Who is NetPeer requestingPeer)

@@ -451,7 +451,7 @@ internal class MapEventPatches
             return;
         }
 
-        var isPractice = PracticeBattles.IsPracticeBattle(__instance);
+        var isPractice = PracticeBattles.IsPractice(__instance);
         __state = RemoveParties(__instance, party => isPractice || tracker.IsRetreated(__instance, party.Party));
     }
 
@@ -602,7 +602,7 @@ internal class MapEventPatches
 
         // Native rounds kill troops, so they never resolve a practice battle its players left: the server tries to end it
         // with no winner, and a failed attempt waits for the next update.
-        if (PracticeBattles.IsPracticeBattle(__instance))
+        if (PracticeBattles.IsPractice(__instance))
         {
             if (!ContainerProvider.TryResolve<IServerMapEventFinalizer>(out var finalizer) || !finalizer.TryFinalize(__instance))
                 Logger.Error("Could not end an abandoned practice battle; it waits for its next update");
@@ -852,7 +852,7 @@ internal class InteractionPatches
 
         // After a war, peace or clan change the game runs this check for every attacker, on clients too. A practice
         // battle's sides aren't at war, so its AI parties would fail it and be thrown out.
-        if (party?.MapEvent == __instance && PracticeBattles.IsPracticeBattle(__instance))
+        if (party?.MapEvent == __instance && PracticeBattles.IsPractice(__instance))
         {
             __result = true;
             return;
@@ -881,7 +881,7 @@ internal class InteractionPatches
             return false;
 
         // A practice battle takes no AI joins from its start.
-        if (PracticeBattles.IsPracticeBattle(mapEvent))
+        if (PracticeBattles.IsPractice(mapEvent))
             return true;
 
         // A raid's looting phase stays open to AI defenders, while its battles respect the join window.

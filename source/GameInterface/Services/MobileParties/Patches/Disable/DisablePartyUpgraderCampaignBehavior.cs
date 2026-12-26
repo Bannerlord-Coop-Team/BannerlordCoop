@@ -1,12 +1,10 @@
 ﻿using Common;
-using GameInterface.Services.MapEvents;
 using GameInterface.Services.MobileParties.Extensions;
 using HarmonyLib;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
-using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 
@@ -22,11 +20,6 @@ internal class DisablePartyUpgraderCampaignBehavior
 [HarmonyPatch(typeof(PartyUpgraderCampaignBehavior))]
 internal class PartyUpgraderCampaignBehaviorPatches
 {
-    // This listener spends an AI lord's gold on upgrades after a battle, which a practice battle must not trigger.
-    [HarmonyPatch(nameof(PartyUpgraderCampaignBehavior.MapEventEnded))]
-    [HarmonyPrefix]
-    private static bool MapEventEndedPrefix(MapEvent mapEvent) => !PracticeBattles.IsPracticeBattle(mapEvent);
-
     [HarmonyPatch(nameof(PartyUpgraderCampaignBehavior.UpgradeReadyTroops))]
     [HarmonyPrefix]
     public static bool UpgradeReadyTroopsPrefix(PartyUpgraderCampaignBehavior __instance, PartyBase party)

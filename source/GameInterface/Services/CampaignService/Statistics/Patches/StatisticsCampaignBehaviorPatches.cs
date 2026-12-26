@@ -86,7 +86,7 @@ internal class StatisticsCampaignBehaviorPatches
     public static bool OnMapEventEndPrefix(MapEvent mapEvent)
     {
         // A practice battle counts as no win or loss.
-        if (PracticeBattles.IsPracticeBattle(mapEvent)) return false;
+        if (PracticeBattles.IsPractice(mapEvent)) return false;
 
         if (TryGetServerStatistics(out var statistics)) statistics.OnMapEventEnded(mapEvent);
         return false;
@@ -168,7 +168,7 @@ internal class StatisticsCampaignBehaviorPatches
         if (ModInformation.IsServer) return false;
 
         // Knockouts in a practice battle count for nobody, also when the server ended the battle before this mission closed.
-        if (BattleSpawnGate.IsPracticeBattleActive) return false;
+        if (PracticeBattles.IsInPracticeMission) return false;
 
         if (!ContainerProvider.TryResolve<IStatisticsCampaignBehaviorInterface>(out var statistics)) return false;
 

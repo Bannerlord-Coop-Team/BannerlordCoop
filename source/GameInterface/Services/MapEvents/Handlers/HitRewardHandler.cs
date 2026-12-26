@@ -27,6 +27,7 @@ public class HitRewardHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
+    private readonly IPracticeBattleRegistry practiceBattles;
     private readonly ISendCoalescer coalescer;
     private readonly HashSet<string> mapEventsMissingTracker = new HashSet<string>();
 
@@ -34,11 +35,13 @@ public class HitRewardHandler : IHandler
         IMessageBroker messageBroker,
         IObjectManager objectManager,
         INetwork network,
+        IPracticeBattleRegistry practiceBattles,
         ISendCoalescer coalescer = null)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.network = network;
+        this.practiceBattles = practiceBattles;
         this.coalescer = coalescer;
 
         messageBroker.Subscribe<TrackTroopForUpgrades>(Handle_TrackTroopForUpgrades);
@@ -116,7 +119,7 @@ public class HitRewardHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging<MobileParty>(data.PartyId, out var party)) return;
             if (!objectManager.TryGetObjectWithLogging<MapEvent>(data.MapEventId, out var mapEvent)) return;
             if (mapEvent.IsFinalized || party.MapEvent != mapEvent) return;
-            if (PracticeBattles.IsPracticeBattle(mapEvent)) return;
+            if (practiceBattles.IsPractice(mapEvent)) return;
 
             SkillLevelingManager.OnSurgeryApplied(party, data.SurgerySuccess, data.TroopTier);
         });
@@ -173,7 +176,7 @@ public class HitRewardHandler : IHandler
         GameThread.RunSafe(() =>
         {
             if (!objectManager.TryGetObjectWithLogging<MapEvent>(data.MapEventId, out var mapEvent)) return;
-            if (PracticeBattles.IsPracticeBattle(mapEvent)) return;
+            if (practiceBattles.IsPractice(mapEvent)) return;
 
             if (!objectManager.TryGetObjectWithLogging<CharacterObject>(data.AffectedCharacterId, out var affectedCharacter)) return;
             if (!objectManager.TryGetObjectWithLogging<CharacterObject>(data.AffectorCharacterId, out var affectorCharacter)) return;

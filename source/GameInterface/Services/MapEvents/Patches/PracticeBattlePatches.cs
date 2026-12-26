@@ -1,7 +1,10 @@
 ﻿using HarmonyLib;
 using SandBox.GameComponents;
-using TaleWorlds.CampaignSystem.Encounters;
+using System.Collections.Generic;
+using System.Reflection;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.GameComponents;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.MapEvents.Patches;
@@ -13,7 +16,7 @@ internal static class PracticeBattleKnockoutPatch
 {
     private static void Postfix(ref float __result)
     {
-        if (PracticeBattles.IsPracticeBattle(PlayerEncounter.Battle))
+        if (PracticeBattles.IsInPracticeMission)
             __result = 0f;
     }
 }
@@ -28,7 +31,31 @@ internal static class PracticeBattleNoHostileActionPatch
     private static void Postfix(PartyBase side1, PartyBase side2, ref bool __result)
     {
         var battle = side1?.MapEvent ?? side2?.MapEvent;
-        if ((side2?.MapEvent ?? battle) == battle && PracticeBattles.IsPracticeBattle(battle))
+        if ((side2?.MapEvent ?? battle) == battle && PracticeBattles.IsPractice(battle))
             __result = true;
     }
+}
+
+/// <summary>Skips every campaign listener that would reward, heal or count a battle, when a practice battle ends.</summary>
+[HarmonyPatch]
+internal static class PracticeBattleEndListenersPatch
+{
+    // Harmony stops the patching with an error when a listener here is not found.
+    private static IEnumerable<MethodBase> TargetMethods()
+    {
+        // Relations for a real win: Oratory, Warlord, a defended raid, helped villagers and caravans.
+        yield return AccessTools.Method(typeof(CharacterRelationCampaignBehavior), nameof(CharacterRelationCampaignBehavior.OnMapEventEnded));
+        // XP for the wounded and horses for the dead, with the right medicine perks.
+        yield return AccessTools.Method(typeof(CampaignBattleRecoveryBehavior), nameof(CampaignBattleRecoveryBehavior.OnMapEventEnded));
+        // The casualties of a war between the sides, which may start during a practice battle.
+        yield return AccessTools.Method(typeof(CampaignWarManagerBehavior), nameof(CampaignWarManagerBehavior.MapEventEnded));
+        // Both sides slower on the map after losses.
+        yield return AccessTools.Method(typeof(DisorganizedStateCampaignBehavior), nameof(DisorganizedStateCampaignBehavior.OnMapEventEnd));
+        // An AI lord's gold spent on upgrades.
+        yield return AccessTools.Method(typeof(PartyUpgraderCampaignBehavior), nameof(PartyUpgraderCampaignBehavior.MapEventEnded));
+        // Healing for the winner, who would end up healthier than before.
+        yield return AccessTools.Method(typeof(PartyHealCampaignBehavior), nameof(PartyHealCampaignBehavior.OnBattleEndCheckPerkEffects));
+    }
+
+    private static bool Prefix(MapEvent mapEvent) => !PracticeBattles.IsPractice(mapEvent);
 }

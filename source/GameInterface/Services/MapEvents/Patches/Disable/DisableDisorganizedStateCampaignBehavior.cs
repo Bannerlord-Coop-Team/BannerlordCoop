@@ -1,7 +1,6 @@
 ﻿using Common;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
-using TaleWorlds.CampaignSystem.MapEvents;
 
 namespace GameInterface.Services.MapEvents.Patches.Disable;
 
@@ -14,9 +13,4 @@ internal class DisableDisorganizedStateCampaignBehavior
     // Leaving it like this instead means any involved player parties become disorganized only when a MapEvent ends.
     [HarmonyPatch(nameof(DisorganizedStateCampaignBehavior.RegisterEvents))]
     static bool Prefix() => ModInformation.IsServer;
-
-    // This listener slows both sides down on the map after a battle that cost either of them troops.
-    [HarmonyPatch(nameof(DisorganizedStateCampaignBehavior.OnMapEventEnd))]
-    [HarmonyPrefix]
-    static bool OnMapEventEndPrefix(MapEvent mapEvent) => !PracticeBattles.IsPracticeBattle(mapEvent);
 }

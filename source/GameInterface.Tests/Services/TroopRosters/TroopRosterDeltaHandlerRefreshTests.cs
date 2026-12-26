@@ -90,6 +90,10 @@ public class TroopRosterDeltaHandlerRefreshTests
         {
         }
 
+        public void ReopenBattleMenu(TaleWorlds.CampaignSystem.MapEvents.MapEvent mapEvent)
+        {
+        }
+
         public void RefreshForRoster(TroopRoster roster)
         {
             RefreshedRoster = roster;

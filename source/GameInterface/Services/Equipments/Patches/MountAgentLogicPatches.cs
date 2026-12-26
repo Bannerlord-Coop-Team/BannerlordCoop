@@ -27,7 +27,7 @@ internal class MountAgentLogicPatches
         if (!affectedAgent.IsMount || agentState != AgentState.Killed || __instance._mainHeroMountAgent != affectedAgent) return false;
 
         // A practice battle costs nobody their horse, also when the server ended the battle before this mission closed.
-        if (BattleSpawnGate.IsPracticeBattleActive) return false;
+        if (PracticeBattles.IsInPracticeMission) return false;
 
         bool usesCivilianEquipment = Mission.Current.DoesMissionRequireCivilianEquipment;
         Equipment equipment = usesCivilianEquipment ? Hero.MainHero.CivilianEquipment : Hero.MainHero.BattleEquipment;

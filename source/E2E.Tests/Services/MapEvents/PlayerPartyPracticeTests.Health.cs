@@ -9,10 +9,7 @@ using GameInterface.CoopSessionData.Save.Data;
 using GameInterface.Policies;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MapEvents.Handlers;
-using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
-using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.Players.Messages;
 using GameInterface.Services.Villages.Interfaces;
@@ -22,7 +19,6 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
-using TaleWorlds.MountAndBlade;
 
 namespace E2E.Tests.Services.MapEvents;
 
@@ -130,7 +126,7 @@ public partial class PlayerPartyPracticeTests
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
         var mapEventId = StartPracticeBattle(players);
         var client = Clients.First();
-        client.Call(() => BattleSpawnGate.BeginBattle(mapEventId));
+        EnterMission(client, mapEventId);
         try
         {
             ReportHitPoints(client, players.InitiatorId, 40);
@@ -149,42 +145,6 @@ public partial class PlayerPartyPracticeTests
         // Once that mission is closed, the player's other health changes count again.
         ReportHitPoints(client, players.InitiatorId, 60);
         Assert.Equal(60, HealthOn(Server, players.InitiatorId, troopId).HeroHitPoints);
-    }
-
-    // A returning player's mission can start before the marks that follow their catch-up. Without one, the health its closing
-    // mission reports would count.
-    [Fact]
-    public void MissionStartOfAPracticeBattle_BringsTheMarkFirst()
-    {
-        var players = CreateBattlePlayers("Health");
-        var client = Clients.First();
-        TestEnvironment.ConnectRegisteredPlayer(client, "HealthInitiator");
-        SeedHealth(players.InitiatorId, players.ResponderId);
-        var mapEventId = StartOrdinaryBattle(players);
-        Server.Call(() =>
-        {
-            Server.Resolve<IPracticeBattleRegistry>().Mark(Server.GetRegisteredObject<MapEvent>(mapEventId));
-            Server.Resolve<BattleMissionStartHandler>().GetOrCreateMissionInitializerSnapshot(
-                mapEventId, () => new MissionInitializerRecord("e2e_land_battle"));
-        });
-        Server.NetworkSentMessages.Clear();
-
-        var disabledMethods = JoinDisabledMethods
-            .Append(AccessTools.PropertyGetter(typeof(MBGameManager), nameof(MBGameManager.UnitSpawnPrioritization)))
-            .ToList();
-        try
-        {
-            Server.Call(() => Server.SimulateMessage(client.NetPeer, new NetworkBattleStartRequest(
-                "practice-attack", (int)BattleStartMode.Mission, mapEventId, players.InitiatorId)), disabledMethods);
-
-            Assert.Equal(new[] { typeof(NetworkPracticeBattleMarked), typeof(NetworkStartAttackMission) },
-                Server.NetworkSentMessages.Select(message => message.GetType())
-                    .Where(type => type == typeof(NetworkPracticeBattleMarked) || type == typeof(NetworkStartAttackMission)));
-        }
-        finally
-        {
-            Server.Call(() => ServerBattleModeArbiter.Release(mapEventId));
-        }
     }
 
     [Fact]
@@ -216,7 +176,7 @@ public partial class PlayerPartyPracticeTests
             Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents();
 
             // The mark is back before the load ends the battle, so the end follows the practice rules.
-            Assert.True(PracticeBattles.IsPracticeBattle(mapEvent));
+            Assert.True(PracticeBattles.IsPractice(mapEvent));
             Assert.Empty(Server.Resolve<ICoopSessionProvider>().CoopSession.PracticeBattleData.PartyHealth);
         }, JoinDisabledMethods);
         PumpServerAndClients();

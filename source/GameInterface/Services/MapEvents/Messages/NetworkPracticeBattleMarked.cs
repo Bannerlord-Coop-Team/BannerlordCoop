@@ -3,9 +3,7 @@ using ProtoBuf;
 
 namespace GameInterface.Services.MapEvents.Messages;
 
-/// <summary>
-/// Server to one player, when they enter the campaign and before the answer to a join request: the map event is a practice battle.
-/// </summary>
+/// <summary>Server to a player who entered the campaign: this map event is a practice battle.</summary>
 [ProtoContract(SkipConstructor = true)]
 internal readonly struct NetworkPracticeBattleMarked : ICommand
 {

@@ -47,7 +47,7 @@ internal class JoinEncounterConditionPatch
 
         if (HasLeaderParties(battle))
         {
-            if (!PracticeBattles.IsPracticeBattle(battle)) return true;
+            if (!PracticeBattles.IsPractice(battle)) return true;
 
             // Vanilla only offers Help against an enemy, and a practice battle is for players who are not at war.
             __result = true;

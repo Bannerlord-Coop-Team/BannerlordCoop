@@ -24,12 +24,15 @@ public class HeroHitPointsHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
+    private readonly IPracticeBattleRegistry practiceBattles;
 
-    public HeroHitPointsHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager)
+    public HeroHitPointsHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager,
+        IPracticeBattleRegistry practiceBattles)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
+        this.practiceBattles = practiceBattles;
 
         // ModInformation is evaluated per call, so each side guards itself.
         messageBroker.Subscribe<HeroHitPointsChangeRequested>(Handle_HeroHitPointsChangeRequested);
@@ -49,7 +52,7 @@ public class HeroHitPointsHandler : IHandler
 
         if (!objectManager.TryGetIdWithLogging(payload.What.Hero, out var heroId)) return;
 
-        var practiceMapEventId = BattleSpawnGate.IsPracticeBattleActive ? BattleSpawnGate.ActiveMapEventId : null;
+        var practiceMapEventId = practiceBattles.IsInPracticeMission ? BattleSpawnGate.ActiveMapEventId : null;
         network.SendAll(new NetworkHeroHitPointsChangeRequest(heroId, payload.What.HitPoints, practiceMapEventId));
     }
 

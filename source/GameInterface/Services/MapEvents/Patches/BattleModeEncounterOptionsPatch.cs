@@ -408,7 +408,7 @@ internal class BattleModeEncounterOptionsPatch
     // Troops are only knocked out in a practice battle, so options that lose troops, items or freedom stay off.
     private static bool DisableInPracticeBattle(MenuCallbackArgs args)
     {
-        if (!PracticeBattles.IsPracticeBattle(GetCurrentBattle()))
+        if (!PracticeBattles.IsPractice(GetCurrentBattle()))
             return false;
 
         args.IsEnabled = false;

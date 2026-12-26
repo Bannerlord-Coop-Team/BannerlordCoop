@@ -51,21 +51,6 @@ public class PracticeBattleTests : MapEventTestBase
     public PracticeBattleTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
-    public void KnockoutModel_InPracticeBattle_NeverKills()
-    {
-        var battle = CreateServerMapEvent();
-        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
-        var client = Clients.First();
-        SetMockPlayerEncounter(client, battle.DefenderPartyId, battle.MapEventId);
-        using var fixture = new MissionEngineFixture();
-        Assert.True(DeathChance(fixture, client, troopId) > 0f);
-
-        client.Call(() => client.Resolve<IPracticeBattleRegistry>().Mark(client.GetRegisteredObject<MapEvent>(battle.MapEventId)));
-
-        Assert.Equal(0f, DeathChance(fixture, client, troopId));
-    }
-
-    [Fact]
     public void FinishedPracticeBattle_ChangesNothingAndStagesBothEncountersToEnd()
     {
         var ctx = CreateServerMapEvent();
@@ -240,8 +225,9 @@ public class PracticeBattleTests : MapEventTestBase
         using var fixture = new MissionEngineFixture();
 
         // The player knocks out one troop in the battle's mission, which then ends and sends its counts.
-        int KnockoutsSentAfter(MapEventContext battle)
+        int[] KnockoutsSentAfter(MapEventContext battle)
         {
+            EnterMission(client, battle.MapEventId);
             client.NetworkSentMessages.Clear();
             client.Call(() =>
             {
@@ -249,22 +235,15 @@ public class PracticeBattleTests : MapEventTestBase
                 var troop = client.GetRegisteredObject<CharacterObject>(troopId);
                 var mission = fixture.CreateMission(client);
                 mission.MainAgent = SpawnTroop(mission, troop);
-                BattleSpawnGate.BeginBattle(battle.MapEventId);
-                try
-                {
-                    ObjectHelper.SkipConstructor<StatisticsCampaignBehavior>().OnAgentRemoved(SpawnTroop(mission, troop), mission.MainAgent);
-                    client.Resolve<IStatisticsCampaignBehaviorInterface>().SendMissionStatistics();
-                }
-                finally
-                {
-                    BattleSpawnGate.EndBattle();
-                }
+                ObjectHelper.SkipConstructor<StatisticsCampaignBehavior>().OnAgentRemoved(SpawnTroop(mission, troop), mission.MainAgent);
+                client.Resolve<IStatisticsCampaignBehaviorInterface>().SendMissionStatistics();
             }, MapEventDisabledMethods);
-            return client.NetworkSentMessages.GetMessages<NetworkMissionStatistics>().Sum(message => message.TroopsKnockedOrKilledByPlayer);
+            return client.NetworkSentMessages.GetMessages<NetworkMissionStatistics>().Select(message => message.TroopsKnockedOrKilledByPlayer).ToArray();
         }
 
-        Assert.Equal(1, KnockoutsSentAfter(ordinary));
-        Assert.Equal(0, KnockoutsSentAfter(practice));
+        // Without any count to report, nothing is sent at all. The ordinary battle comes second, so it must replace the practice one.
+        Assert.Empty(KnockoutsSentAfter(practice));
+        Assert.Equal(new[] { 1 }, KnockoutsSentAfter(ordinary));
     }
 
     [Fact]
@@ -561,7 +540,7 @@ public class PracticeBattleTests : MapEventTestBase
     }
 
     [Fact]
-    public void PlayersEnteringTheCampaign_AreToldWhichBattlesArePracticeBeforeAnyKnockout()
+    public void PlayersEnteringTheCampaign_AreToldWhichBattlesArePractice_AlsoWhenTheirMissionIsAlreadyOpen()
     {
         var rejoiner = Clients.First();
         var bystander = Clients.Last();
@@ -569,7 +548,12 @@ public class PracticeBattleTests : MapEventTestBase
         var practice = CreateBattleOfConnectedPlayer(rejoiner, "PracticeRejoiner");
         var ordinary = CreateBattleOfConnectedPlayer(bystander, "OrdinaryRejoiner");
         MarkOnServer(practice.MapEventId);
-        SetMockPlayerEncounter(rejoiner, practice.DefenderPartyId, practice.MapEventId);
+        // A returning player's mission can open before the marks that follow their catch-up.
+        rejoiner.Call(() =>
+        {
+            BattleSpawnGate.BeginBattle(practice.MapEventId);
+            rejoiner.Resolve<IMessageBroker>().Publish(this, new PlayerEnteredBattle(rejoiner.GetRegisteredObject<MapEvent>(practice.MapEventId)));
+        });
         using var fixture = new MissionEngineFixture();
         // The battle reached every client before the server marked it, and the mark did not go with it.
         Assert.True(DeathChance(fixture, rejoiner, troopId) > 0f);
@@ -599,7 +583,7 @@ public class PracticeBattleTests : MapEventTestBase
         return CreateServerMapEvent(attackerId: partyId);
     }
 
-    // The sandbox model's chance that a downed troop of this kind dies in the client's current battle.
+    // The sandbox model's chance that a downed troop of this kind dies in the client's current mission.
     private float DeathChance(MissionEngineFixture fixture, EnvironmentInstance client, string troopId)
     {
         var chance = 0f;
@@ -713,7 +697,7 @@ public class PracticeBattleTests : MapEventTestBase
         Assert.True(IsMarkedOn(client, practice.MapEventId));
         Assert.Equal(new[] { "encounter" }, menus.MenusFor(client));
 
-        // The mark that comes with a mission start changes nothing for a player who has it.
+        // A second mark changes nothing for a player who has it.
         ReceiveMark(practice.MapEventId);
 
         // Another menu stays open, and so does the battle menu under a mission.

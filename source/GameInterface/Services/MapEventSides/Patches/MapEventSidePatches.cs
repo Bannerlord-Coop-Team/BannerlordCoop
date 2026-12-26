@@ -159,8 +159,9 @@ internal class MapEventSidePatches
     private static void AddIntercept(MBList<MapEventParty> battleParties, MapEventParty party, MapEventSide mapEventSide)
     {
         // Before the allowed-thread return, so a party added under it gets its health back too.
-        if (ModInformation.IsServer && PracticeBattles.IsPracticeBattle(mapEventSide.MapEvent))
-            PracticeBattleHealthAccess.Remember(party.Party);
+        if (ModInformation.IsServer && PracticeBattles.IsPractice(mapEventSide.MapEvent) &&
+            ContainerProvider.TryResolve<IPracticeBattleHealth>(out var health))
+            health.Remember(party.Party);
 
         if (CallOriginalPolicy.IsOriginalAllowed())
         {
@@ -290,6 +291,6 @@ internal class MapEventSidePatches
     {
         if (party.MobileParty.IsPlayerParty()) return true;
 
-        return party.NumberOfAllMembers > 0 && PracticeBattles.IsPracticeBattle(side.MapEvent);
+        return party.NumberOfAllMembers > 0 && PracticeBattles.IsPractice(side.MapEvent);
     }
 }

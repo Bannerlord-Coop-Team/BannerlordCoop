@@ -342,7 +342,7 @@ internal class PlayerEncounterPatches
         var mapEvent = __instance._mapEvent;
         playerEarnedFigurehead = __instance.PlayerLootedFigurehead;
         // A practice battle commits no renown, influence, morale or loot, so the scoreboard shows none.
-        if (PracticeBattles.IsPracticeBattle(mapEvent))
+        if (PracticeBattles.IsPractice(mapEvent))
             return NoBattleRewards(out renownChange, out influenceChange, out moraleChange, out playerEarnedLootRate);
 
         var mapEventParty = mapEvent.FindMapEventParty(PartyBase.MainParty, out var mainPartySide);
@@ -451,7 +451,7 @@ internal class PlayerEncounterPatches
     {
         if (__result) return;
         if (MobileParty.MainParty.CurrentSettlement != null) return;
-        if (!IsBattleJoiner() && !PracticeBattles.IsPracticeBattle(MobileParty.MainParty.MapEvent)) return;
+        if (!IsBattleJoiner() && !PracticeBattles.IsPractice(MobileParty.MainParty.MapEvent)) return;
 
         args.optionLeaveType = GameMenuOption.LeaveType.Leave;
         __result = true;

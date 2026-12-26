@@ -50,6 +50,7 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
     private readonly IBloodFeudPlayerClanInterface playerClanInterface;
+    private readonly IPracticeBattleRegistry practiceBattles;
 
     private Dictionary<string, MarriageOfferData> PlayerMarriageOffers => coopSessionProvider.CoopSession.AgingPlayerData.PlayerMarriageOffers;
 
@@ -59,12 +60,14 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
         ICoopSessionProvider coopSessionProvider,
         IObjectManager objectManager,
         INetwork network,
-        IBloodFeudPlayerClanInterface playerClanInterface)
+        IBloodFeudPlayerClanInterface playerClanInterface,
+        IPracticeBattleRegistry practiceBattles)
     {
         this.coopSessionProvider = coopSessionProvider;
         this.objectManager = objectManager;
         this.network = network;
         this.playerClanInterface = playerClanInterface;
+        this.practiceBattles = practiceBattles;
     }
 
     public void DailyTickClan(Clan consideringClan)
@@ -244,8 +247,8 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
     }
 
     // Any battle's start asks this, so a practice battle still running when another one starts must not count either.
-    private static bool IsInRealBattle(Hero hero)
-        => hero.PartyBelongedTo?.MapEvent is { } mapEvent && !PracticeBattles.IsPracticeBattle(mapEvent);
+    private bool IsInRealBattle(Hero hero)
+        => hero.PartyBelongedTo?.MapEvent is { } mapEvent && !practiceBattles.IsPractice(mapEvent);
 
     public void CharacterBecameFugitive()
     {
@@ -262,7 +265,7 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
 
     // The model finds nobody in a battle suitable, so any war during a practice battle would end the offer.
     // The other spouse can be in an ordinary battle meanwhile, and that one still counts.
-    private static bool IsUnsuitableCouple(Hero playerClanHero, Hero otherClanHero)
+    private bool IsUnsuitableCouple(Hero playerClanHero, Hero otherClanHero)
     {
         if (IsInRealBattle(playerClanHero) || IsInRealBattle(otherClanHero)) return true;
         if (IsInPracticeBattle(playerClanHero) || IsInPracticeBattle(otherClanHero)) return false;
@@ -270,8 +273,8 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
         return !MarriageModel.IsCoupleSuitableForMarriage(playerClanHero, otherClanHero);
     }
 
-    private static bool IsInPracticeBattle(Hero hero)
-        => PracticeBattles.IsPracticeBattle(hero.PartyBelongedTo?.MapEvent);
+    private bool IsInPracticeBattle(Hero hero)
+        => practiceBattles.IsPractice(hero.PartyBelongedTo?.MapEvent);
 
     public void OnHeroRelationChanged(Hero effectiveHero, Hero effectiveHeroGainedRelationWith)
     {

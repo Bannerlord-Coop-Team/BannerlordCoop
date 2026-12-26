@@ -1,10 +1,8 @@
 ﻿using Common;
 using Common.Messaging;
-using GameInterface.Services.MapEvents;
 using GameInterface.Services.Party.Messages;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
-using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.Party.Patches;
@@ -36,9 +34,4 @@ internal class PartyHealCampaignBehaviorPatches
 
         return false;
     }
-
-    // The healing after a won battle would leave a practice winner healthier than before.
-    [HarmonyPatch(nameof(PartyHealCampaignBehavior.OnBattleEndCheckPerkEffects))]
-    [HarmonyPrefix]
-    static bool OnBattleEndCheckPerkEffectsPrefix(MapEvent mapEvent) => !PracticeBattles.IsPracticeBattle(mapEvent);
 }
