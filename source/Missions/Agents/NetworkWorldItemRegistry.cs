@@ -21,6 +21,14 @@ public sealed class NetworkWorldItemRegistry : INetworkWorldItemRegistry
     private readonly Dictionary<Guid, SpawnedItemEntity> idToItem = new();
     private readonly Dictionary<SpawnedItemEntity, Guid> itemToId = new();
 
+#if DEBUG
+    internal (int ById, int ByItem) GetCounts()
+    {
+        lock (gate)
+            return (idToItem.Count, itemToId.Count);
+    }
+#endif
+
     public Guid GetOrCreateId(SpawnedItemEntity item)
     {
         if (item == null) return Guid.Empty;

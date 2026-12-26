@@ -1,6 +1,15 @@
 ﻿using Coop.Api.Commands;
 using Common;
 using Common.Extensions;
+#if DEBUG
+using Common.Messaging;
+using GameInterface.Services.Heroes.Enum;
+using GameInterface.Services.Heroes.Interaces;
+using GameInterface.Services.MobileParties.Extensions;
+using GameInterface.Services.MobileParties.Messages.Behavior;
+using GameInterface.Services.Villages.Commands;
+using GameInterface.Services.Villages.Interfaces;
+#endif
 using GameInterface.Services.ObjectManager;
 using GameInterface.Utils.Commands;
 using System;
@@ -25,6 +34,74 @@ public class ArmyDebugCommand
 
     private static CoopCommandResult Failed(string output) =>
         new CoopCommandResult(false, output, "command_failed");
+
+#if DEBUG
+    /// <summary>Stages two friendly factions on one side before a separate declaration of war.</summary>
+    public sealed class AttachedBattleCoopCommand : ICoopCommand
+    {
+        private readonly ICommandObjectResolver resolver;
+        private readonly ITimeControlInterface time;
+
+        public AttachedBattleCoopCommand(ICommandObjectResolver resolver, ITimeControlInterface time)
+        {
+            this.resolver = resolver;
+            this.time = time;
+        }
+
+        public string Prefix => "coop.debug.army";
+        public string Name => "attached_battle";
+        public string Description => "Stages a bandit battle with an AI leader, an attached player and another kingdom's player.";
+        public CoopCommandSide Side => CoopCommandSide.Server;
+        public IExpectedArgs[] ExpectedArgs { get; } =
+        {
+            new ExpectedArgs("settlement", "Army target in the follower's kingdom, such as town_ES1."),
+            new ExpectedArgs("follower", "Controller id of the player joining the AI army."),
+            new ExpectedArgs("ally", "Controller id of the second attacker from a kingdom at peace with the first."),
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (!ModInformation.IsServer || time.GetTimeControl() != TimeControlEnum.Pause)
+                return Failed("Pause a disposable server campaign first.");
+            if (!resolver.TryResolveSettlement(args[0], out var target, out var error) ||
+                !MapEventDebugCommands.TryGetPlayerParty(args[1], true, out var objects, out var follower, out error) ||
+                !MapEventDebugCommands.TryGetPlayerParty(args[2], true, out _, out var ally, out error)) return Failed(error);
+
+            bool Ready(MobileParty party, Kingdom faction) => ArmyRemovalFixtureSetupCommand.IsIdleAlliedLord(party, faction)
+                && !party.IsCurrentlyAtSea && !party.IsTransitionInProgress && party.Position.IsOnLand;
+            if (target.MapFaction is not Kingdom first || ally.MapFaction is not Kingdom second || first == second ||
+                FactionManager.IsAtWarAgainstFaction(first, second) || !Ready(follower, first) || !Ready(ally, second))
+                return Failed("Need two idle land parties of different kingdoms at peace, the first in the target's kingdom.");
+
+            var leader = MobileParty.AllLordParties.FirstOrDefault(p => !p.IsPlayerParty() && Ready(p, first));
+            var bandit = MobileParty.All.FirstOrDefault(p => p.IsActive && p.IsBandit && !p.IsCurrentlyAtSea &&
+                !p.IsTransitionInProgress && p.Position.IsOnLand && p.MapEvent == null && p.CurrentSettlement == null &&
+                p.MemberRoster.TotalHealthyCount > 0 && VillageHostileFactionStanceHelper.HasWarStance(first, p.MapFaction) &&
+                VillageHostileFactionStanceHelper.HasWarStance(second, p.MapFaction));
+            if (leader == null || bandit == null) return Failed("No idle AI leader or common bandit enemy.");
+
+            foreach (var party in new[] { leader, ally, bandit })
+            {
+                party.Position = follower.Position;
+                MessageBroker.Instance.Publish(this, new PartyBehaviorChangeAttempted(party, forcePosition: true));
+            }
+            first.CreateArmy(leader.LeaderHero, target, ArmyTypes.Defender);
+            var army = leader.Army;
+            if (army == null || !objects.TryGetId(army, out var armyId)) return Failed("Army creation failed.");
+            follower.Army = army;
+            army.AddPartyToMergedParties(follower);
+            StartBattleAction.Apply(leader.Party, bandit.Party);
+            var battle = leader.MapEvent;
+            if (battle?.IsFieldBattle != true || follower.AttachedTo != leader || follower.MapEventSide != battle.AttackerSide ||
+                !objects.TryGetId(battle, out var eventId)) return Failed("Attached party did not enter a registered field battle.");
+            StartBattleAction.Apply(ally.Party, bandit.Party);
+            if (ally.MapEventSide != battle.AttackerSide) return Failed("Second player did not join the attacking side.");
+
+            return Succeeded($"event={eventId} army={armyId} leader={resolver.DisplayId(leader)} follower={resolver.DisplayId(follower)} " +
+                $"ally={resolver.DisplayId(ally)} first={resolver.DisplayId(first)} second={resolver.DisplayId(second)}");
+        }
+    }
+#endif
 
     // coop.debug.army.list
     /// <summary>
@@ -299,6 +376,9 @@ public class ArmyDebugCommand
         {
             new ExpectedArgs("army_id", "Army name or id; quote names with spaces."),
             new ExpectedArgs("mobile_party_id", "Mobile party name or id; quote names with spaces."),
+#if DEBUG
+            new ExpectedArgs("mode", "Use attach on the server to merge this party with the army leader.", false),
+#endif
         };
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
@@ -317,6 +397,20 @@ public class ArmyDebugCommand
 
             var armyId = resolver.DisplayId(army);
 
+#if DEBUG
+            if (args.Count == 3)
+            {
+                var leader = army.LeaderParty;
+                if (!ModInformation.IsServer || args[2] != "attach" || leader?.MapFaction is not Kingdom kingdom ||
+                    leader.MapEvent != null || !ArmyRemovalFixtureSetupCommand.IsIdleAlliedLord(mobileParty, kingdom))
+                    return Failed("Use attach on the server with an idle allied party and an army outside battle.");
+
+                mobileParty.Position = leader.Position;
+                mobileParty.Army = army;
+                army.AddPartyToMergedParties(mobileParty);
+                return mobileParty.AttachedTo == leader ? Succeeded($"Attached to {armyId}") : Failed("Party did not attach.");
+            }
+#endif
             mobileParty.Army = army;
 
             stringBuilder.AppendLine($"Added {mobileParty.Name} to {armyId}");

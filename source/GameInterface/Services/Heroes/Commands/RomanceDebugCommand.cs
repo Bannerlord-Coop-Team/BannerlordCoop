@@ -1,15 +1,20 @@
 ﻿using Common;
 using Coop.Api.Commands;
 using GameInterface;
+using GameInterface.Services.Barters.Patches;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.RomanceFlow;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Utils.Commands;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.BarterSystem;
+using TaleWorlds.CampaignSystem.BarterSystem.Barterables;
+using TaleWorlds.CampaignSystem.Party;
 using Romance = TaleWorlds.CampaignSystem.Romance;
 
 namespace GameInterface.Services.Heroes.Commands;
@@ -23,6 +28,108 @@ internal class RomanceDebugCommand
 
     private static CoopCommandResult Failed(string output) =>
         new CoopCommandResult(false, output, "command_failed");
+
+#if DEBUG
+    /// <summary>Opens a proposal in the current conversation so the server can authorize it before submission.</summary>
+    public sealed class MarriageBarterOpenCoopCommand : ICoopCommand
+    {
+        private readonly ICommandObjectResolver resolver;
+
+        public MarriageBarterOpenCoopCommand(ICommandObjectResolver resolver) => this.resolver = resolver;
+
+        public string Prefix => CommandNamespace;
+        public string Name => "barter_open";
+        public string Description => "Opens the marriage barter with the clan leader in the current conversation.";
+        public CoopCommandSide Side => CoopCommandSide.Client;
+        public IExpectedArgs[] ExpectedArgs { get; } =
+        {
+            new ExpectedArgs("proposed_to", "Hero being proposed to, by name or id."),
+            new ExpectedArgs("proposer", "Proposing hero, by name or id."),
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args) => RunOnGameThread(Prefix + "." + Name, () =>
+        {
+            if (ModInformation.IsServer || Campaign.Current?.ConversationManager?.IsConversationInProgress != true ||
+                Hero.MainHero?.IsControlledByThisInstance() != true || Hero.OneToOneConversationHero == null)
+                return Failed("Start a conversation with the other clan's leader on the owner client.");
+            if (MarriageBarterPatch.AuthorizedBarter != null) return Failed("A marriage barter is already open.");
+            if (!resolver.TryResolveHero(args[0], out var proposed, out var error) ||
+                !resolver.TryResolveHero(args[1], out var proposer, out error)) return Failed(error);
+
+            var other = Hero.OneToOneConversationHero;
+            if (other.Clan?.Leader != other || proposed.Clan == proposer.Clan ||
+                !((proposed.Clan == other.Clan && proposer.Clan == Hero.MainHero.Clan) ||
+                  (proposer.Clan == other.Clan && proposed.Clan == Hero.MainHero.Clan)))
+                return Failed("Choose one hero from each negotiating clan.");
+
+            var pair = Tuple.Create(proposed, proposer);
+            int discount = proposed == Hero.MainHero || proposer == Hero.MainHero
+                ? (int)(Romance.GetRomanticState(proposed, proposer)?.ScoreFromPersuasion ?? 0f) : 0;
+            BarterManager.Instance.StartBarterOffer(Hero.MainHero, other, PartyBase.MainParty, other.PartyBelongedTo?.Party,
+                null, (term, data, _) => BarterManager.Instance.InitializeMarriageBarterContext(term, data, pair),
+                discount, false, new[] { new MarriageBarterable(Hero.MainHero, PartyBase.MainParty, proposed, proposer) });
+            return MarriageBarterPatch.AuthorizedBarter == null
+                ? Failed("Marriage barter authorization was not requested.") : Succeeded("Authorization requested.");
+        });
+    }
+
+    /// <summary>Offers the player's gold through the same finalize call as the barter screen.</summary>
+    public sealed class MarriageBarterSubmitCoopCommand : ICoopCommand
+    {
+        public string Prefix => CommandNamespace;
+        public string Name => "barter_submit";
+        public string Description => "Submits the open proposal with an amount of the player's gold.";
+        public CoopCommandSide Side => CoopCommandSide.Client;
+        public IExpectedArgs[] ExpectedArgs { get; } = { new ExpectedArgs("gold", "Gold to offer, or 0 for none.") };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args) => RunOnGameThread(Prefix + "." + Name, () =>
+        {
+            var data = MarriageBarterPatch.AuthorizedBarter;
+            if (ModInformation.IsServer || data == null || MarriageBarterPatch.RequestPending ||
+                data.OffererHero != Hero.MainHero || !data.OffererHero.IsControlledByThisInstance() ||
+                data.OtherHero != Hero.OneToOneConversationHero ||
+                !data.GetOfferedBarterables().OfType<MarriageBarterable>().Any())
+                return Failed("No open marriage offer for this client and conversation.");
+
+            var term = data.GetBarterables().OfType<GoldBarterable>().FirstOrDefault(t => t.OriginalOwner == Hero.MainHero);
+            if (!int.TryParse(args[0], out int gold) || gold < 0 || gold > Hero.MainHero.Gold || gold > (term?.MaxAmount ?? 0))
+                return Failed("Choose an available amount of player gold.");
+            if (term != null)
+            {
+                term.SetIsOffered(gold > 0);
+                if (gold > 0) term.CurrentAmount = gold;
+            }
+
+            BarterManager.Instance.ApplyAndFinalizePlayerBarter(Hero.MainHero, data.OtherHero, data);
+            return MarriageBarterPatch.RequestPending ? Succeeded("Offer sent.") : Failed("Offer was not sent.");
+        });
+    }
+
+    /// <summary>Reads one negotiating hero's replicated state on any peer, including after the UI closes.</summary>
+    public sealed class MarriageBarterStateCoopCommand : ICoopCommand
+    {
+        private readonly ICommandObjectResolver resolver;
+
+        public MarriageBarterStateCoopCommand(ICommandObjectResolver resolver) => this.resolver = resolver;
+
+        public string Prefix => CommandNamespace;
+        public string Name => "barter_state";
+        public string Description => "Shows spouse, clan, gold, party, army and local offer state.";
+        public CoopCommandSide Side => CoopCommandSide.Both;
+        public IExpectedArgs[] ExpectedArgs { get; } = { new ExpectedArgs("hero", "Hero name or id.") };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args) => RunOnGameThread(Prefix + "." + Name, () =>
+        {
+            if (!resolver.TryResolveHero(args[0], out var hero, out var error)) return Failed(error);
+            var party = hero.PartyBelongedTo;
+            string Id(object value) => value == null ? "none" : resolver.DisplayId(value);
+            return Succeeded($"hero={Id(hero)} spouse={Id(hero.Spouse)} clan={Id(hero.Clan)} gold={hero.Gold} " +
+                $"clanLeader={Id(hero.Clan?.Leader)} kingdom={Id(hero.Clan?.Kingdom)} party={Id(party)} partyLeader={Id(party?.LeaderHero)} " +
+                $"army={Id(party?.Army)} leader={Id(party?.Army?.LeaderParty)} attached={Id(party?.AttachedTo)} " +
+                $"open={MarriageBarterPatch.AuthorizedBarter != null} pending={MarriageBarterPatch.RequestPending}");
+        });
+    }
+#endif
 
     public sealed class RomanceListCoopCommand : ICoopCommand
     {
