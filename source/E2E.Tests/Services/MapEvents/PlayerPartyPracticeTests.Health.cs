@@ -15,9 +15,11 @@ using GameInterface.Services.Players.Messages;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using LiteNetLib;
+using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
 
 namespace E2E.Tests.Services.MapEvents;
@@ -90,6 +92,11 @@ public partial class PlayerPartyPracticeTests
             Assert.Null(Server.GetRegisteredObject<MobileParty>(joinerId).MapEvent);
             Assert.Same(Server.GetRegisteredObject<MapEvent>(mapEventId), Server.GetRegisteredObject<MobileParty>(players.ResponderId).MapEvent);
         });
+
+        // Each record goes with its party, so a later load gives nobody old health back.
+        AssertHealthRecords(players.InitiatorId, players.ResponderId);
+        LeaveAsLeader(mapEventId);
+        AssertHealthRecords();
     }
 
     // A war between the two sides changes nothing for those already fighting: it stays practice to its end.
@@ -250,45 +257,94 @@ public partial class PlayerPartyPracticeTests
     {
         var (brokenId, otherId) = CreateBattlePlayers("Health");
         var troopId = SeedHealth(brokenId, otherId);
-        var brokenStringId = "";
         Server.Call(() =>
         {
             foreach (var partyId in new[] { brokenId, otherId })
                 Server.Resolve<IPracticeBattleHealth>().Remember(Server.GetRegisteredObject<MobileParty>(partyId).Party);
-            brokenStringId = Server.GetRegisteredObject<MobileParty>(brokenId).StringId;
             if (recordIsEmpty)
-                Server.Resolve<ICoopSessionProvider>().CoopSession.PracticeBattleData.PartyHealth[brokenStringId] = null!;
+                Server.Resolve<ICoopSessionProvider>().CoopSession.PracticeBattleData
+                    .PartyHealth[Server.GetRegisteredObject<MobileParty>(brokenId).StringId] = null!;
         });
         Wound(troopId, brokenId, otherId);
 
-        using (recordIsEmpty ? null : new FailingGiveBack(brokenStringId))
+        using (recordIsEmpty ? null : FailTroopRecovery(brokenId))
             Server.Call(() => Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents(), JoinDisabledMethods);
         TestEnvironment.PumpAndFlush();
 
-        AssertHealthEverywhere(Beaten, troopId, brokenId);
+        AssertHealthEverywhere(recordIsEmpty ? Beaten : OnlyLeaderRecovered, troopId, brokenId);
         AssertHealthEverywhere(Before, troopId, otherId);
-        Server.Call(() => Assert.Empty(Server.Resolve<ICoopSessionProvider>().CoopSession.PracticeBattleData.PartyHealth));
+        AssertHealthRecords();
     }
 
-    /// <summary>Makes giving one party its health back throw.</summary>
-    private sealed class FailingGiveBack : IDisposable
+    [Fact]
+    public void HealthThatCannotBeGivenBack_KeepsNobodyInAnEndingPracticeBattle()
     {
-        private static string? failingPartyId;
+        var players = CreateBattlePlayers("Health");
+        var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
+        var mapEventId = StartPracticeBattle(players);
+        Wound(troopId, players.InitiatorId, players.ResponderId);
 
-        private readonly Harmony harmony = new($"failing-give-back-{Guid.NewGuid()}");
+        using (FailTroopRecovery(players.InitiatorId))
+            LeaveAsLeader(mapEventId);
 
-        public FailingGiveBack(string partyId)
+        AssertBattleEnded(mapEventId);
+        Server.Call(() =>
         {
-            failingPartyId = partyId;
-            harmony.Patch(AccessTools.Method(typeof(PracticeBattleHealth), nameof(PracticeBattleHealth.GiveBack)),
-                prefix: new HarmonyMethod(typeof(FailingGiveBack), nameof(Fail)));
+            Assert.Null(Server.GetRegisteredObject<MobileParty>(players.InitiatorId).MapEvent);
+            Assert.Null(Server.GetRegisteredObject<MobileParty>(players.ResponderId).MapEvent);
+        });
+        AssertHealthEverywhere(OnlyLeaderRecovered, troopId, players.InitiatorId);
+        AssertHealthEverywhere(Before, troopId, players.ResponderId);
+        AssertHealthRecords();
+    }
+
+    [Fact]
+    public void JoinerWhoseHealthCannotBeRecorded_StaysOutside_AndCanJoinTheNextTime()
+    {
+        var mapEventId = StartPracticeBattle(CreateBattlePlayers("Practice"));
+        var (_, joinerId) = CreatePlayerHeroParty(JoinerId);
+
+        Server.Call(() =>
+        {
+            var joiner = Server.GetRegisteredObject<MobileParty>(joinerId).Party;
+            using (new FailingCall(AccessTools.Method(typeof(PracticeBattleHealth), nameof(PracticeBattleHealth.Remember)), joiner))
+                Assert.Throws<InvalidOperationException>(() => JoinDefenders(mapEventId, joinerId));
+            Assert.Null(joiner.MapEventSide);
+            Assert.DoesNotContain(joiner, Server.GetRegisteredObject<MapEvent>(mapEventId).InvolvedParties);
+
+            Assert.Equal((true, true), JoinDefenders(mapEventId, joinerId));
+        }, JoinDisabledMethods);
+    }
+
+    // A party's leader comes first in its roster, so only its troops stay wounded.
+    private static PartyHealth OnlyLeaderRecovered => Beaten with { HeroHitPoints = Before.HeroHitPoints };
+
+    private FailingCall FailTroopRecovery(string partyId)
+    {
+        TroopRoster roster = null!;
+        Server.Call(() => roster = Server.GetRegisteredObject<MobileParty>(partyId).MemberRoster);
+        return new FailingCall(AccessTools.Method(typeof(TroopRoster), nameof(TroopRoster.SetElementWoundedNumber)), roster);
+    }
+
+    /// <summary>Makes the method throw when it is called on, or with, the target.</summary>
+    private sealed class FailingCall : IDisposable
+    {
+        private static object? failingTarget;
+
+        private readonly Harmony harmony = new($"failing-call-{Guid.NewGuid()}");
+
+        public FailingCall(MethodInfo method, object target)
+        {
+            failingTarget = target;
+            harmony.Patch(method, prefix: new HarmonyMethod(typeof(FailingCall), nameof(Fail)) { priority = Priority.First });
         }
 
         public void Dispose() => harmony.UnpatchAll(harmony.Id);
 
-        private static void Fail(PartyBase party)
+        private static void Fail(object __instance, object[] __args)
         {
-            if (party.MobileParty.StringId == failingPartyId) throw new InvalidOperationException("Test failure while health is given back.");
+            if (__args.Append(__instance).Any(value => ReferenceEquals(value, failingTarget)))
+                throw new InvalidOperationException("Test failure while health is recorded or given back.");
         }
     }
 
@@ -368,6 +424,11 @@ public partial class PlayerPartyPracticeTests
         Server.Call(() => Server.SimulateMessage(Clients.First().NetPeer, request), JoinDisabledMethods);
         TestEnvironment.PumpAndFlush();
     }
+
+    // Exactly these parties are still to get their health back.
+    private void AssertHealthRecords(params string[] partyIds) => Server.Call(() => Assert.Equal(
+        partyIds.Select(partyId => Server.GetRegisteredObject<MobileParty>(partyId).StringId).OrderBy(id => id),
+        Server.Resolve<ICoopSessionProvider>().CoopSession.PracticeBattleData.PartyHealth.Keys.OrderBy(id => id)));
 
     private void AssertBattleEnded(string mapEventId)
         => Server.Call(() => Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));

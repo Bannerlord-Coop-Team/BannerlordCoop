@@ -103,17 +103,10 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
     {
         foreach (var party in practiceParties)
         {
-            try
-            {
-                practiceBattleHealth.GiveBack(party);
-            }
-            catch (Exception e)
-            {
-                logger.Error(e, "Could not give party {PartyId} its health from before the practice battle back", party.MobileParty.StringId);
-            }
+            practiceBattleHealth.GiveBack(party);
         }
 
-        // Also what could not be given back: on a later load it would undo the wounds of an ordinary battle.
+        // Also the records of parties that are gone.
         practiceBattleHealth.ForgetAll();
     }
 

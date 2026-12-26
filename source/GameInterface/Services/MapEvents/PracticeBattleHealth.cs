@@ -3,6 +3,7 @@ using Common.Util;
 using GameInterface.CoopSessionData;
 using GameInterface.Services.MapEvents.Data;
 using Serilog;
+using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
@@ -16,7 +17,8 @@ internal interface IPracticeBattleHealth
     /// <summary>Records the health a party joins a practice battle with.</summary>
     void Remember(PartyBase party);
 
-    /// <summary>Takes back the wounds a party got since it was recorded; does nothing for a party without a record.</summary>
+    /// <summary>Takes back the wounds a party got since it was recorded; does nothing for a party without a record. A failure is
+    /// only logged, so the party still leaves its battle.</summary>
     void GiveBack(PartyBase party);
 
     /// <summary>Drops the record of a party whose practice battle failed to start.</summary>
@@ -64,9 +66,23 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
     {
         if (!TryGetRecord(party, out var health)) return;
 
+        try
+        {
+            GiveBack(party.MemberRoster, health);
+        }
+        catch (Exception e)
+        {
+            Logger.Error(e, "Could not give party {PartyId} back its health from before the practice battle", party.MobileParty.StringId);
+        }
+
+        // Also after a failure: on a later load the record would undo the wounds of an ordinary battle.
+        Forget(party);
+    }
+
+    private static void GiveBack(TroopRoster roster, PartyHealthData health)
+    {
         // A removal under an allowed thread would keep these changes from the clients.
         using var patchesLive = AllowedThread.Suspend();
-        var roster = party.MemberRoster;
         for (var index = 0; index < roster.Count; index++)
         {
             var troop = roster.GetCharacterAtIndex(index);
@@ -78,9 +94,6 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
 
         // On a load the sync patches, which count the wounded again after such a change, are not active yet.
         roster.InitializeCachedData();
-
-        // Last, so a restore that failed can run again.
-        Records.Remove(party.MobileParty.StringId);
     }
 
     private static void GiveBackHero(Hero hero, PartyHealthData health)

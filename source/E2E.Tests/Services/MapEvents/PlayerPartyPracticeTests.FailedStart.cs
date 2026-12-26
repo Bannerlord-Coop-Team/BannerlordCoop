@@ -2,6 +2,7 @@ using Coop.Core.Server.Services.Time.Messages;
 using GameInterface.CoopSessionData;
 using GameInterface.Services.Heroes.Enum;
 using GameInterface.Services.Heroes.Interaces;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
@@ -17,9 +18,10 @@ namespace E2E.Tests.Services.MapEvents;
 // Both players accepted, but creating their battle fails partway.
 public partial class PlayerPartyPracticeTests
 {
-    public enum FailedStep { StartListenerThrows, CommitThrows, CommitIsAborted }
+    public enum FailedStep { HealthRecordThrows, StartListenerThrows, CommitThrows, CommitIsAborted }
 
     [Theory]
+    [InlineData(FailedStep.HealthRecordThrows)]
     [InlineData(FailedStep.StartListenerThrows)]
     [InlineData(FailedStep.CommitThrows)]
     [InlineData(FailedStep.CommitIsAborted)]
@@ -70,6 +72,7 @@ public partial class PlayerPartyPracticeTests
         private const int FarMorePartiesThanTheBattleHas = 100;
 
         private static FailedStep failedStep;
+        private static int recordedParties;
         private static int endedParties;
 
         private readonly Harmony harmony = new($"failing-practice-start-{Guid.NewGuid()}");
@@ -80,8 +83,10 @@ public partial class PlayerPartyPracticeTests
         public FailingStart(FailedStep step)
         {
             failedStep = step;
+            recordedParties = 0;
             endedParties = 0;
             ReachedStep = false;
+            Patch(AccessTools.Method(typeof(PracticeBattleHealth), nameof(PracticeBattleHealth.Remember)), nameof(FailRecord));
             Patch(AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnMapEventStarted)), nameof(FailStart));
             Patch(AccessTools.Method(typeof(MapEventInitializationBarrier), nameof(MapEventInitializationBarrier.CommitServer)), nameof(FailCommit));
             Patch(AccessTools.Method(typeof(MapEventSide), nameof(MapEventSide.HandleMapEventEndForPartyInternal)), nameof(StopEndlessEnd));
@@ -91,6 +96,12 @@ public partial class PlayerPartyPracticeTests
 
         private void Patch(MethodInfo method, string prefix)
             => harmony.Patch(method, prefix: new HarmonyMethod(typeof(FailingStart), prefix) { priority = Priority.First });
+
+        // Both leaders are in the battle by then, and the third party, the follower, is the one that fails.
+        private static void FailRecord()
+        {
+            if (failedStep == FailedStep.HealthRecordThrows && ++recordedParties == 3) Throw();
+        }
 
         private static void FailStart()
         {

@@ -55,7 +55,11 @@ internal class MapEventSidePatches
         }
 
         // Server-approved replicated re-run: run the native add.
-        if (CallOriginalPolicy.IsOriginalAllowed()) return true;
+        if (CallOriginalPolicy.IsOriginalAllowed())
+        {
+            RememberPracticeHealth(__instance, party);
+            return true;
+        }
 
         if (ModInformation.IsServer)
         {
@@ -71,6 +75,7 @@ internal class MapEventSidePatches
                 return false;
             }
 
+            RememberPracticeHealth(__instance, party);
             return true;
         }
 
@@ -100,6 +105,24 @@ internal class MapEventSidePatches
         }
 
         return true;
+    }
+
+    private static void RememberPracticeHealth(MapEventSide side, PartyBase party)
+    {
+        if (!ModInformation.IsServer || !PracticeBattles.IsPractice(side.MapEvent) ||
+            !ContainerProvider.TryResolve<IPracticeBattleHealth>(out var health))
+            return;
+
+        try
+        {
+            health.Remember(party);
+        }
+        catch
+        {
+            // The setter has already put the party on this side, which doesn't list it yet, so nothing else would let it go.
+            party._mapEventSide = null;
+            throw;
+        }
     }
 
     // An AI party is also held, like a refused walk-in; a player's party keeps its own orders.
@@ -158,11 +181,6 @@ internal class MapEventSidePatches
 
     private static void AddIntercept(MBList<MapEventParty> battleParties, MapEventParty party, MapEventSide mapEventSide)
     {
-        // Before the allowed-thread return, so a party added under it gets its health back too.
-        if (ModInformation.IsServer && PracticeBattles.IsPractice(mapEventSide.MapEvent) &&
-            ContainerProvider.TryResolve<IPracticeBattleHealth>(out var health))
-            health.Remember(party.Party);
-
         if (CallOriginalPolicy.IsOriginalAllowed())
         {
             battleParties.Add(party);
