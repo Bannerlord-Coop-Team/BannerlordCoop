@@ -78,6 +78,8 @@ public class PuppetSpawner : IPuppetSpawner
     private readonly HashSet<Guid> retainedFormerHostAgentIds = new HashSet<Guid>();
     // [Game thread] Buffered records last held back for want of a free render slot (BR-110), an expected wait.
     private readonly HashSet<Guid> waitingForRenderSlot = new HashSet<Guid>();
+    // [Game thread] Agents already warned as waiting for a fallback party; dedupes the warning only.
+    private readonly HashSet<Guid> warnedNoFallbackParty = new();
     private readonly Dictionary<Guid, (string Controller, BattleAgentFormationData Data)> pendingFormations = new();
     private readonly HashSet<Guid> discardedFormationAgentIds = new();
     private bool disposed;
@@ -131,6 +133,7 @@ public class PuppetSpawner : IPuppetSpawner
         pendingFormations.Clear();
         discardedFormationAgentIds.Clear();
         waitingForRenderSlot.Clear();
+        warnedNoFallbackParty.Clear();
         messageBroker.Unsubscribe<NetworkSpawnBattleAgents>(Handle_NetworkSpawnBattleAgents);
         messageBroker.Unsubscribe<NetworkRetainedPlayerHero>(Handle_RetainedPlayerHero);
         playerHandoffs.Clear();
@@ -518,19 +521,19 @@ public class PuppetSpawner : IPuppetSpawner
             // can therefore arrive first; retain it until the game-thread registry apply catches up.
             if (!string.IsNullOrEmpty(data.MapEventPartyId)) return false;
 
-            // An unattributed spawn record must still produce a body — a puppet that never spawns is an
-            // invisible enemy (and re-buffering forever spams the log every tick). Fall back to any
-            // involved party on the agent's side; only the scoreboard attribution degrades.
+            // No party id: spawn with any party on the same side so the enemy stays visible; only scoreboard attribution degrades.
             party = ResolveFallbackParty(data.Side);
             if (party == null)
             {
-                Logger.Warning("[BattleSync] Puppet skipped: unresolved party {Party} for agent {AgentId}", data.MapEventPartyId, data.AgentId);
+                if (warnedNoFallbackParty.Add(data.AgentId))
+                    Logger.Warning("[BattleSync] Puppet {AgentId} pending: no fallback party on side {Side}", data.AgentId, data.Side);
                 return false;
             }
 
             Logger.Warning("[BattleSync] Puppet {AgentId} spawned with a fallback {Side} party; {Party} unresolved", data.AgentId, data.Side, data.MapEventPartyId);
         }
 
+        warnedNoFallbackParty.Remove(data.AgentId);
         var origin = new CoopAgentOrigin(character, party, -1, null, new UniqueTroopDescriptor(data.TroopSeed), data.MapEventPartyId);
 
         var missionEquipment = ResolveMissionEquipment(data.MissionEquipmentData);
