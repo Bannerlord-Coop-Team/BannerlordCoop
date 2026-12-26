@@ -323,17 +323,25 @@ namespace Coop.Tests.Server.Services.Save
             // An older version writes no PracticeBattleData, and a newer one can write a member this version doesn't know.
             var saveManager = container.Resolve<ICoopSaveManager>();
             string saveName = NewSaveName();
-            saveManager.SaveCoopSession(saveName, NewSession(saveName));
-            string path = saveManager.DefaultPath + saveName + saveManager.FileType;
-            var file = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-            Assert.True(file.Remove("PracticeBattleData"));
-            file["MemberOfANewerVersion"] = new JsonObject { ["Party_1"] = 5 };
-            File.WriteAllText(path, file.ToJsonString());
 
-            var loaded = saveManager.LoadCoopSession(saveName);
+            try
+            {
+                saveManager.SaveCoopSession(saveName, NewSession(saveName));
+                string path = saveManager.DefaultPath + saveName + saveManager.FileType;
+                var file = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+                Assert.True(file.Remove("PracticeBattleData"));
+                file["MemberOfANewerVersion"] = new JsonObject { ["Party_1"] = 5 };
+                File.WriteAllText(path, file.ToJsonString());
 
-            Assert.Equal(saveName, loaded.UniqueGameId);
-            Assert.Empty(loaded.PracticeBattleData.PartyHealth);
+                var loaded = saveManager.LoadCoopSession(saveName);
+
+                Assert.Equal(saveName, loaded.UniqueGameId);
+                Assert.Empty(loaded.PracticeBattleData.PartyHealth);
+            }
+            finally
+            {
+                DeleteSessionFiles(saveManager, saveName);
+            }
         }
 
         [Fact]

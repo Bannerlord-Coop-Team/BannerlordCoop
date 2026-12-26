@@ -8,6 +8,7 @@ using GameInterface.CoopSessionData.Save.Data;
 using GameInterface.Registry.Messages;
 using GameInterface.Services.Clans;
 using GameInterface.Services.Heroes.Messages;
+using GameInterface.Services.MapEvents.Data;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.Players.Messages;
@@ -68,6 +69,7 @@ public class SaveGameHandlerTests
         var messageBroker = new TestMessageBroker();
         var saveManager = new StubSaveManager(null!);
         var current = CoopSession.Empty;
+        AddPracticeHealth(current);
         using var handler = CreateSavingHandler(messageBroker, saveManager, session: current);
 
         messageBroker.Publish(new object(), new GameSaved(SaveName, "Campaign_A"));
@@ -76,7 +78,7 @@ public class SaveGameHandlerTests
         var saved = Assert.Single(saveManager.WrittenSessions);
         Assert.Equal("Campaign_A", saved.CampaignId);
         // The health recorded for a running practice battle goes into the save.
-        Assert.Same(current.PracticeBattleData, saved.PracticeBattleData);
+        AssertPracticeHealth(saved);
         var written = Assert.Single(messageBroker.Messages.GetMessages<CoopSessionWritten>());
         Assert.Equal(SaveName, written.SaveName);
         Assert.True(written.Success);
@@ -227,6 +229,7 @@ public class SaveGameHandlerTests
     public void GameLoaded_SameOrUnknownCampaign_RestoresTheSessionAndItsRow(string? savedCampaignId, string? loadedCampaignId)
     {
         var (sidecar, provider) = CampaignCase(savedCampaignId);
+        AddPracticeHealth(sidecar);
         var playerRegistry = new Mock<IPlayerManager>();
         playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>())).Returns(true);
 
@@ -239,7 +242,18 @@ public class SaveGameHandlerTests
         playerRegistry.Verify(registry => registry.AddPlayer(sidecar.Players[0]), Times.Once);
         Assert.Equal(600, provider.Object.CoopSession.ClanFinance[LiveHeroId].DailyPayment);
         Assert.Equal(savedCampaignId, provider.Object.CoopSession.CampaignId);
-        Assert.Same(sidecar.PracticeBattleData, provider.Object.CoopSession.PracticeBattleData);
+        AssertPracticeHealth(provider.Object.CoopSession);
+    }
+
+    private static void AddPracticeHealth(ICoopSession session)
+        => session.PracticeBattleData.PartyHealth[LivePartyId] = new PartyHealthData(new() { [LiveHeroId] = 40 }, new() { ["Troop_1"] = 2 });
+
+    private static void AssertPracticeHealth(ICoopSession session)
+    {
+        var (partyId, health) = Assert.Single(session.PracticeBattleData.PartyHealth);
+        Assert.Equal(LivePartyId, partyId);
+        Assert.Equal(40, health.HeroHitPoints[LiveHeroId]);
+        Assert.Equal(2, health.WoundedTroops["Troop_1"]);
     }
 
     private delegate void TryRestoreCallback(Player input, out Player restored);

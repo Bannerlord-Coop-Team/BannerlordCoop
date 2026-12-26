@@ -339,6 +339,39 @@ public class PracticeBattleTests : MapEventTestBase
     }
 
     [Fact]
+    public void HitInPracticeBattle_EarnsNoTroopXpOrContribution_WhileInAnOrdinaryBattleItDoes()
+    {
+        var ordinary = CreateServerMapEvent();
+        var practice = CreateServerMapEvent();
+        MarkOnServer(practice.MapEventId);
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+
+        (int TroopXp, int Contribution) EarnedBy(MapEventContext battle)
+        {
+            (int, int) earned = default;
+            Server.Call(() =>
+            {
+                UseModels(Server, new FixedHitXpModel());
+                var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
+                var attacker = Server.GetRegisteredObject<MapEvent>(battle.MapEventId).AttackerSide.Parties[0];
+                attacker.Party.MemberRoster.AddToCounts(troop, 1);
+                attacker.Update();
+                var descriptor = attacker.Troops.First(element => element.Troop == troop).Descriptor;
+                var contributionBefore = attacker.ContributionToBattle;
+
+                attacker.OnTroopScoreHit(descriptor, troop, 30,
+                    isFatal: true, isTeamKill: false, attackerWeapon: null, isSimulatedHit: false, captain: null);
+
+                earned = (attacker.Troops[descriptor].XpGained, attacker.ContributionToBattle - contributionBefore);
+            }, MapEventDisabledMethods);
+            return earned;
+        }
+
+        Assert.Equal((40, 40), EarnedBy(ordinary));
+        Assert.Equal((0, 0), EarnedBy(practice));
+    }
+
+    [Fact]
     public void HitsAndSurgeryInPracticeBattle_TeachNothing_WhileInAnOrdinaryBattleTheyDo()
     {
         var ordinary = CreateServerMapEvent();
