@@ -105,8 +105,7 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
     private static void GiveBackTroop(TroopRoster roster, int index, PartyHealthData health)
     {
         if (!health.WoundedTroops.TryGetValue(roster.GetCharacterAtIndex(index).StringId, out var wounded)) return;
-        // The game throws on the negative count of a damaged session file, which would keep the party in its battle.
-        if (wounded >= 0 && roster.GetElementWoundedNumber(index) > wounded) roster.SetElementWoundedNumber(index, wounded);
+        if (roster.GetElementWoundedNumber(index) > wounded) roster.SetElementWoundedNumber(index, wounded);
     }
 
     public void Forget(PartyBase party)
@@ -121,12 +120,6 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
     private bool TryGetRecord(PartyBase party, out PartyHealthData health)
     {
         health = null;
-        var partyId = party.MobileParty?.StringId;
-        if (partyId == null || !Records.TryGetValue(partyId, out health)) return false;
-        if (health != null) return true;
-
-        Logger.Warning("The session file holds an empty practice battle health record for party {PartyId}, skipping it", partyId);
-        Records.Remove(partyId);
-        return false;
+        return party.MobileParty != null && Records.TryGetValue(party.MobileParty.StringId, out health);
     }
 }

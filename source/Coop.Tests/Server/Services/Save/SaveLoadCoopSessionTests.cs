@@ -11,6 +11,7 @@ using GameInterface.Services.Inventory;
 using GameInterface.Services.NavalDLC;
 using System.Collections.Generic;
 using GameInterface.Services.Inventory.TradeSkills;
+using GameInterface.Services.MapEvents.Data;
 using GameInterface.Services.MobileParties;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.Smithing;
@@ -337,6 +338,43 @@ namespace Coop.Tests.Server.Services.Save
 
                 Assert.Equal(saveName, loaded.UniqueGameId);
                 Assert.Empty(loaded.PracticeBattleData.PartyHealth);
+            }
+            finally
+            {
+                DeleteSessionFiles(saveManager, saveName);
+            }
+        }
+
+        [Fact]
+        public void LoadSession_WithDamagedPracticeHealth_KeepsThePlayersAndTheGoodRows()
+        {
+            var saveManager = container.Resolve<ICoopSaveManager>();
+            string saveName = NewSaveName();
+            var session = NewSession(saveName, new Player("MyPlayer1", "MyHero1", "MyParty1", "MyClan1", "MyCharacter1"));
+            session.PracticeBattleData.PartyHealth["Party_1"] = new PartyHealthData(new() { ["Hero_1"] = 80 }, new() { ["Troop_1"] = 2 });
+
+            try
+            {
+                saveManager.SaveCoopSession(saveName, session);
+                string path = saveManager.DefaultPath + saveName + saveManager.FileType;
+                var file = JsonNode.Parse(File.ReadAllText(path))!;
+                var records = file["PracticeBattleData"]!["PartyHealth"]!;
+                records["Party_1"]!["HeroHitPoints"]![saveName + "_null"] = null;
+                records["Party_1"]!["WoundedTroops"]![saveName + "_text"] = "three";
+                records["Party_1"]!["WoundedTroops"]![saveName + "_negative"] = -1;
+                records[saveName + "_empty"] = null;
+                File.WriteAllText(path, file.ToJsonString());
+
+                ICoopSession? loaded = null;
+                var logs = CaptureLogs(saveName + "_", () => loaded = saveManager.LoadCoopSession(saveName));
+
+                Assert.Equal("MyPlayer1", Assert.Single(loaded!.Players).ControllerId);
+                var health = loaded.PracticeBattleData.PartyHealth["Party_1"];
+                Assert.Equal(new Dictionary<string, int> { ["Hero_1"] = 80 }, health.HeroHitPoints);
+                Assert.Equal(new Dictionary<string, int> { ["Troop_1"] = 2 }, health.WoundedTroops);
+                Assert.DoesNotContain(saveName + "_empty", loaded.PracticeBattleData.PartyHealth.Keys);
+                foreach (var damaged in new[] { "_null", "_text", "_negative", "_empty" })
+                    Assert.Single(logs, log => log.Contains(saveName + damaged));
             }
             finally
             {

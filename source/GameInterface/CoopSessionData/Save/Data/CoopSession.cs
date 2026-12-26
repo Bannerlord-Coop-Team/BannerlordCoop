@@ -19,6 +19,7 @@ using GameInterface.Services.Workshops;
 using ProtoBuf;
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace GameInterface.CoopSessionData.Save.Data;
 
@@ -113,6 +114,7 @@ public class CoopSession : ICoopSession
     [ProtoMember(20)]
     public string CampaignId { get; }
     // Only the server reads this, so it goes into the session file and not to the clients.
+    [JsonConverter(typeof(PracticeBattleDataConverter))]
     public PracticeBattleData PracticeBattleData { get; }
 
     public CoopSession(

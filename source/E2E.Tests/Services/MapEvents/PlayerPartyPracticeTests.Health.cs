@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using System.Text.Json.Nodes;
 using Common.Network.Messages;
 using Common.Serialization;
 using Coop.Api.Messaging;
@@ -195,11 +196,13 @@ public partial class PlayerPartyPracticeTests
 
             var sessions = Server.Resolve<ICoopSessionProvider>();
             var options = new JsonFileIO().JsonOptions;
-            var file = JsonSerializer.Serialize((CoopSession)sessions.CoopSession, options);
-            sessions.CoopSession = JsonSerializer.Deserialize<CoopSession>(file, options);
+            var file = JsonNode.Parse(JsonSerializer.Serialize((CoopSession)sessions.CoopSession, options))!;
             if (oneCountIsDamaged)
-                sessions.CoopSession.PracticeBattleData.PartyHealth[Server.GetRegisteredObject<MobileParty>(players.InitiatorId).StringId]
-                    .WoundedTroops[Server.GetRegisteredObject<CharacterObject>(troopId).StringId] = -1;
+            {
+                var record = file["PracticeBattleData"]!["PartyHealth"]![Server.GetRegisteredObject<MobileParty>(players.InitiatorId).StringId]!;
+                record["WoundedTroops"]![Server.GetRegisteredObject<CharacterObject>(troopId).StringId] = -1;
+            }
+            sessions.CoopSession = file.Deserialize<CoopSession>(options)!;
         });
         Wound(troopId, players.InitiatorId, players.ResponderId);
 
@@ -250,10 +253,8 @@ public partial class PlayerPartyPracticeTests
         });
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void HealthRecordThatCannotBeGivenBack_StopsNeitherTheLoadNorTheOthersHealth(bool recordIsEmpty)
+    [Fact]
+    public void HealthRecordThatCannotBeGivenBack_StopsNeitherTheLoadNorTheOthersHealth()
     {
         var (brokenId, otherId) = CreateBattlePlayers("Health");
         var troopId = SeedHealth(brokenId, otherId);
@@ -261,17 +262,14 @@ public partial class PlayerPartyPracticeTests
         {
             foreach (var partyId in new[] { brokenId, otherId })
                 Server.Resolve<IPracticeBattleHealth>().Remember(Server.GetRegisteredObject<MobileParty>(partyId).Party);
-            if (recordIsEmpty)
-                Server.Resolve<ICoopSessionProvider>().CoopSession.PracticeBattleData
-                    .PartyHealth[Server.GetRegisteredObject<MobileParty>(brokenId).StringId] = null!;
         });
         Wound(troopId, brokenId, otherId);
 
-        using (recordIsEmpty ? null : FailTroopRecovery(brokenId))
+        using (FailTroopRecovery(brokenId))
             Server.Call(() => Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents(), JoinDisabledMethods);
         TestEnvironment.PumpAndFlush();
 
-        AssertHealthEverywhere(recordIsEmpty ? Beaten : OnlyLeaderRecovered, troopId, brokenId);
+        AssertHealthEverywhere(OnlyLeaderRecovered, troopId, brokenId);
         AssertHealthEverywhere(Before, troopId, otherId);
         AssertHealthRecords();
     }
