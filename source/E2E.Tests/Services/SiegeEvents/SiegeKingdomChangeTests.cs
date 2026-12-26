@@ -138,7 +138,7 @@ public class SiegeKingdomChangeTests : SiegeTestBase
 
     /// <summary>
     /// When a clan joins a kingdom in the battle, the server and every client check again whether each attacker may stay.
-    /// Once the AI join window had closed, that check removed every AI attacker from a siege a player defended (#5405).
+    /// Once the AI join window had closed, the server's check removed every AI attacker from a siege a player defended (#5405).
     /// </summary>
     [Fact]
     public void ClanSignsWithTheBesiegersKingdom_AiBesiegerStaysInTheAssaultClosedToAiJoins()
@@ -163,6 +163,12 @@ public class SiegeKingdomChangeTests : SiegeTestBase
             Assert.True(mapEvent.CanPartyJoinBattle(besieger.Party, BattleSideEnum.Attacker));
             Assert.True(mapEvent.CanPartyJoinBattle(latecomer.Party, BattleSideEnum.Attacker));
         }, MapEventDisabledMethods);
+        foreach (var client in Clients)
+        {
+            client.Call(() => Assert.True(FactionManager.IsAtWarAgainstFaction(
+                client.GetRegisteredObject<MobileParty>(battle.AttackerPartyId).ActualClan.Kingdom,
+                client.GetRegisteredObject<MobileParty>(battle.DefenderPartyId).ActualClan.Kingdom)));
+        }
 
         // The defender becomes a player only after the battle started, so no AI join window was opened and the battle is
         // now closed to AI joins, as if the window had run out.
@@ -170,17 +176,25 @@ public class SiegeKingdomChangeTests : SiegeTestBase
         AttachDiplomaticHandler(Clients.Append(Server).ToArray());
         Server.NetworkSentMessages.Clear();
 
-        Server.Call(() =>
+        // The besieger is the only attacker, so every recorded check is about them. Priority.Last counts only the checks
+        // that reach the game's own method.
+        using (var checks = new MethodCallRecorder(Priority.Last, runOriginal: true,
+            AccessTools.Method(typeof(MapEvent), nameof(MapEvent.CanPartyJoinBattle))))
         {
-            Assert.True(InteractionPatches.IsClosedToAiJoins(mapEvent));
+            Server.Call(() =>
+            {
+                Assert.True(InteractionPatches.IsClosedToAiJoins(mapEvent));
 
-            ChangeKingdomAction.ApplyByJoinFactionAsMercenary(
-                Server.GetRegisteredObject<Clan>(mercenaryClanId), besieger.ActualClan.Kingdom);
+                ChangeKingdomAction.ApplyByJoinFactionAsMercenary(
+                    Server.GetRegisteredObject<Clan>(mercenaryClanId), besieger.ActualClan.Kingdom);
 
-            Assert.False(mapEvent.IsFinalized);
-            Assert.False(mapEvent.CanPartyJoinBattle(latecomer.Party, BattleSideEnum.Attacker));
-        }, MapEventDisabledMethods);
+                Assert.False(mapEvent.IsFinalized);
+            }, MapEventDisabledMethods);
 
+            Assert.All(Clients.Append(Server), instance => Assert.NotEqual(0, checks.CountFor(instance)));
+        }
+
+        Server.Call(() => Assert.False(mapEvent.CanPartyJoinBattle(latecomer.Party, BattleSideEnum.Attacker)));
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkRemoveMapEventParty>());
         foreach (var instance in Clients.Append(Server))
         {
