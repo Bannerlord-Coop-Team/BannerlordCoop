@@ -37,13 +37,7 @@ internal static class PracticeBattleJoinRule
         return practiceBattle.InvolvedParties.Any(other => PlayerPartyHostileEncounterService.AreHostile(party, other)) ? AtWar : null;
     }
 
-    /// <summary>Whether the party may merge into the army now. Merging puts it on its leader's battle side, so only a player who
-    /// may join merges while the leader is in a practice battle.</summary>
-    internal static bool CanMergeInto(Army army, MobileParty party)
-    {
-        var battle = army.LeaderParty?.MapEvent;
-        if (!PracticeBattles.IsPracticeBattle(battle)) return true;
-
-        return party.IsPlayerParty() && party.MapEvent == null && CanJoin(battle, party.Party);
-    }
+    /// <summary>Whether a party may merge into the army now. Merging puts it on its leader's battle side without a join
+    /// request, so it waits while the leader is in a practice battle. A player can still join that through the Help options.</summary>
+    internal static bool CanMergeInto(Army army) => !PracticeBattles.IsPracticeBattle(army.LeaderParty?.MapEvent);
 }

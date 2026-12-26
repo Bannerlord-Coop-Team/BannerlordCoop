@@ -12,19 +12,18 @@ using Serilog.Events;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Core;
 
 namespace E2E.Tests.Services.MapEvents;
 
-// An army is no way around the practice join rule: a player who may not join the battle stays out of a practice player's army,
-// and no AI member merges into it during the battle.
+// An army is no way around the practice join rule: nobody merges into a practice player's army during the battle.
 public partial class PlayerPartyInteractionFlowTests
 {
     [Fact]
-    public void PlayerAtWarWithTheOtherSide_JoiningArmyOfPracticePlayer_StaysOutOfTheArmyAndBattle_Everywhere()
+    public void PlayerJoiningArmyOfPracticePlayer_StaysOutOfTheArmyAndBattleEverywhere_AndCanStillJoinThroughHelp()
     {
         var (initiatorId, responderId) = CreateBattlePlayers("Practice");
         var (armyId, joinerId) = CreateArmyAndJoiner(initiatorId);
-        PutInClanAtWarWith(joinerId, responderId);
         var mapEventId = StartPracticeBattle((initiatorId, responderId));
 
         JoinArmyFromClient(armyId, joinerId);
@@ -42,16 +41,27 @@ public partial class PlayerPartyInteractionFlowTests
                 Assert.DoesNotContain(mapEvent.InvolvedParties, party => party == joiner.Party);
             });
         }
+
+        Assert.True(RequestJoin(Clients.First(), mapEventId, joinerId, BattleSideEnum.Attacker));
+        foreach (var instance in Clients.Append(Server))
+        {
+            instance.Call(() =>
+            {
+                var joiner = instance.GetRegisteredObject<MobileParty>(joinerId).Party;
+                var attackers = instance.GetRegisteredObject<MapEvent>(mapEventId).AttackerSide;
+                Assert.Same(attackers, joiner.MapEventSide);
+                var battleParty = Assert.Single(attackers.Parties, party => party.Party == joiner);
+                Assert.True(instance.ObjectManager.TryGetId(battleParty, out _));
+            });
+        }
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void PlayerJoiningArmyOfPlayerInBattle_JoinsTheArmyAndBattle(bool practice)
+    [Fact]
+    public void PlayerJoiningArmyOfPlayerInOrdinaryBattle_JoinsTheArmyAndBattle()
     {
         var players = CreateBattlePlayers("Army");
         var (armyId, joinerId) = CreateArmyAndJoiner(players.InitiatorId);
-        _ = practice ? StartPracticeBattle(players) : StartOrdinaryBattle(players);
+        StartOrdinaryBattle(players);
 
         JoinArmyFromClient(armyId, joinerId);
 

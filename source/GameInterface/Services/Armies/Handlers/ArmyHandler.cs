@@ -98,11 +98,11 @@ public class ArmyHandler : IHandler
             if (objectManager.TryGetObjectWithLogging(obj.MobilePartyId, out MobileParty mobileParty) == false) return;
             if (objectManager.TryGetObjectWithLogging<Army>(obj.ArmyId, out var army) == false) return;
 
-            // A player in an army joins its leader's battles, so one who may not join a practice battle stays out of the army
-            // too. Only the requesting client added the party, so only it is told to take it out again.
-            if (ModInformation.IsServer && mobileParty.IsPlayerParty() && !PracticeBattleJoinRule.CanMergeInto(army, mobileParty))
+            // A player who picked "Join army" as its leader's practice battle started stays out of the army. Only the
+            // requesting client added the party, so only it is told to take it out again.
+            if (ModInformation.IsServer && mobileParty.IsPlayerParty() && !PracticeBattleJoinRule.CanMergeInto(army))
             {
-                Logger.Warning("Refusing {PartyId} joining army {ArmyId}: it may not join its leader's practice battle", obj.MobilePartyId, obj.ArmyId);
+                Logger.Warning("Refusing {PartyId} joining army {ArmyId}: its leader is in a practice battle", obj.MobilePartyId, obj.ArmyId);
                 if (payload.Who is NetPeer requestingPeer)
                     network.Send(requestingPeer, new NetworkRemovePartyInArmy(obj.ArmyId, obj.MobilePartyId, string.Empty));
                 return;

@@ -55,8 +55,8 @@ public class ArmyPatches
     // A party that may not merge yet stays in the army. Army.Tick retries the merge every tick, so nothing is logged.
     [HarmonyPatch(nameof(Army.AddPartyToMergedParties))]
     [HarmonyPrefix]
-    private static bool AddPartyToMergedPartiesPrefix(Army __instance, MobileParty mobileParty)
-        => ModInformation.IsClient || PracticeBattleJoinRule.CanMergeInto(__instance, mobileParty);
+    private static bool AddPartyToMergedPartiesPrefix(Army __instance)
+        => ModInformation.IsClient || PracticeBattleJoinRule.CanMergeInto(__instance);
 
     [HarmonyPatch(nameof(Army.OnRemovePartyInternal))]
     [HarmonyPrefix]
