@@ -52,9 +52,11 @@ internal static class StagedBattleResultUpdatePatch
     internal static bool KeepsStagedResultBattle(PlayerEncounter encounter) =>
         IsStagedRaidSimulationResult(encounter) || SiegeCaptureMenuHoldPatch.HoldsCaptureResult(encounter);
 
-    // A battle won from the encounter menu has no mission or simulation whose exit resumes the loot. The loser is staged
-    // straight to End, and an attack on a settlement keeps its own result flow.
-    private static bool HasLootFromParties(PlayerEncounter encounter)
+    /// <summary>
+    /// Whether a winner still gets the server's loot without a simulation whose exit resumes it. The loser is staged straight
+    /// to End, and an attack on a settlement keeps its own result flow.
+    /// </summary>
+    internal static bool HasLootFromParties(PlayerEncounter encounter)
     {
         bool isOverSettlement = encounter._mapEvent.IsSiegeAssault || encounter._mapEvent.IsVillageHostileAction();
         bool attacksSettlement = isOverSettlement && encounter.PlayerSide == BattleSideEnum.Attacker;

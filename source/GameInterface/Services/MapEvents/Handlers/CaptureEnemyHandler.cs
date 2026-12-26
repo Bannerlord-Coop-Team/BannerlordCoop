@@ -79,8 +79,7 @@ internal class CaptureEnemyHandler : IHandler
     private void TryCaptureEnemy(NetPeer peer, string mapEventId)
     {
         // A reconnect can replace the peer while the request waits on the game thread.
-        if (!playerManager.TryGetCurrentController(peer, out var controllerId) ||
-            !playerManager.TryGetPlayer(controllerId, out var player))
+        if (!playerManager.TryGetCurrentPlayer(peer, out var player))
         {
             Logger.Debug("Ignoring capture the enemy in {MapEventId} from stale or unregistered peer {Peer}", mapEventId, peer);
             return;
@@ -124,7 +123,10 @@ internal class CaptureEnemyHandler : IHandler
         {
             // The player can leave the battle before the answer arrives.
             if (!objectManager.TryGetObject<MapEvent>(denied.MapEventId, out var mapEvent) || PlayerEncounter.Battle != mapEvent)
+            {
+                Logger.Debug("Ignoring the denied capture in {MapEventId}: the player is no longer in that battle", denied.MapEventId);
                 return;
+            }
 
             messageBroker.Publish(this, new ShowLocalizedInformation(
                 denied.EnemyCanFight ? EnemyCanFightText : BattleModeEncounterOptionsPatch.MissionUnderwayTooltip));

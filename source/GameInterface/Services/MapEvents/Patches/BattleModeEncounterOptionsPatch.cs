@@ -23,18 +23,13 @@ using TaleWorlds.Localization;
 namespace GameInterface.Services.MapEvents.Patches;
 
 /// <summary>
-/// Enforces mission-XOR-simulation on the encounter menu of a shared map event: while it is claimed for a live
-/// mission (<see cref="BattleModeRegistry.IsMission"/>) the auto-resolve options grey out, and while claimed for an
-/// auto-resolve (<see cref="BattleModeRegistry.IsSimulation"/>) the mission-start options grey out. The mode comes
-/// from the server's <see cref="Messages.Start.NetworkBattleModeSet"/>. The surrender option gets the inverse
-/// treatment: forced available for a defender that cannot fight (see <see cref="PostfixSurrenderCondition"/>) and
-/// refused while either mode owns the event. "Capture the enemy." also greys out in either mode. Abandon army is
-/// hidden while a destroyed battle waits for deferred encounter cleanup, and Attack greys out for a ship-less party in
-/// a naval battle; other options (join, regular leave, talk) are untouched.
+/// Keeps a shared map event in one mode on the encounter menu: while a live mission or a simulation owns it
+/// (<see cref="BattleModeRegistry"/>), the options that start the other one or end the battle grey out. Surrender,
+/// Abandon army and Attack have more rules of their own below.
 /// </summary>
 /// <remarks>
 /// One shared postfix per option-condition in <see cref="MissionStartConditions"/> / <see cref="SimulationStartConditions"/> /
-/// <see cref="SurrenderCondition"/>; the patched method name selects the bucket.
+/// <see cref="SurrenderCondition"/> / <see cref="CaptureEnemyCondition"/>; the patched method name selects the bucket.
 /// </remarks>
 [HarmonyPatch]
 internal class BattleModeEncounterOptionsPatch

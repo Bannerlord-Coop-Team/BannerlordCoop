@@ -20,7 +20,6 @@ using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
 
 namespace GameInterface.Services.MapEvents.Handlers;
@@ -151,20 +150,10 @@ internal class MapEventResultsHandler : IHandler
                 out var lootedPrisoners,
                 out var lootedShips);
 
-            bool playerWon = data.WinningSide == data.PlayerSide;
-            if (playerWon && playerEncounter.ShowsOwnBattleLoot())
-            {
-                AddPrisonersToOwnLoot(playerEncounter, lootedPrisoners);
-                return;
-            }
-
             // Set the encounter state ahead to start at applying results when a winning player leaves the battle
             // CaptureHeroes is the first EncounterState that doesn't rely on the MapEvent, which is already destroyed when a player leaves a battle
-            if (playerWon)
+            if (data.WinningSide == data.PlayerSide)
             {
-                if (playerEncounter.EncounterState == PlayerEncounterState.PlayerVictory)
-                    DiscardOwnLoot(playerEncounter);
-
                 playerEncounter.EncounterState = PlayerEncounterState.CaptureHeroes;
             }
             else // Player defeat handled elsewhere, this only cares about player victories for giving loot to players
@@ -181,36 +170,6 @@ internal class MapEventResultsHandler : IHandler
                 playerEncounter.ReceivedLootShips.AddRange(lootedShips);
             }
         });
-    }
-
-    // A winner still in the talk after the victory generated items and freed troops that no screen showed yet. A client
-    // never captures prisoners itself, and a battle with ships waits for the server.
-    private static void DiscardOwnLoot(PlayerEncounter playerEncounter)
-    {
-        using (new AllowedThread())
-        {
-            playerEncounter.RosterToReceiveLootItems.Clear();
-            playerEncounter.RosterToReceiveLootMembers.Clear();
-        }
-    }
-
-    // The server's items and freed troops on top of the client's own would pay the winner twice, but the prisoners come only
-    // from the server. The open screen of the freed troops empties both troop rosters when it closes, so nothing is added there.
-    private static void AddPrisonersToOwnLoot(PlayerEncounter playerEncounter, TroopRoster prisoners)
-    {
-        bool talksToFreedLord = playerEncounter.EncounterState == PlayerEncounterState.FreeHeroes;
-        bool showsItems = playerEncounter.EncounterState == PlayerEncounterState.LootShips;
-        if (!talksToFreedLord && !showsItems) return;
-        if (prisoners.Count == 0) return;
-
-        // The open item screen holds on to its own roster; a new one keeps what the player leaves there from being offered again.
-        if (showsItems) playerEncounter._alternativeRosterToReceiveLootItems = null;
-
-        // The game picks the captured lords out of the prisoners only while this is null.
-        playerEncounter._capturedHeroes = null;
-        playerEncounter.EncounterState = PlayerEncounterState.CaptureHeroes;
-        using (new AllowedThread())
-            playerEncounter.RosterToReceiveLootPrisoners.Add(prisoners);
     }
 
     private bool TryGetPlayerMapEventParty(

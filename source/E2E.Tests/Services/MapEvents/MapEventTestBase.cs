@@ -1280,12 +1280,7 @@ public abstract class MapEventTestBase : IDisposable
     /// <summary>Collects a client's staged hideout results through the loot screens from the campaign map.</summary>
     protected void CollectHideoutResultsFromMap(EnvironmentInstance client, bool hasWaitingMenu, bool hasLoot)
     {
-        var harmony = new Harmony($"hideout-loot-ui.{Guid.NewGuid()}");
-        harmony.Patch(AccessTools.Method(typeof(PartyScreenHelper), nameof(PartyScreenHelper.OpenScreenAsLoot)),
-            prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootPartyScreen)));
-        harmony.Patch(AccessTools.Method(typeof(InventoryScreenHelper), nameof(InventoryScreenHelper.OpenScreenAsLoot)),
-            prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootInventoryScreen)));
-        try
+        WithLootScreenStandIns(() =>
         {
             client.Call(() =>
             {
@@ -1343,8 +1338,25 @@ public abstract class MapEventTestBase : IDisposable
                 Assert.Null(MobileParty.MainParty.CurrentSettlement);
                 Assert.Null(Campaign.Current.CurrentMenuContext);
             }, MapTickDisabledMethods);
+        });
+    }
+
+    /// <summary>Runs <paramref name="test"/> with stand-ins for the prisoner and item screens.</summary>
+    protected static void WithLootScreenStandIns(Action test)
+    {
+        var harmony = new Harmony($"loot-screens.{Guid.NewGuid()}");
+        try
+        {
+            harmony.Patch(AccessTools.Method(typeof(PartyScreenHelper), nameof(PartyScreenHelper.OpenScreenAsLoot)),
+                prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootPartyScreen)));
+            harmony.Patch(AccessTools.Method(typeof(InventoryScreenHelper), nameof(InventoryScreenHelper.OpenScreenAsLoot)),
+                prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootInventoryScreen)));
+            test();
         }
-        finally { harmony.UnpatchAll(harmony.Id); }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
     }
 
     protected static bool OpenLootPartyScreen()

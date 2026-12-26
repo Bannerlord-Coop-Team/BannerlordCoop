@@ -570,7 +570,9 @@ internal class PlayerEncounterPatches
         if (ModInformation.IsServer) return true;
         var mapEvent = __instance._mapEvent;
         if (mapEvent == null) return true;
-        if (!mapEvent.WaitsForServerResults()) return true;
+        bool wonServerLoot = mapEvent.WinningSide == __instance.PlayerSide &&
+            StagedBattleResultUpdatePatch.HasLootFromParties(__instance);
+        if (!mapEvent.WaitsForServerResults() && !wonServerLoot) return true;
 
         __instance._stateHandled = true;
         return false;
