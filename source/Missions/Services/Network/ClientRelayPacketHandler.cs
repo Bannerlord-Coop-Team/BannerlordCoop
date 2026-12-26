@@ -125,13 +125,13 @@ public class ClientRelayPacketHandler : IPacketHandler
             // A non-member's reliable payload is held, stamped with that generation, until its entry applies; its unreliable
             // traffic is dropped, as on the mesh.
             if (!fromMember && relay.DeliveryMethod.IsReliable())
-                held.Hold(relay.ControllerId, peer, relay.InstanceId, generation, relay.Payload);
+                held.Hold(peer, relay, generation);
         }
 
         if (!fromMember) return;
 
         // Outside the lock, because dispatching publishes and re-enters handlers that take the gate.
-        Dispatch(peer, relay.Payload);
+        Dispatch(peer, relay);
     }
 
     // Defers releasing an entering sender's held payloads to Handle_MissionPeerEnteredLast, which runs after every
@@ -188,7 +188,7 @@ public class ClientRelayPacketHandler : IPacketHandler
 
             try
             {
-                Dispatch(payload.Peer, payload.Data);
+                Dispatch(payload.Peer, payload.Relay);
             }
             catch (Exception ex)
             {
@@ -198,10 +198,26 @@ public class ClientRelayPacketHandler : IPacketHandler
     }
 
     // Dispatches the forwarded payload exactly as if it had arrived on its own from the server.
-    private void Dispatch(NetPeer peer, byte[] payload)
+    private void Dispatch(NetPeer peer, RelayPacket relay)
     {
-        object received = serializer.Deserialize(payload);
-        battleBenchmark.RecordPayloadReceived(received, payload.Length);
+        object received = serializer.Deserialize(relay.Payload);
+        battleBenchmark.RecordPayloadReceived(received, relay.Payload.Length);
+
+        if (received is NetworkMissionDirectStreamStarted)
+        {
+            bool expired;
+            lock (gate)
+            {
+                expired = held.HasExpiredPrefix(relay.ControllerId, relay.InstanceId, missionContext.Generation);
+            }
+            if (expired)
+            {
+                logger.Warning("Stopped applying mission updates from {Sender}: an ordered relay expired before the direct stream marker",
+                    relay.ControllerId);
+                missionContext.MarkUpdateStreamIncomplete(relay.ControllerId);
+                return;
+            }
+        }
 
         if (received is IPacket packet)
             packetManager.HandleReceive(peer, packet);

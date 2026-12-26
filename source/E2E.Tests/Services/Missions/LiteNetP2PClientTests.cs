@@ -388,31 +388,31 @@ public class LiteNetP2PClientTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ReconnectedPeerStartsANewDirectStreamAfterFallback(bool directRouteFirst)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void ReconnectedPeerStartsANewDirectStreamAfterFallback(bool directRouteFirst, bool awaitingMembership)
     {
-        using var link = new PromotionFixture();
+        using var link = new PromotionFixture(awaitingMembership);
         link.Promote();
         link.DeliverRelay();
         link.Send(new NetworkBattleDeploymentFinished("sender"));
         link.DeliverDirect();
+        if (awaitingMembership) link.DisconnectReceiver();
         link.FallBack();
 
         link.Reconnect();
-        link.Send(new NetworkBattleDeploymentFinished("sender"));
-        if (directRouteFirst)
-        {
-            link.DeliverDirectReconnect();
-            link.DeliverRelay();
-        }
-        else
-        {
-            link.DeliverRelay();
-            link.DeliverDirectReconnect();
-        }
+        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
+        if (directRouteFirst) link.DeliverDirectReconnect();
+        else link.DeliverRelay();
 
-        link.AssertOrder("spawn", "deployment", "deployment");
+        if (awaitingMembership) link.AnnounceSender();
+
+        if (directRouteFirst) link.DeliverRelay();
+        else link.DeliverDirectReconnect();
+
+        link.AssertOrder("spawn", "deployment", "activation");
         Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
     }
 
@@ -494,7 +494,7 @@ public class LiteNetP2PClientTests
         link.Send(new NetworkBattleDeploymentFinished("sender"));
         link.DeliverRelay();
         link.DeliverDirect();
-        link.ExpireHeldRelays();
+        link.AdvanceRelayHold(HeldRelayPayloads.HoldTimeout);
         link.AnnounceSender();
         link.Receiver.Update(TimeSpan.Zero);
         link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
@@ -507,6 +507,27 @@ public class LiteNetP2PClientTests
         link.FallBack();
         link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
         link.DeliverRelay();
+        link.AssertOrder();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RelayMarkerAfterExpiredSpawn_RejectsDeployment(bool markerHeld)
+    {
+        using var link = new PromotionFixture(awaitingMembership: true);
+        link.Promote();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverFirstRelay();
+        var delay = TimeSpan.FromSeconds(2);
+        link.AdvanceRelayHold(delay);
+        if (markerHeld) link.DeliverRelay();
+        link.DeliverDirect();
+        link.AdvanceRelayHold(HeldRelayPayloads.HoldTimeout - delay);
+        link.AnnounceSender();
+        if (!markerHeld) link.DeliverRelay();
+
+        Assert.True(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
         link.AssertOrder();
     }
 
@@ -671,7 +692,7 @@ public class LiteNetP2PClientTests
                     serializer.Deserialize(packet.Payload) is not NetworkMissionDirectStreamEnded);
         }
 
-        public void ExpireHeldRelays() => now += HeldRelayPayloads.HoldTimeout;
+        public void AdvanceRelayHold(TimeSpan time) => now += time;
 
         public void AdvanceDirectWait(TimeSpan time) => timestamp += (long)(time.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
 
