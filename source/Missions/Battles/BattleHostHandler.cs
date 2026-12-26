@@ -875,7 +875,10 @@ internal class BattleHostHandler : IHandler
             if (player.ControllerId == assignment.HostControllerId)
                 network.Send(peer, new NetworkBattleReserveOwnershipExpanded(mapEventId));
 
-            SendOwnedReserves(mapEventId, mapEvent, peer, player.ControllerId, includeEmptySides: true);
+            // Told of an empty side while loading, a player would start without enemies if the host leaves before they get in.
+            bool isMissionReady = player.ControllerId == assignment.HostControllerId
+                || assignment.SuccessorControllerIds.Contains(player.ControllerId);
+            SendOwnedReserves(mapEventId, mapEvent, peer, player.ControllerId, includeEmptySides: isMissionReady);
         }
     }
 

@@ -266,6 +266,55 @@ public class MissionReadyElectionTests : MissionTestEnvironment
         }
     }
 
+    /// <summary>
+    /// BR-010: a party joins the battle while a teammate still loads. The teammate gets only their own side, because an empty
+    /// enemy side would size their battle without enemies. When the host leaves and they get in, the enemies are theirs.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "BR-010")]
+    public void PartyJoinsWhileATeammateLoads_SendsNoEmptySide_AndTheEnemiesOnceTheTeammateHosts()
+    {
+        var (mapEventId, _) = SetupCoopBattle("host-ctrl", "enemy-ctrl", "loading-ctrl");
+        var clients = Clients.ToArray();
+        var host = clients[0];
+        var teammate = clients[2];
+        Server.Call(() =>
+        {
+            var players = Server.Resolve<IPlayerManager>();
+            players.BindRegisteredPeer("host-ctrl", host.NetPeer);
+            players.BindRegisteredPeer("loading-ctrl", teammate.NetPeer);
+        });
+        EnterBattle(host, mapEventId);
+
+        var enemyPartyId = CreateRegisteredObject<MobileParty>();
+        var enemyTroopId = CreateRegisteredObject<CharacterObject>();
+        string enemyMapEventPartyId = null;
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(enemyPartyId, out var enemyParty));
+            Assert.True(Server.ObjectManager.TryGetObject<CharacterObject>(enemyTroopId, out var troop));
+            enemyParty.Party.MemberRoster.Clear();
+            enemyParty.Party.MemberRoster.AddToCounts(troop, 20);
+            enemyParty.Party.MapEventSide = mapEvent.DefenderSide;
+            var mapEventParty = mapEvent.DefenderSide.Parties.Last(party => party.Party == enemyParty.Party);
+            mapEventParty.Update();
+            Assert.True(Server.ObjectManager.TryGetId(mapEventParty, out enemyMapEventPartyId));
+        }, MapEventDisabledMethods);
+
+        var whileLoading = teammate.InternalMessages.GetMessages<NetworkBattleTroopReserve>()
+            .Where(message => message.MapEventId == mapEventId);
+        Assert.Equal((int)BattleSideEnum.Attacker, Assert.Single(whileLoading).Side);
+
+        DepartBattle("host-ctrl", mapEventId, isInstanceEmpty: true);
+        EnterBattle(teammate, mapEventId);
+
+        AssertHost(Server, mapEventId, "loading-ctrl");
+        var enemies = teammate.InternalMessages.GetMessages<NetworkBattleTroopReserve>()
+            .Last(message => message.MapEventId == mapEventId && message.Side == (int)BattleSideEnum.Defender);
+        Assert.Contains(enemies.Parties, party => party.PartyId == enemyMapEventPartyId);
+    }
+
     /// <summary>A current host's reserve refresh carries both sides so migration recovery can observe one
     /// complete snapshot even when every party it owns is on only one side.</summary>
     [Fact]
