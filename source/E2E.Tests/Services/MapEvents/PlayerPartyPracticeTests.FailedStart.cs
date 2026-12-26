@@ -74,7 +74,7 @@ public partial class PlayerPartyPracticeTests
                 foreach (var partyId in partyIds)
                 {
                     var party = instance.GetRegisteredObject<MobileParty>(partyId).Party;
-                    Assert.Null(party.MapEvent);
+                    Assert.Null(party.MapEventSide);
                     Assert.False(barrier.IsPartyPending(party));
                 }
             });

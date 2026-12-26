@@ -7,6 +7,7 @@ using LiteNetLib;
 
 namespace Coop.Core.Server.Services.Connection.Handlers;
 
+/// <summary>[Server] Sends a player who finished their catch-up the marks of the running practice battles.</summary>
 internal class PracticeBattleMarkSnapshotHandler : IHandler
 {
     private readonly IMessageBroker messageBroker;
@@ -32,8 +33,6 @@ internal class PracticeBattleMarkSnapshotHandler : IHandler
 
     private void Handle_PlayerCampaignSynchronized(MessagePayload<PlayerCampaignSynchronized> payload)
     {
-        if (ModInformation.IsClient) return;
-
         var peer = payload.What.PlayerId;
 
         GameThread.RunSafe(() =>

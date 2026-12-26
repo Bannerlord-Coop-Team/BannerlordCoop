@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Coop.Tests.Server.Services.Connection;
 
-[Collection(ModInformationRoleCollection.Name)]
+/// <summary>Who is sent the practice marks after a catch-up.</summary>
 public class PracticeBattleMarkSnapshotHandlerTests
 {
     static PracticeBattleMarkSnapshotHandlerTests()
@@ -26,28 +26,18 @@ public class PracticeBattleMarkSnapshotHandlerTests
     [InlineData(true, false, 0)]
     public void PlayerCampaignSynchronized_SendsTheMarksOnlyToTheConnectedCurrentPeerOfAPlayer(bool isConnected, bool isCurrent, int expectedSends)
     {
-        var wasServer = ModInformation.IsServer;
-        ModInformation.IsServer = true;
+        var messageBroker = new MessageBroker();
+        var marks = new Mock<IPracticeBattleMarkInterface>();
+        var peer = new TestNetwork().CreatePeer();
+        if (!isConnected) peer.Disconnect();
+        var player = new Player("controller", "hero", "party", "clan", "character");
+        var playerManager = new Mock<IPlayerManager>();
+        playerManager.Setup(manager => manager.TryGetCurrentPlayer(peer, out player)).Returns(isCurrent);
+        using var handler = new PracticeBattleMarkSnapshotHandler(messageBroker, playerManager.Object, marks.Object);
 
-        try
-        {
-            var messageBroker = new MessageBroker();
-            var marks = new Mock<IPracticeBattleMarkInterface>();
-            var peer = new TestNetwork().CreatePeer();
-            if (!isConnected) peer.Disconnect();
-            var player = new Player("controller", "hero", "party", "clan", "character");
-            var playerManager = new Mock<IPlayerManager>();
-            playerManager.Setup(manager => manager.TryGetCurrentPlayer(peer, out player)).Returns(isCurrent);
-            using var handler = new PracticeBattleMarkSnapshotHandler(messageBroker, playerManager.Object, marks.Object);
+        messageBroker.Publish(this, new PlayerCampaignSynchronized(peer));
+        GameThread.Run(() => { }, blocking: true);
 
-            messageBroker.Publish(this, new PlayerCampaignSynchronized(peer));
-            GameThread.Run(() => { }, blocking: true);
-
-            marks.Verify(sender => sender.SendMarks(peer), Times.Exactly(expectedSends));
-        }
-        finally
-        {
-            ModInformation.IsServer = wasServer;
-        }
+        marks.Verify(sender => sender.SendMarks(peer), Times.Exactly(expectedSends));
     }
 }

@@ -60,6 +60,17 @@ public class PracticeBattleStartTests
         Assert.Equal(PracticeBattleRefusal.Unavailable, CreateRules(options).GetStartRefusal(initiator, responder));
     }
 
+    [Fact]
+    public void Start_AfterTheHostTurnedItOff_NeverAsksForABattle()
+    {
+        var turnedOff = CreateRules(new StubModOptions { IsEnabled = false });
+        var service = new PracticeBattleService(Mock.Of<IObjectManager>(), turnedOff, factory, new PracticeBattleRegistry(), health);
+
+        Assert.Null(service.Start(initiator, responder));
+
+        Assert.False(factory.WasAsked);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

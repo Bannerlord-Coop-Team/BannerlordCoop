@@ -5,6 +5,7 @@ using Xunit;
 
 namespace GameInterface.Tests.Services.MapEvents;
 
+/// <summary>When the open menu is the battle menu of the given battle.</summary>
 public class EncounterMenuConditionRefresherTests
 {
     [Theory]

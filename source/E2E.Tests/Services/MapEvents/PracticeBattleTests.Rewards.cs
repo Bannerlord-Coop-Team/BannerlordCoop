@@ -99,6 +99,8 @@ public partial class PracticeBattleTests
     {
         var ctx = CreateServerMapEvent();
         var outsiderId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        // Only a side with troops earns a share of the loot.
+        SeedPartyTroopOnAll(ctx.AttackerPartyId, TestEnvironment.CreateRegisteredObject<CharacterObject>(), 3);
         var encounter = SetMockPlayerEncounter(Server, mapEventId: ctx.MapEventId);
 
         Server.Call(() =>
@@ -115,8 +117,7 @@ public partial class PracticeBattleTests
                 return (renown.ResultNumber, influence.ResultNumber, morale.ResultNumber, lootRate);
             }
 
-            var live = Shown(ctx.AttackerPartyId);
-            Assert.Equal((10f, 10f, 10f), (live.Renown, live.Influence, live.Morale));
+            Assert.Equal((10f, 10f, 10f, 1f), Shown(ctx.AttackerPartyId));
             Assert.Equal((10f, 10f, 10f, 0.5f), Shown(outsiderId));
 
             Server.Resolve<IPracticeBattleRegistry>().Mark(mapEvent);

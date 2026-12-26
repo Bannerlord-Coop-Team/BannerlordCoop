@@ -8,6 +8,7 @@ using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.Hideouts;
 using GameInterface.Services.Hideouts.Handlers;
 using GameInterface.Services.MapEvents.Logging;
+using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Patches;
@@ -63,6 +64,7 @@ internal class BattleMissionStartHandler : IHandler
     private readonly IBattleHostRetentionPolicy retentionPolicy;
     private readonly HideoutRaidHandler hideoutRaids;
     private readonly ISiegeKeepRoster keepRoster;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
     private static long attackMissionStartSequence;
 
     // Server-side: the complete mission initializer chosen once per map event and reused for late entrants.
@@ -87,6 +89,7 @@ internal class BattleMissionStartHandler : IHandler
         IBattleTroopReserveBuilder reserveBuilder,
         IBattleHostRetentionPolicy retentionPolicy,
         ISiegeKeepRoster keepRoster,
+        IPracticeBattleRegistry practiceBattleRegistry,
         HideoutRaidHandler hideoutRaids = null)
     {
         this.messageBroker = messageBroker;
@@ -99,6 +102,7 @@ internal class BattleMissionStartHandler : IHandler
         this.retentionPolicy = retentionPolicy;
         this.hideoutRaids = hideoutRaids;
         this.keepRoster = keepRoster;
+        this.practiceBattleRegistry = practiceBattleRegistry;
 
         messageBroker.Subscribe<NetworkBattleStartRequest>(Handle_NetworkBattleStartRequest);
         messageBroker.Subscribe<NetworkStartAttackMission>(Handle_NetworkStartAttackMission);
@@ -363,6 +367,12 @@ internal class BattleMissionStartHandler : IHandler
                     missionInitiators.TryAdd(payload.What.MapEventId, initiatingPartyId);
 
                 operation = "send mission start";
+                // A returning player can open this mission during their catch-up, but is sent the marks only once it ends.
+                if (practiceBattleRegistry.IsPractice(mapEvent))
+                {
+                    foreach (var participant in participants)
+                        network.Send(participant.Peer, new NetworkPracticeBattleMarked(payload.What.MapEventId));
+                }
                 SendMissionStart(participants, missionStartMessage);
 
                 // Claim the event for the mission mode on every client, so one still sitting at the encounter menu
