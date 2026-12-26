@@ -9,8 +9,8 @@ namespace Missions.Battles;
 public interface IBattleTroopWithdrawal
 {
     /// <summary>
-    /// Withdraws a registered agent while it is still active. False when it is not registered, as after an earlier
-    /// withdrawal, so a later one records and counts nothing again.
+    /// Withdraws a registered agent while it is still active, or without its health once the engine deleted it. False when it
+    /// is not registered, as after an earlier withdrawal, so a later one records and counts nothing again.
     /// </summary>
     bool Deregister(Agent agent);
 }
@@ -35,7 +35,7 @@ public class BattleTroopWithdrawal : IBattleTroopWithdrawal
         var registry = missionComponent.AgentRegistry;
         if (agent == null || !registry.TryGetAgentInfo(agent, out var info)) return false;
 
-        lifecycle.RecordWithdrawnHealth(agent);
+        lifecycle.RecordWithdrawnHealth(info.Agent);
         registry.RemoveAgent(info.AgentId);
         casualties.Forget(info.AgentId);
         return true;

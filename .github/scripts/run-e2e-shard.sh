@@ -17,6 +17,9 @@ run_settings=${E2E_RUN_SETTINGS:-$repo_root/source/E2E.Tests/e2e.runsettings}
 durations=${E2E_DURATIONS:-$repo_root/.github/e2e-test-durations.tsv}
 # Classes missing from the table (new tests) are estimated at this many seconds per test case.
 default_seconds=${E2E_DEFAULT_TEST_SECONDS:-1.0}
+# The shard's classes are split over this many test processes. They can share the Release output, because only
+# Debug builds write into it (the AutoSync export).
+processes=${E2E_PROCESSES:-1}
 
 # Collect more aggressively without capping the live heap required by the fixtures.
 export DOTNET_GCConserveMemory=${DOTNET_GCConserveMemory:-9}
@@ -34,6 +37,12 @@ case "$shard_count" in
         exit 1
         ;;
 esac
+case "$processes" in
+    ''|*[!0-9]*|0)
+        echo "E2E_PROCESSES must be a positive integer: $processes" >&2
+        exit 1
+        ;;
+esac
 if [ "$shard_index" -ge "$shard_count" ]; then
     echo "shard index must be between 0 and $((shard_count - 1)): $shard_index" >&2
     exit 1
@@ -46,12 +55,45 @@ for required in "$test_dll" "$run_settings" "$durations"; do
 done
 
 start_seconds=$(date +%s)
-# E2E tests generate AutoSync source files, so every shard must run in its own
-# GitHub workspace. Do not run multiple shards concurrently from one checkout.
-test_list=$(mktemp)
-class_estimates=$(mktemp)
-assignments=$(mktemp)
-trap 'rm -f "$test_list" "$class_estimates" "$assignments"' 0 1 2 3 15
+tab=$(printf '\t')
+work_dir=$(mktemp -d)
+trap 'rm -rf "${work_dir:?}"' 0
+# Background jobs ignore Ctrl-C, so a signal has to stop the whole process group.
+trap 'trap "" 1 2 3 15; kill 0; exit 130' 1 2 3 15
+test_list=$work_dir/tests
+class_estimates=$work_dir/class-estimates
+shard_classes=$work_dir/shard-classes
+shard_plan=$work_dir/shard-plan
+process_plan=$work_dir/process-plan
+
+# Greedy longest-first: each class goes to the group with the least estimated time so far.
+# Reads class estimate rows and prints them with the group's index in front.
+assign_classes() {
+    awk -F "$tab" -v group_count="$1" '
+        BEGIN { for (i = 0; i < group_count; i++) loads[i] = 0 }
+        {
+            target = 0
+            for (i = 1; i < group_count; i++)
+                if (loads[i] < loads[target]) target = i
+            loads[target] += $1
+            printf "%d\t%s\n", target, $0
+        }'
+}
+
+# Turns assign_classes rows into one row per group: index, estimated seconds, test cases, test filter.
+summarize_groups() {
+    awk -F "$tab" -v group_count="$1" '
+        {
+            loads[$1] += $2
+            cases[$1] += $3
+            # The trailing dot keeps one class filter from also matching a class whose name it prefixes.
+            filters[$1] = filters[$1] (filters[$1] == "" ? "" : "|") "FullyQualifiedName~" $5 "."
+        }
+        END {
+            for (i = 0; i < group_count; i++)
+                printf "%d\t%.0f\t%d\t%s\n", i, loads[i], cases[i], filters[i]
+        }'
+}
 
 "$dotnet_cmd" test "$test_dll" \
     --list-tests \
@@ -64,7 +106,8 @@ if [ ! -s "$test_list" ]; then
 fi
 
 # Estimates each discovered class as its case count times its table average, longest first.
-awk -F "$(printf '\t')" -v default_seconds="$default_seconds" '
+# Rows: estimate, cases, timed|default, class.
+awk -F "$tab" -v default_seconds="$default_seconds" '
     FNR == NR {
         sub(/\r$/, "")
         if ($0 !~ /^#/ && NF >= 2) seconds_per_test[$1] = $2
@@ -89,42 +132,15 @@ awk -F "$(printf '\t')" -v default_seconds="$default_seconds" '
             printf "%.3f\t%d\t%s\t%s\n", estimate, counts[class_name], (known ? "timed" : "default"), class_name
         }
     }' "$durations" "$test_list" \
-    | sort -t "$(printf '\t')" -k1,1nr -k4,4 > "$class_estimates"
+    | sort -t "$tab" -k1,1nr -k4,4 > "$class_estimates"
 
-# Greedy longest-first: each class goes to the shard with the least estimated time so far.
-awk -F "$(printf '\t')" -v shard_count="$shard_count" '
-    BEGIN {
-        for (i = 0; i < shard_count; i++) {
-            loads[i] = 0
-            cases[i] = 0
-        }
-    }
-    {
-        target = 0
-        for (i = 1; i < shard_count; i++) {
-            if (loads[i] < loads[target])
-                target = i
-        }
-        # The trailing dot keeps one class filter from also matching a class whose name it prefixes.
-        if (filters[target] != "")
-            filters[target] = filters[target] "|"
-        filters[target] = filters[target] "FullyQualifiedName~" $4 "."
-        loads[target] += $1
-        cases[target] += $2
-    }
-    END {
-        for (i = 0; i < shard_count; i++)
-            printf "%d\t%.0f\t%d\t%s\n", i, loads[i], cases[i], filters[i]
-    }' "$class_estimates" > "$assignments"
+assign_classes "$shard_count" < "$class_estimates" > "$shard_classes"
+summarize_groups "$shard_count" < "$shard_classes" > "$shard_plan"
 
 # Every discovered case must match exactly one class filter across all shards.
-awk -F "$(printf '\t')" '
+awk -F "$tab" '
     FNR == NR {
-        filter = $4
-        gsub(/FullyQualifiedName~/, "", filter)
-        class_count = split(filter, parts, "|")
-        for (i = 1; i <= class_count; i++)
-            if (parts[i] != "") keys[parts[i]] = 1
+        keys[$5 "."] = 1
         next
     }
     {
@@ -138,21 +154,19 @@ awk -F "$(printf '\t')" '
             invalid = 1
         }
     }
-    END { if (invalid) exit 1 }' "$assignments" "$test_list"
+    END { if (invalid) exit 1 }' "$shard_classes" "$test_list"
 
-timed_classes=$(awk -F "$(printf '\t')" '$3 == "timed"' "$class_estimates" | wc -l | tr -d ' ')
-default_classes=$(awk -F "$(printf '\t')" '$3 == "default"' "$class_estimates" | wc -l | tr -d ' ')
+timed_classes=$(awk -F "$tab" '$3 == "timed"' "$class_estimates" | wc -l | tr -d ' ')
+default_classes=$(awk -F "$tab" '$3 == "default"' "$class_estimates" | wc -l | tr -d ' ')
 echo "estimated E2E shard plan ($timed_classes timed classes, $default_classes at the ${default_seconds}s default):"
-awk -F "$(printf '\t')" '{ printf "  shard %d: ~%ss, %d test cases\n", $1, $2, $3 }' "$assignments"
+awk -F "$tab" '{ printf "  shard %d: ~%ss, %d test cases\n", $1, $2, $3 }' "$shard_plan"
 if [ "$default_classes" -gt 0 ]; then
     echo "classes missing from $(basename "$durations"):"
-    awk -F "$(printf '\t')" '$3 == "default" { print "  " $4 }' "$class_estimates"
+    awk -F "$tab" '$3 == "default" { print "  " $4 }' "$class_estimates"
 fi
 
-assignment=$(awk -F "$(printf '\t')" -v shard_index="$shard_index" \
-    '$1 == shard_index { print; found = 1 } END { if (!found) exit 1 }' "$assignments")
-shard_filter=$(printf '%s\n' "$assignment" | cut -f4-)
-if [ -z "$shard_filter" ]; then
+assigned_case_count=$(awk -F "$tab" -v i="$shard_index" '$1 == i { print $3 }' "$shard_plan")
+if [ "$assigned_case_count" -eq 0 ]; then
     echo "shard $shard_index has no assigned E2E tests" >&2
     exit 1
 fi
@@ -162,16 +176,53 @@ if [ -r /proc/cpuinfo ]; then
     echo "runner cpu: $(awk -F ': ' '/^model name/ { print $2; exit }' /proc/cpuinfo), $(grep -c '^processor' /proc/cpuinfo) cores"
 fi
 
-estimated_seconds=$(printf '%s\n' "$assignment" | cut -f2)
-assigned_case_count=$(printf '%s\n' "$assignment" | cut -f3)
+estimated_seconds=$(awk -F "$tab" -v i="$shard_index" '$1 == i { print $2 }' "$shard_plan")
 echo "running E2E shard $shard_index/$shard_count with $assigned_case_count discovered test cases (~${estimated_seconds}s estimated)"
-# Per-test result lines (not ErrorsOnly): flake triage needs to reconstruct which tests ran,
-# in what order, before a failure — an errors-only log makes that unrecoverable afterwards.
-"$dotnet_cmd" test "$test_dll" \
-    --settings "$run_settings" \
-    --filter "$shard_filter" \
-    --logger "console;verbosity=normal" \
-    -- RunConfiguration.TreatNoTestsAsError=true
+
+awk -F "$tab" -v i="$shard_index" '$1 == i' "$shard_classes" | cut -f2- \
+    | assign_classes "$processes" | summarize_groups "$processes" > "$process_plan"
+
+awk -F "$tab" '
+    { printf "  process %d: ~%ss, %d test cases\n", $1, $2, $3 }
+    $3 == 0 { print "process " $1 " has no assigned E2E tests" > "/dev/stderr"; invalid = 1 }
+    END { if (invalid) exit 1 }' "$process_plan"
+
+process_index=0
+while [ "$process_index" -lt "$processes" ]; do
+    process_dir=$work_dir/p$process_index
+    process_filter=$(awk -F "$tab" -v i="$process_index" '$1 == i { print $4 }' "$process_plan")
+    mkdir -p "$process_dir/tmp"
+    # The pipeline's status is the tag loop's (sh has no pipefail), so the test exit code goes through a file.
+    {
+        status=0
+        # Per-test result lines (not ErrorsOnly): flake triage needs to reconstruct which tests ran,
+        # in what order, before a failure — an errors-only log makes that unrecoverable afterwards.
+        TMPDIR="$process_dir/tmp" "$dotnet_cmd" test "$test_dll" \
+            --settings "$run_settings" \
+            --filter "$process_filter" \
+            --logger "console;verbosity=normal" \
+            -- RunConfiguration.TreatNoTestsAsError=true 2>&1 || status=$?
+        echo "$status" > "$process_dir/status"
+    } | while IFS= read -r line || [ -n "$line" ]; do
+        # Printed as it arrives: refresh-e2e-durations.sh times the classes by these lines and tells processes apart by tag.
+        printf '[p%d] %s\n' "$process_index" "$line"
+    done &
+    process_index=$((process_index + 1))
+done
+
+wait
+
+failed=0
+process_index=0
+while [ "$process_index" -lt "$processes" ]; do
+    status=$(cat "$work_dir/p$process_index/status" 2>/dev/null || echo missing)
+    if [ "$status" != 0 ]; then
+        echo "E2E process $process_index failed, exit code $status" >&2
+        failed=1
+    fi
+    process_index=$((process_index + 1))
+done
 
 elapsed_seconds=$(( $(date +%s) - start_seconds ))
 echo "E2E shard $shard_index completed in ${elapsed_seconds}s"
+exit "$failed"

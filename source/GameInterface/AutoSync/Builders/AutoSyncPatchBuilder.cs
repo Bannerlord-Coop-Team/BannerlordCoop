@@ -1,8 +1,6 @@
 ﻿using GameInterface.AutoSync.Templates;
 using GameInterface.Services.ObjectManager;
 using HarmonyLib;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -86,13 +84,13 @@ namespace GameInterface.AutoSync.Builders
             this.autoSyncConstantsBuilder = autoSyncConstantsBuilder;
             this.autoSyncFieldPropertyOwnerBuilder = autoSyncFieldPropertyOwnerBuilder;
         }
-        public List<SyntaxTree> Build(Type declaringType, AutoSyncRegistryItem dynamicRegistryItem)
+        public List<string> Build(Type declaringType, AutoSyncRegistryItem dynamicRegistryItem)
         {
             List<string> prefixes = new List<string>();
             List<string> transpilers = new List<string>();
             List<string> messages = new List<string>();
             List<string> messageHandlers = new List<string>();
-            List<SyntaxTree> syntaxTrees = new List<SyntaxTree>();
+            List<string> sources = new List<string>();
 
             List<string> usings = new List<string>
             {
@@ -242,7 +240,7 @@ namespace GameInterface.AutoSync.Builders
 
             AutoSyncConfiguration.ExportFile($"{declaringType.Name}/{declaringType.Name}_Handler.cs", handlerTemplate);
 
-            syntaxTrees.Add(CSharpSyntaxTree.ParseText(patchTemplate));
+            sources.Add(patchTemplate);
             var categoryIndex = 0;
             foreach (var categorizedTargets in dynamicRegistryItem.CategorizedTargetMethods)
             {
@@ -259,12 +257,12 @@ namespace GameInterface.AutoSync.Builders
                 });
 
                 AutoSyncConfiguration.ExportFile($"{declaringType.Name}/{declaringType.Name}_Category{categoryIndex}_DynamicPatches.cs", categoryPatchTemplate);
-                syntaxTrees.Add(CSharpSyntaxTree.ParseText(categoryPatchTemplate));
+                sources.Add(categoryPatchTemplate);
                 categoryIndex++;
             }
-            syntaxTrees.AddRange(messages.Select(m => CSharpSyntaxTree.ParseText(m)));
-            syntaxTrees.Add(CSharpSyntaxTree.ParseText(handlerTemplate));
-            return syntaxTrees;
+            sources.AddRange(messages);
+            sources.Add(handlerTemplate);
+            return sources;
         }
 
         private static IEnumerable<TargetMethodProjection> ProjectTargets(IEnumerable<MethodInfo> methods)

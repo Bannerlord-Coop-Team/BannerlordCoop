@@ -10,7 +10,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
   # The CI image holds the game assemblies here; build and test steps resolve them through BANNERLORD_DIR.
   BANNERLORD_DIR: /home/mb2
 
@@ -54,14 +53,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
-      - name: Cache NuGet Packages
-        uses: actions/cache@v6
-        with:
-          path: ${{ github.workspace }}/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('source/**/*.csproj') }}
-          restore-keys: |
-            nuget-${{ runner.os }}-
-
       # CoopTests.slnf contains the test projects that can build and run on Linux (plus their
       # production dependencies such as Coop.Core and GameInterface). The full solution includes
       # legacy net472 projects (Coop, Missions, ClientDebug, MissionTestMod and the
@@ -70,11 +61,26 @@ jobs:
         working-directory: source
         run: dotnet build CoopTests.slnf -c Release
 
-      - name: Upload Build Output
+      # upload-artifact roots an artifact at the folder its paths share before the first wildcard.
+      # Keep the E2E upload to one path, because every shard downloads it straight into source/E2E.Tests/bin.
+      # The unit package is rooted at source/, so the test job downloads it there.
+      - name: Upload E2E Test Output
         uses: actions/upload-artifact@v7
         with:
-          name: build-output
-          path: source/*/bin/**
+          name: e2e-test-output
+          path: source/E2E.Tests/bin/**
+          compression-level: 1
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload Unit Test Output
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-output
+          path: |
+            source/*Tests/bin/**
+            !source/E2E.Tests/bin/**
+          compression-level: 1
           retention-days: 1
           if-no-files-found: error
 
@@ -99,18 +105,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
-      - name: Cache NuGet Packages
-        uses: actions/cache@v6
-        with:
-          path: ${{ github.workspace }}/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('source/**/*.csproj') }}
-          restore-keys: |
-            nuget-${{ runner.os }}-
-
-      - name: Download Build Output
+      - name: Download Unit Test Output
         uses: actions/download-artifact@v8
         with:
-          name: build-output
+          name: unit-test-output
           path: source
 
       # Restore recreates the NuGet assets (obj/) that --no-build project evaluation needs;
@@ -127,7 +125,6 @@ jobs:
     name: Verification plan and local harness profiles
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [test, e2e]
     if: ${{ !github.event.pull_request.draft }}
 
     steps:
@@ -180,15 +177,19 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
-      - name: Download Build Output
+      # Goes to the package's root, see the uploads in the build job.
+      - name: Download E2E Test Output
         uses: actions/download-artifact@v8
         with:
-          name: build-output
-          path: source
+          name: e2e-test-output
+          path: source/E2E.Tests/bin
 
       # The shard script runs the built E2E.Tests.dll directly, so it needs no NuGet restore.
       - name: Run E2E Test Shard
         working-directory: source
+        env:
+          # A test process uses about one of the runner's four cores. Three is the count that was measured.
+          E2E_PROCESSES: 3
         run: sh ../.github/scripts/run-e2e-shard.sh "${{ matrix.shard }}" "${{ strategy.job-total }}"
 
   e2e-result:

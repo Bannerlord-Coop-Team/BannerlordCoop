@@ -44,8 +44,7 @@ public class MissionWeaponDataMapper : IMissionWeaponDataMapper
             modifierId,
             weapon.Banner,
             weapon.RawDataForNetwork,
-            weapon.ReloadPhase,
-            null);
+            weapon.ReloadPhase);
         return true;
     }
 

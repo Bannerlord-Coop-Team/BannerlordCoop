@@ -63,8 +63,7 @@ public sealed class NavalClearCrewCoopCommand : ICoopCommand
         int killed = 0;
         foreach (var agent in crew.Where(agent => !agent.IsMainAgent))
         {
-            BattleTeamKillCommands.Kill(agent);
-            killed++;
+            if (BattleTeamKillCommands.Kill(agent)) killed++;
         }
 
         int reserve = agentsLogic.GetReservedTroopsCountOfShip(hull);
