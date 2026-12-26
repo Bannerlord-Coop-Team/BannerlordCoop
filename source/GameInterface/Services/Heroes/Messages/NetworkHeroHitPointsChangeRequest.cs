@@ -15,13 +15,14 @@ public readonly struct NetworkHeroHitPointsChangeRequest : ICommand
     public readonly string HeroId;
     [ProtoMember(2)]
     public readonly int HitPoints;
+    /// <summary>The practice battle whose mission reports the hit points; null for any other change.</summary>
     [ProtoMember(3)]
-    public readonly bool IsFromPracticeBattle;
+    public readonly string PracticeMapEventId;
 
-    public NetworkHeroHitPointsChangeRequest(string heroId, int hitPoints, bool isFromPracticeBattle)
+    public NetworkHeroHitPointsChangeRequest(string heroId, int hitPoints, string practiceMapEventId)
     {
         HeroId = heroId;
         HitPoints = hitPoints;
-        IsFromPracticeBattle = isFromPracticeBattle;
+        PracticeMapEventId = practiceMapEventId;
     }
 }

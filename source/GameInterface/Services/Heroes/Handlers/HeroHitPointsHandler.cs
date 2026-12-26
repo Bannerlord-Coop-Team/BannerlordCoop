@@ -8,6 +8,7 @@ using GameInterface.Services.ObjectManager;
 using Serilog;
 using System;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.MapEvents;
 
 namespace GameInterface.Services.Heroes.Handlers;
 
@@ -48,7 +49,8 @@ public class HeroHitPointsHandler : IHandler
 
         if (!objectManager.TryGetIdWithLogging(payload.What.Hero, out var heroId)) return;
 
-        network.SendAll(new NetworkHeroHitPointsChangeRequest(heroId, payload.What.HitPoints, BattleSpawnGate.IsPracticeBattleActive));
+        var practiceMapEventId = BattleSpawnGate.IsPracticeBattleActive ? BattleSpawnGate.ActiveMapEventId : null;
+        network.SendAll(new NetworkHeroHitPointsChangeRequest(heroId, payload.What.HitPoints, practiceMapEventId));
     }
 
     // Server: apply authoritatively. Setting Hero.HitPoints runs the server-side property-sync intercept,
@@ -65,11 +67,15 @@ public class HeroHitPointsHandler : IHandler
         {
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.HeroId, out var hero)) return;
 
-            // The mission reports the final health while it closes, which can be after the party left the practice battle
-            // and got its health back.
-            if (data.IsFromPracticeBattle && !PracticeBattles.IsPracticeBattle(hero.PartyBelongedTo?.MapEvent)) return;
+            // The mission reports the final health while it closes. By then the party can have left that practice battle with
+            // its health back, or even be in the next one.
+            if (data.PracticeMapEventId != null && !IsFighting(hero, data.PracticeMapEventId)) return;
 
             hero.HitPoints = data.HitPoints;
         });
     }
+
+    // Without the logging lookup, because a battle that ended is expected to be gone.
+    private bool IsFighting(Hero hero, string mapEventId)
+        => objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent) && hero.PartyBelongedTo?.MapEvent == mapEvent;
 }

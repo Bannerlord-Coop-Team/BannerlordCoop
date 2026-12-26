@@ -122,8 +122,10 @@ public partial class PlayerPartyPracticeTests
             Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party, Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party)));
     }
 
-    [Fact]
-    public void HealthReportedByTheClosingPracticeMission_AfterTheBattleEnded_IsDropped()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HealthReportedByTheClosingPracticeMission_AfterTheBattleEnded_IsDropped(bool isInTheNextOne)
     {
         var players = CreateBattlePlayers("Health");
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
@@ -136,6 +138,7 @@ public partial class PlayerPartyPracticeTests
             Assert.Equal(40, HealthOn(Server, players.InitiatorId, troopId).HeroHitPoints);
 
             LeaveBattle(players.InitiatorId);
+            if (isInTheNextOne) StartPracticeBattle(players);
             ReportHitPoints(client, players.InitiatorId, 5);
             AssertHealthEverywhere(Before, troopId, players.InitiatorId);
         }
