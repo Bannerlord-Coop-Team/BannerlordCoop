@@ -2,6 +2,7 @@
 using Common;
 using Common.Logging;
 using Common.Messaging;
+using Common.Network;
 using Common.Util;
 using GameInterface.Configuration;
 using GameInterface.Policies;
@@ -25,6 +26,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -791,6 +793,45 @@ internal class InteractionPatches
 
     public static bool IsWithinGoldFoodConsumptionWindow(MapEvent mapEvent)
         => playerBattleWindows.TryGetValue(mapEvent, out var window) && !window.GoldFoodConsumptionExpired;
+
+    // When one attacker can no longer join, vanilla can finish the whole local encounter.
+    // Even during stance replay, clients must wait for the server's party removals or finalization.
+    [HarmonyPatch(typeof(PartyDiplomaticHandlerCampaignBehavior), nameof(PartyDiplomaticHandlerCampaignBehavior.CheckMapEvents))]
+    [HarmonyPrefix]
+    private static bool Prefix_CheckMapEvents(out List<(MapEvent Battle, PartyBase Party, string PartyId)> __state)
+    {
+        __state = null;
+        if (ModInformation.IsClient) return false;
+        if (!ContainerProvider.TryResolve<IPlayerManager>(out var playerManager) ||
+            !ContainerProvider.TryResolve<IObjectManager>(out var objectManager)) return true;
+
+        // Removing an army leader also clears its followers, but the leader's removal message only names the leader.
+        foreach (var player in playerManager.Players)
+        {
+            if (!objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var mobileParty) ||
+                mobileParty.AttachedTo == null || mobileParty.MapEvent == null ||
+                !objectManager.TryGetIdWithLogging(mobileParty.Party, out var partyId))
+                continue;
+
+            __state ??= new();
+            __state.Add((mobileParty.MapEvent, mobileParty.Party, partyId));
+        }
+
+        return true;
+    }
+
+    [HarmonyPatch(typeof(PartyDiplomaticHandlerCampaignBehavior), nameof(PartyDiplomaticHandlerCampaignBehavior.CheckMapEvents))]
+    [HarmonyPostfix]
+    private static void Postfix_CheckMapEvents(List<(MapEvent Battle, PartyBase Party, string PartyId)> __state)
+    {
+        if (__state == null || !ContainerProvider.TryResolve<INetwork>(out var network)) return;
+
+        foreach (var (battle, party, partyId) in __state)
+        {
+            if (!battle.IsFinalized && party.MapEvent == null)
+                network.SendAll(new NetworkPartyLeftBattle(partyId));
+        }
+    }
 
     [HarmonyPatch(typeof(MapEvent), nameof(MapEvent.CanPartyJoinBattle))]
     [HarmonyPrefix]

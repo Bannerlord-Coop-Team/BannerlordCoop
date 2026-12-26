@@ -1,9 +1,11 @@
 ﻿using E2E.Tests.Util;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEventSides.Messages;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
@@ -11,7 +13,7 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MapEvents;
 
-/// <summary>Verifies party removal when peace changes an active battle.</summary>
+/// <summary>Verifies party removal when diplomacy changes an active battle.</summary>
 public class MapEventPeaceTests : MapEventTestBase
 {
     public MapEventPeaceTests(ITestOutputHelper output) : base(output) { }
@@ -74,6 +76,78 @@ public class MapEventPeaceTests : MapEventTestBase
 
         Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkRemoveMapEventParty>().Count());
         AssertReleasedOnClients(context.MapEventId, side, leaderId, memberId!);
+    }
+
+    [Fact]
+    public void WarBetweenAttackers_BothClientsReleaseTheAttachedPlayerAndKeepTheJoiner()
+    {
+        var leaderId = CreateServerParty();
+        var (_, followerId) = CreatePlayerHeroParty("Follower");
+        var (_, joinerId) = CreatePlayerHeroParty("Joiner");
+        var followerClient = Clients.First();
+        var joinerClient = Clients.Last();
+        TestEnvironment.ConnectRegisteredPlayer(followerClient, "Follower");
+        TestEnvironment.ConnectRegisteredPlayer(joinerClient, "Joiner");
+        Server.Call(() =>
+        {
+            var leader = Server.GetRegisteredObject<MobileParty>(leaderId);
+            var follower = Server.GetRegisteredObject<MobileParty>(followerId);
+            var kingdom = Kingdom.CreateKingdom(Guid.NewGuid().ToString());
+            leader.ActualClan.Kingdom = kingdom;
+            follower.ActualClan.Kingdom = kingdom;
+            follower.Army = new Army(kingdom, leader, Army.ArmyTypes.Raider);
+            follower.AttachedTo = leader;
+        }, MapEventDisabledMethods);
+
+        var battle = CreateServerMapEvent(attackerId: leaderId);
+        JoinServerPartyToSide(battle.MapEventId, joinerId, BattleSideEnum.Attacker);
+        foreach (var client in Clients)
+        {
+            client.Call(() =>
+            {
+                var partyId = client == followerClient ? followerId : joinerId;
+                Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(partyId);
+                Game.Current.PlayerTroop = MobileParty.MainParty.LeaderHero.CharacterObject;
+                var side = client.GetRegisteredObject<MapEvent>(battle.MapEventId).AttackerSide;
+                Assert.Same(side, client.GetRegisteredObject<MobileParty>(followerId).MapEventSide);
+                Assert.Equal(3, side.Parties.Count);
+            });
+            EnableHeadlessEncounterFinish(client);
+            SetMockPlayerEncounter(client, mapEventId: battle.MapEventId);
+        }
+
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() =>
+        {
+            var leader = Server.GetRegisteredObject<MobileParty>(leaderId);
+            var follower = Server.GetRegisteredObject<MobileParty>(followerId);
+            var joiner = Server.GetRegisteredObject<MobileParty>(joinerId);
+            var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
+            joiner.ActualClan.Kingdom = Kingdom.CreateKingdom(Guid.NewGuid().ToString());
+            defender.ActualClan.IsBanditFaction = true;
+            foreach (var party in new[] { leader, follower, joiner, defender })
+                party.IsActive = true;
+            new PartyDiplomaticHandlerCampaignBehavior().RegisterEvents();
+            Assert.True(leader.MapEvent.CanPartyJoinBattle(leader.Party, BattleSideEnum.Attacker));
+
+            FactionManager.DeclareWar(leader.MapFaction, joiner.MapFaction);
+
+            Assert.True(leader.MapFaction.IsAtWarWith(joiner.MapFaction));
+            Assert.Null(leader.MapEvent);
+            Assert.Null(follower.MapEvent);
+            Assert.Same(leader, follower.AttachedTo);
+            Assert.Same(joiner.Party, Assert.Single(joiner.MapEvent.AttackerSide.Parties).Party);
+        }, MapEventDisabledMethods);
+
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkRemoveMapEventParty>());
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>());
+        AssertReleasedOnClients(battle.MapEventId, BattleSideEnum.Attacker, leaderId, followerId);
+        AssertHasPlayerEncounter(followerClient, false);
+        joinerClient.Call(() =>
+        {
+            Assert.Same(joinerClient.GetRegisteredObject<MapEvent>(battle.MapEventId), PlayerEncounter.Battle);
+            Assert.Same(MobileParty.MainParty.Party, Assert.Single(PlayerEncounter.Battle.AttackerSide.Parties).Party);
+        });
     }
 
     [Theory]
