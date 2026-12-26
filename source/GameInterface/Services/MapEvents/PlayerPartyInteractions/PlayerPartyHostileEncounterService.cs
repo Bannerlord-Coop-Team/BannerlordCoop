@@ -102,7 +102,7 @@ internal class PlayerPartyHostileEncounterService : IPlayerPartyHostileEncounter
     }
 
     public void SendPracticeBattleStarted(string sessionId, string initiatorPartyId, string responderPartyId, string mapEventId)
-        => network.SendAll(new NetworkPlayerPartyHostileEncounterStarted(sessionId, initiatorPartyId, responderPartyId, mapEventId, isPractice: true));
+        => network.SendAll(new NetworkPlayerPartyHostileEncounterStarted(sessionId, initiatorPartyId, responderPartyId, mapEventId));
 
     // Returns the id of the created and marked battle, or null when none is left behind.
     private string PreparePracticeBattleOnGameThread(string sessionId, string initiatorPartyId, string responderPartyId)

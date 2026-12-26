@@ -2645,7 +2645,6 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             PlayerPartyInteractionOutcomeType.PracticeBattleAccepted,
             Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionEnded>().Single().OutcomeType);
         var started = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyHostileEncounterStarted>().Single();
-        Assert.True(started.IsPractice);
         // The outcome goes out first, so each client ends the talk before it opens the battle.
         var sent = Server.NetworkSentMessages.ToList();
         Assert.True(sent.FindIndex(message => message is NetworkPlayerPartyInteractionEnded) <

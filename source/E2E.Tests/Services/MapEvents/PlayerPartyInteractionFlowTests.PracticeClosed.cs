@@ -102,7 +102,6 @@ public partial class PlayerPartyInteractionFlowTests
         {
             client.Call(() =>
             {
-                client.Resolve<IPracticeBattleRegistry>().Mark(client.GetRegisteredObject<MapEvent>(practiceId));
                 Assert.True(PassesAttackerCheck(client, practiceId, practiceFollowerId));
                 Assert.False(PassesAttackerCheck(client, ordinaryId, ordinaryFollowerId));
             });
@@ -239,7 +238,6 @@ public partial class PlayerPartyInteractionFlowTests
         var mapEventId = StartPracticeBattle(players);
         var (_, joinerId) = CreatePlayerHeroParty(JoinerId);
         SeedHealth(joinerId);
-        client.Call(() => client.Resolve<IPracticeBattleRegistry>().Mark(client.GetRegisteredObject<MapEvent>(mapEventId)));
 
         Assert.Null(HelpRefusal());
         WithModOptions(new ModOptionsData(), () => Assert.Equal("The host needs to turn on practice battles.", HelpRefusal()));

@@ -73,6 +73,9 @@ public readonly struct NetworkMapEventInitialized : ICommand
     [ProtoMember(22)]
     public readonly bool IsBlockadeActive;
 
+    [ProtoMember(23)]
+    public readonly bool IsPractice;
+
     public NetworkMapEventInitialized(
         uint mapEventHandle,
         bool isTerminal,
@@ -102,6 +105,7 @@ public readonly struct NetworkMapEventInitialized : ICommand
         AttackerEngines = null;
         DefenderEngines = null;
         IsBlockadeActive = false;
+        IsPractice = false;
     }
 
     internal NetworkMapEventInitialized(
@@ -110,7 +114,8 @@ public readonly struct NetworkMapEventInitialized : ICommand
         uint troopUpgradeTrackerHandle,
         uint componentHandle,
         uint visualHandle,
-        SiegeEventGraphSnapshot siegeGraph)
+        SiegeEventGraphSnapshot siegeGraph,
+        bool isPractice)
         : this(mapEventHandle, isTerminal, troopUpgradeTrackerHandle, componentHandle, visualHandle)
     {
         SiegeEventId = siegeGraph.SiegeEventId;
@@ -130,6 +135,7 @@ public readonly struct NetworkMapEventInitialized : ICommand
         AttackerEngines = siegeGraph.AttackerEngines;
         DefenderEngines = siegeGraph.DefenderEngines;
         IsBlockadeActive = siegeGraph.IsBlockadeActive;
+        IsPractice = isPractice;
     }
 
     internal SiegeEventGraphSnapshot SiegeGraph => new SiegeEventGraphSnapshot(

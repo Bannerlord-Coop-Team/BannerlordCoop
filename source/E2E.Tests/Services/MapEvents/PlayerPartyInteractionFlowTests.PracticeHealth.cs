@@ -122,11 +122,7 @@ public partial class PlayerPartyInteractionFlowTests
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
         var mapEventId = StartPracticeBattle(players);
         var client = Clients.First();
-        client.Call(() =>
-        {
-            client.Resolve<IPracticeBattleRegistry>().Mark(client.GetRegisteredObject<MapEvent>(mapEventId));
-            BattleSpawnGate.BeginBattle(mapEventId);
-        });
+        client.Call(() => BattleSpawnGate.BeginBattle(mapEventId));
         try
         {
             ReportHitPoints(client, players.InitiatorId, 40);

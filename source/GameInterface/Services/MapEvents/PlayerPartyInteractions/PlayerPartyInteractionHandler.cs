@@ -80,7 +80,6 @@ internal class PlayerPartyInteractionHandler : IHandler
     private readonly IPlayerPartyPvpRules pvpRules;
     private readonly IKingdomClanLimit kingdomClanLimit;
     private readonly ISendCoalescer sendCoalescer;
-    private readonly IPracticeBattleRegistry practiceBattles;
 
     private readonly ConcurrentDictionary<string, PlayerPartyInteractionSession> sessionsById = new ConcurrentDictionary<string, PlayerPartyInteractionSession>();
     private readonly ConcurrentDictionary<string, string> sessionsByPartyId = new ConcurrentDictionary<string, string>();
@@ -114,7 +113,6 @@ internal class PlayerPartyInteractionHandler : IHandler
         IKingdomClanLimit kingdomClanLimit,
         IExecutionCampaignBehaviorInterface executionInterface,
         IAnchorPointInterface anchorPointInterface,
-        IPracticeBattleRegistry practiceBattles,
         // Only the server container registers a send coalescer.
         ISendCoalescer sendCoalescer = null)
     {
@@ -133,7 +131,6 @@ internal class PlayerPartyInteractionHandler : IHandler
         this.pvpRules = pvpRules;
         this.kingdomClanLimit = kingdomClanLimit;
         this.sendCoalescer = sendCoalescer;
-        this.practiceBattles = practiceBattles;
         outcomeHandler = new PlayerPartyInteractionOutcomeHandler(
             objectManager,
             kingdomMembershipState,
@@ -1589,10 +1586,6 @@ internal class PlayerPartyInteractionHandler : IHandler
     {
         if (!TryResolveHostileEncounter(message, out var attacker, out var defender, out var mapEvent))
             return;
-
-        // Marked before the local-side check, so the practice rules don't depend on this client having a side in it.
-        if (message.IsPractice)
-            practiceBattles.Mark(mapEvent);
 
         var localSide = GetLocalHostileEncounterSide(attacker, defender);
         if (localSide == BattleSideEnum.None)

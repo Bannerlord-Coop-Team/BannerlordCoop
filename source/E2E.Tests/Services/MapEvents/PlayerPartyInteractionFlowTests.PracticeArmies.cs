@@ -60,7 +60,7 @@ public partial class PlayerPartyInteractionFlowTests
     }
 
     [Fact]
-    public void JoinArmyOption_OnceTheClientKnowsThePracticeBattle_OnlyClosesTheMenu_AndKeepsTheUpgradeTracker()
+    public void JoinArmyOption_WithThePracticeBattleStarted_OnlyClosesTheMenu_AndKeepsTheUpgradeTracker()
     {
         var players = CreateBattlePlayers("Practice");
         var (_, joinerId) = CreateArmyAndJoiner(players.InitiatorId);
@@ -73,7 +73,6 @@ public partial class PlayerPartyInteractionFlowTests
         client.Call(() =>
         {
             var mapEvent = client.GetRegisteredObject<MapEvent>(mapEventId);
-            client.Resolve<IPracticeBattleRegistry>().Mark(mapEvent);
             var tracker = mapEvent.TroopUpgradeTracker;
             Assert.NotNull(tracker);
             var joiner = client.GetRegisteredObject<MobileParty>(joinerId);
@@ -127,12 +126,6 @@ public partial class PlayerPartyInteractionFlowTests
         var (armyId, memberId) = CreateGatheringAiMember(initiatorId);
         var mapEventId = StartPracticeBattle((initiatorId, responderId));
         AssertTargetsLeader(memberId, initiatorId);
-        // The first client knows the battle is a practice one, the second does not.
-        var (markedClient, unmarkedClient) = (Clients.First(), Clients.Last());
-        markedClient.Call(() =>
-            markedClient.Resolve<IPracticeBattleRegistry>().Mark(markedClient.GetRegisteredObject<MapEvent>(mapEventId)));
-        unmarkedClient.Call(() => Assert.False(
-            unmarkedClient.Resolve<IPracticeBattleRegistry>().IsPractice(unmarkedClient.GetRegisteredObject<MapEvent>(mapEventId))));
         Server.NetworkSentMessages.Clear();
 
         // A refusal names the party by its StringId, which is not its registry key.

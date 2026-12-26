@@ -12,17 +12,14 @@ namespace GameInterface.Tests.Serialization;
 
 public class NetworkPlayerPartyInteractionSerializationTest
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void HostileEncounterStarted_RoundTrip_PreservesFields(bool isPractice)
+    [Fact]
+    public void HostileEncounterStarted_RoundTrip_PreservesFields()
     {
         var original = new NetworkPlayerPartyHostileEncounterStarted(
             "session-1",
             "attacker-party",
             "defender-party",
-            "map-event-1",
-            isPractice);
+            "map-event-1");
 
         var result = RoundTrip(original);
 
@@ -30,7 +27,6 @@ public class NetworkPlayerPartyInteractionSerializationTest
         Assert.Equal(original.AttackerPartyId, result.AttackerPartyId);
         Assert.Equal(original.DefenderPartyId, result.DefenderPartyId);
         Assert.Equal(original.MapEventId, result.MapEventId);
-        Assert.Equal(isPractice, result.IsPractice);
     }
 
     [Fact]

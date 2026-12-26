@@ -166,6 +166,7 @@ public class MapEventInitializationBarrierTests
             objectManager.Object,
             new StubSiegeEventGraphSynchronizer(),
             new StubPlayerEncounterCleanup(),
+            new PracticeBattleRegistry(),
             new SendCoalescer());
     }
 

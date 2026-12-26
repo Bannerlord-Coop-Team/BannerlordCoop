@@ -832,20 +832,20 @@ public class PracticeBattleTests : MapEventTestBase
             party.MemberRoster.TotalManCount);
     }
 
-    // The default stats model reads perks for hit points; a fixed value keeps perks out of these tests.
+    /// <summary>The default stats model reads perks for hit points; a fixed value keeps perks out of these tests.</summary>
     private sealed class FixedHitPointsModel : DefaultCharacterStatsModel
     {
         public override ExplainedNumber MaxHitpoints(CharacterObject character, bool includeDescriptions = false) => new(100f);
     }
 
-    // Every hit is worth the same XP, without reading the troops' power or perks.
+    /// <summary>Every hit is worth the same XP, without reading the troops' power or perks.</summary>
     private sealed class FixedHitXpModel : DefaultCombatXpModel
     {
         public override ExplainedNumber GetXpFromHit(CharacterObject attackerTroop, CharacterObject captain, CharacterObject attackedTroop,
             PartyBase attackerParty, int damage, bool isFatal, MissionTypeEnum missionType) => new(40f);
     }
 
-    // Commits each troop's battle XP as is, without the perk bonuses or shared XP the default model adds.
+    /// <summary>Commits each troop's battle XP as is, without the perk bonuses or shared XP the default model adds.</summary>
     private sealed class PassThroughTrainingModel : DefaultPartyTrainingModel
     {
         public override ExplainedNumber CalculateXpGainFromBattles(FlattenedTroopRosterElement troopRosterElement, PartyBase party)
@@ -854,7 +854,7 @@ public class PracticeBattleTests : MapEventTestBase
         public override int GenerateSharedXp(CharacterObject troop, int xp, MobileParty mobileParty) => 0;
     }
 
-    // Counts each incident roll it is asked for, and lets every one through: the chance is above any roll.
+    /// <summary>Counts each incident roll it is asked for, and lets every one through: the chance is above any roll.</summary>
     private sealed class AlwaysRollIncidentModel : DefaultIncidentModel
     {
         public int Rolls { get; private set; }
