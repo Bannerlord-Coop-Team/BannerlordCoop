@@ -87,7 +87,8 @@ public class AutoSyncPatcher : IAutoSyncPatcher
         foreach (var property in autoSyncRegistry.Registrations.Values.SelectMany(item => item.Properties))
         {
             // Harmony only stops the JIT from inlining a method once it detours it, and a detour doesn't need a patch.
-            harmony.Patch(property.Value.SetMethod);
+            // It rejects a setter found through a subclass, so detour the one its declaring class has.
+            harmony.Patch(property.Value.SetMethod.GetDeclaredMember());
         }
     }
 

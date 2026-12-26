@@ -32,7 +32,7 @@ Key properties:
   server creates the instance on the first NAT punch.
 - **Exit is a full teardown** (`Stop()`), but queued reliable sends are drained first,
   before `DisconnectAll` cuts the link. Peers learn about the exit from the server's
-  `MissionPeerLeft`. The timeout path is the ungraceful fallback.
+  `MissionPeerLeft`, or `MissionPeerDisconnected` when the player's campaign connection drops.
 
 ---
 
@@ -88,10 +88,10 @@ sequenceDiagram
     Ctrl->>Ctrl: agentRegistry.Clear() + Dispose()
 
     alt graceful leave
-        Peer->>Peer: Handle_PeerLeft ⇒ RemoveControllerParty<br/>(despawns and deregisters the agents)
+        Peer->>Peer: LocationAuthorityMigrator.Handle_PeerLeft ⇒ DespawnPartyPuppets<br/>(removes player and companion agents, NPCs stay for the next host)
     else ungraceful drop / timeout
-        Mesh-->>Peer: (no MissionPeerLeft) connection times out
-        Peer-->>Peer: OnPeerDisconnected ⇒ publish PeerDisconnected<br/>(AgentMovementHandler cleans up agent)
+        NAT->>Peer: MissionPeerDisconnected (once the campaign connection drops)
+        Peer->>Peer: LocationAuthorityMigrator.Handle_PeerDisconnected ⇒ DespawnPartyPuppets<br/>(same cleanup)
     end
     end
 ```
@@ -129,5 +129,4 @@ sequenceDiagram
   main thread, so the entire build+spawn happens inside a `GameLoopRunner.RunOnMainThread` closure.
 - **Leave reliability.** `FlushReliableSends` nudges the logic thread and waits (bounded to
   100 ms) for each peer's reliable queue to drain before `DisconnectAll`. The leave itself goes through the campaign
-  server, which sends `MissionPeerLeft` to the other members. The `OnPeerDisconnected` / timeout path remains the fallback
-  for ungraceful exits.
+  server, which sends `MissionPeerLeft` to the other members, or `MissionPeerDisconnected` after an ungraceful exit.

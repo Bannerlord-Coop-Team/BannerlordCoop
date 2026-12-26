@@ -108,9 +108,10 @@ if [ "$list_mode" = 1 ]; then
 fi
 
 # -l prints "<Kind> <Full.Name>" (possibly CRLF), with Outer.Inner in 10.1 and Outer+Inner in 11.3.
-# Dots always mean namespaces, so nested types need / or +: fqn is the Outer+Inner form -t takes, listed the dotted
-# form 10.1 prints.
+# Dots always mean namespaces, so nested types need / or +.
+# The Outer+Inner form -t takes.
 fqn="${1//\//+}"
+# The Outer.Inner form 10.1 lists.
 listed="${fqn//+/.}"
 
 # DLLs named after the type's namespace first, longest name first, then the rest in order.

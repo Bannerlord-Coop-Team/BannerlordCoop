@@ -35,10 +35,10 @@ it once the user agrees:
   `IssueCancellationCoordinator` retries that listener as the owner before the
   generic cancellation, without relaying the death again to the other quests. Catch listener failures on
   retry so cancellation can still end an attached quest. Dismissing the issue alone leaves it running. (#5194)
-- **A patched caller can skip AutoSync.** A method Harmony compiles before the AutoSync writer is installed inlines
-  the unpatched setter (`Hearth`, `AddPower`), so the write never syncs. Queue the caller's patch through
-  `IAutoSyncPatchCollector` like `RaidEventComponentRegistry`, or put the writer in `HARMONY_STATIC_FIXES_CATEGORY`
-  like `HeroAddPowerPatch` in `HeroFieldPatches.cs`.
+- **A patched caller can skip a patched writer.** A method Harmony compiles before the patch on a small writer like
+  `AddPower` is installed inlines the unpatched writer, so the write never syncs. Put the writer's patch in
+  `HARMONY_STATIC_FIXES_CATEGORY` like `HeroAddPowerPatch` in `HeroFieldPatches.cs`. Synced property setters don't need
+  this, because `DetourSetters` detours them before any other patch.
 - **The owner's dialog and quest listeners only run on the owner's client.** State a consequence or listener sets
   (`_isPayingForGoods`) stays at vanilla's default on the server, so a server check on it always fails, and a payment
   in it is never charged because `GiveGoldAction` is blocked on clients. Send the choice as a request the server
