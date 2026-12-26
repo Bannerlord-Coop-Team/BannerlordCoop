@@ -91,15 +91,15 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
 
     private static ILogger Logger => LogManager.GetLogger<MapTimeTrackerInterface>();
 
-    internal const float ClientLeadBandSeconds = 0.35f;
+    internal const double ClientLeadBandSeconds = 0.35d;
     internal const float MaximumJoinBaselineDelaySeconds = 2f;
     internal const float HeartbeatTimeoutSeconds = 1.25f;
     private const float MaximumCompensatedOneWayLatencySeconds = 0.25f;
     // Seconds of lead from the lead band, where slowing starts, to the pause lead, where the client stops.
-    private const float SlowdownSettleSeconds = 0.7f;
+    private const double SlowdownLeadRangeSeconds = 0.7d;
     private const float CatchUpSettleSeconds = 1.5f;
     private const double ServerRateSmoothingRatio = 0.25d;
-    private const float PacingLogDebounceSeconds = ClientLeadBandSeconds * 2f;
+    private const float PacingLogDebounceSeconds = (float)(ClientLeadBandSeconds * 2d);
     private const float MapSecondsPerCampaignDelta = 4320f;
 
     private bool hasServerTime;
@@ -314,11 +314,10 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         }
         if (hasPendingHardSync) return false;
 
-        double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
-        double clientLeadTicks = localTicks - GetProjectedServerTicks();
-        double pauseLeadTicks = leadBandTicks + (localTicksPerSecond * SlowdownSettleSeconds);
-        // Next to a slow server the client stays ahead, so the join accepts a lead up to the pause lead.
-        bool withinJoinRange = clientLeadTicks >= -leadBandTicks && clientLeadTicks <= pauseLeadTicks;
+        double correctionTicksPerSecond = GetCorrectionTicksPerSecond(localTicks, localDeltaTicks);
+        // Not behind, and at most as far ahead as the lead where pacing stops the client. Next to a slow server it stays
+        // ahead, so a smaller limit could keep it from joining.
+        bool withinJoinRange = correctionTicksPerSecond <= 0d && correctionTicksPerSecond >= -localTicksPerSecond;
         if (withinJoinRange)
         {
             joinCatchUpActive = false;
@@ -333,9 +332,9 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         }
 
         double maximumBaselineDelayTicks = Math.Max(
-            leadBandTicks,
+            GetLeadBandTicks(localDeltaTicks),
             localTicksPerSecond * (MaximumJoinBaselineDelaySeconds + pendingServerOneWayLatencySeconds));
-        if (Math.Abs(clientLeadTicks) <= maximumBaselineDelayTicks) return false;
+        if (Math.Abs(GetClientLeadTicks(localTicks)) <= maximumBaselineDelayTicks) return false;
 
         joinCatchUpActive = false;
         baselineRefreshRequired = true;
@@ -348,6 +347,8 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         double sampleAgeSeconds = secondsSinceServerSample + pendingServerOneWayLatencySeconds;
         return pendingServerTicks + (projectedServerTicksPerSecond * sampleAgeSeconds);
     }
+
+    private double GetClientLeadTicks(long localTicks) => localTicks - GetProjectedServerTicks();
 
     // At least one frame's ticks, so a long frame alone doesn't count as lead.
     private double GetLeadBandTicks(long localDeltaTicks) =>
@@ -439,8 +440,9 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
     {
         if (hasServerTime == false || realDt <= 0f) return 0L;
 
-        // Worked out before the clocks move on: localTicks already has this frame and the projected server time doesn't,
-        // which the lead band allows for.
+        // Must run before the clocks below move on: localTicks and the lead band include this frame, the projected server
+        // time doesn't yet. With the clocks first, a long frame could widen the band more than the lead, and a stopped
+        // client would jump.
         double correctionTicksPerSecond = GetCorrectionTicksPerSecond(localTicks, localDeltaTicks);
 
         secondsSinceServerSample += realDt;
@@ -473,13 +475,14 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
     private double GetCorrectionTicksPerSecond(long localTicks, long localDeltaTicks)
     {
         double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
-        double clientLeadTicks = localTicks - GetProjectedServerTicks();
+        double clientLeadTicks = GetClientLeadTicks(localTicks);
 
         if (clientLeadTicks > leadBandTicks)
         {
-            // Stops the client SlowdownSettleSeconds of lead past the band, the same pause lead the join check accepts.
-            // A multiple of the band would grow with a long frame and let a stopped client move.
-            return (leadBandTicks - clientLeadTicks) / SlowdownSettleSeconds;
+            // At SlowdownLeadRangeSeconds of lead past the band this takes off the client's whole speed, so it stops there.
+            // That distance depends on speed, not frame length, so a long frame can't let a stopped client move.
+            double excessLeadTicks = clientLeadTicks - leadBandTicks;
+            return -excessLeadTicks / SlowdownLeadRangeSeconds;
         }
 
         if (clientLeadTicks < -leadBandTicks)
