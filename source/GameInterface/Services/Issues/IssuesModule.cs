@@ -10,6 +10,7 @@ using GameInterface.Services.Issues.Framework.Registries;
 using GameInterface.Services.Issues.Framework.Resolvers;
 using GameInterface.Services.Issues.Quests.CaravanAmbush;
 using GameInterface.Services.Issues.Quests.ArtisanProducts;
+using GameInterface.Services.Issues.Quests.BettingFraud;
 using GameInterface.Services.Issues.Quests.ArtOfTrade;
 using GameInterface.Services.Issues.Quests.LadysKnightOut;
 using GameInterface.Services.Issues.Quests.HeadmanNeedsToDeliverAHerd;
@@ -26,6 +27,7 @@ using GameInterface.Services.Issues.Quests.EscortMerchantCaravan;
 using GameInterface.Services.Issues.Quests.ExtortionByDeserters;
 using GameInterface.Services.Issues.Quests.LordsNeedsTutor;
 using GameInterface.Services.Issues.Framework.Visibility;
+using GameInterface.Services.Tournaments.UI;
 
 namespace GameInterface.Services.Issues;
 
@@ -75,6 +77,9 @@ internal class IssuesModule : Module
         builder.Register(context => context.Resolve<QuestSolutionAcceptCoordinator>()).As<IQuestSolutionAcceptCoordinator>();
         builder.Register(context => context.Resolve<GangLeaderDealHandler>()).As<IGangLeaderDealHandler>();
         builder.Register(context => context.Resolve<GangLeaderHideoutBattleService>()).As<IGangLeaderHideoutBattleService>();
+        builder.Register(context => context.Resolve<BettingFraudBriefingHandler>()).As<IBettingFraudBriefingHandler>();
+        builder.Register(context => context.Resolve<BettingFraudTournamentJudge>()).As<IBettingFraudTournamentJudge>();
+        builder.RegisterType<BettingFraudArenaJoinRedirect>().As<IArenaJoinRedirect>().InstancePerDependency();
         builder.RegisterType<TheConquestOfSettlementService>()
             .As<ITheConquestOfSettlementService>()
             .SingleInstance();

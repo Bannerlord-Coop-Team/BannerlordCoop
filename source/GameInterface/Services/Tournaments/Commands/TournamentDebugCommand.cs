@@ -57,7 +57,8 @@ public class TournamentDebugCommand
         public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
         {
             new ExpectedArgs("town", "Town name or id."),
-            new ExpectedArgs("winner_controller", "Guarantee this entrant's team advances if present in this match.", false)
+            new ExpectedArgs("controller", "Entrant whose team the outcome applies to if present in this match.", false),
+            new ExpectedArgs("outcome", "win (default) advances the entrant's team, lose puts it last so it is eliminated when the match has a loser.", false)
         };
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
@@ -79,21 +80,50 @@ public class TournamentDebugCommand
             if (!input.HasEnoughEligibleTeams)
                 return Failed($"Forfeits leave only {input.EligibleTeams.Length} eligible teams. The match needs {input.WinnerTeamCount}.");
 
-            string preferredSlotId = null;
-            if (args.Count > 1)
+            string outcome = args.Count > 2 ? args[2] : "win";
+            bool loses;
+            switch (outcome.ToLowerInvariant())
             {
-                string controllerId = args[1];
-                var contestant = snapshot.Contestants.FirstOrDefault(candidate =>
-                    candidate.ControllerId == controllerId && candidate.IsHuman &&
-                    !candidate.IsReplaced && !candidate.IsDisconnected);
-                if (contestant == null)
-                    return Failed($"No connected contestant for {controllerId}.");
-                preferredSlotId = contestant.SlotId;
+                case "win":
+                {
+                    loses = false;
+                    break;
+                }
+                case "lose":
+                {
+                    loses = true;
+                    break;
+                }
+                default:
+                {
+                    return Failed($"Unknown outcome {outcome}, use win or lose.");
+                }
             }
 
-            // Put the preferred entrant's eligible team first, then fill the remaining winner slots in bracket order.
-            var winnerTeamIds = input.EligibleTeams
-                .OrderByDescending(team => team.ParticipantSlotIds.Contains(preferredSlotId))
+            string slotId = null;
+            if (args.Count > 1)
+            {
+                var contestant = snapshot.FindPlayerContestant(args[1]);
+                if (contestant == null || contestant.IsDisconnected)
+                {
+                    return Failed($"No connected contestant for {args[1]}.");
+                }
+
+                slotId = contestant.SlotId;
+            }
+
+            // Put the entrant's team first for win and last for lose, then fill the remaining winner slots in bracket order.
+            IEnumerable<TournamentTeamData> orderedTeams;
+            if (loses)
+            {
+                orderedTeams = input.EligibleTeams.OrderBy(team => team.ParticipantSlotIds.Contains(slotId));
+            }
+            else
+            {
+                orderedTeams = input.EligibleTeams.OrderByDescending(team => team.ParticipantSlotIds.Contains(slotId));
+            }
+
+            var winnerTeamIds = orderedTeams
                 .Take(input.WinnerTeamCount)
                 .Select(team => team.TeamId)
                 .ToArray();
