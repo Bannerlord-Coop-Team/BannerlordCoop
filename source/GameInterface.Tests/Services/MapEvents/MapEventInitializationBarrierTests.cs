@@ -161,15 +161,14 @@ public class MapEventInitializationBarrierTests
         objectManager.Setup(manager => manager.TryGetIdWithLogging(mapEvent, out mapEventId)).Returns(true);
         objectManager.Setup(manager => manager.TryGetIdWithLogging(party, out partyId)).Returns(true);
 
-        var practiceBattles = new PracticeBattleRegistry();
         return new MapEventInitializationBarrier(
             new Mock<IMessageBroker>().Object,
             new Mock<INetwork>().Object,
             objectManager.Object,
             new StubSiegeEventGraphSynchronizer(),
             new StubPlayerEncounterCleanup(),
-            practiceBattles,
-            new PracticeBattleHealth(new Mock<ICoopSessionProvider>().Object, practiceBattles),
+            new PracticeBattleRegistry(),
+            new PracticeBattleHealth(new Mock<ICoopSessionProvider>().Object),
             new SendCoalescer());
     }
 

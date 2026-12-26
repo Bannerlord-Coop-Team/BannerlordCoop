@@ -1,9 +1,9 @@
-﻿using Common.Util;
+﻿using Common.Logging;
+using Common.Util;
 using GameInterface.CoopSessionData;
 using GameInterface.Services.MapEvents.Data;
+using Serilog;
 using System.Collections.Generic;
-using System.Linq;
-using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.MapEvents;
@@ -20,23 +20,23 @@ internal interface IPracticeBattleHealth
     /// <summary>Drops the record of a party whose practice battle failed to start.</summary>
     void Forget(PartyBase party);
 
-    /// <summary>Marks each loaded battle that holds a recorded party as practice again, because the save doesn't keep the mark.</summary>
-    void MarkLoadedBattles();
+    /// <summary>Drops every record.</summary>
+    void ForgetAll();
 
-    /// <summary>Gives every party that still has a record its health back.</summary>
-    void GiveBackAll();
+    /// <summary>Whether the party is still to get its health back.</summary>
+    bool HasRecord(PartyBase party);
 }
 
 /// <inheritdoc cref="IPracticeBattleHealth"/>
 internal sealed class PracticeBattleHealth : IPracticeBattleHealth
 {
-    private readonly ICoopSessionProvider sessionProvider;
-    private readonly IPracticeBattleRegistry practiceBattles;
+    private static readonly ILogger Logger = LogManager.GetLogger<PracticeBattleHealth>();
 
-    public PracticeBattleHealth(ICoopSessionProvider sessionProvider, IPracticeBattleRegistry practiceBattles)
+    private readonly ICoopSessionProvider sessionProvider;
+
+    public PracticeBattleHealth(ICoopSessionProvider sessionProvider)
     {
         this.sessionProvider = sessionProvider;
-        this.practiceBattles = practiceBattles;
     }
 
     // Read on each use, because every save and load puts a new session in the provider.
@@ -60,7 +60,7 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
 
     public void GiveBack(PartyBase party)
     {
-        if (party.MobileParty == null || !Records.TryGetValue(party.MobileParty.StringId, out var health)) return;
+        if (!TryGetRecord(party, out var health)) return;
 
         // A removal under an allowed thread would keep these changes from the clients.
         using var patchesLive = AllowedThread.Suspend();
@@ -83,7 +83,7 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
         // On a load the sync patches, which count the wounded again after such a change, are not active yet.
         roster.InitializeCachedData();
 
-        // Last, so a failed restore keeps its record for the next load.
+        // Last, so a restore that failed can run again.
         Records.Remove(party.MobileParty.StringId);
     }
 
@@ -92,28 +92,21 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
         if (party.MobileParty != null) Records.Remove(party.MobileParty.StringId);
     }
 
-    public void MarkLoadedBattles()
+    public void ForgetAll() => Records.Clear();
+
+    public bool HasRecord(PartyBase party) => TryGetRecord(party, out _);
+
+    private bool TryGetRecord(PartyBase party, out PartyHealthData health)
     {
-        foreach (var party in RecordedParties())
-        {
-            if (party.MapEvent != null)
-                practiceBattles.Mark(party.MapEvent);
-        }
+        health = null;
+        var partyId = party.MobileParty?.StringId;
+        if (partyId == null || !Records.TryGetValue(partyId, out health)) return false;
+        if (health != null) return true;
+
+        Logger.Warning("The session file holds an empty practice battle health record for party {PartyId}, skipping it", partyId);
+        Records.Remove(partyId);
+        return false;
     }
-
-    public void GiveBackAll()
-    {
-        foreach (var party in RecordedParties())
-            GiveBack(party);
-
-        // What is left belongs to parties that no longer exist.
-        Records.Clear();
-    }
-
-    private PartyBase[] RecordedParties() => Campaign.Current.CampaignObjectManager.MobileParties
-        .Where(party => party?.StringId != null && Records.ContainsKey(party.StringId))
-        .Select(party => party.Party)
-        .ToArray();
 }
 
 /// <summary>The practice health for code that can't take it as a dependency, such as Harmony patches.</summary>

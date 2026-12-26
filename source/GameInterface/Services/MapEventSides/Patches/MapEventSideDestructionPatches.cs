@@ -27,7 +27,7 @@ internal class MapEventSideDestructionPatches
     static bool Prefix(MapEventSide __instance, PartyBase party)
     {
         // Every way out of a battle goes through here. It runs first, so the battle's end already sees the party healthy.
-        if (ModInformation.IsServer)
+        if (ModInformation.IsServer && PracticeBattles.IsPracticeBattle(__instance.MapEvent))
             PracticeBattleHealthAccess.GiveBack(party);
 
         // Call original if we call this function

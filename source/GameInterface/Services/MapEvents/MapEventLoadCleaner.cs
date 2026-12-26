@@ -42,6 +42,7 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
     private readonly IPlayerManager playerManager;
     private readonly IObjectManager objectManager;
     private readonly IStalledMapEventResolver stalledMapEventResolver;
+    private readonly IPracticeBattleRegistry practiceBattles;
     private readonly IPracticeBattleHealth practiceBattleHealth;
 
     public MapEventLoadCleaner(
@@ -50,6 +51,7 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         IPlayerManager playerManager,
         IObjectManager objectManager,
         IStalledMapEventResolver stalledMapEventResolver,
+        IPracticeBattleRegistry practiceBattles,
         IPracticeBattleHealth practiceBattleHealth)
     {
         this.logger = logger;
@@ -57,6 +59,7 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         this.playerManager = playerManager;
         this.objectManager = objectManager;
         this.stalledMapEventResolver = stalledMapEventResolver;
+        this.practiceBattles = practiceBattles;
         this.practiceBattleHealth = practiceBattleHealth;
     }
 
@@ -65,7 +68,7 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         if (Campaign.Current?.MapEventManager == null)
             return;
 
-        practiceBattleHealth.MarkLoadedBattles();
+        var practiceParties = MarkLoadedPracticeBattles();
 
         foreach (var mapEvent in GetLoadedPlayerMapEvents())
         {
@@ -76,8 +79,42 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         stalledMapEventResolver.ResolveStalledMapEvents();
         ReleaseEndedMapEventLinks();
 
-        // Covers a party whose practice battle could not be cleaned up the normal way.
-        practiceBattleHealth.GiveBackAll();
+        GiveBackHealth(practiceParties);
+    }
+
+    // The save doesn't keep the mark, so a battle that holds a party with a health record gets it back before it ends.
+    private PartyBase[] MarkLoadedPracticeBattles()
+    {
+        var parties = Campaign.Current.CampaignObjectManager.MobileParties
+            .Where(party => party?.Party != null)
+            .Select(party => party.Party)
+            .Where(practiceBattleHealth.HasRecord)
+            .ToArray();
+        foreach (var party in parties)
+        {
+            if (party.MapEvent != null) practiceBattles.Mark(party.MapEvent);
+        }
+
+        return parties;
+    }
+
+    // Covers the parties whose practice battle could not be cleaned up the normal way.
+    private void GiveBackHealth(PartyBase[] practiceParties)
+    {
+        foreach (var party in practiceParties)
+        {
+            try
+            {
+                practiceBattleHealth.GiveBack(party);
+            }
+            catch (Exception e)
+            {
+                logger.Error(e, "Could not give party {PartyId} its health from before the practice battle back", party.MobileParty.StringId);
+            }
+        }
+
+        // Also what could not be given back: on a later load it would undo the wounds of an ordinary battle.
+        practiceBattleHealth.ForgetAll();
     }
 
     // Each stage is caught on its own, so one broken battle cannot stop the server from starting.

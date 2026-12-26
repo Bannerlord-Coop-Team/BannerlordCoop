@@ -241,7 +241,7 @@ public partial class PlayerPartyPracticeTests
             policy.AllowOriginals = true;
             try
             {
-                Server.Resolve<IPracticeBattleHealth>().GiveBackAll();
+                Server.Resolve<IPracticeBattleHealth>().GiveBack(Server.GetRegisteredObject<MobileParty>(partyId).Party);
             }
             finally
             {
@@ -250,6 +250,55 @@ public partial class PlayerPartyPracticeTests
 
             Assert.Equal(Before.WoundedTroops, roster.TotalWoundedRegulars);
         });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void HealthRecordThatCannotBeGivenBack_StopsNeitherTheLoadNorTheOthersHealth(bool recordIsEmpty)
+    {
+        var (brokenId, otherId) = CreateBattlePlayers("Health");
+        var troopId = SeedHealth(brokenId, otherId);
+        var brokenStringId = "";
+        Server.Call(() =>
+        {
+            foreach (var partyId in new[] { brokenId, otherId })
+                Server.Resolve<IPracticeBattleHealth>().Remember(Server.GetRegisteredObject<MobileParty>(partyId).Party);
+            brokenStringId = Server.GetRegisteredObject<MobileParty>(brokenId).StringId;
+            if (recordIsEmpty)
+                Server.Resolve<ICoopSessionProvider>().CoopSession.PracticeBattleData.PartyHealth[brokenStringId] = null!;
+        });
+        Wound(troopId, brokenId, otherId);
+
+        using (recordIsEmpty ? null : new FailingGiveBack(brokenStringId))
+            Server.Call(() => Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents(), JoinDisabledMethods);
+        PumpServerAndClients();
+
+        AssertHealthEverywhere(Beaten, troopId, brokenId);
+        AssertHealthEverywhere(Before, troopId, otherId);
+        Server.Call(() => Assert.Empty(Server.Resolve<ICoopSessionProvider>().CoopSession.PracticeBattleData.PartyHealth));
+    }
+
+    /// <summary>Makes giving one party its health back throw.</summary>
+    private sealed class FailingGiveBack : IDisposable
+    {
+        private static string? failingPartyId;
+
+        private readonly Harmony harmony = new($"failing-give-back-{Guid.NewGuid()}");
+
+        public FailingGiveBack(string partyId)
+        {
+            failingPartyId = partyId;
+            harmony.Patch(AccessTools.Method(typeof(PracticeBattleHealth), nameof(PracticeBattleHealth.GiveBack)),
+                prefix: new HarmonyMethod(typeof(FailingGiveBack), nameof(Fail)));
+        }
+
+        public void Dispose() => harmony.UnpatchAll(harmony.Id);
+
+        private static void Fail(PartyBase party)
+        {
+            if (party.MobileParty.StringId == failingPartyId) throw new InvalidOperationException("Test failure while health is given back.");
+        }
     }
 
     /// <summary>The health of a party's leader and how many of its test troops are wounded.</summary>
