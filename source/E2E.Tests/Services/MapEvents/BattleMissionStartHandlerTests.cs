@@ -363,9 +363,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         client.Call(() =>
         {
             using var messageBroker = new MessageBroker();
-            using var handler = new BattleMissionStartHandler(messageBroker, client.ObjectManager,
-                client.Resolve<IPlayerManager>(), client.Resolve<INetwork>(), client.Resolve<IMapEventLogger>(),
-                new RecordingMissionInitializerResolver(), null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
+            using var handler = new BattleMissionOpenHandler(messageBroker, client.ObjectManager);
             try
             {
                 ContainerProvider.SetContainer(launcherScope);
