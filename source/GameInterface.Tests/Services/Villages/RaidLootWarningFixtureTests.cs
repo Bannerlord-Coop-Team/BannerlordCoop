@@ -400,7 +400,7 @@ public class RaidLootWarningFixtureTests
     /// <summary>Builds a simulation run handler on the given broker with every other dependency mocked.</summary>
     private static BattleSimulationRunHandler CreateRunHandler(MessageBroker broker) => new(broker, new Mock<INetwork>().Object,
         new Mock<IObjectManager>().Object, new MapEventLogger(new Mock<IObjectManager>().Object), new Mock<IPlayerManager>().Object,
-        new Mock<IRetreatedMapEventPartyTracker>().Object, new Mock<IOrderAttackRule>().Object);
+        new Mock<IRetreatedMapEventPartyTracker>().Object, new Mock<IOrderAttackRule>().Object, new Mock<IBattleMissionClaim>().Object);
 
     private static RaidLootWarningFixture.FixtureSession CreateSession() => new(
         ObjectHelper.SkipConstructor<Campaign>(), "fixture-controller",
