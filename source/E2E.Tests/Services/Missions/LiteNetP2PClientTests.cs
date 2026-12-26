@@ -510,19 +510,19 @@ public class LiteNetP2PClientTests
         link.AssertOrder();
     }
 
-    [Fact]
-    public void SocketLostDuringPromotion_ReleasesTheStreamBufferedDuringTheFlush()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SocketLostDuringPromotion_ReleasesTheStreamBufferedDuringTheFlush(bool closeBeforeMapping)
     {
         using var batcher = new PromotionRaceBatcher();
         using var link = new PromotionFixture(awaitingMembership: true, receiverBatcher: batcher);
         link.Promote();
         link.Send(new NetworkBattleDeploymentFinished("sender"));
         link.DeliverRelay();
-        batcher.BeforePromotion = () =>
-        {
-            link.DeliverDirect();
-            link.DisconnectReceiver();
-        };
+        batcher.BeforePromotion = link.DeliverDirect;
+        if (closeBeforeMapping) batcher.BeforePromotion += link.DisconnectReceiver;
+        else batcher.AfterPromotion = link.DisconnectReceiver;
 
         link.AnnounceSender();
 
@@ -533,21 +533,23 @@ public class LiteNetP2PClientTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void SteamReplacement_RequiresTheNewCredentialAndKeepsItsEarlyRelayMarker(bool relayFirst)
+    public void SteamReplacement_StreamEndBeforeCredentialDoesNotRejectTheStream(bool sentDeployment)
     {
         using var link = new PromotionFixture(replacingSender: true);
         link.Promote();
-        link.Send(new NetworkBattleDeploymentFinished("sender"));
-        if (relayFirst) link.DeliverRelay();
+        if (sentDeployment) link.Send(new NetworkBattleDeploymentFinished("sender"));
         link.DeliverDirect();
-        if (!relayFirst) link.DeliverRelay();
+        link.DeliverRelay();
+        link.FallBack();
+        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
+        link.DeliverRelay();
         link.DisconnectReceiver();
-        link.AssertOrder("spawn");
 
         link.AnnounceSender(steamId: 12345);
         link.AdvanceDirectWait(LiteNetP2PClient.RelayMarkerTimeout);
 
-        link.AssertOrder("spawn", "deployment");
+        if (sentDeployment) link.AssertOrder("spawn", "deployment", "activation");
+        else link.AssertOrder("spawn", "activation");
         Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
     }
 
@@ -963,6 +965,7 @@ public class LiteNetP2PClientTests
         public ManualResetEventSlim SendEntered { get; } = new ManualResetEventSlim(false);
         public bool PromotionFlushAcquiredBuffer { get; private set; }
         public Action? BeforePromotion { get; set; }
+        public Action? AfterPromotion { get; set; }
 
         public event Action<AggregateMessagePacket, int> AggregateSent
         {
@@ -1008,6 +1011,7 @@ public class LiteNetP2PClientTests
         {
             BeforePromotion?.Invoke();
             EnterPromotionFlush(sendAfterFlush);
+            AfterPromotion?.Invoke();
         }
 
         private void EnterPromotionFlush(Action? sendAfterFlush)
