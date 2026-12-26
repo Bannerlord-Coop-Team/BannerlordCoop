@@ -8,6 +8,7 @@ using GameInterface.Services.Entity;
 using GameInterface.Services.MapEventParties;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.Party.Data;
 using GameInterface.Services.Party.Messages;
@@ -484,7 +485,7 @@ public abstract class MapEventTestBase : IDisposable
     protected static void EnterMission(EnvironmentInstance client, string mapEventId) => client.Call(() =>
     {
         BattleSpawnGate.BeginBattle(mapEventId);
-        client.Resolve<IPracticeBattleRegistry>().EnterMission(client.GetRegisteredObject<MapEvent>(mapEventId));
+        client.Resolve<IMessageBroker>().Publish(client, new PlayerEnteredBattle(client.GetRegisteredObject<MapEvent>(mapEventId)));
     });
 
     // ------------------------------------------------------------------

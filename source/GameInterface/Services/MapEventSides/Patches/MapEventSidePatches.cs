@@ -46,8 +46,10 @@ internal class MapEventSidePatches
     private static bool Prefix_AddPartyInternal(MapEventSide __instance, PartyBase party)
     {
         // Checked before the allowed-thread return, so a server add made under it, such as an army merge, is refused too.
-        if (ModInformation.IsServer && party?.MobileParty != null &&
-            ContainerProvider.TryResolve<IPracticeBattleService>(out var practiceBattles) && !practiceBattles.MayBeAdded(__instance.MapEvent, party))
+        if (ModInformation.IsServer &&
+            party?.MobileParty != null &&
+            ContainerProvider.TryResolve<IPracticeBattleService>(out var practiceBattleService) &&
+            !practiceBattleService.MayBeAdded(__instance.MapEvent, party))
         {
             Logger.Warning("Refusing party {Party}: it may not join this practice battle", party.MobileParty.StringId);
             RefuseJoin(__instance, party);

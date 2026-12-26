@@ -1,8 +1,8 @@
 using GameInterface.Configuration;
 using GameInterface.Services.MapEvents.Initialization;
-using GameInterface.Services.MapEvents.PlayerPartyInteractions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using GameInterface.Services.Villages.Interfaces;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -33,20 +33,20 @@ internal sealed class PracticeBattleService : IPracticeBattleService
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
     private readonly IMapEventInitializationBarrier initializationBarrier;
-    private readonly IPracticeBattleRegistry practiceBattles;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
     private readonly IPracticeBattleHealth practiceBattleHealth;
 
     public PracticeBattleService(
         IObjectManager objectManager,
         IPlayerManager playerManager,
         IMapEventInitializationBarrier initializationBarrier,
-        IPracticeBattleRegistry practiceBattles,
+        IPracticeBattleRegistry practiceBattleRegistry,
         IPracticeBattleHealth practiceBattleHealth)
     {
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.initializationBarrier = initializationBarrier;
-        this.practiceBattles = practiceBattles;
+        this.practiceBattleRegistry = practiceBattleRegistry;
         this.practiceBattleHealth = practiceBattleHealth;
     }
 
@@ -73,7 +73,7 @@ internal sealed class PracticeBattleService : IPracticeBattleService
         try
         {
             // Marked before its parties join, so its join refusals and the reinforcement check apply from its start.
-            var battle = MapEventBattleFactory.CreateFieldBattle(initiatorParty, responderParty, default, practiceBattles.Mark);
+            var battle = MapEventBattleFactory.CreateFieldBattle(initiatorParty, responderParty, default, practiceBattleRegistry.Mark);
 
             // A battle that failed to commit has no id and is already torn down. Finalizing it too would never return, because
             // its sides still list parties that are no longer in it.
@@ -105,7 +105,7 @@ internal sealed class PracticeBattleService : IPracticeBattleService
 
     public bool MayBeAdded(MapEvent battle, PartyBase party)
     {
-        if (!practiceBattles.IsPractice(battle)) return true;
+        if (!practiceBattleRegistry.IsPractice(battle)) return true;
 
         // Until this battle is committed only its start adds parties. That checked the war for everyone but the fitness only
         // of the two leaders, not of the players attached to them.
@@ -141,5 +141,5 @@ internal sealed class PracticeBattleService : IPracticeBattleService
         => leader.MobileParty.AttachedParties.Select(party => party.Party).Append(leader);
 
     private static bool AnyAtWar(IEnumerable<PartyBase> parties, IEnumerable<PartyBase> others)
-        => parties.Any(party => others.Any(other => PlayerPartyHostileEncounterService.AreHostile(party, other)));
+        => parties.Any(party => others.Any(other => VillageHostileFactionStanceHelper.AreHostile(party, other)));
 }

@@ -34,7 +34,8 @@ namespace GameInterface.Services.MapEvents.Patches;
 /// </summary>
 /// <remarks>
 /// One shared postfix per option-condition in <see cref="MissionStartConditions"/> / <see cref="SimulationStartConditions"/> /
-/// <see cref="SurrenderCondition"/>; the patched method name selects the bucket.
+/// <see cref="SurrenderCondition"/> / <see cref="AbandonArmyCondition"/> / <see cref="GetAwayCondition"/>; the patched method
+/// name selects the bucket.
 /// </remarks>
 [HarmonyPatch]
 internal class BattleModeEncounterOptionsPatch
@@ -74,6 +75,8 @@ internal class BattleModeEncounterOptionsPatch
     // Handled inversely to the start buckets: forced available / refused rather than only greyed.
     private const string SurrenderCondition = "game_menu_encounter_surrender_on_condition"; // Surrender.
     private const string AbandonArmyCondition = "game_menu_encounter_abandon_army_on_condition"; // Abandon army.
+
+    // Only greyed, and only in a practice battle.
     private const string GetAwayCondition = "game_menu_encounter_leave_your_soldiers_behind_on_condition"; // Try to get away.
 
     // Map events a greyed Surrender already waits on, so repeated menu refreshes queue one commit callback each.

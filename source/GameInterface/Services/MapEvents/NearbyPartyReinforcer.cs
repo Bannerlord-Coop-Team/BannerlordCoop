@@ -30,15 +30,9 @@ internal sealed class NearbyPartyReinforcer : INearbyPartyReinforcer
         public long NextScanAtTicks { get; set; }
     }
 
-    private readonly IPracticeBattleRegistry practiceBattles;
     private readonly Dictionary<MapEvent, FollowUpScanState> followUpScans = new();
     private readonly List<MapEvent> completedFollowUpScans = new();
     private long nextFollowUpScanAtTicks = long.MaxValue;
-
-    public NearbyPartyReinforcer(IPracticeBattleRegistry practiceBattles)
-    {
-        this.practiceBattles = practiceBattles;
-    }
 
     public void Reinforce(MapEvent mapEvent)
     {
@@ -222,13 +216,9 @@ internal sealed class NearbyPartyReinforcer : INearbyPartyReinforcer
         nextFollowUpScanAtTicks = Math.Min(nextFollowUpScanAtTicks, state.NextScanAtTicks);
     }
 
-    internal bool CanReinforce(MapEvent mapEvent)
+    internal static bool CanReinforce(MapEvent mapEvent)
     {
         if (mapEvent == null || mapEvent.IsFinalized || mapEvent.BattleState != BattleState.None)
-            return false;
-
-        // A practice battle takes no reinforcements.
-        if (practiceBattles.IsPractice(mapEvent))
             return false;
 
         if (mapEvent.IsRaid || mapEvent.IsSiegeAssault || mapEvent.IsForcingSupplies ||
@@ -241,7 +231,10 @@ internal sealed class NearbyPartyReinforcer : INearbyPartyReinforcer
                 quest.IsOngoing && quest._poachersParty?.MapEvent == mapEvent))
             return false;
 
-        return InteractionPatches.IsWithinAiJoinWindow(mapEvent) && mapEvent.ContainsPlayerParty();
+        // Closed to AI joins covers a practice battle, which takes none even within the window.
+        return InteractionPatches.IsWithinAiJoinWindow(mapEvent) &&
+               mapEvent.ContainsPlayerParty() &&
+               !InteractionPatches.IsClosedToAiJoins(mapEvent);
     }
 
     private static void SelectJoiners(

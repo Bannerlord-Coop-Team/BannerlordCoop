@@ -19,20 +19,20 @@ internal class MainHeroMountHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
     private readonly IPlayerManager playerManager;
-    private readonly IPracticeBattleRegistry practiceBattles;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
 
     public MainHeroMountHandler(
         IMessageBroker messageBroker,
         IObjectManager objectManager,
         INetwork network,
         IPlayerManager playerManager,
-        IPracticeBattleRegistry practiceBattles)
+        IPracticeBattleRegistry practiceBattleRegistry)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.network = network;
         this.playerManager = playerManager;
-        this.practiceBattles = practiceBattles;
+        this.practiceBattleRegistry = practiceBattleRegistry;
 
         messageBroker.Subscribe<MainHeroMountKilled>(Handle_MainHeroMountKilled);
         messageBroker.Subscribe<NetworkMainHeroMountKilled>(Handle_NetworkMainHeroMountKilled);
@@ -61,7 +61,7 @@ internal class MainHeroMountHandler : IHandler
             if (!playerManager.IsSenderControllingHero(payload.Who, data.HeroId)) return;
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.HeroId, out var hero)) return;
             // The client doesn't ask for this in a practice battle; the server refuses it by itself too.
-            if (practiceBattles.IsPractice(hero.PartyBelongedTo?.MapEvent)) return;
+            if (practiceBattleRegistry.IsPractice(hero.PartyBelongedTo?.MapEvent)) return;
 
             Equipment equipment = data.UsesCivilianEquipment ? hero.CivilianEquipment : hero.BattleEquipment;
 

@@ -57,7 +57,7 @@ public class ArmyPatches
     [HarmonyPatch(nameof(Army.AddPartyToMergedParties))]
     [HarmonyPrefix]
     private static bool AddPartyToMergedPartiesPrefix(Army __instance)
-        => ModInformation.IsClient || !PracticeBattles.IsPractice(__instance.LeaderParty?.MapEvent);
+        => ModInformation.IsClient || !PracticeBattles.IsLeaderInPractice(__instance);
 
     [HarmonyPatch(nameof(Army.OnRemovePartyInternal))]
     [HarmonyPrefix]

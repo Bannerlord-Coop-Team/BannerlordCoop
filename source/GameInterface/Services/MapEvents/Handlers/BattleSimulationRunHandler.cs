@@ -58,7 +58,7 @@ internal class BattleSimulationRunHandler : IHandler
     private readonly IPlayerManager playerManager;
     private readonly IRetreatedMapEventPartyTracker retreatedPartyTracker;
     private readonly IOrderAttackRule orderAttackRule;
-    private readonly IPracticeBattleRegistry practiceBattles;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
 
     private sealed class ActiveSimulation
     {
@@ -79,7 +79,7 @@ internal class BattleSimulationRunHandler : IHandler
         IPlayerManager playerManager,
         IRetreatedMapEventPartyTracker retreatedPartyTracker,
         IOrderAttackRule orderAttackRule,
-        IPracticeBattleRegistry practiceBattles)
+        IPracticeBattleRegistry practiceBattleRegistry)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -88,7 +88,7 @@ internal class BattleSimulationRunHandler : IHandler
         this.playerManager = playerManager;
         this.retreatedPartyTracker = retreatedPartyTracker;
         this.orderAttackRule = orderAttackRule;
-        this.practiceBattles = practiceBattles;
+        this.practiceBattleRegistry = practiceBattleRegistry;
 
         messageBroker.Subscribe<RequestAdvanceBattleSimulation>(Handle_RequestAdvanceBattleSimulation);
         messageBroker.Subscribe<RequestCancelBattleSimulation>(Handle_RequestCancelBattleSimulation);
@@ -174,7 +174,7 @@ internal class BattleSimulationRunHandler : IHandler
                 return;
             }
             // A simulation kills troops and gives battle XP, so a practice battle is only fought live.
-            if (practiceBattles.IsPractice(mapEvent))
+            if (practiceBattleRegistry.IsPractice(mapEvent))
             {
                 Logger.Warning("Rejecting battle simulation for map event {MapEventId}: it is a practice battle", mapEventId);
                 resetRequester = true;

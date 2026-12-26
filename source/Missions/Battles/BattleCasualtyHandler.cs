@@ -27,13 +27,13 @@ internal class BattleCasualtyHandler : IHandler
 
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
-    private readonly IPracticeBattleRegistry practiceBattles;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
 
-    public BattleCasualtyHandler(IMessageBroker messageBroker, IObjectManager objectManager, IPracticeBattleRegistry practiceBattles)
+    public BattleCasualtyHandler(IMessageBroker messageBroker, IObjectManager objectManager, IPracticeBattleRegistry practiceBattleRegistry)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
-        this.practiceBattles = practiceBattles;
+        this.practiceBattleRegistry = practiceBattleRegistry;
 
         messageBroker.Subscribe<NetworkRequestBattleCasualty>(Handle_NetworkRequestBattleCasualty);
     }
@@ -69,7 +69,7 @@ internal class BattleCasualtyHandler : IHandler
                 return;
 
             // A reported death in a practice battle is recorded as a wound, whatever the owner's model decided.
-            var wounded = msg.Wounded || practiceBattles.IsPractice(mapEvent);
+            var wounded = msg.Wounded || practiceBattleRegistry.IsPractice(mapEvent);
 
             // Find a live troop of this character in the party's flattened battle roster and apply the casualty
             // to its CURRENT descriptor. Matching by character rather than the owner's captured seed sidesteps

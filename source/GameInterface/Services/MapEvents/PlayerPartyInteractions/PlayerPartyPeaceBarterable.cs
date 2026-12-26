@@ -1,4 +1,3 @@
-using System;
 using GameInterface.Services.Villages.Interfaces;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
@@ -24,8 +23,8 @@ internal class PlayerPartyPeaceBarterable : PlayerPartyAgreementBarterable
         if (ownerParty?.LeaderHero == null || otherParty?.LeaderHero == null)
             return false;
 
-        var ownerFaction = GetMapFaction(ownerParty);
-        var otherFaction = GetMapFaction(otherParty);
+        var ownerFaction = VillageHostileFactionStanceHelper.GetMapFaction(ownerParty);
+        var otherFaction = VillageHostileFactionStanceHelper.GetMapFaction(otherParty);
         if (ownerFaction == null || otherFaction == null || ownerFaction == otherFaction)
             return false;
 
@@ -35,22 +34,8 @@ internal class PlayerPartyPeaceBarterable : PlayerPartyAgreementBarterable
         if (!IsFactionLeader(otherParty.LeaderHero, otherFaction))
             return false;
 
-        return AreHostile(ownerFaction, otherFaction);
+        return VillageHostileFactionStanceHelper.AreHostile(ownerFaction, otherFaction);
     }
-
-    public static bool AreHostile(IFaction faction, IFaction otherFaction)
-    {
-        if (faction == null || otherFaction == null || faction == otherFaction)
-            return false;
-
-        return VillageHostileFactionStanceHelper.HasWarStance(faction, otherFaction) ||
-               IsAtWarAgainstFaction(faction, otherFaction) ||
-               HasFactionWar(faction, otherFaction) ||
-               HasFactionWar(otherFaction, faction);
-    }
-
-    public static IFaction GetMapFaction(PartyBase party)
-        => party?.MapFaction?.MapFaction ?? party?.MapFaction;
 
     private static bool IsFactionLeader(Hero hero, IFaction faction)
     {
@@ -64,29 +49,5 @@ internal class PlayerPartyPeaceBarterable : PlayerPartyAgreementBarterable
             return clan.Leader == hero;
 
         return false;
-    }
-
-    private static bool IsAtWarAgainstFaction(IFaction faction, IFaction otherFaction)
-    {
-        try
-        {
-            return FactionManager.IsAtWarAgainstFaction(faction, otherFaction);
-        }
-        catch (NullReferenceException)
-        {
-            return false;
-        }
-    }
-
-    private static bool HasFactionWar(IFaction faction, IFaction otherFaction)
-    {
-        try
-        {
-            return faction.FactionsAtWarWith?.Contains(otherFaction) == true;
-        }
-        catch (NullReferenceException)
-        {
-            return false;
-        }
     }
 }

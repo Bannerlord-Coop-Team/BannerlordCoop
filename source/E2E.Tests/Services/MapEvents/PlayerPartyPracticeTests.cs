@@ -8,6 +8,7 @@ using E2E.Tests.Util;
 using GameInterface.Configuration;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
@@ -16,10 +17,12 @@ using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Party.PartyComponents;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MapEvents;
@@ -27,6 +30,8 @@ namespace E2E.Tests.Services.MapEvents;
 /// <summary>Checks practice battles between players, from the question to the way out.</summary>
 public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
 {
+    private const string JoinerId = "Joiner";
+
     private readonly ModOptions optionsBeforeTest = ModConfigProvider.ModOptions;
 
     public PlayerPartyPracticeTests(ITestOutputHelper output) : base(output)
@@ -395,11 +400,11 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         Server.Call(() =>
         {
             // Reinforcement starts from this, published as the battle starts, so the mark must already be on it.
-            var practiceBattles = Server.Resolve<IPracticeBattleRegistry>();
+            var practiceBattleRegistry = Server.Resolve<IPracticeBattleRegistry>();
             var broker = Server.Resolve<IMessageBroker>();
             // The broker holds subscriptions weakly, so this reference keeps it alive until it is removed.
             Action<MessagePayload<PlayerJoinedBattle>> recordMark = payload =>
-                markedWhenPublished.Add(practiceBattles.IsPractice(payload.Who as MapEvent));
+                markedWhenPublished.Add(practiceBattleRegistry.IsPractice(payload.Who as MapEvent));
             broker.Subscribe(recordMark);
             try
             {
@@ -504,6 +509,41 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         }
     }
 
+    [Fact]
+    public void BothPlayersMissions_ArePracticeMissions_WhileAnOrdinaryBattlesAreNot()
+    {
+        var practicePlayers = CreateBattlePlayers("Practice");
+        var ordinaryPlayers = CreateBattlePlayers("Ordinary");
+        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), "PracticeInitiator");
+        TestEnvironment.ConnectRegisteredPlayer(Clients.Last(), "PracticeResponder");
+        var practiceId = StartPracticeBattle(practicePlayers);
+        var ordinaryId = StartOrdinaryBattle(ordinaryPlayers);
+
+        foreach (var client in Clients)
+        {
+            Assert.True(OpensPracticeMission(client, practiceId));
+            Assert.False(OpensPracticeMission(client, ordinaryId));
+
+            // The spawn gate still names the battle here, so only the message can end the practice mission.
+            Assert.True(OpensPracticeMission(client, practiceId));
+            client.Call(() => client.Resolve<IMessageBroker>().Publish(this, new BattleMissionEnded(practiceId)));
+            Assert.False(IsInPracticeMission(client));
+        }
+
+        static bool OpensPracticeMission(EnvironmentInstance client, string mapEventId)
+        {
+            EnterMission(client, mapEventId);
+            return IsInPracticeMission(client);
+        }
+
+        static bool IsInPracticeMission(EnvironmentInstance client)
+        {
+            var isPractice = false;
+            client.Call(() => isPractice = client.Resolve<IPracticeBattleRegistry>().IsInPracticeMission);
+            return isPractice;
+        }
+    }
+
     // A headless client cannot show the map conversation, so this records the session as opened, as a shown talk is.
     private static void MarkTalkOpened(EnvironmentInstance client, string sessionId)
         => client.Call(() => OpenedTalkSessions(client).Add(sessionId));
@@ -517,24 +557,95 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
 
     // The sessions that client's handler has shown a talk for; use it inside that client's Call.
     private static HashSet<string> OpenedTalkSessions(EnvironmentInstance client)
-        => (HashSet<string>)AccessTools.Field(typeof(PlayerPartyInteractionHandler), "openedConversationSessionIds")
-            .GetValue(client.Resolve<PlayerPartyInteractionHandler>());
+        => client.Resolve<PlayerPartyInteractionHandler>().openedConversationSessionIds;
 
     // Records, without running it, each client's close of the encounter its ended talk ran in.
     private static MethodCallRecorder RecordTalkCloses()
-        => new(AccessTools.Method(typeof(PlayerPartyInteractionHandler), "CloseLocalPlayerPartyEncounter"));
+        => new(AccessTools.Method(typeof(PlayerPartyInteractionHandler), nameof(PlayerPartyInteractionHandler.CloseLocalPlayerPartyEncounter)));
 
-    private static void WithModOptions(ModOptionsData options, Action test)
+    private List<MethodBase> JoinDisabledMethods => MapEventDisabledMethods
+        .Append(AccessTools.Method(typeof(CultureObject), nameof(CultureObject.HasFeat)))
+        .ToList();
+
+    // Two player parties of different clans at peace, neither of them connected.
+    private (string InitiatorId, string ResponderId) CreateBattlePlayers(string name)
     {
-        var previousOptions = ModConfigProvider.ModOptions;
-        ModConfigProvider.ModOptions = new ModOptions(options);
+        var (_, initiatorId) = CreatePlayerHeroParty($"{name}Initiator");
+        var (_, responderId) = CreatePlayerHeroParty($"{name}Responder");
+        AssignDistinctClans(GetPartyBaseId(Server, initiatorId), GetPartyBaseId(Server, responderId));
+        return (initiatorId, responderId);
+    }
+
+    private string StartPracticeBattle((string InitiatorId, string ResponderId) players)
+    {
+        string? mapEventId = null;
+        Server.Call(() => mapEventId = Server.Resolve<IPracticeBattleService>().Start(
+            Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party,
+            Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party), MapEventDisabledMethods);
+        TestEnvironment.PumpAndFlush();
+        Assert.NotNull(mapEventId);
+        return mapEventId!;
+    }
+
+    // The same field battle without the practice mark.
+    private string StartOrdinaryBattle((string InitiatorId, string ResponderId) players)
+    {
+        string? mapEventId = null;
+        Server.Call(() =>
+        {
+            var mapEvent = MapEventBattleFactory.CreateFieldBattle(Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party,
+                Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party, default, beforeInitialize: null);
+            Assert.True(Server.ObjectManager.TryGetId(mapEvent, out mapEventId));
+        }, MapEventDisabledMethods);
+        TestEnvironment.PumpAndFlush();
+        return mapEventId!;
+    }
+
+    // Sets the party's side as a walk-in or an approved add does: is it then on that side, and in its roster?
+    private (bool OnSide, bool InRoster) JoinDefenders(string mapEventId, string partyId)
+    {
+        var side = Server.GetRegisteredObject<MapEvent>(mapEventId).DefenderSide;
+        var party = Server.GetRegisteredObject<MobileParty>(partyId).Party;
+        party.MapEventSide = side;
+        return (party.MapEventSide == side, side.Parties.Any(mapEventParty => mapEventParty.Party == party));
+    }
+
+    // An AI party of the leader's clan, attached to the leader in its army.
+    private string AttachAiFollower(string leaderId)
+    {
+        var followerId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        Server.Call(() => Server.GetRegisteredObject<MobileParty>(followerId).ActualClan =
+            Server.GetRegisteredObject<MobileParty>(leaderId).ActualClan);
+        FollowLeader(leaderId, followerId);
+        return followerId;
+    }
+
+    // The join request a client's Help option sends: does the server accept it?
+    private bool RequestJoin(EnvironmentInstance client, string mapEventId, string partyId, BattleSideEnum side)
+    {
+        var request = new NetworkRequestJoinBattle(Guid.NewGuid().ToString(), mapEventId, GetPartyBaseId(Server, partyId), side);
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() => Server.SimulateMessage(client.NetPeer, request), JoinDisabledMethods);
+        TestEnvironment.PumpAndFlush();
+        return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>()).Accepted;
+    }
+
+    // Runs the action while the client's player, in the main party, stands before the encountered party. Call it inside client.Call.
+    private static void WithEncounter(EnvironmentInstance client, string mainPartyId, string encounteredPartyId, Action action)
+    {
+        var previousMainParty = Campaign.Current.MainParty;
+        var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+        encounter._encounteredParty = client.GetRegisteredObject<MobileParty>(encounteredPartyId).Party;
+        Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(mainPartyId);
+        Campaign.Current.PlayerEncounter = encounter;
         try
         {
-            test();
+            action();
         }
         finally
         {
-            ModConfigProvider.ModOptions = previousOptions;
+            Campaign.Current.PlayerEncounter = null;
+            Campaign.Current.MainParty = previousMainParty;
         }
     }
 }

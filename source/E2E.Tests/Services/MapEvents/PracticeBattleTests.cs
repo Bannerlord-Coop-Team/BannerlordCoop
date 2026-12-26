@@ -56,19 +56,10 @@ public class PracticeBattleTests : MapEventTestBase
         var ctx = CreateServerMapEvent();
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var itemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
-        RegisterAsPlayerParty("1", TestEnvironment.CreateRegisteredObject<Hero>(), ctx.AttackerPartyId);
-        RegisterAsPlayerParty("2", TestEnvironment.CreateRegisteredObject<Hero>(), ctx.DefenderPartyId);
         var winner = Clients.First();
         var loser = Clients.Last();
-        foreach (var (client, controllerId, partyId) in new[] { (winner, "1", ctx.AttackerPartyId), (loser, "2", ctx.DefenderPartyId) })
-        {
-            Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, client.NetPeer);
-            client.Call(() => Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(partyId), MapEventDisabledMethods);
-            EnableHeadlessEncounterFinish(client);
-            var encounter = SetMockPlayerEncounter(client, mapEventId: ctx.MapEventId);
-            // The skipped constructor leaves the ship list null; the results callback adds the looted ships to it.
-            client.Call(() => encounter._alternativeReceivedLootShips = new List<Ship>());
-        }
+        PutPlayerInEncounter(winner, "1", ctx.AttackerPartyId, ctx.MapEventId);
+        PutPlayerInEncounter(loser, "2", ctx.DefenderPartyId, ctx.MapEventId);
         MarkPracticeBattle(Server, ctx.MapEventId);
 
         string attackerResultPartyId = null!, defenderResultPartyId = null!;
@@ -81,20 +72,8 @@ public class PracticeBattleTests : MapEventTestBase
             var mapEvent = Server.GetRegisteredObject<MapEvent>(ctx.MapEventId);
             var attacker = mapEvent.AttackerSide.Parties[0];
             var defender = mapEvent.DefenderSide.Parties[0];
-            var troop = UpgradeableTroop(troopId);
             var item = Server.GetRegisteredObject<ItemObject>(itemId);
-            attacker.Party.MemberRoster.AddToCounts(troop, 2);
-            attacker.Update();
-            defender.Party.MemberRoster.AddToCounts(troop, 2);
-            defender.Party.PrisonRoster.AddToCounts(troop, 1);
-            defender.Party.ItemRoster.AddToCounts(item, 3);
-
-            // The winner's pending gold, renown, influence and morale, which a practice win must leave uncommitted.
-            attacker.PlunderedGold = 500;
-            attacker.SetRenownInfluenceAndMoraleOnBattleEnd(new ExplainedNumber(10f), new ExplainedNumber(10f), new ExplainedNumber(10f));
-            // A knockout, which would earn the winner's troop XP in an ordinary battle.
-            attacker.OnTroopScoreHit(attacker.Troops.First(element => element.Troop == troop).Descriptor, troop, 30,
-                isFatal: true, isTeamKill: false, attackerWeapon: null, isSimulatedHit: false, captain: null);
+            SeedRewardsOfAnOrdinaryWin(attacker, defender, UpgradeableTroop(troopId), item);
 
             attackerBefore = PartyRewards.Of(attacker.Party, item);
             defenderBefore = PartyRewards.Of(defender.Party, item);
@@ -123,6 +102,35 @@ public class PracticeBattleTests : MapEventTestBase
         // The destroyed-encounter cleanup is suppressed, so each encounter stays at the state that ends it.
         AssertEncounterState(winner, PlayerEncounterState.CaptureHeroes);
         AssertEncounterState(loser, PlayerEncounterState.End);
+    }
+
+    // The client's player leads the party and stands in the battle's encounter.
+    private void PutPlayerInEncounter(EnvironmentInstance client, string controllerId, string partyId, string mapEventId)
+    {
+        RegisterAsPlayerParty(controllerId, TestEnvironment.CreateRegisteredObject<Hero>(), partyId);
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, client.NetPeer);
+        client.Call(() => Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(partyId), MapEventDisabledMethods);
+        EnableHeadlessEncounterFinish(client);
+        var encounter = SetMockPlayerEncounter(client, mapEventId: mapEventId);
+        // The skipped constructor leaves the ship list null; the results callback adds the looted ships to it.
+        client.Call(() => encounter._alternativeReceivedLootShips = new List<Ship>());
+    }
+
+    // Everything an ordinary win would hand the winner, which a practice win must leave where it is.
+    private static void SeedRewardsOfAnOrdinaryWin(MapEventParty winner, MapEventParty loser, CharacterObject troop, ItemObject item)
+    {
+        winner.Party.MemberRoster.AddToCounts(troop, 2);
+        winner.Update();
+        loser.Party.MemberRoster.AddToCounts(troop, 2);
+        loser.Party.PrisonRoster.AddToCounts(troop, 1);
+        loser.Party.ItemRoster.AddToCounts(item, 3);
+
+        // The pending gold, renown, influence and morale.
+        winner.PlunderedGold = 500;
+        winner.SetRenownInfluenceAndMoraleOnBattleEnd(new ExplainedNumber(10f), new ExplainedNumber(10f), new ExplainedNumber(10f));
+        // A knockout, which would earn the troop XP.
+        winner.OnTroopScoreHit(winner.Troops.First(element => element.Troop == troop).Descriptor, troop, 30,
+            isFatal: true, isTeamKill: false, attackerWeapon: null, isSimulatedHit: false, captain: null);
     }
 
     [Fact]

@@ -585,20 +585,5 @@ public class PlayerPartyHostileDemandTests : PlayerPartyInteractionTestBase
     }
 
     private static void WithPvpRules(bool blockLeave, int responseTimerSeconds, Action test)
-    {
-        var previousOptions = ModConfigProvider.ModOptions;
-        ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData
-        {
-            PvpBlockLeave = blockLeave,
-            PvpResponseTimerSeconds = responseTimerSeconds,
-        });
-        try
-        {
-            test();
-        }
-        finally
-        {
-            ModConfigProvider.ModOptions = previousOptions;
-        }
-    }
+        => WithModOptions(new ModOptionsData { PvpBlockLeave = blockLeave, PvpResponseTimerSeconds = responseTimerSeconds }, test);
 }

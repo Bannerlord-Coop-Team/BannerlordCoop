@@ -196,6 +196,7 @@ public class SaveGameHandlerTests
     public void GameLoaded_SessionFromAnotherCampaign_DropsSessionRegistersNoPlayersAndReportsRestored()
     {
         var (sidecar, provider) = CampaignCase("Campaign_A");
+        AddPracticeHealth(sidecar);
         var playerRegistry = new Mock<IPlayerManager>();
         var restored = 0;
 
@@ -212,6 +213,7 @@ public class SaveGameHandlerTests
         var session = provider.Object.CoopSession;
         Assert.Empty(session.Players);
         Assert.Empty(session.ClanFinance);
+        Assert.Empty(session.PracticeBattleData.PartyHealth);
         Assert.Null(session.CampaignId);
         // Every per-player block must be a fresh one, never the other campaign's instance.
         foreach (var property in typeof(ICoopSession).GetProperties())

@@ -12,6 +12,7 @@ using GameInterface.Services.MapEvents.Data;
 using GameInterface.Services.MapTracking;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.TroopRosters.Data;
+using GameInterface.Services.Villages.Interfaces;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -662,8 +663,8 @@ internal class PlayerPartyInteractionOutcomeHandler
     {
         if (!PlayerPartyPeaceBarterable.CanOfferPeace(initiatorParty, responderParty)) return;
 
-        var initiatorFaction = PlayerPartyPeaceBarterable.GetMapFaction(initiatorParty);
-        var responderFaction = PlayerPartyPeaceBarterable.GetMapFaction(responderParty);
+        var initiatorFaction = VillageHostileFactionStanceHelper.GetMapFaction(initiatorParty);
+        var responderFaction = VillageHostileFactionStanceHelper.GetMapFaction(responderParty);
         if (initiatorFaction == null || responderFaction == null || initiatorFaction == responderFaction) return;
 
         // Vanilla reads Hero.MainHero.MapFaction before dispatching the peace event.

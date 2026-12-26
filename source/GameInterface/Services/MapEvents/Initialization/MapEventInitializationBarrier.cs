@@ -60,7 +60,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
     private readonly IObjectManager objectManager;
     private readonly ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer;
     private readonly IPlayerEncounterCleanup playerEncounterCleanup;
-    private readonly IPracticeBattleRegistry practiceBattles;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
     private readonly Dictionary<MapEvent, State> states = new Dictionary<MapEvent, State>();
     private HashSet<PartyBase> pendingParties = new HashSet<PartyBase>();
     private DeferredEncounterCleanup deferredEncounterCleanup;
@@ -72,7 +72,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         IObjectManager objectManager,
         ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer,
         IPlayerEncounterCleanup playerEncounterCleanup,
-        IPracticeBattleRegistry practiceBattles,
+        IPracticeBattleRegistry practiceBattleRegistry,
         ISendCoalescer coalescer = null)
     {
         this.messageBroker = messageBroker;
@@ -81,7 +81,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         this.objectManager = objectManager;
         this.siegeEventGraphSynchronizer = siegeEventGraphSynchronizer;
         this.playerEncounterCleanup = playerEncounterCleanup;
-        this.practiceBattles = practiceBattles;
+        this.practiceBattleRegistry = practiceBattleRegistry;
         messageBroker.Subscribe<NetworkMapEventPartyPending>(HandlePendingParty);
         messageBroker.Subscribe<NetworkMapEventInitialized>(HandleCommit);
         messageBroker.Subscribe<CampaignTick>(Handle_CampaignTick);
@@ -172,7 +172,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         }
 
         network.SendAll(new NetworkMapEventInitialized(
-            mapEventHandle, false, trackerHandle, componentHandle, visualHandle, siegeGraph, practiceBattles.IsPractice(mapEvent)));
+            mapEventHandle, false, trackerHandle, componentHandle, visualHandle, siegeGraph, practiceBattleRegistry.IsPractice(mapEvent)));
         state.Committed = true;
         state.Announced.Clear();
         PublishPendingParties();
@@ -283,7 +283,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
 
             using (new AllowedThread()) mapEvent.TroopUpgradeTracker = tracker;
             // Before its parties are in it, so no client treats a practice battle as an ordinary one in between.
-            if (message.IsPractice) practiceBattles.Mark(mapEvent);
+            if (message.IsPractice) practiceBattleRegistry.Mark(mapEvent);
             FinishClient(mapEvent, abort: false);
         }, context: nameof(NetworkMapEventInitialized));
     }

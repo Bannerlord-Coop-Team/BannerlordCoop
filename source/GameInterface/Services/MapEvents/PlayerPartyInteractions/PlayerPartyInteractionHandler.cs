@@ -18,6 +18,7 @@ using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Villages.Interfaces;
 using LiteNetLib;
 using SandBox.View.Map;
 using Serilog;
@@ -84,7 +85,7 @@ internal class PlayerPartyInteractionHandler : IHandler
     private readonly ConcurrentDictionary<string, PlayerPartyInteractionSession> sessionsById = new ConcurrentDictionary<string, PlayerPartyInteractionSession>();
     private readonly ConcurrentDictionary<string, string> sessionsByPartyId = new ConcurrentDictionary<string, string>();
     private readonly object sessionGate = new object();
-    private readonly HashSet<string> openedConversationSessionIds = new HashSet<string>();
+    internal readonly HashSet<string> openedConversationSessionIds = new HashSet<string>();
     private readonly HashSet<string> endedInteractionSessionIds = new HashSet<string>();
     private readonly HashSet<string> openedBattleSessionIds = new HashSet<string>();
     // Player party id to the map event its close named; a null id closes any hostile encounter start of that party.
@@ -215,7 +216,7 @@ internal class PlayerPartyInteractionHandler : IHandler
                 GetPartyName(initiatorParty, "Player"),
                 GetPartyName(responderParty, "Player"),
                 initiatorPeer,
-                PlayerPartyHostileEncounterService.AreHostile(initiatorParty, responderParty));
+                VillageHostileFactionStanceHelper.AreHostile(initiatorParty, responderParty));
             AddInitialOptions(session, initiatorParty, responderParty);
             if (!sessionsById.TryAdd(session.SessionId, session)) return false;
             sessionsByPartyId[session.InitiatorPartyId] = session.SessionId;
@@ -896,7 +897,7 @@ internal class PlayerPartyInteractionHandler : IHandler
     // Asked again each time, so peace made during the meeting counts.
     private bool IsAtWarNow(PlayerPartyInteractionSession session)
         => TryGetParties(session, out var initiatorParty, out var responderParty) &&
-           PlayerPartyHostileEncounterService.AreHostile(initiatorParty, responderParty);
+           VillageHostileFactionStanceHelper.AreHostile(initiatorParty, responderParty);
 
     private bool TryGetParties(PlayerPartyInteractionSession session, out PartyBase initiatorParty, out PartyBase responderParty)
     {
@@ -942,7 +943,7 @@ internal class PlayerPartyInteractionHandler : IHandler
                 continue;
             }
 
-            var atWar = PlayerPartyHostileEncounterService.AreHostile(initiatorParty, responderParty);
+            var atWar = VillageHostileFactionStanceHelper.AreHostile(initiatorParty, responderParty);
             if (!RestoreLeaveAfterPeace(session, modOptions, atWar))
                 EndIfUnanswered(session, utcNow, modOptions, atWar);
         }
@@ -1804,7 +1805,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         return !ReferenceEquals(PlayerEncounter.EncounteredParty, sessionOtherParty);
     }
 
-    private static void CloseLocalPlayerPartyEncounter(MobileParty localParty)
+    internal static void CloseLocalPlayerPartyEncounter(MobileParty localParty)
     {
         var hadPlayerEncounter = PlayerEncounter.Current != null;
 

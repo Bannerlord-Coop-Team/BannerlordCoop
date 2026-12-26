@@ -61,7 +61,7 @@ internal class MapEventCreationCoordinator : IHandler
     private readonly IPlayerManager playerManager;
     private readonly INetworkConfig configuration;
     private readonly IVillageHostileActionInterface villageHostileActionInterface;
-    private readonly IPracticeBattleRegistry practiceBattles;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
     private readonly ConcurrentDictionary<string, PendingRequest> pendingRequests = new ConcurrentDictionary<string, PendingRequest>();
 
     public MapEventCreationCoordinator(
@@ -71,7 +71,7 @@ internal class MapEventCreationCoordinator : IHandler
         IPlayerManager playerManager,
         INetworkConfig configuration,
         IVillageHostileActionInterface villageHostileActionInterface,
-        IPracticeBattleRegistry practiceBattles)
+        IPracticeBattleRegistry practiceBattleRegistry)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -79,7 +79,7 @@ internal class MapEventCreationCoordinator : IHandler
         this.playerManager = playerManager;
         this.configuration = configuration;
         this.villageHostileActionInterface = villageHostileActionInterface;
-        this.practiceBattles = practiceBattles;
+        this.practiceBattleRegistry = practiceBattleRegistry;
 
         Instance = this;
 
@@ -415,7 +415,7 @@ internal class MapEventCreationCoordinator : IHandler
         var joiningSide = occupiedSide?.OtherSide;
         var joiningMobileParty = joiningParty.MobileParty;
         // No new party enters a practice battle here; the branch above still returns its id to its own two opponents.
-        if (practiceBattles.IsPractice(mapEvent)) return true;
+        if (practiceBattleRegistry.IsPractice(mapEvent)) return true;
 
         if (!ReferenceEquals(joiningMobileParty, requestingParty) || !IsActiveFieldBattle(mapEvent) ||
             !IsExpectedMapEvent(request, mapEvent) ||

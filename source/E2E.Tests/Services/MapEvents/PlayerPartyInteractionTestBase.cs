@@ -5,6 +5,7 @@ using Common.PacketHandlers;
 using Common.Serialization;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using GameInterface.Configuration;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
@@ -527,6 +528,21 @@ public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
         });
     }
 
+    /// <summary>Runs the test with the host's options set to these, and puts the old ones back.</summary>
+    protected static void WithModOptions(ModOptionsData options, Action test)
+    {
+        var previousOptions = ModConfigProvider.ModOptions;
+        ModConfigProvider.ModOptions = new ModOptions(options);
+        try
+        {
+            test();
+        }
+        finally
+        {
+            ModConfigProvider.ModOptions = previousOptions;
+        }
+    }
+
     protected void AssertPeaceMade(EnvironmentInstance instance, string initiatorFactionId, string responderFactionId)
     {
         instance.Call(() =>
@@ -538,7 +554,7 @@ public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
             Assert.NotNull(initiatorMapFaction);
             Assert.NotNull(responderMapFaction);
             Assert.False(
-                PlayerPartyPeaceBarterable.AreHostile(initiatorMapFaction, responderMapFaction),
+                VillageHostileFactionStanceHelper.AreHostile(initiatorMapFaction, responderMapFaction),
                 $"Expected {GetFactionDebugName(instance, initiatorMapFaction)} to be at peace with {GetFactionDebugName(instance, responderMapFaction)}. InitiatorWarsContainsResponder={initiatorMapFaction.FactionsAtWarWith?.Contains(responderMapFaction) == true}, ResponderWarsContainsInitiator={responderMapFaction.FactionsAtWarWith?.Contains(initiatorMapFaction) == true}");
         });
     }

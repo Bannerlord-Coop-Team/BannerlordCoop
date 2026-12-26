@@ -65,7 +65,7 @@ internal class PlayerCaptivityServerHandler : IHandler
     private readonly IPartyVisualInterface partyVisuals;
     private readonly IBloodFeudPlayerClanInterface playerClanInterface;
     private readonly IBloodFeudRules bloodFeudRules;
-    private readonly IPracticeBattleRegistry practiceBattles;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
     private readonly Dictionary<Hero, Hero> pendingExecutions = new();
 
     public PlayerCaptivityServerHandler(
@@ -77,7 +77,7 @@ internal class PlayerCaptivityServerHandler : IHandler
         IPartyVisualInterface partyVisuals,
         IBloodFeudPlayerClanInterface playerClanInterface,
         IBloodFeudRules bloodFeudRules,
-        IPracticeBattleRegistry practiceBattles)
+        IPracticeBattleRegistry practiceBattleRegistry)
     {
         this.objectManager = objectManager;
         this.network = network;
@@ -87,7 +87,7 @@ internal class PlayerCaptivityServerHandler : IHandler
         this.partyVisuals = partyVisuals;
         this.playerClanInterface = playerClanInterface;
         this.bloodFeudRules = bloodFeudRules;
-        this.practiceBattles = practiceBattles;
+        this.practiceBattleRegistry = practiceBattleRegistry;
 
         // ModInformation is evaluated per call (tests flip it per instance), so each handler
         // guards itself instead of gating the subscriptions here.
@@ -336,7 +336,7 @@ internal class PlayerCaptivityServerHandler : IHandler
             }
 
             // Before both capture branches below: nobody is taken prisoner in a practice battle.
-            if (practiceBattles.IsPractice(mapEvent))
+            if (practiceBattleRegistry.IsPractice(mapEvent))
             {
                 Logger.Information("Refused surrender of {PartyId} in practice battle {MapEventId}", playerParty.StringId, payload.What.MapEventId);
                 return;

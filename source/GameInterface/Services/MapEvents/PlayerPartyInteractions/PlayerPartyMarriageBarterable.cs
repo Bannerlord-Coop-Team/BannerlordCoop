@@ -1,5 +1,6 @@
 ﻿using GameInterface.Services.Clans;
 using GameInterface.Services.Heroes.Extensions;
+using GameInterface.Services.Villages.Interfaces;
 using Helpers;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
@@ -108,9 +109,7 @@ internal class PlayerPartyMarriageBarterable : Barterable
         // The spouse always comes from the clan the other player leads, like a vanilla marriage barter with an AI clan leader.
         if (spouse.Clan?.Leader != otherLeader) return false;
         if (hero != ownerLeader && hero.Clan?.Leader != ownerLeader) return false;
-        if (PlayerPartyPeaceBarterable.AreHostile(
-            PlayerPartyPeaceBarterable.GetMapFaction(ownerParty),
-            PlayerPartyPeaceBarterable.GetMapFaction(otherParty))) return false;
+        if (VillageHostileFactionStanceHelper.AreHostile(ownerParty, otherParty)) return false;
 
         // Marriages between two players go through the ProposeMarriage dialog instead.
         if (hero.IsPlayerHero() && spouse.IsPlayerHero()) return false;

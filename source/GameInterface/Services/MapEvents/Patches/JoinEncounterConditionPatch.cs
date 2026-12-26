@@ -66,9 +66,9 @@ internal class JoinEncounterConditionPatch
     private static void SetPracticeHelp(MenuCallbackArgs args, MapEvent practiceBattle)
     {
         args.optionLeaveType = GameMenuOption.LeaveType.DefendAction;
-        if (!ContainerProvider.TryResolve<IPracticeBattleService>(out var practiceBattles)) return;
+        if (!ContainerProvider.TryResolve<IPracticeBattleService>(out var practiceBattleService)) return;
 
-        var refusal = practiceBattles.GetJoinRefusal(practiceBattle, PartyBase.MainParty);
+        var refusal = practiceBattleService.GetJoinRefusal(practiceBattle, PartyBase.MainParty);
         if (refusal == PracticeBattleRefusal.None) return;
 
         args.IsEnabled = false;

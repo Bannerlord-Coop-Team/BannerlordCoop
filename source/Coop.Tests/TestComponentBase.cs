@@ -173,7 +173,7 @@ internal abstract class TestComponentBase
         RegisterMock<IBattleTroopLedger>(builder);
         RegisterMock<IRetreatedMapEventPartyTracker>(builder);
         // BattleCasualtyHandler (MissionModule, auto-activated) reads the practice battle marks.
-        builder.RegisterType<PracticeBattleRegistry>().As<IPracticeBattleRegistry>().InstancePerLifetimeScope();
+        RegisterMock<IPracticeBattleRegistry>(builder);
         // ServerBattleShipFateHandler (ServerModule, auto-activated) holds and applies naval ship fates through these, and
         // ServerNavalNpcFleetAttemptHandler records the AI fleet attempts in the tracker.
         RegisterMock<IBattleShipFateLedger>(builder);

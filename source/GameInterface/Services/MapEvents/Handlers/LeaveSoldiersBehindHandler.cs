@@ -26,7 +26,7 @@ internal class LeaveSoldiersBehindHandler : IHandler
     private readonly INetwork network;
     private readonly IEncounterGameMenuBehaviorInterface encounterGameMenuBehaviorInterface;
     private readonly IPlayerManager playerManager;
-    private readonly IPracticeBattleRegistry practiceBattles;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
 
     private readonly ConditionalWeakTable<MobileParty, MapEvent> appliedMapEvents = new();
 
@@ -36,14 +36,14 @@ internal class LeaveSoldiersBehindHandler : IHandler
         INetwork network,
         IEncounterGameMenuBehaviorInterface encounterGameMenuBehaviorInterface,
         IPlayerManager playerManager,
-        IPracticeBattleRegistry practiceBattles)
+        IPracticeBattleRegistry practiceBattleRegistry)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.network = network;
         this.encounterGameMenuBehaviorInterface = encounterGameMenuBehaviorInterface;
         this.playerManager = playerManager;
-        this.practiceBattles = practiceBattles;
+        this.practiceBattleRegistry = practiceBattleRegistry;
 
         messageBroker.Subscribe<PlayerLeftSoldiersBehind>(Handle_PlayerLeftSoldiersBehind);
         messageBroker.Subscribe<NetworkPlayerLeftSoldiersBehind>(Handle_NetworkPlayerLeftSoldiersBehind);
@@ -92,7 +92,7 @@ internal class LeaveSoldiersBehindHandler : IHandler
             }
 
             // Getting away leaves troops and items behind, so a practice battle refuses it.
-            if (practiceBattles.IsPractice(mapEvent))
+            if (practiceBattleRegistry.IsPractice(mapEvent))
             {
                 Logger.Warning("Ignoring leave soldiers behind: party {Party} is in a practice battle", mainParty.StringId);
                 return;

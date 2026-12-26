@@ -116,17 +116,7 @@ public partial class PlayerPartyPracticeTests
         AssertTargetsLeader(memberId, initiatorId);
         Server.NetworkSentMessages.Clear();
 
-        // A refusal names the party by its StringId, which is not its registry key.
-        string? memberStringId = null;
-        Server.Call(() => memberStringId = Server.GetRegisteredObject<MobileParty>(memberId).StringId);
-        var refusals = new List<string>();
-        void RecordRefusal(string message)
-        {
-            if (message.Contains($"\"{memberStringId}\"") && message.Contains("Refusing party"))
-                refusals.Add(message);
-        }
-        OutputSinkManager.AddLogCallback(RecordRefusal, LogEventLevel.Warning);
-        try
+        using (var refusals = RecordRefusals(memberId))
         {
             // The second tick tries the same merge again.
             for (int tick = 0; tick < 2; tick++)
@@ -135,32 +125,18 @@ public partial class PlayerPartyPracticeTests
                 AssertGatheringOutsideBattle(armyId, memberId, mapEventId);
                 AssertTargetsLeader(memberId, initiatorId);
             }
-            Assert.Empty(refusals);
+            Assert.Equal(0, refusals.Count);
             Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkMapEventPartyPending>());
 
             // The same party walking in is refused with a warning, so the listener would have caught a refused merge.
             AssertTargetsLeader(memberId, initiatorId);
             Server.Call(() => Assert.Equal((false, false), JoinDefenders(mapEventId, memberId)), JoinDisabledMethods);
-            Assert.Single(refusals);
+            Assert.Equal(1, refusals.Count);
         }
-        finally
-        {
-            OutputSinkManager.RemoveLogCallback(RecordRefusal);
-        }
-        // The refusal held the party, so it is sent to escort the leader again.
-        Server.Call(() =>
-        {
-            using (new AllowedThread())
-                Server.GetRegisteredObject<MobileParty>(memberId).SetShortTermBehavior(AiBehavior.EscortParty,
-                    Server.GetRegisteredObject<MobileParty>(initiatorId).Party);
-        });
 
-        Server.Call(() =>
-        {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
-            Assert.True(Server.Resolve<IServerMapEventFinalizer>().TryFinalize(mapEvent));
-        }, MapEventDisabledMethods);
-        TestEnvironment.PumpAndFlush();
+        // The refusal held the party, so it is sent to escort the leader again.
+        Server.Call(() => EscortLeader(memberId, initiatorId));
+        FinalizeBattle(mapEventId);
         TickArmy(initiatorId);
 
         foreach (var instance in Clients.Append(Server))
@@ -235,13 +211,56 @@ public partial class PlayerPartyPracticeTests
             Assert.True(Server.ObjectManager.TryGetId(army, out armyId));
             member.Army = army;
             member.Position = leader.Position;
-            using (new AllowedThread())
-                member.SetShortTermBehavior(AiBehavior.EscortParty, leader.Party);
+            EscortLeader(memberId, leaderId);
             Assert.Same(leader, member.ShortTermTargetParty);
             Assert.Null(member.AttachedTo);
         }, MapEventDisabledMethods);
         TestEnvironment.PumpAndFlush();
         return (armyId!, memberId);
+    }
+
+    // Call inside Server.Call.
+    private void EscortLeader(string memberId, string leaderId)
+    {
+        using (new AllowedThread())
+            Server.GetRegisteredObject<MobileParty>(memberId).SetShortTermBehavior(AiBehavior.EscortParty,
+                Server.GetRegisteredObject<MobileParty>(leaderId).Party);
+    }
+
+    private void FinalizeBattle(string mapEventId)
+    {
+        Server.Call(() => Assert.True(Server.Resolve<IServerMapEventFinalizer>().TryFinalize(
+            Server.GetRegisteredObject<MapEvent>(mapEventId))), MapEventDisabledMethods);
+        TestEnvironment.PumpAndFlush();
+    }
+
+    private RefusalRecorder RecordRefusals(string partyId)
+    {
+        // A refusal names the party by its StringId, which is not its registry key.
+        string partyStringId = null!;
+        Server.Call(() => partyStringId = Server.GetRegisteredObject<MobileParty>(partyId).StringId);
+        return new RefusalRecorder(partyStringId);
+    }
+
+    /// <summary>Counts the logged refusals to let the party into a practice battle.</summary>
+    private sealed class RefusalRecorder : IDisposable
+    {
+        private readonly string partyStringId;
+
+        public RefusalRecorder(string partyStringId)
+        {
+            this.partyStringId = partyStringId;
+            OutputSinkManager.AddLogCallback(Record, LogEventLevel.Warning);
+        }
+
+        public int Count { get; private set; }
+
+        public void Dispose() => OutputSinkManager.RemoveLogCallback(Record);
+
+        private void Record(string message)
+        {
+            if (message.Contains($"\"{partyStringId}\"") && message.Contains("Refusing party")) Count++;
+        }
     }
 
     // The server's army tick, which merges members that reached their leader.

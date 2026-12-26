@@ -29,7 +29,9 @@ internal class MapEventSideDestructionPatches
         // Every way out of a battle goes through here. It runs first, so the battle's end already sees the party healthy.
         if (ModInformation.IsServer && PracticeBattles.IsPractice(__instance.MapEvent) &&
             ContainerProvider.TryResolve<IPracticeBattleHealth>(out var health))
+        {
             health.GiveBack(party);
+        }
 
         // Call original if we call this function
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;

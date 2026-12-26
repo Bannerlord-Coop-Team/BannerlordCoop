@@ -12,11 +12,8 @@ using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.Players;
 using GameInterface.Services.Villages.Interfaces;
-using HarmonyLib;
-using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
-using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
@@ -27,8 +24,6 @@ namespace E2E.Tests.Services.MapEvents;
 // at war with someone in it, stay out, whichever way they come. Attached parties join with their leader.
 public partial class PlayerPartyPracticeTests
 {
-    private const string JoinerId = "Joiner";
-
     [Fact]
     public void PracticeBattle_IsClosedToAiJoins_WhileOrdinaryPlayerBattleIsOpenInItsJoinWindow()
     {
@@ -81,24 +76,6 @@ public partial class PlayerPartyPracticeTests
 
         Assert.Equal(0, CountReinforcementScans(practiceId));
         Assert.Equal(1, CountReinforcementScans(ordinaryId));
-    }
-
-    [Fact]
-    public void PracticePlayersAttachedAiParty_JoinsTheBattleWithIt()
-    {
-        var (initiatorId, responderId) = CreateBattlePlayers("Practice");
-        var followerId = AttachAiFollower(initiatorId);
-
-        StartPracticeBattle((initiatorId, responderId));
-
-        Server.Call(() =>
-        {
-            var side = Server.GetRegisteredObject<MobileParty>(initiatorId).Party.MapEventSide;
-            var follower = Server.GetRegisteredObject<MobileParty>(followerId).Party;
-            Assert.NotNull(side);
-            Assert.Same(side, follower.MapEventSide);
-            Assert.Contains(side.Parties, party => party.Party == follower);
-        });
     }
 
     // The game checks each battle again after a war, peace or clan change, and throws out attackers not at war with the defenders.
@@ -175,8 +152,10 @@ public partial class PlayerPartyPracticeTests
 
         Assert.True(IsPracticeBattle(client, mapEventId));
         var received = client.InternalMessages.ToList();
-        Assert.InRange(received.FindIndex(message => message is NetworkPracticeBattleMarked), 0,
-            received.FindIndex(message => message is NetworkJoinBattleReply));
+        Assert.Single(received, message => message is NetworkPracticeBattleMarked);
+        Assert.Single(received, message => message is NetworkJoinBattleReply);
+        Assert.True(received.FindIndex(message => message is NetworkPracticeBattleMarked) <
+                    received.FindIndex(message => message is NetworkJoinBattleReply));
     }
 
     [Fact]
@@ -257,7 +236,9 @@ public partial class PlayerPartyPracticeTests
             {
                 var attackers = instance.GetRegisteredObject<MapEvent>(mapEventId).AttackerSide;
                 Assert.Same(attackers, instance.GetRegisteredObject<MobileParty>(players.InitiatorId).Party.MapEventSide);
-                Assert.Same(attackers, instance.GetRegisteredObject<MobileParty>(aiFollowerId).Party.MapEventSide);
+                var aiFollower = instance.GetRegisteredObject<MobileParty>(aiFollowerId).Party;
+                Assert.Same(attackers, aiFollower.MapEventSide);
+                Assert.Contains(attackers.Parties, party => party.Party == aiFollower);
                 Assert.Null(instance.GetRegisteredObject<MobileParty>(woundedId).Party.MapEventSide);
                 Assert.Equal(2, attackers.Parties.Count);
             });
@@ -337,21 +318,27 @@ public partial class PlayerPartyPracticeTests
         });
         Assert.Equal("You are at war with someone in this practice battle.", HelpRefusal());
 
-        // Runs the client's real Help condition for the joiner facing the battle. Help always shows; null means it is enabled.
+        // Runs the client's real Help condition for the joiner facing the battle.
         string? HelpRefusal()
         {
             string? refusal = null;
-            client.Call(() =>
-            {
-                WithEncounter(client, joinerId, players.InitiatorId, () => WithGlobalStrings(() =>
-                {
-                    var (shown, args) = InvokeEncounterMenuCondition(helpCondition);
-                    Assert.True(shown);
-                    refusal = args.IsEnabled ? null : args.Tooltip.ToString();
-                }));
-            }, MapEventDisabledMethods);
+            client.Call(() => WithEncounter(client, joinerId, players.InitiatorId, () => refusal = ReadHelpRefusal(helpCondition)),
+                MapEventDisabledMethods);
             return refusal;
         }
+    }
+
+    // Help always shows; null means it is enabled. Call it inside client.Call.
+    private static string? ReadHelpRefusal(string helpCondition)
+    {
+        string? refusal = null;
+        WithGlobalStrings(() =>
+        {
+            var (shown, args) = InvokeEncounterMenuCondition(helpCondition);
+            Assert.True(shown);
+            refusal = args.IsEnabled ? null : args.Tooltip.ToString();
+        });
+        return refusal;
     }
 
     [Fact]
@@ -422,85 +409,9 @@ public partial class PlayerPartyPracticeTests
         }
     }
 
-    private List<MethodBase> JoinDisabledMethods => MapEventDisabledMethods
-        .Append(AccessTools.Method(typeof(CultureObject), nameof(CultureObject.HasFeat)))
-        .ToList();
-
-    // An AI party of the leader's clan, attached to the leader in its army.
-    private string AttachAiFollower(string leaderId)
-    {
-        var followerId = TestEnvironment.CreateRegisteredObject<MobileParty>();
-        Server.Call(() => Server.GetRegisteredObject<MobileParty>(followerId).ActualClan =
-            Server.GetRegisteredObject<MobileParty>(leaderId).ActualClan);
-        FollowLeader(leaderId, followerId);
-        return followerId;
-    }
-
-    // Runs the action while the client's player, in the main party, stands before the encountered party. Call it inside client.Call.
-    private static void WithEncounter(EnvironmentInstance client, string mainPartyId, string encounteredPartyId, Action action)
-    {
-        var previousMainParty = Campaign.Current.MainParty;
-        var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
-        encounter._encounteredParty = client.GetRegisteredObject<MobileParty>(encounteredPartyId).Party;
-        Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(mainPartyId);
-        Campaign.Current.PlayerEncounter = encounter;
-        try
-        {
-            action();
-        }
-        finally
-        {
-            Campaign.Current.PlayerEncounter = null;
-            Campaign.Current.MainParty = previousMainParty;
-        }
-    }
-
     private static bool PassesAttackerCheck(EnvironmentInstance instance, string mapEventId, string partyId)
         => instance.GetRegisteredObject<MapEvent>(mapEventId)
             .CanPartyJoinBattle(instance.GetRegisteredObject<MobileParty>(partyId).Party, BattleSideEnum.Attacker);
-
-    // Two player parties of different clans at peace, neither of them connected.
-    private (string InitiatorId, string ResponderId) CreateBattlePlayers(string name)
-    {
-        var (_, initiatorId) = CreatePlayerHeroParty($"{name}Initiator");
-        var (_, responderId) = CreatePlayerHeroParty($"{name}Responder");
-        AssignDistinctClans(GetPartyBaseId(Server, initiatorId), GetPartyBaseId(Server, responderId));
-        return (initiatorId, responderId);
-    }
-
-    private string StartPracticeBattle((string InitiatorId, string ResponderId) players)
-    {
-        string? mapEventId = null;
-        Server.Call(() => mapEventId = Server.Resolve<IPracticeBattleService>().Start(
-            Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party,
-            Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party), MapEventDisabledMethods);
-        TestEnvironment.PumpAndFlush();
-        Assert.NotNull(mapEventId);
-        return mapEventId!;
-    }
-
-    // The same field battle without the practice mark.
-    private string StartOrdinaryBattle((string InitiatorId, string ResponderId) players)
-    {
-        string? mapEventId = null;
-        Server.Call(() =>
-        {
-            var mapEvent = MapEventBattleFactory.CreateFieldBattle(Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party,
-                Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party, default, beforeInitialize: null);
-            Assert.True(Server.ObjectManager.TryGetId(mapEvent, out mapEventId));
-        }, MapEventDisabledMethods);
-        TestEnvironment.PumpAndFlush();
-        return mapEventId!;
-    }
-
-    // Sets the party's side as a walk-in or an approved add does: is it then on that side, and in its roster?
-    private (bool OnSide, bool InRoster) JoinDefenders(string mapEventId, string partyId)
-    {
-        var side = Server.GetRegisteredObject<MapEvent>(mapEventId).DefenderSide;
-        var party = Server.GetRegisteredObject<MobileParty>(partyId).Party;
-        party.MapEventSide = side;
-        return (party.MapEventSide == side, side.Parties.Any(mapEventParty => mapEventParty.Party == party));
-    }
 
     private int CountReinforcementScans(string mapEventId)
     {
@@ -534,16 +445,6 @@ public partial class PlayerPartyPracticeTests
             VillageHostileFactionStanceHelper.ApplyWarStance(clan, Server.GetRegisteredObject<MobileParty>(enemyId).ActualClan);
         });
         return clanId;
-    }
-
-    // The join request a client's Help option sends: does the server accept it?
-    private bool RequestJoin(EnvironmentInstance client, string mapEventId, string partyId, BattleSideEnum side)
-    {
-        var request = new NetworkRequestJoinBattle(Guid.NewGuid().ToString(), mapEventId, GetPartyBaseId(Server, partyId), side);
-        Server.NetworkSentMessages.Clear();
-        Server.Call(() => Server.SimulateMessage(client.NetPeer, request), JoinDisabledMethods);
-        TestEnvironment.PumpAndFlush();
-        return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>()).Accepted;
     }
 
     private NetworkMapEventCreated RequestBattleWith(string joinerId, string responderId, string? expectedMapEventId)

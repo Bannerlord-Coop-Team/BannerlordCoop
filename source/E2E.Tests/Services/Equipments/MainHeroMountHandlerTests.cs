@@ -145,26 +145,38 @@ public class MainHeroMountHandlerTests : MapEventTestBase
                 Assert.False(client.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out _));
                 var hero = client.GetRegisteredObject<Hero>(heroId);
                 Game.Current.PlayerTroop = hero.CharacterObject;
-                // A horse that is already lame is always lost, whatever the roll. Only an allowed thread may name an object.
-                var lame = ObjectHelper.SkipConstructor<ItemModifier>();
-                using (new AllowedThread())
-                {
-                    lame.StringId = MainHeroMountKilled.LameHorseModifierId;
-                    hero.BattleEquipment[EquipmentIndex.Horse] = new EquipmentElement(client.GetRegisteredObject<ItemObject>(horseId), lame);
-                }
-                Assert.Equal(MainHeroMountKilled.LameHorseModifierId, hero.BattleEquipment[EquipmentIndex.Horse].ItemModifier.StringId);
-                var horse = fixture.CreateMission(client).SpawnMount();
-                Assert.True(AgentMirror.TryGet(horse, out var mirror));
-                NativeAgentFields.Back(horse, mirror);
-                var logic = ObjectHelper.SkipConstructor<MountAgentLogic>();
-                logic._mainHeroMountAgent = horse;
-
-                logic.OnAgentRemoved(horse, null, AgentState.Killed, default);
+                GiveLameHorse(hero, client.GetRegisteredObject<ItemObject>(horseId));
+                KillMainHeroMount(fixture, client);
             }, MapEventDisabledMethods.Append(AccessTools.Method(typeof(MBInformationManager), nameof(MBInformationManager.AddQuickInformation))));
             return client.InternalMessages.GetMessages<MainHeroMountKilled>().Count();
         }
 
         Assert.Equal(1, LossesReportedAfter(ordinary));
         Assert.Equal(0, LossesReportedAfter(practice));
+    }
+
+    // A horse that is already lame is always lost, whatever the roll.
+    private static void GiveLameHorse(Hero hero, ItemObject horse)
+    {
+        var lame = ObjectHelper.SkipConstructor<ItemModifier>();
+        // Only an allowed thread may name an object.
+        using (new AllowedThread())
+        {
+            lame.StringId = MainHeroMountKilled.LameHorseModifierId;
+            hero.BattleEquipment[EquipmentIndex.Horse] = new EquipmentElement(horse, lame);
+        }
+        Assert.Equal(MainHeroMountKilled.LameHorseModifierId, hero.BattleEquipment[EquipmentIndex.Horse].ItemModifier.StringId);
+    }
+
+    // Runs the game's own mount logic for the main hero's horse, killed in a new mission.
+    private static void KillMainHeroMount(MissionEngineFixture fixture, EnvironmentInstance client)
+    {
+        var horse = fixture.CreateMission(client).SpawnMount();
+        Assert.True(AgentMirror.TryGet(horse, out var mirror));
+        NativeAgentFields.Back(horse, mirror);
+        var logic = ObjectHelper.SkipConstructor<MountAgentLogic>();
+        logic._mainHeroMountAgent = horse;
+
+        logic.OnAgentRemoved(horse, null, AgentState.Killed, default);
     }
 }

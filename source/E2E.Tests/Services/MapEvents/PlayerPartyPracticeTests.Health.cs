@@ -123,31 +123,6 @@ public partial class PlayerPartyPracticeTests
             Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party, Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party)));
     }
 
-    [Fact]
-    public void BothPlayersMissions_ArePracticeMissions_WhileAnOrdinaryBattlesAreNot()
-    {
-        var practicePlayers = CreateBattlePlayers("Practice");
-        var ordinaryPlayers = CreateBattlePlayers("Ordinary");
-        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), "PracticeInitiator");
-        TestEnvironment.ConnectRegisteredPlayer(Clients.Last(), "PracticeResponder");
-        var practiceId = StartPracticeBattle(practicePlayers);
-        var ordinaryId = StartOrdinaryBattle(ordinaryPlayers);
-
-        foreach (var client in Clients)
-        {
-            Assert.True(OpensPracticeMission(client, practiceId));
-            Assert.False(OpensPracticeMission(client, ordinaryId));
-        }
-
-        static bool OpensPracticeMission(EnvironmentInstance client, string mapEventId)
-        {
-            EnterMission(client, mapEventId);
-            var isPractice = false;
-            client.Call(() => isPractice = client.Resolve<IPracticeBattleRegistry>().IsInPracticeMission);
-            return isPractice;
-        }
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

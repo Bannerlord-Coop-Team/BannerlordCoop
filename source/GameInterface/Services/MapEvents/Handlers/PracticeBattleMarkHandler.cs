@@ -4,6 +4,8 @@ using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players.Messages;
+using LiteNetLib;
+using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -17,41 +19,47 @@ internal class PracticeBattleMarkHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
-    private readonly IPracticeBattleRegistry practiceBattles;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
     private readonly IEncounterMenuConditionRefresher menuRefresher;
 
     public PracticeBattleMarkHandler(
         IMessageBroker messageBroker,
         INetwork network,
         IObjectManager objectManager,
-        IPracticeBattleRegistry practiceBattles,
+        IPracticeBattleRegistry practiceBattleRegistry,
         IEncounterMenuConditionRefresher menuRefresher)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
-        this.practiceBattles = practiceBattles;
+        this.practiceBattleRegistry = practiceBattleRegistry;
         this.menuRefresher = menuRefresher;
 
-        messageBroker.Subscribe<PlayerEnteredCampaign>(Handle_PlayerEnteredCampaign);
+        messageBroker.Subscribe<PlayerReadyForWorldState>(Handle_PlayerReadyForWorldState);
         messageBroker.Subscribe<NetworkPracticeBattleMarked>(Handle_NetworkPracticeBattleMarked);
         messageBroker.Subscribe<PlayerEnteredBattle>(Handle_PlayerEnteredBattle);
+        messageBroker.Subscribe<BattleMissionEnded>(Handle_BattleMissionEnded);
     }
 
     public void Dispose()
     {
-        messageBroker.Unsubscribe<PlayerEnteredCampaign>(Handle_PlayerEnteredCampaign);
+        messageBroker.Unsubscribe<PlayerReadyForWorldState>(Handle_PlayerReadyForWorldState);
         messageBroker.Unsubscribe<NetworkPracticeBattleMarked>(Handle_NetworkPracticeBattleMarked);
         messageBroker.Unsubscribe<PlayerEnteredBattle>(Handle_PlayerEnteredBattle);
+        messageBroker.Unsubscribe<BattleMissionEnded>(Handle_BattleMissionEnded);
     }
 
     // [Server, game thread]
-    private void Handle_PlayerEnteredCampaign(MessagePayload<PlayerEnteredCampaign> payload)
+    private void Handle_PlayerReadyForWorldState(MessagePayload<PlayerReadyForWorldState> payload)
+        => SendMarks(payload.What.Peer, Campaign.Current.MapEventManager.MapEvents);
+
+    /// <summary>[Server] Tells the player which of the battles are practice.</summary>
+    internal void SendMarks(NetPeer peer, IEnumerable<MapEvent> mapEvents)
     {
-        foreach (var mapEvent in Campaign.Current.MapEventManager.MapEvents.Where(practiceBattles.IsPractice))
+        foreach (var mapEvent in mapEvents.Where(practiceBattleRegistry.IsPractice))
         {
             if (objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId))
-                network.Send(payload.What.Peer, new NetworkPracticeBattleMarked(mapEventId));
+                network.Send(peer, new NetworkPracticeBattleMarked(mapEventId));
         }
     }
 
@@ -62,9 +70,9 @@ internal class PracticeBattleMarkHandler : IHandler
         GameThread.RunSafe(() =>
         {
             if (!objectManager.TryGetObjectWithLogging(mapEventId, out MapEvent mapEvent)) return;
-            if (practiceBattles.IsPractice(mapEvent)) return;
+            if (practiceBattleRegistry.IsPractice(mapEvent)) return;
 
-            practiceBattles.Mark(mapEvent);
+            practiceBattleRegistry.Mark(mapEvent);
             // A returning player's battle menu opened before the mark, so its text warns of a war.
             menuRefresher.ReopenBattleMenu(mapEvent);
         }, context: nameof(Handle_NetworkPracticeBattleMarked));
@@ -72,5 +80,13 @@ internal class PracticeBattleMarkHandler : IHandler
 
     // [Client] Raised for every battle mission, so an ordinary battle replaces the practice battle fought before it.
     private void Handle_PlayerEnteredBattle(MessagePayload<PlayerEnteredBattle> payload)
-        => practiceBattles.EnterMission(payload.What.MapEvent);
+    {
+        var mapEvent = payload.What.MapEvent;
+        if (objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId))
+            practiceBattleRegistry.EnterMission(mapEventId, mapEvent);
+    }
+
+    // [Client] Raised once the mission sent its last health report, which still names the practice battle.
+    private void Handle_BattleMissionEnded(MessagePayload<BattleMissionEnded> payload)
+        => practiceBattleRegistry.LeaveMission(payload.What.MapEventId);
 }

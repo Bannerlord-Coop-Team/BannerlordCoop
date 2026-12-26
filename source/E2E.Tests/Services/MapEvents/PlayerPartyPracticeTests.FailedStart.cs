@@ -37,8 +37,9 @@ public partial class PlayerPartyPracticeTests
         SetServerTime(TimeControlEnum.Play_1x);
         Server.NetworkSentMessages.Clear();
 
-        using (new FailingStart(step))
+        using (var failingStart = new FailingStart(step))
         {
+            failingStart.Install();
             SubmitOption(client2, sessionId, responderPartyId, PlayerPartyInteractionOption.AcceptProposal, MapEventDisabledMethods);
             Assert.True(FailingStart.ReachedStep);
             Assert.False(FailingStart.EndedForever, "Ending the failed battle never returns, so the server freezes.");
@@ -68,8 +69,9 @@ public partial class PlayerPartyPracticeTests
         Server.Call(() => Server.Resolve<IPracticeBattleHealth>().Remember(Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party));
         SetHealth(new PartyHealth(HeroHitPoints: 40, WoundedTroops: 4), troopId, new[] { players.InitiatorId });
 
-        using (new FailingStart(FailedStep.CommitIsAborted))
+        using (var failingStart = new FailingStart(FailedStep.CommitIsAborted))
         {
+            failingStart.Install();
             Server.Call(() => Assert.Null(Server.Resolve<IPracticeBattleService>().Start(
                 Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party,
                 Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party)), MapEventDisabledMethods);
@@ -111,6 +113,11 @@ public partial class PlayerPartyPracticeTests
             recordedParties = 0;
             endedParties = 0;
             ReachedStep = false;
+        }
+
+        // Not in the constructor, so a patch that throws still leaves an object to dispose, which takes the others off.
+        public void Install()
+        {
             Patch(AccessTools.Method(typeof(PracticeBattleHealth), nameof(PracticeBattleHealth.Remember)), nameof(FailRecord));
             Patch(AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnMapEventStarted)), nameof(FailStart));
             Patch(AccessTools.Method(typeof(MapEventInitializationBarrier), nameof(MapEventInitializationBarrier.CommitServer)), nameof(FailCommit));
