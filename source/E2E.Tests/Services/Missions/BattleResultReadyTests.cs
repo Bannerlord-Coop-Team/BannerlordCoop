@@ -2,12 +2,15 @@
 using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
+using Common.Util;
 using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Instances.Handlers;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
@@ -286,6 +289,52 @@ public class BattleResultReadyTests : MissionTestEnvironment
         AssertMapEventPresent(mapEventId);
 
         SendResult(joiner, mapEventId, BattleState.AttackerVictory);
+        AssertMapEventRemoved(mapEventId);
+    }
+
+    // A winner back at the menu can't capture the wounded enemies while a teammate still loads into the mission or is in it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "BR-005")]
+    public void HeldEmptyBattle_RefusesACaptureUntilTheTeammateReports(bool teammateGotIn)
+    {
+        var (mapEventId, partyIds) = SetupCoopBattle("host", "enemy", PendingJoiner);
+        var clients = Clients.ToArray();
+        var host = clients[0];
+        var teammate = clients[1];
+        SetControllerId(teammate, PendingJoiner);
+        RegisterPeer(host, "host");
+        RegisterPeer(teammate, PendingJoiner);
+        var troopId = CreateRegisteredObject<CharacterObject>();
+        foreach (var partyId in partyIds)
+            SetServerTroops(partyId, troopId, wounded: false);
+
+        // The server's own start sends both teammates into the mission. Only the host gets in, wins and leaves.
+        host.Call(() => host.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
+            Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, mapEventId, partyIds[0])), MapEventDisabledMethods);
+        Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().Count());
+        EnterBattleWithMembership(host, "host", mapEventId);
+        SetServerTroops(partyIds[1], troopId, wounded: true);
+        SendResult(host, mapEventId, BattleState.AttackerVictory);
+        Server.Call(() => Server.SimulateMessage(host.NetPeer, new NetworkMissionLeft("host", mapEventId)),
+            VictoryConclusionDisabledMethods());
+        if (teammateGotIn)
+            EnterBattleWithMembership(teammate, PendingJoiner, mapEventId);
+        Server.NetworkSentMessages.Clear();
+
+        host.Call(() => host.Resolve<INetwork>().SendAll(new NetworkRequestCaptureEnemy(mapEventId)),
+            VictoryConclusionDisabledMethods());
+
+        var denied = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkCaptureEnemyDenied>());
+        Assert.Equal(CaptureEnemyDeniedReason.BattleUnderway, denied.Reason);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkEndBattleMission>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkCommitMapEventResults>());
+        AssertMapEventPresent(mapEventId);
+
+        if (!teammateGotIn)
+            EnterBattleWithMembership(teammate, PendingJoiner, mapEventId);
+        SendResult(teammate, mapEventId, BattleState.AttackerVictory);
         AssertMapEventRemoved(mapEventId);
     }
 
@@ -749,6 +798,19 @@ public class BattleResultReadyTests : MissionTestEnvironment
         Server.Call(() => Assert.False(Server.Resolve<IMissionManager>().TryGetControllers(mapEventId, out _)));
         AssertMapEventPresent(mapEventId);
         return (mapEventId, joiner, reservationId);
+    }
+
+    private void SetServerTroops(string partyId, string troopId, bool wounded)
+    {
+        Server.Call(() =>
+        {
+            using (new AllowedThread())
+            {
+                var roster = Server.GetRegisteredObject<MobileParty>(partyId).MemberRoster;
+                roster.Clear();
+                roster.AddToCounts(Server.GetRegisteredObject<CharacterObject>(troopId), 5, woundedCount: wounded ? 5 : 0);
+            }
+        }, MapEventDisabledMethods);
     }
 
     private void RegisterPeer(EnvironmentInstance client, string controllerId)
