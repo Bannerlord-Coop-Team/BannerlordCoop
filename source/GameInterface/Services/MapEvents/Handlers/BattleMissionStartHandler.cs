@@ -754,9 +754,14 @@ internal class BattleMissionStartHandler : IHandler
                         attackerWeapons, defenderWeapons, payload.IsSallyOut);
                 }
                 if (mission != null)
+                {
                     spawnGateEngaged = false; // the attached mission lifecycle owns EndBattle from here
+                    PlayerEncounter.Current.DiscardWonResult();
+                }
                 else
+                {
                     Logger.Error("[BattleSync] Coop siege launcher returned no mission");
+                }
             }
             else
             {
@@ -948,6 +953,7 @@ internal class BattleMissionStartHandler : IHandler
             if (mission != null)
             {
                 spawnGateEngaged = false; // the attached mission lifecycle owns EndBattle from here
+                PlayerEncounter.Current.DiscardWonResult();
                 MissionStateFinalizeDiagnosticsPatch.RecordCorrelation(mission, sequence, mapEventId);
                 Logger.Information(
                     "[BattleMissionLifecycle] Attack mission opened: sequence={Sequence} mapEvent={MapEventId} naval={IsNaval} scene={Scene} missionStatePresent={MissionStatePresent} missionPresent={MissionPresent}",
@@ -993,21 +999,7 @@ internal class BattleMissionStartHandler : IHandler
 
     internal static void InitializePlayerEncounter(MapEvent battle)
     {
-        if (PlayerEncounter.Battle == battle)
-        {
-            // A winner who waits for the server's loot can fight again. The old win has to go, or a defeat or a retreat
-            // from the new mission would count it once more.
-            if (StagedBattleResultUpdatePatch.WaitsForWonLoot(PlayerEncounter.Current))
-            {
-                PlayerEncounter.Current._campaignBattleResult = null;
-                PlayerEncounter.Current.EncounterState = PlayerEncounterState.Wait;
-                using (new AllowedThread())
-                {
-                    battle.ResetBattleState();
-                }
-            }
-            return;
-        }
+        if (PlayerEncounter.Battle == battle) return;
 
         PlayerEncounter.Start();
         var encounter = PlayerEncounter.Current;

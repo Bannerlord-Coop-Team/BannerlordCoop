@@ -100,7 +100,7 @@ internal class MapEventHandler : IHandler
     private void ApplyBattleStateChange(
         string mapEventId,
         BattleState battleState,
-        int hostEpoch,
+        int? hostEpoch,
         NetPeer sender,
         bool isAuthoritativeServerConclusion)
     {
@@ -177,8 +177,8 @@ internal class MapEventHandler : IHandler
                     // BR-102: even the correct sender may hold stale authority — a report stamped with the epoch
                     // of an earlier hosting stint (in flight across a migration, or from a former host that has
                     // since been re-promoted) must not conclude the battle. Only a report stamped with the
-                    // CURRENT assignment's epoch is honored.
-                    if (hostEpoch != hostAssignment.Epoch)
+                    // CURRENT assignment's epoch is honored. A conclusion the server decided itself carries none.
+                    if (hostEpoch.HasValue && hostEpoch != hostAssignment.Epoch)
                     {
                         Logger.Information("Refused battle state {BattleState} for {MapEventId}: stale host epoch {Stale} (current {Current})",
                             battleState, mapEventId, hostEpoch, hostAssignment.Epoch);

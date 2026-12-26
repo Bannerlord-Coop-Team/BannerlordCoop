@@ -3,20 +3,26 @@ using ProtoBuf;
 
 namespace GameInterface.Services.MapEvents.Messages;
 
-/// <summary>Sent by the server when an enemy can't be captured because it can still fight or the battle is being fought.</summary>
+/// <summary>Sent by the server when a player can't end the battle by capturing the enemy.</summary>
 [ProtoContract(SkipConstructor = true)]
 public readonly struct NetworkCaptureEnemyDenied : ICommand
 {
     [ProtoMember(1)]
     public readonly string MapEventId;
 
-    /// <summary>Whether the enemy can still fight; otherwise a mission or simulation owns the battle.</summary>
     [ProtoMember(2)]
-    public readonly bool EnemyCanFight;
+    public readonly CaptureEnemyDeniedReason Reason;
 
-    public NetworkCaptureEnemyDenied(string mapEventId, bool enemyCanFight)
+    public NetworkCaptureEnemyDenied(string mapEventId, CaptureEnemyDeniedReason reason)
     {
         MapEventId = mapEventId;
-        EnemyCanFight = enemyCanFight;
+        Reason = reason;
     }
+}
+
+public enum CaptureEnemyDeniedReason
+{
+    EnemyCanFight,
+    /// <summary>A mission or simulation owns the battle.</summary>
+    BattleUnderway
 }

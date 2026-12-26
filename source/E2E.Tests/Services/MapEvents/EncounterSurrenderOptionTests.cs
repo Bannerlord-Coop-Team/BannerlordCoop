@@ -6,12 +6,10 @@ using GameInterface.Services.MapEvents.Initialization;
 using HarmonyLib;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.GameMenus;
-using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
@@ -184,21 +182,11 @@ public class EncounterSurrenderOptionTests : MapEventTestBase
                     PlayerEncounter.Init();
             });
             starter.AddGameMenuOption("encounter", "leave_soldiers_behind", "Leave soldiers behind",
-                _ => InvokeEncounterCondition("game_menu_encounter_leave_your_soldiers_behind_on_condition"),
+                _ => InvokeEncounterCondition("game_menu_encounter_leave_your_soldiers_behind_on_condition").shown,
                 _ => { });
 
-            var state = Game.Current.GameStateManager.CreateState<MapState>();
-            state._menuContext = ObjectHelper.SkipConstructor<MenuContext>();
-            state._menuContext.GameMenu = Campaign.Current.GameMenuManager.GetGameMenu("encounter");
-            Game.Current.GameStateManager._gameStates.Add(state);
+            PushMapState(openMenuId: "encounter");
         });
-    }
-
-    private static bool InvokeEncounterCondition(string conditionName)
-    {
-        var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), conditionName);
-        Assert.NotNull(method);
-        return (bool)method.Invoke(new EncounterGameMenuBehavior(), new object[] { new MenuCallbackArgs((MenuContext)null, null) });
     }
 
     /// <summary>
@@ -354,29 +342,11 @@ public class EncounterSurrenderOptionTests : MapEventTestBase
 
     /// <summary>Runs the real (Harmony-patched) surrender menu condition in the calling instance's scope.</summary>
     private static (bool shown, MenuCallbackArgs args) InvokeSurrenderCondition()
-    {
-        var behavior = new EncounterGameMenuBehavior();
-        var args = new MenuCallbackArgs((MenuContext)null, null);
-
-        var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), "game_menu_encounter_surrender_on_condition");
-        Assert.NotNull(method);
-
-        var shown = (bool)method.Invoke(behavior, new object[] { args });
-        return (shown, args);
-    }
+        => InvokeEncounterCondition("game_menu_encounter_surrender_on_condition");
 
     /// <summary>Runs the real (Harmony-patched) order-attack menu condition in the calling instance's scope.</summary>
     private static (bool shown, MenuCallbackArgs args) InvokeOrderAttackCondition()
-    {
-        var behavior = new EncounterGameMenuBehavior();
-        var args = new MenuCallbackArgs((MenuContext)null, null);
-
-        var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), "game_menu_encounter_order_attack_on_condition");
-        Assert.NotNull(method);
-
-        var shown = (bool)method.Invoke(behavior, new object[] { args });
-        return (shown, args);
-    }
+        => InvokeEncounterCondition("game_menu_encounter_order_attack_on_condition");
 
     // ------------------------------------------------------------------
     // Setup

@@ -360,6 +360,11 @@ local `taken_prisoner` menu) → `Handle_NetworkPlayerSurrendered` (`DoSurrender
 > There is no separate "no‑MapEvent meeting finish" path; a neutral meeting ends through the
 > vanilla `LeaveEncounter` → `PlayerEncounter.Finish()` flow locally.
 
+A player who won the mission and is back on the map before the server ended the battle stays at
+`ApplyResults` until `NetworkCommitMapEventResults` brings the server's loot
+(`PlayerEncounterExtensions.WaitsForWonLoot`). While teammates still fight the mission, the options that
+leave the battle are greyed. A new mission or simulation drops the old win.
+
 ### 5.6 Time / pause — actual
 
 Unchanged from the design decision and implemented in `BattleHandler.Handle_BattleStarted`:

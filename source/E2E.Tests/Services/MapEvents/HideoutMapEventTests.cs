@@ -36,7 +36,6 @@ using TaleWorlds.CampaignSystem.Party.PartyComponents;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
-using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MapEvents;
@@ -1026,7 +1025,7 @@ public class HideoutMapEventTests : MapEventTestBase
         var partyIds = new[] { raid.LeaderPartyId, raid.JoinerPartyId };
         for (var index = 0; index < clients.Length; index++)
             EnterHideoutBattleEncounter(clients[index], partyIds[index], raid.SettlementId, startState);
-        var lootItemId = CreateHideoutLootItem();
+        var lootItemId = CreateLootItem();
         var prisonerId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
 
         Server.Call(() =>
@@ -1175,7 +1174,7 @@ public class HideoutMapEventTests : MapEventTestBase
         }
 
         // The mission has ended, and the server clears the hideout for a party it already took out of it.
-        var lootItemId = CreateHideoutLootItem();
+        var lootItemId = CreateLootItem();
         var prisonerId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         Server.Call(() =>
         {
@@ -1367,20 +1366,6 @@ public class HideoutMapEventTests : MapEventTestBase
         EnableHeadlessEncounterFinish(client);
     }
 
-    private string CreateHideoutLootItem()
-    {
-        var lootItemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
-        foreach (var instance in Clients.Prepend(Server))
-            instance.Call(() =>
-            {
-                Assert.True(instance.ObjectManager.TryGetObject<ItemObject>(lootItemId, out var item));
-                item.StringId = "hideout_result_loot";
-                // Loot packets resolve authored items through the native catalog, as a loaded campaign does.
-                MBObjectManager.Instance.RegisterObject(item);
-            });
-        return lootItemId;
-    }
-
     private void SendHideoutLoot(MapEvent mapEvent, EnvironmentInstance client, string partyId, ItemObject? lootItem,
         int amount, string? prisonerId)
     {
@@ -1389,22 +1374,12 @@ public class HideoutMapEventTests : MapEventTestBase
         Assert.True(Server.ObjectManager.TryGetId(mapEvent, out var mapEventId));
         Assert.True(Server.ObjectManager.TryGetId(mapEventParty, out var mapEventPartyId));
 
-        var items = new Dictionary<string, ItemRosterElement[]>();
-        if (lootItem != null)
-            items[mapEventPartyId] = new[] { new ItemRosterElement(lootItem, amount) };
-        var prisoners = new Dictionary<string, TroopRosterData>();
-        if (prisonerId != null)
-            prisoners[mapEventPartyId] = new TroopRosterData(new[]
-            {
-                new TroopRosterElementData(Server.GetHandle<CharacterObject>(prisonerId), 1, 0, 0),
-            });
-
-        Server.Resolve<INetwork>().Send(client.NetPeer, new NetworkCommitMapEventResults(
-            mapEventId,
-            BattleSideEnum.Attacker,
-            BattleSideEnum.Attacker,
-            mapEventPartyId,
-            new NetworkPlayerLootData(items, new Dictionary<string, TroopRosterData>(), prisoners)));
+        Server.Resolve<INetwork>().Send(client.NetPeer, CreateWinnerResult(
+            mapEventId, mapEventPartyId, BattleSideEnum.Attacker,
+            item: lootItem == null ? null : new ItemRosterElement(lootItem, amount),
+            prisoners: prisonerId == null
+                ? null
+                : new TroopRosterElementData(Server.GetHandle<CharacterObject>(prisonerId), 1, 0, 0)));
     }
 
     private static void SetHideoutPreparationTimeout(EnvironmentInstance instance, TimeSpan timeout)

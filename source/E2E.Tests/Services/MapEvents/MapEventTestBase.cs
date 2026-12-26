@@ -6,7 +6,10 @@ using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEventParties;
+using GameInterface.Services.MapEvents.Data;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.Party.Data;
 using GameInterface.Services.Party.Messages;
@@ -39,6 +42,7 @@ using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
 using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MapEvents;
@@ -1244,6 +1248,68 @@ public abstract class MapEventTestBase : IDisposable
         return encounter!;
     }
 
+    /// <summary>Makes the party a connected player's, with that client in the battle's encounter.</summary>
+    protected void SeatPlayer(EnvironmentInstance client, string controllerId, string partyId, string mapEventId, BattleSideEnum side)
+    {
+        RegisterAsPlayerParty(controllerId, TestEnvironment.CreateRegisteredObject<Hero>(), partyId);
+        TestEnvironment.ConnectRegisteredPlayer(client, controllerId);
+        var encounter = SetMockPlayerEncounter(client, mapEventId: mapEventId);
+        encounter.PlayerSide = side;
+        EnableHeadlessEncounterFinish(client);
+        client.Call(() => Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(partyId), MapEventDisabledMethods);
+    }
+
+    /// <summary>Brings a seated player back from a won mission before the server has concluded the battle.</summary>
+    protected void WinMissionAndWaitForServer(EnvironmentInstance client, string mapEventId, BattleSideEnum side)
+        => Assert.Equal(PlayerEncounterState.ApplyResults, ApplyOwnWin(client, mapEventId, side, wonMission: true));
+
+    /// <summary>Runs the client's own result step for a win the server has not concluded, and returns the step it ends on.</summary>
+    protected PlayerEncounterState ApplyOwnWin(EnvironmentInstance client, string mapEventId, BattleSideEnum side, bool wonMission)
+    {
+        var reached = PlayerEncounterState.Begin;
+        client.Call(() =>
+        {
+            client.GetRegisteredObject<MapEvent>(mapEventId)._battleState = side.ToVictoryState();
+            var encounter = PlayerEncounter.Current;
+            encounter._campaignBattleResult = wonMission ? CampaignBattleResult.GetResult(side.ToVictoryState()) : null;
+            encounter.EncounterState = PlayerEncounterState.ApplyResults;
+
+            encounter.DoApplyMapEventResults();
+
+            reached = encounter.EncounterState;
+        }, MapEventDisabledMethods
+            .Append(AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnPlayerBattleEnd)))
+            .Append(AccessTools.Method(typeof(MapEvent), nameof(MapEvent.CalculateAndCommitMapEventResults))));
+        return reached;
+    }
+
+    /// <summary>Leaves only wounded regulars in the party on every instance, as a finished fight does, and returns their troop's id.</summary>
+    protected string WoundWholeParty(string partyId, int count)
+    {
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() => ReplaceWithWoundedRegulars(
+                instance.GetRegisteredObject<MobileParty>(partyId).Party,
+                instance.GetRegisteredObject<CharacterObject>(troopId), count), MapEventDisabledMethods);
+        }
+
+        return troopId;
+    }
+
+    /// <summary>Leaves only wounded regulars in the party, in the calling instance's scope.</summary>
+    protected static void ReplaceWithWoundedRegulars(PartyBase party, CharacterObject troop, int count)
+    {
+        using (new AllowedThread())
+        {
+            party.MemberRoster.Clear();
+            party.MemberRoster.AddToCounts(troop, count, woundedCount: count);
+        }
+
+        Assert.Equal(count, party.MemberRoster.TotalManCount);
+        Assert.Equal(0, party.NumberOfHealthyMembers);
+    }
+
     /// <summary>
     /// Asserts whether a <c>PlayerEncounter.Current</c> is active on the given <paramref name="instance"/>.
     /// </summary>
@@ -1341,6 +1407,47 @@ public abstract class MapEventTestBase : IDisposable
         });
     }
 
+    /// <summary>
+    /// Creates an item on every instance that a loot message can carry. The packets resolve authored items through the
+    /// native catalog, as a loaded campaign does.
+    /// </summary>
+    protected string CreateLootItem()
+    {
+        var itemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                var item = instance.GetRegisteredObject<ItemObject>(itemId);
+                item.StringId = "battle_result_loot";
+                MBObjectManager.Instance.RegisterObject(item);
+            });
+        }
+
+        return itemId;
+    }
+
+    /// <summary>Builds the server's result message for one winner, with loot only for that winner's own party.</summary>
+    private protected static NetworkCommitMapEventResults CreateWinnerResult(
+        string mapEventId, string mapEventPartyId, BattleSideEnum side,
+        ItemRosterElement? item = null, TroopRosterElementData? freedTroops = null, TroopRosterElementData? prisoners = null)
+    {
+        var items = new Dictionary<string, ItemRosterElement[]>();
+        if (item != null)
+            items[mapEventPartyId] = new[] { item.Value };
+
+        return new NetworkCommitMapEventResults(mapEventId, winningSide: side, playerSide: side, mapEventPartyId,
+            new NetworkPlayerLootData(items, lootedMembers: ToLoot(freedTroops), lootedPrisoners: ToLoot(prisoners)));
+
+        Dictionary<string, TroopRosterData> ToLoot(TroopRosterElementData? troops)
+        {
+            var loot = new Dictionary<string, TroopRosterData>();
+            if (troops != null)
+                loot[mapEventPartyId] = new TroopRosterData(new[] { troops.Value });
+            return loot;
+        }
+    }
+
     /// <summary>Runs <paramref name="test"/> with stand-ins for the prisoner and item screens.</summary>
     protected static void WithLootScreenStandIns(Action test)
     {
@@ -1372,6 +1479,31 @@ public abstract class MapEventTestBase : IDisposable
         var states = Game.Current.GameStateManager;
         states._gameStates.Add(states.CreateState<InventoryState>());
         return false;
+    }
+
+    /// <summary>Puts the campaign map on top, with an already added menu open if one is named. Runs in the calling instance's scope.</summary>
+    protected static void PushMapState(string? openMenuId = null, IMenuContextHandler? menuHandler = null)
+    {
+        var state = Game.Current.GameStateManager.CreateState<MapState>();
+        if (openMenuId != null)
+        {
+            state._menuContext = ObjectHelper.SkipConstructor<MenuContext>();
+            state._menuContext.GameMenu = Campaign.Current.GameMenuManager.GetGameMenu(openMenuId);
+            state._menuContext.Handler = menuHandler;
+        }
+
+        Game.Current.GameStateManager._gameStates.Add(state);
+    }
+
+    /// <summary>Runs the real (Harmony patched) condition of an encounter menu option in the calling instance's scope.</summary>
+    protected static (bool shown, MenuCallbackArgs args) InvokeEncounterCondition(string conditionName)
+    {
+        var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), conditionName);
+        Assert.NotNull(method);
+
+        var args = new MenuCallbackArgs((MenuContext)null!, null);
+        var shown = (bool)method.Invoke(new EncounterGameMenuBehavior(), new object[] { args })!;
+        return (shown, args);
     }
 
     /// <summary>Adds a menu with vanilla's own options, read from the menus the behavior registers, because some callbacks are lambdas.</summary>

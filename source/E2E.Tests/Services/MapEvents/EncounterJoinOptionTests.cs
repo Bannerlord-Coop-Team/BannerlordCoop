@@ -1,9 +1,5 @@
 using Common.Util;
-using HarmonyLib;
-using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
-using TaleWorlds.CampaignSystem.GameMenus;
-using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
 using Xunit.Abstractions;
@@ -34,7 +30,7 @@ public class EncounterJoinOptionTests : MapEventTestBase
         {
             Assert.Null(PlayerEncounter.Current._encounteredParty);
 
-            var (shown, args) = InvokeJoinCondition(conditionName);
+            var (shown, args) = InvokeEncounterCondition(conditionName);
 
             Assert.False(shown);
             Assert.False(args.IsEnabled);
@@ -60,24 +56,11 @@ public class EncounterJoinOptionTests : MapEventTestBase
             using (new AllowedThread())
                 mapEvent.GetMapEventSide(unsetSide).LeaderParty = null;
 
-            var (shown, args) = InvokeJoinCondition(conditionName);
+            var (shown, args) = InvokeEncounterCondition(conditionName);
 
             Assert.False(shown);
             Assert.False(args.IsEnabled);
             Assert.Equal("Waiting for the server to set up the battle.", args.Tooltip?.ToString());
         }, MapEventDisabledMethods);
-    }
-
-    /// <summary>Runs the real (Harmony patched) join condition in the calling instance's scope.</summary>
-    private static (bool shown, MenuCallbackArgs args) InvokeJoinCondition(string conditionName)
-    {
-        var behavior = new EncounterGameMenuBehavior();
-        var args = new MenuCallbackArgs((MenuContext)null, null);
-
-        var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), conditionName);
-        Assert.NotNull(method);
-
-        var shown = (bool)method.Invoke(behavior, new object[] { args });
-        return (shown, args);
     }
 }

@@ -21,8 +21,8 @@ internal class EncounterCaptureEnemyPatch
     {
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
 
-        // A winner who waits for the server's results already has the victory here, but not on the server. If everyone else
-        // left the mission without a result, this click is what ends the battle.
+        // Don't check IsOpen() here: a winner who waits for the server's results already has a BattleState, and this click may
+        // be what ends the battle.
         var mapEvent = PlayerEncounter.Battle;
         if (mapEvent == null || mapEvent.IsFinalized)
         {

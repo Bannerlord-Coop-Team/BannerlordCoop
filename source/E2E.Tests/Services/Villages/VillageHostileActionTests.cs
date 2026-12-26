@@ -2151,19 +2151,10 @@ public class VillageHostileActionTests : MapEventTestBase
                     // Client copies of a test troop arrive without skills, and vanilla's village surrender check reads them.
                     woundedTroop.DefaultCharacterSkills ??= new MBCharacterSkills();
                     foreach (var defender in mapEvent.PartiesOnSide(BattleSideEnum.Defender))
-                        ReplaceWithOneWoundedRegular(defender.Party, woundedTroop);
+                        ReplaceWithWoundedRegulars(defender.Party, woundedTroop, 1);
                 }
             }, MapEventDisabledMethods);
         }
-    }
-
-    private static void ReplaceWithOneWoundedRegular(PartyBase party, CharacterObject woundedTroop)
-    {
-        var roster = party.MemberRoster;
-        roster.Clear();
-        roster.AddToCounts(woundedTroop, 1, woundedCount: 1);
-        Assert.True(roster.TotalManCount > 0);
-        Assert.Equal(0, party.NumberOfHealthyMembers);
     }
 
     private void ClearDefenderRosters(string mapEventId, EnvironmentInstance instance)

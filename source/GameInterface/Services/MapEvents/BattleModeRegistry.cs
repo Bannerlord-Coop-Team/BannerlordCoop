@@ -1,4 +1,5 @@
 ﻿using GameInterface.Services.MapEvents.Handlers;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents;
 
@@ -15,6 +16,10 @@ namespace GameInterface.Services.MapEvents;
 /// </remarks>
 internal static class BattleModeRegistry
 {
+    /// <summary>Also the server's answer to a click that either mode refuses.</summary>
+    internal static readonly TextObject MissionUnderwayText = new("{=str_coop_encounter_battle_underway}A battle is already underway.");
+    internal static readonly TextObject SimulationUnderwayText = new("{=str_coop_encounter_simulation_underway}A battle simulation is already underway.");
+
     private static string mapEventId;
     private static BattleStartMode mode;
 

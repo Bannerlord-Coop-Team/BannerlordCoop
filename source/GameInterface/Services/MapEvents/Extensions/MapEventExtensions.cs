@@ -78,9 +78,21 @@ public static class MapEventExtensions
     public static bool IsNavalBattleWithoutShips(this MapEvent mapEvent, MobileParty party)
         => mapEvent.IsNavalMapEvent && party.Ships.Count == 0;
 
-    /// <summary>Whether a player on either side waits for the server's results instead of applying its own: hideout and naval battles.</summary>
+    /// <summary>
+    /// Whether a player on either side waits for the server's results instead of applying its own: hideout and naval battles.
+    /// A mission winner waits in other battles too, see <see cref="PlayerEncounterExtensions.WaitsForWonLoot"/>.
+    /// </summary>
     public static bool WaitsForServerResults(this MapEvent mapEvent)
         => mapEvent.IsHideoutBattle || mapEvent.IsNavalMapEvent;
+
+    /// <summary>The battle state in which the side has won, or None without a side.</summary>
+    public static BattleState ToVictoryState(this BattleSideEnum winner)
+        => winner switch
+        {
+            BattleSideEnum.Attacker => BattleState.AttackerVictory,
+            BattleSideEnum.Defender => BattleState.DefenderVictory,
+            _ => BattleState.None
+        };
 
     /// <summary>Whether the party leads its map event side.</summary>
     public static bool LeadsItsMapEventSide(this PartyBase party)

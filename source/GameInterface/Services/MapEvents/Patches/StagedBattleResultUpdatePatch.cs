@@ -45,34 +45,12 @@ internal static class StagedBattleResultUpdatePatch
         return mapEvent.WaitsForServerResults() ||
             KeepsStagedResultBattle(encounter) ||
             defendsSiegeAssault ||
-            HasLootFromParties(encounter);
+            encounter.UsesMapLootFlow();
     }
 
     /// <summary>Whether a won raid simulation or a held siege capture still needs its battle at End.</summary>
     internal static bool KeepsStagedResultBattle(PlayerEncounter encounter) =>
         IsStagedRaidSimulationResult(encounter) || SiegeCaptureMenuHoldPatch.HoldsCaptureResult(encounter);
-
-    /// <summary>
-    /// Whether a winner still gets the server's loot without a simulation whose exit resumes it. The loser is staged straight
-    /// to End, and an attack on a settlement keeps its own result flow.
-    /// </summary>
-    internal static bool HasLootFromParties(PlayerEncounter encounter)
-    {
-        var mapEvent = encounter._mapEvent;
-        bool isOverVillage = mapEvent.IsVillageHostileAction();
-        bool attacksSettlement = (mapEvent.IsSiegeAssault || isOverVillage) && encounter.PlayerSide == BattleSideEnum.Attacker;
-        // Every village visitor's encounter starts on the defender side, so a raider's can still say that after the raid.
-        attacksSettlement |= isOverVillage && mapEvent.WinningSide == BattleSideEnum.Attacker;
-        return !attacksSettlement &&
-            encounter.BattleSimulation == null &&
-            encounter.EncounterState != PlayerEncounterState.End;
-    }
-
-    /// <summary>Whether the player won the mission and waits for the server to end the battle and send the loot.</summary>
-    internal static bool WaitsForWonLoot(PlayerEncounter encounter) =>
-        encounter.EncounterState == PlayerEncounterState.ApplyResults &&
-        encounter._campaignBattleResult?.PlayerVictory == true &&
-        HasLootFromParties(encounter);
 
     private static bool IsStagedRaidSimulationResult(PlayerEncounter encounter) =>
         encounter?._mapEvent is MapEvent mapEvent &&
