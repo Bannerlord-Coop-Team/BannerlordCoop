@@ -622,7 +622,7 @@
     <string id="str_coop_player_trade_refused_marriage_unavailable" text="Trade cancelled: an offered marriage is no longer possible." />
     <string id="str_coop_player_trade_refused_party_missing" text="Trade cancelled: one of the parties is no longer on the map." />
     <string id="str_coop_practice_battle_accepted" text="Practice battle accepted. Troops are knocked out, never killed, and nobody gets loot or prisoners." />
-    <string id="str_coop_practice_battle_at_war" text="You are at war with someone in this practice battle." />
+    <string id="str_coop_practice_battle_at_war" text="You or your army are at war with someone in this practice battle." />
     <string id="str_coop_practice_battle_declined" text="Practice battle declined." />
     <string id="str_coop_practice_battle_start_failed" text="The practice battle could not start." />
     <string id="str_coop_practice_battle_host_off" text="The host needs to turn on practice battles." />

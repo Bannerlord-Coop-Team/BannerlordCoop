@@ -645,7 +645,7 @@ Continue at your own risk. -->
     <string id="str_coop_player_trade_refused_marriage_unavailable" text="거래 취소: 제안된 혼인이 더 이상 불가능합니다." /> <!-- Trade cancelled: an offered marriage is no longer possible. -->
     <string id="str_coop_player_trade_refused_party_missing" text="거래 취소: 부대 중 하나가 더 이상 지도에 없습니다." /> <!-- Trade cancelled: one of the parties is no longer on the map. -->
     <string id="str_coop_practice_battle_accepted" text="연습 전투가 수락되었습니다. 병력은 기절할 뿐 죽지 않으며, 누구도 전리품이나 포로를 얻지 않습니다." /> <!-- Practice battle accepted. Troops are knocked out, never killed, and nobody gets loot or prisoners. -->
-    <string id="str_coop_practice_battle_at_war" text="이 연습 전투에 당신과 전쟁 중인 상대가 있습니다." /> <!-- You are at war with someone in this practice battle. -->
+    <string id="str_coop_practice_battle_at_war" text="이 연습 전투에 당신 또는 당신의 군대와 전쟁 중인 상대가 있습니다." /> <!-- You or your army are at war with someone in this practice battle. -->
     <string id="str_coop_practice_battle_declined" text="연습 전투가 거절되었습니다." /> <!-- Practice battle declined. -->
     <string id="str_coop_practice_battle_start_failed" text="연습 전투를 시작할 수 없습니다." /> <!-- The practice battle could not start. -->
     <string id="str_coop_practice_battle_host_off" text="호스트가 연습 전투를 켜야 합니다." /> <!-- The host needs to turn on practice battles. -->

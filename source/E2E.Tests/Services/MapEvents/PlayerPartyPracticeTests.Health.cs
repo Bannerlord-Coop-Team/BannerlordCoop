@@ -315,6 +315,49 @@ public partial class PlayerPartyPracticeTests
         }, JoinDisabledMethods);
     }
 
+    [Fact]
+    public void FollowerWhoseHealthCannotBeRecorded_StaysOutside_WhileTheRestOfTheArmyJoins()
+    {
+        var mapEventId = StartPracticeBattle(CreateBattlePlayers("Practice"));
+        var (_, leaderId) = CreatePlayerHeroParty(JoinerId);
+        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), JoinerId);
+        var failingId = AttachAiFollower(leaderId);
+        var otherId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        PartyBase failing = null!;
+        Server.Call(() =>
+        {
+            failing = Server.GetRegisteredObject<MobileParty>(failingId).Party;
+            var leader = Server.GetRegisteredObject<MobileParty>(leaderId);
+            var other = Server.GetRegisteredObject<MobileParty>(otherId);
+            other.ActualClan = leader.ActualClan;
+            other.Army = leader.Army;
+            other.AttachedTo = leader;
+            // The failing one comes first, so the other shows that the join goes on after it.
+            Assert.True(leader.AttachedParties.IndexOf(failing.MobileParty) < leader.AttachedParties.IndexOf(other));
+        }, JoinDisabledMethods);
+
+        using (new FailingCall(AccessTools.Method(typeof(PracticeBattleHealth), nameof(PracticeBattleHealth.Remember)), failing))
+            Assert.True(RequestJoin(Clients.First(), mapEventId, leaderId, BattleSideEnum.Defender));
+
+        foreach (var instance in Clients.Append(Server))
+        {
+            instance.Call(() =>
+            {
+                var defenders = instance.GetRegisteredObject<MapEvent>(mapEventId).DefenderSide;
+                foreach (var joinedId in new[] { leaderId, otherId })
+                {
+                    var joined = instance.GetRegisteredObject<MobileParty>(joinedId).Party;
+                    Assert.Same(defenders, joined.MapEventSide);
+                    Assert.Single(defenders.Parties, party => party.Party == joined);
+                }
+
+                var left = instance.GetRegisteredObject<MobileParty>(failingId).Party;
+                Assert.Null(left.MapEventSide);
+                Assert.DoesNotContain(defenders.Parties, party => party.Party == left);
+            });
+        }
+    }
+
     // A party's leader comes first in its roster, so only its troops stay wounded.
     private static PartyHealth OnlyLeaderRecovered => Beaten with { HeroHitPoints = Before.HeroHitPoints };
 

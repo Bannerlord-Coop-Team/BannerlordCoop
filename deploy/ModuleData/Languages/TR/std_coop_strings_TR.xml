@@ -645,7 +645,7 @@ Continue at your own risk. -->
     <string id="str_coop_player_trade_refused_marriage_unavailable" text="Takas iptal edildi: teklif edilen evlilik artık mümkün değil." /> <!-- Trade cancelled: an offered marriage is no longer possible. -->
     <string id="str_coop_player_trade_refused_party_missing" text="Takas iptal edildi: birliklerden biri artık haritada değil." /> <!-- Trade cancelled: one of the parties is no longer on the map. -->
     <string id="str_coop_practice_battle_accepted" text="Antrenman savaşı kabul edildi. Askerler yalnızca bayılır, asla ölmez ve kimse ganimet ya da esir almaz." /> <!-- Practice battle accepted. Troops are knocked out, never killed, and nobody gets loot or prisoners. -->
-    <string id="str_coop_practice_battle_at_war" text="Bu antrenman savaşındaki biriyle savaştasın." /> <!-- You are at war with someone in this practice battle. -->
+    <string id="str_coop_practice_battle_at_war" text="Sen veya ordun bu antrenman savaşındaki biriyle savaşta." /> <!-- You or your army are at war with someone in this practice battle. -->
     <string id="str_coop_practice_battle_declined" text="Antrenman savaşı reddedildi." /> <!-- Practice battle declined. -->
     <string id="str_coop_practice_battle_start_failed" text="Antrenman savaşı başlatılamadı." /> <!-- The practice battle could not start. -->
     <string id="str_coop_practice_battle_host_off" text="Sunucu sahibinin antrenman savaşlarını açması gerekiyor." /> <!-- The host needs to turn on practice battles. -->

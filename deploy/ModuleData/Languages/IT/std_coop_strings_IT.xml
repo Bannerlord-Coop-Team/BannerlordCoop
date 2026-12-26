@@ -645,7 +645,7 @@ Continue at your own risk. -->
     <string id="str_coop_player_trade_refused_marriage_unavailable" text="Scambio annullato: un matrimonio offerto non è più possibile." /> <!-- Trade cancelled: an offered marriage is no longer possible. -->
     <string id="str_coop_player_trade_refused_party_missing" text="Scambio annullato: uno dei gruppi non è più sulla mappa." /> <!-- Trade cancelled: one of the parties is no longer on the map. -->
     <string id="str_coop_practice_battle_accepted" text="Battaglia di addestramento accettata. Le truppe vengono messe fuori combattimento, mai uccise, e nessuno ottiene bottino o prigionieri." /> <!-- Practice battle accepted. Troops are knocked out, never killed, and nobody gets loot or prisoners. -->
-    <string id="str_coop_practice_battle_at_war" text="Sei in guerra con qualcuno in questa battaglia di addestramento." /> <!-- You are at war with someone in this practice battle. -->
+    <string id="str_coop_practice_battle_at_war" text="Tu o la tua armata siete in guerra con qualcuno in questa battaglia di addestramento." /> <!-- You or your army are at war with someone in this practice battle. -->
     <string id="str_coop_practice_battle_declined" text="Battaglia di addestramento rifiutata." /> <!-- Practice battle declined. -->
     <string id="str_coop_practice_battle_start_failed" text="Non è stato possibile iniziare la battaglia di addestramento." /> <!-- The practice battle could not start. -->
     <string id="str_coop_practice_battle_host_off" text="L'host deve attivare le battaglie di addestramento." /> <!-- The host needs to turn on practice battles. -->

@@ -73,7 +73,7 @@ public partial class PlayerPartyPracticeTests
         private const int FarMorePartiesThanTheBattleHas = 100;
 
         private static FailedStep failedStep;
-        private static int recordedParties;
+        private static int recordedLeaders;
         private static int endedParties;
 
         private readonly Harmony harmony = new($"failing-practice-start-{Guid.NewGuid()}");
@@ -84,7 +84,7 @@ public partial class PlayerPartyPracticeTests
         public FailingStart(FailedStep step)
         {
             failedStep = step;
-            recordedParties = 0;
+            recordedLeaders = 0;
             endedParties = 0;
             ReachedStep = false;
         }
@@ -103,10 +103,10 @@ public partial class PlayerPartyPracticeTests
         private void Patch(MethodInfo method, string prefix)
             => harmony.Patch(method, prefix: new HarmonyMethod(typeof(FailingStart), prefix) { priority = Priority.First });
 
-        // Both leaders are in the battle by then, and the third party, the follower, is the one that fails.
-        private static void FailRecord()
+        // The first leader is in the battle by then, and the second one fails.
+        private static void FailRecord(PartyBase party)
         {
-            if (failedStep == FailedStep.HealthRecordThrows && ++recordedParties == 3) Throw();
+            if (failedStep == FailedStep.HealthRecordThrows && party.MobileParty.AttachedTo == null && ++recordedLeaders == 2) Throw();
         }
 
         private static void FailStart()

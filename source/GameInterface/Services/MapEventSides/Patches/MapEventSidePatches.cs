@@ -57,11 +57,7 @@ internal class MapEventSidePatches
         }
 
         // Server-approved replicated re-run: run the native add.
-        if (CallOriginalPolicy.IsOriginalAllowed())
-        {
-            RememberPracticeHealth(__instance, party);
-            return true;
-        }
+        if (CallOriginalPolicy.IsOriginalAllowed()) return TryRememberPracticeHealth(__instance, party);
 
         if (ModInformation.IsServer)
         {
@@ -77,8 +73,7 @@ internal class MapEventSidePatches
                 return false;
             }
 
-            RememberPracticeHealth(__instance, party);
-            return true;
+            return TryRememberPracticeHealth(__instance, party);
         }
 
         // Client: route a player's join through the server. Non-player client-side adds keep their existing behavior.
@@ -109,21 +104,27 @@ internal class MapEventSidePatches
         return true;
     }
 
-    private static void RememberPracticeHealth(MapEventSide side, PartyBase party)
+    // False when a party that came along with its army leader must stay out, because its health could not be recorded.
+    private static bool TryRememberPracticeHealth(MapEventSide side, PartyBase party)
     {
         if (!ModInformation.IsServer || !PracticeBattles.IsPractice(side.MapEvent) ||
             !ContainerProvider.TryResolve<IPracticeBattleHealth>(out var health))
-            return;
+            return true;
 
         try
         {
             health.Remember(party);
+            return true;
         }
-        catch
+        catch (Exception e)
         {
+            Logger.Error(e, "Keeping party {Party} out of a practice battle: its health could not be recorded", party.MobileParty.StringId);
             // The setter has already put the party on this side, which doesn't list it yet, so nothing else would let it go.
-            party._mapEventSide = null;
-            throw;
+            RefuseJoin(side, party);
+
+            // Its leader is already in, and everyone was told. Without its leader a side can't start or be joined.
+            if (party.MobileParty.AttachedTo?.MapEventSide != side) throw;
+            return false;
         }
     }
 

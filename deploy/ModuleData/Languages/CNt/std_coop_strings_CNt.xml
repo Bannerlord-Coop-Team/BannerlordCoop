@@ -645,7 +645,7 @@ Continue at your own risk. -->
     <string id="str_coop_player_trade_refused_marriage_unavailable" text="交易已取消：所提議的婚姻已無法實現。" /> <!-- Trade cancelled: an offered marriage is no longer possible. -->
     <string id="str_coop_player_trade_refused_party_missing" text="交易已取消：其中一支部隊已不在地圖上。" /> <!-- Trade cancelled: one of the parties is no longer on the map. -->
     <string id="str_coop_practice_battle_accepted" text="已接受練習戰。部隊只會被擊昏，絕不會陣亡，任何人都不會獲得戰利品或俘虜。" /> <!-- Practice battle accepted. Troops are knocked out, never killed, and nobody gets loot or prisoners. -->
-    <string id="str_coop_practice_battle_at_war" text="你與這場練習戰中的某一方處於戰爭狀態。" /> <!-- You are at war with someone in this practice battle. -->
+    <string id="str_coop_practice_battle_at_war" text="你或你的軍團與這場練習戰中的某一方處於戰爭狀態。" /> <!-- You or your army are at war with someone in this practice battle. -->
     <string id="str_coop_practice_battle_declined" text="練習戰已被拒絕。" /> <!-- Practice battle declined. -->
     <string id="str_coop_practice_battle_start_failed" text="練習戰無法開始。" /> <!-- The practice battle could not start. -->
     <string id="str_coop_practice_battle_host_off" text="主機需要開啟練習戰。" /> <!-- The host needs to turn on practice battles. -->

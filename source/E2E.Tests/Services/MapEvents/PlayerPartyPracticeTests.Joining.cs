@@ -316,7 +316,7 @@ public partial class PlayerPartyPracticeTests
                 VillageHostileFactionStanceHelper.ApplyWarStance(client.GetRegisteredObject<Clan>(clanId),
                     client.GetRegisteredObject<MobileParty>(players.ResponderId).ActualClan);
         });
-        Assert.Equal("You are at war with someone in this practice battle.", HelpRefusal());
+        Assert.Equal("You or your army are at war with someone in this practice battle.", HelpRefusal());
 
         // Runs the client's real Help condition for the joiner facing the battle.
         string? HelpRefusal()
