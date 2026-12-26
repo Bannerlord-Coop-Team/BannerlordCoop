@@ -100,8 +100,11 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         });
     }
 
-    [Fact]
-    public void AttackMissionStart_FirstDeliveredStartNamesItsRequesterAfterEmptyStart()
+    // A new mission that reaches nobody gives its claim back. A mission that is already open keeps its claim.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AttackMissionStart_FirstDeliveredStartNamesItsRequesterAfterEmptyStart(bool missionIsOpen)
     {
         var firstClient = Clients.First();
         var secondClient = Clients.Last();
@@ -118,7 +121,9 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
             Server.GetRegisteredObject<Hero>(firstHeroId).HitPoints = 100;
             Server.GetRegisteredObject<Hero>(secondHeroId).HitPoints = 100;
             var firstParty = Server.GetRegisteredObject<MobileParty>(firstPartyId);
-            // Drop the requester's peer mid-start so the first accepted start reaches nobody.
+            if (missionIsOpen)
+                Assert.True(ServerBattleModeArbiter.TryClaimMission(battle.MapEventId));
+            // Drop the requester's peer mid-start so the first start reaches nobody.
             reserveBuilder.Setup(builder => builder.PrepareMissionReserves(It.IsAny<MapEvent>(), firstParty))
                 .Callback(() => playerManager.ClearPeer(firstClient.NetPeer));
         });
@@ -129,19 +134,20 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
             reserveBuilder.Object, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
         handler.GetOrCreateMissionInitializerSnapshot(battle.MapEventId, () => new MissionInitializerRecord("e2e_land_battle"));
 
-        Assert.Empty(RequestStart(firstClient.NetPeer, firstPartyId));
-        Assert.True(ServerBattleModeArbiter.IsMissionClaimed(battle.MapEventId));
+        Assert.Empty(RequestStart(firstClient.NetPeer, firstPartyId, accepted: missionIsOpen));
+        Assert.Equal(missionIsOpen, ServerBattleModeArbiter.IsClaimed(battle.MapEventId));
+        Assert.Equal(missionIsOpen, Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>().Any());
 
         JoinServerPartyToSide(battle.MapEventId, secondPartyId, BattleSideEnum.Attacker);
-        var start = Assert.Single(RequestStart(secondClient.NetPeer, secondPartyId));
+        var start = Assert.Single(RequestStart(secondClient.NetPeer, secondPartyId, accepted: true));
         Assert.Equal(secondPartyId, start.InitiatingPartyId);
 
-        IEnumerable<NetworkStartAttackMission> RequestStart(NetPeer peer, string partyId)
+        IEnumerable<NetworkStartAttackMission> RequestStart(NetPeer peer, string partyId, bool accepted)
         {
             Server.NetworkSentMessages.Clear();
             Server.Call(() => broker.Publish(peer, new NetworkBattleStartRequest(
                 Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, battle.MapEventId, partyId)), MapEventDisabledMethods);
-            Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
+            Assert.Equal(accepted, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
             return Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>();
         }
     }

@@ -15,6 +15,7 @@ using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using GameInterface.Services.Players.Data;
 using GameInterface.Services.SiegeEvents;
 using Helpers;
 using LiteNetLib;
@@ -158,7 +159,7 @@ internal class BattleMissionStartHandler : IHandler
                     return;
 
                 operation = "validate requesting participant";
-                if (!TryGetRequestingParticipant(requester, payload.What, mapEvent, out var attackerMobileParty))
+                if (!TryGetRequestingParticipant(requester, payload.What, mapEvent, out var attackerMobileParty, out var requestingPlayer))
                 {
                     Logger.Warning("Rejecting attack mission start for map event {MapEventId}: requester is not an authoritative participant",
                         payload.What.MapEventId);
@@ -168,8 +169,7 @@ internal class BattleMissionStartHandler : IHandler
 
                 // A kept naval host stays at the encounter until the server concludes the result it reported (R41a).
                 operation = "validate kept naval host";
-                if (playerManager.TryGetPlayer(requester, out var requestingPlayer)
-                    && retentionPolicy.RefusesEntry(payload.What.MapEventId, requestingPlayer.ControllerId))
+                if (retentionPolicy.RefusesEntry(payload.What.MapEventId, requestingPlayer.ControllerId))
                 {
                     Logger.Information("Rejecting attack mission start for map event {MapEventId}: host {ControllerId} already reported its naval result",
                         payload.What.MapEventId, requestingPlayer.ControllerId);
@@ -250,6 +250,9 @@ internal class BattleMissionStartHandler : IHandler
                     ApplyClientAttackHostileConsequences(mapEvent, attackerMobileParty.Party);
                     network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
                     startAccepted = true;
+                    // The accepted reply alone opens this mission, so the requester is loading into it from here on.
+                    messageBroker.Publish(requester, new BattleJoinAccepted(
+                        payload.What.MapEventId, requestingPlayer.ControllerId, Guid.NewGuid(), missionStartSent: true));
                     network.SendAll(new NetworkBattleModeSet(payload.What.MapEventId, (int)BattleStartMode.Mission));
                     return;
                 }
@@ -347,6 +350,14 @@ internal class BattleMissionStartHandler : IHandler
 
                 operation = "snapshot mission participants";
                 var participants = GetMissionParticipants(payload.What.MapEventId, mapEvent);
+                // Everyone can drop while the start is prepared, and a new claim nobody loads into would never be released.
+                if (isNewMissionClaim && participants.Count == 0)
+                {
+                    Logger.Warning("Rejecting attack mission start for map event {MapEventId}: no participant is connected anymore", payload.What.MapEventId);
+                    ServerBattleModeArbiter.Release(payload.What.MapEventId);
+                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
+                    return;
+                }
 
                 operation = "reserve mission participants";
                 ReserveMissionParticipants(payload.What.MapEventId, participants);
@@ -389,11 +400,13 @@ internal class BattleMissionStartHandler : IHandler
         NetPeer requester,
         NetworkBattleStartRequest request,
         MapEvent mapEvent,
-        out MobileParty party)
+        out MobileParty party,
+        out Player player)
     {
         party = null;
+        player = null;
         if (requester == null ||
-            !playerManager.TryGetPlayer(requester, out var player) ||
+            !playerManager.TryGetPlayer(requester, out player) ||
             !string.Equals(player.MobilePartyId, request.AttackerPartyId, StringComparison.Ordinal) ||
             !objectManager.TryGetObject(player.MobilePartyId, out party))
         {
@@ -448,7 +461,7 @@ internal class BattleMissionStartHandler : IHandler
         foreach (var participant in participants)
         {
             messageBroker.Publish(participant.Peer,
-                new BattleJoinAccepted(mapEventId, participant.ControllerId, Guid.NewGuid()));
+                new BattleJoinAccepted(mapEventId, participant.ControllerId, Guid.NewGuid(), missionStartSent: true));
         }
     }
 

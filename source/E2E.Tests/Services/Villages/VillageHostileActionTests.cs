@@ -8,6 +8,7 @@ using Common.Network;
 using Coop.Core.Client.Services.MobileParties.Messages;
 using System.Collections.Generic;
 using Coop.Core.Server.Services.Instances;
+using Coop.Core.Server.Services.Instances.Handlers;
 using Coop.Core.Server.Services.ItemRosters.Messages;
 using Coop.Core.Server.Services.Stances.Messages;
 using Coop.Core.Server.Services.Settlements.Messages;
@@ -4778,6 +4779,82 @@ public class VillageHostileActionTests : MapEventTestBase
         }, MapEventDisabledMethods);
 
         ServerBattleModeArbiter.Release(hostileAction.MapEventId);
+    }
+
+    // #2987: a naval raid opens on the accepted reply alone, so a player who never gets in must still give the battle back.
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void NavalRaid_PlayerNeverGetsIntoTheMission_GivesTheBattleBack()
+    {
+        var client = Clients.First();
+        var raid = CreateHostileActionWithOnePlayerParty(VillageHostileAction.Raid);
+        TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(raid.MapEventId, out var mapEvent));
+            foreach (var party in mapEvent.InvolvedParties.Where(party => party.IsMobile))
+                party.MobileParty._isCurrentlyAtSea = true;
+            Assert.True(MapEventHelper.IsNavalRaid(mapEvent));
+            Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero;
+        });
+        Server.NetworkSentMessages.Clear();
+
+        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
+            Guid.NewGuid().ToString(),
+            (int)BattleStartMode.Mission,
+            raid.MapEventId,
+            raid.AttackerMobilePartyId)), MapEventDisabledMethods);
+        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
+        Assert.True(ServerBattleModeArbiter.IsMissionClaimed(raid.MapEventId));
+        Server.NetworkSentMessages.Clear();
+
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()), MapEventDisabledMethods);
+
+        Assert.False(ServerBattleModeArbiter.IsClaimed(raid.MapEventId));
+        var modeChange = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>());
+        Assert.Equal(raid.MapEventId, modeChange.MapEventId);
+        Assert.Equal((int)BattleStartMode.Unclaimed, modeChange.Mode);
+    }
+
+    private delegate bool TryGetPlayerByPeer(LiteNetLib.NetPeer peer, out Player player);
+
+    // #2987: the network thread can drop the raider right after the server looked them up for the start.
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void NavalRaid_PlayerDropsWhileTheServerAcceptsTheStart_GivesTheBattleBack()
+    {
+        var client = Clients.First();
+        var raid = CreateHostileActionWithOnePlayerParty(VillageHostileAction.Raid);
+        TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
+        var playerManager = Server.Resolve<IPlayerManager>();
+        var droppingPlayerManager = new Mock<IPlayerManager>();
+        droppingPlayerManager.Setup(manager => manager.TryGetPlayer(client.NetPeer, out It.Ref<Player>.IsAny))
+            .Returns(new TryGetPlayerByPeer((LiteNetLib.NetPeer peer, out Player player) =>
+            {
+                bool found = playerManager.TryGetPlayer(peer, out player);
+                playerManager.ClearPeer(peer);
+                return found;
+            }));
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(raid.MapEventId);
+            foreach (var party in mapEvent.InvolvedParties.Where(party => party.IsMobile))
+                party.MobileParty._isCurrentlyAtSea = true;
+            Assert.True(MapEventHelper.IsNavalRaid(mapEvent));
+            Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero;
+            AccessTools.Field(typeof(BattleMissionStartHandler), "playerManager")
+                .SetValue(Server.Resolve<BattleMissionStartHandler>(), droppingPlayerManager.Object);
+        });
+        Server.NetworkSentMessages.Clear();
+
+        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
+            Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, raid.MapEventId, raid.AttackerMobilePartyId)), MapEventDisabledMethods);
+        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
+        Assert.False(playerManager.TryGetPlayer(client.NetPeer, out _));
+
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()), MapEventDisabledMethods);
+
+        Assert.False(ServerBattleModeArbiter.IsClaimed(raid.MapEventId));
     }
 
     [Fact]
