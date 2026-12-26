@@ -500,12 +500,9 @@ public class ServerBattleCompletionHandler : IHandler
     private void EndMissionsOfFinalizedBattle(MapEvent mapEvent, string mapEventId, List<NetPeer> joinerPeers)
     {
         bool hasMembers = missionManager.TryGetControllers(mapEventId, out var members);
-        if (!hasMembers && joinerPeers.Count == 0)
-            return;
-
         // Membership only changes on the game thread, so the members read above are the ones the fence checks.
-        // With only pending joiners the battle may never have had an instance; its fence record then lasts until
-        // ConclusionRetention expires and MaxConcludedInstances caps the records, so it does not leak.
+        // A battle with nobody left is fenced too, because a player whose join ran out can still try to enter it. Those
+        // records don't leak: ConclusionRetention expires them and MaxConcludedInstances caps them.
         bool fenced = hasMembers
             ? missionManager.TryBeginActiveInstanceConclusion(mapEventId, members)
             : missionManager.TryBeginEmptyInstanceConclusion(mapEventId);
@@ -518,6 +515,9 @@ public class ServerBattleCompletionHandler : IHandler
 
         // The fence now refuses late results and entries, and the members' later departures find no host to migrate.
         missionManager.CompleteInstanceConclusion(mapEventId, succeeded: true);
+        if (!hasMembers && joinerPeers.Count == 0)
+            return;
+
         hostRegistry.Remove(mapEventId);
         reserveBuilder.ForgetMapEvent(mapEvent);
         Logger.Warning("Battle {Instance} was finalized with {Members} player(s) in its mission and {Joiners} joining; ending their missions",

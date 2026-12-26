@@ -199,14 +199,20 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         Assert.True(joinerMission.EndMissionCalled);
     }
 
-    // The joiner opens its mission only after the end message, so the refused entry has to tell it again.
-    [Fact]
-    public void JoinerEnteringAfterTheFinalize_IsRefusedAndLeavesTheMission()
+    // The joiner opens its mission only after the end message, so the refused entry has to tell it again. One whose join ran
+    // out before the battle ended got no end message at all.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void JoinerEnteringAfterTheFinalize_IsRefusedAndLeavesTheMission(bool joinRanOut)
     {
         var (mapEventId, _) = SetupCoopBattle(ControllerIds);
         var joiner = Clients.Last();
         using var fixture = new MissionEngineFixture();
+        if (joinRanOut)
+            Server.Call(() => { Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero; });
         AcceptJoin(joiner, "successor", mapEventId);
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()), MapEventDisabledMethods);
 
         FinalizeOnServer(mapEventId);
         var joinerMission = OpenBattleMission(fixture, joiner, mapEventId);
