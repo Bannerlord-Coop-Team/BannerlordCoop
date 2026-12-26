@@ -639,6 +639,7 @@ public class ArtisanOverpricedGoodsTests : IDisposable
     public void TimeoutAndCancellation_EndEveryCopyWithoutPaying(bool cancel, int prosperity, IssueOutcome outcome)
     {
         Accept();
+        if (!cancel) scenario.ExpireQuest(ClientA);
         ClientA.Call(() =>
         {
             if (cancel) QuestHere(ClientA).CompleteQuestWithCancel();

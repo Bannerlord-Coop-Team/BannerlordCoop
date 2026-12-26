@@ -325,6 +325,7 @@ public class ScoutEnemyGarrisonsTests : IDisposable
         using var influence = new MethodCallRecorder(Priority.First, AccessTools.Method(typeof(TaleWorlds.CampaignSystem.Actions.GainKingdomInfluenceAction), "ApplyInternal"));
         var expected = "";
         Server.Call(() => expected = (timeout ? serverQuest.QuestTimedOut : serverQuest.QuestSuccess).ToString());
+        if (timeout) QuestScenario.ExpireQuest(Server, Client, giverId);
         Client.Call(() =>
         {
             if (timeout) ownerQuest.CompleteQuestWithTimeOut();

@@ -356,6 +356,7 @@ public class VillageNeedsCraftingMaterialsTests : IDisposable
     {
         Accept();
 
+        QuestScenario.ExpireQuest(Server, ClientA, notableId);
         ClientA.Call(() =>
         {
             QuestOfHere(ClientA).CompleteQuestWithTimeOut();

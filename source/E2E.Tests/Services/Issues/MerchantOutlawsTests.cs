@@ -711,6 +711,7 @@ public class MerchantOutlawsTests : IDisposable
         var before = 0f;
         Server.Call(() => before = Get<Town>(Server, townId).Prosperity);
         var ownerQuest = Quest(ClientA);
+        scenario.ExpireQuest(ClientA);
         ClientA.Call(() => ownerQuest.CompleteQuestWithTimeOut(), TextHelpers);
         Server.Call(() =>
         {

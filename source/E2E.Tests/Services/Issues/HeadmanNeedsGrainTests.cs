@@ -260,6 +260,7 @@ public class HeadmanNeedsGrainTests : IDisposable
     {
         Accept();
         var ownerQuest = (Quest)scenario.QuestOf(ClientA);
+        scenario.ExpireQuest(ClientA);
         ClientA.Call(() => QuestHere(ClientA).CompleteQuestWithTimeOut(), Texts);
         environment.FlushCoalescer();
         Assert.Equal(IssueOutcome.QuestTimeOut, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);

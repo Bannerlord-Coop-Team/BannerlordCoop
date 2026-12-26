@@ -113,6 +113,20 @@ internal sealed class QuestScenario
         return quest;
     }
 
+    public void ExpireQuest(EnvironmentInstance owner) => ExpireQuest(Server, owner, NotableId);
+
+    public static void ExpireQuest(EnvironmentInstance server, EnvironmentInstance owner, string giverId)
+    {
+        foreach (var instance in new[] { server, owner })
+        {
+            instance.Call(() =>
+            {
+                var quest = instance.GetRegisteredObject<Hero>(giverId).Issue.IssueQuest;
+                quest.ChangeQuestDueTime(CampaignTime.Now - CampaignTime.Hours(1));
+            });
+        }
+    }
+
     public QuestBase AttachQuest(EnvironmentInstance instance, Func<Hero, QuestBase>? createQuest = null)
     {
         QuestBase quest = null!;
