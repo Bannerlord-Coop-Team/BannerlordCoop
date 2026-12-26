@@ -119,18 +119,23 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
     {
         if (agent == null) return;
         if (HasDeckTarget(agent)) deckDiagnostics.LeftDeck();
-        StoreRiderTarget(agent, data);
+        // Ground speed already reflects the terrain. Scaling a runner's input by it made the
+        // puppet fall behind. Retreating AI can send no input, so keep the speed fallback.
+        Vec2 input = data.Speed > ReleaseFrameSpeed && data.InputVector.LengthSquared > 0.0001f
+            ? data.InputVector
+            : data.GetMovementInput(agent);
+        StoreRiderTarget(agent, data, input);
     }
 
     // Stores a world target from the owner's pose, replacing any earlier one.
-    private void StoreRiderTarget(Agent agent, AgentData data)
+    private void StoreRiderTarget(Agent agent, AgentData data, Vec2 input)
     {
         _targets[agent] = new TargetFrame(
             data.Position,
             new ContinuousState(
                 data.MovementDirection,
                 data.LookDirection,
-                data.GetMovementInput(agent),
+                input,
                 data.MovementFlag),
             hasMountSnapPosition: false,
             Vec3.Zero,
@@ -158,7 +163,7 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
         bool hasTarget = _targets.TryGetValue(agent, out TargetFrame previous);
         deckDiagnostics.TargetSet(agent, replacedWorldTarget: hasTarget && !previous.Deck.HasValue,
             onNewDeck: !hasTarget || previous.Deck?.Ship != data.DeckShip);
-        StoreRiderTarget(agent, data);
+        StoreRiderTarget(agent, data, data.GetMovementInput(agent));
         _targets[agent] = _targets[agent].WithDeck(new NavalDeckTarget(data.DeckShip, data.DeckLocal, hull,
             data.MovementDirection, data.LookDirection));
         return true;
@@ -584,16 +589,11 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
         agent.SetTargetPositionAndDirection(in position, in direction);
     }
 
-    // Teleports, seeks or releases the on-foot puppet; a released puppet runs on the replicated input alone and stays
-    // released down to the retake speed.
+    // Correcting the position must not lock a runner back into the slower target frame.
     private void FollowOnFoot(Agent agent, TargetFrame target, bool deck, bool teleport)
     {
         bool wasReleased = _releasedPuppets.Remove(agent);
-        if (teleport)
-        {
-            Teleport(agent, target);
-            return;
-        }
+        if (teleport) agent.TeleportToPosition(target.Position);
 
         // A deck puppet is never released, so it always keeps its target frame.
         bool release = !deck && target.OwnerSpeed > (wasReleased ? RetakeFrameSpeed : ReleaseFrameSpeed);
@@ -688,31 +688,6 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
 
         direction.Normalize();
         return new Vec3(direction.X, direction.Y, 0f);
-    }
-
-    private static void Teleport(Agent agent, TargetFrame target)
-    {
-        var lookDirection = agent.LookDirection;
-        var movementDirection = agent.GetMovementDirection();
-        if (agent.MountAgent != null && target.HasMountSnapPosition)
-        {
-            Teleport(agent.MountAgent, new TargetFrame(
-                target.MountSnapPosition,
-                target.AgentState,
-                hasMountSnapPosition: false,
-                Vec3.Zero,
-                default,
-                target.UpdatedAt,
-                target.UpdateSequence));
-        }
-        else
-        {
-            agent.TeleportToPosition(target.Position);
-        }
-
-        agent.LookDirection = lookDirection;
-        agent.SetMovementDirection(movementDirection);
-        MoveTowardTarget(agent, target);
     }
 
     private struct TargetFrame
