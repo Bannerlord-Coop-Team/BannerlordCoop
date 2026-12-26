@@ -157,7 +157,7 @@ public class ArmyCommand : IArmyCommand
         if (claim != null) return commander == null ? null : HeroAgentOf(claim.ControllerId);
         var id = plan.Layout?.Formations?.FirstOrDefault(f => f.Slot == slot)?.Captain ?? Guid.Empty;
         if (id == Guid.Empty || !registry.TryGetAgentInfo(id, out var info)) return null;
-        return info.Agent.IsActive() ? info.Agent : null;
+        return info.Agent?.IsActive() == true ? info.Agent : null;
     }
 
     public IEnumerable<CoopAgentInfo> FieldedAgents(string controller = null)
@@ -289,7 +289,7 @@ public class ArmyCommand : IArmyCommand
     private void ApplyTransfer(CoopAgentInfo info, ArmyTransfer move)
     {
         long revision = TransferRevision(move);
-        if (info.AuthorityRevision >= revision || !info.Agent.IsActive()) return;
+        if (info.AuthorityRevision >= revision || info.Agent?.IsActive() != true) return;
         revision = AboveOrphanAdoption(revision, move.Slot);
         bool alreadyMoved = info.AuthorityRevision >= move.Revision;
         if (alreadyMoved)

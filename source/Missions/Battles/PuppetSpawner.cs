@@ -63,6 +63,7 @@ public class PuppetSpawner : IPuppetSpawner
     private readonly IMissionWeaponDataMapper missionWeaponDataMapper;
     private readonly IBattleAgentSpawnBatchCodec spawnBatchCodec;
     private readonly IPuppetRoutApplier puppetRoutApplier;
+    private readonly IPuppetDeathApplier puppetDeathApplier;
     private readonly IBattleAuthorityMigrator authorityMigrator;
     private readonly IBattleTeamResolver teamResolver;
 
@@ -100,7 +101,8 @@ public class PuppetSpawner : IPuppetSpawner
         IPuppetRoutApplier puppetRoutApplier = null,
         IBattleAgentSpawnBatchCodec spawnBatchCodec = null,
         IBattleAuthorityMigrator authorityMigrator = null,
-        IBattleTeamResolver teamResolver = null)
+        IBattleTeamResolver teamResolver = null,
+        IPuppetDeathApplier puppetDeathApplier = null)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
@@ -117,6 +119,7 @@ public class PuppetSpawner : IPuppetSpawner
         this.missionWeaponDataMapper = missionWeaponDataMapper;
         this.spawnBatchCodec = spawnBatchCodec ?? new BattleAgentSpawnBatchCodec();
         this.puppetRoutApplier = puppetRoutApplier;
+        this.puppetDeathApplier = puppetDeathApplier;
         this.authorityMigrator = authorityMigrator;
         this.teamResolver = teamResolver ?? new BattleTeamResolver();
 
@@ -426,6 +429,13 @@ public class PuppetSpawner : IPuppetSpawner
     {
         var registry = coopMissionComponent.AgentRegistry;
         waitingForRenderSlot.Remove(data.AgentId);
+
+        // A death already received for this agent drops its record here, before it can wait on a render slot.
+        if (puppetDeathApplier?.TryConsumeUnregisteredDeath(data.AgentId) == true)
+        {
+            DiscardPendingFormations(data.AgentId);
+            return true;
+        }
 
         if (Mission.Current == null)
         {

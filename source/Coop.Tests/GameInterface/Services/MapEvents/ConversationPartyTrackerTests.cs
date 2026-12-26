@@ -67,10 +67,10 @@ public class ConversationPartyTrackerTests
     {
         tracker.TryBeginEngagement(firstPlayer, "player1", "lord1", wasAiDisabled: false);
 
-        var ended = tracker.TryEndEngagement(firstPlayer, out var partyId, out var engagement);
+        var ended = tracker.TryEndEngagement(firstPlayer, out var engagement, out _);
 
         Assert.True(ended);
-        Assert.Equal("lord1", partyId);
+        Assert.Equal("lord1", engagement.PartyId);
         Assert.False(engagement.WasAiDisabled);
         Assert.False(tracker.TryGetEngagement("lord1", out _));
     }
@@ -111,12 +111,12 @@ public class ConversationPartyTrackerTests
         Assert.True(tracker.IsEngagerParty("lord1", "player1"));
 
         // The holder releasing frees the party outright - there is no second holder to wait for.
-        tracker.TryEndEngagement(firstPlayer, out _, out _, out var releaseAfterFirst);
+        tracker.TryEndEngagement(firstPlayer, out _, out var releaseAfterFirst);
         Assert.True(releaseAfterFirst);
         Assert.True(tracker.IsEmpty);
 
         Assert.True(tracker.TryBeginEngagement(secondPlayer, "player2", "lord1", wasAiDisabled: true));
-        tracker.TryEndEngagement(secondPlayer, out _, out _, out var releaseAfterSecond);
+        tracker.TryEndEngagement(secondPlayer, out _, out var releaseAfterSecond);
         Assert.True(releaseAfterSecond);
         Assert.True(tracker.IsEmpty);
     }
@@ -273,7 +273,6 @@ public class ConversationPartyTrackerTests
 
         Assert.False(tracker.TryEndEngagement(
             firstPlayer,
-            out _,
             out _,
             out _,
             expectedRequestId: "older-request",

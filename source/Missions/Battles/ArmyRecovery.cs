@@ -168,7 +168,7 @@ public sealed class ArmyRecovery : IArmyRecovery
         {
             if (!expected.Remove(id)) return (ArmyRosterResult.DuplicateOrUnknownAgent, null);
             if (!registry.TryGetAgentInfo(id, out var info)) return (ArmyRosterResult.InactiveAgent, null);
-            var origin = (CoopAgentOrigin)info.Agent.Origin;
+            var origin = (CoopAgentOrigin)info.RegisteredAgent.Origin;
             fielded.Add((origin.MapEventPartyId, origin.UniqueSeed));
         }
         if (expected.Count != 0) return (ArmyRosterResult.MissingSurvivor, null);

@@ -1,6 +1,7 @@
 ﻿using Common.Util;
 using GameInterface.Services.Entity;
 using Missions;
+using Missions.Agents.Extensions;
 using Missions.Agents.Packets;
 using Moq;
 using System;
@@ -46,6 +47,22 @@ public class NetworkAgentRegistryTests
         Assert.Equal(!reset, registry.WasRemoved(id));
         Assert.True(registry.TryRegisterAgent("owner", id, agent));
         Assert.False(registry.WasRemoved(id));
+    }
+
+    [Fact]
+    public void DeletedAgent_IsNotReturned_ButItsEntryStaysUntilRemoved()
+    {
+        var (registry, agent, id) = RegisterAgent("owner", "me");
+        Assert.True(registry.TryGetAgentInfo(id, out var info));
+        Assert.Same(agent, info.Agent);
+
+        agent.OnDelete();
+
+        Assert.True(registry.TryGetAgentInfo(id, out info));
+        Assert.Null(info.Agent);
+        Assert.False(agent.IsLive());
+        Assert.True(registry.RemoveAgent(id));
+        Assert.False(registry.TryGetAgentInfo(agent, out _));
     }
 
     private static NetworkAgentRegistry NewRegistry(string localControllerId)

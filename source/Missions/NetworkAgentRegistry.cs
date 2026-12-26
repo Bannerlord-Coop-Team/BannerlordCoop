@@ -317,7 +317,8 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
     {
         if (!ControllerAgentMap.TryGetValue(agentInfo.CurrentAuthority, out var controlledAgents))
         {
-            Logger.Warning("Failed to remove agent. ControllerId {ControllerId}, AgentId {AgentId}");
+            Logger.Warning("Failed to remove agent. ControllerId {ControllerId}, AgentId {AgentId}",
+                agentInfo.CurrentAuthority, agentInfo.AgentId);
             return false;
         }
 
@@ -334,7 +335,7 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
     {
         bool succeeded = IdToInfo.Remove(agentInfo.AgentId);
         removedAgentIds.Add(agentInfo.AgentId);
-        succeeded &= AgentToInfo.Remove(agentInfo.Agent);
+        succeeded &= AgentToInfo.Remove(agentInfo.RegisteredAgent);
         if (agentInfo.MovementId != 0)
             succeeded &= MovementIdToInfo.Remove((agentInfo.MovementScopeId, agentInfo.MovementId));
         return succeeded;
@@ -434,7 +435,7 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
             foreach (var info in AgentToInfo.Values)
             {
                 // Skip this agent if not the target hero
-                if (info.Agent.Character is not CharacterObject character
+                if (info.RegisteredAgent.Character is not CharacterObject character
                     || !character.IsHero
                     || character.HeroObject != hero)
                 {
@@ -718,7 +719,17 @@ public class CoopAgentInfo
 
     internal volatile StandingPoint ReplicatedPilotPoint;
 
-    public Agent Agent { get; }
+    // The registry's key for this entry. Once deleted only its managed members, like Character and Origin, are safe to read.
+    internal Agent RegisteredAgent { get; }
+
+    /// <summary>
+    /// The registered agent, or null once the engine deleted it. A deleted agent shares its native pointer with whatever
+    /// reuses its slot, so even its <c>IsActive</c> reads the new agent.
+    /// </summary>
+    public Agent Agent => RegisteredAgent?._isDeleted == true ? null : RegisteredAgent;
+
+    /// <summary>Whether this is a horse. A deleted one is told apart by having no character.</summary>
+    public bool IsMount => Agent?.IsMount ?? (RegisteredAgent?.Character == null);
     public Guid AgentId { get; }
     public ushort MovementId { get; }
     public string OriginalOwner { get; }
@@ -766,7 +777,7 @@ public class CoopAgentInfo
         OriginalOwner = originalOwner;
         MovementScopeId = movementScopeId;
         CurrentAuthority = currentAuthority;
-        Agent = agent;
+        RegisteredAgent = agent;
         AgentId = agentId;
         MovementId = movementId;
         AuthorityRevision = authorityRevision;

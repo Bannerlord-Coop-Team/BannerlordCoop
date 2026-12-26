@@ -59,11 +59,32 @@ public static class PlayerEncounterExtensions
             playerEncounter.GetEncounteredBattleOrNull() == mapEvent;
     }
 
+    /// <summary>Checks whether the main party is attached to the battle the encounter refers to.</summary>
+    internal static bool HasAttachedMainParty(this PlayerEncounter encounter, MapEvent mapEvent) =>
+        mapEvent != null && MobileParty.MainParty?.MapEvent == mapEvent &&
+        encounter?.GetBattleOrPlayerMapEvent() == mapEvent;
+
     /// <summary>
     /// The encounter's own map event, else the battle it faces, else the main party's battle.
     /// </summary>
     public static MapEvent GetBattleOrPlayerMapEvent(this PlayerEncounter playerEncounter) =>
         playerEncounter?._mapEvent ?? playerEncounter.GetEncounteredBattleOrNull() ?? MapEvent.PlayerMapEvent;
+
+    /// <summary>Starts a new encounter in place of the current one, unless that one is already bound to <paramref name="battle"/>.</summary>
+    internal static void ReplaceEncounterFor(MapEvent battle)
+    {
+        if (PlayerEncounter.Battle == battle) return;
+
+        var current = PlayerEncounter.Current;
+        if (current != null)
+        {
+            // Finish would otherwise finalize the stale encounter's battle.
+            current._mapEvent = null;
+            PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
+        }
+
+        PlayerEncounter.Start();
+    }
 
     /// <summary>Whether the encounter is on a capture, release, loot or End step.</summary>
     internal static bool IsBattleResultEncounter(this PlayerEncounter encounter)

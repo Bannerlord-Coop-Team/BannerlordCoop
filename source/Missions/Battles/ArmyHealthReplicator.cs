@@ -69,7 +69,7 @@ public sealed class ArmyHealthReplicator : IArmyHealthReplicator
             if (disposed || update.InstanceId != session.InstanceId) return;
             if (registry.TryGetAgentInfo(update.AgentId, out var info))
             {
-                ApplyHealth(info, info.Agent.Health - update.Damage, update.Revision);
+                if (info.Agent != null) ApplyHealth(info, info.Agent.Health - update.Damage, update.Revision);
                 return;
             }
 
@@ -81,7 +81,7 @@ public sealed class ArmyHealthReplicator : IArmyHealthReplicator
 
     private void ApplyHealth(CoopAgentInfo info, float health, long revision = 0)
     {
-        if (!info.Agent.IsActive() || info.Agent.Health <= health) return;
+        if (info.Agent?.IsActive() != true || info.Agent.Health <= health) return;
         // The two individually nonlethal hits can be lethal together. Let the current simulator
         // report the death once, using native last-hit attribution, while puppets await its death message.
         if (health < 1)

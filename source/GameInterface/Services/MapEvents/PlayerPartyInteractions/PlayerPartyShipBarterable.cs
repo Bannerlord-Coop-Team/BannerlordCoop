@@ -20,8 +20,7 @@ internal class PlayerPartyShipBarterable : Barterable
 
     public override int MaxAmount => 1;
     public override TextObject Name => Ship.Name;
-    // BarterItemVisualBrushWidget only enables ImageIdentifierWidget for known native barterable type ids.
-    public override string StringID => "item_barterable";
+    public override string StringID => PlayerPartyBarterVM.PortraitBarterableType;
 
     public PlayerPartyShipBarterable(
         Hero ownerHero,

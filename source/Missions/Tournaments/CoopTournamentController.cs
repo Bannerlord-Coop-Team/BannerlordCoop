@@ -45,7 +45,6 @@ public class CoopTournamentController : CoopMissionController
     private readonly TournamentAgentSpawner agentSpawner;
     private readonly ITournamentSpectatorAgentManager spectatorAgentManager;
     private readonly TournamentSpawnManifestBuilder manifestBuilder;
-    private readonly IMissionContext missionContext;
     private readonly IPuppetMountStateRepairer puppetMountStateRepairer;
     internal MissionMapTimeView MapTimeView { get; }
     internal PlayerNameplateMissionView PlayerNameplateView { get; }
@@ -161,6 +160,7 @@ public class CoopTournamentController : CoopMissionController
             messageBroker,
             objectManager,
             coopMissionComponent,
+            missionContext,
             Missions.Agents.Handlers.MovementCadenceProfile.Tournament)
     {
         MapTimeView = mapTimeView;
@@ -169,7 +169,6 @@ public class CoopTournamentController : CoopMissionController
         this.relayNetwork = relayNetwork;
         this.worldItemRegistry = worldItemRegistry;
         this.guardedHitWindow = guardedHitWindow;
-        this.missionContext = missionContext;
         this.puppetMountStateRepairer = puppetMountStateRepairer;
         spectatorAgentManager = spectatorAgentManagerFactory.Create(coopMissionComponent);
         session = new TournamentMissionSession(controllerIdProvider);
@@ -643,11 +642,7 @@ public class CoopTournamentController : CoopMissionController
         if (victim == null || !victim.IsActive() || victim.Health <= 0) return;
         Blow blow = message.Blow;
         AttackCollisionData collisionData = message.CollisionData;
-        if (message.AttackerAgentId != Guid.Empty &&
-            attackerInfo != null)
-            blow.OwnerId = attackerInfo.Agent.Index;
-        else
-            blow.OwnerId = -1;
+        blow.OwnerId = attackerInfo?.Agent?.Index ?? -1;
 
         if (blow.IsMissile)
         {
@@ -2035,7 +2030,7 @@ public class CoopTournamentController : CoopMissionController
         if (!registry.TryTransferAuthority(snapshot.HostControllerId, agentId)) return;
 
         Agent agent = info.Agent;
-        if (!session.IsLocalHost || !agent.IsActive()) return;
+        if (!session.IsLocalHost || agent == null || !agent.IsActive()) return;
 
         coopMissionComponent.AgentMovementHandler.Interpolator.Release(agent);
         // The next authoritative movement poll gives a mount its AI controller and speed.
@@ -2223,6 +2218,14 @@ public class CoopTournamentController : CoopMissionController
     public bool IsSpectatorAgent(Agent agent) => spectatorAgentManager.IsSpectatorAgent(agent);
 
     public bool IsSpectatorOrange(ItemObject item) => spectatorAgentManager.IsOrange(item);
+
+    protected override void LeaveAfterIncompleteUpdateStream()
+    {
+        if (snapshot.IsCompleted)
+            base.LeaveAfterIncompleteUpdateStream();
+        else
+            RequestAuthoritativeLeave();
+    }
 
     private void RequestAuthoritativeLeave()
     {

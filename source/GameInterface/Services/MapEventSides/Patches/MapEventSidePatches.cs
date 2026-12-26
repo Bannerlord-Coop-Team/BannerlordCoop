@@ -15,6 +15,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
@@ -85,7 +86,7 @@ internal class MapEventSidePatches
             // The setter assigned this before calling AddPartyInternal. Clear it before publishing so a
             // synchronous authoritative echo cannot be erased after it attaches the real MapEventParty.
             party._mapEventSide = null;
-            MessageBroker.Instance.Publish(__instance, new PlayerJoinBattleAttempted(party, mapEvent, side));
+            MessageBroker.Instance.Publish(__instance, new PlayerJoinBattleAttempted(party, mapEvent, side, PlayerEncounter.Current));
             return false;
         }
 

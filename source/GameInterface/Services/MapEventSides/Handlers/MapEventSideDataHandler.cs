@@ -8,6 +8,7 @@ using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.SiegeEvents.Interfaces;
 using Serilog;
 using System;
 using TaleWorlds.CampaignSystem;
@@ -24,6 +25,7 @@ internal class MapEventSideDataHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IMapEventInitializationBarrier initializationBarrier;
     private readonly IEncounterMenuConditionRefresher encounterMenuConditionRefresher;
+    private readonly ISiegeEventInterface siegeEventInterface;
 
     private static readonly ILogger Logger = LogManager.GetLogger<MapEventSideDataHandler>();
 
@@ -32,13 +34,15 @@ internal class MapEventSideDataHandler : IHandler
         INetwork network,
         IObjectManager objectManager,
         IMapEventInitializationBarrier initializationBarrier,
-        IEncounterMenuConditionRefresher encounterMenuConditionRefresher)
+        IEncounterMenuConditionRefresher encounterMenuConditionRefresher,
+        ISiegeEventInterface siegeEventInterface)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
         this.initializationBarrier = initializationBarrier;
         this.encounterMenuConditionRefresher = encounterMenuConditionRefresher;
+        this.siegeEventInterface = siegeEventInterface;
 
         messageBroker.Subscribe<MapEventPartyRemoved>(Handle);
         messageBroker.Subscribe<NetworkRemoveMapEventParty>(Handle);
@@ -97,7 +101,11 @@ internal class MapEventSideDataHandler : IHandler
                         entry == party || (party.Party != null && entry.Party == party.Party));
                     if (party.Party?.MobileParty != null)
                         side._nearbyPartiesAddedToPlayerMapEvent.Remove(party.Party.MobileParty);
-                    if (party.Party?.MapEventSide == side) party.Party._mapEventSide = null;
+                    if (party.Party?.MapEventSide == side)
+                    {
+                        party.Party._mapEventSide = null;
+                        party.Party.SetVisualAsDirty();
+                    }
                 }
                 encounterMenuConditionRefresher.RefreshForMapEvent(side.MapEvent);
             }
@@ -191,6 +199,7 @@ internal class MapEventSideDataHandler : IHandler
         if (ModInformation.IsServer)
             return;
 
+        siegeEventInterface.PromptSallyOut(mapEvent);
         SwitchRaiderToEncounterIfNeeded(mapEvent);
         encounterMenuConditionRefresher.RefreshForMapEvent(mapEvent);
     }
@@ -200,19 +209,12 @@ internal class MapEventSideDataHandler : IHandler
         if (!mapEvent.IsRaidHostileAction() || mapEvent.IsActiveSlowVillageRaid())
             return;
 
-        if (MobileParty.MainParty?.MapEvent != mapEvent)
+        // Every client gets every raid's adds, so only a raider attached to this battle switches menus.
+        if (!PlayerEncounter.Current.HasAttachedMainParty(mapEvent))
             return;
 
-        var encounter = PlayerEncounter.Current;
-        if (encounter == null)
-            return;
-
-        if (encounter.GetBattleOrPlayerMapEvent() != mapEvent)
-            return;
-
-        if (Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId != "raiding_village")
-            return;
-
-        GameMenu.SwitchToMenu("encounter");
+        // A defender's add interrupts the looting, so the raider faces it in the encounter menu.
+        if (Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId == "raiding_village")
+            GameMenu.SwitchToMenu("encounter");
     }
 }

@@ -57,9 +57,9 @@ internal sealed class TradeSettlement : ITradeSettlement
         var keptPurchases = boughtItems;
         var keptSales = soldItems;
 
-        // Loot is sent as purchases, so take back unavailable items there too.
         if (fromRoster != null)
         {
+            // Loot arrives as purchases, so reconcile purchases for loot as well as trades.
             totalAmount = ReconcilePurchases(fromRoster, partyRosterData, heroEquipments, boughtItems, totalAmount, out var keptItems);
             keptPurchases = GetKeptPurchases(boughtItems, keptItems);
 

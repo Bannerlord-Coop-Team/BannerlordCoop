@@ -69,8 +69,8 @@ public class ArmyReserves : IArmyReserves
     private bool TryDescribe(CoopAgentInfo info, int slot, out (int Slot, string Character, int Class) troop)
     {
         var character = casualties.GetOrDefault(info.AgentId).TroopCharacterId;
-        troop = (slot, character, (int)info.Agent.Character.GetFormationClass());
-        return character != null && !info.Agent.Character.IsHero;
+        troop = (slot, character, (int)info.RegisteredAgent.Character.GetFormationClass());
+        return character != null && !info.RegisteredAgent.Character.IsHero;
     }
 
     // A withdrawn party returns with new agents, which no layout lists. They follow the same split as reserves.

@@ -30,33 +30,18 @@ public class HeadmanHerdCancellationCompositionTests : IDisposable
 {
     private readonly HeadmanNeedsToDeliverAHerdTests herd;
     private readonly ITestOutputHelper output;
-    private readonly Dictionary<string, TextObject> textVariables;
     private QuestScenario Scenario => herd.scenario;
     private EnvironmentInstance[] Instances => new[] { Scenario.Server, Scenario.ClientA, Scenario.ClientB };
 
     public HeadmanHerdCancellationCompositionTests(ITestOutputHelper output)
     {
         this.output = output;
-        lock (GameInstance.@lock)
-            textVariables = new Dictionary<string, TextObject>(MBTextManager.TextContext._variables);
         herd = new HeadmanNeedsToDeliverAHerdTests(output);
         foreach (var instance in Instances)
             instance.Call(() => new JournalLogsCampaignBehavior().RegisterEvents());
     }
 
-    public void Dispose()
-    {
-        try { herd.Dispose(); }
-        finally
-        {
-            lock (GameInstance.@lock)
-            {
-                MBTextManager.TextContext._variables.Clear();
-                foreach (var variable in textVariables)
-                    MBTextManager.TextContext._variables.Add(variable.Key, variable.Value);
-            }
-        }
-    }
+    public void Dispose() => herd.Dispose();
 
     [Fact]
     public void RealAlternativeAcceptanceRetainsTheServersNativeHistoryDespiteDifferentCampaignClocks()

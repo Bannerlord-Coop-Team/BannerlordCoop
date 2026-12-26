@@ -22,7 +22,7 @@ internal class PlayerPartyBarterViewPatches
         yield return AccessTools.Method(typeof(MissionGauntletBarterView), nameof(MissionGauntletBarterView.OnBarterBegin));
     }
 
-    // The Ships column binds to lists only PlayerPartyBarterVM has, so a player trade builds the screen on it.
+    // The Troops and Ships columns bind to lists only PlayerPartyBarterVM has, so a player trade builds the screen on it.
     [HarmonyTranspiler]
     static IEnumerable<CodeInstruction> CreateBarterVMTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original)
     {

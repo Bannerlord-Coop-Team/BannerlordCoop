@@ -31,6 +31,15 @@ namespace E2E.Tests.Environment.MockEngine;
 public sealed class MissionEngineFixture : IDisposable
 {
     private const int FirstInvalidMockActionIndex = 1000000;
+    private const int FirstMockOrderGestureIndex = 990001;
+    private static readonly string[] MockOrderGestureNames =
+    {
+        "act_command_unarmed",
+        "act_command_follow_unarmed_leftstance",
+        "act_horse_command_follow_unarmed",
+        "act_horse_command_unarmed",
+        "act_horse_command_follow",
+    };
     private readonly Harmony harmony = new("e2e.mockengine");
     private static readonly Dictionary<ILifetimeScope, MockMission> ByContainer = new();
     private Action? restoreProximityAgentApi;
@@ -46,6 +55,7 @@ public sealed class MissionEngineFixture : IDisposable
         // patch, if compiled before any fixture detours the getter, inlines it and bypasses a prefix there.
         Prefix(typeof(BannerlordConfig), nameof(BannerlordConfig.GetDamageToPlayerMultiplier), nameof(BannerlordConfig_GetDamageToPlayerMultiplier));
         Prefix(typeof(Mission), nameof(Mission.EndMission), nameof(Mission_EndMission));
+        Prefix(typeof(MBEditor), "get_EditModeEnabled", nameof(MBEditor_get_EditModeEnabled));
         Prefix(typeof(AgentProximityMap), nameof(AgentProximityMap.BeginSearch), nameof(AgentProximityMap_BeginSearch));
         Prefix(typeof(AgentProximityMap), nameof(AgentProximityMap.FindNext), nameof(AgentProximityMap_FindNext));
         Prefix(typeof(Mission), nameof(Mission.GetClosestFleePositionForAgent), nameof(Mission_GetClosestFleePositionForAgent));
@@ -179,7 +189,9 @@ public sealed class MissionEngineFixture : IDisposable
         // the movement sync's SyncMountState also assigns MountAgent and reads HasMount.
         Prefix(typeof(Agent), "get_HasMount", nameof(Agent_get_HasMount));
         Prefix(typeof(Agent), "set_MountAgent", nameof(Agent_set_MountAgent));
-        Prefix(typeof(Agent), nameof(Agent.Die), nameof(Agent_Die));
+        // Runs after the mod's own Die prefixes, so a kill one of them skips never reaches the mock.
+        harmony.Patch(AccessTools.Method(typeof(Agent), nameof(Agent.Die)),
+            prefix: new HarmonyMethod(AccessTools.Method(typeof(MissionEngineFixture), nameof(Agent_Die)), Priority.Last));
         // MakeDead is still used by non-battle despawn paths — pin the full (bool, ActionIndexCache, int)
         // signature (the int is a defaulted param callers don't see).
         harmony.Patch(
@@ -236,6 +248,7 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Agent), nameof(Agent.AddAcceleration), nameof(Agent_AddAcceleration));
         // Action and mount snapshots use these shims so discrete animations can be captured and replayed headless.
         Prefix(typeof(Agent), nameof(Agent.GetCurrentAction), nameof(Agent_GetCurrentAction));
+        Prefix(typeof(Agent), nameof(Agent.GetIsLeftStance), nameof(Agent_GetIsLeftStance));
         Prefix(typeof(Agent), nameof(Agent.GetCurrentActionType), nameof(Agent_GetCurrentActionType));
         Prefix(typeof(Agent), nameof(Agent.GetCurrentActionStage), nameof(Agent_GetCurrentActionStage));
         Prefix(typeof(Agent), nameof(Agent.GetCurrentActionDirection), nameof(Agent_GetCurrentActionDirection));
@@ -332,6 +345,13 @@ public sealed class MissionEngineFixture : IDisposable
     {
         if (!TryActiveMock(out var mock)) return true;
         __result = mock.DamageToPlayerMultiplier;
+        return false;
+    }
+
+    private static bool MBEditor_get_EditModeEnabled(ref bool __result)
+    {
+        if (!TryActiveMock(out _)) return true;
+        __result = false;
         return false;
     }
 
@@ -909,8 +929,9 @@ public sealed class MissionEngineFixture : IDisposable
         return false;
     }
 
-    private static bool Agent_Die(Agent __instance, Blow __0)
+    private static bool Agent_Die(Agent __instance, Blow __0, bool __runOriginal)
     {
+        if (!__runOriginal) return false;
         if (!AgentMirror.TryGet(__instance, out var victim)) return true;
         victim.DieCalls++;
         var affector = __0.OwnerId == -1 ? null : victim.Mission.FindAgentWithIndex(__0.OwnerId);
@@ -1109,22 +1130,27 @@ public sealed class MissionEngineFixture : IDisposable
     private static bool MBAnimation_GetActionCodeWithName(string __0, ref int __result)
     {
         const string prefix = "mock_action_";
-        __result = __0 != null
-            && __0.StartsWith(prefix, StringComparison.Ordinal)
-            && int.TryParse(__0.AsSpan(prefix.Length), out int actionIndex)
-            && actionIndex < FirstInvalidMockActionIndex
-                ? actionIndex
-                : -1;
+        int gestureIndex = Array.IndexOf(MockOrderGestureNames, __0);
+        if (gestureIndex >= 0)
+            __result = FirstMockOrderGestureIndex + gestureIndex;
+        else
+            __result = __0 != null && __0.StartsWith(prefix, StringComparison.Ordinal)
+                && int.TryParse(__0.AsSpan(prefix.Length), out int actionIndex)
+                && actionIndex < FirstInvalidMockActionIndex
+                && (actionIndex < FirstMockOrderGestureIndex ||
+                    actionIndex >= FirstMockOrderGestureIndex + MockOrderGestureNames.Length)
+                ? actionIndex : -1;
         return false;
     }
 
     private static bool AgentActionData_GetActionNameWithCode(int actionCode, ref string __result)
     {
         if (!TryActiveMock(out _)) return true;
-        __result = actionCode >= 0
-            && actionCode < FirstInvalidMockActionIndex
-            ? $"mock_action_{actionCode}"
-            : null;
+        int gestureIndex = actionCode - FirstMockOrderGestureIndex;
+        if (gestureIndex >= 0 && gestureIndex < MockOrderGestureNames.Length)
+            __result = MockOrderGestureNames[gestureIndex];
+        else
+            __result = actionCode >= 0 && actionCode < FirstInvalidMockActionIndex ? $"mock_action_{actionCode}" : null;
         return false;
     }
 
@@ -1396,6 +1422,13 @@ public sealed class MissionEngineFixture : IDisposable
         if (!AgentMirror.TryGet(__instance, out var m)) return true;
         m.AddAccelerationCalls++;
         m.LastAcceleration = __0;
+        return false;
+    }
+
+    private static bool Agent_GetIsLeftStance(Agent __instance, ref bool __result)
+    {
+        if (!AgentMirror.TryGet(__instance, out var mirror)) return true;
+        __result = mirror.IsLeftStance;
         return false;
     }
 

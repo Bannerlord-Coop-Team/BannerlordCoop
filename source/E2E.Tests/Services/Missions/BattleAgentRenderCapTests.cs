@@ -498,6 +498,92 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
     }
 
     /// <summary>
+    /// A death can arrive while its late-join catch-up record is waiting for a render slot. The death must
+    /// consume that buffered record, otherwise it takes the next free slot ahead of a live agent. A mounted
+    /// record is atomic, so its rider's death discards the horse too.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "BR-110")]
+    public void PendingDeath_ConsumesRenderDeferredRecordAndSuppressesRetransmit(bool mounted)
+    {
+        using var fixture = new MissionEngineFixture();
+        var (mapEventId, partyIds) = SetupCoopBattle("host", "peer");
+        var host = Clients.First();
+        var characterId = CreateRegisteredObject<CharacterObject>();
+        var agentId = Guid.NewGuid();
+        var liveAgentId = Guid.NewGuid();
+        var mountAgentId = mounted ? Guid.NewGuid() : Guid.Empty;
+        var liveMountAgentId = mounted ? Guid.NewGuid() : Guid.Empty;
+        int slotsPerRecord = mounted ? 2 : 1;
+
+        try
+        {
+            host.Call(() =>
+            {
+                var mock = fixture.CreateMission(host);
+                var controller = host.Resolve<CoopBattleController>();
+                var registry = host.Resolve<INetworkAgentRegistry>();
+                var broker = host.Resolve<IMessageBroker>();
+                controller.Session.TryBegin(mapEventId);
+                host.Resolve<IBattleHostRegistry>().Set(mapEventId, new BattleHostAssignment("host", new[] { "peer" }));
+                BattleSpawnGate.BeginBattle(mapEventId);
+
+                Assert.True(host.ObjectManager.TryGetObject<MobileParty>(partyIds[1], out var peerParty));
+                var mep = peerParty.MapEvent.DefenderSide.Parties.Single(p => p.Party == peerParty.Party);
+                Assert.True(host.ObjectManager.TryGetId(mep, out var mapEventPartyId));
+
+                FloodToLiveCount(mock, EngineAgentLimit);
+                mock.SpawnMounted = mounted;
+                var record = CreateRecord(agentId, mountAgentId);
+                var liveRecord = CreateRecord(liveAgentId, liveMountAgentId);
+                broker.Publish(this, new NetworkSpawnBattleAgents(new[] { record, liveRecord }));
+                Assert.False(registry.TryGetAgentInfo(agentId, out _));
+                Assert.False(registry.TryGetAgentInfo(liveAgentId, out _));
+
+                broker.Publish(this, new NetworkBattleAgentDied(
+                    agentId,
+                    wounded: false,
+                    Guid.Empty,
+                    inflictedDamage: 100,
+                    victimBodyPart: BoneBodyPartType.Head,
+                    hasKillFeedContext: false));
+
+                DeleteAgents(mock, slotsPerRecord);                     // room for one record: only the live one may take it
+                GetPuppetSpawner(controller).DrainPendingPuppets();
+
+                Assert.False(registry.TryGetAgentInfo(agentId, out _));
+                Assert.True(registry.TryGetAgentInfo(liveAgentId, out _));
+                if (mounted)
+                {
+                    Assert.False(registry.TryGetAgentInfo(mountAgentId, out _));
+                    Assert.True(registry.TryGetAgentInfo(liveMountAgentId, out _));
+                }
+                Assert.Equal(EngineAgentLimit, CountLiveAgents(mock));
+
+                // A retransmitted catch-up record for the terminal agent must remain suppressed, even with room for it.
+                DeleteAgents(mock, slotsPerRecord);
+                broker.Publish(this, new NetworkSpawnBattleAgents(new[] { record }));
+                Assert.False(registry.TryGetAgentInfo(agentId, out _));
+                if (mounted)
+                    Assert.False(registry.TryGetAgentInfo(mountAgentId, out _));
+                Assert.Equal(EngineAgentLimit - slotsPerRecord, CountLiveAgents(mock));
+                GC.KeepAlive(controller);
+
+                BattleAgentSpawnData CreateRecord(Guid id, Guid mountId) => new BattleAgentSpawnData(
+                    id, characterId, default, BattleSideEnum.Defender, 100f,
+                    "peer", mapEventPartyId, 7, mounted ? BattleAgentBudgetTests.MountedEquipment() : new Equipment(),
+                    new BodyProperties(), new MissionEquipmentData(new()), mountId);
+            });
+        }
+        finally
+        {
+            BattleSpawnGate.EndBattle();
+        }
+    }
+
+    /// <summary>
     /// A mounted puppet record spawns rider AND horse in one SpawnAgent call — two agents, two slots. The mount
     /// is detected from the spawn EQUIPMENT (the horse the engine mints). With only one slot free it must be
     /// deferred; with two free it fields both without passing the limit.

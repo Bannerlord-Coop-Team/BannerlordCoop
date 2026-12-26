@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis.Emit;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -124,11 +125,34 @@ public class AutoSyncBuilder
             .Distinct()
             .ToList());
 
-        var syntaxTrees = autoSyncRegistry.Registrations
-            .SelectMany(registration => autoSyncPatchBuilder.Build(registration.Key, registration.Value))
-            .Append(autoSyncAssemblyInfoBuilder.Build(assemblies.Select(a => a.GetName().Name))).ToList();
-        syntaxTrees = syntaxTrees.Append(autoSyncConstantsBuilder.Build()).ToList();
+        var step = Stopwatch.StartNew();
+        var sources = GenerateSources(assemblies);
+        var generateTime = step.ElapsedMilliseconds;
 
+        step.Restart();
+        var image = Compile(sources, assemblies);
+        var compileTime = step.ElapsedMilliseconds;
+
+        step.Restart();
+        var generated = Assembly.Load(image);
+        Logger.Information("[AutoSync] Generated {SourceCount} sources in {GenerateTime} ms, compiled them in {CompileTime} ms, loaded {AssemblySize} bytes in {LoadTime} ms",
+            sources.Count, generateTime, compileTime, image.Length, step.ElapsedMilliseconds);
+        return generated;
+    }
+
+    private List<string> GenerateSources(IEnumerable<Assembly> assemblies)
+    {
+        var sources = autoSyncRegistry.Registrations
+            .SelectMany(registration => autoSyncPatchBuilder.Build(registration.Key, registration.Value))
+            .ToList();
+        sources.Add(autoSyncAssemblyInfoBuilder.Build(assemblies.Select(a => a.GetName().Name)));
+        // Last, because building the patches is what collects the constants.
+        sources.Add(autoSyncConstantsBuilder.Build());
+        return sources;
+    }
+
+    private static byte[] Compile(IEnumerable<string> sources, IEnumerable<Assembly> assemblies)
+    {
         // https://www.strathweb.com/2018/10/no-internalvisibleto-no-problem-bypassing-c-visibility-rules-with-roslyn/
         // Allow IgnoresAccessChecksTo for dynamic compilation
         var compilationOptions = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
@@ -162,7 +186,7 @@ public class AutoSyncBuilder
 
         var dynamicAssembly = CSharpCompilation.Create(
             "AutoSync",
-            syntaxTrees: syntaxTrees,
+            syntaxTrees: sources.Select(source => CSharpSyntaxTree.ParseText(source)),
             references: assemblies.Select(a => a.Location).Concat(runtimeFacades)
                 .Where(path => !string.IsNullOrEmpty(path) && File.Exists(path))
                 .Distinct().Select(a => MetadataReference.CreateFromFile(a)),
@@ -195,7 +219,7 @@ public class AutoSyncBuilder
             throw new InvalidOperationException(string.Join("\n", errors));
         }
 
-        return Assembly.Load(assemblyStream.GetBuffer());
+        return assemblyStream.ToArray();
     }
 
     /// <summary>

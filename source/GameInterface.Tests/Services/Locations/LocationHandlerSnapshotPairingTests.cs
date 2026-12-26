@@ -68,6 +68,21 @@ public class LocationHandlerSnapshotPairingTests
         Assert.Empty(toAdd);
     }
 
+    [Fact]
+    public void ConfirmedEntryMatchedByARow_IsConfirmedAgain()
+    {
+        var matchedConfirmed = ObjectHelper.SkipConstructor<LocationCharacter>();
+
+        var (toRemove, toAdd, toConfirm) = LocationHandler.PairWithSnapshot(
+            new[] { new LocationHandler.SyncedRosterEntry(matchedConfirmed, "npc", "1", unconfirmed: false) },
+            new[] { Row("npc", "1") });
+
+        // Confirming forgets an id that a local clear recorded, so a matched row must confirm a confirmed entry too.
+        Assert.Same(matchedConfirmed, Assert.Single(toConfirm));
+        Assert.Empty(toRemove);
+        Assert.Empty(toAdd);
+    }
+
     private static LocationCharacterData Row(string characterId, string? entryId) =>
         new("tavern", characterId, null, null, "sp_notable", null, null, 0, false, true, entryId: entryId);
 }

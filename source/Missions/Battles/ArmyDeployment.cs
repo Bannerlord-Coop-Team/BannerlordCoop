@@ -390,7 +390,7 @@ public sealed class ArmyDeployment : IArmyDeploymentControls
         {
             foreach (var id in formation.Agents ?? Array.Empty<Guid>())
             {
-                if (!registry.TryGetAgentInfo(id, out var info) || !info.Agent.IsActive()) continue;
+                if (!registry.TryGetAgentInfo(id, out var info) || info.Agent?.IsActive() != true) continue;
                 // Filters can redistribute unassigned heroes. A newer host assignment always takes priority.
                 if (PlayerController(info.Agent) is string player && claims.Any(c => c.ControllerId == player)) continue;
                 if (formation.IsUnassigned) info.Agent.Formation = null;

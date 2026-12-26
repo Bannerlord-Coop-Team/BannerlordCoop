@@ -147,9 +147,12 @@ public class PuppetRoutApplier : IPuppetRoutApplier
         pendingRetreats.Remove(agentId);
         if (pending.AuthorityRevision < info.AuthorityRevision) return true;
 
-        if (pending.Panicked) ApplyFleeing(info.Agent);
+        var agent = info.Agent;
+        if (agent == null) return true;
+
+        if (pending.Panicked) ApplyFleeing(agent);
         // A rally ends the panic too, because the owner's next one notifies again.
-        if (pending.IsRunningAway) info.Agent.IsRunningAway = true;
+        if (pending.IsRunningAway) agent.IsRunningAway = true;
         else info.EndPanic();
         return true;
     }

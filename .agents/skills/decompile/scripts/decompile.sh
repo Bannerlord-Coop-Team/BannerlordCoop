@@ -2,81 +2,10 @@
 # Decompiles Bannerlord game types from the DLLs in the BANNERLORD_DIR game install.
 #   decompile.sh <Full.Type.Name> [out.cs]   decompile a type to a scratch file
 #   decompile.sh -l <pattern>                find a type name and its owning DLL
+# Every process start is slow under Git Bash, so loops here only use bash builtins.
 set -euo pipefail
 
 die() { echo "error: $*" >&2; exit 1; }
-
-# Finds ilspycmd on PATH or in the default dotnet global tools folder.
-find_ilspy() {
-    local c
-    for c in ilspycmd ilspycmd.exe "$HOME/.dotnet/tools/ilspycmd" "$HOME/.dotnet/tools/ilspycmd.exe"; do
-        if command -v "$c" >/dev/null 2>&1; then
-            command -v "$c"
-            return 0
-        fi
-    done
-
-    # Git Bash can run a .cmd launcher by pathname even when command -v skips it.
-    command -v cygpath >/dev/null 2>&1 || return 1
-    # Dotnet installs global tools under the Windows profile, which can differ from Git Bash's HOME.
-    c="$(cygpath -u "${USERPROFILE:-$HOME}")/.dotnet/tools/ilspycmd.cmd"
-    [ -f "$c" ] || return 1
-    printf '%s\n' "$c"
-}
-
-ILSPY=$(find_ilspy) || die "ilspycmd not found; install it with: dotnet tool install -g ilspycmd"
-
-# Converts a path for ilspycmd, which is a Windows exe under WSL and needs a Windows path there.
-tool_path() {
-    if command -v wslpath >/dev/null 2>&1; then wslpath -w "$1"; else echo "$1"; fi
-}
-
-# Converts a Windows-style path (C:\... or C:/...) to this shell's form under Git Bash or WSL.
-unix_path() {
-    case "$1" in
-        [A-Za-z]:[\\/]*) ;;
-        *) echo "$1"; return 0 ;;
-    esac
-    if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; return 0; fi
-    if command -v wslpath >/dev/null 2>&1; then wslpath -u "$1"; return 0; fi
-    echo "$1"
-}
-
-# Resolves the game's top-level bin folder from BANNERLORD_DIR, the Bannerlord install root.
-find_game_bin() {
-    [ -n "${BANNERLORD_DIR:-}" ] || die "BANNERLORD_DIR is not set; run runmefirst.cmd (Windows) or linux-only-runmefirst.sh, then restart the shell"
-    local root
-    root=$(unix_path "$BANNERLORD_DIR")
-    root="${root%/}"
-    [ -d "$root/bin/Win64_Shipping_Client" ] || die "BANNERLORD_DIR=$BANNERLORD_DIR has no bin/Win64_Shipping_Client; point it at the Bannerlord install root"
-    echo "$root/bin/Win64_Shipping_Client"
-}
-
-BIN=$(find_game_bin)
-
-# Core/campaign assemblies in the top-level bin; module assemblies (SandBox, Alley, GauntletUI)
-# live under Modules/*/bin/Win64_Shipping_Client instead.
-dlls=()
-while IFS= read -r f; do dlls+=("$f"); done < <(ls "$BIN"/TaleWorlds.*.dll "$BIN"/SandBox*.dll 2>/dev/null)
-while IFS= read -r f; do dlls+=("$f"); done < <(ls "$BIN"/../../Modules/*/bin/Win64_Shipping_Client/*.dll 2>/dev/null)
-[ ${#dlls[@]} -gt 0 ] || die "no DLLs found in $BIN"
-
-CACHE_DIR="$HOME/.cache/bannerlord-decompile"
-mkdir -p "$CACHE_DIR"
-
-# Cached `ilspycmd -l` type list per DLL; invalidated by the DLL's mtime (game updates).
-types_for() {
-    local dll="$1"
-    local base mtime cache
-    base=$(basename "$dll" .dll)
-    mtime=$(stat -c %Y "$dll" 2>/dev/null || stat -f %m "$dll")
-    cache="$CACHE_DIR/$base.types"
-    if [ ! -s "$cache" ] || [ "$(head -1 "$cache" 2>/dev/null)" != "# mtime=$mtime" ]; then
-        { echo "# mtime=$mtime"; "$ILSPY" -l cise "$(tool_path "$dll")" 2>/dev/null; } > "$cache.tmp" || true
-        mv "$cache.tmp" "$cache"
-    fi
-    echo "$cache"
-}
 
 list_mode=0
 if [ "${1:-}" = "-l" ]; then
@@ -85,42 +14,144 @@ if [ "${1:-}" = "-l" ]; then
 fi
 [ $# -ge 1 ] || die "usage: decompile.sh [-l <pattern> | <Full.Type.Name> [out.cs]]"
 
+[ -n "${BANNERLORD_DIR:-}" ] || die "BANNERLORD_DIR is not set; run runmefirst.cmd (Windows) or linux-only-runmefirst.sh, then restart the shell"
+# Git Bash opens C:/... paths as they are, only WSL needs them converted.
+ROOT="${BANNERLORD_DIR//\\//}"
+if command -v wslpath >/dev/null 2>&1; then
+    [ -d "$ROOT" ] || ROOT=$(wslpath -u "$BANNERLORD_DIR")
+    NATIVE_ROOT=$(wslpath -w "${ROOT%/}")
+else
+    NATIVE_ROOT="${ROOT%/}"
+fi
+ROOT="${ROOT%/}"
+SUB="bin/Win64_Shipping_Client"
+[ -d "$ROOT/$SUB" ] || die "BANNERLORD_DIR=$BANNERLORD_DIR has no $SUB; point it at the Bannerlord install root"
+
+# Core/campaign assemblies are in the top-level bin, module assemblies (SandBox, GauntletUI, DLCs) under Modules.
+shopt -s nullglob
+dlls=("$ROOT/$SUB"/TaleWorlds.*.dll "$ROOT/$SUB"/SandBox*.dll)
+# Without module references, enums and casts can decompile incorrectly.
+ref_args=(-r "$NATIVE_ROOT/$SUB")
+# Mods can ship stale copies of game DLLs. ModuleType can span lines (NavalDLC).
+official='<moduletype[[:space:]]+value[[:space:]]*=[[:space:]]*"official(optional)?"'
+for manifest in "$ROOT"/Modules/*/SubModule.xml; do
+    IFS= read -r -d '' xml < "$manifest" || true
+    [[ ${xml,,} =~ $official ]] || continue
+    dir="${manifest%/*}/$SUB"
+    [ -d "$dir" ] || continue
+    dlls+=("$dir"/*.dll)
+    ref_args+=(-r "$NATIVE_ROOT${dir#"$ROOT"}")
+done
+[ ${#dlls[@]} -gt 0 ] || die "no DLLs found in $ROOT/$SUB"
+mapfile -t mtimes < <(stat -c %Y "${dlls[@]}")
+
+CACHE_DIR="$HOME/.cache/bannerlord-decompile"
+ILSPY=""
+tmp=""
+trap '[ -z "$tmp" ] || rm -f "$tmp"' EXIT
+
+# Sets ILSPY from PATH or the default dotnet global tools folder.
+find_ilspy() {
+    local c
+    for c in ilspycmd ilspycmd.exe "$HOME/.dotnet/tools/ilspycmd" "$HOME/.dotnet/tools/ilspycmd.exe"; do
+        if command -v "$c" >/dev/null 2>&1; then ILSPY="$c"; return 0; fi
+    done
+    # Git Bash can run a .cmd launcher by pathname even when command -v skips it.
+    # Dotnet installs global tools under the Windows profile, which can differ from Git Bash's HOME.
+    ILSPY="${USERPROFILE:-$HOME}/.dotnet/tools/ilspycmd.cmd"
+    ILSPY="${ILSPY//\\//}"
+    [ -f "$ILSPY" ] || die "ilspycmd not found; install it with: dotnet tool install -g ilspycmd"
+}
+
+# run_ilspy <cache file> <dll> <args...>: saves the output, or nothing when ilspycmd fails or prints nothing.
+# Still succeeds when a parallel run already filled the cache file.
+run_ilspy() {
+    local file="$1" dll="$2"
+    shift 2
+    [ -d "${file%/*}" ] || mkdir -p "${file%/*}"
+    tmp="$file.$$.tmp"
+    if "$ILSPY" "$NATIVE_ROOT${dll#"$ROOT"}" "$@" "${ref_args[@]}" > "$tmp" &&
+        [ -s "$tmp" ] && mv -f "$tmp" "$file"; then
+        tmp=""
+        return 0
+    fi
+    rm -f "$tmp"
+    tmp=""
+    [ -s "$file" ]
+}
+
+# Sets entry to the cache folder of dlls[$1], one per full path and date, and fills its type list when missing.
+load_types() {
+    entry="$CACHE_DIR/${dlls[$1]//[^A-Za-z0-9._-]/_}/${mtimes[$1]}"
+    [ -s "$entry/types" ] && return 0
+    [ -n "$ILSPY" ] || find_ilspy
+    run_ilspy "$entry/types" "${dlls[$1]}" -l cise 2>/dev/null
+}
+
 if [ "$list_mode" = 1 ]; then
-    pattern="$1"
-    found=0
-    for dll in "${dlls[@]}"; do
-        cache=$(types_for "$dll")
-        # ilspycmd lists one FQN per line; nested types appear as Outer/Inner
-        if grep -i -- "$pattern" "$cache" | grep -v '^#'; then
-            echo "    <- $(basename "$dll")"
-            found=1
+    lists=()
+    declare -A dll_of
+    for i in "${!dlls[@]}"; do
+        if load_types "$i"; then
+            lists+=("$entry/types")
+            dll_of["$entry/types"]="${dlls[i]}"
         fi
     done
-    [ "$found" = 1 ] || die "no type matching '$pattern'"
+    [ ${#lists[@]} -gt 0 ] || die "ilspycmd could not list any DLL in $ROOT"
+    mapfile -t hits < <(grep -il -- "$1" "${lists[@]}")
+    [ ${#hits[@]} -gt 0 ] || die "no type matching '$1'"
+    for hit in "${hits[@]}"; do
+        grep -i -- "$1" "$hit"
+        echo "    <- ${dll_of[$hit]#"$ROOT/"}"
+    done
     exit 0
 fi
 
-fqn="$1"
-out="${2:-}"
-# Normalize nested-type separator: cache lists use '/'
-fqn_norm="${fqn//+//}"
+# -l prints "<Kind> <Full.Name>" (possibly CRLF), with Outer.Inner in 10.1 and Outer+Inner in 11.3.
+# Dots in the input denote namespaces. Use / or + to mark nesting for -t when the list is ambiguous.
+fqn="${1//\//+}"
+listed="${fqn//+/.}"
+
+# DLLs named after the type's namespace first, longest name first, then the rest in order.
+order=()
+declare -A seen
+prefix="$fqn"
+while [[ "$prefix" == *[.+]* ]]; do
+    prefix="${prefix%[.+]*}"
+    for i in "${!dlls[@]}"; do
+        if [ "${dlls[i]##*/}" = "$prefix.dll" ]; then
+            order+=("$i")
+            seen[$i]=1
+        fi
+    done
+done
+for i in "${!dlls[@]}"; do
+    [[ ${seen[$i]:-} ]] || order+=("$i")
+done
 
 owner=""
-for dll in "${dlls[@]}"; do
-    cache=$(types_for "$dll")
-    if grep -Fq -- "$fqn_norm" "$cache"; then
-        owner="$dll"
+any_listed=0
+for i in "${order[@]}"; do
+    load_types "$i" || continue
+    any_listed=1
+    IFS= read -r -d '' types < "$entry/types" || true
+    if [[ "$types" == *" $fqn"[$'\r\n']* || "$types" == *" $listed"[$'\r\n']* ]]; then
+        owner="${dlls[i]}"
+        owner_entry="$entry"
         break
     fi
 done
-if [ -z "$owner" ]; then
-    echo "error: exact type '$fqn' not found; try: decompile.sh -l $(basename "${fqn##*.}")" >&2
-    exit 1
+[ "$any_listed" = 1 ] || die "ilspycmd could not list any DLL in $ROOT"
+[ -n "$owner" ] || die "exact type '$1' not found; try: decompile.sh -l ${1##*[./+]}"
+
+short="${1##*.}"
+short="${short//[\/+]/_}"
+out="${2:-/tmp/$short.cs}"
+saved="$owner_entry/$fqn.cs"
+if [ ! -s "$saved" ]; then
+    [ -n "$ILSPY" ] || find_ilspy
+    run_ilspy "$saved" "$owner" -t "$fqn" || die "ilspycmd failed for $1 in ${owner#"$ROOT/"}"
 fi
-
-short="${fqn##*.}"
-short="${short//\//_}"
-[ -n "$out" ] || out="/tmp/$short.cs"
-
-"$ILSPY" "$(tool_path "$owner")" -t "$fqn" > "$out" || die "ilspycmd failed for $fqn in $(basename "$owner")"
-echo "$out ($(wc -l < "$out") lines, from $(basename "$owner"))"
+cp "$saved" "$out"
+mapfile -t lines < "$out"
+echo "$out (${#lines[@]} lines, from ${owner#"$ROOT/"})"
