@@ -85,6 +85,7 @@ namespace Coop.IntegrationTests.Serialization
                 ShowPlayerNameplates = true,
                 PlayerWoundedBattleEntry = false,
                 BlockAiWarDeclarationsOnOfflinePlayers = true,
+                BlockAiDiplomacyOnOfflinePlayers = true,
                 ClansAfterKingdomDestruction = ClansAfterKingdomDestructionMode.KeepClans,
                 PreferredBattleHosts = new List<string> { "76561198000000002", "76561198000000001" },
                 PvpBlockLeave = true,
@@ -115,6 +116,7 @@ namespace Coop.IntegrationTests.Serialization
             Assert.True(copy.EnablePlayerExecutions);
             Assert.False(copy.PlayerWoundedBattleEntry);
             Assert.True(copy.BlockAiWarDeclarationsOnOfflinePlayers);
+            Assert.True(copy.BlockAiDiplomacyOnOfflinePlayers);
             Assert.Equal(ClansAfterKingdomDestructionMode.KeepClans, copy.ClansAfterKingdomDestruction);
             Assert.Equal(new[] { "76561198000000002", "76561198000000001" }, copy.PreferredBattleHosts);
             Assert.True(copy.PvpBlockLeave);
@@ -183,6 +185,7 @@ namespace Coop.IntegrationTests.Serialization
             CoopClansEnabled = false,
             VoiceEnabled = false,
             BlockAiWarDeclarationsOnOfflinePlayers = false,
+            BlockAiDiplomacyOnOfflinePlayers = false,
             ClansAfterKingdomDestruction = ClansAfterKingdomDestructionMode.Vanilla,
             PreferredBattleHosts = new List<string>(),
         });
@@ -218,6 +221,7 @@ namespace Coop.IntegrationTests.Serialization
             Assert.False(copy.CoopClansEnabled);
             Assert.False(copy.VoiceEnabled);
             Assert.False(copy.BlockAiWarDeclarationsOnOfflinePlayers);
+            Assert.False(copy.BlockAiDiplomacyOnOfflinePlayers);
             Assert.Equal(ClansAfterKingdomDestructionMode.Vanilla, copy.ClansAfterKingdomDestruction);
             // An empty list is not sent, so it arrives null; readers treat null as empty.
             Assert.True(copy.PreferredBattleHosts is null or { Count: 0 });
