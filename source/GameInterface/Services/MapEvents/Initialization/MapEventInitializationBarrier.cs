@@ -6,6 +6,7 @@ using Common.Network.Coalescing;
 using Common.Util;
 using GameInterface.Services.GuantletMapEventVisuals;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MobileParties.Patches;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.SiegeEvents;
@@ -207,9 +208,12 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         Logger.Error("Aborting MapEvent {MapEventId}: destroying its graph on the server and every notified client",
             objectManager.TryGetId(mapEvent, out var id) ? id : "<unregistered>");
         DestroyGraph(mapEvent);
-        // Its parties are let go without leaving it, and only leaving ends their records.
-        if (practiceBattles.IsPractice(mapEvent))
-            foreach (var mapEventParty in state.Owned.OfType<MapEventParty>()) practiceBattleHealth.Forget(mapEventParty.Party);
+        // Its parties are let go without leaving it, and only leaving ends their records and the pause.
+        foreach (var mapEventParty in state.Owned.OfType<MapEventParty>())
+        {
+            if (practiceBattles.IsPractice(mapEvent)) practiceBattleHealth.Forget(mapEventParty.Party);
+            PartyOccupancyPatches.Announce(mapEventParty.Party?.MobileParty);
+        }
         if (notified) network.SendAll(new NetworkMapEventInitialized(handle, true));
     }
 

@@ -1,4 +1,7 @@
+using Coop.Core.Server.Services.Time.Messages;
 using GameInterface.CoopSessionData;
+using GameInterface.Services.Heroes.Enum;
+using GameInterface.Services.Heroes.Interaces;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
@@ -29,6 +32,7 @@ public partial class PlayerPartyPracticeTests
         RequestInteraction(client1, initiatorPartyId, responderPartyId);
         var sessionId = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionStarted>().Single().SessionId;
         SubmitOption(client1, sessionId, initiatorPartyId, PlayerPartyInteractionOption.PracticeBattle);
+        SetServerTime(TimeControlEnum.Play_1x);
         Server.NetworkSentMessages.Clear();
 
         using (new FailingStart(step))
@@ -45,10 +49,20 @@ public partial class PlayerPartyPracticeTests
             Assert.Null(Server.GetRegisteredObject<MobileParty>(followerId).MapEvent);
             Assert.Empty(Campaign.Current.MapEventManager.MapEvents);
             Assert.Empty(Server.Resolve<ICoopSessionProvider>().CoopSession.PracticeBattleData.PartyHealth);
+            // Both players were busy for a moment, which pauses the game and blocks fast forward.
+            Assert.Equal(TimeControlEnum.Play_1x, Server.Resolve<ITimeControlInterface>().GetTimeControl());
         });
+        Assert.Equal(0, Server.NetworkSentMessages.GetMessages<NetworkMapEventLockChanged>().Last().PlayersInMapEvent);
         // Nothing of the failed start is in the way of the next one.
         StartPracticeBattle(players);
     }
+
+    private void SetServerTime(TimeControlEnum mode) => Server.Call(() =>
+    {
+        var time = Server.Resolve<ITimeControlInterface>();
+        time.ServerSetTimeControl(mode);
+        Assert.Equal(mode, time.GetTimeControl());
+    });
 
     /// <summary>Makes the server fail one step of creating a battle, and stops an end that would go on forever.</summary>
     private sealed class FailingStart : IDisposable
