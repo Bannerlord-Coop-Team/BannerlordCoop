@@ -92,7 +92,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
     private static ILogger Logger => LogManager.GetLogger<MapTimeTrackerInterface>();
 
     // The client slows from the lead band on and stops SlowdownLeadRangeSeconds past it, at the pause lead.
-    // Doubles, so a lead of exactly the pause lead isn't rounded past it.
+    // Doubles: 0.35f and 0.7f are a little too small, so a join at exactly the pause lead would always be refused.
     private const double ClientLeadBandSeconds = 0.35d;
     private const double SlowdownLeadRangeSeconds = 0.7d;
     internal const float MaximumJoinBaselineDelaySeconds = 2f;
