@@ -144,6 +144,19 @@ public class ReinforcementFielder : IReinforcementFielder
         {
             if (!deployment.IsCommitted) return;
 
+            // A return clears the shared queue even if the party is granted back before the next tick.
+            // Release its id before queuing that grant, including when the side has no free slots.
+            foreach (var parties in recoveryParties)
+            {
+                for (int i = parties.Count - 1; i >= 0; i--)
+                {
+                    var recovery = parties[i];
+                    if (recovery.Origins.Count > 0 && recovery.Supplier.ContainsParty(recovery.PartyId)) continue;
+                    recoveryPartyIds.Remove(recovery.PartyId);
+                    parties.RemoveAt(i);
+                }
+            }
+
             if (!checkedReturningReserve)
             {
                 QueueReturningReserve();
@@ -390,8 +403,8 @@ public class ReinforcementFielder : IReinforcementFielder
         int defenderOwnedTarget = defenderSupplier.OwnedShareOf(targets.Defenders);
         int attackerOwnedTarget = attackerSupplier.OwnedShareOf(targets.Attackers);
 
-        CountActiveOwnedHumans(out var activeOwnedDefenders, out var activeOwnedAttackers);
-        CountActiveHumans(out var activeDefenders, out var activeAttackers);
+        CountActiveHumans(defenderSupplier, attackerSupplier, out var activeDefenders, out var activeAttackers,
+            out var activeOwnedDefenders, out var activeOwnedAttackers);
         // One room serves both sides: the side targets sum to at most battleSize, so it only limits a side whose opponent is over target.
         int battleSizeRoom = agentBudget.RemainingBattleSizeSlots(mission, battleSize);
         var joinedFormations = new Dictionary<Formation, bool>();
@@ -417,31 +430,28 @@ public class ReinforcementFielder : IReinforcementFielder
             actionCounts[(int)JoinedFormationAction.ChargeWithoutDelegating]);
     }
 
-    private void CountActiveOwnedHumans(out int defenders, out int attackers)
+    // The host can still control a returner's earlier troops. They occupy the returner's share even
+    // while an ally's deployment is hidden and the side appears to have room.
+    private static void CountActiveHumans(CoopTroopSupplier defenderSupplier, CoopTroopSupplier attackerSupplier,
+        out int defenders, out int attackers, out int ownedDefenders, out int ownedAttackers)
     {
-        defenders = 0;
-        attackers = 0;
-        foreach (var info in coopMissionComponent.AgentRegistry.GetAgents(session.OwnControllerId))
-        {
-            var agent = info.Agent;
-            if (agent == null || !agent.IsActive() || !agent.IsHuman) continue;
-
-            var side = agent.Team?.Side ?? BattleSideEnum.None;
-            if (side == BattleSideEnum.Defender) defenders++;
-            else if (side == BattleSideEnum.Attacker) attackers++;
-        }
-    }
-
-    private static void CountActiveHumans(out int defenders, out int attackers)
-    {
-        defenders = 0;
-        attackers = 0;
+        defenders = ownedDefenders = 0;
+        attackers = ownedAttackers = 0;
         foreach (var agent in Mission.Current.Agents)
         {
             if (agent == null || !agent.IsActive() || !agent.IsHuman) continue;
             var side = agent.Team?.Side ?? BattleSideEnum.None;
-            if (side == BattleSideEnum.Defender) defenders++;
-            else if (side == BattleSideEnum.Attacker) attackers++;
+            var partyId = (agent.Origin as CoopAgentOrigin)?.MapEventPartyId;
+            if (side == BattleSideEnum.Defender)
+            {
+                defenders++;
+                if (defenderSupplier.ContainsParty(partyId)) ownedDefenders++;
+            }
+            else if (side == BattleSideEnum.Attacker)
+            {
+                attackers++;
+                if (attackerSupplier.ContainsParty(partyId)) ownedAttackers++;
+            }
         }
     }
 
@@ -472,11 +482,6 @@ public class ReinforcementFielder : IReinforcementFielder
 
             int index = recoveryCursors[sideIndex];
             var recovery = parties[index];
-            if (!recovery.Supplier.ContainsParty(recovery.PartyId))
-            {
-                recovery.Origins.Clear();
-                Logger.Information("[BattleSync] Cancelled migration recovery for party {Party}; it left this host's reserve scope", recovery.PartyId);
-            }
 
             // BR-110: stop at the engine agent limit, sized to the next origin's slots (mounted = 2); the
             // recovery queues persist, so the next Tick resumes fielding as removals free capacity. An empty
