@@ -74,6 +74,8 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
             broker,
             network,
             missionManager,
+            new BattleJoinLedger(),
+            Mock.Of<IBattleMissionClaim>(),
             objectManager.Object,
             playerManager,
             hostRegistry.Object,
@@ -148,7 +150,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         // The fifth attempt comes from a cancelled join while the fourth one's retry is still queued.
         var joinerPeer = RegisterPlayer(JoinerControllerId, "127.0.0.4");
         var reservationId = Guid.NewGuid();
-        Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, reservationId, entersMission: true));
+        Publish(this, new BattleJoinAccepted(MapEventId, JoinerControllerId, reservationId, joinerPeer, entersMission: true));
         Publish(this, new BattleJoinCancelled(MapEventId, JoinerControllerId, reservationId));
         Assert.Equal(5, finalizeAttempts);
 
@@ -158,7 +160,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Assert.Equal(5, finalizeAttempts);
         // A battle event past the cap still tries once, but nothing queues another retry.
         var lateReservationId = Guid.NewGuid();
-        Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, lateReservationId, entersMission: true));
+        Publish(this, new BattleJoinAccepted(MapEventId, JoinerControllerId, lateReservationId, joinerPeer, entersMission: true));
         Publish(this, new BattleJoinCancelled(MapEventId, JoinerControllerId, lateReservationId));
         Assert.Equal(6, finalizeAttempts);
         for (int tick = 0; tick < 10; tick++)
@@ -249,7 +251,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         SetAssignment(keptAfterResult: false);
         Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
         var joinerPeer = RegisterPlayer(JoinerControllerId, "127.0.0.4");
-        Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, Guid.NewGuid(), entersMission: true));
+        Publish(this, new BattleJoinAccepted(MapEventId, JoinerControllerId, Guid.NewGuid(), joinerPeer, entersMission: true));
         Retreats(leaderPeer, LeaderControllerId);
         Retreats(hostPeer, HostControllerId);
         return joinerPeer;

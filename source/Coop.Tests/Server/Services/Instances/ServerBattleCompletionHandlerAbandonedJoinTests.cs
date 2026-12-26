@@ -78,6 +78,8 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
             broker,
             Mock.Of<INetwork>(),
             missionManager,
+            new BattleJoinLedger(),
+            Mock.Of<IBattleMissionClaim>(),
             Mock.Of<IObjectManager>(),
             playerManager,
             hostRegistry.Object,
@@ -182,7 +184,7 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
     private void Reserve(NetPeer peer, out Guid reservationId)
     {
         reservationId = Guid.NewGuid();
-        Publish(peer, new BattleJoinAccepted(MapEventId, JoinerControllerId, reservationId, entersMission: true));
+        Publish(this, new BattleJoinAccepted(MapEventId, JoinerControllerId, reservationId, peer, entersMission: true));
     }
 
     // Registers a connected player for the controller and returns its peer.

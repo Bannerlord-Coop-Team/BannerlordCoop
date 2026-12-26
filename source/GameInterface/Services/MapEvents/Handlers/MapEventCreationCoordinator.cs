@@ -200,11 +200,12 @@ internal class MapEventCreationCoordinator : IHandler
                 {
                     reservedControllerId = player.ControllerId;
                     messageBroker.Publish(
-                        requestingPeer,
+                        this,
                         new BattleJoinAccepted(
                             request.ExpectedMapEventId,
                             reservedControllerId,
                             reservationId,
+                            requestingPeer,
                             entersMission: false));
                 }
 

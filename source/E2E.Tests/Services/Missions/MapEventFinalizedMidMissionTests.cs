@@ -362,8 +362,8 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         Server.Call(() =>
         {
             Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, joiner.NetPeer);
-            Server.Resolve<IMessageBroker>().Publish(joiner.NetPeer,
-                new BattleJoinAccepted(mapEventId, controllerId, Guid.NewGuid(), entersMission: true));
+            Server.Resolve<IMessageBroker>().Publish(this,
+                new BattleJoinAccepted(mapEventId, controllerId, Guid.NewGuid(), joiner.NetPeer, entersMission: true));
         });
     }
 

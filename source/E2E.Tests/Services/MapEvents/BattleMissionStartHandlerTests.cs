@@ -247,7 +247,6 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         SeedPartyTroopOnAll(nonInitiatingPartyId, troopId, 3);
         var client = Clients.Last();
-        var missionInitializerResolver = new RecordingMissionInitializerResolver();
         var battleLauncher = new Mock<ICoopFieldBattleLauncher>();
         var hideoutLauncher = new Mock<ICoopHideoutMissionLauncher>();
         MissionInitializerRecord openedInitializer = default;
@@ -287,14 +286,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
             Assert.NotSame(clientBattle, PlayerEncounter.Battle);
 
             using var messageBroker = new MessageBroker();
-            using var handler = new BattleMissionStartHandler(
-                messageBroker,
-                client.ObjectManager,
-                client.Resolve<IPlayerManager>(),
-                client.Resolve<INetwork>(),
-                client.Resolve<IMapEventLogger>(),
-                missionInitializerResolver,
-                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
+            using var handler = new BattleMissionOpenHandler(messageBroker, client.ObjectManager);
 
             try
             {
@@ -311,10 +303,8 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                     mapEvent.MapEventId, missionInitializer, mapEvent.AttackerPartyId,
                     mapEvent.AttackerPartyId, isHideout, isDirectAssault));
 
-                Assert.Equal(0, missionInitializerResolver.CallCount);
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
 
-                Assert.Equal(0, missionInitializerResolver.CallCount);
                 Assert.Equal("battle_terrain_030", openedInitializer.SceneName);
                 Assert.Equal(7, openedInitializer.TerrainType);
                 Assert.Equal(1234, openedInitializer.RandomTerrainSeed);
@@ -444,7 +434,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                     settlement.LocationComplex));
 
                 if (hasCurrentEncounter)
-                    BattleMissionStartHandler.InitializePlayerEncounter(battle);
+                    BattleMissionOpenHandler.InitializePlayerEncounter(battle);
                 var existingEncounter = PlayerEncounter.Current;
 
                 launcher.Setup(l => l.OpenCoopSiegeBattle(It.IsAny<MissionInitializerRecord>(),
@@ -462,9 +452,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                     });
 
                 using var messageBroker = new MessageBroker();
-                using var handler = new BattleMissionStartHandler(messageBroker, client.ObjectManager,
-                    client.Resolve<IPlayerManager>(), client.Resolve<INetwork>(),
-                    client.Resolve<IMapEventLogger>(), new RecordingMissionInitializerResolver(), null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
+                using var handler = new BattleMissionOpenHandler(messageBroker, client.ObjectManager);
                 ContainerProvider.SetContainer(launcherScope);
                 messageBroker.Publish(this, new NetworkStartSiegeMission(mapEvent.MapEventId, 0,
                     new[] { 1f, 1f }, Array.Empty<SiegeEngineState>(), Array.Empty<SiegeEngineState>(),
@@ -506,7 +494,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
 
             try
             {
-                BattleMissionStartHandler.InitializePlayerEncounter(clientBattle);
+                BattleMissionOpenHandler.InitializePlayerEncounter(clientBattle);
 
                 Assert.Same(existingEncounter, PlayerEncounter.Current);
                 Assert.False(PlayerEncounter.Current.FirstInit);
@@ -524,7 +512,6 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         var mapEvent = CreateServerMapEvent();
         var outsiderPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         var client = Clients.First();
-        var missionInitializerResolver = new RecordingMissionInitializerResolver();
 
         client.Call(() =>
         {
@@ -540,14 +527,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 Assert.DoesNotContain(clientBattle.AttackerSide.Parties, party => party.Party == outsiderParty.Party);
 
                 using var messageBroker = new MessageBroker();
-                using var handler = new BattleMissionStartHandler(
-                    messageBroker,
-                    client.ObjectManager,
-                    client.Resolve<IPlayerManager>(),
-                    client.Resolve<INetwork>(),
-                    client.Resolve<IMapEventLogger>(),
-                    missionInitializerResolver,
-                    null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
+                using var handler = new BattleMissionOpenHandler(messageBroker, client.ObjectManager);
 
                 messageBroker.Publish(this, new NetworkStartAttackMission(
                     mapEvent.MapEventId,
@@ -555,7 +535,6 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                     mapEvent.AttackerPartyId, woundedEntryPartyId: mapEvent.AttackerPartyId));
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
 
-                Assert.Equal(0, missionInitializerResolver.CallCount);
                 Assert.Null(PlayerEncounter.Current);
             }
             finally
@@ -565,17 +544,5 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 Campaign.Current.PlayerEncounter = null;
             }
         });
-    }
-
-    private sealed class RecordingMissionInitializerResolver : IBattleMissionInitializerResolver
-    {
-        public int CallCount { get; private set; }
-
-        public MissionInitializerRecord Create(MapEvent mapEvent, int randomTerrainSeed,
-            AtmosphereInfo atmosphereOnCampaign)
-        {
-            CallCount++;
-            return default;
-        }
     }
 }

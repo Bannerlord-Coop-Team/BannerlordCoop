@@ -89,6 +89,8 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
             broker,
             Mock.Of<INetwork>(),
             missionManager,
+            new BattleJoinLedger(),
+            Mock.Of<IBattleMissionClaim>(),
             Mock.Of<IObjectManager>(),
             playerManager,
             hostRegistry.Object,
@@ -222,7 +224,7 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
     private Guid Reserve(NetPeer peer, string mapEventId, string controllerId, bool entersMission = true)
     {
         var reservationId = Guid.NewGuid();
-        broker.Publish(peer, new BattleJoinAccepted(mapEventId, controllerId, reservationId, entersMission));
+        broker.Publish(this, new BattleJoinAccepted(mapEventId, controllerId, reservationId, peer, entersMission));
         Drain();
         return reservationId;
     }

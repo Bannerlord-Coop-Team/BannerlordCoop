@@ -142,8 +142,8 @@ public class BattleSimulationCompletionTests : MapEventTestBase
             {
                 var broker = Server.Resolve<IMessageBroker>();
                 Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero;
-                broker.Publish(Clients.Last().NetPeer,
-                    new BattleJoinAccepted(context.MapEventId, "joiner", Guid.NewGuid(), entersMission: false));
+                broker.Publish(this,
+                    new BattleJoinAccepted(context.MapEventId, "joiner", Guid.NewGuid(), Clients.Last().NetPeer, entersMission: false));
                 broker.Publish(this, new SideLeaderFinalizeRefused(context.MapEventId, Stopwatch.GetTimestamp()));
                 StartAcceptedSimulation(client, context, joinerPartyId);
 
@@ -192,6 +192,9 @@ public class BattleSimulationCompletionTests : MapEventTestBase
             broker.Publish(this, new SideLeaderFinalizeRefused(context.MapEventId, Stopwatch.GetTimestamp()));
             broker.Publish(this, new PlayerDisconnected(client.NetPeer, default));
             Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleSimulationCancelled>());
+            Assert.Equal((int)BattleStartMode.Unclaimed,
+                Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>().Last().Mode);
+            Assert.False(ServerBattleModeArbiter.IsClaimed(context.MapEventId));
         }, undecidedRounds);
         // Other handlers queue their own disconnect cleanup; none of it applies the refusal.
         Server.PumpGameThread();

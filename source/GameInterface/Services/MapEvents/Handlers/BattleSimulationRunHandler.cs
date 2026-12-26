@@ -11,6 +11,7 @@ using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MapEventSides.Messages;
+using GameInterface.Services.Missions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
@@ -27,6 +28,7 @@ using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.MapEvents.Handlers;
 
@@ -58,6 +60,8 @@ internal class BattleSimulationRunHandler : IHandler
     private readonly IPlayerManager playerManager;
     private readonly IRetreatedMapEventPartyTracker retreatedPartyTracker;
     private readonly IOrderAttackRule orderAttackRule;
+    private readonly IBattleMissionClaim missionClaim;
+    private readonly IMissionMembershipRegistry missionMembership;
 
     private sealed class ActiveSimulation
     {
@@ -70,6 +74,7 @@ internal class BattleSimulationRunHandler : IHandler
     private readonly Dictionary<string, ActiveSimulation> activeSimulations = new();
     private readonly object simLock = new();
 
+    // Missions are server only, so the client container has no membership registry.
     public BattleSimulationRunHandler(
         IMessageBroker messageBroker,
         INetwork network,
@@ -77,7 +82,9 @@ internal class BattleSimulationRunHandler : IHandler
         IMapEventLogger mapEventLogger,
         IPlayerManager playerManager,
         IRetreatedMapEventPartyTracker retreatedPartyTracker,
-        IOrderAttackRule orderAttackRule)
+        IOrderAttackRule orderAttackRule,
+        IBattleMissionClaim missionClaim,
+        IMissionMembershipRegistry missionMembership = null)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -86,6 +93,8 @@ internal class BattleSimulationRunHandler : IHandler
         this.playerManager = playerManager;
         this.retreatedPartyTracker = retreatedPartyTracker;
         this.orderAttackRule = orderAttackRule;
+        this.missionClaim = missionClaim;
+        this.missionMembership = missionMembership;
 
         messageBroker.Subscribe<RequestAdvanceBattleSimulation>(Handle_RequestAdvanceBattleSimulation);
         messageBroker.Subscribe<RequestCancelBattleSimulation>(Handle_RequestCancelBattleSimulation);
@@ -287,7 +296,7 @@ internal class BattleSimulationRunHandler : IHandler
             var releasedClaim = CancelSimulationSession(mapEventId, simulation);
             // only the cancel that released the claim owns the retreat, so a repeated cancel does nothing
             if (releasedClaim)
-                LeaveOrFinalizeCancelledSimulation(requestingPeer, simulation.MapEvent);
+                LeaveOrFinalizeCancelledSimulation(requestingPeer, mapEventId, simulation.MapEvent);
             mapEventLogger.DebugMapEvent(simulation.MapEvent, "Battle simulation cancelled by initiating client");
         }, context: nameof(Handle_NetworkCancelBattleSimulation));
     }
@@ -800,6 +809,10 @@ internal class BattleSimulationRunHandler : IHandler
             if (PlayerEncounter.CurrentBattleSimulation != null)
                 return;
 
+            // A player fighting in the battle's mission keeps fighting; the window's setup would reset their battle.
+            if (MissionState.Current != null || Mission.Current != null)
+                return;
+
             CloseEncounterMenuBehindSimulation();
 
             var mapState = Game.Current.GameStateManager.LastOrDefault<MapState>();
@@ -956,23 +969,25 @@ internal class BattleSimulationRunHandler : IHandler
         network.SendAll(new NetworkBattleSimulationFinished(mapEventId));
     }
 
-    // A simulation leader ends the event while a joiner only removes its own party.
-    private void LeaveOrFinalizeCancelledSimulation(NetPeer requester, MapEvent mapEvent)
+    // A simulation leader ends the event while a joiner only removes its own party. A leader whose teammate fights in the
+    // mission stays at the encounter menu, because ending the event would end that fight.
+    private void LeaveOrFinalizeCancelledSimulation(NetPeer requester, string mapEventId, MapEvent mapEvent)
     {
         if (!playerManager.TryGetPlayer(requester, out var player) ||
             !objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party) ||
             party.MapEvent != mapEvent)
             return;
 
-        if (party.Party.LeadsItsMapEventSide())
-            messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
-        else
+        if (!party.Party.LeadsItsMapEventSide())
             messageBroker.Publish(requester, new PlayerLeaveBattleAttempted(party.Party));
+        else if (!ServerBattleModeArbiter.IsMissionClaimed(mapEventId))
+            messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
     }
 
     /// <summary>
     /// [Server, main thread] End an unfinished session; when this call released the simulation claim,
-    /// tell every client it was cancelled. True when the claim was released here.
+    /// tell every client it was cancelled. A player who got into the mission meanwhile has the battle from then on
+    /// (BR-003). True when the claim was released here.
     /// </summary>
     private bool CancelSimulationSession(string mapEventId, ActiveSimulation sim)
     {
@@ -985,7 +1000,10 @@ internal class BattleSimulationRunHandler : IHandler
             return false;
 
         network.SendAll(new NetworkBattleSimulationCancelled(mapEventId));
-        network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
+        if (missionMembership?.IsInstanceOccupied(mapEventId) == true)
+            missionClaim.TryRetake(mapEventId);
+        else
+            network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
         return true;
     }
 

@@ -95,6 +95,8 @@ public class ServerBattleCompletionHandlerRecoveryTests : IDisposable
             broker,
             Mock.Of<INetwork>(),
             missionManager,
+            new BattleJoinLedger(),
+            Mock.Of<IBattleMissionClaim>(),
             objectManager.Object,
             playerManager.Object,
             hostRegistry.Object,

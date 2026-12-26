@@ -139,7 +139,7 @@ internal sealed class HideoutRaidHandler : IHandler
             return;
         }
 
-        BattleMissionStartHandler.InitializePlayerEncounter(mapEvent);
+        BattleMissionOpenHandler.InitializePlayerEncounter(mapEvent);
         GameMenu.SwitchToMenu("hideout_place");
         if (!ContainerProvider.TryResolve<BattleStartCoordinator>(out var coordinator) ||
             !objectManager.TryGetIdWithLogging(MobileParty.MainParty, out var partyId) ||

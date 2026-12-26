@@ -1,0 +1,89 @@
+﻿using LiteNetLib;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Coop.Core.Server.Services.Instances;
+
+/// <summary>[Server] The joins of every battle whose player hasn't entered its mission yet. Used on the game thread only.</summary>
+public interface IBattleJoinLedger
+{
+    void AddJoin(PendingJoin join);
+
+    bool HasJoins(string instanceId);
+
+    /// <summary>Whether a player the server sends into the battle's mission hasn't entered it yet.</summary>
+    bool IsAnyoneLoading(string instanceId);
+
+    List<NetPeer> GetJoiningPeers(string instanceId);
+
+    /// <summary>Removes one of the player's joins for the battle, or all of them without a reservation id.</summary>
+    void RemoveJoins(string instanceId, string controllerId, Guid reservationId = default);
+
+    /// <summary>Removes the joins that a refused open of this peer ends and returns how many those were.</summary>
+    int RemoveRefusedJoins(string instanceId, string controllerId, NetPeer peer);
+
+    /// <summary>Removes and returns every join made through this peer.</summary>
+    List<PendingJoin> RemoveJoinsOf(NetPeer peer);
+
+    /// <summary>Removes and returns the joins that ran out by <paramref name="now"/>.</summary>
+    List<PendingJoin> RemoveExpiredJoins(DateTime now);
+
+    void ForgetJoins(string instanceId);
+}
+
+/// <inheritdoc cref="IBattleJoinLedger"/>
+public class BattleJoinLedger : IBattleJoinLedger
+{
+    // In the order the server accepted them.
+    private readonly List<PendingJoin> pendingJoins = new();
+
+    public void AddJoin(PendingJoin join) => pendingJoins.Add(join);
+
+    public bool HasJoins(string instanceId) => pendingJoins.Any(join => join.InstanceId == instanceId);
+
+    // A player who joined the battle but still stands in the encounter menu is pending without loading.
+    public bool IsAnyoneLoading(string instanceId) =>
+        pendingJoins.Any(join => join.InstanceId == instanceId && join.EntersMission);
+
+    public List<NetPeer> GetJoiningPeers(string instanceId) =>
+        pendingJoins.Where(join => join.InstanceId == instanceId).Select(join => join.Peer).ToList();
+
+    public void RemoveJoins(string instanceId, string controllerId, Guid reservationId = default) =>
+        RemoveWhere(join => join.InstanceId == instanceId && join.ControllerId == controllerId &&
+            (reservationId == Guid.Empty || join.ReservationId == reservationId));
+
+    // Only joins made through the sending peer, so a refusal never releases a join another connection holds.
+    // A refusal answers one start, so it takes back at most the oldest one: a newer start may still load.
+    public int RemoveRefusedJoins(string instanceId, string controllerId, NetPeer peer)
+    {
+        var ownJoins = pendingJoins
+            .Where(join => join.InstanceId == instanceId && join.ControllerId == controllerId && ReferenceEquals(join.Peer, peer))
+            .ToList();
+        var refused = ownJoins.Where(join => !join.EntersMission)
+            .Concat(ownJoins.Where(join => join.EntersMission).Take(1))
+            .ToList();
+        foreach (var join in refused)
+            pendingJoins.Remove(join);
+
+        return refused.Count;
+    }
+
+    public List<PendingJoin> RemoveJoinsOf(NetPeer peer) => RemoveWhere(join => ReferenceEquals(join.Peer, peer));
+
+    public List<PendingJoin> RemoveExpiredJoins(DateTime now) => RemoveWhere(join => now >= join.ExpiresUtc);
+
+    public void ForgetJoins(string instanceId) => RemoveWhere(join => join.InstanceId == instanceId);
+
+    private List<PendingJoin> RemoveWhere(Predicate<PendingJoin> match)
+    {
+        var removed = pendingJoins.FindAll(match);
+        pendingJoins.RemoveAll(match);
+        return removed;
+    }
+}
+
+/// <summary>An accepted join whose player hasn't entered the mission yet. One who only joined the battle still stands in the
+/// encounter menu and isn't loading into it.</summary>
+public record struct PendingJoin(string InstanceId, string ControllerId, Guid ReservationId, NetPeer Peer,
+    DateTime ExpiresUtc, bool EntersMission);

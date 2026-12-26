@@ -36,6 +36,8 @@ public class ServerBattleCompletionHandlerKeptHostTests : IDisposable
             broker,
             Mock.Of<INetwork>(),
             missionManager.Object,
+            new BattleJoinLedger(),
+            Mock.Of<IBattleMissionClaim>(),
             Mock.Of<IObjectManager>(),
             Mock.Of<IPlayerManager>(),
             hostRegistry.Object,

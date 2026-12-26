@@ -48,8 +48,8 @@ public class FieldBattleOpenRefusedTests : MissionTestEnvironment
 
         // The mission start reserved a join for the refusing player, so the host's result waits for them.
         Server.Call(() => Server.Resolve<IMessageBroker>().Publish(
-            refusing.NetPeer,
-            new BattleJoinAccepted(mapEventId, RefusingController, Guid.NewGuid(), entersMission: true)));
+            this,
+            new BattleJoinAccepted(mapEventId, RefusingController, Guid.NewGuid(), refusing.NetPeer, entersMission: true)));
         SendResult(host, mapEventId, BattleState.AttackerVictory);
         AssertMapEventPresent(mapEventId);
 
@@ -79,8 +79,8 @@ public class FieldBattleOpenRefusedTests : MissionTestEnvironment
         EnterBattleWithMembership(host, HostController, mapEventId);
 
         Server.Call(() => Server.Resolve<IMessageBroker>().Publish(
-            refusing.NetPeer,
-            new BattleJoinAccepted(mapEventId, RefusingController, Guid.NewGuid(), entersMission: true)));
+            this,
+            new BattleJoinAccepted(mapEventId, RefusingController, Guid.NewGuid(), refusing.NetPeer, entersMission: true)));
         SendResult(host, mapEventId, BattleState.AttackerVictory);
 
         // Only the player whose join it is can release it.

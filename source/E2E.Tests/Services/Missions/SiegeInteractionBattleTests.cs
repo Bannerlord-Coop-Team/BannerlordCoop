@@ -605,14 +605,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             Assert.Equal(isSiegeAmbush, snapshot.IsSallyOut);
 
             using var broker = new MessageBroker();
-            using var handler = new BattleMissionStartHandler(
-                broker,
-                client.ObjectManager,
-                client.Resolve<IPlayerManager>(),
-                client.Resolve<INetwork>(),
-                client.Resolve<IMapEventLogger>(),
-                client.Resolve<IBattleMissionInitializerResolver>(),
-                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
+            using var handler = new BattleMissionOpenHandler(broker, client.ObjectManager);
 
             try
             {
@@ -860,7 +853,6 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
     {
         var battle = SetupInteraction(eventType, isSiegeAmbush: false, includeAiParties: false);
         var client = Clients.First();
-        var resolver = new RecordingMissionInitializerResolver(expectedScene);
         var fieldLauncher = new Mock<ICoopFieldBattleLauncher>();
         MissionInitializerRecord? captured = null;
         fieldLauncher.Setup(value => value.OpenCoopFieldBattle(It.IsAny<MissionInitializerRecord>()))
@@ -878,14 +870,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             PlayerEncounter.Start();
             PlayerEncounter.Current._mapEvent = mainParty.MapEvent;
             using var broker = new MessageBroker();
-            using var handler = new BattleMissionStartHandler(
-                broker,
-                client.ObjectManager,
-                client.Resolve<IPlayerManager>(),
-                client.Resolve<INetwork>(),
-                client.Resolve<IMapEventLogger>(),
-                resolver,
-                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
+            using var handler = new BattleMissionOpenHandler(broker, client.ObjectManager);
 
             try
             {
@@ -984,28 +969,6 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             complex);
         complex._locations.Add("center", center);
         return new Settlement(new TextObject("E2E Siege Settlement"), complex, null);
-    }
-
-    private sealed class RecordingMissionInitializerResolver : IBattleMissionInitializerResolver
-    {
-        private readonly string sceneName;
-
-        public RecordingMissionInitializerResolver(string sceneName)
-        {
-            this.sceneName = sceneName;
-        }
-
-        public MissionInitializerRecord Create(
-            MapEvent mapEvent,
-            int randomTerrainSeed,
-            AtmosphereInfo atmosphereOnCampaign)
-        {
-            return new MissionInitializerRecord(sceneName)
-            {
-                RandomTerrainSeed = randomTerrainSeed,
-                AtmosphereOnCampaign = atmosphereOnCampaign,
-            };
-        }
     }
 
     private sealed record InteractionContext(
