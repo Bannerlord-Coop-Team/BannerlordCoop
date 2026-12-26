@@ -362,7 +362,8 @@ local `taken_prisoner` menu) → `Handle_NetworkPlayerSurrendered` (`DoSurrender
 
 A player who won the mission and is back on the map before the server ended the battle stays at
 `ApplyResults` until `NetworkCommitMapEventResults` brings the server's loot
-(`PlayerEncounterExtensions.WaitsForWonLoot`). While teammates still fight the mission, the options that
+(`PlayerEncounterExtensions.WaitsForWonLoot`). Attackers of a settlement or a village don't wait like this, they
+keep their own result flow. While teammates still fight the mission, the options that
 leave the battle are greyed. A new mission or simulation drops the old win.
 
 ### 5.6 Time / pause — actual

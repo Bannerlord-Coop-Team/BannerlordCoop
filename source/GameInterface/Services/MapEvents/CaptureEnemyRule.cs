@@ -24,6 +24,7 @@ public interface ICaptureEnemyRule
     CaptureEnemyDecision Evaluate(MapEvent mapEvent, string mapEventId, PartyBase party);
 }
 
+/// <inheritdoc cref="ICaptureEnemyRule"/>
 public class CaptureEnemyRule : ICaptureEnemyRule
 {
     public CaptureEnemyDecision Evaluate(MapEvent mapEvent, string mapEventId, PartyBase party)
