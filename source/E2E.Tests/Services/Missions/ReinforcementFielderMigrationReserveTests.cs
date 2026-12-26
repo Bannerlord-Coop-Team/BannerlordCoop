@@ -213,7 +213,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
                 var reserve = new[] { new PartyReserve(partyId, 2, entries) };
                 host.SetReserve(reserve, 10, 1, 12);
                 var recovery = host.ClaimRecoveryTroops(partyId, new Dictionary<string, int> { [troopId] = 3 },
-                    new HashSet<int> { 3, 4, 5 });
+                    seed => seed < 3);
                 var recovered = recovery.Dequeue();
                 var survivor = mission.SpawnAgent(new AgentBuildData(recovered.Troop).Team(team).TroopOrigin(recovered));
                 host.SetReserve(reserve, 10, 1, 12);
@@ -272,6 +272,86 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         finally
         {
             CoopTroopSupplierRegistry.ClearBattle(battleId);
+        }
+    }
+
+    [Fact]
+    public void Tick_RebuiltPartyRoster_QueuesOnlyTheWaitingReserveSeedsOnce()
+    {
+        using var fixture = new MissionEngineFixture();
+        var (mapEventId, partyIds) = SetupCoopBattle("host", "peer");
+        var troopId = CreateRegisteredObject<CharacterObject>();
+        var routedId = CreateRegisteredObject<CharacterObject>();
+        var client = Clients.First();
+        CoopTroopSupplierRegistry.ClearBattle(mapEventId);
+        try
+        {
+            client.Call(() =>
+            {
+                const BattleSideEnum side = BattleSideEnum.Defender;
+                var mission = fixture.CreateMission(client);
+                AddStubSpawnLogic(mission);
+                var party = client.GetRegisteredObject<MobileParty>(partyIds[1]);
+                var eventParty = party.Party.MapEventSide.Parties.Single(value => value.Party == party.Party);
+                Assert.True(client.ObjectManager.TryGetId(eventParty, out var partyId));
+                var troop = client.GetRegisteredObject<CharacterObject>(troopId);
+                var routed = client.GetRegisteredObject<CharacterObject>(routedId);
+                eventParty._roster = new FlattenedTroopRoster();
+                var entries = Enumerable.Range(0, 7).Select(i => i == 3
+                    ? new TroopReserveEntry(eventParty.Troops.Add(routed).UniqueSeed, routedId, 0)
+                    : new TroopReserveEntry(eventParty.Troops.Add(troop).UniqueSeed, troopId, 0)).ToArray();
+
+                // The late joiner's mission setup rebuilds the roster after the server saved the reserve.
+                eventParty._roster = new FlattenedTroopRoster();
+                eventParty.Troops.OnTroopKilled(eventParty.Troops.Add(troop));
+                eventParty.Troops.OnTroopWounded(eventParty.Troops.Add(troop));
+                eventParty.Troops.Add(troop, 4);
+                eventParty.Troops.Add(routed);
+                Assert.Empty(eventParty.Troops.Select(t => t.Descriptor.UniqueSeed).Intersect(entries.Select(e => e.Seed)));
+
+                var registry = client.Resolve<INetworkAgentRegistry>();
+                var casualties = new CasualtyAttributionMap();
+                mission.SpawnAgent(new AgentBuildData(troop).Team(mission.AttackerTeam.Shell));
+                var live = mission.SpawnAgent(new AgentBuildData(troop).Team(mission.DefenderTeam.Shell));
+                var liveId = Guid.NewGuid();
+                Assert.True(registry.TryRegisterAgent("host", liveId, live));
+                casualties.Record(liveId, partyId, entries[2].Seed, troopId);
+                // A rout removes the agent without a campaign casualty.
+                var routedAgentId = Guid.NewGuid();
+                casualties.Record(routedAgentId, partyId, entries[3].Seed, routedId);
+                casualties.Forget(routedAgentId);
+
+                var budget = new BattleAgentBudget();
+                var defender = new CoopTroopSupplier(mapEventId, side, client.ObjectManager, budget);
+                var attacker = new CoopTroopSupplier(mapEventId, BattleSideEnum.Attacker, client.ObjectManager, budget);
+                CoopTroopSupplierRegistry.Register(defender);
+                CoopTroopSupplierRegistry.Register(attacker);
+                using var fielder = new ReinforcementFielder(client.Resolve<Coop.Api.Messaging.IMessageBroker>(), client.ObjectManager,
+                    Mock.Of<ICoopMissionComponent>(value => value.AgentRegistry == registry),
+                    Mock.Of<IBattleSession>(value => value.InstanceId == mapEventId && value.IsLocalHost),
+                    Mock.Of<IBattleDeploymentCoordinator>(value => value.IsCommitted), Mock.Of<IAgentFormationAssigner>(),
+                    casualties, budget, client.Resolve<IBattleTeamResolver>());
+
+                fielder.PrepareForReserveOwnershipExpansion();
+                var reserve = new[] { new PartyReserve(partyId, 4, entries) };
+                defender.SetReserve(reserve, entries.Length, 0, 2);
+                attacker.SetReserve(Array.Empty<PartyReserve>(), 1, 0, 2);
+                Assert.Empty(ErrorsLoggedBy(fielder.Tick));
+                defender.SetReserve(reserve, entries.Length, 0, 2);
+                attacker.SetReserve(Array.Empty<PartyReserve>(), 1, 0, 2);
+                Assert.Empty(ErrorsLoggedBy(fielder.Tick));
+
+                Assert.Equal(2, mission.Agents.Count);
+                Assert.Equal(4, Assert.Single(defender.GetSuppliedByParty()).supplied);
+                Assert.Empty(defender.SupplyTroops(1));
+                Assert.Equal(entries.Skip(4).Select(entry => entry.Seed),
+                    fielder.TakeMigrationReserve(side).Select(origin => origin.UniqueSeed));
+                Assert.Empty(fielder.TakeMigrationReserve(side));
+            });
+        }
+        finally
+        {
+            CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         }
     }
 

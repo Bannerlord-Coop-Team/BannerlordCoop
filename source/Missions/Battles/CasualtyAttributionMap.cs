@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 
 namespace Missions.Battles;
@@ -36,12 +36,16 @@ public interface ICasualtyAttributionMap
     CasualtyAttribution GetOrDefault(Guid agentId);
 
     void Forget(Guid agentId);
+
+    /// <summary>Whether this reserve troop already left the field in this mission, including a rout.</summary>
+    bool WasRemoved(string partyId, int troopSeed);
 }
 
 /// <inheritdoc cref="ICasualtyAttributionMap"/>
 public class CasualtyAttributionMap : ICasualtyAttributionMap
 {
     private readonly ConcurrentDictionary<Guid, CasualtyAttribution> attributions = new();
+    private readonly ConcurrentDictionary<(string PartyId, int Seed), byte> removed = new();
 
     public void Record(Guid agentId, string mapEventPartyId, int troopSeed, string troopCharacterId)
         => attributions[agentId] = new CasualtyAttribution(mapEventPartyId, troopSeed, troopCharacterId);
@@ -49,5 +53,12 @@ public class CasualtyAttributionMap : ICasualtyAttributionMap
     public CasualtyAttribution GetOrDefault(Guid agentId)
         => attributions.TryGetValue(agentId, out var attribution) ? attribution : default;
 
-    public void Forget(Guid agentId) => attributions.TryRemove(agentId, out _);
+    public void Forget(Guid agentId)
+    {
+        // Routs never change the campaign roster. Keep the original reserve seed after the agent is gone.
+        if (attributions.TryRemove(agentId, out var troop) && troop.MapEventPartyId != null)
+            removed.TryAdd((troop.MapEventPartyId, troop.TroopSeed), 0);
+    }
+
+    public bool WasRemoved(string partyId, int troopSeed) => removed.ContainsKey((partyId, troopSeed));
 }
