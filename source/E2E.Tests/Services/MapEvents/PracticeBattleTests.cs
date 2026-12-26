@@ -820,6 +820,7 @@ public class PracticeBattleTests : MapEventTestBase
         Campaign.Current._gameModels = gameModels;
     }
 
+    /// <summary>What a party and its leader could gain or lose in a battle.</summary>
     private readonly record struct PartyRewards(int Gold, float Renown, float Influence, float Morale, int Items, int Prisoners, int Members)
     {
         public static PartyRewards Of(PartyBase party, ItemObject item) => new(

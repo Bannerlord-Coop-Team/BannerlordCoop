@@ -12,6 +12,7 @@ using Xunit;
 
 namespace GameInterface.Tests.Services.CampaignService;
 
+/// <summary>The console command that turns practice battles on or off for the running session.</summary>
 [Collection("ModConfigSerial")]
 public class PracticeBattlesEnabledCommandTests : IDisposable
 {

@@ -211,6 +211,7 @@ public partial class PlayerPartyInteractionFlowTests
         });
     }
 
+    /// <summary>The health of a party's leader and how many of its test troops are wounded.</summary>
     private readonly record struct PartyHealth(int HeroHitPoints, int WoundedTroops);
 
     // Gives each party's leader and five troops, one of them wounded, the health they have before the battle.

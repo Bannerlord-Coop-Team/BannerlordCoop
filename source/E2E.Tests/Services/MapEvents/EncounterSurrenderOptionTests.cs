@@ -539,7 +539,7 @@ public class EncounterSurrenderOptionTests : MapEventTestBase
         });
     }
 
-    // The menu models leave out the sacrifice model, which the Try to get away option asks first.
+    /// <summary>The menu models leave out the sacrifice model, which the Try to get away option asks first.</summary>
     private sealed class GetAwayAllowedModel : DefaultTroopSacrificeModel
     {
         public override bool CanPlayerGetAwayFromEncounter(out TextObject explanation)
