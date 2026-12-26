@@ -186,6 +186,12 @@ public sealed class ModOptionsData
     [ManagedConfigOption(Label = "Allow players to control time", AvailableSince = "0.1.8")]
     public bool? AllowClientTimeControls { get; set; }
 
+    [ManagedConfigOption(Label = "Allow players to save the campaign", AvailableSince = "0.1.10")]
+    public bool? AllowPlayerSaves { get; set; }
+
+    [ManagedConfigOption(Label = "Time between player saves (seconds)", AvailableSince = "0.1.10", Min = 1)]
+    public int? PlayerSaveCooldownSeconds { get; set; }
+
     [ManagedConfigOption(Label = "Change time on map clicks", AvailableSince = "0.1.9")]
     public bool? MapClickChangesTime { get; set; }
 

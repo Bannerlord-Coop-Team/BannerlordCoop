@@ -17,6 +17,8 @@
     {"group":"modOptions","key":"fastForwardEnabled","type":"boolean","label":"Allow fast forward","availableSince":"0.1.2","default":true},
     {"group":"modOptions","key":"autoPauseEnabled","type":"boolean","label":"Enable automatic pauses","availableSince":"0.1.2","default":true},
     {"group":"modOptions","key":"allowClientTimeControls","type":"boolean","label":"Allow players to control time","availableSince":"0.1.8","default":true},
+    {"group":"modOptions","key":"allowPlayerSaves","type":"boolean","label":"Allow players to save the campaign","availableSince":"0.1.10","default":true},
+    {"group":"modOptions","key":"playerSaveCooldownSeconds","type":"integer","label":"Time between player saves (seconds)","availableSince":"0.1.10","min":1,"max":2147483647,"default":300},
     {"group":"modOptions","key":"mapClickChangesTime","type":"boolean","label":"Change time on map clicks","availableSince":"0.1.9","default":true},
     {"group":"modOptions","key":"clientsCanUseCheats","type":"boolean","label":"Allow players to use cheats","availableSince":"0.1.2","default":false},
     {"group":"modOptions","key":"goldFoodInfluenceChangeInSettlements","type":"boolean","label":"Gold, food and influence changes in settlements","availableSince":"0.1.2","default":false},

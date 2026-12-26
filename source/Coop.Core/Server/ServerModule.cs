@@ -93,6 +93,7 @@ public class ServerModule : CommonModule
             .As<ISettlementRejectionMessageTracker>()
             .InstancePerLifetimeScope();
         builder.RegisterType<CoopSaveManager>().As<ICoopSaveManager>().InstancePerLifetimeScope();
+        builder.RegisterType<CampaignSaveRunner>().As<ICampaignSaveRunner>().InstancePerDependency();
         builder.RegisterType<LoadedSaveRepairer>().As<ILoadedSaveRepairer>().InstancePerDependency();
         builder.RegisterType<SavedPlayerRegistrationSelector>().As<ISavedPlayerRegistrationSelector>().InstancePerDependency();
         builder.RegisterType<JoinSaveTransfer>().As<IJoinSaveTransfer>().InstancePerDependency();

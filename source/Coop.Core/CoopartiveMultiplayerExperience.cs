@@ -17,6 +17,7 @@ using Coop.Core.Common.Services.Connection.Messages;
 using Coop.Core.Common.Session;
 using Coop.Core.Common.Session.Messages;
 using Coop.Core.Server;
+using Coop.Core.Server.Services.Save;
 using Coop.Core.Server.Services.Shutdown;
 using GameInterface;
 using GameInterface.AutoSync;
@@ -50,6 +51,7 @@ namespace Coop.Core
         private readonly ServerProcessManager serverProcessManager;
         private readonly Action<string> setCrashPhase;
         private readonly string coopLogFilePath;
+        private readonly ICampaignSaveRunner campaignSaveRunner;
         private readonly ISavedServerStop savedServerStop;
         // Shared by every session, since loaded addons and their patches stay for the whole process.
         private readonly CoopAddonHost addonHost = new CoopAddonHost();
@@ -70,6 +72,20 @@ namespace Coop.Core
         private static TextObject HostClientStartFailedNotice =>
             new TextObject("{=str_coop_session_host_client_start_failed}" +
                 "Could not start the co-op client; the standalone server remains open until you close it");
+
+        public CoopartiveMultiplayerExperience(string coopLogFilePath, ICampaignSaveRunner campaignSaveRunner)
+            : this(coopLogFilePath, campaignSaveRunner, savedServerStop: null)
+        {
+        }
+
+        public CoopartiveMultiplayerExperience(
+            string coopLogFilePath,
+            ICampaignSaveRunner campaignSaveRunner,
+            ISavedServerStop savedServerStop)
+            : this(savedServerStop, coopLogFilePath: coopLogFilePath)
+        {
+            this.campaignSaveRunner = campaignSaveRunner;
+        }
 
         // Keep this signature for already-compiled callers. The dedicated host uses the overload below.
         public CoopartiveMultiplayerExperience(
@@ -505,6 +521,8 @@ namespace Coop.Core
 
             ContainerBuilder builder = new ContainerBuilder();
             builder.RegisterModule(new ServerModule(savedServerStop));
+            if (campaignSaveRunner != null)
+                builder.RegisterInstance(campaignSaveRunner).As<ICampaignSaveRunner>();
             builder.RegisterModule<GameInterfaceModule>();
             builder.RegisterModule<NavalAssemblyModule>();
             builder.RegisterModule(new AddonAssemblyModule(addonHost));
