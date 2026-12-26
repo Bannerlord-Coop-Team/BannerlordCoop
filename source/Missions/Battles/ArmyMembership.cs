@@ -97,7 +97,7 @@ public sealed class ArmyMembership : IArmyRosterMembers
         return null;
     }
 
-    public bool IsArmyAgent(Agent agent) => FindArmy(agent.IsMount ? agent.RiderAgent : agent) != null;
+    public bool IsArmyAgent(Agent agent) => agent != null && FindArmy(agent.IsMount ? agent.RiderAgent : agent) != null;
 
     public bool IsDeparted(string controllerId) => departed.ContainsKey(controllerId);
 

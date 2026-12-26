@@ -157,7 +157,8 @@ public class ArmyCommand : IArmyCommand
         if (claim != null) return commander == null ? null : HeroAgentOf(claim.ControllerId);
         var id = plan.Layout?.Formations?.FirstOrDefault(f => f.Slot == slot)?.Captain ?? Guid.Empty;
         if (id == Guid.Empty || !registry.TryGetAgentInfo(id, out var info)) return null;
-        return info.Agent?.IsActive() == true ? info.Agent : null;
+        var agent = info.Agent;
+        return agent != null && agent.IsActive() ? agent : null;
     }
 
     public IEnumerable<CoopAgentInfo> FieldedAgents(string controller = null)
@@ -289,7 +290,8 @@ public class ArmyCommand : IArmyCommand
     private void ApplyTransfer(CoopAgentInfo info, ArmyTransfer move)
     {
         long revision = TransferRevision(move);
-        if (info.AuthorityRevision >= revision || info.Agent?.IsActive() != true) return;
+        var agent = info.Agent;
+        if (info.AuthorityRevision >= revision || agent == null || !agent.IsActive()) return;
         revision = AboveOrphanAdoption(revision, move.Slot);
         bool alreadyMoved = info.AuthorityRevision >= move.Revision;
         if (alreadyMoved)
@@ -341,7 +343,7 @@ public class ArmyCommand : IArmyCommand
     private bool Assign(CoopAgentInfo info, int slot, long? authorityRevision, CoopAgentInfo mount)
     {
         var agent = info.Agent;
-        if (plan == null || agent.IsMount || !agent.IsActive()) return false;
+        if (plan == null || agent == null || agent.IsMount || !agent.IsActive()) return false;
         bool hostDecided = authorityRevision.HasValue;
         if (agent.IsRunningAway && !hostDecided) return false;
         if (members.PlayerController(army, agent) is string player)

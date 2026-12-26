@@ -81,18 +81,19 @@ public sealed class ArmyHealthReplicator : IArmyHealthReplicator
 
     private void ApplyHealth(CoopAgentInfo info, float health, long revision = 0)
     {
-        if (info.Agent?.IsActive() != true || info.Agent.Health <= health) return;
+        var agent = info.Agent;
+        if (agent == null || !agent.IsActive() || agent.Health <= health) return;
         // The two individually nonlethal hits can be lethal together. Let the current simulator
         // report the death once, using native last-hit attribution, while puppets await its death message.
         if (health < 1)
         {
             // A combined loss has no new attacker to assign to the finishing blow.
-            if (info.AuthorityRevision >= revision && session.IsOwn(info.CurrentAuthority)) info.Agent.Die(new Blow(-1));
+            if (info.AuthorityRevision >= revision && session.IsOwn(info.CurrentAuthority)) agent.Die(new Blow(-1));
             return;
         }
 
         applyingHealth = true;
-        try { info.Agent.Health = health; }
+        try { agent.Health = health; }
         finally { applyingHealth = false; }
     }
 }
