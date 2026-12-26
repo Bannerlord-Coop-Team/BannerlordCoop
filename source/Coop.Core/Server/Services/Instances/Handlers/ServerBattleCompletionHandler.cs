@@ -697,7 +697,7 @@ public class ServerBattleCompletionHandler : IHandler
     }
 
     // Only reservations made through the sending peer, so a refusal never releases a join another connection holds.
-    // Each start the client can't open sends its own refusal, so only the oldest one goes: a newer start may still load.
+    // A refusal answers one start, so it takes back at most the oldest one: a newer start may still load.
     private int RemoveRefusedReservations(string instanceId, string controllerId, NetPeer peer)
     {
         lock (pendingJoinersGate)
