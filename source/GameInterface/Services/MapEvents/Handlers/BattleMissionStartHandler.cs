@@ -754,14 +754,9 @@ internal class BattleMissionStartHandler : IHandler
                         attackerWeapons, defenderWeapons, payload.IsSallyOut);
                 }
                 if (mission != null)
-                {
                     spawnGateEngaged = false; // the attached mission lifecycle owns EndBattle from here
-                    PlayerEncounter.Current.DiscardWonResult();
-                }
                 else
-                {
                     Logger.Error("[BattleSync] Coop siege launcher returned no mission");
-                }
             }
             else
             {
@@ -953,7 +948,6 @@ internal class BattleMissionStartHandler : IHandler
             if (mission != null)
             {
                 spawnGateEngaged = false; // the attached mission lifecycle owns EndBattle from here
-                PlayerEncounter.Current.DiscardWonResult();
                 MissionStateFinalizeDiagnosticsPatch.RecordCorrelation(mission, sequence, mapEventId);
                 Logger.Information(
                     "[BattleMissionLifecycle] Attack mission opened: sequence={Sequence} mapEvent={MapEventId} naval={IsNaval} scene={Scene} missionStatePresent={MissionStatePresent} missionPresent={MissionPresent}",
@@ -999,7 +993,11 @@ internal class BattleMissionStartHandler : IHandler
 
     internal static void InitializePlayerEncounter(MapEvent battle)
     {
-        if (PlayerEncounter.Battle == battle) return;
+        if (PlayerEncounter.Battle == battle)
+        {
+            PlayerEncounter.Current.DiscardWonResult();
+            return;
+        }
 
         PlayerEncounter.Start();
         var encounter = PlayerEncounter.Current;

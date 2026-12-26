@@ -134,8 +134,8 @@ public static class PlayerEncounterExtensions
     }
 
     /// <summary>
-    /// Drops the win of a player who waits for the loot, once their next fight in the same battle has really opened. A
-    /// defeat or a retreat from that fight would otherwise count the old win again.
+    /// Drops the win of a player who waits for the loot before their next fight in the same battle. A defeat or a retreat
+    /// from that fight would otherwise count the old win again.
     /// </summary>
     internal static void DiscardWonResult(this PlayerEncounter encounter)
     {

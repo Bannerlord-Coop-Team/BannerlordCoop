@@ -158,10 +158,11 @@ public class WonBattleLootWaitTests : MapEventTestBase
                 PlayerEncounter.InitSimulation(null, null);
             }
             Assert.NotNull(encounter.BattleSimulation);
+            // The game's troop setup, disabled below, ends by clearing the winner.
+            encounter._mapEvent._battleState = BattleState.None;
 
             client.SimulateMessage(Server.NetPeer, new NetworkBattleSimulationCancelled(context.MapEventId));
             Assert.Null(encounter.BattleSimulation);
-            Assert.Equal(BattleState.None, encounter._mapEvent.BattleState);
             PlayerEncounter.Update();
 
             Assert.Same(encounter, PlayerEncounter.Current);

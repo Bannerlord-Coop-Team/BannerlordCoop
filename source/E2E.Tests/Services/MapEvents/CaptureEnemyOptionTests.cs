@@ -134,9 +134,13 @@ public class CaptureEnemyOptionTests : MapEventTestBase
     [Fact]
     public void Click_WhenTheServerStillHasHealthyEnemies_IsDeniedAndSaysWhy()
     {
-        var (client, context) = SeatAttackerAgainstWoundedEnemy();
+        var context = CreateServerMapEvent();
+        // Joins before the player is seated. Later the server keeps AI parties out of the player's battle.
         var secondEnemyPartyId = JoinNewServerPartyToSide(context.MapEventId, BattleSideEnum.Defender);
+        WoundWholeParty(context.DefenderPartyId, WoundedEnemies);
         WoundWholeParty(secondEnemyPartyId, WoundedEnemies);
+        var client = Clients.First();
+        SeatPlayerAtMenu(client, "1", context.AttackerPartyId, context.MapEventId, BattleSideEnum.Attacker);
         // The enemy got a healthy soldier that this client has not heard of yet.
         AddHealthyTroop(secondEnemyPartyId);
 

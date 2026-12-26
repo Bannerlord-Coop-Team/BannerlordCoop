@@ -8,7 +8,6 @@ using Common.Network.Messages;
 using GameInterface;
 using GameInterface.Services.Hideouts;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -324,10 +323,8 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
     }
 
     /// <summary>Enemies who got away unhurt can be fought again. The new mission's result counts then, not the old win.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AttackMissionStart_ByAWinnerWaitingForLoot_DropsTheOldWinOnlyOnceTheMissionOpens(bool missionOpens)
+    [Fact]
+    public void AttackMissionStart_ByAWinnerWaitingForLoot_DropsTheOldWin()
     {
         var context = CreateServerMapEvent();
         var client = Clients.First();
@@ -335,7 +332,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         WinMissionAndWaitForServer(client, context.MapEventId, BattleSideEnum.Attacker);
         var launcher = new Mock<ICoopFieldBattleLauncher>();
         launcher.Setup(l => l.OpenCoopFieldBattle(It.IsAny<MissionInitializerRecord>()))
-            .Returns(missionOpens ? ObjectHelper.SkipConstructor<Mission>() : null!);
+            .Returns(ObjectHelper.SkipConstructor<Mission>());
         using var launcherScope = client.Container.BeginLifetimeScope(builder =>
             builder.RegisterInstance(launcher.Object).As<ICoopFieldBattleLauncher>());
 
@@ -353,10 +350,9 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
 
                 launcher.Verify(l => l.OpenCoopFieldBattle(It.IsAny<MissionInitializerRecord>()), Times.Once());
-                Assert.Equal(!missionOpens, PlayerEncounter.Current.WaitsForWonLoot());
-                Assert.Equal(missionOpens ? PlayerEncounterState.Wait : PlayerEncounterState.ApplyResults,
-                    PlayerEncounter.Current.EncounterState);
-                Assert.Equal(missionOpens ? BattleState.None : BattleState.AttackerVictory, PlayerEncounter.Battle.BattleState);
+                Assert.Null(PlayerEncounter.Current._campaignBattleResult);
+                Assert.Equal(PlayerEncounterState.Wait, PlayerEncounter.Current.EncounterState);
+                Assert.Equal(BattleState.None, PlayerEncounter.Battle.BattleState);
             }
             finally
             {
@@ -367,12 +363,11 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
     }
 
     [Theory]
-    [InlineData(BattleSideEnum.Defender, false, false)]
-    [InlineData(BattleSideEnum.Attacker, false, false)]
-    [InlineData(BattleSideEnum.Defender, true, false)]
-    [InlineData(BattleSideEnum.Defender, true, true)]
+    [InlineData(BattleSideEnum.Defender, false)]
+    [InlineData(BattleSideEnum.Attacker, false)]
+    [InlineData(BattleSideEnum.Defender, true)]
     public void SiegeMissionStart_InitializesEncounterBeforeOpeningMission(
-        BattleSideEnum localSide, bool hasCurrentEncounter, bool missionOpens)
+        BattleSideEnum localSide, bool hasCurrentEncounter)
     {
         var mapEvent = CreateServerMapEvent();
         var partyId = JoinNewServerPartyToSide(mapEvent.MapEventId, localSide);
@@ -415,13 +410,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                     settlement.LocationComplex));
 
                 if (hasCurrentEncounter)
-                {
                     BattleMissionStartHandler.InitializePlayerEncounter(battle);
-                    // A defender who won the last mission waits for the server's loot.
-                    battle._battleState = BattleState.DefenderVictory;
-                    PlayerEncounter.Current._campaignBattleResult = CampaignBattleResult.GetResult(BattleState.DefenderVictory);
-                    PlayerEncounter.Current.EncounterState = PlayerEncounterState.ApplyResults;
-                }
                 var existingEncounter = PlayerEncounter.Current;
 
                 launcher.Setup(l => l.OpenCoopSiegeBattle(It.IsAny<MissionInitializerRecord>(),
@@ -435,7 +424,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                         Assert.True(PlayerEncounter.Current.IsJoinedBattle);
                         if (hasCurrentEncounter) Assert.Same(existingEncounter, PlayerEncounter.Current);
                         opened = true;
-                        return missionOpens ? ObjectHelper.SkipConstructor<Mission>() : null!;
+                        return null!;
                     });
 
                 using var messageBroker = new MessageBroker();
@@ -451,9 +440,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 Assert.True(opened);
                 Assert.Same(battle, PlayerEncounter.Battle);
                 Assert.Equal(localSide == BattleSideEnum.Attacker, PlayerEncounter.PlayerIsAttacker);
-                Assert.Equal(missionOpens, BattleSpawnGate.IsCoopBattleActive);
-                // The old win is dropped only once the new mission is really open.
-                Assert.Equal(hasCurrentEncounter && !missionOpens, PlayerEncounter.Current.WaitsForWonLoot());
+                Assert.False(BattleSpawnGate.IsCoopBattleActive);
             }
             finally
             {
