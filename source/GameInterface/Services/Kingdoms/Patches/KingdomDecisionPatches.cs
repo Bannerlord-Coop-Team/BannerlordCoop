@@ -1,9 +1,12 @@
 ﻿using GameInterface.Services.Clans.Extensions;
 using HarmonyLib;
 using Common;
+using SandBox.View.Map;
 using System.Linq;
 using TaleWorlds.CampaignSystem.Election;
 using TaleWorlds.Library;
+using TaleWorlds.MountAndBlade;
+using TaleWorlds.ScreenSystem;
 
 namespace GameInterface.Services.Kingdoms.Patches;
 
@@ -14,15 +17,21 @@ internal class KingdomDecisionPatches
     [HarmonyPrefix]
     private static bool NeedsPlayerResolutionPrefix(KingdomDecision __instance, ref bool __result)
     {
-        if (ModInformation.IsClient
-            && ContainerProvider.TryResolve<IKingdomDecisionVoteManager>(out var voteManager)
-            && voteManager.IsSubmittedDecision(__instance))
+        if (ModInformation.IsServer) return true;
+
+        // Only the map auto-opens the screen; elsewhere a ballot reads this getter to decide whether to show Cancel.
+        if (Mission.Current != null || (ScreenManager.TopScreen is MapScreen && InformationManager.IsAnyInquiryActive()))
         {
-            // MapScreen otherwise reopens an overdue vote while the server waits for other clans.
             __result = false;
             return false;
         }
-        return true;
+
+        if (!KingdomDecisionsVMPatches.TryGetVoteManager(out var voteManager)) return true;
+        if (!voteManager.IsSubmittedDecision(__instance) && !voteManager.ShouldSuppressLocalDecision(__instance)) return true;
+
+        // MapScreen otherwise reopens a resolved or submitted vote before its ordered removal.
+        __result = false;
+        return false;
     }
 
     [HarmonyPatch(nameof(KingdomDecision.ShouldBeCancelled))]

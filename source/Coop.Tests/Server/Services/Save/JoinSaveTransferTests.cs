@@ -2,6 +2,9 @@
 using Common.Network;
 using Common.PacketHandlers;
 using Common.Serialization;
+using Common.Tests.Utils;
+using Coop.Core.Client.Messages;
+using Coop.Core.Client.Services.Save.PacketHandlers;
 using Coop.Core.Common.Network.Packets;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Services.Save;
@@ -15,6 +18,7 @@ using GameInterface.Services.Heroes.Enum;
 using GameInterface.Services.Heroes.Interaces;
 using GameInterface.Services.NavalDLC;
 using GameInterface.Services.Heroes.Interfaces;
+using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using LiteNetLib;
@@ -91,7 +95,7 @@ namespace Coop.Tests.Server.Services.Save
             // Assert — exactly one save chunk for this tiny save, carrying the deflate-compressed
             // save data to the joining peer.
             var packet = Assert.Single(serverComponent.TestNetwork.GetPeerPacketsFromType<GameSaveDataChunkPacket>(playerPeer));
-            Assert.Equal(data, SaveDataCompression.Decompress(packet.ChunkData));
+            Assert.Equal(data, SaveDataCompression.Decompress(packet.ChunkData, packet.UncompressedSize));
             Assert.Equal(campaignId, packet.CampaignID);
             Assert.Equal(0, packet.ChunkIndex);
             Assert.Equal(1, packet.ChunkCount);
@@ -209,9 +213,38 @@ namespace Coop.Tests.Server.Services.Save
                 Assert.Equal(data.Length, packet.UncompressedSize);
             });
             Assert.All(packets.SkipLast(1), packet => Assert.Equal(chunkSize, packet.ChunkData.Length));
-            Assert.Equal(data, SaveDataCompression.Decompress(compressed));
+            Assert.Equal(data, SaveDataCompression.Decompress(compressed, packets[0].UncompressedSize));
             Assert.Equal("12345", packets[0].CampaignID);
             Assert.All(packets.Skip(1), packet => Assert.Null(packet.CampaignID));
+        }
+
+        [Fact]
+        public void SendOrDisconnect_AttachmentIdMapReachesTheClientThroughSerialization()
+        {
+            var idMap = new AttachmentIdMap(
+                new() { ["PartyBase_lord_1_1"] = "Created_7" },
+                new() { ["MobileParty_1"] = 1 });
+            serverComponent.Container.Resolve<Mock<IAttachmentIdMapper>>()
+                .Setup(mapper => mapper.BuildServerMap()).Returns(idMap);
+            byte[] data = new byte[GameSaveDataChunkPacket.ChunkSize * 2];
+            new Random(42).NextBytes(data);
+            serverComponent.Container.Resolve<Mock<ISaveInterface>>()
+                .Setup(save => save.SaveCurrentGame()).Returns(new SaveResults(true, data, "12345"));
+
+            Assert.True(transfer.SendOrDisconnect(playerPeer, acknowledgedPlayer));
+
+            var serializer = serverComponent.Container.Resolve<ICommonSerializer>();
+            var clientBroker = new TestMessageBroker();
+            using var clientHandler = new GameSaveDataPacketHandler(Mock.Of<IPacketManager>(), clientBroker);
+            foreach (var packet in serverComponent.TestNetwork.GetPeerPacketsFromType<GameSaveDataChunkPacket>(playerPeer))
+            {
+                clientHandler.HandlePacket(playerPeer, serializer.Deserialize<GameSaveDataChunkPacket>(serializer.Serialize(packet)));
+            }
+
+            var received = Assert.Single(clientBroker.GetMessagesFromType<NetworkGameSaveDataReceived>());
+            Assert.Equal(data, received.GameSaveData);
+            Assert.Equal(idMap.DerivedToServerId, received.AttachmentIdMap.DerivedToServerId);
+            Assert.Equal(idMap.ServerIdToHandle, received.AttachmentIdMap.ServerIdToHandle);
         }
 
         [Theory]

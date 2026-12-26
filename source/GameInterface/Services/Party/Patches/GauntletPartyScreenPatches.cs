@@ -14,8 +14,7 @@ internal class GauntletPartyScreenPatches
         if (ModInformation.IsServer) return;
         if (__instance._dataSource?.IsInConversation != true) return;
 
-        // PartyScreenRosterRefresher kept the screen data current during the talk while the rows were
-        // hidden, and the Done Reset(true) on resume skips rebuilding them, so rebuild them here.
+        // Vanilla only clears IsInConversation on resume. Rebuild the rows for roster changes during the talk.
         var partyScreenLogic = __instance._partyState.PartyScreenLogic;
         if (ContainerProvider.TryResolve<IPartyScreenLockPreserver>(out var lockPreserver))
             lockPreserver.Reset(partyScreenLogic, () => partyScreenLogic.OnReset(false));

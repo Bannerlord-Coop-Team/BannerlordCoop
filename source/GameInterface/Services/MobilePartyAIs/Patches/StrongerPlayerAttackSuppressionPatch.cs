@@ -25,6 +25,7 @@ internal static class StrongerPlayerAttackSuppressionPatch
         var party = AccessTools.PropertyGetter(typeof(MobileParty), nameof(MobileParty.Party));
         var strength = AccessTools.PropertyGetter(typeof(PartyBase), nameof(PartyBase.EstimatedStrength));
         int index = codes.FindIndex(code => code.Calls(isMainParty));
+        // Vanilla suppresses attacks when nearby.IsMainParty && nearby.Party.EstimatedStrength > attacker.Party.EstimatedStrength.
         if (index + 4 >= codes.Count || !codes[index + 3].Calls(party) || !codes[index + 4].Calls(strength))
             throw new InvalidOperationException("Expected the first IsMainParty read to guard the stronger-party comparison.");
 

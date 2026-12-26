@@ -59,7 +59,8 @@ public class ArmyPatches
 
         if (ModInformation.IsServer)
         {
-            MessageBroker.Instance.Publish(mobileParty, new MobilePartyInArmyRemoved(__instance, mobileParty, null));
+            // The dedicated server has no client-controlled party to include in the removal event.
+            MessageBroker.Instance.Publish(mobileParty, new MobilePartyInArmyRemoved(__instance, mobileParty, clientMobileParty: null));
             return true;
         }
 
@@ -74,7 +75,7 @@ public class ArmyPatches
             ClearArmyMembership(mobileParty, __instance, mobileParty);
         }
 
-        MessageBroker.Instance.Publish(mobileParty, new MobilePartyInArmyRemoved(__instance, mobileParty, mobileParty));
+        MessageBroker.Instance.Publish(mobileParty, new MobilePartyInArmyRemoved(__instance, mobileParty, clientMobileParty: mobileParty));
         return false;
     }
 

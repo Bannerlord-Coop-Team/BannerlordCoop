@@ -1,8 +1,8 @@
 ﻿using Coop.Api.Messaging;
 
-namespace Coop.Core.Server.Services.Save.Messages;
+namespace GameInterface.Services.Players.Messages;
 
 /// <summary>Signals that every saved player registration has been restored.</summary>
-internal readonly struct SavedPlayerRegistrationsRestored : IEvent
+public readonly struct SavedPlayerRegistrationsRestored : IEvent
 {
 }

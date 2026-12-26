@@ -63,6 +63,12 @@ awk '
         # `gh run view --log` prefixes each line with its job name; a single job log has no prefix.
         job = FILENAME
         if (index($0, "\t")) job = job SUBSEP substr($0, 1, index($0, "\t") - 1)
+        # run-e2e-shard.sh tags each test process'"'"'s lines with "[pN] " after the Actions timestamp, so each one is timed
+        # on its own.
+        if (match($0, /Z \[p[0-9]+\] /)) {
+            job = job SUBSEP substr($0, RSTART + 2, RLENGTH - 3)
+            sub(/Z \[p[0-9]+\] /, "Z ")
+        }
 
         if ($0 ~ /Starting test execution, please wait/) {
             finish_job(job, 0)
@@ -92,7 +98,7 @@ awk '
         class_name = name
         sub(/\.[^.]*$/, "", class_name)
 
-        # A shard runs one class at a time, so a class costs the time since the previous class
+        # A test process runs one class at a time, so a class costs the time since the previous class
         # finished. That counts class fixtures and setup, which the per-test durations leave out.
         if (class_name != current[job]) {
             close_class(job)
@@ -100,7 +106,7 @@ awk '
             class_start[job] = last_end[job]
             cases[job] = 0
         }
-        # The first harness test in every shard pays a 13-25 s one-off bootstrap, not its own cost.
+        # The first harness test in every test process pays a 13-25 s one-off bootstrap, not its own cost.
         # Lightweight tests can finish before it, so it is the first one that took 10 s or more.
         if (first_test[job] && seconds >= 10) {
             class_start[job] += seconds
@@ -114,7 +120,7 @@ awk '
     END {
         for (job in last_end) open_jobs[++open_count] = job
         for (i = 1; i <= open_count; i++) finish_job(open_jobs[i], 0)
-        if (dropped) printf "skipped %d shard logs with no test run summary (cancelled or cut short)\n", dropped > "/dev/stderr"
+        if (dropped) printf "skipped %d test process logs with no test run summary (cancelled or cut short)\n", dropped > "/dev/stderr"
         print "# E2E test class<TAB>average seconds per test case, read by run-e2e-shard.sh."
         print "# Regenerate with .github/scripts/refresh-e2e-durations.sh; missing classes use the script default."
         fflush()

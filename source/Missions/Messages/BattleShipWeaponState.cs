@@ -1,5 +1,6 @@
 ﻿using ProtoBuf;
 using System;
+using SiegeWeaponState = TaleWorlds.MountAndBlade.RangedSiegeWeapon.WeaponState;
 
 namespace Missions.Messages;
 
@@ -30,10 +31,20 @@ public sealed class BattleShipWeaponState
     public bool IsValid => IsFinite(Direction) && IsFinite(ReleaseAngle) && WeaponState >= 0 && WeaponState <= MaxWeaponState
         && AmmoCount >= 0;
 
+    /// <summary>The phase peers tell apart: once the bolt has left, the waiting phases count as Shooting, so moving between them isn't sent.</summary>
+    public SiegeWeaponState ReplicatedPhase => ((SiegeWeaponState)WeaponState) switch
+    {
+        SiegeWeaponState.WaitingAfterShooting or SiegeWeaponState.WaitingBeforeReloading => SiegeWeaponState.Shooting,
+        var phase => phase,
+    };
+
     /// <summary>Whether peers holding <paramref name="previous"/> must be told about this state.</summary>
     public bool DiffersFrom(BattleShipWeaponState previous) =>
-        previous == null || previous.WeaponState != WeaponState || previous.AmmoCount != AmmoCount
-        || Math.Abs(previous.Direction - Direction) > AimTolerance || Math.Abs(previous.ReleaseAngle - ReleaseAngle) > AimTolerance;
+        previous == null
+        || previous.ReplicatedPhase != ReplicatedPhase
+        || previous.AmmoCount != AmmoCount
+        || Math.Abs(previous.Direction - Direction) > AimTolerance
+        || Math.Abs(previous.ReleaseAngle - ReleaseAngle) > AimTolerance;
 
     // Whether a float off the wire is a real number.
     private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);

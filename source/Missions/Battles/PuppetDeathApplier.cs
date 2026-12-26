@@ -25,6 +25,12 @@ public interface IPuppetDeathApplier : IDisposable
     /// [Game thread] Retry deaths awaiting puppet registration or acceptance by the native agent.
     /// </summary>
     void DrainPendingDeaths();
+
+    /// <summary>
+    /// [Game thread] Report whether an unregistered agent is already dead, completing its pending death if there is one.
+    /// </summary>
+    /// <returns>True when the agent's death was pending and is now completed, or was already applied, so its spawn record must be dropped.</returns>
+    bool TryConsumeUnregisteredDeath(Guid agentId);
 }
 
 /// <inheritdoc cref="IPuppetDeathApplier"/>
@@ -104,6 +110,16 @@ public class PuppetDeathApplier : IPuppetDeathApplier
             if (TryApplyDeath(death))
                 pendingDeaths.Remove(death.AgentId);
         }
+    }
+
+    public bool TryConsumeUnregisteredDeath(Guid agentId)
+    {
+        if (coopMissionComponent.AgentRegistry.TryGetAgentInfo(agentId, out _)) return false;
+        if (completedDeaths.Contains(agentId)) return true;
+        if (!pendingDeaths.Remove(agentId)) return false;
+
+        CompleteDeath(agentId);
+        return true;
     }
 
     private bool TryApplyDeath(NetworkBattleAgentDied death)
@@ -271,9 +287,14 @@ public class PuppetDeathApplier : IPuppetDeathApplier
                 death.AgentId,
                 info.CurrentAuthority);
         }
-        casualties.Forget(death.AgentId);
-        completedDeaths.Add(death.AgentId);
+        CompleteDeath(death.AgentId);
         return true;
+    }
+
+    private void CompleteDeath(Guid agentId)
+    {
+        casualties.Forget(agentId);
+        completedDeaths.Add(agentId);
     }
 
     private static void LogMountState(string phase, Agent rider, Agent mount)

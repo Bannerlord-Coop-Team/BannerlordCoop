@@ -25,7 +25,7 @@ namespace GameInterface.Services.Locations.Handlers;
 
 /// <summary>
 /// Handler for <see cref="Location"/> roster and special item messages. Converts server-side
-/// internal events into network broadcasts, and applies received broadcasts on clients.
+/// events into broadcasts, sends client removal requests and applies broadcasts on clients.
 /// </summary>
 public class LocationHandler : IHandler
 {
@@ -33,17 +33,21 @@ public class LocationHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
+    private readonly ILocationNpcRoster roster;
 
     public LocationHandler(
         IMessageBroker messageBroker,
         INetwork network,
-        IObjectManager objectManager)
+        IObjectManager objectManager,
+        ILocationNpcRoster roster)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
+        this.roster = roster;
 
         messageBroker.Subscribe<LocationCharacterAdded>(Handle_LocationCharacterAdded);
+        messageBroker.Subscribe<LocationCharacterRemovalRequested>(Handle_LocationCharacterRemovalRequested);
         messageBroker.Subscribe<LocationCharacterRemoved>(Handle_LocationCharacterRemoved);
         messageBroker.Subscribe<AllLocationCharactersRemoved>(Handle_AllLocationCharactersRemoved);
         messageBroker.Subscribe<LocationSpecialItemAdded>(Handle_LocationSpecialItemAdded);
@@ -62,6 +66,7 @@ public class LocationHandler : IHandler
     public void Dispose()
     {
         messageBroker.Unsubscribe<LocationCharacterAdded>(Handle_LocationCharacterAdded);
+        messageBroker.Unsubscribe<LocationCharacterRemovalRequested>(Handle_LocationCharacterRemovalRequested);
         messageBroker.Unsubscribe<LocationCharacterRemoved>(Handle_LocationCharacterRemoved);
         messageBroker.Unsubscribe<AllLocationCharactersRemoved>(Handle_AllLocationCharactersRemoved);
         messageBroker.Unsubscribe<LocationSpecialItemAdded>(Handle_LocationSpecialItemAdded);
@@ -113,21 +118,30 @@ public class LocationHandler : IHandler
         network.SendAll(new NetworkAddLocationCharacter(data));
     }
 
+    private void Handle_LocationCharacterRemovalRequested(MessagePayload<LocationCharacterRemovalRequested> payload)
+    {
+        if (!objectManager.TryGetIdWithLogging(payload.What.Location, out var locationId)) return;
+
+        network.SendAll(new NetworkRequestRemoveLocationCharacter(locationId, payload.What.EntryId));
+    }
+
     private void Handle_LocationCharacterRemoved(MessagePayload<LocationCharacterRemoved> payload)
     {
         var obj = payload.What;
 
         if (objectManager.TryGetIdWithLogging(obj.Location, out var locationId) == false) return;
-        if (objectManager.TryGetIdWithLogging(obj.Character, out var characterId) == false) return;
+        // An exact removal is found by entry id, so it needs no template id.
+        string characterId = null;
+        if (obj.EntryId == null && !objectManager.TryGetIdWithLogging(obj.Character, out characterId)) return;
 
-        network.SendAll(new NetworkRemoveLocationCharacter(locationId, characterId));
+        network.SendAll(new NetworkRemoveLocationCharacter(locationId, characterId, obj.EntryId, obj.AgentAlreadyRemoved));
     }
 
     private void Handle_AllLocationCharactersRemoved(MessagePayload<AllLocationCharactersRemoved> payload)
     {
         if (objectManager.TryGetIdWithLogging(payload.What.Location, out var locationId) == false) return;
 
-        network.SendAll(new NetworkRemoveAllLocationCharacters(locationId));
+        network.SendAll(new NetworkRemoveAllLocationCharacters(locationId, payload.What.EntryIds));
     }
 
     private void Handle_LocationSpecialItemAdded(MessagePayload<LocationSpecialItemAdded> payload)
@@ -161,26 +175,69 @@ public class LocationHandler : IHandler
             {
                 if (TryCreateFromData(data, out var location, out var locationCharacter) == false) return;
 
-                LocationCharacterListPatches.AddLocationCharacter(location, locationCharacter, data.EntryId);
+                LocationCharacterListPatches.AddEntry(roster, location, locationCharacter, data.EntryId);
             }
-        });
+        }, context: nameof(Handle_NetworkAddLocationCharacter));
     }
 
     private void Handle_NetworkRemoveLocationCharacter(MessagePayload<NetworkRemoveLocationCharacter> payload)
     {
-        var obj = payload.What;
+        var removal = payload.What;
 
-        if (objectManager.TryGetObjectWithLogging(obj.LocationId, out Location location) == false) return;
-        if (objectManager.TryGetObjectWithLogging(obj.CharacterId, out CharacterObject character) == false) return;
+        GameThread.RunSafe(() =>
+        {
+            // Recorded before the lookup, so a miss still stops a spawn record in flight from rebuilding it.
+            roster.RecordRemoved(removal.EntryId);
+            if (!objectManager.TryGetObjectWithLogging(removal.LocationId, out Location location)) return;
+            LocationCharacter entry;
+            if (removal.EntryId != null)
+            {
+                entry = roster.FindById(location, removal.EntryId);
+            }
+            else
+            {
+                if (!objectManager.TryGetObjectWithLogging(removal.CharacterId, out CharacterObject character)) return;
+                entry = roster.Find(location, character);
+            }
+            if (entry == null)
+            {
+                Logger.Debug("No roster entry for {Entry} in location {Location}",
+                    removal.EntryId ?? removal.CharacterId, removal.LocationId);
+                return;
+            }
 
-        LocationCharacterListPatches.RemoveLocationCharacter(location, character);
+            using (new AllowedThread())
+            {
+                // With AgentAlreadyRemoved the host's agent is already gone, so this skips the mission notify; a peer's puppet is
+                // left to the host's despawn message, not to this removal.
+                LocationCharacterListPatches.RemoveEntry(roster, location, entry, notifyMission: !removal.AgentAlreadyRemoved);
+            }
+        }, context: nameof(Handle_NetworkRemoveLocationCharacter));
     }
 
     private void Handle_NetworkRemoveAllLocationCharacters(MessagePayload<NetworkRemoveAllLocationCharacters> payload)
     {
-        if (objectManager.TryGetObjectWithLogging(payload.What.LocationId, out Location location) == false) return;
+        var clear = payload.What;
 
-        LocationCharacterListPatches.RemoveAllLocationCharacters(location);
+        GameThread.RunSafe(() =>
+        {
+            // Like an exact removal, so a spawn record in flight cannot rebuild a cleared NPC. The server's ids
+            // come first, before the lookup, so this also covers an NPC whose add failed on this client.
+            foreach (var clearedId in clear.EntryIds ?? Array.Empty<string>()) roster.RecordRemoved(clearedId);
+            if (!objectManager.TryGetObjectWithLogging(clear.LocationId, out Location location)) return;
+
+            // This list can hold an NPC that a local passage move brought here while the server keeps it elsewhere.
+            foreach (var entry in location.GetCharacterList())
+            {
+                roster.RecordLocallyCleared(roster.GetEntryId(entry));
+                roster.Unregister(entry);
+            }
+
+            using (new AllowedThread())
+            {
+                LocationCharacterListPatches.RemoveAllLocationCharacters(location);
+            }
+        }, context: nameof(Handle_NetworkRemoveAllLocationCharacters));
     }
 
     private void Handle_NetworkAddLocationSpecialItem(MessagePayload<NetworkAddLocationSpecialItem> payload)
@@ -283,7 +340,7 @@ public class LocationHandler : IHandler
             // Confirms first, since a removal's mission notify can throw.
             foreach (var entry in toConfirm)
             {
-                SyncedLocationCharacters.Confirm(entry);
+                roster.Confirm(entry);
             }
 
             foreach (var removed in toRemove)
@@ -294,14 +351,14 @@ public class LocationHandler : IHandler
                         "Removing synced entry {EntryId} from {Location}: character {Character} is unregistered",
                         removed.EntryId, locationId, removed.Entry.Character?.StringId);
                 }
-                LocationCharacterListPatches.RemoveEntry(location, removed.Entry);
+                LocationCharacterListPatches.RemoveEntry(roster, location, removed.Entry, notifyMission: true);
             }
 
             foreach (var missing in toAdd)
             {
                 if (TryCreateFromData(missing, out var entryLocation, out var locationCharacter) == false) continue;
 
-                LocationCharacterListPatches.AddEntry(entryLocation, locationCharacter, missing.EntryId);
+                LocationCharacterListPatches.AddEntry(roster, entryLocation, locationCharacter, missing.EntryId);
             }
         }
     }
@@ -309,7 +366,7 @@ public class LocationHandler : IHandler
     private List<SyncedRosterEntry> CollectSyncedEntries(Location location)
     {
         var syncedEntries = new List<SyncedRosterEntry>();
-        foreach (var entry in location.GetCharacterList().Where(SyncedLocationCharacters.IsSynced))
+        foreach (var entry in location.GetCharacterList().Where(roster.IsSynced))
         {
             // A character with no registered id keeps a null key, which no snapshot row has.
             string characterId = null;
@@ -319,7 +376,7 @@ public class LocationHandler : IHandler
             }
 
             syncedEntries.Add(new SyncedRosterEntry(entry, characterId,
-                SyncedLocationCharacters.GetEntryId(entry), SyncedLocationCharacters.IsUnconfirmed(entry)));
+                roster.GetEntryId(entry), roster.IsUnconfirmed(entry)));
         }
         return syncedEntries;
     }
@@ -341,8 +398,8 @@ public class LocationHandler : IHandler
         public bool Unconfirmed { get; }
     }
 
-    /// <summary>Pairs by character and entry id so NPCs sharing a template keep their own entries. An
-    /// unconfirmed (rebuilt puppet) entry is confirmed by a matching row and is never removed without one.</summary>
+    /// <summary>Pairs by character and entry id so NPCs sharing a template keep their own entries. Every entry a row
+    /// matches is confirmed, and an unconfirmed (rebuilt puppet) entry is never removed without a match.</summary>
     internal static (
         List<SyncedRosterEntry> ToRemove, List<LocationCharacterData> ToAdd, List<LocationCharacter> ToConfirm)
         PairWithSnapshot(
@@ -367,9 +424,9 @@ public class LocationHandler : IHandler
         {
             if (desiredByEntry.TryGetValue((synced.CharacterId, synced.EntryId), out var queue) && queue.Count > 0)
             {
-                // Entry already present; consume its snapshot row.
+                // Entry already present; consume its snapshot row. Confirming also forgets a local clear's record of its id.
                 queue.Dequeue();
-                if (synced.Unconfirmed) toConfirm.Add(synced.Entry);
+                toConfirm.Add(synced.Entry);
                 continue;
             }
 

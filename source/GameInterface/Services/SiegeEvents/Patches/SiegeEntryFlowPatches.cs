@@ -4,6 +4,7 @@ using Common.Messaging;
 using Common.Util;
 using GameInterface.Policies;
 using GameInterface.Services.MapEvents.Messages.Leave;
+using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.MobileParties.Patches;
 using GameInterface.Services.SiegeEvents;
@@ -111,6 +112,15 @@ internal class SiegeEntryFlowPatches
         return false;
     }
 
+    [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.game_menu_join_siege_event_on_condition))]
+    [HarmonyPostfix]
+    private static void JoinSiegeConditionPostfix(MenuCallbackArgs args)
+    {
+        if (ModInformation.IsServer) return;
+
+        JoinEncounterConditionPatch.DisableIfMainPartyJoinIsPending(args);
+    }
+
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.game_menu_join_siege_event_on_consequence))]
     [HarmonyPrefix]
     private static bool JoinSiegeConsequencePrefix()
@@ -118,18 +128,26 @@ internal class SiegeEntryFlowPatches
         if (ModInformation.IsServer) return true;
 
         var mapEvent = Settlement.CurrentSettlement?.Party?.MapEvent;
-        if (mapEvent != null)
+        if (mapEvent == null)
         {
-            PlayerEncounter.JoinBattle(!mapEvent.IsSallyOut ? BattleSideEnum.Attacker : BattleSideEnum.Defender);
-
-            // A fresh join completes asynchronously and opens after its involved-party snapshot.
-            // An already-involved party has no snapshot to wait for, so preserve vanilla's switch.
-            if (MobileParty.MainParty?.MapEvent == mapEvent)
-                GameMenu.SwitchToMenu("encounter");
+            MessageBroker.Instance.Publish(null, new JoinSiegeCampAttempted(MobileParty.MainParty, Settlement.CurrentSettlement));
             return false;
         }
 
-        MessageBroker.Instance.Publish(null, new JoinSiegeCampAttempted(MobileParty.MainParty, Settlement.CurrentSettlement));
+        PlayerEncounter.JoinBattle(!mapEvent.IsSallyOut ? BattleSideEnum.Attacker : BattleSideEnum.Defender);
+
+        // An already-involved party has no snapshot to wait for, so preserve vanilla's switch.
+        if (MobileParty.MainParty?.MapEvent == mapEvent)
+        {
+            GameMenu.SwitchToMenu("encounter");
+            return false;
+        }
+
+        if (!ContainerProvider.TryResolve<ISiegeJoinMenuDeferralTracker>(out var deferralTracker)) return false;
+
+        // JoinBattle publishes synchronously, so its handler has already recorded the request TryDefer reads.
+        if (!deferralTracker.TryDefer(PlayerEncounter.Current, PartyBase.MainParty))
+            Logger.Warning("No pending siege join for map event {MapEventId} in the current encounter", mapEvent.StringId);
         return false;
     }
 
@@ -200,7 +218,6 @@ internal class SiegeEntryFlowPatches
         return false;
     }
 
-    // The follower's menu closes here, so the camp approval must not close it again.
     [HarmonyPatch(typeof(SiegeEventCampaignBehavior), nameof(SiegeEventCampaignBehavior.menu_siege_strategies_passive_wait_leave_on_consequence))]
     [HarmonyPrefix]
     private static bool PassiveWaitLeavePrefix()
@@ -214,6 +231,7 @@ internal class SiegeEntryFlowPatches
             PlayerSiege.FinalizePlayerSiege();
         }
 
+        // ExitToLast above already closed the follower's menu, so the camp approval must not close it again.
         MessageBroker.Instance.Publish(
             null,
             new BreakSiegeAttempted(mainParty, finishLocalMenus: false));
