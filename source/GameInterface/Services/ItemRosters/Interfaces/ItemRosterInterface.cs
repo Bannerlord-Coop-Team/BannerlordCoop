@@ -1,5 +1,8 @@
-﻿using Common.Util;
+﻿using Common.Logging;
+using Common.Util;
 using Helpers;
+using Serilog;
+using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
@@ -15,15 +18,23 @@ public interface IItemRosterInterface : IGameAbstraction
 
 public class ItemRosterInterface : IItemRosterInterface
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<ItemRosterInterface>();
+
     public ItemRoster GetItemRosterFromData(ItemRosterElement[] itemRosterData)
     {
         ItemRoster itemRoster = new();
-        if (itemRosterData != null) // Empty array transferred as null object, guard against NRE if empty
+        foreach (var element in itemRosterData ?? Array.Empty<ItemRosterElement>())
         {
-            foreach (var itemRosterElement in itemRosterData)
+            if (element.Amount == 0) continue;
+
+            // An unresolved item would throw in OnRosterUpdated and abort the rest of the roster.
+            if (element.EquipmentElement.Item == null)
             {
-                itemRoster.Add(itemRosterElement);
+                Logger.Warning("Skipping unresolved item stack of {Amount}", element.Amount);
+                continue;
             }
+
+            itemRoster.Add(element);
         }
 
         return itemRoster;
