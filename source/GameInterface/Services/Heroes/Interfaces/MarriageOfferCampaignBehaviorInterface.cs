@@ -7,6 +7,7 @@ using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.Heroes.Data;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.ObjectManager;
 using LiteNetLib;
 using Serilog;
@@ -239,8 +240,12 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
     public void OnMapEventStarted()
     {
         CancelOffersWhere((playerHero, playerClanHero, otherClanHero) =>
-            playerClanHero.PartyBelongedTo?.MapEvent != null || otherClanHero.PartyBelongedTo?.MapEvent != null);
+            IsInRealBattle(playerClanHero) || IsInRealBattle(otherClanHero));
     }
+
+    // Any battle's start asks this, so a practice battle still running when another one starts must not count either.
+    private static bool IsInRealBattle(Hero hero)
+        => hero.PartyBelongedTo?.MapEvent is { } mapEvent && !PracticeBattles.IsPracticeBattle(mapEvent);
 
     public void CharacterBecameFugitive()
     {
