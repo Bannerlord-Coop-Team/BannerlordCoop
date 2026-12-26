@@ -194,6 +194,9 @@ jobs:
 
       - name: Run E2E test shard
         working-directory: source
+        env:
+          # Same as in pull_request.yml.
+          E2E_PROCESSES: 3
         run: sh ../.github/scripts/run-e2e-shard.sh "${{ matrix.shard }}" "${{ strategy.job-total }}"
 
   sign:

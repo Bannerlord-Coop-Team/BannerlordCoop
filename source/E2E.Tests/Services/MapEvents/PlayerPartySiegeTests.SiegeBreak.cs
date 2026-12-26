@@ -24,8 +24,8 @@ using TaleWorlds.Library;
 
 namespace E2E.Tests.Services.MapEvents;
 
-// Break in and break out flows, kept next to the other siege tests. Shares the party, siege and encounter setup of PlayerPartyInteractionFlowTests.
-public partial class PlayerPartyInteractionFlowTests
+// Break in and break out flows.
+public partial class PlayerPartySiegeTests
 {
     [Fact]
     public void BreakIn_ServerAppliesTroopLossesSoClientAndServerTotalsMatch()
@@ -634,28 +634,6 @@ public partial class PlayerPartyInteractionFlowTests
             InvokeMenuConsequence("break_out_menu_accept_on_consequence");
         }, MapEventDisabledMethods);
         return (client, playerMobilePartyId, troops);
-    }
-
-    // Call inside Server.Call. Gives the headless campaign a sea face and the town encounter distance AnchorPoint.IsAtSettlement reads.
-    private void UseNavalMap()
-    {
-        var map = new Mock<IMapScene>();
-        map.Setup(scene => scene.GetFaceTerrainType(It.IsAny<PathFaceRecord>())).Returns(TerrainType.Water);
-        Campaign.Current._mapSceneWrapper = map.Object;
-        var models = Campaign.Current.Models.GetGameModels().ToList();
-        models.Add(new DefaultEncounterModel());
-        models.Add(new NavalPartyNavigationModel());
-        var gameModels = new GameModels(models);
-        Server.GameInstance.Game._gameModelManagers[typeof(GameModels)] = gameModels;
-        Campaign.Current._gameModels = gameModels;
-    }
-
-    private sealed class NavalPartyNavigationModel : DefaultPartyNavigationModel
-    {
-        public override bool IsTerrainTypeValidForNavigationType(TerrainType terrainType, MobileParty.NavigationType navigationType) =>
-            navigationType == MobileParty.NavigationType.Naval
-                ? terrainType == TerrainType.Water
-                : base.IsTerrainTypeValidForNavigationType(terrainType, navigationType);
     }
 
     private sealed class FixedTroopSacrificeModel : DefaultTroopSacrificeModel

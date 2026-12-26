@@ -12,8 +12,8 @@ using TaleWorlds.CampaignSystem.Roster;
 
 namespace E2E.Tests.Services.MapEvents;
 
-// Regular prisoner trades between players. Shares the party and trade setup of PlayerPartyInteractionFlowTests.
-public partial class PlayerPartyInteractionFlowTests
+// Regular prisoner trades between players.
+public partial class PlayerPartyTradeTests
 {
     private const int PrisonerStackSize = 5;
 
