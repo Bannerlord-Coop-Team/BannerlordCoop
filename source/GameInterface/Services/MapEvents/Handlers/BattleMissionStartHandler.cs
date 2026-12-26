@@ -281,54 +281,14 @@ internal class BattleMissionStartHandler : IHandler
                 else if (!missionInitiators.TryGetValue(payload.What.MapEventId, out initiatingPartyId))
                     initiatingPartyId = payload.What.AttackerPartyId;
 
+                operation = "build mission start";
                 IMessage missionStartMessage;
                 if (hideoutRaid != null)
-                {
-                    var initializer = GetOrCreateMissionInitializerSnapshot(payload.What.MapEventId,
-                        () => CreateHideoutMissionInitializer(mapEvent, attackerMobileParty, hideoutRaid));
-                    missionStartMessage = new NetworkStartAttackMission(payload.What.MapEventId, initializer,
-                        initiatingPartyId, woundedEntryPartyId: initiatingPartyId,
-                        isHideout: true, isDirectAssault: hideoutRaid.IsDirectAssault);
-                }
-                // Vanilla flips Siege and SiegeOutside as defenders outside the walls join or leave, so a late
-                // joiner gets the mission kind the battle opened with instead of re-reading the live type.
-                else if (siegeMissionSnapshots.ContainsKey(payload.What.MapEventId) ||
-                         (!mapEventMissionInitializers.ContainsKey(payload.What.MapEventId) &&
-                          (mapEvent.IsSiegeAssault || mapEvent.IsSiegeAmbush)))
-                {
-                    operation = "build siege mission snapshot";
-                    // A new claim means no mission is open, so re-read the engine and wall damage the last one wrote
-                    // back, keeping the siege kind it opened with.
-                    if (isNewMissionClaim || !siegeMissionSnapshots.TryGetValue(payload.What.MapEventId, out var snapshot))
-                    {
-                        snapshot = BuildSiegeMissionSnapshot(payload.What.MapEventId, mapEvent);
-                        siegeMissionSnapshots[payload.What.MapEventId] = snapshot;
-                    }
-                    // Wounded non-initiators were removed above; the client-side eligibility check remains a fallback.
-                    missionStartMessage = new NetworkStartSiegeMission(
-                        snapshot.MapEventId,
-                        snapshot.WallLevel,
-                        snapshot.WallHitPointRatios,
-                        snapshot.AttackerEngines,
-                        snapshot.DefenderEngines,
-                        snapshot.SettlementId,
-                        woundedEntryPartyId: payload.What.AttackerPartyId,
-                        isSallyOut: snapshot.IsSallyOut,
-                        isLordsHall: isLordsHall);
-                }
+                    missionStartMessage = CreateHideoutStart(payload.What.MapEventId, mapEvent, attackerMobileParty, hideoutRaid);
+                else if (StartsSiegeMission(payload.What.MapEventId, mapEvent))
+                    missionStartMessage = CreateSiegeStart(payload.What, mapEvent, isNewMissionClaim, isLordsHall);
                 else
-                {
-                    operation = "build attack mission snapshot";
-                    MissionInitializerRecord missionInitializer = GetOrCreateMissionInitializerSnapshot(
-                        payload.What.MapEventId,
-                        () => missionInitializerResolver.Create(
-                            mapEvent,
-                            RollTerrainSeed(),
-                            GetAtmosphereOnCampaign(mapEvent)));
-                    missionStartMessage = new NetworkStartAttackMission(
-                        payload.What.MapEventId, missionInitializer,
-                        initiatingPartyId, woundedEntryPartyId: payload.What.AttackerPartyId);
-                }
+                    missionStartMessage = CreateAttackStart(payload.What, mapEvent, initiatingPartyId);
 
                 operation = "snapshot mission participants";
                 var participants = GetMissionParticipants(payload.What.MapEventId, mapEvent);
@@ -395,6 +355,59 @@ internal class BattleMissionStartHandler : IHandler
         return string.Equals(player.MobilePartyId, request.AttackerPartyId, StringComparison.Ordinal) &&
             objectManager.TryGetObject(player.MobilePartyId, out party) &&
             mapEvent.FindMapEventParty(party.Party) != null;
+    }
+
+    private NetworkStartAttackMission CreateHideoutStart(string mapEventId, MapEvent mapEvent, MobileParty attackerParty,
+        HideoutRaidState hideoutRaid)
+    {
+        var initializer = GetOrCreateMissionInitializerSnapshot(mapEventId,
+            () => CreateHideoutMissionInitializer(mapEvent, attackerParty, hideoutRaid));
+        return new NetworkStartAttackMission(mapEventId, initializer,
+            hideoutRaid.InitiatingPartyId, woundedEntryPartyId: hideoutRaid.InitiatingPartyId,
+            isHideout: true, isDirectAssault: hideoutRaid.IsDirectAssault);
+    }
+
+    // Vanilla flips Siege and SiegeOutside as defenders outside the walls join or leave, so a late
+    // joiner gets the mission kind the battle opened with instead of re-reading the live type.
+    private bool StartsSiegeMission(string mapEventId, MapEvent mapEvent) =>
+        siegeMissionSnapshots.ContainsKey(mapEventId) ||
+        (!mapEventMissionInitializers.ContainsKey(mapEventId) && (mapEvent.IsSiegeAssault || mapEvent.IsSiegeAmbush));
+
+    private NetworkStartSiegeMission CreateSiegeStart(NetworkBattleStartRequest request, MapEvent mapEvent,
+        bool isNewMissionClaim, bool isLordsHall)
+    {
+        // A new claim means no mission is open, so re-read the engine and wall damage the last one wrote
+        // back, keeping the siege kind it opened with.
+        if (isNewMissionClaim || !siegeMissionSnapshots.TryGetValue(request.MapEventId, out var snapshot))
+        {
+            snapshot = BuildSiegeMissionSnapshot(request.MapEventId, mapEvent);
+            siegeMissionSnapshots[request.MapEventId] = snapshot;
+        }
+        // Wounded non-initiators were removed before; the client-side eligibility check remains a fallback.
+        return new NetworkStartSiegeMission(
+            snapshot.MapEventId,
+            snapshot.WallLevel,
+            snapshot.WallHitPointRatios,
+            snapshot.AttackerEngines,
+            snapshot.DefenderEngines,
+            snapshot.SettlementId,
+            woundedEntryPartyId: request.AttackerPartyId,
+            isSallyOut: snapshot.IsSallyOut,
+            isLordsHall: isLordsHall);
+    }
+
+    private NetworkStartAttackMission CreateAttackStart(NetworkBattleStartRequest request, MapEvent mapEvent,
+        string initiatingPartyId)
+    {
+        MissionInitializerRecord missionInitializer = GetOrCreateMissionInitializerSnapshot(
+            request.MapEventId,
+            () => missionInitializerResolver.Create(
+                mapEvent,
+                RollTerrainSeed(),
+                GetAtmosphereOnCampaign(mapEvent)));
+        return new NetworkStartAttackMission(
+            request.MapEventId, missionInitializer,
+            initiatingPartyId, woundedEntryPartyId: request.AttackerPartyId);
     }
 
     // The connected players in the map event that open the mission; a kept naval host waits for the conclusion instead,
