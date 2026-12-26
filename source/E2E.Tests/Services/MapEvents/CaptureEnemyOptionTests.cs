@@ -128,10 +128,16 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         AssertDenied(client, context.MapEventId, enemyCanFight: true, "str_coop_encounter_enemy_can_fight");
     }
 
-    [Fact]
-    public void Click_WhileAMissionOwnsTheBattle_IsDeniedAndSaysWhy()
+    /// <summary>The click must not end the battle under a teammate, also when this player already won and left the mission.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Click_WhileAMissionOwnsTheBattle_IsDeniedAndSaysWhy(bool isWaitingWinner)
     {
         var (client, context) = SeatAttackerAgainstWoundedEnemy();
+        if (isWaitingWinner)
+            Assert.Equal(PlayerEncounterState.ApplyResults,
+                ApplyOwnWin(client, context.MapEventId, BattleSideEnum.Attacker, wonMission: true));
 
         // The claim is taken on the server only, so this client's option is not greyed yet.
         Assert.True(ServerBattleModeArbiter.TryClaimMission(context.MapEventId));
@@ -170,26 +176,72 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         }, MapEventDisabledMethods);
     }
 
-    [Fact]
-    public void TwoRequests_ConcludeOnceAtTheCurrentHostEpoch()
+    /// <summary>On development an early winner got their loot at once, so leaving while they wait must not cost it.</summary>
+    [Theory]
+    [InlineData(nameof(EncounterGameMenuBehavior.game_menu_encounter_leave_on_condition))]
+    [InlineData(nameof(EncounterGameMenuBehavior.game_menu_encounter_abandon_army_on_condition))]
+    [InlineData(nameof(EncounterGameMenuBehavior.game_menu_sally_out_go_back_to_settlement_on_condition))]
+    public void WaysOutOfTheBattle_WhileAWinnerWaitsForLoot_AreGreyedUntilTheMissionEnds(string conditionName)
     {
         var (client, context) = SeatAttackerAgainstWoundedEnemy();
+        Assert.Equal(PlayerEncounterState.ApplyResults,
+            ApplyOwnWin(client, context.MapEventId, BattleSideEnum.Attacker, wonMission: true));
+
+        client.Call(() =>
+        {
+            BattleModeRegistry.Begin(context.MapEventId, BattleStartMode.Mission);
+            try
+            {
+                Assert.False(IsEnabledAfterCondition(conditionName));
+            }
+            finally
+            {
+                BattleModeRegistry.End();
+            }
+
+            Assert.True(IsEnabledAfterCondition(conditionName));
+        }, MapEventDisabledMethods);
+    }
+
+    private static bool IsEnabledAfterCondition(string conditionName)
+    {
+        var args = new MenuCallbackArgs((MenuContext)null!, null);
+        AccessTools.Method(typeof(EncounterGameMenuBehavior), conditionName)
+            .Invoke(new EncounterGameMenuBehavior(), new object[] { args });
+        return args.IsEnabled;
+    }
+
+    /// <summary>Two winners click, and the report of the last mission member arrives right after. Each gets one result.</summary>
+    [Fact]
+    public void TwoWinnersAndTheLastReport_ConcludeOnceAtTheCurrentHostEpoch()
+    {
+        var context = CreateServerMapEvent();
+        var joinerPartyId = JoinNewServerPartyToSide(context.MapEventId, BattleSideEnum.Attacker);
+        WoundWholeParty(context.DefenderPartyId);
+        var leader = Clients.First();
+        SeatPlayer(leader, "1", context.AttackerPartyId, context.MapEventId, BattleSideEnum.Attacker);
+        var joiner = Clients.Last();
+        SeatPlayer(joiner, "2", joinerPartyId, context.MapEventId, BattleSideEnum.Attacker);
         const int HostEpoch = 7;
         // A host assignment can remain after everyone left the mission.
         Server.Call(() => Server.Resolve<IBattleHostRegistry>().Set(
             context.MapEventId, new BattleHostAssignment("1", Array.Empty<string>(), HostEpoch)));
         Server.InternalMessages.Clear();
 
-        for (int i = 0; i < 2; i++)
+        foreach (var winner in new[] { leader, joiner })
         {
             Server.Call(() => Server.Resolve<IMessageBroker>().Publish(
-                client.NetPeer, new NetworkRequestCaptureEnemy(context.MapEventId)), BattleResultDisabledMethods);
+                winner.NetPeer, new NetworkRequestCaptureEnemy(context.MapEventId)), BattleResultDisabledMethods);
         }
 
         var conclusion = Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
         Assert.Equal(HostEpoch, conclusion.HostEpoch);
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkCaptureEnemyDenied>());
-        AssertWonEverywhere(context.MapEventId, context.AttackerPartyId, BattleSideEnum.Attacker);
+
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new AuthoritativeBattleConclusionRequested(
+            context.MapEventId, BattleState.AttackerVictory, HostEpoch)), BattleResultDisabledMethods);
+
+        AssertWonEverywhere(context.MapEventId, context.AttackerPartyId, BattleSideEnum.Attacker, players: 2);
     }
 
     [Fact]

@@ -571,9 +571,7 @@ internal class PlayerEncounterPatches
         if (ModInformation.IsServer) return true;
         var mapEvent = __instance._mapEvent;
         if (mapEvent == null) return true;
-        bool wonMission = __instance._campaignBattleResult?.PlayerVictory == true;
-        bool waitsForLoot = wonMission && StagedBattleResultUpdatePatch.HasLootFromParties(__instance);
-        if (!mapEvent.WaitsForServerResults() && !waitsForLoot) return true;
+        if (!mapEvent.WaitsForServerResults() && !StagedBattleResultUpdatePatch.WaitsForWonLoot(__instance)) return true;
 
         __instance._stateHandled = true;
         return false;

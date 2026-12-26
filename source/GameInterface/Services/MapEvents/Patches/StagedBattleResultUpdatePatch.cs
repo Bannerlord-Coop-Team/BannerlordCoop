@@ -65,6 +65,12 @@ internal static class StagedBattleResultUpdatePatch
             encounter.EncounterState != PlayerEncounterState.End;
     }
 
+    /// <summary>Whether the player won the mission and waits for the server to end the battle and send the loot.</summary>
+    internal static bool WaitsForWonLoot(PlayerEncounter encounter) =>
+        encounter.EncounterState == PlayerEncounterState.ApplyResults &&
+        encounter._campaignBattleResult?.PlayerVictory == true &&
+        HasLootFromParties(encounter);
+
     private static bool IsStagedRaidSimulationResult(PlayerEncounter encounter) =>
         encounter?._mapEvent is MapEvent mapEvent &&
         mapEvent.IsRaidHostileAction() &&

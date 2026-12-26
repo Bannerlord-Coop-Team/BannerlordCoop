@@ -25,11 +25,12 @@ namespace GameInterface.Services.MapEvents.Patches;
 /// <summary>
 /// Keeps a shared map event in one mode on the encounter menu: while a live mission or a simulation owns it
 /// (<see cref="BattleModeRegistry"/>), the options that start the other one or end the battle grey out. Surrender,
-/// Abandon army and Attack have more rules of their own below.
+/// Abandon army and Attack have more rules of their own below, and a winner who waits for loot can't leave a live mission.
 /// </summary>
 /// <remarks>
 /// One shared postfix per option-condition in <see cref="MissionStartConditions"/> / <see cref="SimulationStartConditions"/> /
-/// <see cref="SurrenderCondition"/> / <see cref="CaptureEnemyCondition"/>; the patched method name selects the bucket.
+/// <see cref="LeaveConditions"/> / <see cref="SurrenderCondition"/> / <see cref="CaptureEnemyCondition"/>; the patched
+/// method name selects the bucket.
 /// </remarks>
 [HarmonyPatch]
 internal class BattleModeEncounterOptionsPatch
@@ -65,6 +66,14 @@ internal class BattleModeEncounterOptionsPatch
         OrderAttackCondition,  // Send your troops to attack
     };
 
+    // Take the party out of the battle, and a winner who still waits for the server's loot would lose it.
+    private static readonly HashSet<string> LeaveConditions = new()
+    {
+        "game_menu_encounter_leave_on_condition",                   // Leave...
+        AbandonArmyCondition,                                       // Abandon army.
+        "game_menu_sally_out_go_back_to_settlement_on_condition",   // Return to {SETTLEMENT}.
+    };
+
     // Handled inversely to the start buckets: forced available / refused rather than only greyed.
     private const string SurrenderCondition = "game_menu_encounter_surrender_on_condition"; // Surrender.
     private const string AbandonArmyCondition = "game_menu_encounter_abandon_army_on_condition"; // Abandon army.
@@ -95,9 +104,12 @@ internal class BattleModeEncounterOptionsPatch
         if (surrender != null)
             yield return surrender;
 
-        var abandonArmy = AccessTools.Method(typeof(EncounterGameMenuBehavior), AbandonArmyCondition);
-        if (abandonArmy != null)
-            yield return abandonArmy;
+        foreach (var name in LeaveConditions)
+        {
+            var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), name);
+            if (method != null)
+                yield return method;
+        }
 
         var captureEnemy = AccessTools.Method(typeof(EncounterGameMenuBehavior), CaptureEnemyCondition);
         if (captureEnemy != null)
@@ -148,6 +160,13 @@ internal class BattleModeEncounterOptionsPatch
             ApplyClientSiegeAttackOptionState(__0);
         }
 
+        // Another postfix can still show Leave to a joiner, so this doesn't look at the result.
+        if (LeaveConditions.Contains(name))
+        {
+            GreyWhileWaitingForWonLoot(__0);
+            return;
+        }
+
         // Already unavailable — nothing to do.
         if (__result == false) return;
 
@@ -179,6 +198,16 @@ internal class BattleModeEncounterOptionsPatch
             __0.IsEnabled = false;
             __0.Tooltip = SimulationUnderwayTooltip;
         }
+    }
+
+    private static void GreyWhileWaitingForWonLoot(MenuCallbackArgs args)
+    {
+        var encounter = PlayerEncounter.Current;
+        if (encounter?._mapEvent == null || !StagedBattleResultUpdatePatch.WaitsForWonLoot(encounter)) return;
+        if (!TryGetCurrentMapEventId(out var mapEventId) || !BattleModeRegistry.IsMission(mapEventId)) return;
+
+        args.IsEnabled = false;
+        args.Tooltip = MissionUnderwayTooltip;
     }
 
     internal static bool ShouldShowClientSiegeAttackOption()
