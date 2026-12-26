@@ -250,6 +250,9 @@ internal class BattleMissionStartHandler : IHandler
                     ApplyClientAttackHostileConsequences(mapEvent, attackerMobileParty.Party);
                     network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
                     startAccepted = true;
+                    // The accepted reply alone opens this mission, so the requester is loading into it from here on.
+                    messageBroker.Publish(requester, new BattleJoinAccepted(
+                        payload.What.MapEventId, requestingPlayer.ControllerId, Guid.NewGuid(), missionStartSent: true));
                     network.SendAll(new NetworkBattleModeSet(payload.What.MapEventId, (int)BattleStartMode.Mission));
                     return;
                 }
