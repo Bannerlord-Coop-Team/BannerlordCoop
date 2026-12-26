@@ -44,7 +44,7 @@ internal sealed class PracticeBattleRegistry : IPracticeBattleRegistry
     private MapEvent missionBattle;
 
     public string PracticeMissionMapEventId
-        => missionMapEventId == BattleSpawnGate.ActiveMapEventId && IsPractice(missionBattle) ? missionMapEventId : null;
+        => IsPractice(missionBattle) ? missionMapEventId : null;
 
     public bool IsInPracticeMission => PracticeMissionMapEventId != null;
 

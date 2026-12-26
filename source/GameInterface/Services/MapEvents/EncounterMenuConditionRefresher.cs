@@ -119,10 +119,11 @@ internal class EncounterMenuConditionRefresher : IEncounterMenuConditionRefreshe
 
     public void ReopenBattleMenu(MapEvent mapEvent)
     {
-        if (IsBattleMenuOpen(mapEvent)) GameMenu.SwitchToMenu("encounter");
+        var map = Game.Current?.GameStateManager?.ActiveState as MapState;
+        if (IsBattleMenuOpen(mapEvent, PlayerEncounter.Battle, map != null, map?.MenuContext?.GameMenu?.StringId))
+            GameMenu.SwitchToMenu("encounter");
     }
 
-    private static bool IsBattleMenuOpen(MapEvent mapEvent)
-        => PlayerEncounter.Battle == mapEvent && Game.Current?.GameStateManager?.ActiveState is MapState map &&
-           map.MenuContext?.GameMenu?.StringId == "encounter";
+    internal static bool IsBattleMenuOpen(MapEvent mapEvent, MapEvent encounteredBattle, bool isMapActive, string menuId)
+        => isMapActive && encounteredBattle == mapEvent && menuId == "encounter";
 }

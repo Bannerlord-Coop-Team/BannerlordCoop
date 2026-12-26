@@ -234,8 +234,6 @@ internal class PlayerPartyVisibilityHandler : IHandler
                 return;
             }
 
-            messageBroker.Publish(this, new PlayerReadyForWorldState(peer));
-
             if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party)) return;
             if (!objectManager.TryGetObjectWithLogging<Hero>(player.HeroId, out var hero)) return;
 
