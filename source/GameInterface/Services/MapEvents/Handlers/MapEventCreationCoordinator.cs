@@ -415,8 +415,10 @@ internal class MapEventCreationCoordinator : IHandler
         var joiningSide = occupiedSide?.OtherSide;
         var joiningMobileParty = joiningParty.MobileParty;
         // No new party enters a practice battle here; the branch above still returns its id to its own two opponents.
+        if (practiceBattles.IsPractice(mapEvent)) return true;
+
         if (!ReferenceEquals(joiningMobileParty, requestingParty) || !IsActiveFieldBattle(mapEvent) ||
-            practiceBattles.IsPractice(mapEvent) || !IsExpectedMapEvent(request, mapEvent) ||
+            !IsExpectedMapEvent(request, mapEvent) ||
             joiningSide == null || joiningMobileParty?.IsActive != true ||
             joiningMobileParty.CurrentSettlement != null || !CanJoinFieldBattle(joiningParty, joiningSide))
             return true;

@@ -343,7 +343,10 @@ internal class PlayerEncounterPatches
         playerEarnedFigurehead = __instance.PlayerLootedFigurehead;
         // A practice battle commits no renown, influence, morale or loot, so the scoreboard shows none.
         if (PracticeBattles.IsPractice(mapEvent))
-            return NoBattleRewards(out renownChange, out influenceChange, out moraleChange, out playerEarnedLootRate);
+        {
+            SetNoBattleRewards(out renownChange, out influenceChange, out moraleChange, out playerEarnedLootRate);
+            return false;
+        }
 
         var mapEventParty = mapEvent.FindMapEventParty(PartyBase.MainParty, out var mainPartySide);
 
@@ -363,17 +366,17 @@ internal class PlayerEncounterPatches
         }
 
         Logger.Warning("GetBattleRewards: MainParty not found on either side of {MapEvent} and no cached snapshot; defaulting rewards to zero", mapEvent);
-        return NoBattleRewards(out renownChange, out influenceChange, out moraleChange, out playerEarnedLootRate);
+        SetNoBattleRewards(out renownChange, out influenceChange, out moraleChange, out playerEarnedLootRate);
+        return false;
     }
 
-    private static bool NoBattleRewards(out ExplainedNumber renownChange, out ExplainedNumber influenceChange,
+    private static void SetNoBattleRewards(out ExplainedNumber renownChange, out ExplainedNumber influenceChange,
         out ExplainedNumber moraleChange, out float playerEarnedLootRate)
     {
         renownChange = default;
         influenceChange = default;
         moraleChange = default;
         playerEarnedLootRate = 0f;
-        return false;
     }
 
     [HarmonyPatch(nameof(PlayerEncounter.Finish))]

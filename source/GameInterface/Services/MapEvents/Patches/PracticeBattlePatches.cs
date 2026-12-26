@@ -30,8 +30,11 @@ internal static class PracticeBattleNoHostileActionPatch
 {
     private static void Postfix(PartyBase side1, PartyBase side2, ref bool __result)
     {
-        var battle = side1?.MapEvent ?? side2?.MapEvent;
-        if ((side2?.MapEvent ?? battle) == battle && PracticeBattles.IsPractice(battle))
+        var battle1 = side1?.MapEvent;
+        var battle2 = side2?.MapEvent;
+        if (battle1 != null && battle2 != null && battle1 != battle2) return;
+
+        if (PracticeBattles.IsPractice(battle1 ?? battle2))
             __result = true;
     }
 }

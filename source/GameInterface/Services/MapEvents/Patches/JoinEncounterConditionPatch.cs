@@ -13,8 +13,10 @@ using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents.Patches;
 
-/// <summary>Gates client Help options while a battle is unready or a join reply is pending, and for hideouts, active
-/// slow raids, and offers them in practice battles by the practice join rule.</summary>
+/// <summary>
+/// Gates client Help options while a battle is unready or a join reply is pending, and for hideouts and active slow raids.
+/// In a practice battle the practice join rule decides whether they can be picked.
+/// </summary>
 [HarmonyPatch]
 internal class JoinEncounterConditionPatch
 {
@@ -45,19 +47,19 @@ internal class JoinEncounterConditionPatch
             return false;
         }
 
-        if (HasLeaderParties(battle))
+        if (!HasLeaderParties(battle))
         {
-            if (!PracticeBattles.IsPractice(battle)) return true;
-
-            // Vanilla only offers Help against an enemy, and a practice battle is for players who are not at war.
-            __result = true;
-            SetPracticeHelp(args, battle);
+            __result = false;
+            args.IsEnabled = false;
+            args.Tooltip = BattleModeEncounterOptionsPatch.BattleNotReadyTooltip;
             return false;
         }
 
-        __result = false;
-        args.IsEnabled = false;
-        args.Tooltip = BattleModeEncounterOptionsPatch.BattleNotReadyTooltip;
+        if (!PracticeBattles.IsPractice(battle)) return true;
+
+        // Vanilla only offers Help against an enemy, and a practice battle is for players who are not at war.
+        __result = true;
+        SetPracticeHelp(args, battle);
         return false;
     }
 
@@ -82,8 +84,7 @@ internal class JoinEncounterConditionPatch
     private static bool HasLeaderParties(MapEvent battle) =>
         battle?.AttackerSide?.LeaderParty != null && battle.DefenderSide?.LeaderParty != null;
 
-    // Refuses helping the attackers of an active slow village raid, and disables Help while the main party awaits a server
-    // join reply.
+    // Refuses helping the attackers of an active slow village raid, and disables Help while the main party awaits a server join reply.
     [HarmonyPostfix]
     private static void Postfix(MethodBase __originalMethod, MenuCallbackArgs args, ref bool __result)
     {

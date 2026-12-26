@@ -569,8 +569,10 @@ internal class MapEventPatches
         bool hasPlayerParty = __instance.InvolvedParties.Any(
             x => x != null && x.IsMobile && !x.MobileParty.IsControlledByThisInstance());
 
-        // A player battle waits while a player is online, its battle mode is busy, or the offline grace period runs (#3864).
-        // An active slow raid still moves on below while its mission is free, and a hideout battle always waits.
+        // Only a connected player's mission resolves a player battle. Once every player in it has been offline
+        // for the grace period it resolves like an AI battle, otherwise nothing ever ends it (#3864).
+        // An offline player's battle can still be finishing its mission or a server simulation, which must stay the
+        // only thing resolving it.
         bool waitsForPlayers = hasPlayerParty &&
             (WaitsForPlayers(__instance) || IsBattleModeBusy(__instance));
 
@@ -681,9 +683,12 @@ internal class MapEventPatches
     // When each player battle was first seen with every player in it offline
     private static readonly ConditionalWeakTable<MapEvent, StrongBox<DateTime>> allPlayersOfflineSince = new();
 
-    /// <summary>Whether a player battle with every player offline still waits: a grace period lets one who dropped rejoin
-    /// and starts over when one is back, then it resolves like an AI battle, or a practice battle ends with no winner
-    /// (#3864). Hideout battles always wait.</summary>
+    /// <summary>
+    /// The server only resolves a battle with a player party through that player's mission. Once every such
+    /// player is offline nothing would resolve it (#3864), so after a grace period the battle is simulated like
+    /// an AI battle. The grace period lets a player who crashed or dropped rejoin and still fight it, and starts
+    /// over whenever one of them is back. A practice battle ends with no winner instead. Hideout battles always wait.
+    /// </summary>
     private static bool WaitsForPlayers(MapEvent mapEvent)
     {
         if (mapEvent.IsHideoutBattle) return true;
@@ -877,18 +882,14 @@ internal class InteractionPatches
 
     internal static bool IsClosedToAiJoins(MapEvent mapEvent)
     {
-        if (!mapEvent.ContainsPlayerParty())
-            return false;
-
         // A practice battle takes no AI joins from its start.
-        if (PracticeBattles.IsPractice(mapEvent))
-            return true;
+        if (PracticeBattles.IsPractice(mapEvent)) return true;
 
         // A raid's looting phase stays open to AI defenders, while its battles respect the join window.
         if (mapEvent.IsUnopposedVillageRaid() && MapEventConfig.AllowRaidAiIntervention)
             return false;
 
-        return !IsInitializingBattle(mapEvent) && !IsWithinAiJoinWindow(mapEvent);
+        return mapEvent.ContainsPlayerParty() && !IsInitializingBattle(mapEvent) && !IsWithinAiJoinWindow(mapEvent);
     }
 
     // A party arriving at a siege joins the camp leader's battle, or the settlement's own when defending its port.

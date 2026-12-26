@@ -94,7 +94,7 @@ public class VoiceServerOptionsTests
     }
 
     [Fact]
-    public void ServerCommandPublishesAndBroadcastsCurrentOptionButRejectsClientAndInvalidInput()
+    public void ServerCommandPublishesAndBroadcastsCurrentOptionButRejectsInvalidInput()
     {
         bool server = ModInformation.IsServer;
         var previous = ModConfigProvider.ModOptions;
@@ -113,10 +113,6 @@ public class VoiceServerOptionsTests
             Assert.False(ModConfigProvider.ModOptions.VoiceEnabled);
             broker.Verify(x => x.Publish(It.IsAny<object>(), It.Is<ModConfigApplied>(m => !m.ModOptions.VoiceEnabled)), Times.Once);
             network.Verify(x => x.SendAll(It.Is<NetworkLoadModConfig>(m => !m.ModOptions.VoiceEnabled)), Times.Once);
-            ModInformation.IsServer = false;
-            Assert.False(command.ProcessCommand(args.FromValues(new[] { "true" })).Succeeded);
-            Assert.False(ModConfigProvider.ModOptions.VoiceEnabled);
-            ModInformation.IsServer = true;
             Assert.True(command.ProcessCommand(args.FromValues(new[] { "true" })).Succeeded);
             Assert.True(ModConfigProvider.ModOptions.VoiceEnabled);
         }

@@ -22,8 +22,20 @@ using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents.Patches;
 
-/// <summary>Gates a shared map event's encounter options by the server's battle mode and the battle's state, and greys out the
-/// options that would cost a practice battle troops. The patched method name picks how an option is gated.</summary>
+/// <summary>
+/// Enforces mission-XOR-simulation on the encounter menu of a shared map event: while it is claimed for a live
+/// mission (<see cref="BattleModeRegistry.IsMission"/>) the auto-resolve options grey out, and while claimed for an
+/// auto-resolve (<see cref="BattleModeRegistry.IsSimulation"/>) the mission-start options grey out. The mode comes
+/// from the server's <see cref="Messages.Start.NetworkBattleModeSet"/>. The surrender option gets the inverse
+/// treatment: forced available for a defender that cannot fight (see <see cref="PostfixSurrenderCondition"/>) and
+/// refused while either mode owns the event. Abandon army is hidden while a destroyed battle waits for deferred
+/// encounter cleanup, and Attack greys out for a ship-less party in a naval battle; other options (join, regular
+/// leave, talk) are untouched. In a practice battle every option that would cost troops, items or freedom greys out.
+/// </summary>
+/// <remarks>
+/// One shared postfix per option-condition in <see cref="MissionStartConditions"/> / <see cref="SimulationStartConditions"/> /
+/// <see cref="SurrenderCondition"/>; the patched method name selects the bucket.
+/// </remarks>
 [HarmonyPatch]
 internal class BattleModeEncounterOptionsPatch
 {
@@ -134,10 +146,8 @@ internal class BattleModeEncounterOptionsPatch
 
         if (SimulationStartConditions.Contains(name))
         {
-            EnableAlliedSimulationForIncapacitatedPlayer(__0, __result);
-
-            if (name == OrderAttackCondition && !__result && ShouldShowClientSiegeAttackOption())
-                __result = TryApplyClientSiegeOrderAttackOptionState(__0);
+            PostfixSimulationCondition(__0, ref __result);
+            return;
         }
 
         if (name == AttackCondition && !__result && ShouldShowClientSiegeAttackOption())
@@ -149,9 +159,6 @@ internal class BattleModeEncounterOptionsPatch
         // Already unavailable — nothing to do.
         if (__result == false) return;
 
-        // After the allied fallback above, so a practice battle never simulates.
-        if (SimulationStartConditions.Contains(name) && DisableInPracticeBattle(__0)) return;
-
         // Vanilla lets a ship-less army member attack, but co-op fields only each player's own ships.
         if (name == AttackCondition && GetCurrentBattle()?.IsNavalBattleWithoutShips(MobileParty.MainParty) == true)
         {
@@ -162,19 +169,29 @@ internal class BattleModeEncounterOptionsPatch
 
         if (!TryGetCurrentMapEventId(out var mapEventId)) return;
 
-        // Live mission underway → block starting a simulation.
-        if (SimulationStartConditions.Contains(name) && BattleModeRegistry.IsMission(mapEventId))
-        {
-            __0.IsEnabled = false;
-            __0.Tooltip = MissionUnderwayTooltip;
-            return;
-        }
-
         // Simulation underway → block starting a live mission.
         if (MissionStartConditions.Contains(name) && BattleModeRegistry.IsSimulation(mapEventId))
         {
             __0.IsEnabled = false;
             __0.Tooltip = SimulationUnderwayTooltip;
+        }
+    }
+
+    private static void PostfixSimulationCondition(MenuCallbackArgs args, ref bool __result)
+    {
+        EnableAlliedSimulationForIncapacitatedPlayer(args, __result);
+
+        if (!__result && ShouldShowClientSiegeAttackOption())
+            __result = TryApplyClientSiegeOrderAttackOptionState(args);
+
+        // After the allied fallback above, so a practice battle never simulates.
+        if (!__result || DisableInPracticeBattle(args)) return;
+
+        // Live mission underway → block starting a simulation.
+        if (TryGetCurrentMapEventId(out var mapEventId) && BattleModeRegistry.IsMission(mapEventId))
+        {
+            args.IsEnabled = false;
+            args.Tooltip = MissionUnderwayTooltip;
         }
     }
 
@@ -367,9 +384,20 @@ internal class BattleModeEncounterOptionsPatch
         return PlayerEncounter.EncounteredParty?.MapFaction?.NotAttackableByPlayerUntilTime.IsFuture == true;
     }
 
-    /// <summary>Shows Surrender to an incapacitated defender, since a client still counting unsynced allies can hide the native
-    /// option and soft-lock it. A shown option greys out in a practice battle, until the encounter's map event reaches this
-    /// client, and while a player resolves the event, which the server mirrors in <see cref="ServerBattleModeArbiter"/>.</summary>
+    /// <summary>
+    /// An incapacitated defender — wounded main hero, no healthy member left in its own party, on a battle side it
+    /// cannot walk away from — must always be able to surrender: it cannot attack (wound), may have no allied party
+    /// available to simulate, and cannot afford the get-away troop sacrifice. Native only shows surrender when the
+    /// WHOLE side has no healthy member left
+    /// (<c>DefenderSide.TroopCount == own NumberOfHealthyMembers</c>) or when morale is broken, but a client's view
+    /// of its side can still count parties whose casualties or departure have not synced yet, which hides the
+    /// option and soft-locks the player. Conversely, while ANY player resolves the event (live mission or
+    /// auto-resolve), a surrender would conclude the battle under them, so a claimed event refuses the option until
+    /// the claim releases (<see cref="Messages.Start.NetworkBattleModeSet"/>); the server mirrors this refusal
+    /// authoritatively via <see cref="ServerBattleModeArbiter"/> in <c>PlayerCaptivityServerHandler</c>.
+    /// Until the encounter's own map event has reached this client the option is also refused, because the
+    /// request is built from it (<see cref="PlayerEncounterPatches.IsSurrenderRequestReady"/>). A practice battle always refuses it.
+    /// </summary>
     private static void PostfixSurrenderCondition(MenuCallbackArgs args, ref bool __result)
     {
         if (!__result && IsIncapacitatedDefender())

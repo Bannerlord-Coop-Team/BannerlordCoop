@@ -1,5 +1,4 @@
 using Common.Util;
-using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
 using GameInterface.CoopSessionData;
 using GameInterface.Services.Heroes.Data;

@@ -409,15 +409,13 @@ internal class PlayerPartyInteractionHandler : IHandler
                 conversationManager.EndConversation();
 
             var battleOpened = hostileEncounterSessionIds.Remove(message.SessionId);
-            // The server creates a practice battle before this outcome, so the party can already be in it. Closing the talk's
-            // encounter then would finish or clear that battle, so the battle's own encounter replaces the talk instead.
-            var battleReached = battleOpened || localParty?.MobileParty?.MapEvent != null;
-            if (StartsBattle(message.OutcomeType) && battleReached) return;
-
-            if (conversationWasOpened)
-                CloseLocalPlayerPartyEncounter(localParty?.MobileParty);
-            else
-                ClearLocalPartyEngageOrder(localParty?.MobileParty);
+            if (!BattleReplacesTalk(message.OutcomeType, battleOpened, localParty?.MobileParty?.MapEvent != null))
+            {
+                if (conversationWasOpened)
+                    CloseLocalPlayerPartyEncounter(localParty?.MobileParty);
+                else
+                    ClearLocalPartyEngageOrder(localParty?.MobileParty);
+            }
         }, context: "End player-party interaction");
     }
 
@@ -1129,17 +1127,13 @@ internal class PlayerPartyInteractionHandler : IHandler
     private void SendEnded(PlayerPartyInteractionSession session, PlayerPartyInteractionOutcomeType outcomeType,
         PlayerPartyTradeRefusedReason tradeRefusedReason = PlayerPartyTradeRefusedReason.None)
         => network.SendAll(new NetworkPlayerPartyInteractionEnded(
-            session.SessionId,
-            session.InitiatorPartyId,
-            session.ResponderPartyId,
-            outcomeType,
-            tradeRefusedReason));
+            session.SessionId, session.InitiatorPartyId, session.ResponderPartyId, outcomeType, tradeRefusedReason));
 
-    // Outcomes after which the server tries to open a battle between the two players: a demand's battle is created after
-    // the outcome is sent, a practice battle's before it.
-    internal static bool StartsBattle(PlayerPartyInteractionOutcomeType outcomeType)
-        => outcomeType == PlayerPartyInteractionOutcomeType.HostileDemandAccepted ||
-           outcomeType == PlayerPartyInteractionOutcomeType.PracticeBattleAccepted;
+    // The server creates a practice battle before it sends the outcome, so the party can already be in it. Closing the talk's
+    // encounter then would finish or clear that battle, so the battle's own encounter replaces the talk instead.
+    internal static bool BattleReplacesTalk(PlayerPartyInteractionOutcomeType outcomeType, bool battleOpened, bool partyInBattle)
+        => outcomeType is PlayerPartyInteractionOutcomeType.HostileDemandAccepted or PlayerPartyInteractionOutcomeType.PracticeBattleAccepted &&
+           (battleOpened || partyInBattle);
 
     private void AddInitialOptions(PlayerPartyInteractionSession session, PartyBase initiatorParty, PartyBase responderParty)
     {

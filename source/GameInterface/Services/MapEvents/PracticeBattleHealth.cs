@@ -4,7 +4,9 @@ using GameInterface.CoopSessionData;
 using GameInterface.Services.MapEvents.Data;
 using Serilog;
 using System.Collections.Generic;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Roster;
 
 namespace GameInterface.Services.MapEvents;
 
@@ -69,15 +71,9 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
         {
             var troop = roster.GetCharacterAtIndex(index);
             if (troop.IsHero)
-            {
-                var hero = troop.HeroObject;
-                if (hero.IsAlive && health.HeroHitPoints.TryGetValue(hero.StringId, out var hitPoints) && hero.HitPoints < hitPoints)
-                    hero.HitPoints = hitPoints;
-            }
-            else if (health.WoundedTroops.TryGetValue(troop.StringId, out var wounded) && roster.GetElementWoundedNumber(index) > wounded)
-            {
-                roster.SetElementWoundedNumber(index, wounded);
-            }
+                GiveBackHero(troop.HeroObject, health);
+            else
+                GiveBackTroop(roster, index, health);
         }
 
         // On a load the sync patches, which count the wounded again after such a change, are not active yet.
@@ -85,6 +81,18 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
 
         // Last, so a restore that failed can run again.
         Records.Remove(party.MobileParty.StringId);
+    }
+
+    private static void GiveBackHero(Hero hero, PartyHealthData health)
+    {
+        if (!hero.IsAlive || !health.HeroHitPoints.TryGetValue(hero.StringId, out var hitPoints)) return;
+        if (hero.HitPoints < hitPoints) hero.HitPoints = hitPoints;
+    }
+
+    private static void GiveBackTroop(TroopRoster roster, int index, PartyHealthData health)
+    {
+        if (!health.WoundedTroops.TryGetValue(roster.GetCharacterAtIndex(index).StringId, out var wounded)) return;
+        if (roster.GetElementWoundedNumber(index) > wounded) roster.SetElementWoundedNumber(index, wounded);
     }
 
     public void Forget(PartyBase party)

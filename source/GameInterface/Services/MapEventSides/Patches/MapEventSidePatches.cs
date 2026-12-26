@@ -288,9 +288,5 @@ internal class MapEventSidePatches
 
     // A defeated player party is never destroyed, nor is any party that still has troops after a practice battle.
     internal static bool KeepsPartyAfterBattle(MapEventSide side, PartyBase party)
-    {
-        if (party.MobileParty.IsPlayerParty()) return true;
-
-        return party.NumberOfAllMembers > 0 && PracticeBattles.IsPractice(side.MapEvent);
-    }
+        => party.MobileParty.IsPlayerParty() || (party.NumberOfAllMembers > 0 && PracticeBattles.IsPractice(side.MapEvent));
 }

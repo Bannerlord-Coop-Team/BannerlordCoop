@@ -259,18 +259,13 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
     public void OnWarDeclared()
     {
         CancelOffersWhere((playerHero, playerClanHero, otherClanHero) =>
-            IsUnsuitableCouple(playerClanHero, otherClanHero) ||
-            !MarriageModel.ShouldNpcMarriageBetweenClansBeAllowed(playerHero.Clan, otherClanHero.Clan));
-    }
-
-    // The model finds nobody in a battle suitable, so any war during a practice battle would end the offer.
-    // The other spouse can be in an ordinary battle meanwhile, and that one still counts.
-    private bool IsUnsuitableCouple(Hero playerClanHero, Hero otherClanHero)
-    {
-        if (IsInRealBattle(playerClanHero) || IsInRealBattle(otherClanHero)) return true;
-        if (IsInPracticeBattle(playerClanHero) || IsInPracticeBattle(otherClanHero)) return false;
-
-        return !MarriageModel.IsCoupleSuitableForMarriage(playerClanHero, otherClanHero);
+        {
+            // The model finds nobody in a battle suitable, so any war during a practice battle would end the offer.
+            var inPracticeBattle = IsInPracticeBattle(playerClanHero) || IsInPracticeBattle(otherClanHero);
+            return IsInRealBattle(playerClanHero) || IsInRealBattle(otherClanHero) ||
+                (!inPracticeBattle && !MarriageModel.IsCoupleSuitableForMarriage(playerClanHero, otherClanHero)) ||
+                !MarriageModel.ShouldNpcMarriageBetweenClansBeAllowed(playerHero.Clan, otherClanHero.Clan);
+        });
     }
 
     private bool IsInPracticeBattle(Hero hero)

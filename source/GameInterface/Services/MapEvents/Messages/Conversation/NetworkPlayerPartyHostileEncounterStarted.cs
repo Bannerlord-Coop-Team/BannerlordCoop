@@ -3,6 +3,7 @@ using ProtoBuf;
 
 namespace GameInterface.Services.MapEvents.Messages.Conversation;
 
+/// <summary>[Client] Opens the encounter of a battle the server created: a hostile demand's, a practice battle's or a staged one's.</summary>
 [ProtoContract(SkipConstructor = true)]
 internal readonly struct NetworkPlayerPartyHostileEncounterStarted : ICommand
 {

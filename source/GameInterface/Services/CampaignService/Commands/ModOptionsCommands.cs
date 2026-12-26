@@ -46,12 +46,8 @@ internal class ModOptionsCommands
         public CoopCommandSide Side => CoopCommandSide.Server;
         public string Description => "Enables or disables voice for the entire server this session.";
         public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[] { new ExpectedArgs("value", "true or false", isRequired: true) };
-        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
-        {
-            if (!ModInformation.IsServer) return Failed("Run this command on the server.");
-            return SetForSession(this, args, network, broker,
-                "Server voice", enabled => new ModOptions(ModConfigProvider.ModOptions, voiceEnabled: enabled));
-        }
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args) => SetForSession(this, args, network, broker,
+            "Server voice", enabled => new ModOptions(ModConfigProvider.ModOptions, voiceEnabled: enabled));
     }
 
     /// <summary>[Server] Turns practice battles between players on or off until the server stops.</summary>
