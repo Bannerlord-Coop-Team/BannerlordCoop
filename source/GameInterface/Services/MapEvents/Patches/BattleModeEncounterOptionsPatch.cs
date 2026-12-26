@@ -66,10 +66,10 @@ internal class BattleModeEncounterOptionsPatch
         OrderAttackCondition,  // Send your troops to attack
     };
 
-    // Take the party out of the battle, and a winner who still waits for the server's loot would lose it.
+    // Take the party out of the battle, and a winner who still waits for the server's loot would lose it. "Leave..." does
+    // too, but PlayerEncounterPatches owns that one.
     private static readonly HashSet<string> LeaveConditions = new()
     {
-        "game_menu_encounter_leave_on_condition",                   // Leave...
         AbandonArmyCondition,                                       // Abandon army.
         "game_menu_sally_out_go_back_to_settlement_on_condition",   // Return to {SETTLEMENT}.
     };
@@ -160,7 +160,6 @@ internal class BattleModeEncounterOptionsPatch
             ApplyClientSiegeAttackOptionState(__0);
         }
 
-        // Another postfix can still show Leave to a joiner, so this doesn't look at the result.
         if (LeaveConditions.Contains(name))
         {
             GreyWhileWaitingForWonLoot(__0);
@@ -200,7 +199,7 @@ internal class BattleModeEncounterOptionsPatch
         }
     }
 
-    private static void GreyWhileWaitingForWonLoot(MenuCallbackArgs args)
+    internal static void GreyWhileWaitingForWonLoot(MenuCallbackArgs args)
     {
         var encounter = PlayerEncounter.Current;
         if (encounter?._mapEvent == null || !StagedBattleResultUpdatePatch.WaitsForWonLoot(encounter)) return;

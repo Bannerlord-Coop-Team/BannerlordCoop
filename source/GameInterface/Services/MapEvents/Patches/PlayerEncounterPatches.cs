@@ -439,6 +439,8 @@ internal class PlayerEncounterPatches
     [HarmonyPostfix]
     private static void EncounterLeaveConditionPostfix(MenuCallbackArgs args, ref bool __result)
     {
+        BattleModeEncounterOptionsPatch.GreyWhileWaitingForWonLoot(args);
+
         if (__result) return;
         if (MobileParty.MainParty.CurrentSettlement != null) return;
         if (!IsBattleJoiner()) return;

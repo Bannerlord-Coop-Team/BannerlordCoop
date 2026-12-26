@@ -9,6 +9,7 @@ using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.TroopRosters.Data;
 using GameInterface.Tests.Utils;
 using HarmonyLib;
@@ -83,9 +84,14 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         AssertLootIsStaged(leader);
     }
 
-    /// <summary>The other clicks leave out the game's own rule for who gets which prisoner, so this one runs it.</summary>
-    [Fact]
-    public void Click_GivesThePlayerTheWoundedEnemies()
+    /// <summary>
+    /// The other clicks leave out the game's own rule for who gets which prisoner, so this one runs it. A player who
+    /// retreated from the mission earlier takes the win with the click and gets them too.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Click_GivesThePlayerTheWoundedEnemies(bool hasRetreated)
     {
         var context = CreateServerMapEvent();
         var enemyTroopId = WoundWholeParty(context.DefenderPartyId);
@@ -97,6 +103,12 @@ public class CaptureEnemyOptionTests : MapEventTestBase
             var models = Campaign.Current.Models?.GetGameModels().ToList() ?? new List<GameModel>();
             models.Add(new DefaultBattleRewardModel());
             Campaign.Current._gameModels = new GameModels(models);
+            if (hasRetreated)
+            {
+                Server.Resolve<IRetreatedMapEventPartyTracker>().MarkRetreated(
+                    Server.GetRegisteredObject<MapEvent>(context.MapEventId),
+                    Server.GetRegisteredObject<MobileParty>(context.AttackerPartyId).Party);
+            }
         });
         var withRealCapture = BattleResultDisabledMethods
             .Where(method => method.Name != nameof(DefaultBattleRewardModel.GetCaptureMemberChancesForWinnerParties))

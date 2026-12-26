@@ -5,6 +5,7 @@ using Coop.Api.Messaging;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -33,6 +34,7 @@ internal class CaptureEnemyHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
     private readonly IBattleHostRegistry hostRegistry;
+    private readonly IRetreatedMapEventPartyTracker retreatedPartyTracker;
     private readonly IEncounterMenuConditionRefresher menuRefresher;
 
     public CaptureEnemyHandler(
@@ -41,6 +43,7 @@ internal class CaptureEnemyHandler : IHandler
         IObjectManager objectManager,
         IPlayerManager playerManager,
         IBattleHostRegistry hostRegistry,
+        IRetreatedMapEventPartyTracker retreatedPartyTracker,
         IEncounterMenuConditionRefresher menuRefresher)
     {
         this.messageBroker = messageBroker;
@@ -48,6 +51,7 @@ internal class CaptureEnemyHandler : IHandler
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.hostRegistry = hostRegistry;
+        this.retreatedPartyTracker = retreatedPartyTracker;
         this.menuRefresher = menuRefresher;
 
         messageBroker.Subscribe<CaptureEnemyAttempted>(Handle_CaptureEnemyAttempted);
@@ -104,6 +108,8 @@ internal class CaptureEnemyHandler : IHandler
         }
 
         var victory = party.Party.Side == BattleSideEnum.Attacker ? BattleState.AttackerVictory : BattleState.DefenderVictory;
+        // The player takes the win here, so an earlier mission retreat must not cost them the prisoners and the loot.
+        retreatedPartyTracker.MarkReentered(mapEvent, party.Party);
         messageBroker.Publish(this, new AuthoritativeBattleConclusionRequested(
             mapEventId, victory, hostRegistry.CurrentEpochOrZero(mapEventId)));
     }
