@@ -152,6 +152,8 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
 
     private void AttackAsInitiator(string mapEventId) => Server.Call(() =>
     {
+        // It decides whether the attack is hostile.
+        EnsureEncounterModel();
         var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
         MapEventHostileActionConsequences.Apply(mapEvent, mapEvent.AttackerSide.LeaderParty, "practice battle test");
     });
