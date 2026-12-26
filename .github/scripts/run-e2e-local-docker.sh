@@ -44,11 +44,11 @@ fi
 echo "preparing one Docker test workspace from $docker_image"
 docker create --name "$seed_container" "$docker_image" /bin/sh -c 'sleep infinity' >/dev/null
 docker start "$seed_container" >/dev/null
-docker exec "$seed_container" /bin/sh -c 'mkdir -p /workspace/.github/scripts'
+docker exec "$seed_container" /bin/sh -c 'mkdir -p /workspace'
 docker cp "$repo_root/source" "$seed_container:/workspace/source"
 docker cp "$repo_root/deploy" "$seed_container:/workspace/deploy"
-docker cp "$repo_root/.github/scripts/run-e2e-shard.sh" "$seed_container:/workspace/.github/scripts/run-e2e-shard.sh"
-docker cp "$repo_root/.github/e2e-test-durations.tsv" "$seed_container:/workspace/.github/e2e-test-durations.tsv"
+# run-e2e-shard.sh resolves the build output, run settings and duration table relative to its own path.
+docker cp "$repo_root/.github" "$seed_container:/workspace/.github"
 docker exec --env BANNERLORD_DIR="$image_bannerlord_dir" "$seed_container" /bin/sh -eu -c '
     find /workspace/source -type d \( -name bin -o -name obj \) -prune -exec rm -rf {} +
     if [ ! -d "$BANNERLORD_DIR/bin/Win64_Shipping_Client" ]; then
