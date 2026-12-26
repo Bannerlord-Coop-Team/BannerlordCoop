@@ -29,10 +29,12 @@ internal static class PracticeBattleJoinRule
         var mobileParty = party?.MobileParty;
         if (mobileParty == null || mobileParty.IsCurrentlyAtSea || mobileParty.BesiegedSettlement != null) return Unavailable;
 
-        // An army comes along with its leader, wounded players too. On their own only healthy players join, never an AI party.
-        var followsLeader = mobileParty.AttachedTo?.MapEvent == practiceBattle;
-        var isHealthyPlayer = mobileParty.IsPlayerParty() && mobileParty.LeaderHero?.IsWounded != true;
-        if (!followsLeader && !isHealthyPlayer) return Unavailable;
+        // An AI party only comes along with its army leader. A wounded player's game doesn't open the mission, so they
+        // stay out in an army too.
+        var canFight = mobileParty.IsPlayerParty()
+            ? mobileParty.LeaderHero?.IsWounded != true
+            : mobileParty.AttachedTo?.MapEvent == practiceBattle;
+        if (!canFight) return Unavailable;
 
         return practiceBattle.InvolvedParties.Any(other => PlayerPartyHostileEncounterService.AreHostile(party, other)) ? AtWar : null;
     }

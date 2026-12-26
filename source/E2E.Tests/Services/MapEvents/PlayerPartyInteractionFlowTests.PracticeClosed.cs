@@ -146,7 +146,7 @@ public partial class PlayerPartyInteractionFlowTests
     }
 
     [Fact]
-    public void WoundedPlayer_StaysOutOfARunningPracticeBattleAlone_ButComesAlongWithTheirArmyLeader()
+    public void WoundedPlayer_StaysOutOfARunningPracticeBattle_AloneAndInTheArmyOfAPlayerWhoJoins()
     {
         var mapEventId = StartPracticeBattle(CreateBattlePlayers("Practice"));
         var (_, leaderId) = CreatePlayerHeroParty(JoinerId);
@@ -169,13 +169,16 @@ public partial class PlayerPartyInteractionFlowTests
         Server.Call(() =>
         {
             var defenders = Server.GetRegisteredObject<MapEvent>(mapEventId).DefenderSide;
-            foreach (var memberId in new[] { aiFollowerId, woundedId })
-            {
-                var member = Server.GetRegisteredObject<MobileParty>(memberId).Party;
-                Assert.Same(defenders, member.MapEventSide);
-                Assert.Single(defenders.Parties, party => party.Party == member);
-            }
+            var aiFollower = Server.GetRegisteredObject<MobileParty>(aiFollowerId).Party;
+            Assert.Same(defenders, aiFollower.MapEventSide);
+            Assert.Single(defenders.Parties, party => party.Party == aiFollower);
+
+            var wounded = Server.GetRegisteredObject<MobileParty>(woundedId);
+            Assert.DoesNotContain(defenders.Parties, party => party.Party == wounded.Party);
+            Assert.Same(Server.GetRegisteredObject<MobileParty>(leaderId), wounded.AttachedTo);
         });
+        foreach (var instance in Clients.Append(Server))
+            instance.Call(() => Assert.Null(instance.GetRegisteredObject<MobileParty>(woundedId).Party.MapEventSide));
     }
 
     [Theory]

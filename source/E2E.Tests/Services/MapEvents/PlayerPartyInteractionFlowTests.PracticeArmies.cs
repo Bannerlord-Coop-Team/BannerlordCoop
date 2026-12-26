@@ -8,8 +8,11 @@ using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Messages.Start;
+using HarmonyLib;
 using Serilog.Events;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
@@ -54,6 +57,50 @@ public partial class PlayerPartyInteractionFlowTests
                 Assert.True(instance.ObjectManager.TryGetId(battleParty, out _));
             });
         }
+    }
+
+    [Fact]
+    public void JoinArmyOption_OnceTheClientKnowsThePracticeBattle_OnlyClosesTheMenu_AndKeepsTheUpgradeTracker()
+    {
+        var players = CreateBattlePlayers("Practice");
+        var (_, joinerId) = CreateArmyAndJoiner(players.InitiatorId);
+        var mapEventId = StartPracticeBattle(players);
+        var client = Clients.First();
+        client.NetworkSentMessages.Clear();
+        using var encounterFinishes = new MethodCallRecorder(Priority.First,
+            AccessTools.Method(typeof(PlayerEncounter), nameof(PlayerEncounter.Finish)));
+
+        client.Call(() =>
+        {
+            var mapEvent = client.GetRegisteredObject<MapEvent>(mapEventId);
+            client.Resolve<IPracticeBattleRegistry>().Mark(mapEvent);
+            var tracker = mapEvent.TroopUpgradeTracker;
+            Assert.NotNull(tracker);
+            var joiner = client.GetRegisteredObject<MobileParty>(joinerId);
+            var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+            encounter._encounteredParty = client.GetRegisteredObject<MobileParty>(players.InitiatorId).Party;
+
+            // Only a client's own main party replaces the tracker when it enters a battle side.
+            var previousMainParty = Campaign.Current.MainParty;
+            Campaign.Current.MainParty = joiner;
+            Campaign.Current.PlayerEncounter = encounter;
+            try
+            {
+                ObjectHelper.SkipConstructor<EncounterGameMenuBehavior>().game_menu_army_join_on_consequence(null);
+            }
+            finally
+            {
+                Campaign.Current.PlayerEncounter = null;
+                Campaign.Current.MainParty = previousMainParty;
+            }
+
+            Assert.Null(joiner.Army);
+            Assert.Null(joiner.Party.MapEventSide);
+            Assert.Same(tracker, mapEvent.TroopUpgradeTracker);
+        }, JoinDisabledMethods);
+
+        Assert.Equal(1, encounterFinishes.CountFor(client));
+        Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkAddMobilePartyInArmy>());
     }
 
     [Fact]
