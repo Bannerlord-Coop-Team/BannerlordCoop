@@ -259,18 +259,18 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
     public void OnWarDeclared()
     {
         CancelOffersWhere((playerHero, playerClanHero, otherClanHero) =>
-            EndsOfferAfterWarDeclaration(playerHero.Clan, playerClanHero, otherClanHero));
+            EndsOfferAfterWarDeclaration(MarriageModel, playerHero.Clan, playerClanHero, otherClanHero));
     }
 
-    internal bool EndsOfferAfterWarDeclaration(Clan playerClan, Hero playerClanHero, Hero otherClanHero)
+    internal bool EndsOfferAfterWarDeclaration(MarriageModel marriageModel, Clan playerClan, Hero playerClanHero, Hero otherClanHero)
     {
         if (IsInRealBattle(playerClanHero) || IsInRealBattle(otherClanHero)) return true;
-        if (!MarriageModel.ShouldNpcMarriageBetweenClansBeAllowed(playerClan, otherClanHero.Clan)) return true;
+        if (!marriageModel.ShouldNpcMarriageBetweenClansBeAllowed(playerClan, otherClanHero.Clan)) return true;
 
         // The model finds nobody in a battle suitable, so any war during a practice battle would end the offer.
         if (IsInPracticeBattle(playerClanHero) || IsInPracticeBattle(otherClanHero)) return false;
 
-        return !MarriageModel.IsCoupleSuitableForMarriage(playerClanHero, otherClanHero);
+        return !marriageModel.IsCoupleSuitableForMarriage(playerClanHero, otherClanHero);
     }
 
     private bool IsInPracticeBattle(Hero hero)

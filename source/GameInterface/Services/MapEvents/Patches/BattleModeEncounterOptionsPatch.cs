@@ -187,8 +187,10 @@ internal class BattleModeEncounterOptionsPatch
         if (!__result && ShouldShowClientSiegeAttackOption())
             __result = TryApplyClientSiegeOrderAttackOptionState(args);
 
+        if (!__result) return;
+
         // After the allied fallback above, so a practice battle never simulates.
-        if (!__result || DisableInPracticeBattle(args)) return;
+        if (DisableInPracticeBattle(args)) return;
 
         // Live mission underway → block starting a simulation.
         if (TryGetCurrentMapEventId(out var mapEventId) && BattleModeRegistry.IsMission(mapEventId))
@@ -437,6 +439,7 @@ internal class BattleModeEncounterOptionsPatch
     }
 
     // Troops are only knocked out in a practice battle, so options that lose troops, items or freedom stay off.
+    // True when it disabled the option.
     private static bool DisableInPracticeBattle(MenuCallbackArgs args)
     {
         if (!PracticeBattles.IsPractice(GetCurrentBattle()))

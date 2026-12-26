@@ -606,7 +606,8 @@ internal class MapEventPatches
         // with no winner, and a failed attempt waits for the next update.
         if (PracticeBattles.IsPractice(__instance))
         {
-            if (!ContainerProvider.TryResolve<IServerMapEventFinalizer>(out var finalizer) || !finalizer.TryFinalize(__instance))
+            var ended = ContainerProvider.TryResolve<IServerMapEventFinalizer>(out var finalizer) && finalizer.TryFinalize(__instance);
+            if (!ended)
                 Logger.Error("Could not end an abandoned practice battle; it waits for its next update");
             return false;
         }
