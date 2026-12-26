@@ -448,6 +448,7 @@ public class CapturedByBountyHuntersTests : IDisposable
         GiveTheGangLeaderTheIssue();
         AcceptOnClientA();
 
+        QuestScenario.ExpireQuest(Server, ClientA, gangLeaderId);
         ClientA.Call(() => QuestOnClientA().CompleteQuestWithTimeOut(), OutcomeLogTexts);
 
         Assert.Single(ClientA.NetworkSentMessages.GetMessages<RequestQuestOutcome>());

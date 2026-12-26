@@ -18,7 +18,9 @@ internal class ScoutEnemyGarrisonsHandedOffListenerPatch
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnClanChangedKingdom));
     }
 
-    // Otherwise every hour logs and requests the same ending again until the server answers
+    // An early timeout can be refused. Resume scouting if the clock or deadline is corrected.
     [HarmonyPrefix]
-    internal static bool Prefix(Quest __instance) => !ScoutEnemyGarrisonsBranchPatches.IsHandedOff(__instance);
+    internal static bool Prefix(Quest __instance) =>
+        !ScoutEnemyGarrisonsBranchPatches.IsHandedOff(__instance) &&
+        (ModInformation.IsServer || !__instance.QuestDueTime.IsPast);
 }

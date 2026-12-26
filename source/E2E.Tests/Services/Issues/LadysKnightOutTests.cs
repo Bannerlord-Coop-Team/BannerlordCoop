@@ -440,6 +440,7 @@ public class LadysKnightOutTests : IDisposable
     public void TimeoutRunsTheOwnersPenaltyAndJournalOnTheServer()
     {
         var quest = Accept(scenario.ClientA);
+        scenario.ExpireQuest(scenario.ClientA);
         scenario.ClientA.Call(() => quest.CompleteQuestWithTimeOut());
         Assert.Equal(IssueOutcome.QuestTimeOut, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         scenario.ClientA.Call(() =>

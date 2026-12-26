@@ -16,7 +16,6 @@ internal class ScoutEnemyGarrisonsOutcomeHandOffPatch
     {
         yield return AccessTools.Method(typeof(QuestBase), nameof(QuestBase.CompleteQuestWithCancel));
         yield return AccessTools.Method(typeof(QuestBase), nameof(QuestBase.CompleteQuestWithFail));
-        yield return AccessTools.Method(typeof(QuestBase), nameof(QuestBase.CompleteQuestWithTimeOut));
     }
 
     [HarmonyPostfix]

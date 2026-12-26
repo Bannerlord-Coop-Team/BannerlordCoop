@@ -1067,6 +1067,7 @@ public class ExtortionByDesertersTests : IDisposable
     {
         using var binding = new TimeoutCharacterProperties();
         var quest = Accept(TextLinks.Skip(1));
+        scenario.ExpireQuest(Owner);
         var mirror = (Quest)scenario.QuestOf(Server);
         var giver = mirror.QuestGiver;
         var ownerHero = Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);

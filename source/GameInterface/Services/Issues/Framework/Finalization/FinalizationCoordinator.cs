@@ -501,6 +501,9 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
             return;
         }
 
+        // The owner's hourly tick can reach the deadline before the server's clock does.
+        if (outcome == IssueOutcome.QuestTimeOut && !quest.QuestDueTime.IsPast) return;
+
         TryCompleteQuest(quest, outcome, log);
     }
 
