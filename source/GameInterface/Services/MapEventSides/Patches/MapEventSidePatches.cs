@@ -48,11 +48,11 @@ internal class MapEventSidePatches
         // Checked before the allowed-thread return, so a server add made under it, such as an army merge, is refused too.
         if (ModInformation.IsServer &&
             party?.MobileParty != null &&
-            ContainerProvider.TryResolve<IPracticeBattleService>(out var practiceBattleService) &&
-            !practiceBattleService.MayBeAdded(__instance.MapEvent, party))
+            ContainerProvider.TryResolve<IPracticeBattleRules>(out var practiceBattleRules) &&
+            !practiceBattleRules.MayBeAdded(__instance.MapEvent, party))
         {
             Logger.Warning("Refusing party {Party}: it may not join this practice battle", party.MobileParty.StringId);
-            RefuseJoin(__instance, party);
+            BattleJoinRefusal.Release(__instance, party);
             return false;
         }
 
@@ -69,7 +69,7 @@ internal class MapEventSidePatches
             if (mobileParty != null && !mobileParty.IsPlayerParty() && mobileParty.AttachedTo?.MapEventSide != __instance &&
                 InteractionPatches.IsClosedToAiJoins(__instance.MapEvent))
             {
-                RaidAiInterventionSuppression.BlockJoin(__instance, party);
+                BattleJoinRefusal.Release(__instance, party);
                 return false;
             }
 
@@ -104,12 +104,16 @@ internal class MapEventSidePatches
         return true;
     }
 
-    // False when a party that came along with its army leader must stay out, because its health could not be recorded.
+    // False when a party that came along with its army leader must stay out, because its health could not be recorded: its
+    // leader is already in, and everyone was told. Thrown on for any other party, because without its leader a side can't start
+    // or be joined.
     private static bool TryRememberPracticeHealth(MapEventSide side, PartyBase party)
     {
         if (!ModInformation.IsServer || !PracticeBattles.IsPractice(side.MapEvent) ||
             !ContainerProvider.TryResolve<IPracticeBattleHealth>(out var health))
+        {
             return true;
+        }
 
         try
         {
@@ -120,21 +124,12 @@ internal class MapEventSidePatches
         {
             Logger.Error(e, "Keeping party {Party} out of a practice battle: its health could not be recorded", party.MobileParty.StringId);
             // The setter has already put the party on this side, which doesn't list it yet, so nothing else would let it go.
-            RefuseJoin(side, party);
+            BattleJoinRefusal.Release(side, party);
 
-            // Its leader is already in, and everyone was told. Without its leader a side can't start or be joined.
-            if (party.MobileParty.AttachedTo?.MapEventSide != side) throw;
-            return false;
+            var cameWithItsLeader = party.MobileParty.AttachedTo?.MapEventSide == side;
+            if (cameWithItsLeader) return false;
+            throw;
         }
-    }
-
-    // An AI party is also held, like a refused walk-in; a player's party keeps its own orders.
-    private static void RefuseJoin(MapEventSide side, PartyBase party)
-    {
-        if (!party.MobileParty.IsPlayerParty())
-            RaidAiInterventionSuppression.BlockJoin(side, party);
-        else if (party._mapEventSide == side)
-            party._mapEventSide = null;
     }
 
     private static bool TryGetCanonicalSide(MapEvent mapEvent, MapEventSide mapEventSide, out BattleSideEnum side)
@@ -160,7 +155,7 @@ internal class MapEventSidePatches
         if (!RaidAiInterventionSuppression.ShouldSuppressParty(side, party))
             return false;
 
-        RaidAiInterventionSuppression.BlockJoin(side, party);
+        BattleJoinRefusal.Release(side, party);
         return true;
     }
 

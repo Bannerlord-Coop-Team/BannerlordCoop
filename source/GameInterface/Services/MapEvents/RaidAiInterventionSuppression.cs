@@ -1,7 +1,4 @@
-﻿using Common;
-using Common.Messaging;
-using GameInterface.Services.MobileParties.Extensions;
-using GameInterface.Services.MobileParties.Messages.Behavior;
+﻿using GameInterface.Services.MobileParties.Extensions;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -35,7 +32,7 @@ internal static class RaidAiInterventionSuppression
         if (!IsSuppressedRaidTarget(settlement))
             return false;
 
-        HoldParty(party);
+        BattleJoinRefusal.Hold(party);
         return true;
     }
 
@@ -47,14 +44,14 @@ internal static class RaidAiInterventionSuppression
         if (IsSuppressedRaidTarget(party.ShortTermTargetParty?.Party) ||
             IsSuppressedRaidTarget(party.ShortTermTargetSettlement))
         {
-            HoldParty(party);
+            BattleJoinRefusal.Hold(party);
             return true;
         }
 
         var interactable = party.Ai?.AiBehaviorInteractable;
         if (interactable is PartyBase targetParty && IsSuppressedRaidTarget(targetParty))
         {
-            HoldParty(party);
+            BattleJoinRefusal.Hold(party);
             return true;
         }
 
@@ -79,19 +76,8 @@ internal static class RaidAiInterventionSuppression
                 continue;
 
             defenderSide.RemovePartyInternal(party);
-            if (party._mapEventSide == defenderSide)
-                party._mapEventSide = null;
-
-            HoldParty(party.MobileParty);
+            BattleJoinRefusal.Release(defenderSide, party);
         }
-    }
-
-    public static void BlockJoin(MapEventSide side, PartyBase party)
-    {
-        if (party?._mapEventSide == side)
-            party._mapEventSide = null;
-
-        HoldParty(party?.MobileParty);
     }
 
     private static bool TrySuppressPartyAgainstTarget(MobileParty party, PartyBase target)
@@ -102,7 +88,7 @@ internal static class RaidAiInterventionSuppression
         if (!IsSuppressedRaidTarget(target))
             return false;
 
-        HoldParty(party);
+        BattleJoinRefusal.Hold(party);
         return true;
     }
 
@@ -130,17 +116,5 @@ internal static class RaidAiInterventionSuppression
     private static bool IsSuppressedRaidTarget(Settlement settlement)
     {
         return settlement?.Party?.MapEvent?.IsRaidAiInterventionSuppressed() == true;
-    }
-
-    internal static void HoldParty(MobileParty party)
-    {
-        if (ModInformation.IsClient)
-            return;
-
-        if (party?.Ai == null)
-            return;
-
-        party.SetMoveModeHold();
-        MessageBroker.Instance.Publish(party.Ai, new PartyBehaviorChangeAttempted(party));
     }
 }

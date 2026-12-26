@@ -8,7 +8,6 @@ using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.Core;
 using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents.Patches;
@@ -66,9 +65,9 @@ internal class JoinEncounterConditionPatch
     private static void SetPracticeHelp(MenuCallbackArgs args, MapEvent practiceBattle)
     {
         args.optionLeaveType = GameMenuOption.LeaveType.DefendAction;
-        if (!ContainerProvider.TryResolve<IPracticeBattleService>(out var practiceBattleService)) return;
+        if (!ContainerProvider.TryResolve<IPracticeBattleRules>(out var practiceBattleRules)) return;
 
-        var refusal = practiceBattleService.GetJoinRefusal(practiceBattle, PartyBase.MainParty);
+        var refusal = practiceBattleRules.GetJoinRefusal(practiceBattle, PartyBase.MainParty);
         if (refusal == PracticeBattleRefusal.None) return;
 
         args.IsEnabled = false;

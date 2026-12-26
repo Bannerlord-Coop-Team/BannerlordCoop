@@ -54,7 +54,7 @@ internal class BattleJoinLeaveHandler : IHandler
     private readonly ISiegeJoinMenuDeferralTracker siegeJoinMenuDeferralTracker;
     private readonly IBattleJoinRequestTracker joinRequests;
     private readonly IMenuOptionsRefresher menuOptionsRefresher;
-    private readonly IPracticeBattleService practiceBattleService;
+    private readonly IPracticeBattleRules practiceBattleRules;
 
     public BattleJoinLeaveHandler(
         IMessageBroker messageBroker,
@@ -68,7 +68,7 @@ internal class BattleJoinLeaveHandler : IHandler
         ISiegeJoinMenuDeferralTracker siegeJoinMenuDeferralTracker,
         IBattleJoinRequestTracker joinRequests,
         IMenuOptionsRefresher menuOptionsRefresher,
-        IPracticeBattleService practiceBattleService)
+        IPracticeBattleRules practiceBattleRules)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
@@ -81,7 +81,7 @@ internal class BattleJoinLeaveHandler : IHandler
         this.siegeJoinMenuDeferralTracker = siegeJoinMenuDeferralTracker;
         this.joinRequests = joinRequests;
         this.menuOptionsRefresher = menuOptionsRefresher;
-        this.practiceBattleService = practiceBattleService;
+        this.practiceBattleRules = practiceBattleRules;
 
         messageBroker.Subscribe<NetworkAddInvolvedParties>(Handle_NetworkAddInvolvedParties);
         messageBroker.Subscribe<PlayerJoinBattleAttempted>(Handle_PlayerJoinBattleAttempted);
@@ -341,7 +341,7 @@ internal class BattleJoinLeaveHandler : IHandler
             Logger.Warning("Ignoring join request: map event {MapEventId} is already concluded", data.MapEventId);
             return false;
         }
-        if (!practiceBattleService.MayBeAdded(mapEvent, party))
+        if (!practiceBattleRules.MayBeAdded(mapEvent, party))
         {
             Logger.Warning("Ignoring join request: party {PartyId} may not join practice battle {MapEventId}", data.PartyId, data.MapEventId);
             return false;

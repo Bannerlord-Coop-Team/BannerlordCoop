@@ -6,10 +6,10 @@ using Common.Network.Coalescing;
 using Common.Util;
 using GameInterface.Services.GuantletMapEventVisuals;
 using GameInterface.Services.MapEvents.Messages.Start;
-using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
+using GameInterface.Services.Players;
 using GameInterface.Services.SiegeEvents;
 using HarmonyLib;
 using SandBox.GauntletUI.Map;
@@ -60,6 +60,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
     private readonly IObjectManager objectManager;
     private readonly ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer;
     private readonly IPlayerEncounterCleanup playerEncounterCleanup;
+    private readonly IPlayerManager playerManager;
     private readonly IPracticeBattleRegistry practiceBattleRegistry;
     private readonly Dictionary<MapEvent, State> states = new Dictionary<MapEvent, State>();
     private HashSet<PartyBase> pendingParties = new HashSet<PartyBase>();
@@ -72,6 +73,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         IObjectManager objectManager,
         ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer,
         IPlayerEncounterCleanup playerEncounterCleanup,
+        IPlayerManager playerManager,
         IPracticeBattleRegistry practiceBattleRegistry,
         ISendCoalescer coalescer = null)
     {
@@ -81,6 +83,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         this.objectManager = objectManager;
         this.siegeEventGraphSynchronizer = siegeEventGraphSynchronizer;
         this.playerEncounterCleanup = playerEncounterCleanup;
+        this.playerManager = playerManager;
         this.practiceBattleRegistry = practiceBattleRegistry;
         messageBroker.Subscribe<NetworkMapEventPartyPending>(HandlePendingParty);
         messageBroker.Subscribe<NetworkMapEventInitialized>(HandleCommit);
@@ -210,7 +213,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         foreach (var mapEventParty in state.Owned.OfType<MapEventParty>())
         {
             var party = mapEventParty.Party?.MobileParty;
-            if (party != null && party.IsPlayerParty()) messageBroker.Publish(this, new PartyOccupancyChanged(party));
+            if (party != null && playerManager.Contains(party)) messageBroker.Publish(this, new PartyOccupancyChanged(party));
         }
         if (notified) network.SendAll(new NetworkMapEventInitialized(handle, true));
     }

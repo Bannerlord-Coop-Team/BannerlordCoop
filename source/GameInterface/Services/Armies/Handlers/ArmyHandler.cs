@@ -6,7 +6,6 @@ using Common.Util;
 using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.Armies.Patches;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using LiteNetLib;
@@ -103,7 +102,7 @@ public class ArmyHandler : IHandler
 
             // A player who picked "Join army" as its leader's practice battle started stays out of the army. Only the
             // requesting client added the party, so only it is told to take it out again.
-            if (ModInformation.IsServer && mobileParty.IsPlayerParty() && practiceBattleRegistry.IsLeaderInPractice(army))
+            if (ModInformation.IsServer && playerManager.Contains(mobileParty) && practiceBattleRegistry.IsLeaderInPractice(army))
             {
                 Logger.Warning("Refusing {PartyId} joining army {ArmyId}: its leader is in a practice battle", obj.MobilePartyId, obj.ArmyId);
                 if (payload.Who is NetPeer requestingPeer)
