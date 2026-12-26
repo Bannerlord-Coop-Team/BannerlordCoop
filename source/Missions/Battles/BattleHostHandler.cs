@@ -1556,6 +1556,15 @@ internal class BattleHostHandler : IHandler
         if (!mapEvent.IsFieldBattle || !reserveBuilder.HasEmptySide(mapEvent))
             return false;
 
+        // The winner can leave while a teammate still loads. The teammate finds nobody left to fight, but the win still counts.
+        if (reserveBuilder.TryGetWinnerOverBeatenSide(mapEvent, out var winner))
+        {
+            Logger.Information("[BattleHost] Concluding field battle {MapEventId} for {Winner}: the other side was already beaten",
+                mapEventId, winner);
+            messageBroker.Publish(this, new AuthoritativeBattleConclusionRequested(mapEventId, winner.ToVictoryState()));
+            return true;
+        }
+
         Logger.Warning("[BattleHost] Finalizing field battle {MapEventId}: the authoritative reserve has an empty side",
             mapEventId);
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));

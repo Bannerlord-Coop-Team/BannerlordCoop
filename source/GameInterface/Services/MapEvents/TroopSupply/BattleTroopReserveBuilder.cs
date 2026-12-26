@@ -75,6 +75,10 @@ public interface IBattleTroopReserveBuilder : IGameAbstraction
     /// <summary>Whether either side has no troops in the authoritative reserve.</summary>
     bool HasEmptySide(MapEvent mapEvent);
 
+    /// <summary>Whether one side still has troops and the other was beaten in this battle: it has none left and lost men in the
+    /// fight. False while any party's reserve isn't resolved.</summary>
+    bool TryGetWinnerOverBeatenSide(MapEvent mapEvent, out BattleSideEnum winner);
+
     /// <summary>Forget a controller's withdrawn parties: drop them from the ledger and the built-set so that,
     /// if it rejoins, its party is re-flattened fresh (supplied pointer reset) and re-spawns.</summary>
     void ForgetController(MapEvent mapEvent, string controllerId);
@@ -245,6 +249,24 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         }
 
         return attackerTotal == 0 || defenderTotal == 0;
+    }
+
+    public bool TryGetWinnerOverBeatenSide(MapEvent mapEvent, out BattleSideEnum winner)
+    {
+        winner = BattleSideEnum.None;
+        if (mapEvent == null || !objectManager.TryGetId(mapEvent, out var mapEventId))
+            return false;
+
+        EnsureBuilt(mapEvent, mapEventId);
+        var reserves = EnumeratePartyReserves(mapEvent, mapEventId).ToList();
+        var sidesWithTroops = reserves.Where(reserve => reserve.Entries.Count > 0).Select(reserve => reserve.Side).Distinct().ToList();
+        if (sidesWithTroops.Count != 1 || reserves.Count != EnumerateParties(mapEvent).Count())
+            return false;
+
+        winner = sidesWithTroops[0];
+        // These lists hold only what this battle cost a party, so men wounded before it don't count.
+        return reserves.Any(reserve => !sidesWithTroops.Contains(reserve.Side) &&
+            (reserve.Party.DiedInBattle.Count > 0 || reserve.Party.WoundedInBattle.Count > 0));
     }
 
     private IEnumerable<(MapEventParty Party, BattleSideEnum Side, string PartyId,

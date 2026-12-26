@@ -7,6 +7,7 @@ using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.Players;
 using Missions.Battles;
@@ -54,6 +55,8 @@ public class CoopFieldBattleReserveTests : MissionTestEnvironment
                     foreach (var id in partyIds)
                         Assert.Null(Server.GetRegisteredObject<MobileParty>(id).MapEvent);
                 });
+                // The defenders were wounded before the battle, so nobody beat them and nobody wins.
+                Assert.Empty(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
                 Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkEndBattleMission>().Count());
                 Assert.True(hostMission.EndMissionCalled);
                 Assert.True(peerMission.EndMissionCalled);
