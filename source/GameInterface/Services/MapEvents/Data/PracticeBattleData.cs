@@ -12,7 +12,7 @@ public class PracticeBattleData
 
     public PracticeBattleData(Dictionary<string, PartyHealthData> partyHealth)
     {
-        PartyHealth = partyHealth ?? new();
+        PartyHealth = partyHealth;
     }
 }
 
@@ -24,7 +24,7 @@ public class PartyHealthData
 
     public PartyHealthData(Dictionary<string, int> heroHitPoints, Dictionary<string, int> woundedTroops)
     {
-        HeroHitPoints = heroHitPoints ?? new();
-        WoundedTroops = woundedTroops ?? new();
+        HeroHitPoints = heroHitPoints;
+        WoundedTroops = woundedTroops;
     }
 }

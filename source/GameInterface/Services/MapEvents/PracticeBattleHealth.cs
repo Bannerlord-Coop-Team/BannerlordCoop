@@ -83,17 +83,23 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
     {
         // A removal under an allowed thread would keep these changes from the clients.
         using var patchesLive = AllowedThread.Suspend();
-        for (var index = 0; index < roster.Count; index++)
+        try
         {
-            var troop = roster.GetCharacterAtIndex(index);
-            if (troop.IsHero)
-                GiveBackHero(troop.HeroObject, health);
-            else
-                GiveBackTroop(roster, index, health);
+            for (var index = 0; index < roster.Count; index++)
+            {
+                var troop = roster.GetCharacterAtIndex(index);
+                if (troop.IsHero)
+                    GiveBackHero(troop.HeroObject, health);
+                else
+                    GiveBackTroop(roster, index, health);
+            }
         }
-
-        // On a load the sync patches, which count the wounded again after such a change, are not active yet.
-        roster.InitializeCachedData();
+        finally
+        {
+            // On a load the sync patches, which count the wounded again after such a change, are not active yet. Also after
+            // a failure, because the troops before it already changed.
+            roster.InitializeCachedData();
+        }
     }
 
     private static void GiveBackHero(Hero hero, PartyHealthData health)

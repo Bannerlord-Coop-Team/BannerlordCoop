@@ -90,7 +90,7 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
             .Where(practiceBattleHealth.HasRecord)
             .ToArray();
 
-    // The save doesn't keep the mark, so a battle that holds a party with a health record gets it back before it ends.
+    // The save doesn't keep the practice mark, so a battle with a recorded party is marked again before the load ends it.
     internal void MarkLoadedPracticeBattles(IEnumerable<PartyBase> practiceParties)
     {
         foreach (var party in practiceParties)

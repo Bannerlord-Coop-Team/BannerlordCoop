@@ -19,14 +19,16 @@ internal sealed class PracticeBattleDataConverter : JsonConverter<PracticeBattle
     {
         using var document = JsonDocument.ParseValue(ref reader);
         var partyHealth = new Dictionary<string, PartyHealthData>();
-        foreach (var party in ReadRows(document.RootElement, nameof(PracticeBattleData.PartyHealth)))
+        foreach (var party in ReadRows(document.RootElement, nameof(PracticeBattleData.PartyHealth), "all parties"))
         {
-            if (party.Value.ValueKind == JsonValueKind.Object)
-                partyHealth[party.Name] = new PartyHealthData(
-                    ReadCounts(party.Value, nameof(PartyHealthData.HeroHitPoints)),
-                    ReadCounts(party.Value, nameof(PartyHealthData.WoundedTroops)));
-            else
-                LogSkipped(party.ToString());
+            if (party.Value.ValueKind != JsonValueKind.Object)
+            {
+                LogSkipped(nameof(PracticeBattleData.PartyHealth), party.Name, party.ToString());
+                continue;
+            }
+
+            partyHealth[party.Name] = new PartyHealthData(ReadCounts(party, nameof(PartyHealthData.HeroHitPoints)),
+                ReadCounts(party, nameof(PartyHealthData.WoundedTroops)));
         }
 
         return new PracticeBattleData(partyHealth);
@@ -35,29 +37,30 @@ internal sealed class PracticeBattleDataConverter : JsonConverter<PracticeBattle
     public override void Write(Utf8JsonWriter writer, PracticeBattleData value, JsonSerializerOptions options)
         => JsonSerializer.Serialize(writer, value, options);
 
-    private static Dictionary<string, int> ReadCounts(JsonElement party, string name)
+    private static Dictionary<string, int> ReadCounts(JsonProperty party, string name)
     {
         var counts = new Dictionary<string, int>();
-        foreach (var row in ReadRows(party, name))
+        foreach (var row in ReadRows(party.Value, name, party.Name))
         {
             if (row.Value.ValueKind == JsonValueKind.Number && row.Value.TryGetInt32(out var count) && count >= 0)
                 counts[row.Name] = count;
             else
-                LogSkipped(row.ToString());
+                LogSkipped(name, party.Name, row.ToString());
         }
 
         return counts;
     }
 
-    private static IEnumerable<JsonProperty> ReadRows(JsonElement parent, string name)
+    private static IEnumerable<JsonProperty> ReadRows(JsonElement parent, string name, string partyId)
     {
         if (parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var rows) && rows.ValueKind == JsonValueKind.Object)
             return rows.EnumerateObject();
 
-        LogSkipped(name);
+        LogSkipped(name, partyId, "the whole list");
         return Array.Empty<JsonProperty>();
     }
 
-    private static void LogSkipped(string damaged)
-        => Logger.Warning("Skipping damaged practice battle health in the co-op session file: {Damaged}", damaged);
+    private static void LogSkipped(string listName, string partyId, string damaged)
+        => Logger.Warning("Skipping damaged practice battle health in the co-op session file. List={List}, Party={Party}, Damaged={Damaged}",
+            listName, partyId, damaged);
 }
