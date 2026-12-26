@@ -347,9 +347,6 @@ public class ServerBattleCompletionHandler : IHandler
 
     private void Handle_BattleJoinAccepted(MessagePayload<BattleJoinAccepted> payload)
     {
-        if (payload.Who is not NetPeer peer)
-            return;
-
         var reservation = payload.What;
         RunSerialized(() =>
         {
@@ -363,7 +360,7 @@ public class ServerBattleCompletionHandler : IHandler
                 reservation.InstanceId,
                 reservation.ControllerId,
                 reservation.ReservationId,
-                peer,
+                reservation.Peer,
                 DateTime.UtcNow + JoinReservationTimeout,
                 reservation.EntersMission));
         });

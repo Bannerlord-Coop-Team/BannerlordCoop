@@ -142,8 +142,8 @@ public class BattleSimulationCompletionTests : MapEventTestBase
             {
                 var broker = Server.Resolve<IMessageBroker>();
                 Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero;
-                broker.Publish(Clients.Last().NetPeer,
-                    new BattleJoinAccepted(context.MapEventId, "joiner", Guid.NewGuid(), entersMission: false));
+                broker.Publish(this,
+                    new BattleJoinAccepted(context.MapEventId, "joiner", Guid.NewGuid(), Clients.Last().NetPeer, entersMission: false));
                 broker.Publish(this, new SideLeaderFinalizeRefused(context.MapEventId, Stopwatch.GetTimestamp()));
                 StartAcceptedSimulation(client, context, joinerPartyId);
 

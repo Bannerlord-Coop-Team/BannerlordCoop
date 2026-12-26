@@ -323,8 +323,8 @@ public class BattleResultReadyTests : MissionTestEnvironment
         var reservationId = Guid.NewGuid();
 
         Server.Call(() => Server.Resolve<IMessageBroker>().Publish(
-            host.NetPeer,
-            new BattleJoinAccepted(mapEventId, "cancelled-joiner", reservationId, entersMission: true)));
+            this,
+            new BattleJoinAccepted(mapEventId, "cancelled-joiner", reservationId, host.NetPeer, entersMission: true)));
         SendResult(host, mapEventId, BattleState.AttackerVictory);
         AssertMapEventPresent(mapEventId);
 
@@ -349,10 +349,10 @@ public class BattleResultReadyTests : MissionTestEnvironment
         Server.Call(() =>
         {
             var broker = Server.Resolve<IMessageBroker>();
-            broker.Publish(host.NetPeer,
-                new BattleJoinAccepted(mapEventId, "joining-player", firstReservationId, entersMission: true));
-            broker.Publish(host.NetPeer,
-                new BattleJoinAccepted(mapEventId, "joining-player", secondReservationId, entersMission: true));
+            broker.Publish(this,
+                new BattleJoinAccepted(mapEventId, "joining-player", firstReservationId, host.NetPeer, entersMission: true));
+            broker.Publish(this,
+                new BattleJoinAccepted(mapEventId, "joining-player", secondReservationId, host.NetPeer, entersMission: true));
         });
         SendResult(host, mapEventId, BattleState.AttackerVictory);
 
@@ -380,10 +380,10 @@ public class BattleResultReadyTests : MissionTestEnvironment
         Server.Call(() =>
         {
             var broker = Server.Resolve<IMessageBroker>();
-            broker.Publish(clients[0].NetPeer,
-                new BattleJoinAccepted(mapEventId, "joining-player", retainedReservationId, entersMission: true));
-            broker.Publish(clients[1].NetPeer,
-                new BattleJoinAccepted(mapEventId, "joining-player", Guid.NewGuid(), entersMission: true));
+            broker.Publish(this,
+                new BattleJoinAccepted(mapEventId, "joining-player", retainedReservationId, clients[0].NetPeer, entersMission: true));
+            broker.Publish(this,
+                new BattleJoinAccepted(mapEventId, "joining-player", Guid.NewGuid(), clients[1].NetPeer, entersMission: true));
             broker.Publish(this, new PlayerDisconnected(clients[1].NetPeer, default));
         });
         SendResult(clients[0], mapEventId, BattleState.AttackerVictory);
@@ -410,8 +410,8 @@ public class BattleResultReadyTests : MissionTestEnvironment
             var handler = Server.Resolve<ServerBattleCompletionHandler>();
             handler.JoinReservationTimeout = TimeSpan.Zero;
             Server.Resolve<IMessageBroker>().Publish(
-                host.NetPeer,
-                new BattleJoinAccepted(mapEventId, "stalled-joiner", Guid.NewGuid(), entersMission: true));
+                this,
+                new BattleJoinAccepted(mapEventId, "stalled-joiner", Guid.NewGuid(), host.NetPeer, entersMission: true));
         });
         SendResult(host, mapEventId, BattleState.AttackerVictory);
         AssertMapEventPresent(mapEventId);
@@ -734,8 +734,8 @@ public class BattleResultReadyTests : MissionTestEnvironment
             if (reservationTimeout.HasValue)
                 Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = reservationTimeout.Value;
             Server.Resolve<IMessageBroker>().Publish(
-                joiner.NetPeer,
-                new BattleJoinAccepted(mapEventId, PendingJoiner, reservationId, entersMission: true));
+                this,
+                new BattleJoinAccepted(mapEventId, PendingJoiner, reservationId, joiner.NetPeer, entersMission: true));
         });
         SendResult(host, mapEventId, BattleState.AttackerVictory);
         AssertMapEventPresent(mapEventId);

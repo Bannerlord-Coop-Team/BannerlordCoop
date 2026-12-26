@@ -457,7 +457,7 @@ internal class BattleMissionStartHandler : IHandler
 
         var reservationId = Guid.NewGuid();
         unsentStarts.Add(controllerId, reservationId);
-        messageBroker.Publish(peer, new BattleJoinAccepted(mapEventId, controllerId, reservationId, entersMission: true));
+        messageBroker.Publish(this, new BattleJoinAccepted(mapEventId, controllerId, reservationId, peer, entersMission: true));
     }
 
     private void SendMissionStart(IReadOnlyList<MissionParticipant> participants, IMessage message,

@@ -505,8 +505,8 @@ internal class BattleJoinLeaveHandler : IHandler
         if (!playerManager.TryGetPlayer(requestingPeer, out var player))
             return null;
 
-        messageBroker.Publish(requestingPeer,
-            new BattleJoinAccepted(mapEventId, player.ControllerId, reservationId, entersMission: false));
+        messageBroker.Publish(this,
+            new BattleJoinAccepted(mapEventId, player.ControllerId, reservationId, requestingPeer, entersMission: false));
         return player.ControllerId;
     }
 
