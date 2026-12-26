@@ -54,6 +54,8 @@ internal sealed class ModConfig : IModConfig
 
     public ModConfigData Data => data.Value;
 
+    public string DataDirectory => ResolveDirectory();
+
     private ModConfigData Load()
     {
         string dir = ResolveDirectory();

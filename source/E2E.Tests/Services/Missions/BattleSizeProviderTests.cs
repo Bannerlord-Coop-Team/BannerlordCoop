@@ -52,5 +52,7 @@ public class BattleSizeProviderTests
     private sealed class TestModConfig : IModConfig
     {
         public ModConfigData Data { get; set; } = new ModConfigData();
+
+        public string? DataDirectory => null;
     }
 }

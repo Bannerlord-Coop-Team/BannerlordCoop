@@ -50,6 +50,7 @@
     {"group":"modOptions","key":"pvpResponseTimerSeconds","type":"integer","label":"PvP response time (seconds)","availableSince":"0.1.8","coerceRanges":[[1,9,10]],"min":0,"max":2147483647,"default":0},
     {"group":"modOptions","key":"maxClansPerKingdom","type":"integer","label":"Maximum clans per kingdom","availableSince":"0.1.8","min":0,"max":2147483647,"default":0},
     {"group":"modOptions","key":"maxClansPerKingdomCountsMercenaries","type":"boolean","label":"Count mercenaries toward the clan limit","availableSince":"0.1.8","default":false},
+    {"group":"modOptions","key":"whitelistEnabled","type":"boolean","label":"Enable player whitelist","availableSince":"0.1.10","default":false},
     {"group":"modOptions","key":"warSails","type":"boolean","label":"Enable War Sails","availableSince":"0.1.8","default":false},
     {"group":"voice","key":"mapFullVolumeDistance","type":"number","label":"Map full volume distance","availableSince":"0.1.6","min":0.0,"max":3.4028234663852886E+38,"default":5},
     {"group":"voice","key":"mapMaximumDistance","type":"number","label":"Map maximum voice distance","availableSince":"0.1.6","min":0.0,"max":3.4028234663852886E+38,"greaterThan":"mapFullVolumeDistance","default":20},

@@ -651,7 +651,7 @@ public class ServerJoinAdmissionTests
             Mock.Of<IConnectionMessageQueue>(),
             Mock.Of<ISendCoalescer>(),
             Mock.Of<IExistingPlayerSender>(),
-            Mock.Of<ISteamBanList>(),
+            Mock.Of<IPlayerAccessControl>(),
             Mock.Of<IJoinCampaignBaselineSender>(),
             Mock.Of<IJoinCampaignKingdomBaseLineSender>(),
             Mock.Of<IJoinValidationDenialLog>(),

@@ -8,4 +8,7 @@ namespace GameInterface.Configuration;
 public interface IModConfig
 {
     ModConfigData Data { get; }
+
+    /// <summary>The folder mod-config.json is read from, or null when no folder can be found.</summary>
+    string DataDirectory { get; }
 }

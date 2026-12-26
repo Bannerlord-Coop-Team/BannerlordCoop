@@ -6,6 +6,7 @@ using Common.Serialization;
 using Common.Tests.Utils;
 using Coop.Core.Client;
 using Coop.Core.Server;
+using Coop.Core.Server.Connections;
 using Coop.Core.Server.Services.Telemetry;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.Mock;
@@ -107,6 +108,9 @@ public class TestEnvironment
         builder.RegisterType<ServerInstance>().AsSelf();
 
         AddSharedDependencies(builder);
+        // Lets everyone join, so a blacklist or whitelist in the machine's real CoopData folder can't deny a test's
+        // players. A test that needs the lists registers its own.
+        builder.RegisterInstance(Moq.Mock.Of<IPlayerAccessControl>()).As<IPlayerAccessControl>();
         builder.RegisterType<MockServerTelemetryUploader>()
             .As<IServerTelemetryUploader>()
             .As<IBattlesFoughtUploader>()
