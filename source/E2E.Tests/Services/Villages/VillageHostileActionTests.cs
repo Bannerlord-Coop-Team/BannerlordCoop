@@ -3472,12 +3472,18 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         using var raidAiIntervention = new RaidAiInterventionScope(allow: false);
         var (_, playerPartyId) = CreatePlayerHeroParty("PlayerOne");
+        var defenderTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var target = CreateVillageTarget();
 
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(playerPartyId, out var playerParty));
             Assert.True(Server.ObjectManager.TryGetObject<Settlement>(target.SettlementId, out var settlement));
+            Assert.True(Server.ObjectManager.TryGetObject<CharacterObject>(defenderTroopId, out var defenderTroop));
+            using (new AllowedThread())
+            {
+                settlement.Party.MemberRoster.AddToCounts(defenderTroop, 1);
+            }
 
             var raider = GameObjectCreator.CreateInitializedObject<MobileParty>();
             var outsider = GameObjectCreator.CreateInitializedObject<MobileParty>();
@@ -3487,6 +3493,8 @@ public class VillageHostileActionTests : MapEventTestBase
             Assert.True(mapEvent.CanPartyJoinBattle(raider.Party, BattleSideEnum.Attacker));
             Assert.True(mapEvent.CanPartyJoinBattle(outsider.Party, BattleSideEnum.Attacker));
 
+            // The menu lets a player help the raiders only while the village still has defenders.
+            Assert.False(mapEvent.IsActiveSlowVillageRaid());
             playerParty.Party.MapEventSide = mapEvent.AttackerSide;
 
             // The join opened the AI join window, so only the raid rule can refuse the outsider.
@@ -3533,6 +3541,12 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         var client = Clients.First();
         using var raidAiIntervention = new RaidAiInterventionScope(allow: true);
+        var router = Server.Resolve<TestNetworkRouter>();
+        router.PauseLink(client.NetPeer, Server.NetPeer);
+        foreach (var syncedClient in Clients)
+        {
+            router.PauseLink(Server.NetPeer, syncedClient.NetPeer);
+        }
         Server.NetworkSentMessages.Clear();
         client.NetworkSentMessages.Clear();
 
@@ -3548,10 +3562,20 @@ public class VillageHostileActionTests : MapEventTestBase
         var request = client.NetworkSentMessages.GetMessages<NetworkRequestRaidAiInterventionConfigChange>().Single();
         Assert.False(request.Allow);
 
+        // The command and the updated clients write the setting the server shares with them in this test, so set it back and
+        // hold the updates: only the server can turn it off then.
+        MapEventConfig.AllowRaidAiIntervention = true;
+        router.ResumeLink(client.NetPeer, Server.NetPeer);
+        router.DrainReady();
         var update = Server.NetworkSentMessages.GetMessages<NetworkRaidAiInterventionConfigChanged>().Single();
         Assert.False(update.Allow);
-
         Server.Call(() => Assert.False(MapEventConfig.AllowRaidAiIntervention));
+
+        foreach (var syncedClient in Clients)
+        {
+            router.ResumeLink(Server.NetPeer, syncedClient.NetPeer);
+        }
+        router.DrainReady();
         foreach (var syncedClient in Clients)
         {
             AssertClientTurnsRaidAiInterventionOff(syncedClient);
@@ -6507,6 +6531,7 @@ public class VillageHostileActionTests : MapEventTestBase
         forceBlockadeSallyOutAttack: false,
         forceHideoutSendTroops: false);
 
+    /// <summary>Sets whether AI parties may join player raids, which every machine in the test shares, and restores it.</summary>
     private sealed class RaidAiInterventionScope : IDisposable
     {
         private readonly bool previous = MapEventConfig.AllowRaidAiIntervention;
