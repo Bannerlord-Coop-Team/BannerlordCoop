@@ -1,0 +1,1 @@
+ghcr.io/bannerlord-coop-team/battle-lab-engine@sha256:bc83e4c7b422f0d99a1adb6be94867cef70bcdd08f6358331755a65d1b8d9b77

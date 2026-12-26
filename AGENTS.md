@@ -144,6 +144,8 @@ Every new player-facing string is translated for every supported language in the
 
 ## Testing
 
+For headless battle testing, start with [Battle Lab usage](tools/BattleLab/USAGE.md). It covers managed timing tests and private native missions with multiple peers. Campaign deployment and UI checks still require rendered clients.
+
 Tests use xUnit. Add unit tests for logic that does not require Bannerlord to run, especially serialization, state transitions, and service behavior. Name test classes after the subject under test and keep test method names behavior-focused.
 
 Most PRs are agent-written and static analysis covers a lot, so don't add low or medium value tests, because they cost more to keep than they protect. That includes a test that injects a request a normal client never sends, re-tests a shared guard per handler instead of once at the shared method, asserts a one-line guard through a side effect, builds a state with no real route to it, or repeats an attribute. Keep tests for what reading the code can't settle, like wire round trips, ordering across threads, and Harmony or JIT behaviour.
