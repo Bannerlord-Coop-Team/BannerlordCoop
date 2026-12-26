@@ -389,9 +389,8 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     {
         if (phase == null) return;
 
-        int nativeSpawned = Math.Max(0, phase.TotalSpawnNumber - phase.RemainingSpawnNumber);
-        int consumedSupply = Math.Max(0, supplied - reserved);
-        int committed = Math.Max(nativeSpawned, consumedSupply);
+        // The native total includes troops from parties that have since left this owner's reserve.
+        int committed = Math.Max(0, supplied - reserved);
         int remaining = Math.Max(0, refreshedOwnedTarget - committed);
         phase.RemainingSpawnNumber = remaining;
         phase.TotalSpawnNumber = committed + remaining;

@@ -7,6 +7,7 @@ using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using GameInterface.Services.ObjectManager;
+using Missions.Battles;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
@@ -314,7 +315,8 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
         var client = Clients.First();
         var supplier = new CoopTroopSupplier(battleId, BattleSideEnum.Defender, client.ObjectManager, new BattleAgentBudget());
         var kept = new PartyReserve("kept", 0, Entries(characterId, 2, seedBase: 200));
-        var returning = new PartyReserve("returning", 1, Entries(characterId, 3, seedBase: 100));
+        var returning = new PartyReserve("returning", 0, Entries(characterId, 3, seedBase: 100));
+        CoopAgentOrigin fielded = null!;
         var context = new MissionBattleSideSpawnContext(
             new StubBattleSpawnLogic(default), supplier.Side, supplier, isPlayerSide: true);
         supplier.SpawnContext = context;
@@ -324,6 +326,8 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             client.Call(() =>
             {
                 supplier.SetReserve(new[] { returning, kept }, 5, 0, 1000);
+                fielded = Assert.IsType<CoopAgentOrigin>(Assert.Single(supplier.SupplyTroops(1)));
+                context._numSpawnedTroops = 1;
                 context.SetSpawnWithHorses(false);
                 context.ReserveTroops(3);
                 context._reinforcementBatchSize = 3;
@@ -345,6 +349,14 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             Assert.Equal(200, Assert.IsType<CoopAgentOrigin>(Assert.Single(context._reservedTroops)).UniqueSeed);
             Assert.Equal(1, context.ReinforcementQuotaRequirement);
             Assert.Equal(1, supplier.NumTroopsNotSupplied);
+
+            var phase = new MissionSpawnPhase { TotalSpawnNumber = 5, InitialSpawnedNumber = 1, RemainingSpawnNumber = 4 };
+            var allocation = supplier.CaptureAllocationSnapshot();
+            CoopBattleMissionSpawnHandler.ReconcilePhaseLifetimeQuota(phase, allocation.TotalTroops,
+                allocation.SuppliedTroops, context.ReservedTroopsCount);
+            Assert.Equal(2, phase.RemainingSpawnNumber);
+            fielded.SetKilled();
+            Assert.Equal(0, context.NumberOfActiveTroops);
         }
         finally
         {

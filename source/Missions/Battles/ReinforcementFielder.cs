@@ -26,7 +26,7 @@ public interface IReinforcementFielder : IDisposable
     /// <summary>Queue a snapshot before this host receives newly-owned parties.</summary>
     void PrepareForReserveOwnershipExpansion();
 
-    /// <summary>[Game thread] Field queued migration reserves as battle capacity becomes available.</summary>
+    /// <summary>[Game thread] Field queued reserves as battle capacity becomes available.</summary>
     void Tick();
 
     /// <summary>
@@ -95,6 +95,7 @@ public class ReinforcementFielder : IReinforcementFielder
 
     private readonly object migrationGate = new object();
     private MigrationReserveSnapshot pendingMigration;
+    private bool checkedReturningReserve;
     private readonly List<RecoveryParty>[] recoveryParties =
     {
         new List<RecoveryParty>(),
@@ -137,19 +138,54 @@ public class ReinforcementFielder : IReinforcementFielder
     public void Tick()
     {
         if (Mission.Current?.GetMissionBehavior<Missions.Hideouts.CoopHideoutMissionLogic>() != null) return;
-        if (!session.IsLocalHost || Mission.Current == null) return;
+        if (Mission.Current == null) return;
 
         try
         {
             if (!deployment.IsCommitted) return;
 
-            TryQueueMigrationReserves();
+            if (!checkedReturningReserve)
+            {
+                QueueReturningReserve();
+                checkedReturningReserve = true;
+            }
+            if (session.IsLocalHost)
+                TryQueueMigrationReserves();
             FieldMigrationReserves();
         }
         catch (Exception e)
         {
             Logger.Error(e, "[BattleSync] Failed to field battle reserves");
         }
+    }
+
+    // A retained hero can leave the returner with no local initial spawn. With no native casualties
+    // possible, its first wave can never open. Use the same live capacity limits as migration recovery.
+    private void QueueReturningReserve()
+    {
+        var logic = Mission.Current.GetMissionBehavior<DefaultBattleMissionAgentSpawnLogic>();
+        if (logic == null || logic.PlayerSide == BattleSideEnum.None
+            || logic.SpawnSettings.ReinforcementTroopsSpawnMethod != MissionSpawnSettings.ReinforcementSpawnMethod.Wave)
+            return;
+        var side = logic.PlayerSide;
+        var context = logic._battleSideSpawnContexts[(int)side];
+        if (context._troopSupplier is not CoopTroopSupplier supplier || supplier.PlayerPartyId == null) return;
+        var phase = logic.GetActivePhaseForSide(side);
+        if (phase.InitialSpawnNumber != 0 || phase.InitialSpawnedNumber != 0 || phase.RemainingSpawnNumber <= 0
+            || !supplier.WasPlayerHeroSupplied()) return;
+
+        // CheckDeployment skips plan creation entirely when the side's initial quota is zero.
+        var team = BattleTeams.Resolve(side);
+        if (logic.DeploymentPlan is DefaultMissionDeploymentPlan plan && !plan.IsReinforcementPlanMade(team))
+            logic.MakeTeamPlans(team, Array.Empty<MissionFormationSpawnData>());
+
+        foreach (var (partyId, remaining) in supplier.GetRemainingByParty())
+        {
+            if (remaining == 0 || !recoveryPartyIds.Add(partyId)) continue;
+            var origins = supplier.ClaimRemainingTroopsForRecovery(partyId);
+            recoveryParties[(int)side].Add(new RecoveryParty(supplier, partyId, origins));
+        }
+        phase.RemainingSpawnNumber = 0;
     }
 
     // The promotion message precedes the request for the successor's expanded reserve. Snapshot the two
@@ -299,7 +335,7 @@ public class ReinforcementFielder : IReinforcementFielder
         var origins = supplier.ClaimRecoveryTroops(partyId, neededByCharacter, recoverableSeeds);
         if (origins.Count == 0) return false;
 
-        recovery = new RecoveryParty(supplier, partyId, new Queue<CoopAgentOrigin>(origins));
+        recovery = new RecoveryParty(supplier, partyId, origins);
         return true;
     }
 
@@ -445,11 +481,8 @@ public class ReinforcementFielder : IReinforcementFielder
             // BR-110: stop at the engine agent limit, sized to the next origin's slots (mounted = 2); the
             // recovery queues persist, so the next Tick resumes fielding as removals free capacity. An empty
             // queue (null next) skips the check so the exhausted party is still cleaned up below.
-            var nextOrigin = recovery.Origins.Count > 0 ? recovery.Origins.Peek() : null;
-            if (nextOrigin != null && !agentBudget.HasCapacityFor(Mission.Current, SlotsForOrigin(nextOrigin, sideSpawnsHorses))) break;
-
-            var origin = recovery.Origins.Count > 0 ? recovery.Origins.Dequeue() : null;
-            bool exhausted = recovery.Origins.Count == 0;
+            var origin = recovery.Origins.Count > 0 ? recovery.Origins.Peek() : null;
+            if (origin != null && !agentBudget.HasCapacityFor(Mission.Current, SlotsForOrigin(origin, sideSpawnsHorses))) break;
 
             if (origin != null && HasLivePartySeed(recovery.PartyId, origin.UniqueSeed))
             {
@@ -467,7 +500,8 @@ public class ReinforcementFielder : IReinforcementFielder
                 available--;
             }
 
-            if (exhausted)
+            if (origin != null) recovery.Origins.Dequeue();
+            if (recovery.Origins.Count == 0)
             {
                 parties.RemoveAt(index);
                 recoveryPartyIds.Remove(recovery.PartyId);
@@ -501,6 +535,7 @@ public class ReinforcementFielder : IReinforcementFielder
             {
                 if (!HasLivePartySeed(recovery.PartyId, origin.UniqueSeed)) origins.Add(origin);
             }
+            recovery.Origins.Clear();
         }
 
         parties.Clear();
@@ -693,7 +728,7 @@ public class ReinforcementFielder : IReinforcementFielder
         return counts;
     }
 
-    // [Host, game thread] Spawn one reinforcement troop AI-controlled. The engine positions it at its team's
+    // [Game thread] Spawn one reinforcement troop AI-controlled. The engine positions it at its team's
     // reinforcement spawn frame unless the main team's is set below; we then drop it into its troop-class formation.
     private Agent SpawnReinforcementTroop(Mission mission, Team mainTeam, Team team, CoopAgentOrigin origin,
         bool sideSpawnsHorses)

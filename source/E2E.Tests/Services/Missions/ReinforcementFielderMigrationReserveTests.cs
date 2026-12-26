@@ -181,6 +181,93 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         });
     }
 
+    [Fact]
+    public void ReturningOwner_WithNoInitialWave_FieldsTheHostsPendingRecoveryAsSlotsOpen()
+    {
+        using var fixture = new MissionEngineFixture();
+        NpcReleaseMockPatches.Apply();
+        var (battleId, partyIds, heroIds) = SetupCoopBattleWithHeroes("host", "returner");
+        var troopId = CreateRegisteredObject<CharacterObject>();
+        var client = Clients.First();
+        SetControllerId(client, "returner");
+        CoopTroopSupplierRegistry.ClearBattle(battleId);
+        try
+        {
+            client.Call(() =>
+            {
+                const BattleSideEnum side = BattleSideEnum.Defender;
+                var mission = fixture.CreateMission(client);
+                mission.PlayerTeam = mission.DefenderTeam;
+                var team = mission.DefenderTeam.Shell;
+                var hero = client.GetRegisteredObject<Hero>(heroIds[1]);
+                Game.Current.PlayerTroop = hero.CharacterObject;
+                Assert.True(client.ObjectManager.TryGetId(hero.CharacterObject, out var heroId));
+                var party = client.GetRegisteredObject<MobileParty>(partyIds[1]);
+                var eventParty = party.MapEvent.DefenderSide.Parties.Single(value => value.Party == party.Party);
+                Assert.True(client.ObjectManager.TryGetId(eventParty, out var partyId));
+                var entries = Enumerable.Range(1, 5).Select(seed =>
+                    new TroopReserveEntry(seed, seed == 1 ? heroId : troopId, 0)).ToArray();
+                var budget = new BattleAgentBudget();
+                var host = new CoopTroopSupplier(battleId, side, client.ObjectManager, budget);
+                var reserve = new[] { new PartyReserve(partyId, 2, entries) };
+                host.SetReserve(reserve, 5, 0, 6);
+                var recovery = host.ClaimRecoveryTroops(partyId, new Dictionary<string, int> { [troopId] = 3 },
+                    new HashSet<int> { 3, 4, 5 });
+                var recovered = recovery.Dequeue();
+                var survivor = mission.SpawnAgent(new AgentBuildData(recovered.Troop).Team(team).TroopOrigin(recovered));
+                host.SetReserve(reserve, 5, 0, 6);
+                Assert.Equal(3, Assert.Single(host.GetSuppliedByParty()).supplied);
+                var flush = Assert.Single(host.SetReserve(Array.Empty<PartyReserve>(), 5, 1, 6));
+                Assert.Equal(3, flush.Supplied);
+                Assert.Empty(recovery);
+
+                var defender = new CoopTroopSupplier(battleId, side, client.ObjectManager, budget);
+                var attacker = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, client.ObjectManager, budget);
+                defender.SetReserve(new[] { new PartyReserve(partyId, flush.Supplied, entries, isReceiverPlayerParty: true) }, 5, 1, 6);
+                attacker.SetReserve(Array.Empty<PartyReserve>(), 5, 1, 6);
+                CoopTroopSupplierRegistry.Register(defender);
+                CoopTroopSupplierRegistry.Register(attacker);
+                var logic = HeadlessSpawnEngine.CreateSpawnLogic(mission.Shell);
+                logic._spawnSettings = new MissionSpawnSettings(MissionSpawnSettings.InitialSpawnMethod.FreeAllocation,
+                    MissionSpawnSettings.ReinforcementTimingMethod.GlobalTimer, MissionSpawnSettings.ReinforcementSpawnMethod.Wave,
+                    globalReinforcementInterval: 3f, reinforcementWavePercentage: 0.5f);
+                var context = new MissionBattleSideSpawnContext(logic, side, defender, isPlayerSide: true);
+                logic._battleSideSpawnContexts[(int)side] = context;
+                defender.SpawnContext = context;
+                mission.Shell.MissionBehaviors.Add(logic);
+                var phase = new MissionSpawnPhase { TotalSpawnNumber = 5, InitialSpawnNumber = 3 };
+                logic._phases[(int)side].Add(phase);
+                var broker = client.Resolve<Coop.Api.Messaging.IMessageBroker>();
+                var handler = new CoopBattleMissionSpawnHandler(defender, attacker, broker, side) { _missionAgentSpawnLogic = logic };
+                handler.ClampPhasesToOwnedShare(side, defender.CaptureAllocationSnapshot());
+                Assert.Equal(0, phase.InitialSpawnNumber);
+                Assert.Equal(2, phase.RemainingSpawnNumber);
+                Assert.Equal(0, context.ComputeWaveBatch(phase));
+
+                mission.SpawnAgent(new AgentBuildData(hero.CharacterObject).Team(team).Controller(AgentControllerType.Player));
+                var registry = client.Resolve<INetworkAgentRegistry>();
+                var component = Mock.Of<ICoopMissionComponent>(value => value.AgentRegistry == registry);
+                var session = Mock.Of<IBattleSession>(value => value.InstanceId == battleId && value.OwnControllerId == "returner");
+                using var fielder = new ReinforcementFielder(broker, client.ObjectManager, component, session,
+                    Mock.Of<IBattleDeploymentCoordinator>(value => value.IsCommitted), Mock.Of<IAgentFormationAssigner>(),
+                    new CasualtyAttributionMap(), budget, TeamResolverReturning(team, team));
+                Assert.Empty(ErrorsLoggedBy(fielder.Tick));
+                Assert.Equal(3, mission.Agents.Count);
+                Assert.Equal(4, Assert.Single(defender.GetSuppliedByParty()).supplied);
+                Assert.True(AgentMirror.TryGet(survivor, out var removed));
+                removed.IsActive = false;
+                Assert.Empty(ErrorsLoggedBy(fielder.Tick));
+                Assert.Equal(new[] { 3, 4, 5 }, mission.Agents.Select(agent => agent.Origin)
+                    .OfType<CoopAgentOrigin>().Select(origin => origin.UniqueSeed).OrderBy(seed => seed));
+                Assert.Equal(5, Assert.Single(defender.GetSuppliedByParty()).supplied);
+            });
+        }
+        finally
+        {
+            CoopTroopSupplierRegistry.ClearBattle(battleId);
+        }
+    }
+
     [Theory]
     [InlineData(BattleSideEnum.Attacker)]
     [InlineData(BattleSideEnum.Defender)]
