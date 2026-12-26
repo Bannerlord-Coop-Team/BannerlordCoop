@@ -69,7 +69,7 @@ internal class PlayerPartyInteractionHandler : IHandler
     private readonly ConversationPartyTracker conversationPartyTracker;
     private readonly INetworkConfig configuration;
     private readonly IPlayerPartyHostileEncounterService hostileEncounterService;
-    private readonly IPracticeBattleService practiceBattles;
+    private readonly IPracticeBattleTalk practiceBattleTalk;
     private readonly IClanJoinRules clanJoinRules;
     private readonly IClanLeaveRules clanLeaveRules;
     private readonly IPlayerMarriageRules playerMarriageRules;
@@ -102,7 +102,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         ConversationPartyTracker conversationPartyTracker,
         INetworkConfig configuration,
         IPlayerPartyHostileEncounterService hostileEncounterService,
-        IPracticeBattleService practiceBattles,
+        IPracticeBattleTalk practiceBattleTalk,
         IKingdomMembershipState kingdomMembershipState,
         IClanJoinRules clanJoinRules,
         IClanLeaveRules clanLeaveRules,
@@ -123,7 +123,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         this.conversationPartyTracker = conversationPartyTracker;
         this.configuration = configuration;
         this.hostileEncounterService = hostileEncounterService;
-        this.practiceBattles = practiceBattles;
+        this.practiceBattleTalk = practiceBattleTalk;
         this.clanJoinRules = clanJoinRules;
         this.clanLeaveRules = clanLeaveRules;
         this.playerMarriageRules = playerMarriageRules;
@@ -283,10 +283,6 @@ internal class PlayerPartyInteractionHandler : IHandler
             }
         }, context: "Apply player-party interaction state");
     }
-
-    private bool CanStartPracticeBattle(PlayerPartyInteractionSession session)
-        => TryGetParties(session, out var initiatorParty, out var responderParty) &&
-            practiceBattles.GetStartRefusal(initiatorParty, responderParty) == PracticeBattleRefusal.None;
 
     private void Handle_PlayerPartyInteractionOptionSelected(MessagePayload<PlayerPartyInteractionOptionSelected> payload)
     {
@@ -720,7 +716,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         var proposal = ToProposal(option);
         if (proposal == PlayerPartyInteractionProposal.None) return;
         // A war, for one, may have started since the talk opened. The asker's dialogue already waits for an answer, so the talk ends.
-        if (proposal == PlayerPartyInteractionProposal.PracticeBattle && !CanStartPracticeBattle(session))
+        if (proposal == PlayerPartyInteractionProposal.PracticeBattle && practiceBattleTalk.GetRefusal(session) != PracticeBattleRefusal.None)
         {
             EndSession(session, PlayerPartyInteractionOutcomeType.PracticeBattleUnavailable);
             return;
@@ -1053,11 +1049,16 @@ internal class PlayerPartyInteractionHandler : IHandler
         var finalOutcomeType = applied ? outcomeType : GetFailedOutcome(outcomeType, session.Proposal);
         if (finalOutcomeType == PlayerPartyInteractionOutcomeType.PracticeBattleAccepted)
         {
-            StartPracticeBattle(session);
+            practiceBattleTalk.Start(session);
             return;
         }
 
-        SendEnded(session, finalOutcomeType, tradeRefusedReason);
+        network.SendAll(new NetworkPlayerPartyInteractionEnded(
+            session.SessionId,
+            session.InitiatorPartyId,
+            session.ResponderPartyId,
+            finalOutcomeType,
+            tradeRefusedReason));
 
         if (finalOutcomeType == PlayerPartyInteractionOutcomeType.HostileDemandAccepted ||
             finalOutcomeType == PlayerPartyInteractionOutcomeType.HostileDemandYielded)
@@ -1070,40 +1071,14 @@ internal class PlayerPartyInteractionHandler : IHandler
         }
     }
 
-    // Creates the battle before the outcome is sent, so a failed start is reported as unavailable.
-    private void StartPracticeBattle(PlayerPartyInteractionSession session)
-    {
-        string mapEventId = null;
-        try
-        {
-            if (TryGetParties(session, out var initiatorParty, out var responderParty))
-                mapEventId = practiceBattles.Start(initiatorParty, responderParty);
-        }
-        finally
-        {
-            // Also after an exception, because the session is gone and both players still wait in the talk.
-            SendEnded(session, mapEventId != null
-                ? PlayerPartyInteractionOutcomeType.PracticeBattleAccepted
-                : PlayerPartyInteractionOutcomeType.PracticeBattleUnavailable);
-        }
-
-        if (mapEventId == null)
-            Logger.Warning("Unable to start player-party practice battle. SessionId={SessionId}", session.SessionId);
-        else
-            network.SendAll(new NetworkPlayerPartyHostileEncounterStarted(
-                session.SessionId, session.InitiatorPartyId, session.ResponderPartyId, mapEventId));
-    }
-
-    private void SendEnded(PlayerPartyInteractionSession session, PlayerPartyInteractionOutcomeType outcomeType,
-        PlayerPartyTradeRefusedReason tradeRefusedReason = PlayerPartyTradeRefusedReason.None)
-        => network.SendAll(new NetworkPlayerPartyInteractionEnded(
-            session.SessionId, session.InitiatorPartyId, session.ResponderPartyId, outcomeType, tradeRefusedReason));
-
     // The server creates a practice battle before it sends the outcome, so the party can already be in it. Closing the talk's
     // encounter then would finish or clear that battle, so the battle's own encounter replaces the talk instead.
     internal static bool BattleReplacesTalk(PlayerPartyInteractionOutcomeType outcomeType, bool battleOpened, bool partyInBattle)
-        => outcomeType is PlayerPartyInteractionOutcomeType.HostileDemandAccepted or PlayerPartyInteractionOutcomeType.PracticeBattleAccepted &&
-           (battleOpened || partyInBattle);
+    {
+        var startsBattle = outcomeType is PlayerPartyInteractionOutcomeType.HostileDemandAccepted
+            or PlayerPartyInteractionOutcomeType.PracticeBattleAccepted;
+        return startsBattle && (battleOpened || partyInBattle);
+    }
 
     private void AddInitialOptions(PlayerPartyInteractionSession session, PartyBase initiatorParty, PartyBase responderParty)
     {
@@ -1133,7 +1108,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         // option stays, disabled, so the client can say so.
         if (!session.IsHostile)
         {
-            session.PracticeBattleRefusal = practiceBattles.GetStartRefusal(initiatorParty, responderParty);
+            session.PracticeBattleRefusal = practiceBattleTalk.GetRefusal(session);
             AddInitiatorOption(session, PlayerPartyInteractionOption.PracticeBattle, session.PracticeBattleRefusal == PracticeBattleRefusal.None);
         }
         session.ClanJoinUnavailableReason = clanJoinRules.GetUnavailableReason(initiatorParty.LeaderHero, responderParty.LeaderHero);

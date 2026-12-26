@@ -302,6 +302,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<SiegeFinalizeTracker>().As<ISiegeFinalizeTracker>().InstancePerLifetimeScope();
         builder.RegisterType<PracticeBattleRegistry>().As<IPracticeBattleRegistry>().InstancePerLifetimeScope();
         builder.RegisterType<PracticeBattleService>().As<IPracticeBattleService>().InstancePerDependency();
+        builder.RegisterType<PracticeBattleTalk>().As<IPracticeBattleTalk>().InstancePerDependency();
         builder.RegisterType<PracticeBattleHealth>().As<IPracticeBattleHealth>().InstancePerLifetimeScope();
         builder.RegisterType<ClientForceActionDenialTracker>().As<IClientForceActionDenialTracker>().InstancePerLifetimeScope();
         builder.RegisterType<ClientDeferredForceTransferScreenTracker>().As<IClientDeferredForceTransferScreenTracker>().InstancePerLifetimeScope();
