@@ -28,7 +28,7 @@ using TaleWorlds.MountAndBlade;
 namespace E2E.Tests.Services.MapEvents;
 
 // Everyone leaves a practice battle with the health it joined with, whichever way it ends for them.
-public partial class PlayerPartyInteractionFlowTests
+public partial class PlayerPartyPracticeTests
 {
     private static readonly PartyHealth Before = new(HeroHitPoints: 80, WoundedTroops: 1);
     private static readonly PartyHealth Beaten = new(HeroHitPoints: 5, WoundedTroops: 4);

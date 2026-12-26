@@ -20,7 +20,7 @@ using TaleWorlds.Core;
 namespace E2E.Tests.Services.MapEvents;
 
 // An army is no way around the practice join rule: nobody merges into a practice player's army during the battle.
-public partial class PlayerPartyInteractionFlowTests
+public partial class PlayerPartyPracticeTests
 {
     [Fact]
     public void PlayerJoiningArmyOfPracticePlayer_StaysOutOfTheArmyAndBattleEverywhere_AndCanStillJoinThroughHelp()

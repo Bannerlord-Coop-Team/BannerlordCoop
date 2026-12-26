@@ -27,7 +27,7 @@ namespace E2E.Tests.Services.MapEvents;
 
 // Any player who is at war with nobody in a running practice battle can join either side. AI parties from outside, and players
 // at war with someone in it, stay out, whichever way they come. Attached parties join with their leader.
-public partial class PlayerPartyInteractionFlowTests
+public partial class PlayerPartyPracticeTests
 {
     private const string JoinerId = "Joiner";
 
