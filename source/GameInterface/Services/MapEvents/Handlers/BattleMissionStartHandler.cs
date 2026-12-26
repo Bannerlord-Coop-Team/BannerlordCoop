@@ -8,6 +8,7 @@ using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.Hideouts;
 using GameInterface.Services.Hideouts.Handlers;
 using GameInterface.Services.MapEvents.Logging;
+using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Patches;
