@@ -46,7 +46,7 @@ internal class MapEventSidePatches
     private static bool Prefix_AddPartyInternal(MapEventSide __instance, PartyBase party)
     {
         // Checked before the allowed-thread return, so a server add made under it, such as an army merge, is refused too.
-        if (ModInformation.IsServer && IsRefusedByStartedPractice(__instance, party))
+        if (ModInformation.IsServer && IsRefusedByPractice(__instance, party))
         {
             Logger.Warning("Refusing party {Party}: it may not join this practice battle", party.MobileParty.StringId);
             RefuseJoin(__instance, party);
@@ -101,12 +101,15 @@ internal class MapEventSidePatches
         return true;
     }
 
-    // The start already checked the two players and the parties attached to them, so only later side adds are checked here.
-    private static bool IsRefusedByStartedPractice(MapEventSide side, PartyBase party)
-        => party?.MobileParty != null &&
-           PracticeBattles.IsPracticeBattle(side.MapEvent) &&
-           !InteractionPatches.IsInitializingBattle(side.MapEvent) &&
-           !PracticeBattleJoinRule.CanJoin(side.MapEvent, party);
+    private static bool IsRefusedByPractice(MapEventSide side, PartyBase party)
+    {
+        if (party?.MobileParty == null || !PracticeBattles.IsPracticeBattle(side.MapEvent)) return false;
+
+        // The start already checked the two players and their armies, all but a wounded player in one of the armies.
+        return InteractionPatches.IsInitializingBattle(side.MapEvent)
+            ? PracticeBattleJoinRule.IsWoundedPlayer(party.MobileParty)
+            : !PracticeBattleJoinRule.CanJoin(side.MapEvent, party);
+    }
 
     // An AI party is also held, like a refused walk-in; a player's party keeps its own orders.
     private static void RefuseJoin(MapEventSide side, PartyBase party)

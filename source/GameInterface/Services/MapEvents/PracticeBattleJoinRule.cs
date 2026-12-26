@@ -29,15 +29,15 @@ internal static class PracticeBattleJoinRule
         var mobileParty = party?.MobileParty;
         if (mobileParty == null || mobileParty.IsCurrentlyAtSea || mobileParty.BesiegedSettlement != null) return Unavailable;
 
-        // An AI party only comes along with its army leader. A wounded player's game doesn't open the mission, so they
-        // stay out in an army too.
-        var canFight = mobileParty.IsPlayerParty()
-            ? mobileParty.LeaderHero?.IsWounded != true
-            : mobileParty.AttachedTo?.MapEvent == practiceBattle;
-        if (!canFight) return Unavailable;
+        // An AI party only comes along with its army leader.
+        var isPlayerOrFollower = mobileParty.IsPlayerParty() || mobileParty.AttachedTo?.MapEvent == practiceBattle;
+        if (!isPlayerOrFollower || IsWoundedPlayer(mobileParty)) return Unavailable;
 
         return practiceBattle.InvolvedParties.Any(other => PlayerPartyHostileEncounterService.AreHostile(party, other)) ? AtWar : null;
     }
+
+    /// <summary>A wounded player is in no practice battle, also not as part of an army.</summary>
+    internal static bool IsWoundedPlayer(MobileParty party) => party.IsPlayerParty() && party.LeaderHero?.IsWounded == true;
 
     /// <summary>Whether a party may merge into the army now. Merging puts it on its leader's battle side without a join
     /// request, so it waits while the leader is in a practice battle. A player can still join that through the Help options.</summary>

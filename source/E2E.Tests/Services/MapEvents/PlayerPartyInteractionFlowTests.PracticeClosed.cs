@@ -180,6 +180,36 @@ public partial class PlayerPartyInteractionFlowTests
             instance.Call(() => Assert.Null(instance.GetRegisteredObject<MobileParty>(woundedId).Party.MapEventSide));
     }
 
+    [Fact]
+    public void WoundedPlayerInTheArmyOfAPlayerWhoStarts_StaysOutOfThePracticeBattleEverywhere()
+    {
+        var players = CreateBattlePlayers("Practice");
+        var (_, woundedId) = CreatePlayerHeroParty("WoundedMember");
+        var aiFollowerId = AttachAiFollower(players.InitiatorId);
+        Server.Call(() =>
+        {
+            var wounded = Server.GetRegisteredObject<MobileParty>(woundedId);
+            var leader = Server.GetRegisteredObject<MobileParty>(players.InitiatorId);
+            wounded.LeaderHero.HitPoints = 1;
+            wounded.Army = leader.Army;
+            wounded.AttachedTo = leader;
+        }, JoinDisabledMethods);
+
+        var mapEventId = StartPracticeBattle(players);
+
+        foreach (var instance in Clients.Append(Server))
+        {
+            instance.Call(() =>
+            {
+                var attackers = instance.GetRegisteredObject<MapEvent>(mapEventId).AttackerSide;
+                Assert.Same(attackers, instance.GetRegisteredObject<MobileParty>(players.InitiatorId).Party.MapEventSide);
+                Assert.Same(attackers, instance.GetRegisteredObject<MobileParty>(aiFollowerId).Party.MapEventSide);
+                Assert.Null(instance.GetRegisteredObject<MobileParty>(woundedId).Party.MapEventSide);
+                Assert.Equal(2, attackers.Parties.Count);
+            });
+        }
+    }
+
     [Theory]
     [InlineData("initiator")]
     [InlineData("responder")]
