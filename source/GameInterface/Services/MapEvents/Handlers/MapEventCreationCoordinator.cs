@@ -204,7 +204,8 @@ internal class MapEventCreationCoordinator : IHandler
                         new BattleJoinAccepted(
                             request.ExpectedMapEventId,
                             reservedControllerId,
-                            reservationId));
+                            reservationId,
+                            entersMission: false));
                 }
 
                 try

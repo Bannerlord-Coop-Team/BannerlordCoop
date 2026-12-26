@@ -121,10 +121,28 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
     }
 
     [Fact]
-    public void RefusedOpenReleasesEveryJoinTheSenderHoldsForThatBattle()
+    public void RefusedOpenKeepsANewerMissionStartOfTheSender()
+    {
+        var peer = RegisterPlayer(JoinerControllerId, port: 52210);
+        Reserve(peer, MapEventId, JoinerControllerId);
+        var newerStart = Reserve(peer, MapEventId, JoinerControllerId);
+
+        broker.Publish(peer, new NetworkFieldBattleOpenRefused(MapEventId));
+        Drain();
+        AssertHeld();
+
+        // Only the newer start is left, so taking it back ends the wait.
+        broker.Publish(this, new BattleJoinCancelled(MapEventId, JoinerControllerId, newerStart));
+        Drain();
+        Assert.Single(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
+    }
+
+    [Fact]
+    public void RefusedOpenReleasesTheSendersMenuJoinToo()
     {
         var peer = RegisterPlayer(JoinerControllerId, port: 52202);
-        Reserve(peer, MapEventId, JoinerControllerId);
+        Reserve(peer, MapEventId, JoinerControllerId, entersMission: false);
+        AssertHeld();
         Reserve(peer, MapEventId, JoinerControllerId);
 
         broker.Publish(peer, new NetworkFieldBattleOpenRefused(MapEventId));
@@ -201,10 +219,12 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
         return peer;
     }
 
-    private void Reserve(NetPeer peer, string mapEventId, string controllerId)
+    private Guid Reserve(NetPeer peer, string mapEventId, string controllerId, bool entersMission = true)
     {
-        broker.Publish(peer, new BattleJoinAccepted(mapEventId, controllerId, Guid.NewGuid()));
+        var reservationId = Guid.NewGuid();
+        broker.Publish(peer, new BattleJoinAccepted(mapEventId, controllerId, reservationId, entersMission));
         Drain();
+        return reservationId;
     }
 
     private static NetPeer CreatePeer(int port) => (NetPeer)PeerConstructor.Invoke(new object[]

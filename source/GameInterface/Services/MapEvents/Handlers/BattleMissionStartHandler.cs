@@ -149,21 +149,23 @@ internal class BattleMissionStartHandler : IHandler
         // point at a torn-down event.
         GameThread.RunSafe(() =>
         {
-            var operation = "resolve map event";
+            if (!objectManager.TryGetObject(payload.What.MapEventId, out MapEvent mapEvent))
+                return;
+
+            var operation = "validate requesting participant";
             var isNewMissionClaim = false;
             var startAccepted = false;
+            // The reservation of each player this start loads into the mission, until the player is told to open it.
+            var unsentStarts = new Dictionary<string, Guid>();
 
+            // Refusing a start is returning before it is accepted: the finally block gives everything back and replies.
             try
             {
-                if (!objectManager.TryGetObject(payload.What.MapEventId, out MapEvent mapEvent))
-                    return;
-
-                operation = "validate requesting participant";
-                if (!TryGetRequestingParticipant(requester, payload.What, mapEvent, out var attackerMobileParty, out var requestingPlayer))
+                if (!playerManager.TryGetCurrentPlayer(requester, out var requestingPlayer) ||
+                    !TryGetParticipantParty(requestingPlayer, payload.What, mapEvent, out var attackerMobileParty))
                 {
                     Logger.Warning("Rejecting attack mission start for map event {MapEventId}: requester is not an authoritative participant",
                         payload.What.MapEventId);
-                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
                 }
 
@@ -173,7 +175,6 @@ internal class BattleMissionStartHandler : IHandler
                 {
                     Logger.Information("Rejecting attack mission start for map event {MapEventId}: host {ControllerId} already reported its naval result",
                         payload.What.MapEventId, requestingPlayer.ControllerId);
-                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
                 }
 
@@ -183,10 +184,8 @@ internal class BattleMissionStartHandler : IHandler
                     (mapEvent.IsFinalized || mapEvent.BattleState != BattleState.None ||
                      hideoutRaids == null || !hideoutRaids.TryGetRaid(mapEvent, out hideoutRaid) ||
                      !hideoutRaids.IsAdmitted(mapEvent, attackerMobileParty) ||
-                     !playerManager.TryGetPlayer(requester, out var hideoutPlayer) ||
-                     !objectManager.TryGetObject(hideoutPlayer.HeroId, out hideoutPlayerHero)))
+                     !objectManager.TryGetObject(requestingPlayer.HeroId, out hideoutPlayerHero)))
                 {
-                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
                 }
 
@@ -194,7 +193,6 @@ internal class BattleMissionStartHandler : IHandler
                 if (mapEvent.IsUnsupportedMultiPlayerHostileAction())
                 {
                     Logger.Warning("Rejecting attack mission start for map event {MapEventId}: this hostile action does not support multiple player parties", payload.What.MapEventId);
-                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
                 }
 
@@ -202,14 +200,12 @@ internal class BattleMissionStartHandler : IHandler
                 if (!IsNavalBattleAdmitted(mapEvent.IsNavalMapEvent, ModInformation.IsNavalEnabled))
                 {
                     Logger.Warning("Rejecting attack mission start for map event {MapEventId}: naval battles need NavalDLC and the coop naval code on the server", payload.What.MapEventId);
-                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
                 }
 
                 if (mapEvent.IsNavalBattleWithoutShips(attackerMobileParty))
                 {
                     Logger.Warning("Rejecting attack mission start for map event {MapEventId}: the requesting party has no ships", payload.What.MapEventId);
-                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
                 }
 
@@ -221,7 +217,6 @@ internal class BattleMissionStartHandler : IHandler
                 {
                     Logger.Information("Rejecting keep mission for {MapEventId}: the requester has no place in a locked keep roster",
                         payload.What.MapEventId);
-                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
                 }
 
@@ -232,9 +227,12 @@ internal class BattleMissionStartHandler : IHandler
                 if (!ServerBattleModeArbiter.TryClaimMission(payload.What.MapEventId, out isNewMissionClaim))
                 {
                     mapEventLogger.DebugMapEvent(mapEvent, "Rejecting attack mission: an auto-resolve simulation is already underway for this event");
-                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
                 }
+
+                // From here on the requester counts as loading, so taking wounded players out can't free the claim.
+                operation = "reserve requesting player";
+                ReserveMissionEntry(payload.What.MapEventId, requestingPlayer.ControllerId, requester, unsentStarts);
 
                 // Naval village raids are single player until #4117, so only the first claim opens the battle and nobody else is sent into it
                 operation = "claim naval raid mission";
@@ -243,16 +241,14 @@ internal class BattleMissionStartHandler : IHandler
                     if (!isNewMissionClaim)
                     {
                         Logger.Warning("Rejecting attack mission start for naval raid {MapEventId}: it is already claimed and naval village raids are single player", payload.What.MapEventId);
-                        network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                         return;
                     }
 
                     ApplyClientAttackHostileConsequences(mapEvent, attackerMobileParty.Party);
                     network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
                     startAccepted = true;
-                    // The accepted reply alone opens this mission, so the requester is loading into it from here on.
-                    messageBroker.Publish(requester, new BattleJoinAccepted(
-                        payload.What.MapEventId, requestingPlayer.ControllerId, Guid.NewGuid(), missionStartSent: true));
+                    // The accepted reply alone opens this mission.
+                    unsentStarts.Remove(requestingPlayer.ControllerId);
                     network.SendAll(new NetworkBattleModeSet(payload.What.MapEventId, (int)BattleStartMode.Mission));
                     return;
                 }
@@ -274,8 +270,6 @@ internal class BattleMissionStartHandler : IHandler
                             mapEvent,
                             payload.What.AttackerPartyId))
                     {
-                        ServerBattleModeArbiter.Release(payload.What.MapEventId);
-                        network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                         return;
                     }
                 }
@@ -350,17 +344,16 @@ internal class BattleMissionStartHandler : IHandler
 
                 operation = "snapshot mission participants";
                 var participants = GetMissionParticipants(payload.What.MapEventId, mapEvent);
-                // Everyone can drop while the start is prepared, and a new claim nobody loads into would never be released.
+                // Everyone can drop while the start is prepared, and a new claim nobody loads into has to go.
                 if (isNewMissionClaim && participants.Count == 0)
                 {
-                    Logger.Warning("Rejecting attack mission start for map event {MapEventId}: no participant is connected anymore", payload.What.MapEventId);
-                    ServerBattleModeArbiter.Release(payload.What.MapEventId);
-                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
+                    Logger.Warning("Rejecting attack mission start for map event {MapEventId}: found no participant to send into the mission", payload.What.MapEventId);
                     return;
                 }
 
                 operation = "reserve mission participants";
-                ReserveMissionParticipants(payload.What.MapEventId, participants);
+                foreach (var participant in participants)
+                    ReserveMissionEntry(payload.What.MapEventId, participant.ControllerId, participant.Peer, unsentStarts);
 
                 // Reply first so the requesting client's blocked consequence unblocks before the mission-open
                 // message arrives — the mission then opens off the menu-consequence stack, as in the pre-coordinator
@@ -374,7 +367,7 @@ internal class BattleMissionStartHandler : IHandler
                     missionInitiators.TryAdd(payload.What.MapEventId, initiatingPartyId);
 
                 operation = "send mission start";
-                SendMissionStart(participants, missionStartMessage);
+                SendMissionStart(participants, missionStartMessage, unsentStarts);
 
                 // Claim the event for the mission mode on every client, so one still sitting at the encounter menu
                 // greys out the auto-resolve option — a map event is fought as a live mission XOR an auto-resolve,
@@ -385,35 +378,35 @@ internal class BattleMissionStartHandler : IHandler
             catch (Exception e)
             {
                 Logger.Error(e, "Failed to {Operation} for {Message}", operation, nameof(NetworkBattleStartRequest));
-                if (!startAccepted)
-                {
-                    if (isNewMissionClaim)
-                        ServerBattleModeArbiter.Release(payload.What.MapEventId);
+            }
+            finally
+            {
+                // The claim goes first, so cancelling the joins doesn't tell clients about a mission they never heard of.
+                if (!startAccepted && isNewMissionClaim)
+                    ServerBattleModeArbiter.Release(payload.What.MapEventId);
 
-                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
+                foreach (var unsentStart in unsentStarts)
+                {
+                    messageBroker.Publish(this,
+                        new BattleJoinCancelled(payload.What.MapEventId, unsentStart.Key, unsentStart.Value));
                 }
+
+                if (!startAccepted)
+                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
             }
         }, context: nameof(Handle_NetworkBattleStartRequest));
     }
 
-    private bool TryGetRequestingParticipant(
-        NetPeer requester,
+    private bool TryGetParticipantParty(
+        Player player,
         NetworkBattleStartRequest request,
         MapEvent mapEvent,
-        out MobileParty party,
-        out Player player)
+        out MobileParty party)
     {
         party = null;
-        player = null;
-        if (requester == null ||
-            !playerManager.TryGetPlayer(requester, out player) ||
-            !string.Equals(player.MobilePartyId, request.AttackerPartyId, StringComparison.Ordinal) ||
-            !objectManager.TryGetObject(player.MobilePartyId, out party))
-        {
-            return false;
-        }
-
-        return mapEvent.FindMapEventParty(party.Party) != null;
+        return string.Equals(player.MobilePartyId, request.AttackerPartyId, StringComparison.Ordinal) &&
+            objectManager.TryGetObject(player.MobilePartyId, out party) &&
+            mapEvent.FindMapEventParty(party.Party) != null;
     }
 
     // The connected players in the map event that open the mission; a kept naval host waits for the conclusion instead,
@@ -456,16 +449,18 @@ internal class BattleMissionStartHandler : IHandler
         return participants;
     }
 
-    private void ReserveMissionParticipants(string mapEventId, IReadOnlyList<MissionParticipant> participants)
+    private void ReserveMissionEntry(string mapEventId, string controllerId, NetPeer peer, Dictionary<string, Guid> unsentStarts)
     {
-        foreach (var participant in participants)
-        {
-            messageBroker.Publish(participant.Peer,
-                new BattleJoinAccepted(mapEventId, participant.ControllerId, Guid.NewGuid(), missionStartSent: true));
-        }
+        if (unsentStarts.ContainsKey(controllerId))
+            return;
+
+        var reservationId = Guid.NewGuid();
+        unsentStarts.Add(controllerId, reservationId);
+        messageBroker.Publish(peer, new BattleJoinAccepted(mapEventId, controllerId, reservationId, entersMission: true));
     }
 
-    private void SendMissionStart(IReadOnlyList<MissionParticipant> participants, IMessage message)
+    private void SendMissionStart(IReadOnlyList<MissionParticipant> participants, IMessage message,
+        Dictionary<string, Guid> unsentStarts)
     {
         if (message is NetworkStartAttackMission attackMission)
         {
@@ -485,6 +480,7 @@ internal class BattleMissionStartHandler : IHandler
                 participant.MapEventPartyId,
                 participant.PartyId));
             network.Send(participant.Peer, message);
+            unsentStarts.Remove(participant.ControllerId);
         }
     }
 

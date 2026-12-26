@@ -2,7 +2,7 @@
 
 namespace Missions.Messages;
 
-/// <summary>[Server, local] A controller entered after server membership was updated.</summary>
+/// <summary>[Server, local, game thread] A controller entered after server membership was updated.</summary>
 public readonly struct MissionMemberEntered : IEvent
 {
     public readonly string ControllerId;

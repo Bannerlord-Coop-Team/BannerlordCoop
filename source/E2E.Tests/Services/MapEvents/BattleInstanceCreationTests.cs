@@ -1,15 +1,9 @@
 ﻿using Coop.Api.Messaging;
-using Common.Network;
-using Common.Util;
-using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.Missions;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Start;
-using GameInterface.Services.Players;
-using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
-using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using Xunit.Abstractions;
 
@@ -39,25 +33,7 @@ public class BattleInstanceCreationTests : MissionTestEnvironment
     public void MissionModeStart_BroadcastsAttackMissionCarryingMapEventId_AndClaimsMissionMode()
     {
         var (mapEventId, partyIds) = SetupCoopBattle("ctrl-A", "ctrl-B");
-        var troopId = CreateRegisteredObject<CharacterObject>();
-        var clients = Clients.ToArray();
-        var client = clients[0];
-        Server.Resolve<IPlayerManager>().BindRegisteredPeer("ctrl-A", clients[0].NetPeer);
-        Server.Resolve<IPlayerManager>().BindRegisteredPeer("ctrl-B", clients[1].NetPeer);
-
-        // Give both sides some troops so the native make-ready step has something to field (mirrors the working
-        // village-raid mission-start path). Seeded server-side only (that is where the handler makes sides ready).
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyIds[0], out var attacker));
-            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyIds[1], out var defender));
-            Assert.True(Server.ObjectManager.TryGetObject<CharacterObject>(troopId, out var troop));
-            using (new AllowedThread())
-            {
-                attacker.MemberRoster.AddToCounts(troop, 5);
-                defender.MemberRoster.AddToCounts(troop, 5);
-            }
-        }, MapEventDisabledMethods);
+        PreparePlayersForMissionStart(new[] { "ctrl-A", "ctrl-B" }, partyIds);
 
         try
         {
@@ -69,11 +45,7 @@ public class BattleInstanceCreationTests : MissionTestEnvironment
                     reservedControllers.Add(payload.What.ControllerId);
             });
 
-            client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
-                Guid.NewGuid().ToString(),
-                (int)BattleStartMode.Mission,
-                mapEventId,
-                partyIds[0])), MapEventDisabledMethods);
+            RequestMissionStart(Clients.First(), mapEventId, partyIds[0]);
 
             // The server hands the mission to each authoritative participant, carrying the battle's unique
             // map-event id (BR-104), rather than opening a mission itself (BR-002 para 2).

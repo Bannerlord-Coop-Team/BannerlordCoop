@@ -506,7 +506,7 @@ internal class BattleJoinLeaveHandler : IHandler
             return null;
 
         messageBroker.Publish(requestingPeer,
-            new BattleJoinAccepted(mapEventId, player.ControllerId, reservationId));
+            new BattleJoinAccepted(mapEventId, player.ControllerId, reservationId, entersMission: false));
         return player.ControllerId;
     }
 

@@ -104,7 +104,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AttackMissionStart_FirstDeliveredStartNamesItsRequesterAfterEmptyStart(bool missionIsOpen)
+    public void AttackMissionStart_ReachingNobody_KeepsOnlyAnOpenMissionsClaim(bool missionIsOpen)
     {
         var firstClient = Clients.First();
         var secondClient = Clients.Last();
@@ -136,8 +136,19 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
 
         Assert.Empty(RequestStart(firstClient.NetPeer, firstPartyId, accepted: missionIsOpen));
         Assert.Equal(missionIsOpen, ServerBattleModeArbiter.IsClaimed(battle.MapEventId));
-        Assert.Equal(missionIsOpen, Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>().Any());
+        var modes = Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>();
+        if (missionIsOpen)
+        {
+            var mode = Assert.Single(modes);
+            Assert.Equal(battle.MapEventId, mode.MapEventId);
+            Assert.Equal((int)BattleStartMode.Mission, mode.Mode);
+        }
+        else
+        {
+            Assert.Empty(modes);
+        }
 
+        // The first start that reaches a player names its requester.
         JoinServerPartyToSide(battle.MapEventId, secondPartyId, BattleSideEnum.Attacker);
         var start = Assert.Single(RequestStart(secondClient.NetPeer, secondPartyId, accepted: true));
         Assert.Equal(secondPartyId, start.InitiatingPartyId);
@@ -150,6 +161,23 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
             Assert.Equal(accepted, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
             return Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>();
         }
+    }
+
+    // A connection the player has replaced still resolves to them, but no longer speaks for them.
+    [Fact]
+    public void AttackMissionStart_FromAReplacedConnection_IsRefused()
+    {
+        var (heroId, partyId) = CreatePlayerHeroParty("Attacker");
+        var battle = CreateServerMapEvent(attackerId: partyId);
+        var replaced = Clients.First();
+        TestEnvironment.ConnectRegisteredPlayer(replaced, "Attacker");
+        TestEnvironment.ConnectRegisteredPlayer(Clients.Last(), "Attacker");
+        Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer(replaced.NetPeer, out _));
+        PrepareAttackMission(battle.MapEventId, heroId);
+
+        Assert.Empty(RequestAttack(replaced.NetPeer, battle.MapEventId, partyId, accepted: false));
+
+        Assert.False(ServerBattleModeArbiter.IsClaimed(battle.MapEventId));
     }
 
     [Fact]
@@ -191,7 +219,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         });
     }
 
-    private NetworkStartAttackMission[] RequestAttack(NetPeer peer, string mapEventId, string partyId)
+    private NetworkStartAttackMission[] RequestAttack(NetPeer peer, string mapEventId, string partyId, bool accepted = true)
     {
         var disabledMethods = MapEventDisabledMethods
             .Append(AccessTools.PropertyGetter(typeof(MBGameManager), nameof(MBGameManager.UnitSpawnPrioritization)))
@@ -201,7 +229,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         Server.Call(() => Server.SimulateMessage(peer, new NetworkBattleStartRequest(
             Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, mapEventId, partyId)), disabledMethods);
 
-        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
+        Assert.Equal(accepted, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
         return Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().ToArray();
     }
 
