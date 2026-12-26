@@ -290,7 +290,9 @@ internal class PlayerEncounterPatches
             PlayerEncounter.Current != null);
 
         // Latching before the request can be sent would leave Surrender dead for the rest of the encounter.
-        if (!__instance.IsSurrenderRequestReady())
+        var surrenderMapEvent = __instance.GetSurrenderMapEvent();
+        if (!ContainerProvider.TryResolve<IMapEventInitializationBarrier>(out var barrier) ||
+            !barrier.IsReadyForRequest(surrenderMapEvent))
         {
             Logger.Warning("Surrender clicked before the server's map event reached this client; request not sent");
             return false;
@@ -298,7 +300,7 @@ internal class PlayerEncounterPatches
 
         __instance._playerSurrender = true;
 
-        var message = new PlayerSurrendered(__instance.GetSurrenderMapEvent(), MobileParty.MainParty);
+        var message = new PlayerSurrendered(surrenderMapEvent, MobileParty.MainParty);
 
         MessageBroker.Instance.Publish(__instance, message);
 
@@ -415,8 +417,6 @@ internal class PlayerEncounterPatches
     [HarmonyPostfix]
     private static void EncounterLeaveConditionPostfix(MenuCallbackArgs args, ref bool __result)
     {
-        BattleModeEncounterOptionsPatch.GreyWhileWaitingForWonLoot(args);
-
         if (__result) return;
         if (MobileParty.MainParty.CurrentSettlement != null) return;
         if (!IsBattleJoiner()) return;
@@ -555,7 +555,9 @@ internal class PlayerEncounterPatches
         return false;
     }
 
-    // Send troops and watching a teammate's simulation both start here. Native clears the result but not the state.
+    // Send troops and watching a teammate's simulation both start here. Native clears _campaignBattleResult but leaves
+    // EncounterState at ApplyResults, so after a cancelled simulation the encounter would run its result step and leave a
+    // battle the server still has open.
     [HarmonyPatch(nameof(PlayerEncounter.InitSimulation))]
     [HarmonyPrefix]
     private static void DiscardWonResultBeforeSimulation()

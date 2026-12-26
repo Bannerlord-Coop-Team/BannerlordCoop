@@ -1,4 +1,5 @@
-﻿using GameInterface.Services.PartyBases.Extensions;
+﻿using Common.Util;
+using GameInterface.Services.PartyBases.Extensions;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -93,6 +94,16 @@ public static class MapEventExtensions
             BattleSideEnum.Defender => BattleState.DefenderVictory,
             _ => BattleState.None
         };
+
+    /// <summary>Clears a result that only this machine has.</summary>
+    internal static void ResetLocalBattleState(this MapEvent mapEvent)
+    {
+        // Local only. Otherwise the BattleState patch would send this reset to the server.
+        using (new AllowedThread())
+        {
+            mapEvent.ResetBattleState();
+        }
+    }
 
     /// <summary>Whether the party leads its map event side.</summary>
     public static bool LeadsItsMapEventSide(this PartyBase party)

@@ -75,6 +75,8 @@ internal class BattleHostHandler : IHandler
     private readonly IPreferredBattleHosts preferredHosts;
     private readonly IPreferredBattleHostHold preferredHostHold;
     private readonly IBattleMissionClaim missionClaim;
+    private readonly IBattleConcluder battleConcluder;
+    private readonly IEmptyFieldBattleRule emptyFieldBattleRule;
 
     // [Server] Mutable state that lives exactly as long as one battle mission instance. The epoch watermark lives in the
     // succession, because it must survive teardown and increase when the same MapEvent is entered again.
@@ -251,7 +253,9 @@ internal class BattleHostHandler : IHandler
         IBattleHostSuccession succession,
         IPreferredBattleHosts preferredHosts,
         IPreferredBattleHostHold preferredHostHold,
-        IBattleMissionClaim missionClaim)
+        IBattleMissionClaim missionClaim,
+        IBattleConcluder battleConcluder,
+        IEmptyFieldBattleRule emptyFieldBattleRule)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -267,6 +271,8 @@ internal class BattleHostHandler : IHandler
         this.preferredHosts = preferredHosts;
         this.preferredHostHold = preferredHostHold;
         this.missionClaim = missionClaim;
+        this.battleConcluder = battleConcluder;
+        this.emptyFieldBattleRule = emptyFieldBattleRule;
 
         messageBroker.Subscribe<PlayerEnteredBattle>(Handle_PlayerEnteredBattle);
         messageBroker.Subscribe<BattleMissionReady>(Handle_BattleMissionReady);
@@ -1526,25 +1532,31 @@ internal class BattleHostHandler : IHandler
 
     private bool TryFinalizeEmptyFieldBattle(string mapEventId, MapEvent mapEvent)
     {
-        if (!mapEvent.IsFieldBattle || !reserveBuilder.HasEmptySide(mapEvent))
+        if (!mapEvent.IsFieldBattle || !reserveBuilder.TryGetPartyStrengths(mapEvent, out var parties))
             return false;
 
-        // The winner can leave while a teammate still loads. The teammate finds nobody left to fight, but the win still counts.
-        if (reserveBuilder.TryGetWinnerOverBeatenSide(mapEvent, out var winner))
+        switch (emptyFieldBattleRule.Evaluate(parties))
         {
-            Logger.Information("[BattleHost] Concluding field battle {MapEventId} for {Winner}: the other side was already beaten",
-                mapEventId, winner);
-            messageBroker.Publish(this, new AuthoritativeBattleConclusionRequested(mapEventId, winner.ToVictoryState()));
-            if (!mapEvent.IsOpen())
+            case EmptyFieldBattleOutcome.BothSidesHaveTroops:
+                return false;
+            // The winner can leave while a teammate still loads. The teammate finds nobody left to fight, but the win still counts.
+            case EmptyFieldBattleOutcome.AttackerWon when TryConcludeBeatenSide(mapEventId, BattleState.AttackerVictory):
+            case EmptyFieldBattleOutcome.DefenderWon when TryConcludeBeatenSide(mapEventId, BattleState.DefenderVictory):
                 return true;
-
-            // The win could not be written. The teammate has nobody to fight, so a battle left open would never end.
         }
 
+        // Also after a win that could not be written: the teammate has nobody to fight, so an open battle would never end.
         Logger.Warning("[BattleHost] Finalizing field battle {MapEventId}: the authoritative reserve has an empty side",
             mapEventId);
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
         return true;
+    }
+
+    private bool TryConcludeBeatenSide(string mapEventId, BattleState victory)
+    {
+        Logger.Information("[BattleHost] Concluding field battle {MapEventId} as {Victory}: the other side was already beaten",
+            mapEventId, victory);
+        return battleConcluder.TryConclude(mapEventId, victory, hostEpoch: null);
     }
 
     private bool TryFinalizeAbandonedHideout(string mapEventId, MapEvent mapEvent)

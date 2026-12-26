@@ -36,7 +36,7 @@ public readonly struct AuthoritativeBattleConclusionRequested : IEvent
     /// <summary>The host epoch the mission reports belong to, or null when the server decided the battle itself just now.</summary>
     public readonly int? HostEpoch;
 
-    public AuthoritativeBattleConclusionRequested(string mapEventId, BattleState battleState, int? hostEpoch = null)
+    public AuthoritativeBattleConclusionRequested(string mapEventId, BattleState battleState, int? hostEpoch)
     {
         MapEventId = mapEventId;
         BattleState = battleState;

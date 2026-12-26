@@ -4,13 +4,14 @@ using Common.Network;
 using Coop.Api.Messaging;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.MapEvents.Extensions;
+using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using LiteNetLib;
 using Serilog;
-using TaleWorlds.CampaignSystem.Encounters;
+using System;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Localization;
@@ -25,6 +26,7 @@ internal class CaptureEnemyHandler : IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<CaptureEnemyHandler>();
     private static readonly TextObject EnemyCanFightText = new("{=str_coop_encounter_enemy_can_fight}The enemy can still fight.");
+    private static readonly TextObject WinNotWrittenText = new("{=str_coop_encounter_capture_failed}The server could not end the battle. Try again.");
 
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
@@ -32,6 +34,8 @@ internal class CaptureEnemyHandler : IHandler
     private readonly IPlayerManager playerManager;
     private readonly ICaptureEnemyRule captureEnemyRule;
     private readonly IRetreatedMapEventPartyTracker retreatedPartyTracker;
+    private readonly IBattleConcluder battleConcluder;
+    private readonly IPlayerEncounterInterface playerEncounterInterface;
     private readonly IEncounterMenuConditionRefresher menuRefresher;
 
     public CaptureEnemyHandler(
@@ -41,6 +45,8 @@ internal class CaptureEnemyHandler : IHandler
         IPlayerManager playerManager,
         ICaptureEnemyRule captureEnemyRule,
         IRetreatedMapEventPartyTracker retreatedPartyTracker,
+        IBattleConcluder battleConcluder,
+        IPlayerEncounterInterface playerEncounterInterface,
         IEncounterMenuConditionRefresher menuRefresher)
     {
         this.messageBroker = messageBroker;
@@ -49,6 +55,8 @@ internal class CaptureEnemyHandler : IHandler
         this.playerManager = playerManager;
         this.captureEnemyRule = captureEnemyRule;
         this.retreatedPartyTracker = retreatedPartyTracker;
+        this.battleConcluder = battleConcluder;
+        this.playerEncounterInterface = playerEncounterInterface;
         this.menuRefresher = menuRefresher;
 
         messageBroker.Subscribe<CaptureEnemyAttempted>(Handle_CaptureEnemyAttempted);
@@ -95,25 +103,22 @@ internal class CaptureEnemyHandler : IHandler
             return;
         }
 
-        var decision = captureEnemyRule.Evaluate(mapEvent, mapEventId, party.Party);
+        var decision = captureEnemyRule.Evaluate(mapEvent, mapEventId, party.Party, out var reason);
         Logger.Information("Capture the enemy in {MapEventId} by {PartyId}: {Decision}", mapEventId, player.MobilePartyId, decision);
         switch (decision)
         {
-            case CaptureEnemyDecision.EnemyCanFight:
-                network.Send(peer, new NetworkCaptureEnemyDenied(mapEventId, CaptureEnemyDeniedReason.EnemyCanFight));
+            case BattleConclusionDecision.Deny:
+                network.Send(peer, new NetworkCaptureEnemyDenied(mapEventId, reason));
                 break;
-            case CaptureEnemyDecision.BattleUnderway:
-                network.Send(peer, new NetworkCaptureEnemyDenied(mapEventId, CaptureEnemyDeniedReason.BattleUnderway));
-                break;
-            case CaptureEnemyDecision.Conclude:
+            case BattleConclusionDecision.Conclude:
                 // The player takes the win here, so an earlier mission retreat must not cost them the prisoners and the loot.
                 bool hadRetreated = retreatedPartyTracker.IsRetreated(mapEvent, party.Party);
                 retreatedPartyTracker.ClearRetreat(mapEvent, party.Party);
-                messageBroker.Publish(this, new AuthoritativeBattleConclusionRequested(
-                    mapEventId, party.Party.Side.ToVictoryState()));
-                // A win that could not be written gives them no share in a teammate's later win.
-                if (hadRetreated && mapEvent.IsOpen())
-                    retreatedPartyTracker.MarkRetreated(mapEvent, party.Party);
+                if (battleConcluder.TryConclude(mapEventId, party.Party.Side.ToVictoryState(), hostEpoch: null)) break;
+
+                // The battle is still open. A teammate's later win must not count the retreat as taken back.
+                if (hadRetreated) retreatedPartyTracker.MarkRetreated(mapEvent, party.Party);
+                network.Send(peer, new NetworkCaptureEnemyDenied(mapEventId, BattleConclusionDeniedReason.WinNotWritten));
                 break;
         }
     }
@@ -124,17 +129,23 @@ internal class CaptureEnemyHandler : IHandler
         GameThread.RunSafe(() =>
         {
             // The player can leave the battle before the answer arrives.
-            if (!objectManager.TryGetObject<MapEvent>(denied.MapEventId, out var mapEvent) || PlayerEncounter.Battle != mapEvent)
+            if (!objectManager.TryGetObject<MapEvent>(denied.MapEventId, out var mapEvent) ||
+                !playerEncounterInterface.IsCurrentBattle(mapEvent))
             {
                 Logger.Debug("Ignoring the denied capture in {MapEventId}: the player is no longer in that battle", denied.MapEventId);
                 return;
             }
 
-            var reasonText = denied.Reason == CaptureEnemyDeniedReason.EnemyCanFight
-                ? EnemyCanFightText
-                : BattleModeRegistry.MissionUnderwayText;
-            messageBroker.Publish(this, new ShowLocalizedInformation(reasonText));
+            messageBroker.Publish(this, new ShowLocalizedInformation(GetText(denied.Reason)));
             menuRefresher.RefreshForMapEvent(mapEvent);
         }, context: nameof(Handle_NetworkCaptureEnemyDenied));
     }
+
+    private static TextObject GetText(BattleConclusionDeniedReason reason) => reason switch
+    {
+        BattleConclusionDeniedReason.EnemyCanFight => EnemyCanFightText,
+        BattleConclusionDeniedReason.BattleUnderway => BattleModeRegistry.MissionUnderwayText,
+        BattleConclusionDeniedReason.WinNotWritten => WinNotWrittenText,
+        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, null)
+    };
 }

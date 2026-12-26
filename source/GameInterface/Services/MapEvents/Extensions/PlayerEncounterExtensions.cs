@@ -1,7 +1,5 @@
-﻿using Common.Util;
-using GameInterface.Services.MapEvents.Initialization;
-using GameInterface.Services.MobileParties.Extensions;
-using GameInterface.Services.ObjectManager;
+﻿using GameInterface.Services.MobileParties.Extensions;
+using System;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -114,10 +112,11 @@ public static class PlayerEncounterExtensions
     internal static bool UsesMapLootFlow(this PlayerEncounter encounter)
     {
         if (encounter?._mapEvent is not MapEvent mapEvent) return false;
-        // The loser is staged straight to End.
-        if (encounter.BattleSimulation != null || encounter.EncounterState == PlayerEncounterState.End) return false;
+        // A simulation shows its loot on exit.
+        if (encounter.BattleSimulation != null) return false;
 
-        // Every village visitor's encounter starts on the defender side, so a raider's can still say that after the raid.
+        // PlayerSide can still be Defender for a raider, because every village visitor's encounter starts that way. So check
+        // the winning side too.
         if (mapEvent.IsVillageHostileAction())
             return encounter.PlayerSide != BattleSideEnum.Attacker && mapEvent.WinningSide != BattleSideEnum.Attacker;
 
@@ -137,16 +136,27 @@ public static class PlayerEncounterExtensions
     /// Drops the win of a player who waits for the loot before their next fight in the same battle. A defeat or a retreat
     /// from that fight would otherwise count the old win again.
     /// </summary>
-    internal static void DiscardWonResult(this PlayerEncounter encounter)
+    /// <returns>Gives the win back, for a fight that did not start. Null if no win was dropped.</returns>
+    internal static Action DiscardWonResult(this PlayerEncounter encounter)
     {
-        if (!encounter.WaitsForWonLoot()) return;
+        if (!encounter.WaitsForWonLoot()) return null;
 
+        var battle = encounter._mapEvent;
+        var wonResult = encounter._campaignBattleResult;
+        var wonState = battle.BattleState;
         encounter._campaignBattleResult = null;
         encounter.EncounterState = PlayerEncounterState.Wait;
-        using (new AllowedThread())
+        battle.ResetLocalBattleState();
+
+        return () =>
         {
-            encounter._mapEvent.ResetBattleState();
-        }
+            if (PlayerEncounter.Current != encounter || encounter._mapEvent != battle) return;
+
+            encounter._campaignBattleResult = wonResult;
+            encounter.EncounterState = PlayerEncounterState.ApplyResults;
+            // Not through the setter, which would give out the results again and report the win to the server.
+            battle._battleState = wonState;
+        };
     }
 
     /// <summary>
@@ -156,20 +166,4 @@ public static class PlayerEncounterExtensions
     /// </summary>
     internal static MapEvent GetSurrenderMapEvent(this PlayerEncounter encounter)
         => encounter?._mapEvent ?? MapEvent.PlayerMapEvent;
-
-    /// <summary>
-    /// The surrender request names <see cref="GetSurrenderMapEvent"/>, so it can only be sent once that event has
-    /// reached this client and finished initializing.
-    /// </summary>
-    internal static bool IsSurrenderRequestReady(this PlayerEncounter encounter)
-    {
-        var mapEvent = encounter.GetSurrenderMapEvent();
-        if (mapEvent == null) return false;
-
-        if (ContainerProvider.TryResolve<IMapEventInitializationBarrier>(out var barrier) && barrier.IsPending(mapEvent))
-            return false;
-
-        return ContainerProvider.TryResolve<IObjectManager>(out var objectManager) &&
-               objectManager.TryGetId(mapEvent, out _);
-    }
 }

@@ -39,6 +39,7 @@ internal class PvPInteractionClientHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
+    private readonly IBattleModeRegistry battleModeRegistry;
 
     // Party id the popup is currently shown for (always this client's own party), or null when nothing is shown.
     // Only touched on the game main thread.
@@ -48,11 +49,13 @@ internal class PvPInteractionClientHandler : IHandler
     // This instance's player hero name, to tell instances apart in a combined log.
     private static string Who => Hero.MainHero?.Name?.ToString() ?? "?";
 
-    public PvPInteractionClientHandler(IMessageBroker messageBroker, IObjectManager objectManager, INetwork network)
+    public PvPInteractionClientHandler(IMessageBroker messageBroker, IObjectManager objectManager, INetwork network,
+        IBattleModeRegistry battleModeRegistry)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.network = network;
+        this.battleModeRegistry = battleModeRegistry;
 
         messageBroker.Subscribe<NetworkPlayerInteractionStarted>(Handle_NetworkPlayerInteractionStarted);
         messageBroker.Subscribe<NetworkPlayerInteractionEnded>(Handle_NetworkPlayerInteractionEnded);
@@ -173,7 +176,7 @@ internal class PvPInteractionClientHandler : IHandler
             message.SurrenderedPartyId ?? "<none>",
             message.MapEventId ?? "<none>");
 
-        BattleModeRegistry.End();
+        battleModeRegistry.End();
 
         if (shownDefenderPartyId != null)
             HideWaitingPopup();

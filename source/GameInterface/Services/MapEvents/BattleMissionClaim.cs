@@ -5,10 +5,13 @@ using GameInterface.Services.MapEvents.Messages.Start;
 
 namespace GameInterface.Services.MapEvents;
 
-/// <summary>[Server] Gives a battle's mission claim back and takes it again, and tells the clients each time it changed
-/// (BR-003, BR-017).</summary>
+/// <summary>[Server] Reads a battle's claim, gives its mission claim back and takes it again, and tells the clients each time
+/// it changed (BR-003, BR-017).</summary>
 public interface IBattleMissionClaim
 {
+    /// <summary>Whether a mission or a simulation has the battle. A mission has it from the moment its first player loads.</summary>
+    bool IsClaimed(string mapEventId);
+
     /// <summary>Gives the claim back, so both ways to resolve the battle open again.</summary>
     void Release(string mapEventId);
 
@@ -26,6 +29,8 @@ internal class BattleMissionClaim : IBattleMissionClaim
     {
         this.network = network;
     }
+
+    public bool IsClaimed(string mapEventId) => ServerBattleModeArbiter.IsClaimed(mapEventId);
 
     public void Release(string mapEventId)
     {

@@ -32,6 +32,8 @@ public interface IMapEventInitializationBarrier : IGameAbstraction
 {
     bool IsPending(MapEvent mapEvent);
     bool IsCommitted(MapEvent mapEvent);
+    /// <summary>Whether a request to the server can name this map event: it reached this client and finished initializing.</summary>
+    bool IsReadyForRequest(MapEvent mapEvent);
     bool IsPartyPending(PartyBase party);
     void Register(MapEvent mapEvent, bool committed = false);
     void SetServerPartyPending(MapEvent mapEvent, PartyBase party, bool pending);
@@ -99,6 +101,9 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
 
     public bool IsCommitted(MapEvent mapEvent) =>
         mapEvent != null && states.TryGetValue(mapEvent, out var state) && state.Committed;
+
+    public bool IsReadyForRequest(MapEvent mapEvent) =>
+        mapEvent != null && !IsPending(mapEvent) && objectManager.TryGetId(mapEvent, out _);
 
     public bool IsPartyPending(PartyBase party) =>
         party != null && Volatile.Read(ref pendingParties).Contains(party);

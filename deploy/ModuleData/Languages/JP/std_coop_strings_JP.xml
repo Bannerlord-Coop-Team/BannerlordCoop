@@ -418,6 +418,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_education_stage_changed" text="親の能力値が上がったため{CHILD}の教育の選択肢が変わり、あなたの選択は保存されませんでした。明日もう一度選べます。" /> <!-- {CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow. -->
     <string id="str_coop_encounter_battle_not_ready" text="サーバーがバトルを準備するのを待っています。" /> <!-- Waiting for the server to set up the battle. -->
     <string id="str_coop_encounter_battle_underway" text="すでにバトルが進行中です。" /> <!-- A battle is already underway. -->
+    <string id="str_coop_encounter_capture_failed" text="サーバーがバトルを終了できませんでした。もう一度お試しください。" /> <!-- The server could not end the battle. Try again. -->
     <string id="str_coop_encounter_enemy_can_fight" text="敵はまだ戦えます。" /> <!-- The enemy can still fight. -->
     <string id="str_coop_encounter_no_longer_available" text="このバトルの遭遇はもう利用できません。" /> <!-- The battle encounter is no longer available. -->
     <string id="str_coop_encounter_party_busy_with_player" text="別のプレイヤーがこの部隊とやり取りしている間は、やり取りできません" /> <!-- You cannot interact with the party while another player is interacting with it -->

@@ -29,6 +29,9 @@ public interface IPlayerEncounterInterface : IGameAbstraction
     /// </summary>
     public bool TryCompleteEncounterMeeting(out string failure);
 
+    /// <summary>[Game thread] Whether the player's encounter is about this battle.</summary>
+    public bool IsCurrentBattle(MapEvent mapEvent);
+
     /// <summary>[Game thread] Opens the owner's encounter meeting for a replicated map event.</summary>
     public void OpenEncounterMeeting(MapEvent battle, PartyBase otherParty);
 }
@@ -47,6 +50,8 @@ public class PlayerEncounterInterface : IPlayerEncounterInterface
     {
         this.siegeEventInterface = siegeEventInterface;
     }
+
+    public bool IsCurrentBattle(MapEvent mapEvent) => PlayerEncounter.Battle == mapEvent;
 
     public void UpdateInternalAfterBattle(PlayerEncounter playerEncounter)
     {

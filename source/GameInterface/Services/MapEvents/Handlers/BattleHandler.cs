@@ -51,6 +51,7 @@ internal class BattleHandler : IHandler
     private readonly IMapEventLogger mapEventLogger;
     private readonly IPlayerManager playerRegistry;
     private readonly ITimeControlInterface timeControlInterface;
+    private readonly IBattleModeRegistry battleModeRegistry;
 
     // Server-side: number of players in a map event at the last broadcast, used to
     // detect when fast-forward becomes (un)available and to keep clients informed.
@@ -62,7 +63,8 @@ internal class BattleHandler : IHandler
         INetwork network,
         IMapEventLogger mapEventLogger,
         IPlayerManager playerRegistry,
-        ITimeControlInterface timeControlInterface)
+        ITimeControlInterface timeControlInterface,
+        IBattleModeRegistry battleModeRegistry)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
@@ -70,6 +72,7 @@ internal class BattleHandler : IHandler
         this.mapEventLogger = mapEventLogger;
         this.playerRegistry = playerRegistry;
         this.timeControlInterface = timeControlInterface;
+        this.battleModeRegistry = battleModeRegistry;
         messageBroker.Subscribe<PlayerJoinedBattle>(Handle_PlayerJoinedBattle);
         messageBroker.Subscribe<PlayerReconnectedToMapEvent>(Handle_PlayerReconnectedToMapEvent);
 
@@ -102,7 +105,7 @@ internal class BattleHandler : IHandler
 
     /// <summary>
     /// [Client] The server claimed a map event for a battle-resolution mode. If the local player's own party is in
-    /// that event, record the mode (<see cref="BattleModeRegistry"/>) so the encounter menu greys out the wrong-mode
+    /// that event, record the mode (<see cref="IBattleModeRegistry"/>) so the encounter menu greys out the wrong-mode
     /// options (<see cref="Patches.BattleModeEncounterOptionsPatch"/>). Clients not in the event ignore it.
     /// </summary>
     private void Handle_NetworkBattleModeSet(MessagePayload<NetworkBattleModeSet> payload)
@@ -118,7 +121,7 @@ internal class BattleHandler : IHandler
             // even while neither local encounter reference points at the event, otherwise the mission mode sticks.
             if (mode == BattleStartMode.Unclaimed)
             {
-                if (BattleModeRegistry.End(mapEventId))
+                if (battleModeRegistry.End(mapEventId))
                     RefreshCurrentEncounterMenu();
                 return;
             }
@@ -129,7 +132,7 @@ internal class BattleHandler : IHandler
             if (MobileParty.MainParty?.MapEvent != mapEvent && PlayerEncounter.Battle != mapEvent)
                 return;
 
-            BattleModeRegistry.Begin(mapEventId, mode);
+            battleModeRegistry.Begin(mapEventId, mode);
             RefreshCurrentEncounterMenu();
         });
     }

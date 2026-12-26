@@ -2,8 +2,8 @@
 using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Network;
-using Common.Util;
 using GameInterface.Localization;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
@@ -160,7 +160,8 @@ internal sealed class SiegeKeepEntryHandler : IHandler
         switch (message.Phase)
         {
             case SiegeKeepPhase.Choosing:
-                ResetLocalWallsResult(mapEvent);
+                // The walls mission left its local pull-back (or a lagging victory) here; the server's event stays unresolved.
+                mapEvent.ResetLocalBattleState();
                 if (!message.IsSeated)
                 {
                     var noPlaceText = new TextObject("{=str_coop_siege_keep_walls_taken_no_place}" +
@@ -191,17 +192,6 @@ internal sealed class SiegeKeepEntryHandler : IHandler
                     "The keep assault did not start. Press Attack to try again.");
                 InformationText.Show(notStartedText);
                 return;
-        }
-    }
-
-    // The walls mission left its local pull-back (or a lagging victory) here; the server's event stays unresolved.
-    private static void ResetLocalWallsResult(MapEvent mapEvent)
-    {
-        if (mapEvent.BattleState == BattleState.None) return;
-
-        using (new AllowedThread())
-        {
-            mapEvent.ResetBattleState();
         }
     }
 
