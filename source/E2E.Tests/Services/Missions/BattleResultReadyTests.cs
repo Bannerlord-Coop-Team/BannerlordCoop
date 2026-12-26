@@ -308,10 +308,10 @@ public class BattleResultReadyTests : MissionTestEnvironment
             defendersWin ? BattleState.DefenderVictory : BattleState.AttackerVictory);
     }
 
-    // The server could not write the win, so the teammate must not stay in the mission without a host.
+    // The server could not write the win. The teammate has nobody to fight, so the battle ends without a winner.
     [Fact]
     [Trait("Requirement", "BR-005")]
-    public void WinTheServerCannotWrite_MakesTheTeammateTheHostWhoEndsTheBattle()
+    public void WinTheServerCannotWrite_StillEndsTheBattle()
     {
         var (mapEventId, _, teammate) = WinAndLeaveWhileAnotherPlayerLoads();
         EnterMissionLate(teammate, mapEventId);
@@ -321,11 +321,7 @@ public class BattleResultReadyTests : MissionTestEnvironment
                 .Append(AccessTools.PropertySetter(typeof(MapEvent), nameof(MapEvent.BattleState))).ToList());
 
         Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
-        AssertMapEventPresent(mapEventId);
-        Assert.True(Server.Resolve<IBattleHostRegistry>().TryGet(mapEventId, out var assignment));
-        Assert.Equal(PendingJoiner, assignment.HostControllerId);
-
-        SendResult(teammate, mapEventId, BattleState.AttackerVictory);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkCommitMapEventResults>());
         AssertMapEventRemoved(mapEventId);
     }
 

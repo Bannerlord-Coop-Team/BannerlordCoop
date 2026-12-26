@@ -130,6 +130,28 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         }, MapEventDisabledMethods);
     }
 
+    /// <summary>The server could not write the win, so the player who retreated still has no share in a teammate's later win.</summary>
+    [Fact]
+    public void Click_WhenTheServerCannotWriteTheWin_KeepsTheRetreat()
+    {
+        var context = CreateServerMapEvent();
+        WoundWholeParty(context.DefenderPartyId, WoundedEnemies);
+        var client = Clients.First();
+        SeatPlayerAtMenu(client, "1", context.AttackerPartyId, context.MapEventId, BattleSideEnum.Attacker);
+        AddHealthyTroop(context.AttackerPartyId);
+        Server.Call(() => Server.Resolve<IRetreatedMapEventPartyTracker>().MarkRetreated(
+            Server.GetRegisteredObject<MapEvent>(context.MapEventId),
+            Server.GetRegisteredObject<MobileParty>(context.AttackerPartyId).Party));
+
+        ClickCapture(client, BattleResultDisabledMethods
+            .Append(AccessTools.PropertySetter(typeof(MapEvent), nameof(MapEvent.BattleState))).ToList());
+
+        Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
+        Server.Call(() => Assert.True(Server.Resolve<IRetreatedMapEventPartyTracker>().IsRetreated(
+            Server.GetRegisteredObject<MapEvent>(context.MapEventId),
+            Server.GetRegisteredObject<MobileParty>(context.AttackerPartyId).Party)));
+    }
+
     /// <summary>One enemy party that can fight is enough, also when it doesn't lead its side.</summary>
     [Fact]
     public void Click_WhenTheServerStillHasHealthyEnemies_IsDeniedAndSaysWhy()

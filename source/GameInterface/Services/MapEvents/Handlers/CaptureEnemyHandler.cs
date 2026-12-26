@@ -107,9 +107,13 @@ internal class CaptureEnemyHandler : IHandler
                 break;
             case CaptureEnemyDecision.Conclude:
                 // The player takes the win here, so an earlier mission retreat must not cost them the prisoners and the loot.
+                bool hadRetreated = retreatedPartyTracker.IsRetreated(mapEvent, party.Party);
                 retreatedPartyTracker.ClearRetreat(mapEvent, party.Party);
                 messageBroker.Publish(this, new AuthoritativeBattleConclusionRequested(
                     mapEventId, party.Party.Side.ToVictoryState()));
+                // A win that could not be written gives them no share in a teammate's later win.
+                if (hadRetreated && mapEvent.IsOpen())
+                    retreatedPartyTracker.MarkRetreated(mapEvent, party.Party);
                 break;
         }
     }

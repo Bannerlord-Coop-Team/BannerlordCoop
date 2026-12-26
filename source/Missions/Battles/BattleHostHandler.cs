@@ -1533,8 +1533,10 @@ internal class BattleHostHandler : IHandler
             Logger.Information("[BattleHost] Concluding field battle {MapEventId} for {Winner}: the other side was already beaten",
                 mapEventId, winner);
             messageBroker.Publish(this, new AuthoritativeBattleConclusionRequested(mapEventId, winner.ToVictoryState()));
-            // A win that could not be written leaves the battle open. The teammate then hosts it, and their own report ends it.
-            return !mapEvent.IsOpen();
+            if (!mapEvent.IsOpen())
+                return true;
+
+            // The win could not be written. The teammate has nobody to fight, so a battle left open would never end.
         }
 
         Logger.Warning("[BattleHost] Finalizing field battle {MapEventId}: the authoritative reserve has an empty side",
