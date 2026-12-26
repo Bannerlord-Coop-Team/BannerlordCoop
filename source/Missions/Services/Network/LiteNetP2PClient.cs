@@ -32,12 +32,6 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     public int ConnectedPeersCount => netManager.ConnectedPeersCount;
     public int Priority => 2;
 
-    /// <summary>
-    /// Optional rendezvous/relay peer. It remains distinct from direct mission peers so failed direct
-    /// links can fall back through the server.
-    /// </summary>
-    public NetPeer PeerServer { get; private set; }
-
     private readonly IPacketManager packetManager;
     private readonly IMessagePacketHandler messagePacketHandler;
 
@@ -239,9 +233,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     public void DisconnectPeers()
     {
         Logger.Debug("Disconnecting P2P peers (keeping socket alive)");
-        // Flush queued reliable sends (notably the NetworkLeaveMission broadcast on OnEndMission)
-        // before dropping the connections, so a graceful leave reliably reaches peers instead of being
-        // cut off by DisconnectAll. The disconnect/timeout path stays the fallback for ungraceful exits.
+        // Give queued reliable sends a chance to drain before DisconnectAll cuts the connections.
         FlushReliableSends();
         lock (peerGate)
         {

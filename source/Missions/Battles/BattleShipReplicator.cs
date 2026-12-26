@@ -881,9 +881,6 @@ public class BattleShipReplicator : IBattleShipReplicator
 
     internal static bool IsForeignHullSpawnExhausted(int attempts) => attempts >= ForeignHullSpawnAttempts;
 
-    // A player who left takes its hulls with it, whether or not its own removal reached this client first.
-    // A player who left or disconnected (the server sends a naval disconnect as a leave, D4) takes its hulls; a departed
-    // host's AI hulls stay and move to its successor with the host migration.
     public int HullReserve(MissionObject hull) => conditions.HullReserve(hull);
 
     private void Handle_MissionPeerLeft(MessagePayload<MissionPeerLeft> payload)

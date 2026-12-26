@@ -22,9 +22,8 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.Party;
 
 /// <summary>
-/// After a conversation from the party screen, <c>GauntletPartyScreen.OnResume</c> commits the open screen
-/// through <c>DoneLogic</c>, and Coop's commit runs <c>Reset(true)</c>. The player's lock toggles must survive
-/// that reset, otherwise transfer all moves rows that still show as locked.
+/// Confirming pending changes before a conversation calls <c>DoneLogic</c>. The player's locks must survive
+/// the reset so transfer all skips locked rows.
 /// </summary>
 public class PartyScreenLockResetTests : IDisposable
 {
@@ -127,7 +126,6 @@ public class PartyScreenLockResetTests : IDisposable
             TopScreenProperty.SetValue(null, screen);
             try
             {
-                // What GauntletPartyScreen.OnResume does once the conversation ends.
                 Assert.True(logic.DoneLogic(false));
             }
             finally
