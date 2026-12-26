@@ -1,4 +1,5 @@
 ﻿using Coop.Api.Messaging;
+using Common.Network;
 using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
@@ -6,7 +7,9 @@ using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using E2E.Tests.Util;
 using GameInterface.Services.Entity;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MapEvents.TroopSupply;
@@ -318,6 +321,31 @@ public class MissionTestEnvironment : E2ETestEnvironment
             client.Resolve<IMessageBroker>().Publish(this, new BattleMissionReady(mapEventId));
         });
     }
+
+    /// <summary>Connects the clients to the battle's players and gives every party troops, because the server only sends
+    /// the mission once both sides can field some.</summary>
+    protected void PreparePlayersForMissionStart(string[] controllerIds, string[] partyIds)
+    {
+        var troopId = CreateRegisteredObject<CharacterObject>();
+        var clients = Clients.ToArray();
+        Server.Call(() =>
+        {
+            for (int i = 0; i < controllerIds.Length; i++)
+                Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerIds[i], clients[i].NetPeer);
+
+            var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
+            using (new AllowedThread())
+            {
+                foreach (var partyId in partyIds)
+                    Server.GetRegisteredObject<MobileParty>(partyId).MemberRoster.AddToCounts(troop, 5);
+            }
+        }, MapEventDisabledMethods);
+    }
+
+    /// <summary>The player clicks "Attack".</summary>
+    protected void RequestMissionStart(EnvironmentInstance client, string mapEventId, string partyId) =>
+        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
+            Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, mapEventId, partyId)), MapEventDisabledMethods);
 
     /// <summary>
     /// Simulates the server observing <paramref name="controllerId"/> leave/drop from the battle instance:

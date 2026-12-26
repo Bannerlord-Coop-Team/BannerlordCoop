@@ -182,7 +182,7 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
     private void Reserve(NetPeer peer, out Guid reservationId)
     {
         reservationId = Guid.NewGuid();
-        Publish(peer, new BattleJoinAccepted(MapEventId, JoinerControllerId, reservationId));
+        Publish(peer, new BattleJoinAccepted(MapEventId, JoinerControllerId, reservationId, entersMission: true));
     }
 
     // Registers a connected player for the controller and returns its peer.

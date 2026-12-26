@@ -1170,15 +1170,23 @@ internal class BattleHostHandler : IHandler
     }
 
     /// <summary>[Server] A player who gets in after their join ran out finds the battle given back, so the mission claims it
-    /// again unless a simulation has it (BR-003). Towns and tournaments are instances too, but have no battle to claim.</summary>
+    /// again unless a simulation has it (BR-003).</summary>
     private void Handle_MissionMemberEntered(MessagePayload<MissionMemberEntered> payload)
     {
         var mapEventId = payload.What.InstanceId;
-        if (objectManager.TryGetObject<MapEvent>(mapEventId, out _) &&
-            ServerBattleModeArbiter.TryClaimMission(mapEventId, out var isNewClaim) && isNewClaim)
+        // Towns and tournaments are instances too, but have no battle to claim.
+        if (!objectManager.TryGetObject<MapEvent>(mapEventId, out _))
+            return;
+
+        if (!ServerBattleModeArbiter.TryClaimMission(mapEventId, out var isNewClaim))
         {
-            network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Mission));
+            Logger.Warning("[BattleHost] {Controller} entered the mission of battle {MapEventId} while a player simulation resolves it",
+                payload.What.ControllerId, mapEventId);
+            return;
         }
+
+        if (isNewClaim)
+            network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Mission));
     }
 
     /// <summary>[Server] A member departed a battle: promote the next successor if it was the host (host

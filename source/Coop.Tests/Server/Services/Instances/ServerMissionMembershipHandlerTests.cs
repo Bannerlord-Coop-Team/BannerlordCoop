@@ -145,6 +145,31 @@ public class ServerMissionMembershipHandlerTests
         Assert.True(entered.Value.IsFirstMember);
     }
 
+    // The player is in the mission by then, so the battle must take their claim back even when they get no credential.
+    [Fact]
+    public void MissionEntered_CredentialSendFails_StillPublishesTheEntry()
+    {
+        var peer = CreatePeer(new IPEndPoint(IPAddress.Loopback, 51009), 9);
+        var messageBroker = new TestMessageBroker();
+        var playerManager = CreatePlayerManager(peer, "first");
+        var network = new TestNetwork();
+        network.OnMessageSent = (_, message) =>
+        {
+            if (message is NetworkMissionCredentialIssued)
+                throw new InvalidOperationException("send failed");
+        };
+        MissionMemberEntered? entered = null;
+        messageBroker.Subscribe<MissionMemberEntered>(payload => entered = payload.What);
+        using var handler = new ServerMissionMembershipHandler(
+            messageBroker, new MissionManager(playerManager.Object), network, playerManager.Object, LandPolicy);
+
+        messageBroker.Publish(peer, new NetworkMissionEntered("first", InstanceId, 0));
+        DrainGameThread();
+
+        Assert.Equal("first", entered?.ControllerId);
+        Assert.Equal(InstanceId, entered?.InstanceId);
+    }
+
     [Fact]
     public void MissionEntered_UsesCurrentPeerIdentityInsteadOfPayloadController()
     {

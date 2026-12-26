@@ -203,7 +203,7 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
 
     private void Reserve(NetPeer peer, string mapEventId, string controllerId)
     {
-        broker.Publish(peer, new BattleJoinAccepted(mapEventId, controllerId, Guid.NewGuid()));
+        broker.Publish(peer, new BattleJoinAccepted(mapEventId, controllerId, Guid.NewGuid(), entersMission: true));
         Drain();
     }
 

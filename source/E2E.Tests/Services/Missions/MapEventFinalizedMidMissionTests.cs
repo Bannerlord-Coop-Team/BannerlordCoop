@@ -212,7 +212,11 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         if (joinRanOut)
             Server.Call(() => { Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero; });
         AcceptJoin(joiner, "successor", mapEventId);
-        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()), MapEventDisabledMethods);
+        if (joinRanOut)
+        {
+            // The next tick drops the expired join.
+            Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()), MapEventDisabledMethods);
+        }
 
         FinalizeOnServer(mapEventId);
         var joinerMission = OpenBattleMission(fixture, joiner, mapEventId);
@@ -358,7 +362,8 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         Server.Call(() =>
         {
             Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, joiner.NetPeer);
-            Server.Resolve<IMessageBroker>().Publish(joiner.NetPeer, new BattleJoinAccepted(mapEventId, controllerId, Guid.NewGuid()));
+            Server.Resolve<IMessageBroker>().Publish(joiner.NetPeer,
+                new BattleJoinAccepted(mapEventId, controllerId, Guid.NewGuid(), entersMission: true));
         });
     }
 

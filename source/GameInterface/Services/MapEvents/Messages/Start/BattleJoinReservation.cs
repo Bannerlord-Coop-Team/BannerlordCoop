@@ -8,15 +8,15 @@ public readonly struct BattleJoinAccepted : IEvent
     public readonly string InstanceId;
     public readonly string ControllerId;
     public readonly Guid ReservationId;
-    /// <summary>Whether the server sends the player into the mission. False for a party that only joins the battle.</summary>
-    public readonly bool MissionStartSent;
+    /// <summary>Whether the player loads into the mission. False for a party that only joins the battle.</summary>
+    public readonly bool EntersMission;
 
-    public BattleJoinAccepted(string instanceId, string controllerId, Guid reservationId, bool missionStartSent = false)
+    public BattleJoinAccepted(string instanceId, string controllerId, Guid reservationId, bool entersMission)
     {
         InstanceId = instanceId;
         ControllerId = controllerId;
         ReservationId = reservationId;
-        MissionStartSent = missionStartSent;
+        EntersMission = entersMission;
     }
 }
 

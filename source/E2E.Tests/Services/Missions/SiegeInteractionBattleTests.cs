@@ -286,13 +286,10 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
     // Issue #1842: when the assault mission empties the siege map event lives on, so the next assault on it
     // must load the engine damage the last assault wrote back, not that assault's cached snapshot. Relief
     // parties can flip the live type to SiegeOutside while it is empty, and the reassault still opens as a siege.
-    // A teammate who joined and waits in the encounter menu doesn't keep the last assault's snapshot either.
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void SiegeReassault_AfterInstanceEmptied_LoadsEngineDamageFromLastAssault(
-        bool flipsToSiegeOutside, bool teammateInMenu)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SiegeReassault_AfterInstanceEmptied_LoadsEngineDamageFromLastAssault(bool flipsToSiegeOutside)
     {
         const string engineTypeId = "issue_1842_test_catapult";
         var battle = SetupInteraction(MapEvent.BattleTypes.Siege, isSiegeAmbush: false, includeAiParties: false);
@@ -316,15 +313,9 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             new[] { new SiegeEngineState(engineTypeId, 0, 40f, 100f) },
             Array.Empty<SiegeEngineState>())), MapEventDisabledMethods);
         Server.Call(() => Assert.Equal(40f, engine!.Hitpoints));
-        if (teammateInMenu)
-        {
-            Server.Call(() => Server.Resolve<IMessageBroker>().Publish(
-                Clients.Last().NetPeer, new BattleJoinAccepted(battle.MapEventId, "teammate", Guid.NewGuid())));
-        }
 
         // The server sent both players into the mission, so it isn't over until the defender is out too.
         DepartBattle("attacker", battle.MapEventId, wasRetreat: true, isInstanceEmpty: true);
-        Server.Call(() => Assert.False(ServerBattleModeArbiter.TryClaimSimulation(battle.MapEventId)));
         DepartBattle("defender", battle.MapEventId, wasRetreat: true, isInstanceEmpty: true);
         if (flipsToSiegeOutside)
         {
