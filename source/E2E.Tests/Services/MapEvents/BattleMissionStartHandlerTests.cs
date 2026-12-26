@@ -115,6 +115,13 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 Assert.Equal(battle.MapEventId, start.MapEventId);
             });
         }
+
+        // The queued mission open needs the engine. Without a main party it is rejected before that.
+        foreach (var client in Clients)
+        {
+            client.Call(() => Campaign.Current.MainParty = null);
+            client.PumpGameThread();
+        }
     }
 
     [Fact]
