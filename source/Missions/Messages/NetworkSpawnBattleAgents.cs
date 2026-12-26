@@ -96,7 +96,7 @@ public class BattleAgentSpawnData
     [ProtoMember(6)]
     public readonly float Health;
     [ProtoMember(7)]
-    public readonly string OwnerControllerId;
+    public string OwnerControllerId { get; private set; }
     // Casualty attribution: the map-event party this troop belongs to and the unique troop descriptor seed
     // the server's MapEventParty.OnTroopKilled path keys on, so the owner can report the casualty on death.
     [ProtoMember(8)]
@@ -117,7 +117,7 @@ public class BattleAgentSpawnData
     // The formation slot (a FormationClass cast to int, -1 for none) the owner placed this agent in, so a puppet
     // mirrors the owner's actual deployment split instead of a default troop-class grouping.
     [ProtoMember(14)]
-    public readonly int FormationIndex;
+    public int FormationIndex { get; private set; }
     // Compact identities used only by the high-frequency movement stream. The canonical Guids remain
     // authoritative for reliable gameplay messages.
     [ProtoMember(15)]
@@ -139,11 +139,11 @@ public class BattleAgentSpawnData
     [ProtoMember(23)]
     public readonly bool IsRunningAway;
     [ProtoMember(24)]
-    public readonly long AuthorityRevision;
+    public long AuthorityRevision { get; private set; }
     [ProtoMember(25)]
-    public readonly long MountAuthorityRevision;
+    public long MountAuthorityRevision { get; private set; }
     [ProtoMember(26)]
-    public readonly string MountOwnerControllerId;
+    public string MountOwnerControllerId { get; private set; }
     [ProtoMember(27)]
     public readonly Guid SiegeEquipmentGrant;
     [ProtoMember(28)]
@@ -151,6 +151,8 @@ public class BattleAgentSpawnData
     // The naval hull this agent crews (Guid.Empty off ships); peers hold the puppet until that hull exists.
     [ProtoMember(29)]
     public readonly Guid ShipId;
+    [ProtoMember(30)]
+    public readonly float MountHealth;
 
     public BattleAgentSpawnData(
         Guid agentId,
@@ -179,7 +181,8 @@ public class BattleAgentSpawnData
         string mountOwnerControllerId = null,
         Guid siegeEquipmentGrant = default,
         long siegeEquipmentGrantRevision = 0,
-        Guid shipId = default)
+        Guid shipId = default,
+        float mountHealth = 0)
     {
         AgentId = agentId;
         CharacterId = characterId;
@@ -210,6 +213,19 @@ public class BattleAgentSpawnData
         SiegeEquipmentGrant = siegeEquipmentGrant;
         SiegeEquipmentGrantRevision = siegeEquipmentGrantRevision;
         ShipId = shipId;
+        MountHealth = mountHealth;
+    }
+
+    // Native reinforcement placement completes after spawn capture. Publish its final slot and authority together.
+    internal BattleAgentSpawnData WithAssignment(CoopAgentInfo rider, CoopAgentInfo mount)
+    {
+        var assigned = (BattleAgentSpawnData)MemberwiseClone();
+        assigned.FormationIndex = (int)rider.Agent.Formation.FormationIndex;
+        assigned.OwnerControllerId = rider.CurrentAuthority;
+        assigned.AuthorityRevision = rider.AuthorityRevision;
+        assigned.MountOwnerControllerId = mount?.CurrentAuthority ?? assigned.OwnerControllerId;
+        assigned.MountAuthorityRevision = mount?.AuthorityRevision ?? 0;
+        return assigned;
     }
 
     /// <summary>This record with another spawn position and every other field kept.</summary>

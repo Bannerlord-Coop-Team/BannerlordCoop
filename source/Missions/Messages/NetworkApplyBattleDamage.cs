@@ -38,6 +38,17 @@ public class NetworkApplyBattleDamage : IEvent
     [ProtoMember(11)]
     public int MissileUsageIndex { get; }
 
+    /// <summary>The army victim's authority revision when this was sent, since a transfer may cross it. Null outside an army.</summary>
+    [ProtoMember(12)]
+    public long? VictimRevision { get; private set; }
+
+    internal NetworkApplyBattleDamage AtRevision(long victimRevision)
+    {
+        var routed = (NetworkApplyBattleDamage)MemberwiseClone();
+        routed.VictimRevision = victimRevision;
+        return routed;
+    }
+
     [ProtoIgnore]
     public Blow Blow { get; private set; }
     [ProtoIgnore]

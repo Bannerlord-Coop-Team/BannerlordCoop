@@ -67,6 +67,15 @@ public class PartyReserve
     [ProtoMember(8)]
     public bool HasPlayerOwnedPartiesBefore { get; }
 
+    public PartyReserve Remaining()
+    {
+        var entries = Entries ?? Array.Empty<TroopReserveEntry>();
+        int count = entries.Length - SuppliedCount;
+        var waiting = new TroopReserveEntry[count];
+        Array.Copy(entries, SuppliedCount, waiting, 0, count);
+        return new PartyReserve(PartyId, 0, waiting);
+    }
+
     public PartyReserve(string partyId, int suppliedCount, TroopReserveEntry[] entries,
         bool isReceiverPlayerParty = false, int sideOffset = 0, int playerOwnedRank = -1,
         int playerOwnedPartiesBefore = 0)

@@ -119,6 +119,10 @@ public class RetainedPlayerHeroTests
         Assert.Equal(original.TroopSeed, returned.TroopSeed);
         Assert.Equal(original.Position, returned.Position);
         Assert.Equal(original.Health, returned.Health);
+        Assert.Equal(original.MountAgentId, returned.MountAgentId);
+        Assert.Equal(original.MountHealth, returned.MountHealth);
+        Assert.Equal("returner", returned.MountOwnerControllerId);
+        Assert.Equal(original.MountAuthorityRevision + 1, returned.MountAuthorityRevision);
         Assert.Same(original.SpawnEquipment, returned.SpawnEquipment);
         Assert.Equal(original.OriginalOwnerControllerId, returned.OriginalOwnerControllerId);
         Assert.Equal(original.MovementScopeId, returned.MovementScopeId);
@@ -153,5 +157,6 @@ public class RetainedPlayerHeroTests
     private static BattleAgentSpawnData Record() => new BattleAgentSpawnData(
         Guid.NewGuid(), "hero", new Vec3(1, 2, 3), BattleSideEnum.Attacker, 22,
         "holder", "player-party", 1141, new Equipment(), default, null,
-        movementId: 7, originalOwnerControllerId: "origin", movementScopeId: "origin:mission-1", authorityRevision: 1);
+        mountAgentId: Guid.NewGuid(), movementId: 7, mountMovementId: 8, originalOwnerControllerId: "origin",
+        movementScopeId: "origin:mission-1", authorityRevision: 1, mountAuthorityRevision: 4, mountHealth: 40);
 }

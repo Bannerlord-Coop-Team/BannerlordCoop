@@ -2,6 +2,7 @@
 using System;
 using Coop.Api.Commands;
 using GameInterface;
+using GameInterface.Services.MapEvents.TroopSupply;
 using Missions.Battles;
 using Missions.Services.Network;
 using Newtonsoft.Json;
@@ -73,7 +74,7 @@ internal static class MovementDebugCommands
 
         public string Name => "controller_agents";
 
-        public string Description => "Reports agents currently controlled by a controller and local battle authority.";
+        public string Description => "Reports a controller's agents, local battle authority and the local army plan in one snapshot.";
 
         public CoopCommandSide Side => CoopCommandSide.Client;
 
@@ -87,7 +88,11 @@ internal static class MovementDebugCommands
             if (!ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry))
                 return Failed("Network agent registry is unavailable.");
 
-            IBattleSession session = Mission.Current?.GetMissionBehavior<CoopBattleController>()?.Session;
+            var battle = Mission.Current?.GetMissionBehavior<CoopBattleController>();
+            var session = battle?.Session;
+            CoopAgentInfo Lookup(Agent agent) =>
+                agent != null && registry.TryGetAgentInfo(agent, out var info) ? info : null;
+
             var agents = registry.GetAgents(args[0])
                 .OrderBy(info => info.AgentId)
                 .Select(info => new
@@ -98,6 +103,14 @@ internal static class MovementDebugCommands
                     info.MovementScopeId,
                     info.MovementId,
                     info.AuthorityRevision,
+                    party = (info.Agent?.Origin as CoopAgentOrigin)?.MapEventPartyId,
+                    seed = (info.Agent?.Origin as CoopAgentOrigin)?.UniqueSeed,
+                    character = info.Agent?.Character?.StringId,
+                    slot = (int?)info.Agent?.Formation?.FormationIndex,
+                    health = info.Agent?.Health,
+                    commandOwner = Lookup(info.Agent?.Formation?.PlayerOwner)?.CurrentAuthority,
+                    mountId = Lookup(info.Agent?.MountAgent)?.AgentId.ToString("D"),
+                    isLocalSimulator = registry.IsLocallyControlled(info.AgentId),
                     isHuman = info.Agent?.IsHuman ?? false,
                     isLocalMainAgent = info.Agent != null && ReferenceEquals(info.Agent, Mission.Current?.MainAgent),
                     teamSide = info.Agent?.Team?.Side.ToString(),
@@ -128,11 +141,41 @@ internal static class MovementDebugCommands
                 hostEpoch = session?.HostEpoch,
                 expectedLocalActionEpoch = session == null ? (int?)null : session.IsLocalHost ? session.HostEpoch : 0,
                 agentCount = agents.Length,
+                army = DescribeArmy(battle),
                 agents,
             });
 
             return Succeeded($"CONTROLLER_AGENTS controller={args[0]}|count={agents.Length}\n" +
                 $"LIVE_TEST_JSON={structuredState}");
+        }
+
+        private static object DescribeArmy(CoopBattleController battle)
+        {
+            var deployment = battle?.ArmyDeployment;
+            if (deployment?.Army == null) return null;
+            var plan = deployment.LocalPlan;
+            return new
+            {
+                deployment.Army.LeaderId,
+                deployment.CanEdit,
+                deployment.CanReady,
+                deployment.CanClaim,
+                deployment.IsRosterReady,
+                battle.Deployment.IsCommitted,
+                battle.Deployment.IsActivated,
+                phase = plan?.Phase.ToString(),
+                revision = plan?.Revision,
+                layout = plan?.Layout?.Revision,
+                claims = plan?.Claims,
+                reserves = plan?.Layout?.Reserves?.Select(r => new { r.PartyId, r.Seeds, slots = r.Slots?.Select(slot => (int)slot) }),
+                formations = plan?.Layout?.Formations?.Select(f => new
+                {
+                    f.Slot, f.Generation, f.Class, f.Filters, f.Captain, f.Support,
+                    x = f.Position.x, y = f.Position.y, facingX = f.Direction.x, facingY = f.Direction.y,
+                    f.Width, f.Arrangement,
+                    commander = battle.ArmyCombat.Command.Commander(f.Slot),
+                }),
+            };
         }
     }
 

@@ -1,5 +1,6 @@
 ﻿using Common.Logging;
 using Serilog;
+using Serilog.Events;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -91,16 +92,15 @@ public class BattlePartyWithdrawal : IBattlePartyWithdrawal
             despawnedRiders.Add(agent);
         }
 
-        // Include adopted riders' mounts. A departed non-host's remaining horses go with it; a host's other cavalry horses
-        // stay registered so the promoted successor adopts them with their riders.
+        // Include withdrawn riders' mounts under every holder. Keep surviving cavalry together for adoption.
         foreach (var holderId in controllers)
             CleanUpDepartedMounts(holderId, despawnedRiders, allMounts: !wasHost && holderId == controllerId);
 
         LogWithdrawal(controllerId, wasHost, despawnedRiders.Count, candidates);
     }
 
-    // Reports the withdrawal, and warns when a non-host's troops are still keyed to it but none matched its party. At sea
-    // the hull removal withdraws the crew first, so a miss only matters while agents are still keyed to the leaver.
+    // Reports the withdrawal. A non-host can leave troops without any of its own party. On land that is routine, because
+    // the migrator hands them to the host. At sea nobody takes them over.
     private void LogWithdrawal(string controllerId, bool wasHost, int despawned, int candidates)
     {
         int stillKeyed = missionComponent.AgentRegistry.GetAgents(controllerId).Count(info => info.Agent != null && !info.IsMount);
@@ -108,11 +108,14 @@ public class BattlePartyWithdrawal : IBattlePartyWithdrawal
             Logger.Information("[BattleSync] Despawned {Count} withdrawn own-party troop(s) of {Role} {Controller}",
                 despawned, wasHost ? "host" : "player", controllerId);
         else if (!wasHost && candidates > 0 && stillKeyed > 0)
-            Logger.Warning("[BattleSync] Withdrawal of {Controller} matched 0 of its {Count} registered troop(s) — selection found no own-party agents; anything left is keyed to a controller that no longer answers", controllerId, stillKeyed);
+        {
+            var level = session.IsNaval ? LogEventLevel.Warning : LogEventLevel.Information;
+            Logger.Write(level, "[BattleSync] Withdrawal of {Controller} matched 0 of its {Count} registered troop(s)", controllerId, stillKeyed);
+        }
     }
 
-    // [Game thread] A horse keyed to a controller that no longer answers would be unkillable everywhere (hits route to its
-    // authority), so the withdrawn riders' horses (or, with allMounts, every one of its horses) leave the registry with it.
+    // [Game thread] Remove withdrawn riders' horses and any loose horses still keyed to the departing non-host.
+    // A horse left under an absent controller has nobody to apply its damage.
     private void CleanUpDepartedMounts(string controllerId, HashSet<Agent> despawnedRiders, bool allMounts)
     {
         var registry = missionComponent.AgentRegistry;
@@ -138,17 +141,18 @@ public class BattlePartyWithdrawal : IBattlePartyWithdrawal
             bool riderWithdrew = rider != null && despawnedRiders.Contains(rider);
             if (!allMounts && !riderWithdrew) continue;
 
-            // A live rider of another owner keeps the horse registered under that owner: every client resolves the same
-            // rider, so they converge on one authority, and the horse's damage routing and death broadcast keep answering.
             bool ridden = rider != null && rider.IsActive() && !riderWithdrew;
-            if (ridden
-                && registry.TryGetAgentInfo(rider, out var riderInfo)
-                && riderInfo.CurrentAuthority != controllerId
-                && registry.TryTransferAuthority(riderInfo.CurrentAuthority, info.AgentId))
+            if (ridden && registry.TryGetAgentInfo(rider, out var riderInfo))
             {
-                transferred++;
-                changedIds.Add(info.AgentId);
-                continue;
+                // An army captain can leave while still holding another party's rider and horse.
+                // On land the migrator hands both to the host together after this sweep.
+                if (riderInfo.CurrentAuthority == controllerId) continue;
+                if (registry.TryTransferAuthority(riderInfo.CurrentAuthority, info.AgentId))
+                {
+                    transferred++;
+                    changedIds.Add(info.AgentId);
+                    continue;
+                }
             }
 
             if (!ridden)

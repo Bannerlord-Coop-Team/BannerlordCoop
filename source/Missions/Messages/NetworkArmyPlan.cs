@@ -1,0 +1,81 @@
+﻿using Coop.Api.Messaging;
+using ProtoBuf;
+using System;
+
+namespace Missions.Messages;
+
+public enum ArmyPlanPhase
+{
+    Recovering, // A survivor proposed an initial layout after the leader left without sharing one.
+    Editing,
+    Frozen,
+    Active,
+}
+
+/// <summary>The host pairs each accepted layout with the claims still valid for its slots.</summary>
+[ProtoContract(SkipConstructor = true)]
+public class NetworkArmyPlan : IEvent
+{
+    [ProtoMember(1)] public readonly NetworkArmyLayout Layout;
+    [ProtoMember(2)] public readonly int HostEpoch;
+    [ProtoMember(3)] public readonly int Revision;
+    [ProtoMember(4)] public readonly ArmyClaim[] Claims;
+
+    [ProtoMember(5)] public readonly ArmyPlanPhase Phase;
+
+    [ProtoMember(6)] public string[] Departed { get; private set; }
+    [ProtoMember(7)] public string[] Fallen { get; private set; }
+
+    [ProtoMember(8)] public readonly ArmyTransfer[] Transfers;
+
+    // A fully disconnected army can commit to AI without anyone having created a layout.
+    [ProtoMember(9)] public readonly string InstanceId;
+    [ProtoMember(10)] public readonly string LeaderId;
+
+    public bool IsNewerThan(NetworkArmyPlan other) =>
+        other == null || HostEpoch > other.HostEpoch || (HostEpoch == other.HostEpoch && Revision > other.Revision);
+
+    public NetworkArmyPlan WithMembership(string[] departed, string[] fallen)
+    {
+        var copy = (NetworkArmyPlan)MemberwiseClone();
+        copy.Departed = departed;
+        copy.Fallen = fallen;
+        return copy;
+    }
+
+    public NetworkArmyPlan(string instanceId, string leaderId, NetworkArmyLayout layout,
+        int hostEpoch, int revision, ArmyClaim[] claims,
+        ArmyPlanPhase phase = ArmyPlanPhase.Editing, ArmyTransfer[] transfers = null)
+    {
+        InstanceId = instanceId;
+        LeaderId = leaderId;
+        Layout = layout;
+        HostEpoch = hostEpoch;
+        Revision = revision;
+        Claims = claims;
+        Phase = phase;
+        Transfers = transfers;
+    }
+}
+
+/// <summary>A hero's captain or support seat, valid until the slot is rebuilt. The unassigned slot releases it.</summary>
+[ProtoContract(SkipConstructor = true)]
+public class ArmyClaim
+{
+    [ProtoMember(1)] public readonly string ControllerId;
+    [ProtoMember(2)] public readonly Guid AgentId;
+    [ProtoMember(3)] public readonly int Slot;
+    [ProtoMember(4)] public readonly int Generation;
+    [ProtoMember(5)] public readonly bool Captain;
+
+    public bool IsRelease => Slot == ArmyFormation.UnassignedSlot;
+
+    public ArmyClaim(string controllerId, Guid agentId, int slot, int generation, bool captain)
+    {
+        ControllerId = controllerId;
+        AgentId = agentId;
+        Slot = slot;
+        Generation = generation;
+        Captain = captain;
+    }
+}

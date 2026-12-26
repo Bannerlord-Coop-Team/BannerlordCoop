@@ -30,10 +30,10 @@ public class BattleTroopWithdrawalTests
         }).Returns(true);
         var component = new Mock<ICoopMissionComponent>();
         component.SetupGet(c => c.AgentRegistry).Returns(registry.Object);
-        var lifecycle = new Mock<IBattleInstanceLifecycle>();
-        lifecycle.Setup(l => l.RecordWithdrawnHealth(agent)).Callback(() => steps.Add("record"));
+        var healthReporter = new Mock<IBattleHealthReporter>();
+        healthReporter.Setup(l => l.RecordWithdrawnHealth(agent)).Callback(() => steps.Add("record"));
         var casualties = new Mock<ICasualtyAttributionMap>();
-        var withdrawal = new BattleTroopWithdrawal(component.Object, lifecycle.Object, casualties.Object);
+        var withdrawal = new BattleTroopWithdrawal(component.Object, healthReporter.Object, casualties.Object);
 
         bool first = withdrawal.Deregister(agent);
         bool second = withdrawal.Deregister(agent);
@@ -41,7 +41,7 @@ public class BattleTroopWithdrawalTests
         Assert.True(first);
         Assert.False(second);
         Assert.Equal(new[] { "record", "deregister" }, steps);
-        lifecycle.Verify(l => l.RecordWithdrawnHealth(It.IsAny<Agent>()), Times.Once);
+        healthReporter.Verify(l => l.RecordWithdrawnHealth(It.IsAny<Agent>()), Times.Once);
         casualties.Verify(c => c.Forget(agentId), Times.Once);
     }
 }

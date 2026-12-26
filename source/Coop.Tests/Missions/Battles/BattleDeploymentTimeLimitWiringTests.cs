@@ -28,6 +28,7 @@ public class BattleDeploymentTimeLimitWiringTests
     private readonly Mock<IBattleNetwork> network = new();
     private readonly Mock<IMessageBroker> messageBroker = new();
     private readonly Mock<IBattleSession> session = new();
+    private readonly Mock<IArmyDeployment> armyDeployment = new();
     private readonly BattleDeploymentCoordinator sut;
 
     // Models the native TeamSetupOver: true by default (teams already set up — the finish commits immediately,
@@ -48,6 +49,8 @@ public class BattleDeploymentTimeLimitWiringTests
             network.Object,
             messageBroker.Object,
             session.Object,
+            armyDeployment.Object,
+            Mock.Of<IBattlePlayerPartyResolver>(),
             new BattleDeploymentTimer(Limit),
             FakeNativeFinish,
             deferredActions.Enqueue);
@@ -97,6 +100,22 @@ public class BattleDeploymentTimeLimitWiringTests
         // The first commit asks the caller for the own-party reveal (BR-023) exactly once.
         Assert.Equal(1, revealRequests);
         Assert.True(sut.IsCommitted);
+    }
+
+    [Fact]
+    [Trait("Requirement", "BR-025")]
+    public void Expiry_AsHostInAnotherPlayersArmy_WaitsForTheLeader()
+    {
+        AsHost();
+        armyDeployment.SetupGet(value => value.Army)
+            .Returns(new BattleArmy("leader", new[] { "leader", "us" }, new[] { "party" }));
+        sut.OnMissionReady();
+
+        TickAndRunDeferredFinish(Limit);
+
+        Assert.Equal(0, nativeFinishInvocations);
+        Assert.False(sut.IsCommitted);
+        Assert.False(sut.IsActivated);
     }
 
     [Fact]

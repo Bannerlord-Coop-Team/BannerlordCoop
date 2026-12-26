@@ -1,4 +1,5 @@
 ﻿using Common.Logging;
+using GameInterface.Configuration;
 using GameInterface.Services;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -7,9 +8,9 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using GameInterface.Configuration;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Hideouts;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.SiegeEvents;
 using Helpers;
 using TaleWorlds.CampaignSystem;
@@ -411,7 +412,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 var supplyOrders = party.Party?.Side == BattleSideEnum.Defender
                     ? defenderSupplyOrders
                     : null;
-                var entries = FlattenParty(party, supplyOrders, ref nextAmbushSupplyOrder);
+                var entries = FlattenParty(mapEvent, party, supplyOrders, ref nextAmbushSupplyOrder);
                 if (mapEvent.IsHideoutBattle && party.Party?.Side == BattleSideEnum.Attacker)
                     hideoutSelection.FilterReserve(mapEvent, party, entries);
                 // The keep fields only the seated players' chosen troops and vanilla's hall defenders.
@@ -453,6 +454,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     // Hand out the server's current flattened descriptors so every client spawns the same agent identities.
     // Setup may re-flatten the server roster later, so authoritative applies match by CharacterId instead.
     private List<TroopReserveEntry> FlattenParty(
+        MapEvent mapEvent,
         MapEventParty party,
         Dictionary<int, int> supplyOrders,
         ref int nextSupplyOrder)
@@ -480,8 +482,9 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
 
             var isPlayer = character.HeroObject?.IsPlayerHero() == true;
 
-            // Skip if the troop is not a player, or if the config option is disabled and they are a player + wounded.
-            if (element.IsWounded && !(isPlayer && ModConfigProvider.ModOptions.PlayerWoundedBattleEntry))
+            bool mayEnterWounded = isPlayer && mapEvent.CanPlayerEnterWounded(
+                party.Party?.MobileParty, character.HeroObject, ModConfigProvider.ModOptions);
+            if (element.IsWounded && !mayEnterWounded)
             {
                 LogSkippedHero(party, character, isPlayer ? "wounded, PlayerWoundedBattleEntry off" : "wounded, not a player hero");
                 continue;

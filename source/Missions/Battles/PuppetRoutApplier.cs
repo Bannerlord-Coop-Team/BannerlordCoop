@@ -40,6 +40,7 @@ public class PuppetRoutApplier : IPuppetRoutApplier
     private readonly ICoopMissionComponent coopMissionComponent;
     private readonly ICasualtyAttributionMap casualties;
     private readonly IBattleAgentFader fader;
+    private readonly IBattleHealthReporter healthReporter;
     private readonly HashSet<Guid> pendingRouts = new HashSet<Guid>();
     // One record per agent across every retreat source: the highest authority revision wins, then the last one received.
     private readonly Dictionary<Guid, (bool Panicked, bool IsRunningAway, long AuthorityRevision)> pendingRetreats =
@@ -49,12 +50,14 @@ public class PuppetRoutApplier : IPuppetRoutApplier
         IMessageBroker messageBroker,
         ICoopMissionComponent coopMissionComponent,
         ICasualtyAttributionMap casualties,
-        IBattleAgentFader fader)
+        IBattleAgentFader fader,
+        IBattleHealthReporter healthReporter)
     {
         this.messageBroker = messageBroker;
         this.coopMissionComponent = coopMissionComponent;
         this.casualties = casualties;
         this.fader = fader;
+        this.healthReporter = healthReporter;
 
         messageBroker.Subscribe<NetworkBattleAgentFleeing>(Handle_NetworkBattleAgentFleeing);
         messageBroker.Subscribe<NetworkBattleAgentRetreatState>(Handle_NetworkBattleAgentRetreatState);
@@ -148,9 +151,9 @@ public class PuppetRoutApplier : IPuppetRoutApplier
         if (agent == null) return true;
 
         if (pending.Panicked) ApplyFleeing(agent);
-        agent.IsRunningAway = pending.IsRunningAway;
         // A rally ends the panic too, because the owner's next one notifies again.
-        if (!pending.IsRunningAway) info.PanicNotified = false;
+        if (pending.IsRunningAway) agent.IsRunningAway = true;
+        else info.EndPanic();
         return true;
     }
 
@@ -186,6 +189,7 @@ public class PuppetRoutApplier : IPuppetRoutApplier
         // FadeOut AVEs on a torn-down horse); a leftover riderless horse is handled by the mount sync.
         if (agent != null && agent.IsActive() && agent.Health > 0)
         {
+            healthReporter.RecordPuppetRout(agent);
             bool hideMount = agent.HasMount && agent.MountAgent != null && agent.MountAgent.IsActive();
             fader.FadeOut(agent, hideInstantly: true, hideMount);
         }

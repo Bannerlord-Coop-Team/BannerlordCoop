@@ -5,6 +5,7 @@ using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.MapEvents.TroopSupply;
 using Missions.Agents;
 using Missions.Agents.Handlers;
 using Missions.Messages;
@@ -36,6 +37,7 @@ public class BattleDamageRouter : IBattleDamageRouter
     private static readonly ILogger Logger = LogManager.GetLogger<BattleDamageRouter>();
 
     private readonly IBattleNetwork network;
+    private readonly IArmyAgentLookup armyMembership;
     private readonly IMessageBroker messageBroker;
     private readonly ICoopMissionComponent coopMissionComponent;
     private readonly IBattleSession session;
@@ -94,16 +96,16 @@ public class BattleDamageRouter : IBattleDamageRouter
         public NetworkApplyBattleDamage Damage { get; }
         public bool NeedsPresentation { get; }
         public long EarliestEpoch { get; }
-        public float FallbackDeadline { get; }
+        public float EnqueuedPresentationTime { get; }
         public long EnqueuedTimestamp { get; }
 
         public DeferredDamage(NetworkApplyBattleDamage damage, bool needsPresentation,
-            long earliestEpoch, float fallbackDeadline)
+            long earliestEpoch, float enqueuedTime)
         {
             Damage = damage;
             NeedsPresentation = needsPresentation;
             EarliestEpoch = earliestEpoch;
-            FallbackDeadline = fallbackDeadline;
+            EnqueuedPresentationTime = enqueuedTime;
             EnqueuedTimestamp = Stopwatch.GetTimestamp();
         }
     }
@@ -143,9 +145,11 @@ public class BattleDamageRouter : IBattleDamageRouter
         IAgentNativeMountState agentNativeMountState,
         IPuppetMountStateRepairer puppetMountStateRepairer,
         IBattleDamageDataMapper battleDamageDataMapper,
-        IPuppetVisibilityDiagnostics visibilityDiagnostics)
+        IPuppetVisibilityDiagnostics visibilityDiagnostics,
+        IArmyAgentLookup armyMembership)
     {
         this.network = network;
+        this.armyMembership = armyMembership;
         this.messageBroker = messageBroker;
         this.coopMissionComponent = coopMissionComponent;
         this.session = session;
@@ -366,7 +370,7 @@ public class BattleDamageRouter : IBattleDamageRouter
                     hit.Blow.IsMissile,
                     pending.ShotSequence);
             }
-            RouteNetworkDamage(victimInfo.CurrentAuthority, CreateNetworkDamage(
+            RouteNetworkDamage(victimInfo, CreateNetworkDamage(
                 victimInfo.AgentId,
                 pending,
                 isMount: false));
@@ -395,7 +399,7 @@ public class BattleDamageRouter : IBattleDamageRouter
                     hit.Blow.IsMissile,
                     pending.ShotSequence);
             }
-            RouteNetworkDamage(riderInfo.CurrentAuthority, CreateNetworkDamage(
+            RouteNetworkDamage(riderInfo, CreateNetworkDamage(
                 riderInfo.AgentId,
                 pending,
                 isMount: true));
@@ -418,9 +422,13 @@ public class BattleDamageRouter : IBattleDamageRouter
     // The blow goes to the victim's owner, the hint to every other peer; a victim that became ours during the
     // guard epoch is queued locally.
     private void RouteNetworkDamage(
-        string authorityControllerId,
+        CoopAgentInfo victim,
         NetworkApplyBattleDamage damage)
     {
+        if (armyMembership.IsArmyAgent(victim.Agent))
+            damage = damage.AtRevision(victim.AuthorityRevision);
+
+        string authorityControllerId = victim.CurrentAuthority;
         if (CarriesImpactHint(damage))
             network.SendAllBut(authorityControllerId, CreateImpactHint(damage));
 
@@ -504,15 +512,15 @@ public class BattleDamageRouter : IBattleDamageRouter
     {
         while (inboundDamage.TryDequeue(out NetworkApplyBattleDamage damage))
         {
-            if (!IsLocallyAuthoritativeFor(damage))
-                continue;
+            var route = RouteInboundDamage(damage);
+            if (route == DamageRoute.Drop) continue;
 
             bool missile = IsMissileDamage(damage);
-            if (missile || HasDeferredDamageFor(damage.VictimAgentId))
+            if (missile || route == DamageRoute.Defer || HasDeferredDamageFor(damage.VictimAgentId))
             {
                 deferredDamage.Enqueue(new DeferredDamage(damage, missile,
                     presentationEpoch + (missile ? MinimumPresentationEpochs : 0),
-                    presentationTime + (missile ? UnknownShotGraceSeconds : 0f)));
+                    presentationTime));
             }
             else
             {
@@ -531,8 +539,29 @@ public class BattleDamageRouter : IBattleDamageRouter
         return false;
     }
 
+    internal enum DamageRoute { Apply, Defer, Forward, Drop }
+
+    internal static DamageRoute DecideRoute(long localRevision, bool ownsVictim, long? targetRevision)
+    {
+        // A non-army blow has no target revision. It is never deferred or forwarded.
+        if (localRevision < targetRevision) return DamageRoute.Defer;
+        if (ownsVictim) return DamageRoute.Apply;
+        return localRevision > targetRevision ? DamageRoute.Forward : DamageRoute.Drop;
+    }
+
+    private DamageRoute Route(CoopAgentInfo info, NetworkApplyBattleDamage damage) =>
+        DecideRoute(info.AuthorityRevision, info.CurrentAuthority == session.OwnControllerId, damage.VictimRevision);
+
+    private bool IsAwaitingTransfer(NetworkApplyBattleDamage damage) =>
+        damage.VictimRevision.HasValue
+        && coopMissionComponent.AgentRegistry.TryGetAgentInfo(damage.VictimAgentId, out var info)
+        && Route(info, damage) == DamageRoute.Defer;
+
     private bool IsWaiting(DeferredDamage deferred)
     {
+        // Transfers wait in mission time. Missile reconstruction still has a wall-clock deadline.
+        if (IsAwaitingTransfer(deferred.Damage))
+            return presentationTime - deferred.EnqueuedPresentationTime < DamageTimeoutSeconds;
         if (!deferred.NeedsPresentation)
             return false;
         if (presentationEpoch < deferred.EarliestEpoch)
@@ -558,7 +587,7 @@ public class BattleDamageRouter : IBattleDamageRouter
             }
         }
 
-        return presentationTime < deferred.FallbackDeadline;
+        return presentationTime < deferred.EnqueuedPresentationTime + UnknownShotGraceSeconds;
     }
 
     private static float EstimateFlightSeconds(NetworkApplyBattleDamage damage, ReconstructionInfo reconstruction)
@@ -586,7 +615,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         return Math.Max(MinimumFlightSeconds, Math.Min(MaximumFlightSeconds, flight));
     }
 
-    private bool IsLocallyAuthoritativeFor(NetworkApplyBattleDamage damage)
+    private DamageRoute RouteInboundDamage(NetworkApplyBattleDamage damage)
     {
         if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(damage.VictimAgentId, out var info))
         {
@@ -604,11 +633,11 @@ public class BattleDamageRouter : IBattleDamageRouter
                 damage.IsMount,
                 IsMissileDamage(damage),
                 reason);
-            return false;
+            return DamageRoute.Drop;
         }
 
-        if (info.CurrentAuthority == session.OwnControllerId)
-            return true;
+        var route = Route(info, damage);
+        if (route != DamageRoute.Drop) return route;
 
         // Only a handoff race sends a blow to a non-owner.
         if (Logger.IsEnabled(LogEventLevel.Debug))
@@ -623,7 +652,7 @@ public class BattleDamageRouter : IBattleDamageRouter
                 info.CurrentAuthority,
                 damage.Blow.InflictedDamage);
         }
-        return false;
+        return DamageRoute.Drop;
     }
 
     // Picks the log level and reason for an unregistered-victim drop, at Debug when the victim is already a corpse.
@@ -694,7 +723,22 @@ public class BattleDamageRouter : IBattleDamageRouter
             }
             return;
         }
-        if (info.CurrentAuthority != session.OwnControllerId)
+        var route = Route(info, damage);
+        // IsWaiting already held this blow for the transfer until the deadline or the final flush.
+        if (route == DamageRoute.Defer)
+        {
+            Logger.Warning("[BattleDamage] Dropping routed blow at apply: victimId={VictimId} attackerId={AttackerId} " +
+                "revision={Revision} expected={Expected} damage={Damage} reason=transfer-not-applied",
+                damage.VictimAgentId, damage.AttackerAgentId, info.AuthorityRevision, damage.VictimRevision, damage.Blow.InflictedDamage);
+            return;
+        }
+        if (route == DamageRoute.Forward)
+        {
+            // Membership can change in flight. Forward only to a strictly newer decision.
+            network.Send(info.CurrentAuthority, damage.AtRevision(info.AuthorityRevision));
+            return;
+        }
+        if (route == DamageRoute.Drop)
         {
             if (authorityWasVerified)
             {

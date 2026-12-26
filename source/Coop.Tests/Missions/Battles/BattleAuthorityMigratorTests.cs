@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -110,6 +111,7 @@ public class BattleAuthorityMigratorTests
             Mock.Of<IPlayerManager>(),
             mission.Object,
             session.Object,
+            Mock.Of<IArmyAgentLookup>(),
             deployment ?? Mock.Of<IBattleDeploymentCoordinator>(),
             Mock.Of<IAgentFormationAssigner>(),
             missionContext.Object,
