@@ -96,7 +96,6 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
     internal const float HeartbeatTimeoutSeconds = 1.25f;
     private const float MaximumCompensatedOneWayLatencySeconds = 0.25f;
     // Seconds of lead from the lead band, where slowing starts, to the pause lead, where the client stops.
-    // Not scaled with GetLeadBandTicks, because a long frame widens that band and a stopped client would then move.
     private const float SlowdownSettleSeconds = 0.7f;
     private const float CatchUpSettleSeconds = 1.5f;
     private const double ServerRateSmoothingRatio = 0.25d;
@@ -212,9 +211,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         }
 
         long originalDeltaTicks = tracker._deltaTimeInTicks;
-        double correctionTicksPerSecond = GetCorrectionTicksPerSecond(tracker._numTicks, originalDeltaTicks);
-        AdvanceFrameClocks(originalDeltaTicks, realDt);
-        long correctionTicks = GetTickCorrection(originalDeltaTicks, realDt, correctionTicksPerSecond);
+        long correctionTicks = PaceFrame(tracker._numTicks, originalDeltaTicks, realDt);
         long correctedDeltaTicks = originalDeltaTicks + correctionTicks;
         UpdatePacingDiagnostics(tracker._numTicks + correctionTicks, originalDeltaTicks, correctedDeltaTicks, realDt);
         if (correctionTicks == 0) return;
@@ -434,27 +431,17 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         return true;
     }
 
-    internal double GetCorrectionTicksPerSecond(long localTicks, long localDeltaTicks)
+    /// <summary>
+    /// Paces one frame and returns the ticks to add to it, from minus the whole frame to one more frame.
+    /// </summary>
+    /// <param name="localTicks">The local campaign time, with this frame already added.</param>
+    internal long PaceFrame(long localTicks, long localDeltaTicks, float realDt)
     {
-        double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
-        double clientLeadTicks = localTicks - GetProjectedServerTicks();
+        if (hasServerTime == false || realDt <= 0f) return 0L;
 
-        if (clientLeadTicks > leadBandTicks)
-        {
-            return (leadBandTicks - clientLeadTicks) / SlowdownSettleSeconds;
-        }
-
-        if (clientLeadTicks < -leadBandTicks)
-        {
-            return (-clientLeadTicks - leadBandTicks) / CatchUpSettleSeconds;
-        }
-
-        return 0d;
-    }
-
-    internal void AdvanceFrameClocks(long localDeltaTicks, float realDt)
-    {
-        if (hasServerTime == false || realDt <= 0f) return;
+        // Worked out before the clocks move on: localTicks already has this frame and the projected server time doesn't,
+        // which the lead band allows for.
+        double correctionTicksPerSecond = GetCorrectionTicksPerSecond(localTicks, localDeltaTicks);
 
         secondsSinceServerSample += realDt;
         if (skipNextHeartbeatAgeIncrement)
@@ -465,16 +452,9 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         {
             secondsSinceHeartbeat += realDt;
         }
-        if (localDeltaTicks > 0L)
-        {
-            localTicksPerSecond = localDeltaTicks / realDt;
-        }
-    }
+        if (localDeltaTicks <= 0L) return 0L;
 
-    internal long GetTickCorrection(long localDeltaTicks, float realDt, double correctionTicksPerSecond)
-    {
-        if (hasServerTime == false || realDt <= 0f || localDeltaTicks <= 0L) return 0L;
-
+        localTicksPerSecond = localDeltaTicks / realDt;
         if (secondsSinceHeartbeat > HeartbeatTimeoutSeconds)
         {
             return -localDeltaTicks;
@@ -488,6 +468,26 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         correctionAccumulator -= correctionTicks;
 
         return correctionTicks;
+    }
+
+    private double GetCorrectionTicksPerSecond(long localTicks, long localDeltaTicks)
+    {
+        double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
+        double clientLeadTicks = localTicks - GetProjectedServerTicks();
+
+        if (clientLeadTicks > leadBandTicks)
+        {
+            // Stops the client SlowdownSettleSeconds of lead past the band, the same pause lead the join check accepts.
+            // A multiple of the band would grow with a long frame and let a stopped client move.
+            return (leadBandTicks - clientLeadTicks) / SlowdownSettleSeconds;
+        }
+
+        if (clientLeadTicks < -leadBandTicks)
+        {
+            return (-clientLeadTicks - leadBandTicks) / CatchUpSettleSeconds;
+        }
+
+        return 0d;
     }
 
     private static CampaignTimePacingState DeterminePacingState(
