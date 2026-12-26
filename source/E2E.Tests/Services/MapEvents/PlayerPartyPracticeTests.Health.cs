@@ -170,8 +170,10 @@ public partial class PlayerPartyPracticeTests
         Assert.Equal(60, HealthOn(Server, players.InitiatorId, troopId).HeroHitPoints);
     }
 
-    [Fact]
-    public void SaveMadeDuringPractice_GivesEveryoneTheirHealthBackAfterTheLoad()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SaveMadeDuringPractice_GivesEveryoneTheirHealthBackAfterTheLoad(bool oneCountIsDamaged)
     {
         var players = CreateBattlePlayers("Health");
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
@@ -188,6 +190,9 @@ public partial class PlayerPartyPracticeTests
             var options = new JsonFileIO().JsonOptions;
             var file = JsonSerializer.Serialize((CoopSession)sessions.CoopSession, options);
             sessions.CoopSession = JsonSerializer.Deserialize<CoopSession>(file, options);
+            if (oneCountIsDamaged)
+                sessions.CoopSession.PracticeBattleData.PartyHealth[Server.GetRegisteredObject<MobileParty>(players.InitiatorId).StringId]
+                    .WoundedTroops[Server.GetRegisteredObject<CharacterObject>(troopId).StringId] = -1;
         });
         Wound(troopId, players.InitiatorId, players.ResponderId);
 
@@ -205,7 +210,8 @@ public partial class PlayerPartyPracticeTests
         TestEnvironment.PumpAndFlush();
 
         AssertBattleEnded(mapEventId);
-        AssertHealthEverywhere(Before, troopId, players.InitiatorId, players.ResponderId);
+        AssertHealthEverywhere(oneCountIsDamaged ? Before with { WoundedTroops = Beaten.WoundedTroops } : Before, troopId, players.InitiatorId);
+        AssertHealthEverywhere(Before, troopId, players.ResponderId);
     }
 
     [Fact]
