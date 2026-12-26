@@ -330,7 +330,7 @@ public partial class PlayerPartyTradeTests : PlayerPartyInteractionTestBase
     {
         var (client1, client2, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
         var (initiatorClanId, responderClanId, responderFactionId) =
-            AssignPeaceTradeLeaders(initiatorPartyId, responderPartyId, responderRulesKingdom);
+            AssignClanLeaders(initiatorPartyId, responderPartyId, responderRulesKingdom);
 
         var pursuerId = JoinBattleAgainstPlayerClan(client1, initiatorPartyId, responderClanId);
         foreach (var instance in Clients.Prepend(Server))
@@ -392,7 +392,7 @@ public partial class PlayerPartyTradeTests : PlayerPartyInteractionTestBase
         var peaceMade = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMakePeace>());
         Assert.Equal(initiatorClanId, peaceMade.Faction1Id);
         Assert.Equal(responderFactionId, peaceMade.Faction2Id);
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyHostileEncounterStarted>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyBattleStarted>());
 
         Server.Call(() =>
         {

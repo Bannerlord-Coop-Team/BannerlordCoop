@@ -46,7 +46,7 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
     {
         var (client1, client2, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
         // Each clan needs its own leader: the relation and the attack's penalty read the responder's faction leader.
-        var (initiatorClanId, responderClanId, _) = AssignPeaceTradeLeaders(initiatorPartyId, responderPartyId, responderRulesKingdom: false);
+        var (initiatorClanId, responderClanId, _) = AssignClanLeaders(initiatorPartyId, responderPartyId, responderRulesKingdom: false);
         var relationBefore = RelationToFactionLeaderOf(responderPartyId, initiatorPartyId);
         Server.NetworkSentMessages.Clear();
         RequestInteraction(client1, initiatorPartyId, responderPartyId);
@@ -90,7 +90,7 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         Assert.Equal(relationBefore, RelationToFactionLeaderOf(responderPartyId, initiatorPartyId));
         foreach (var instance in Clients.Prepend(Server))
         {
-            AssertHostileEncounterMapEvent(instance, mapEventId, initiatorPartyId, responderPartyId);
+            AssertPlayerBattleMapEvent(instance, mapEventId, initiatorPartyId, responderPartyId);
             AssertPeaceMade(instance, initiatorClanId, responderClanId);
             Assert.True(IsPracticeBattle(instance, mapEventId));
         }
@@ -138,10 +138,10 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         Assert.Equal(
             PlayerPartyInteractionOutcomeType.PracticeBattleAccepted,
             Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionEnded>().Single().OutcomeType);
-        var started = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyHostileEncounterStarted>().Single();
+        var started = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyBattleStarted>().Single();
         var sent = Server.NetworkSentMessages.ToList();
         Assert.True(sent.FindIndex(message => message is NetworkPlayerPartyInteractionEnded) <
-                    sent.FindIndex(message => message is NetworkPlayerPartyHostileEncounterStarted));
+                    sent.FindIndex(message => message is NetworkPlayerPartyBattleStarted));
         return started.MapEventId;
     }
 
@@ -185,7 +185,7 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         SubmitOption(client2, initialState.SessionId, responderPartyId, PlayerPartyInteractionOption.AcceptProposal, MapEventDisabledMethods);
         TestEnvironment.PumpAndFlush();
 
-        var started = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyHostileEncounterStarted>());
+        var started = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyBattleStarted>());
         foreach (var instance in Clients.Prepend(Server))
         {
             instance.Call(() =>
@@ -440,7 +440,7 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
             var ended = Assert.Single(player.InternalMessages.GetMessages<NetworkPlayerPartyInteractionEnded>(),
                 message => message.SessionId == sessionId);
             Assert.Equal(PlayerPartyInteractionOutcomeType.PracticeBattleUnavailable, ended.OutcomeType);
-            Assert.Empty(player.InternalMessages.GetMessages<NetworkPlayerPartyHostileEncounterStarted>());
+            Assert.Empty(player.InternalMessages.GetMessages<NetworkPlayerPartyBattleStarted>());
         }
         Server.Call(() =>
         {
@@ -470,7 +470,7 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         Assert.Equal(
             PlayerPartyInteractionOutcomeType.PracticeBattleDeclined,
             Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionEnded>().Single().OutcomeType);
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyHostileEncounterStarted>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyBattleStarted>());
         // With no battle, each player's opened talk closes its encounter.
         Assert.Equal(1, talkCloses.CountFor(client1));
         Assert.Equal(1, talkCloses.CountFor(client2));
@@ -492,7 +492,7 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
                 Server.GetRegisteredObject<PartyBase>(initiatorPartyId), Server.GetRegisteredObject<PartyBase>(responderPartyId));
             Assert.NotNull(mapEventId);
             Server.Resolve<INetwork>().SendAll(
-                new NetworkPlayerPartyHostileEncounterStarted("practice", initiatorPartyId, responderPartyId, mapEventId));
+                new NetworkPlayerPartyBattleStarted("practice", initiatorPartyId, responderPartyId, mapEventId));
         }, MapEventDisabledMethods);
         bystander.PumpGameThread();
 

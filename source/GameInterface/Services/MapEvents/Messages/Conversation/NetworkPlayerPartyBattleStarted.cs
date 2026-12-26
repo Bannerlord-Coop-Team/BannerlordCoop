@@ -5,7 +5,7 @@ namespace GameInterface.Services.MapEvents.Messages.Conversation;
 
 /// <summary>[Client] Opens the encounter of a battle the server created: a hostile demand's, a practice battle's or a staged one's.</summary>
 [ProtoContract(SkipConstructor = true)]
-internal readonly struct NetworkPlayerPartyHostileEncounterStarted : ICommand
+internal readonly struct NetworkPlayerPartyBattleStarted : ICommand
 {
     [ProtoMember(1)]
     public readonly string SessionId;
@@ -16,7 +16,7 @@ internal readonly struct NetworkPlayerPartyHostileEncounterStarted : ICommand
     [ProtoMember(4)]
     public readonly string MapEventId;
 
-    public NetworkPlayerPartyHostileEncounterStarted(
+    public NetworkPlayerPartyBattleStarted(
         string sessionId,
         string attackerPartyId,
         string defenderPartyId,

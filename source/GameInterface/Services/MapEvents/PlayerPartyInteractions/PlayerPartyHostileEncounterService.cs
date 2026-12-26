@@ -109,7 +109,7 @@ internal class PlayerPartyHostileEncounterService : IPlayerPartyHostileEncounter
         if (!objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId))
             return false;
 
-        network.SendAll(new NetworkPlayerPartyHostileEncounterStarted(
+        network.SendAll(new NetworkPlayerPartyBattleStarted(
             sessionId,
             initiatorPartyId,
             responderPartyId,

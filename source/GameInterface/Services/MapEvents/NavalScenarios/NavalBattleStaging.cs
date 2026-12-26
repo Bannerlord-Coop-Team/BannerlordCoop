@@ -187,7 +187,7 @@ public class NavalBattleStaging : INavalBattleStaging
         }
 
         // Opens the ally's encounter menu, the same way battle_reward_fixture_join does for its late joiner.
-        network.SendAll(new NetworkPlayerPartyHostileEncounterStarted(
+        network.SendAll(new NetworkPlayerPartyBattleStarted(
             $"debug-naval-join-{Guid.NewGuid():N}",
             enemyPartyId,
             allyPartyId,

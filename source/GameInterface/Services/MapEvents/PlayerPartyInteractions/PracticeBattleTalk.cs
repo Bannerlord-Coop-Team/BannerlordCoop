@@ -65,7 +65,7 @@ internal sealed class PracticeBattleTalk : IPracticeBattleTalk
             return;
         }
 
-        network.SendAll(new NetworkPlayerPartyHostileEncounterStarted(
+        network.SendAll(new NetworkPlayerPartyBattleStarted(
             session.SessionId, session.InitiatorPartyId, session.ResponderPartyId, mapEventId));
     }
 

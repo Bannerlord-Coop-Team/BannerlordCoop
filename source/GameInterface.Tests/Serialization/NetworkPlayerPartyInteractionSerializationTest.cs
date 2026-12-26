@@ -14,9 +14,9 @@ namespace GameInterface.Tests.Serialization;
 public class NetworkPlayerPartyInteractionSerializationTest
 {
     [Fact]
-    public void HostileEncounterStarted_RoundTrip_PreservesFields()
+    public void BattleStarted_RoundTrip_PreservesFields()
     {
-        var original = new NetworkPlayerPartyHostileEncounterStarted(
+        var original = new NetworkPlayerPartyBattleStarted(
             "session-1",
             "attacker-party",
             "defender-party",

@@ -86,9 +86,9 @@ internal class PlayerPartyInteractionHandler : IHandler
     private readonly object sessionGate = new object();
     private readonly HashSet<string> openedConversationSessionIds = new HashSet<string>();
     private readonly HashSet<string> endedInteractionSessionIds = new HashSet<string>();
-    private readonly HashSet<string> hostileEncounterSessionIds = new HashSet<string>();
+    private readonly HashSet<string> openedBattleSessionIds = new HashSet<string>();
     // Player party id to the map event its close named; a null id closes any hostile encounter start of that party.
-    private readonly Dictionary<string, string> closedHostileEncounterMapEventIds = new Dictionary<string, string>();
+    private readonly Dictionary<string, string> closedBattleMapEventIds = new Dictionary<string, string>();
     private bool presentationTickRegistered;
     private readonly System.Threading.Timer pvpRulesTimer;
     private int isDisposed;
@@ -151,7 +151,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         messageBroker.Subscribe<NetworkPlayerPartyInteractionShown>(Handle_NetworkPlayerPartyInteractionShown);
         messageBroker.Subscribe<NetworkPlayerPartyInteractionEnded>(Handle_NetworkPlayerPartyInteractionEnded);
         messageBroker.Subscribe<NetworkPlayerPartyInteractionDenied>(Handle_NetworkPlayerPartyInteractionDenied);
-        messageBroker.Subscribe<NetworkPlayerPartyHostileEncounterStarted>(Handle_NetworkPlayerPartyHostileEncounterStarted);
+        messageBroker.Subscribe<NetworkPlayerPartyBattleStarted>(Handle_NetworkPlayerPartyBattleStarted);
         messageBroker.Subscribe<NetworkClosePvpEncounter>(Handle_NetworkClosePvpEncounter);
         messageBroker.Subscribe<PlayerPartyInteractionOptionSelected>(Handle_PlayerPartyInteractionOptionSelected);
         messageBroker.Subscribe<NetworkPlayerPartyTradeOfferUpdated>(Handle_NetworkPlayerPartyTradeOfferUpdated);
@@ -176,7 +176,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         messageBroker.Unsubscribe<NetworkPlayerPartyInteractionShown>(Handle_NetworkPlayerPartyInteractionShown);
         messageBroker.Unsubscribe<NetworkPlayerPartyInteractionEnded>(Handle_NetworkPlayerPartyInteractionEnded);
         messageBroker.Unsubscribe<NetworkPlayerPartyInteractionDenied>(Handle_NetworkPlayerPartyInteractionDenied);
-        messageBroker.Unsubscribe<NetworkPlayerPartyHostileEncounterStarted>(Handle_NetworkPlayerPartyHostileEncounterStarted);
+        messageBroker.Unsubscribe<NetworkPlayerPartyBattleStarted>(Handle_NetworkPlayerPartyBattleStarted);
         messageBroker.Unsubscribe<NetworkClosePvpEncounter>(Handle_NetworkClosePvpEncounter);
         messageBroker.Unsubscribe<PlayerPartyInteractionOptionSelected>(Handle_PlayerPartyInteractionOptionSelected);
         messageBroker.Unsubscribe<NetworkPlayerPartyTradeOfferUpdated>(Handle_NetworkPlayerPartyTradeOfferUpdated);
@@ -251,8 +251,8 @@ internal class PlayerPartyInteractionHandler : IHandler
         {
             if (!TryGetControlledSessionParty(message, out var myPartyId, out _)) return;
 
-            closedHostileEncounterMapEventIds.Remove(message.InitiatorPartyId);
-            closedHostileEncounterMapEventIds.Remove(message.ResponderPartyId);
+            closedBattleMapEventIds.Remove(message.InitiatorPartyId);
+            closedBattleMapEventIds.Remove(message.ResponderPartyId);
 
             network.SendAll(new NetworkPlayerPartyInteractionShown(message.SessionId, myPartyId));
         }, context: "Confirm player-party interaction party");
@@ -373,7 +373,7 @@ internal class PlayerPartyInteractionHandler : IHandler
             if (conversationWasOpened && conversationManager?.IsConversationInProgress == true)
                 conversationManager.EndConversation();
 
-            var battleOpened = hostileEncounterSessionIds.Remove(message.SessionId);
+            var battleOpened = openedBattleSessionIds.Remove(message.SessionId);
             if (!BattleReplacesTalk(message.OutcomeType, battleOpened, localParty?.MobileParty?.MapEvent != null))
             {
                 if (conversationWasOpened)
@@ -396,13 +396,13 @@ internal class PlayerPartyInteractionHandler : IHandler
             context: "Show player-party interaction denied");
     }
 
-    private void Handle_NetworkPlayerPartyHostileEncounterStarted(MessagePayload<NetworkPlayerPartyHostileEncounterStarted> payload)
+    private void Handle_NetworkPlayerPartyBattleStarted(MessagePayload<NetworkPlayerPartyBattleStarted> payload)
     {
         if (ModInformation.IsServer) return;
 
         var message = payload.What;
         GameThread.RunSafe(
-            () => TryOpenHostileEncounter(message),
+            () => TryOpenPlayerBattle(message),
             context: "Open player-party hostile encounter");
     }
 
@@ -413,7 +413,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         GameThread.RunSafe(() =>
         {
             foreach (var partyId in payload.What.PartyIds ?? Array.Empty<string>())
-                closedHostileEncounterMapEventIds[partyId] = payload.What.MapEventId;
+                closedBattleMapEventIds[partyId] = payload.What.MapEventId;
         }, context: "Record closed player-party hostile encounter");
     }
 
@@ -1524,7 +1524,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         return false;
     }
 
-    private void TryOpenHostileEncounter(NetworkPlayerPartyHostileEncounterStarted message)
+    private void TryOpenPlayerBattle(NetworkPlayerPartyBattleStarted message)
     {
         if (!TryResolveHostileEncounter(message, out var attacker, out var defender, out var mapEvent))
             return;
@@ -1536,32 +1536,32 @@ internal class PlayerPartyInteractionHandler : IHandler
         if (IsHostileEncounterClosed(message))
         {
             CloseLocalPlayerPartyEncounter(localSide == BattleSideEnum.Attacker ? attacker.MobileParty : defender.MobileParty);
-            closedHostileEncounterMapEventIds.Remove(message.AttackerPartyId);
-            closedHostileEncounterMapEventIds.Remove(message.DefenderPartyId);
+            closedBattleMapEventIds.Remove(message.AttackerPartyId);
+            closedBattleMapEventIds.Remove(message.DefenderPartyId);
             return;
         }
 
         if (IsCurrentLocalInteractionSession(message.SessionId))
-            hostileEncounterSessionIds.Add(message.SessionId);
+            openedBattleSessionIds.Add(message.SessionId);
 
         OpenHostileEncounter(attacker, defender, mapEvent, localSide);
     }
 
-    private bool IsHostileEncounterClosed(NetworkPlayerPartyHostileEncounterStarted message)
+    private bool IsHostileEncounterClosed(NetworkPlayerPartyBattleStarted message)
         => IsPartyEncounterClosed(message.AttackerPartyId, message.MapEventId) ||
            IsPartyEncounterClosed(message.DefenderPartyId, message.MapEventId);
 
     // A battle's close names its map event, so it must not close that party's hostile encounter in a later battle.
     private bool IsPartyEncounterClosed(string partyId, string mapEventId)
         => partyId != null &&
-           closedHostileEncounterMapEventIds.TryGetValue(partyId, out var closedMapEventId) &&
+           closedBattleMapEventIds.TryGetValue(partyId, out var closedMapEventId) &&
            ClosesHostileEncounter(closedMapEventId, mapEventId);
 
     internal static bool ClosesHostileEncounter(string closedMapEventId, string startedMapEventId)
         => closedMapEventId == null || closedMapEventId == startedMapEventId;
 
     private bool TryResolveHostileEncounter(
-        NetworkPlayerPartyHostileEncounterStarted message,
+        NetworkPlayerPartyBattleStarted message,
         out PartyBase attacker,
         out PartyBase defender,
         out MapEvent mapEvent)

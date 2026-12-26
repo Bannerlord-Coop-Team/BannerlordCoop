@@ -243,7 +243,7 @@ public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
         return (initiatorClanId, responderClanId);
     }
 
-    protected (string initiatorClanId, string responderClanId, string responderFactionId) AssignPeaceTradeLeaders(
+    protected (string initiatorClanId, string responderClanId, string responderFactionId) AssignClanLeaders(
         string initiatorPartyId, string responderPartyId, bool responderRulesKingdom)
     {
         var (initiatorClanId, responderClanId) = AssignDistinctClans(initiatorPartyId, responderPartyId);
@@ -543,7 +543,7 @@ public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
         });
     }
 
-    protected void AssertHostileEncounterMapEvent(
+    protected void AssertPlayerBattleMapEvent(
         EnvironmentInstance instance,
         string mapEventId,
         string initiatorPartyId,
