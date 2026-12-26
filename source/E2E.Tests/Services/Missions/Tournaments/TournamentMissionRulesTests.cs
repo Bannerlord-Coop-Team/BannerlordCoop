@@ -396,7 +396,7 @@ public class TournamentMissionRulesTests
     }
 
     // Headless tests can't run SpawnAgentWithRandomItems, so each mirror agent spawns with its campaign hero's HP.
-    private static Agent SpawnTournamentAgent(TournamentParticipant participant, int index)
+    internal static Agent SpawnTournamentAgent(TournamentParticipant participant, int index)
     {
         var team = ObjectHelper.SkipConstructor<Team>();
         team.Color = participant.Team.TeamColor;
