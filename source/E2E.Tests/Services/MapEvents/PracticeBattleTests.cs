@@ -468,21 +468,16 @@ public class PracticeBattleTests : MapEventTestBase
 
         Server.Call(() =>
         {
-            var offers = Server.Resolve<ICoopSessionProvider>().CoopSession.AgingPlayerData.PlayerMarriageOffers;
             var marriages = ObjectHelper.SkipConstructor<MarriageOfferCampaignBehavior>();
 
             // One spouse of the offer is in the battle, from the player's clan or from the other one, as a battle starts.
             bool KeepsOffer(bool playerClanSpouseFights, MapEventContext battle, MapEventContext startingBattle)
             {
-                Assert.True(Server.ObjectManager.TryGetId(
-                    Server.GetRegisteredObject<MobileParty>(battle.AttackerPartyId).LeaderHero, out string fighterId));
-                offers[playerHeroId] = playerClanSpouseFights
-                    ? new MarriageOfferData(fighterId, otherSpouseId, 0)
-                    : new MarriageOfferData(otherSpouseId, fighterId, 0);
+                var offer = OpenMarriageOffer(playerHeroId, otherSpouseId, playerClanSpouseFights, battle);
 
                 var started = Server.GetRegisteredObject<MapEvent>(startingBattle.MapEventId);
                 marriages.OnMapEventStarted(started, started.AttackerSide.LeaderParty, started.DefenderSide.LeaderParty);
-                return offers[playerHeroId].CurrentOfferedPlayerClanHeroId != null;
+                return offer.CurrentOfferedPlayerClanHeroId != null;
             }
 
             foreach (var playerClanSpouseFights in new[] { true, false })
@@ -490,6 +485,44 @@ public class PracticeBattleTests : MapEventTestBase
                 Assert.True(KeepsOffer(playerClanSpouseFights, practice, startingBattle: practice));
                 Assert.True(KeepsOffer(playerClanSpouseFights, practice, startingBattle: ordinary));
                 Assert.False(KeepsOffer(playerClanSpouseFights, ordinary, startingBattle: ordinary));
+            }
+        });
+    }
+
+    [Fact]
+    public void OpenMarriageOffer_DuringAPracticeBattle_IsCancelledByAWarOnlyBetweenTheTwoClans()
+    {
+        var ordinary = CreateServerMapEvent();
+        var practice = CreateServerMapEvent();
+        MarkOnServer(practice.MapEventId);
+        var playerHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var otherSpouseId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var unrelatedClanId = TestEnvironment.CreateRegisteredObject<Clan>();
+
+        Server.Call(() =>
+        {
+            var marriages = ObjectHelper.SkipConstructor<MarriageOfferCampaignBehavior>();
+            var playerClan = Server.GetRegisteredObject<Hero>(playerHeroId).Clan;
+            var unrelatedClan = Server.GetRegisteredObject<Clan>(unrelatedClanId);
+
+            // One spouse of the offer is in the battle as the player's clan goes to war, with the other spouse's clan or a third one.
+            bool KeepsOffer(bool playerClanSpouseFights, MapEventContext battle, bool withOtherSpousesClan)
+            {
+                var offer = OpenMarriageOffer(playerHeroId, otherSpouseId, playerClanSpouseFights, battle);
+                var otherSpousesClan = Server.GetRegisteredObject<Hero>(offer.CurrentOfferedOtherClanHeroId).Clan;
+                Assert.False(playerClan.IsAtWarWith(otherSpousesClan));
+                var enemy = withOtherSpousesClan ? otherSpousesClan : unrelatedClan;
+                FactionManager.DeclareWar(playerClan, enemy);
+
+                marriages.OnWarDeclared(playerClan, enemy, DeclareWarAction.DeclareWarDetail.Default);
+                return offer.CurrentOfferedPlayerClanHeroId != null;
+            }
+
+            foreach (var playerClanSpouseFights in new[] { true, false })
+            {
+                Assert.False(KeepsOffer(playerClanSpouseFights, ordinary, withOtherSpousesClan: false));
+                Assert.True(KeepsOffer(playerClanSpouseFights, practice, withOtherSpousesClan: false));
+                Assert.False(KeepsOffer(playerClanSpouseFights, practice, withOtherSpousesClan: true));
             }
         });
     }
@@ -787,6 +820,18 @@ public class PracticeBattleTests : MapEventTestBase
         // The same request from a participant of an ordinary battle is accepted.
         Server.Call(() => StartAcceptedSimulation(ordinaryRequester, ordinary));
         Server.Call(() => ServerBattleModeArbiter.Release(ordinary.MapEventId));
+    }
+
+    /// <summary>Opens an offer with one spouse in the battle, from the player's clan or from the other one.</summary>
+    private MarriageOfferData OpenMarriageOffer(string playerHeroId, string otherSpouseId, bool playerClanSpouseFights, MapEventContext battle)
+    {
+        Assert.True(Server.ObjectManager.TryGetId(
+            Server.GetRegisteredObject<MobileParty>(battle.AttackerPartyId).LeaderHero, out string fighterId));
+        var offer = playerClanSpouseFights
+            ? new MarriageOfferData(fighterId, otherSpouseId, 0)
+            : new MarriageOfferData(otherSpouseId, fighterId, 0);
+        Server.Resolve<ICoopSessionProvider>().CoopSession.AgingPlayerData.PlayerMarriageOffers[playerHeroId] = offer;
+        return offer;
     }
 
     private void MarkOnServer(string mapEventId)
