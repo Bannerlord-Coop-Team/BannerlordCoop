@@ -352,6 +352,57 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     }
 
     /// <summary>
+    /// #2987: a teammate who gets in while a player simulation runs takes the battle over once that simulation is stopped.
+    /// It stays open for them, also when the stopping player leads the side, and their win ends it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Requirement", "BR-003")]
+    [Trait("Requirement", "BR-017")]
+    public void SimulationIsStopped_WhileATeammateFightsInTheMission_LeavesTheBattleToThem(bool sideLeaderStops)
+    {
+        var (mapEventId, partyIds) = SetupCoopBattle("ctrl-Leader", "ctrl-Enemy", "ctrl-Ally");
+        var (leader, ally) = (("ctrl-Leader", partyIds[0]), ("ctrl-Ally", partyIds[2]));
+        var (stopperId, stopperPartyId) = sideLeaderStops ? leader : ally;
+        var (fighterId, fighterPartyId) = sideLeaderStops ? ally : leader;
+        var stopper = Clients.First();
+        var fighter = Clients.ElementAt(1);
+        SetControllerId(stopper, stopperId);
+        SetControllerId(fighter, fighterId);
+        Server.Call(() =>
+        {
+            Server.Resolve<IPlayerManager>().BindRegisteredPeer(stopperId, stopper.NetPeer);
+            Server.Resolve<IPlayerManager>().BindRegisteredPeer(fighterId, fighter.NetPeer);
+        });
+        Assert.True(RequestSimulation(stopper, mapEventId, stopperPartyId));
+        Server.SimulateMessage(fighter.NetPeer, new NetworkMissionEntered(fighterId, mapEventId, 0));
+        Assert.False(ServerBattleModeArbiter.IsMissionClaimed(mapEventId));
+        Server.NetworkSentMessages.Clear();
+
+        stopper.Call(() => stopper.Resolve<INetwork>().SendAll(new NetworkCancelBattleSimulation(mapEventId)), MapEventDisabledMethods);
+
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleSimulationCancelled>());
+        var modeChange = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>());
+        Assert.Equal((int)BattleStartMode.Mission, modeChange.Mode);
+        AssertMapEventPersistsUnresolved(mapEventId);
+        Assert.False(RequestSimulation(fighter, mapEventId, fighterPartyId));
+        Assert.True(ServerBattleModeArbiter.IsMissionClaimed(mapEventId));
+
+        EnterBattle(fighter, mapEventId);
+        fighter.Call(() =>
+        {
+            Assert.True(fighter.Resolve<IBattleHostRegistry>().TryGet(mapEventId, out var assignment));
+            fighter.Resolve<INetwork>().SendAll(
+                new NetworkBattleResultReady(mapEventId, BattleState.AttackerVictory, assignment.Epoch));
+        }, VictoryConclusionDisabledMethods());
+
+        var conclusion = Assert.Single(Server.InternalMessages.GetMessages<BattleStateChangeProcessed>());
+        Assert.Equal(BattleState.AttackerVictory, conclusion.BattleState);
+        Server.Call(() => Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
+    }
+
+    /// <summary>
     /// #2987: when none of the players the server sent into the mission can open it, nobody is left to leave it, so the
     /// last refusal frees the battle.
     /// </summary>
@@ -687,6 +738,16 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().Count());
         Server.NetworkSentMessages.Clear();
         return mapEventId;
+    }
+
+    // The player clicks "Send troops". Returns whether the server lets them.
+    private bool RequestSimulation(EnvironmentInstance client, string mapEventId, string partyId)
+    {
+        var requestId = Guid.NewGuid().ToString();
+        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
+            requestId, (int)BattleStartMode.Simulation, mapEventId, partyId)), MapEventDisabledMethods);
+        return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>(),
+            reply => reply.RequestId == requestId).Accepted;
     }
 
     private static void RefuseToOpen(EnvironmentInstance client, string mapEventId)

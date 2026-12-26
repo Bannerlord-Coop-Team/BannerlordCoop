@@ -325,6 +325,37 @@ public class CoopBattleFinalizeTests : MapEventTestBase
     }
 
     /// <summary>
+    /// #2987: a teammate who got into the mission before the player simulation started keeps fighting; no simulation
+    /// window opens behind their battle.
+    /// </summary>
+    [Fact]
+    public void SpectatorBattleSimulationOpen_WhileInTheMission_OpensNoSimulation()
+    {
+        var setup = SetupTwoOpposingPlayersInBattle();
+        var fighter = Clients.Last();
+        SetMockPlayerEncounter(fighter, mapEventId: setup.ctx.MapEventId);
+
+        using var exitToLast = new MethodCallRecorder(
+            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)));
+
+        fighter.Call(() =>
+        {
+            var previousMission = MissionState.Current;
+            MissionState.Current = new MissionState();
+            try
+            {
+                fighter.Resolve<IMessageBroker>().Publish(this, new NetworkOpenBattleSimulation(setup.ctx.MapEventId));
+            }
+            finally { MissionState.Current = previousMission; }
+
+            Assert.False(BattleSimulationReplay.IsActiveFor(setup.ctx.MapEventId));
+            Assert.Null(PlayerEncounter.CurrentBattleSimulation);
+        }, MapEventDisabledMethods);
+
+        Assert.Equal(0, exitToLast.CountFor(fighter));
+    }
+
+    /// <summary>
     /// The coop auto-finalize on conclusion: both allied players win — a client commits the victory
     /// <see cref="BattleState"/>, the server applies it (OnBattleWon), broadcasts the authoritative battle
     /// results (<c>NetworkCommitMapEventResults</c>) and, recognizing the conclusion (<c>MapEventConcluded</c>),

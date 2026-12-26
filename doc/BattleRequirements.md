@@ -177,7 +177,8 @@ remain available for resolution at the players' discretion: a re-engaging player
 playable battle mission (BR-002, BR-054), or players may choose player simulation — BR-003's
 mutual exclusion resets once nobody is in the mission and nobody the server sent into it is still
 loading. A player counts as loading for at most 2 minutes. One who gets in after that restores the
-exclusion until they leave, unless a player simulation has already started.
+exclusion until they leave. If a player simulation is already running then, the exclusion returns when
+that simulation is cancelled, and the map event stays open for the player in the mission.
 
 Exception: the server ends the map event without a result once all of these hold when it checks:
 the mission is empty, it recorded the side leader's refused finalize (its Leave or vanilla's early
