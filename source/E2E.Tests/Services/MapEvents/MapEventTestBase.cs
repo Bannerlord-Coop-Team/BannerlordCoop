@@ -63,9 +63,9 @@ public abstract class MapEventTestBase : IDisposable
     /// </summary>
     protected IReadOnlyList<MethodBase> MapEventDisabledMethods { get; }
 
-    protected MapEventTestBase(ITestOutputHelper output, Action<Autofac.ContainerBuilder>? configureDependencies = null)
+    protected MapEventTestBase(ITestOutputHelper output, Action<Autofac.ContainerBuilder>? configureDependencies = null, int numClients = 2)
     {
-        TestEnvironment = new E2ETestEnvironment(output, configureDependencies: configureDependencies);
+        TestEnvironment = new E2ETestEnvironment(output, numClients, configureDependencies);
 
         MapEventDisabledMethods = new List<MethodBase>
         {
