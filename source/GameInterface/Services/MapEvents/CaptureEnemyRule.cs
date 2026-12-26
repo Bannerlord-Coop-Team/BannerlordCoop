@@ -1,5 +1,4 @@
 ﻿using GameInterface.Services.MapEvents.Extensions;
-using GameInterface.Services.Missions;
 using System.Linq;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -13,7 +12,7 @@ public enum CaptureEnemyDecision
     Ignore,
     /// <summary>An enemy party can still fight.</summary>
     EnemyCanFight,
-    /// <summary>A mission or simulation owns the battle, or a player is still in its mission.</summary>
+    /// <summary>A mission or simulation owns the battle.</summary>
     BattleUnderway,
     /// <summary>The server can conclude the battle as a win for the party's side.</summary>
     Conclude
@@ -28,22 +27,12 @@ public interface ICaptureEnemyRule
 /// <inheritdoc cref="ICaptureEnemyRule"/>
 public class CaptureEnemyRule : ICaptureEnemyRule
 {
-    private readonly IMissionMembershipRegistry missionMembership;
-
-    // Missions are server only, so the client container has no membership registry.
-    public CaptureEnemyRule(IMissionMembershipRegistry missionMembership = null)
-    {
-        this.missionMembership = missionMembership;
-    }
-
     public CaptureEnemyDecision Evaluate(MapEvent mapEvent, string mapEventId, PartyBase party)
     {
         if (!mapEvent.IsOpen() || party.MapEvent != mapEvent) return CaptureEnemyDecision.Ignore;
         if (party.MapEventSide.OtherSide.Parties.Any(enemy => CanFight(enemy.Party))) return CaptureEnemyDecision.EnemyCanFight;
-        // The claim covers a teammate who is still loading. Membership covers one who got in while a simulation held the
-        // claim: cancelling the simulation releases it, and nothing claims the battle again for them.
-        if (ServerBattleModeArbiter.IsClaimed(mapEventId) || missionMembership?.IsInstanceOccupied(mapEventId) == true)
-            return CaptureEnemyDecision.BattleUnderway;
+        // The mission's claim also covers a teammate who is still loading into it.
+        if (ServerBattleModeArbiter.IsClaimed(mapEventId)) return CaptureEnemyDecision.BattleUnderway;
 
         return CaptureEnemyDecision.Conclude;
     }

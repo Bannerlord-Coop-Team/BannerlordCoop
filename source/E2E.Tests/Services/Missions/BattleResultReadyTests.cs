@@ -14,6 +14,7 @@ using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
+using HarmonyLib;
 using Missions;
 using Missions.Battles;
 using Missions.Messages;
@@ -292,15 +293,40 @@ public class BattleResultReadyTests : MissionTestEnvironment
         AssertMapEventRemoved(mapEventId);
     }
 
-    // The winner is gone and the teammate finds nobody left to fight, so the server ends the battle as the win.
+    // The winner is gone and the player who gets in late finds nobody left to fight, so the server ends the battle as the
+    // win. A late player of the beaten side ends it too.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "BR-005")]
+    public void WinnerLeftBeforeTheLastPlayerGotIn_TheLastPlayerEndsTheBattleAsTheWin(bool defendersWin)
+    {
+        var (mapEventId, _, latePlayer) = WinAndLeaveWhileAnotherPlayerLoads(defendersWin);
+        EnterMissionLate(latePlayer, mapEventId);
+
+        AssertReadyPlayerEndsTheBattleAsTheWin(latePlayer, mapEventId,
+            defendersWin ? BattleState.DefenderVictory : BattleState.AttackerVictory);
+    }
+
+    // The server could not write the win, so the teammate must not stay in the mission without a host.
     [Fact]
     [Trait("Requirement", "BR-005")]
-    public void WinnerLeftBeforeTheTeammateGotIn_TheTeammateEndsTheBattleAsTheWin()
+    public void WinTheServerCannotWrite_MakesTheTeammateTheHostWhoEndsTheBattle()
     {
-        var (mapEventId, _, teammate) = WinAndLeaveWhileTheTeammateLoads();
-        EnterBattleWithMembership(teammate, PendingJoiner, mapEventId, missionReady: false);
+        var (mapEventId, _, teammate) = WinAndLeaveWhileAnotherPlayerLoads();
+        EnterMissionLate(teammate, mapEventId);
 
-        AssertReadyTeammateEndsTheBattleAsTheWin(teammate, mapEventId);
+        teammate.Call(() => teammate.Resolve<IMessageBroker>().Publish(this, new BattleMissionReady(mapEventId)),
+            VictoryConclusionDisabledMethods()
+                .Append(AccessTools.PropertySetter(typeof(MapEvent), nameof(MapEvent.BattleState))).ToList());
+
+        Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
+        AssertMapEventPresent(mapEventId);
+        Assert.True(Server.Resolve<IBattleHostRegistry>().TryGet(mapEventId, out var assignment));
+        Assert.Equal(PendingJoiner, assignment.HostControllerId);
+
+        SendResult(teammate, mapEventId, BattleState.AttackerVictory);
+        AssertMapEventRemoved(mapEventId);
     }
 
     // A winner back at the menu can't capture the wounded enemies while a teammate still loads into the mission, or is in it but
@@ -311,9 +337,9 @@ public class BattleResultReadyTests : MissionTestEnvironment
     [Trait("Requirement", "BR-005")]
     public void HeldEmptyBattle_RefusesACaptureUntilTheTeammateIsReady(bool teammateGotIn)
     {
-        var (mapEventId, host, teammate) = WinAndLeaveWhileTheTeammateLoads();
+        var (mapEventId, host, teammate) = WinAndLeaveWhileAnotherPlayerLoads();
         if (teammateGotIn)
-            EnterBattleWithMembership(teammate, PendingJoiner, mapEventId, missionReady: false);
+            EnterMissionLate(teammate, mapEventId);
         Server.NetworkSentMessages.Clear();
 
         host.Call(() => host.Resolve<INetwork>().SendAll(new NetworkRequestCaptureEnemy(mapEventId)),
@@ -326,8 +352,8 @@ public class BattleResultReadyTests : MissionTestEnvironment
         AssertMapEventPresent(mapEventId);
 
         if (!teammateGotIn)
-            EnterBattleWithMembership(teammate, PendingJoiner, mapEventId, missionReady: false);
-        AssertReadyTeammateEndsTheBattleAsTheWin(teammate, mapEventId);
+            EnterMissionLate(teammate, mapEventId);
+        AssertReadyPlayerEndsTheBattleAsTheWin(teammate, mapEventId, BattleState.AttackerVictory);
     }
 
     [Fact]
@@ -792,59 +818,83 @@ public class BattleResultReadyTests : MissionTestEnvironment
         return (mapEventId, joiner, reservationId);
     }
 
-    // The server sends both teammates into the mission. Only the host gets in, wounds every enemy, wins and leaves.
-    private (string MapEventId, EnvironmentInstance Host, EnvironmentInstance Teammate) WinAndLeaveWhileTheTeammateLoads()
+    // The server sends both players into the mission. Only the host gets in, beats the other side, wins and leaves.
+    // Attackers win by wounding every defender, and their teammate still loads. Defenders win by killing the last attacker,
+    // whose other men were wounded before the battle, and that attacker still loads.
+    private (string MapEventId, EnvironmentInstance Host, EnvironmentInstance LatePlayer) WinAndLeaveWhileAnotherPlayerLoads(
+        bool defendersWin = false)
     {
-        var (mapEventId, partyIds) = SetupCoopBattle("host", "enemy", PendingJoiner);
-        var clients = Clients.ToArray();
-        var host = clients[0];
-        var teammate = clients[1];
-        SetControllerId(teammate, PendingJoiner);
+        var (mapEventId, partyIds) = defendersWin
+            ? SetupCoopBattle(PendingJoiner, "host")
+            : SetupCoopBattle("host", "enemy", PendingJoiner);
+        var starter = Clients.First();
+        var host = defendersWin ? Clients.ElementAt(1) : starter;
+        var latePlayer = defendersWin ? starter : Clients.ElementAt(1);
+        SetControllerId(latePlayer, PendingJoiner);
         RegisterPeer(host, "host");
-        RegisterPeer(teammate, PendingJoiner);
+        RegisterPeer(latePlayer, PendingJoiner);
         var troopId = CreateRegisteredObject<CharacterObject>();
         foreach (var partyId in partyIds)
             SetServerTroops(partyId, troopId);
+        if (defendersWin)
+            SetServerTroops(partyIds[0], troopId, wounded: 4);
 
-        host.Call(() => host.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
+        starter.Call(() => starter.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
             Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, mapEventId, partyIds[0])), MapEventDisabledMethods);
         Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().Count());
         EnterBattleWithMembership(host, "host", mapEventId);
         Server.Call(() =>
         {
-            var enemy = Server.GetRegisteredObject<MapEvent>(mapEventId).DefenderSide.Parties.Single();
-            Assert.True(Server.ObjectManager.TryGetId(enemy, out var enemyId));
-            for (int i = 0; i < 5; i++)
-                Server.Resolve<IMessageBroker>().Publish(this, new NetworkRequestBattleCasualty(enemyId, troopId, wounded: true));
-            Assert.Equal(0, enemy.Party.NumberOfHealthyMembers);
+            var battle = Server.GetRegisteredObject<MapEvent>(mapEventId);
+            var beaten = (defendersWin ? battle.AttackerSide : battle.DefenderSide).Parties.Single();
+            Assert.True(Server.ObjectManager.TryGetId(beaten, out var beatenId));
+            var casualties = beaten.Party.NumberOfHealthyMembers;
+            for (int i = 0; i < casualties; i++)
+                Server.Resolve<IMessageBroker>().Publish(this,
+                    new NetworkRequestBattleCasualty(beatenId, troopId, wounded: !defendersWin));
+            Assert.Equal(0, beaten.Party.NumberOfHealthyMembers);
+            Assert.Equal(defendersWin ? 1 : 0, beaten.DiedInBattle.TotalManCount);
+            Assert.Equal(defendersWin ? 0 : 5, beaten.WoundedInBattle.TotalManCount);
         }, MapEventDisabledMethods);
-        SendResult(host, mapEventId, BattleState.AttackerVictory);
+        SendResult(host, mapEventId, defendersWin ? BattleState.DefenderVictory : BattleState.AttackerVictory);
         Server.Call(() => Server.SimulateMessage(host.NetPeer, new NetworkMissionLeft("host", mapEventId)),
             VictoryConclusionDisabledMethods());
 
         Server.Call(() => Assert.False(Server.Resolve<IMissionManager>().TryGetControllers(mapEventId, out _)));
         AssertMapEventPresent(mapEventId);
-        return (mapEventId, host, teammate);
+        return (mapEventId, host, latePlayer);
     }
 
-    private void AssertReadyTeammateEndsTheBattleAsTheWin(EnvironmentInstance teammate, string mapEventId)
+    // The player is in the mission, but not ready yet.
+    private void EnterMissionLate(EnvironmentInstance latePlayer, string mapEventId)
     {
-        teammate.Call(() => teammate.Resolve<IMessageBroker>().Publish(this, new BattleMissionReady(mapEventId)),
+        EnterBattleWithMembership(latePlayer, PendingJoiner, mapEventId, missionReady: false);
+        Server.Call(() =>
+        {
+            Assert.True(Server.Resolve<IMissionManager>().TryGetControllers(mapEventId, out var controllers));
+            Assert.Equal(PendingJoiner, Assert.Single(controllers));
+        });
+    }
+
+    private void AssertReadyPlayerEndsTheBattleAsTheWin(EnvironmentInstance latePlayer, string mapEventId, BattleState win)
+    {
+        latePlayer.Call(() => latePlayer.Resolve<IMessageBroker>().Publish(this, new BattleMissionReady(mapEventId)),
             VictoryConclusionDisabledMethods());
 
         var conclusion = Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
-        Assert.Equal(BattleState.AttackerVictory, conclusion.BattleState);
-        // The winner who left gets the result too, once like the teammate.
+        Assert.Equal(win, conclusion.BattleState);
+        var winningSide = win == BattleState.AttackerVictory ? BattleSideEnum.Attacker : BattleSideEnum.Defender;
+        // The winner who left gets the result too, once like the player who got in late.
         foreach (var client in Clients)
         {
             var result = Assert.Single(client.InternalMessages.GetMessages<NetworkCommitMapEventResults>());
-            Assert.Equal(BattleSideEnum.Attacker, result.WinningSide);
+            Assert.Equal(winningSide, result.WinningSide);
         }
-        Assert.Single(teammate.InternalMessages.GetMessages<NetworkEndBattleMission>());
+        Assert.Single(latePlayer.InternalMessages.GetMessages<NetworkEndBattleMission>());
         AssertMapEventRemoved(mapEventId);
     }
 
-    private void SetServerTroops(string partyId, string troopId)
+    private void SetServerTroops(string partyId, string troopId, int wounded = 0)
     {
         Server.Call(() =>
         {
@@ -852,7 +902,7 @@ public class BattleResultReadyTests : MissionTestEnvironment
             {
                 var roster = Server.GetRegisteredObject<MobileParty>(partyId).MemberRoster;
                 roster.Clear();
-                roster.AddToCounts(Server.GetRegisteredObject<CharacterObject>(troopId), 5);
+                roster.AddToCounts(Server.GetRegisteredObject<CharacterObject>(troopId), 5, woundedCount: wounded);
             }
         }, MapEventDisabledMethods);
     }

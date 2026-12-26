@@ -3,7 +3,6 @@ using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
-using GameInterface.Services.Missions;
 using GameInterface.Services.Players;
 using Missions.Messages;
 using System.Linq;
@@ -20,10 +19,7 @@ public class CaptureEnemyLateEntryTests : MapEventTestBase
 {
     public CaptureEnemyLateEntryTests(ITestOutputHelper output) : base(output, numClients: 3) { }
 
-    /// <summary>
-    /// The simulation keeps the claim when the teammate gets in and releases it when its player leaves, so only the mission's
-    /// membership still shows that somebody is in there.
-    /// </summary>
+    /// <summary>The simulation keeps the claim when the teammate gets in. When its player leaves, the mission takes it over.</summary>
     [Fact]
     public void Click_AfterACancelledSimulation_IsDeniedWhileATeammateIsInTheMission()
     {
@@ -44,11 +40,7 @@ public class CaptureEnemyLateEntryTests : MapEventTestBase
         clients[2].Call(() => clients[2].Resolve<INetwork>().SendAll(new NetworkCancelBattleSimulation(context.MapEventId)),
             MapEventDisabledMethods);
         WoundWholeParty(context.DefenderPartyId, 5);
-        Server.Call(() =>
-        {
-            Assert.False(ServerBattleModeArbiter.IsClaimed(context.MapEventId));
-            Assert.True(Server.Resolve<IMissionMembershipRegistry>().IsInstanceOccupied(context.MapEventId));
-        });
+        Assert.True(ServerBattleModeArbiter.IsMissionClaimed(context.MapEventId));
         Server.NetworkSentMessages.Clear();
 
         clients[0].Call(() => clients[0].Resolve<INetwork>().SendAll(new NetworkRequestCaptureEnemy(context.MapEventId)),
