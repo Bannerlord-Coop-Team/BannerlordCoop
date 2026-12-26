@@ -116,7 +116,7 @@ public sealed class ArmyRemovalFixtureSetupCommand : ICoopCommand
     }
 
     // A party of the kingdom that is free to lead or join a fixture army.
-    private static bool IsIdleAlliedLord(MobileParty party, Kingdom kingdom) =>
+    internal static bool IsIdleAlliedLord(MobileParty party, Kingdom kingdom) =>
         party.IsActive && party.MapFaction == kingdom && party.LeaderHero != null &&
         party.Army == null && party.AttachedTo == null && party.AttachedParties.Count == 0 &&
         party.MapEvent == null && party.CurrentSettlement == null && party.BesiegerCamp == null;

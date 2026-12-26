@@ -30,6 +30,11 @@ internal static class MarriageBarterPatch
     private static MarriageConversationContext pendingContext;
     private static string pendingContextId;
 
+#if DEBUG
+    internal static BarterData AuthorizedBarter => authorizedBarter;
+    internal static bool RequestPending => requestPending;
+#endif
+
     [HarmonyPatch(nameof(BarterManager.BeginPlayerBarter))]
     [HarmonyPostfix]
     private static void BeginPlayerBarterPostfix(BarterData args)
