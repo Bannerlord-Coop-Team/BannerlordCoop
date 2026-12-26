@@ -11,6 +11,7 @@ public enum ChatChannel
     System = 2,
     Clan = 3,
     Kingdom = 4,
+    Vicinity = 5,
 }
 
 public static class ChatMessageLimits
