@@ -994,7 +994,13 @@ internal class BattleMissionStartHandler : IHandler
     internal static void InitializePlayerEncounter(MapEvent battle)
     {
         if (PlayerEncounter.Battle == battle)
+        {
+            // A winner who waits for the server's loot can fight again. Wait reads the new mission's result, while ApplyResults
+            // would still count the old win after a defeat.
+            if (StagedBattleResultUpdatePatch.WaitsForWonLoot(PlayerEncounter.Current))
+                PlayerEncounter.Current.EncounterState = PlayerEncounterState.Wait;
             return;
+        }
 
         PlayerEncounter.Start();
         var encounter = PlayerEncounter.Current;

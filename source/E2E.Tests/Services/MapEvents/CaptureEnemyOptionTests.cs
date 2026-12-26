@@ -298,6 +298,22 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         AssertLootIsStaged(client);
     }
 
+    /// <summary>Enemies who got away unhurt can be fought again. The new mission's result counts then, not the old win.</summary>
+    [Fact]
+    public void WaitingWinner_WhoFightsAgain_IsReadyForTheNewResult()
+    {
+        var (client, context) = SeatAttackerAgainstWoundedEnemy();
+        Assert.Equal(PlayerEncounterState.ApplyResults,
+            ApplyOwnWin(client, context.MapEventId, BattleSideEnum.Attacker, wonMission: true));
+
+        client.Call(() =>
+        {
+            BattleMissionStartHandler.InitializePlayerEncounter(client.GetRegisteredObject<MapEvent>(context.MapEventId));
+
+            Assert.Equal(PlayerEncounterState.Wait, PlayerEncounter.Current.EncounterState);
+        }, MapEventDisabledMethods);
+    }
+
     /// <summary>The server ends a battle whose bandits surrendered only when the client's encounter finishes, so it can't wait.</summary>
     [Fact]
     public void WinWithoutAMission_DoesNotWaitForTheServer()
