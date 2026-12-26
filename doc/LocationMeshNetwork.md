@@ -25,14 +25,14 @@ deliberately distinct from `CoopClient`'s campaign `INetwork`:
 Key properties:
 
 - **Pure NAT punch** in the live co-host path — `ConnectToInstance` sends a NAT introduce
-  request; no connection to the server is opened (`PeerServer` is null). The campaign
+  request; no connection to the server is opened. The campaign
   server is used only as the rendezvous, pointed at via `SetRendezvous`.
 - **The instance id is computed locally** as `settlementId|locationId`. Both co-located
   clients independently derive the same id, so no assignment round-trip is needed — the
   server creates the instance on the first NAT punch.
-- **Exit is a full teardown** (`Stop()`), but reliable sends are flushed first so the
-  graceful `NetworkLeaveMission` broadcast reaches peers before `DisconnectAll` cuts the
-  link. The timeout path is the ungraceful fallback.
+- **Exit is a full teardown** (`Stop()`), but queued reliable sends are drained first,
+  before `DisconnectAll` cuts the link. Peers learn about the exit from the server's
+  `MissionPeerLeft`. The timeout path is the ungraceful fallback.
 
 ---
 
@@ -81,16 +81,16 @@ sequenceDiagram
     rect rgb(250, 235, 235)
     note over Player, Peer: LEAVING A LOCATION
     Player->>Ctrl: OnEndMission
-    Ctrl->>Mesh: SendAll(NetworkLeaveMission(controllerId))
-    Mesh->>Peer: deliver LeaveMission (reliable)
+    Ctrl->>NAT: NetworkMissionLeft (over the campaign connection)
+    NAT->>Peer: MissionPeerLeft
     Ctrl->>Mesh: Stop()
     note right of Mesh: Stop() ⇒ DisconnectPeers():<br/>FlushReliableSends (drain queue ≤100ms)<br/>then DisconnectAll, poller.Stop, netManager.Stop
     Ctrl->>Ctrl: agentRegistry.Clear() + Dispose()
 
     alt graceful leave
-        Peer->>Peer: Handle_LeaveMission ⇒ MakeDead / FadeOut + RemoveNetworkControlledAgent
+        Peer->>Peer: Handle_PeerLeft ⇒ RemoveControllerParty<br/>(despawns and deregisters the agents)
     else ungraceful drop / timeout
-        Mesh-->>Peer: (no LeaveMission) connection times out
+        Mesh-->>Peer: (no MissionPeerLeft) connection times out
         Peer-->>Peer: OnPeerDisconnected ⇒ publish PeerDisconnected<br/>(AgentMovementHandler cleans up agent)
     end
     end
@@ -128,6 +128,6 @@ sequenceDiagram
   `AgentBuildData`'s ctor and `SpawnAgent` touch TaleWorlds engine statics that must run on the
   main thread, so the entire build+spawn happens inside a `GameLoopRunner.RunOnMainThread` closure.
 - **Leave reliability.** `FlushReliableSends` nudges the logic thread and waits (bounded to
-  100 ms) for each peer's reliable queue to drain, so the queued `NetworkLeaveMission` is
-  delivered before `DisconnectAll`. The `OnPeerDisconnected` / timeout path remains the fallback
+  100 ms) for each peer's reliable queue to drain before `DisconnectAll`. The leave itself goes through the campaign
+  server, which sends `MissionPeerLeft` to the other members. The `OnPeerDisconnected` / timeout path remains the fallback
   for ungraceful exits.

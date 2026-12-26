@@ -22,8 +22,8 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.Party;
 
 /// <summary>
-/// Confirming pending changes before a conversation calls <c>DoneLogic</c>. The player's locks must survive
-/// the reset so transfer all skips locked rows.
+/// Confirming pending changes before a conversation calls <c>DoneLogic</c>, and Coop's commit then runs
+/// <c>Reset(true)</c>. The player's locks must survive that reset so transfer all skips locked rows.
 /// </summary>
 public class PartyScreenLockResetTests : IDisposable
 {

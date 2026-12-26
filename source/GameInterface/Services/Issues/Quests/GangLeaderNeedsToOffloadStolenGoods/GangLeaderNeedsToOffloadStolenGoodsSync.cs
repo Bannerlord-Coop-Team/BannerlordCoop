@@ -12,7 +12,6 @@ internal sealed class GangLeaderNeedsToOffloadStolenGoodsSync : IAutoSync
     {
         if (!questFeatureFlag.IsEnabled) return;
 
-        // Queue after AutoSync's setter patch so the compiled accept cannot inline the unpatched IsVisible setter.
         GangLeaderNeedsToOffloadStolenGoodsHideoutRevealPatch.AddPatches(collector);
     }
 }

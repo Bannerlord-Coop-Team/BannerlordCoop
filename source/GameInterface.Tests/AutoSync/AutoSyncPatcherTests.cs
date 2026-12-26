@@ -27,7 +27,7 @@ namespace SetterInlining
 
     private static int setterPrefixCalls;
 
-    // Harmony recompiles Initialize when it patches it, and without the detour inlines the setter that has no patch yet.
+    // Patching Initialize makes the JIT compile it again, and without the detour the JIT inlines the setter that has no patch yet.
     [Fact]
     public void DetourSetters_SetterPatchRunsInAMethodPatchedEarlier()
     {
@@ -40,7 +40,7 @@ namespace SetterInlining
 
         try
         {
-            new AutoSyncPatcher(harmony, null, null, null, registry).DetourSetters();
+            new AutoSyncPatcher(harmony, autoSyncBuilder: null, dynamicHandler: null, serializableTypeMapper: null, registry).DetourSetters();
             harmony.Patch(initialize, prefix: new HarmonyMethod(typeof(AutoSyncPatcherTests), nameof(InitializePrefix)));
             harmony.Patch(
                 AccessTools.PropertySetter(battle, "Position"),

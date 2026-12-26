@@ -18,7 +18,7 @@ durations=${E2E_DURATIONS:-$repo_root/.github/e2e-test-durations.tsv}
 # Classes missing from the table (new tests) are estimated at this many seconds per test case.
 default_seconds=${E2E_DEFAULT_TEST_SECONDS:-1.0}
 # The shard's classes are split over this many test processes. They can share the Release output, because only
-# Debug builds write into it (the AutoSync export).
+# Debug builds write into it (AutoSyncConfiguration.ExportFiles).
 processes=${E2E_PROCESSES:-1}
 
 # Collect more aggressively without capping the live heap required by the fixtures.
@@ -95,6 +95,27 @@ summarize_groups() {
         }'
 }
 
+# Runs one test process with its own temp folder and tags its output: run_process <index> <test filter>.
+run_process() {
+    process_dir=$work_dir/p$1
+    mkdir -p "$process_dir/tmp"
+    # The pipeline's status is the tag loop's (sh has no pipefail), so the test exit code goes through a file.
+    {
+        status=0
+        # Per-test result lines (not ErrorsOnly): flake triage needs to reconstruct which tests ran,
+        # in what order, before a failure — an errors-only log makes that unrecoverable afterwards.
+        TMPDIR="$process_dir/tmp" "$dotnet_cmd" test "$test_dll" \
+            --settings "$run_settings" \
+            --filter "$2" \
+            --logger "console;verbosity=normal" \
+            -- RunConfiguration.TreatNoTestsAsError=true 2>&1 || status=$?
+        echo "$status" > "$process_dir/status"
+    } | while IFS= read -r line || [ -n "$line" ]; do
+        # Printed as it arrives: refresh-e2e-durations.sh times the classes by these lines and tells processes apart by tag.
+        printf '[p%d] %s\n' "$1" "$line"
+    done
+}
+
 "$dotnet_cmd" test "$test_dll" \
     --list-tests \
     --verbosity quiet 2>&1 \
@@ -165,7 +186,9 @@ if [ "$default_classes" -gt 0 ]; then
     awk -F "$tab" '$3 == "default" { print "  " $4 }' "$class_estimates"
 fi
 
-assigned_case_count=$(awk -F "$tab" -v i="$shard_index" '$1 == i { print $3 }' "$shard_plan")
+IFS="$tab" read -r _ estimated_seconds assigned_case_count _ <<EOF
+$(awk -F "$tab" -v i="$shard_index" '$1 == i' "$shard_plan")
+EOF
 if [ "$assigned_case_count" -eq 0 ]; then
     echo "shard $shard_index has no assigned E2E tests" >&2
     exit 1
@@ -176,9 +199,9 @@ if [ -r /proc/cpuinfo ]; then
     echo "runner cpu: $(awk -F ': ' '/^model name/ { print $2; exit }' /proc/cpuinfo), $(grep -c '^processor' /proc/cpuinfo) cores"
 fi
 
-estimated_seconds=$(awk -F "$tab" -v i="$shard_index" '$1 == i { print $2 }' "$shard_plan")
 echo "running E2E shard $shard_index/$shard_count with $assigned_case_count discovered test cases (~${estimated_seconds}s estimated)"
 
+# Splits this shard's classes over its test processes. cut drops the shard index, which leaves class estimate rows.
 awk -F "$tab" -v i="$shard_index" '$1 == i' "$shard_classes" | cut -f2- \
     | assign_classes "$processes" | summarize_groups "$processes" > "$process_plan"
 
@@ -189,24 +212,8 @@ awk -F "$tab" '
 
 process_index=0
 while [ "$process_index" -lt "$processes" ]; do
-    process_dir=$work_dir/p$process_index
     process_filter=$(awk -F "$tab" -v i="$process_index" '$1 == i { print $4 }' "$process_plan")
-    mkdir -p "$process_dir/tmp"
-    # The pipeline's status is the tag loop's (sh has no pipefail), so the test exit code goes through a file.
-    {
-        status=0
-        # Per-test result lines (not ErrorsOnly): flake triage needs to reconstruct which tests ran,
-        # in what order, before a failure — an errors-only log makes that unrecoverable afterwards.
-        TMPDIR="$process_dir/tmp" "$dotnet_cmd" test "$test_dll" \
-            --settings "$run_settings" \
-            --filter "$process_filter" \
-            --logger "console;verbosity=normal" \
-            -- RunConfiguration.TreatNoTestsAsError=true 2>&1 || status=$?
-        echo "$status" > "$process_dir/status"
-    } | while IFS= read -r line || [ -n "$line" ]; do
-        # Printed as it arrives: refresh-e2e-durations.sh times the classes by these lines and tells processes apart by tag.
-        printf '[p%d] %s\n' "$process_index" "$line"
-    done &
+    run_process "$process_index" "$process_filter" &
     process_index=$((process_index + 1))
 done
 
