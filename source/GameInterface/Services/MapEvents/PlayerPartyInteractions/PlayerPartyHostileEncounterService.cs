@@ -128,11 +128,9 @@ internal class PlayerPartyHostileEncounterService : IPlayerPartyHostileEncounter
             return null;
         }
 
-        if (objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId)) return mapEventId;
-
-        // Started cannot name a battle without an id, so none is sent and it ends here; a client may have it, but never opens it.
-        mapEvent.FinalizeEvent();
-        return null;
+        // A battle that failed to commit has no id and is already torn down. Finalizing it too would never return, because
+        // its sides still list parties that are no longer in it.
+        return objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId) ? mapEventId : null;
     }
 
     private bool TryStartHostileEncounterOnGameThread(string sessionId, string initiatorPartyId, string responderPartyId, bool responderSurrenders)

@@ -17,6 +17,9 @@ internal interface IPracticeBattleHealth
     /// <summary>Takes back the wounds a party got since it was recorded; does nothing for a party without a record.</summary>
     void GiveBack(PartyBase party);
 
+    /// <summary>Drops the record of a party whose practice battle failed to start.</summary>
+    void Forget(PartyBase party);
+
     /// <summary>Marks each loaded battle that holds a recorded party as practice again, because the save doesn't keep the mark.</summary>
     void MarkLoadedBattles();
 
@@ -82,6 +85,11 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
 
         // Last, so a failed restore keeps its record for the next load.
         Records.Remove(party.MobileParty.StringId);
+    }
+
+    public void Forget(PartyBase party)
+    {
+        if (party.MobileParty != null) Records.Remove(party.MobileParty.StringId);
     }
 
     public void MarkLoadedBattles()

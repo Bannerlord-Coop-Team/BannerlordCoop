@@ -76,6 +76,15 @@ internal static class MapEventInitializationPatches
         if (TryResolveServerBarrier(out var barrier)) barrier.CommitServer(mapEvent);
     }
 
+    [HarmonyPatch(typeof(MapEventManager), nameof(MapEventManager.OnMapEventCreated))]
+    [HarmonyFinalizer]
+    [HarmonyPriority(Priority.First)]
+    private static Exception Finalizer_MapEventCreated(MapEvent mapEvent, Exception __exception)
+    {
+        if (__exception != null && TryResolveServerBarrier(out var barrier)) barrier.AbortServer(mapEvent);
+        return __exception;
+    }
+
     internal static bool TryResolveServerBarrier(out IMapEventInitializationBarrier barrier)
     {
         barrier = null;

@@ -1088,19 +1088,13 @@ internal class PlayerPartyInteractionHandler : IHandler
         var outcome = new PlayerPartyInteractionOutcome(session, outcomeType, actorPartyId);
         var applied = outcomeHandler.Handle(outcome, out var tradeRefusedReason);
         var finalOutcomeType = applied ? outcomeType : GetFailedOutcome(outcomeType, session.Proposal);
-        // The practice battle exists and is marked before anyone hears the answer, or the answer is that it is unavailable.
-        string practiceMapEventId = null;
-        if (finalOutcomeType == PlayerPartyInteractionOutcomeType.PracticeBattleAccepted &&
-            !hostileEncounterService.TryPreparePracticeBattle(
-                session.SessionId, session.InitiatorPartyId, session.ResponderPartyId, out practiceMapEventId))
-            finalOutcomeType = PlayerPartyInteractionOutcomeType.PracticeBattleUnavailable;
+        if (finalOutcomeType == PlayerPartyInteractionOutcomeType.PracticeBattleAccepted)
+        {
+            StartPracticeBattle(session);
+            return;
+        }
 
-        network.SendAll(new NetworkPlayerPartyInteractionEnded(
-            session.SessionId,
-            session.InitiatorPartyId,
-            session.ResponderPartyId,
-            finalOutcomeType,
-            tradeRefusedReason));
+        SendEnded(session, finalOutcomeType, tradeRefusedReason);
 
         if (finalOutcomeType == PlayerPartyInteractionOutcomeType.HostileDemandAccepted ||
             finalOutcomeType == PlayerPartyInteractionOutcomeType.HostileDemandYielded)
@@ -1111,12 +1105,38 @@ internal class PlayerPartyInteractionHandler : IHandler
                 session.ResponderPartyId,
                 finalOutcomeType == PlayerPartyInteractionOutcomeType.HostileDemandYielded);
         }
-
-        // Started follows the outcome, as for a hostile encounter.
-        if (practiceMapEventId != null)
-            hostileEncounterService.SendPracticeBattleStarted(
-                session.SessionId, session.InitiatorPartyId, session.ResponderPartyId, practiceMapEventId);
     }
+
+    // Creates the battle before the outcome is sent, so a failed start is reported as unavailable.
+    private void StartPracticeBattle(PlayerPartyInteractionSession session)
+    {
+        string mapEventId = null;
+        try
+        {
+            hostileEncounterService.TryPreparePracticeBattle(
+                session.SessionId, session.InitiatorPartyId, session.ResponderPartyId, out mapEventId);
+        }
+        finally
+        {
+            // Also after an exception, because the session is gone and both players still wait in the talk.
+            SendEnded(session, mapEventId != null
+                ? PlayerPartyInteractionOutcomeType.PracticeBattleAccepted
+                : PlayerPartyInteractionOutcomeType.PracticeBattleUnavailable);
+        }
+
+        if (mapEventId != null)
+            hostileEncounterService.SendPracticeBattleStarted(
+                session.SessionId, session.InitiatorPartyId, session.ResponderPartyId, mapEventId);
+    }
+
+    private void SendEnded(PlayerPartyInteractionSession session, PlayerPartyInteractionOutcomeType outcomeType,
+        PlayerPartyTradeRefusedReason tradeRefusedReason = PlayerPartyTradeRefusedReason.None)
+        => network.SendAll(new NetworkPlayerPartyInteractionEnded(
+            session.SessionId,
+            session.InitiatorPartyId,
+            session.ResponderPartyId,
+            outcomeType,
+            tradeRefusedReason));
 
     // Outcomes after which the server tries to open a battle between the two players: a demand's battle is created after
     // the outcome is sent, a practice battle's before it.

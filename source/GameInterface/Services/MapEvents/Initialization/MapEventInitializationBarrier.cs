@@ -59,6 +59,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
     private readonly ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer;
     private readonly IPlayerEncounterCleanup playerEncounterCleanup;
     private readonly IPracticeBattleRegistry practiceBattles;
+    private readonly IPracticeBattleHealth practiceBattleHealth;
     private readonly Dictionary<MapEvent, State> states = new Dictionary<MapEvent, State>();
     private HashSet<PartyBase> pendingParties = new HashSet<PartyBase>();
     private DeferredEncounterCleanup deferredEncounterCleanup;
@@ -71,6 +72,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer,
         IPlayerEncounterCleanup playerEncounterCleanup,
         IPracticeBattleRegistry practiceBattles,
+        IPracticeBattleHealth practiceBattleHealth,
         ISendCoalescer coalescer = null)
     {
         this.messageBroker = messageBroker;
@@ -80,6 +82,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         this.siegeEventGraphSynchronizer = siegeEventGraphSynchronizer;
         this.playerEncounterCleanup = playerEncounterCleanup;
         this.practiceBattles = practiceBattles;
+        this.practiceBattleHealth = practiceBattleHealth;
         messageBroker.Subscribe<NetworkMapEventPartyPending>(HandlePendingParty);
         messageBroker.Subscribe<NetworkMapEventInitialized>(HandleCommit);
         messageBroker.Subscribe<CampaignTick>(Handle_CampaignTick);
@@ -204,6 +207,9 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         Logger.Error("Aborting MapEvent {MapEventId}: destroying its graph on the server and every notified client",
             objectManager.TryGetId(mapEvent, out var id) ? id : "<unregistered>");
         DestroyGraph(mapEvent);
+        // Its parties are let go without leaving it, and only leaving ends their records.
+        if (practiceBattles.IsPractice(mapEvent))
+            foreach (var mapEventParty in state.Owned.OfType<MapEventParty>()) practiceBattleHealth.Forget(mapEventParty.Party);
         if (notified) network.SendAll(new NetworkMapEventInitialized(handle, true));
     }
 

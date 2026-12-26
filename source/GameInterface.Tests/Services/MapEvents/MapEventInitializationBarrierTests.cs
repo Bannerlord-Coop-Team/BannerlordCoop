@@ -3,6 +3,7 @@ using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Util;
+using GameInterface.CoopSessionData;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.ObjectManager;
@@ -160,13 +161,15 @@ public class MapEventInitializationBarrierTests
         objectManager.Setup(manager => manager.TryGetIdWithLogging(mapEvent, out mapEventId)).Returns(true);
         objectManager.Setup(manager => manager.TryGetIdWithLogging(party, out partyId)).Returns(true);
 
+        var practiceBattles = new PracticeBattleRegistry();
         return new MapEventInitializationBarrier(
             new Mock<IMessageBroker>().Object,
             new Mock<INetwork>().Object,
             objectManager.Object,
             new StubSiegeEventGraphSynchronizer(),
             new StubPlayerEncounterCleanup(),
-            new PracticeBattleRegistry(),
+            practiceBattles,
+            new PracticeBattleHealth(new Mock<ICoopSessionProvider>().Object, practiceBattles),
             new SendCoalescer());
     }
 

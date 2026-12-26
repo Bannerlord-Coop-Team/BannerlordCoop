@@ -1,0 +1,107 @@
+using GameInterface.CoopSessionData;
+using GameInterface.Services.MapEvents.Initialization;
+using GameInterface.Services.MapEvents.Messages.Conversation;
+using GameInterface.Services.MapEvents.PlayerPartyInteractions;
+using GameInterface.Services.ObjectManager;
+using HarmonyLib;
+using System.Reflection;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
+
+namespace E2E.Tests.Services.MapEvents;
+
+// Both players accepted, but creating their battle fails partway.
+public partial class PlayerPartyPracticeTests
+{
+    public enum FailedStep { StartListenerThrows, CommitThrows, CommitIsAborted }
+
+    [Theory]
+    [InlineData(FailedStep.StartListenerThrows)]
+    [InlineData(FailedStep.CommitThrows)]
+    [InlineData(FailedStep.CommitIsAborted)]
+    public void PracticeBattle_ThatFailsWhileItStarts_TellsBothPlayers_AndLeavesNothingBehind(FailedStep step)
+    {
+        var (client1, client2, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
+        AssignDistinctClans(initiatorPartyId, responderPartyId);
+        var players = (InitiatorId: GetMobilePartyId(Server, initiatorPartyId), ResponderId: GetMobilePartyId(Server, responderPartyId));
+        var followerId = AttachAiFollower(players.ResponderId);
+        RequestInteraction(client1, initiatorPartyId, responderPartyId);
+        var sessionId = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionStarted>().Single().SessionId;
+        SubmitOption(client1, sessionId, initiatorPartyId, PlayerPartyInteractionOption.PracticeBattle);
+        Server.NetworkSentMessages.Clear();
+
+        using (new FailingStart(step))
+        {
+            SubmitOption(client2, sessionId, responderPartyId, PlayerPartyInteractionOption.AcceptProposal, MapEventDisabledMethods);
+            Assert.True(FailingStart.ReachedStep);
+            Assert.False(FailingStart.EndedForever, "Ending the failed battle never returns, so the server freezes.");
+        }
+        PumpServerAndClients();
+
+        AssertPracticeBattleUnavailable(sessionId, initiatorPartyId, responderPartyId, client1, client2);
+        Server.Call(() =>
+        {
+            Assert.Null(Server.GetRegisteredObject<MobileParty>(followerId).MapEvent);
+            Assert.Empty(Campaign.Current.MapEventManager.MapEvents);
+            Assert.Empty(Server.Resolve<ICoopSessionProvider>().CoopSession.PracticeBattleData.PartyHealth);
+        });
+        // Nothing of the failed start is in the way of the next one.
+        StartPracticeBattle(players);
+    }
+
+    /// <summary>Makes the server fail one step of creating a battle, and stops an end that would go on forever.</summary>
+    private sealed class FailingStart : IDisposable
+    {
+        private const int FarMorePartiesThanTheBattleHas = 100;
+
+        private static FailedStep failedStep;
+        private static int endedParties;
+
+        private readonly Harmony harmony = new($"failing-practice-start-{Guid.NewGuid()}");
+
+        public static bool ReachedStep { get; private set; }
+        public static bool EndedForever => endedParties >= FarMorePartiesThanTheBattleHas;
+
+        public FailingStart(FailedStep step)
+        {
+            failedStep = step;
+            endedParties = 0;
+            ReachedStep = false;
+            Patch(AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnMapEventStarted)), nameof(FailStart));
+            Patch(AccessTools.Method(typeof(MapEventInitializationBarrier), nameof(MapEventInitializationBarrier.CommitServer)), nameof(FailCommit));
+            Patch(AccessTools.Method(typeof(MapEventSide), nameof(MapEventSide.HandleMapEventEndForPartyInternal)), nameof(StopEndlessEnd));
+        }
+
+        public void Dispose() => harmony.UnpatchAll(harmony.Id);
+
+        private void Patch(MethodInfo method, string prefix)
+            => harmony.Patch(method, prefix: new HarmonyMethod(typeof(FailingStart), prefix) { priority = Priority.First });
+
+        private static void FailStart()
+        {
+            if (failedStep == FailedStep.StartListenerThrows) Throw();
+        }
+
+        private static void FailCommit(MapEvent mapEvent, IObjectManager ___objectManager)
+        {
+            if (failedStep == FailedStep.CommitThrows) Throw();
+            if (failedStep != FailedStep.CommitIsAborted) return;
+
+            // The real commit aborts a battle whose component it can't name.
+            ReachedStep = true;
+            ___objectManager.Remove(mapEvent.Component);
+        }
+
+        private static void StopEndlessEnd()
+        {
+            if (++endedParties >= FarMorePartiesThanTheBattleHas) throw new InvalidOperationException("The battle's end goes on forever.");
+        }
+
+        private static void Throw()
+        {
+            ReachedStep = true;
+            throw new InvalidOperationException("Test failure while the battle starts.");
+        }
+    }
+}
