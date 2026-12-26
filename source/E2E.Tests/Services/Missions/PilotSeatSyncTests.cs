@@ -19,11 +19,15 @@ using TaleWorlds.Engine;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Missions;
 
-public partial class ActionEquipmentSyncTests
+/// <summary>Checks pilot seat occupancy, deferred attachment and authority changes.</summary>
+public class PilotSeatSyncTests : ActionEquipmentTestBase
 {
+    public PilotSeatSyncTests(ITestOutputHelper output) : base(output) { }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
