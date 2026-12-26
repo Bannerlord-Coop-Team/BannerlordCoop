@@ -20,6 +20,8 @@ public sealed class DeploymentEnvironment : IDeploymentEnvironment
                 string name;
                 try { name = process.ProcessName; }
                 catch (InvalidOperationException) { continue; }
+                // The Control Plane shares the name prefix but never uses the game install.
+                if (name.StartsWith("BannerlordCoop.ControlPlane", StringComparison.OrdinalIgnoreCase)) continue;
                 if (name.StartsWith("Bannerlord", StringComparison.OrdinalIgnoreCase) ||
                     name.Equals("DedicatedServer", StringComparison.OrdinalIgnoreCase) ||
                     name.Equals("ServerConsole", StringComparison.OrdinalIgnoreCase))

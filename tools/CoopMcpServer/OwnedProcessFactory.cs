@@ -26,7 +26,14 @@ public sealed class OwnedProcessFactory : IOwnedProcessFactory
             limits.Basic.LimitFlags = 0x2000; // Kill descendants on ownership-handle close; breakaway is not allowed.
             if (!Native.SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf<Native.ExtendedLimits>()))
                 throw new Win32Exception();
-            var startup = new Native.StartupInfo { Size = Marshal.SizeOf<Native.StartupInfo>() };
+            // Show the first window without activating it. An activated game window recentres the cursor every frame in a
+            // mission, even behind other windows, because the engine only checks its own thread's focus.
+            var startup = new Native.StartupInfo
+            {
+                Size = Marshal.SizeOf<Native.StartupInfo>(),
+                Flags = 0x1, // STARTF_USESHOWWINDOW
+                ShowWindow = 4, // SW_SHOWNOACTIVATE
+            };
             string command = QuoteArgument(startInfo.FileName) + " " + string.Join(" ", startInfo.ArgumentList.Select(QuoteArgument));
             if (!Native.CreateProcess(startInfo.FileName, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero, false,
                 0x4, IntPtr.Zero, startInfo.WorkingDirectory, ref startup, out created))
