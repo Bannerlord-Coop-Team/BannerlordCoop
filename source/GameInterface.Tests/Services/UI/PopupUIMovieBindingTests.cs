@@ -1,5 +1,6 @@
 using GameInterface.Services.UI.Credits;
 using GameInterface.Services.UI.Donate;
+using GameInterface.Services.UI.HostingOptions;
 using GameInterface.Services.UI.JoinCancel;
 using System;
 using System.IO;
@@ -22,6 +23,7 @@ public class PopupUIMovieBindingTests
     {
         { "DonatePopupUIMovie.xml", typeof(DonatePopupVM) },
         { "CreditsPopupUIMovie.xml", typeof(CreditsPopupVM) },
+        { "HostingOptionsPopupUIMovie.xml", typeof(HostingOptionsPopupVM) },
         { "CoopJoinCancelOverlay.xml", typeof(JoinCancelVM) },
     };
 

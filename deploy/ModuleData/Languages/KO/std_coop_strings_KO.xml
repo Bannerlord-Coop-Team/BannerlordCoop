@@ -445,6 +445,15 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_host_visibility_public" text="공개" /> <!-- Public -->
     <string id="str_coop_host_visibility_public_hint" text="모든 사람에게 서버 검색 목록에 표시됩니다." /> <!-- Listed in Server Discovery for everyone. -->
     <string id="str_coop_host_visibility_title" text="서버 공개 범위" /> <!-- Server visibility -->
+    <string id="str_coop_hosting_dedicated_body" text="게임과 별도로 서버를 직접 실행하여 더 나은 성능과 안정성을 얻습니다." /> <!-- Run the server yourself, separately from the game, for better performance and stability. -->
+    <string id="str_coop_hosting_dedicated_button" text="서버 다운로드" /> <!-- Download Server -->
+    <string id="str_coop_hosting_dedicated_title" text="전용 서버" /> <!-- Dedicated Server -->
+    <string id="str_coop_hosting_do_not_show_again" text="다시 표시하지 않음. '{MENU_BUTTON}' 선택 시 바로 게임 내 호스팅으로 이동합니다." /> <!-- Do not show this again. {MENU_BUTTON} will go straight to in-game hosting. -->
+    <string id="str_coop_hosting_in_game_body" text="PC에서 게임을 하나 더 실행합니다. 메모리를 더 많이 사용하며 렉이나 충돌을 일으킬 수 있습니다." /> <!-- Runs a second copy of the game on your PC. This uses more memory and can cause lag or crashes. -->
+    <string id="str_coop_hosting_in_game_button" text="게임으로 호스팅" /> <!-- Use Game as Host -->
+    <string id="str_coop_hosting_in_game_title" text="게임 내 호스팅 (권장하지 않음)" /> <!-- In-Game Hosting (not recommended) -->
+    <string id="str_coop_hosting_rental_body" text="서버를 대여하여 운영합니다. PC가 꺼져 있어도 친구들이 플레이할 수 있습니다." /> <!-- Rent a server to run. Friends can play even when your PC is off. -->
+    <string id="str_coop_hosting_rental_title" text="서버 대여" /> <!-- Server Rental -->
     <string id="str_coop_in_clan" text="클랜 소속" /> <!-- In Clan -->
     <string id="str_coop_interaction_accept" text="수락하겠소." /> <!-- I accept. -->
     <string id="str_coop_interaction_accept_terms" text="이 조건을 받아들이겠소." /> <!-- I accept these terms. -->
@@ -547,6 +556,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_menu_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_menu_donate" text="후원하기" /> <!-- Donate -->
     <string id="str_coop_menu_host_sandbox" text="협동 샌드박스 호스팅" /> <!-- Host Co-op Sandbox -->
+    <string id="str_coop_menu_hosting_options" text="서버 호스팅" /> <!-- Host a Server -->
     <string id="str_coop_menu_invite_overlay_unavailable" text="Steam 오버레이를 사용할 수 없습니다. 친구가 Steam 친구 목록에서 당신을 우클릭하고 게임 참가를 선택할 수 있습니다" /> <!-- Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game -->
     <string id="str_coop_menu_join_community" text="커뮤니티 참여" /> <!-- Join the Community -->
     <string id="str_coop_menu_join_sandbox" text="협동 샌드박스 참여" /> <!-- Join Co-op Sandbox -->
@@ -588,6 +598,7 @@ Continue at your own risk. -->
     <string id="str_coop_options_player_list_key_description" text="캠페인 지도에서 플레이어 목록을 켜거나 끕니다." /> <!-- Toggle the player list on the campaign map. -->
     <string id="str_coop_options_player_list_key_extra" text="다른 조작에 사용되지 않는 키를 선택하십시오. 기본값: O." /> <!-- Choose a key not used by another control. Default: O. -->
     <string id="str_coop_options_show_bug_report_button" text="버그 신고 메뉴 항목 표시" /> <!-- Show bug report menu option -->
+    <string id="str_coop_options_show_hosting_popup" text="'{MENU_BUTTON}' 팝업 표시" /> <!-- Show {MENU_BUTTON} popup -->
     <string id="str_coop_options_show_map_time" text="임무 중 지도 시간 표시" /> <!-- Show Map Time in Missions -->
     <string id="str_coop_options_show_player_chat" text="플레이어 채팅 표시" /> <!-- Show Player Chat -->
     <string id="str_coop_options_tab_bug_report" text="버그 신고" /> <!-- Bug Report -->

@@ -445,6 +445,15 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_host_visibility_public" text="Público" /> <!-- Public -->
     <string id="str_coop_host_visibility_public_hint" text="Listado na Busca de Servidores para todos." /> <!-- Listed in Server Discovery for everyone. -->
     <string id="str_coop_host_visibility_title" text="Visibilidade do servidor" /> <!-- Server visibility -->
+    <string id="str_coop_hosting_dedicated_body" text="Execute o servidor você mesmo, separado do jogo, para ter melhor desempenho e estabilidade." /> <!-- Run the server yourself, separately from the game, for better performance and stability. -->
+    <string id="str_coop_hosting_dedicated_button" text="Baixar Servidor" /> <!-- Download Server -->
+    <string id="str_coop_hosting_dedicated_title" text="Servidor Dedicado" /> <!-- Dedicated Server -->
+    <string id="str_coop_hosting_do_not_show_again" text="Não mostrar novamente. '{MENU_BUTTON}' irá direto para a hospedagem no jogo." /> <!-- Do not show this again. {MENU_BUTTON} will go straight to in-game hosting. -->
+    <string id="str_coop_hosting_in_game_body" text="Executa uma segunda cópia do jogo no seu PC. Isso consome mais memória e pode causar lentidão ou travamentos." /> <!-- Runs a second copy of the game on your PC. This uses more memory and can cause lag or crashes. -->
+    <string id="str_coop_hosting_in_game_button" text="Usar o Jogo como Host" /> <!-- Use Game as Host -->
+    <string id="str_coop_hosting_in_game_title" text="Hospedagem no Jogo (não recomendada)" /> <!-- In-Game Hosting (not recommended) -->
+    <string id="str_coop_hosting_rental_body" text="Alugue um servidor para jogar. Seus amigos podem jogar mesmo com o seu PC desligado." /> <!-- Rent a server to run. Friends can play even when your PC is off. -->
+    <string id="str_coop_hosting_rental_title" text="Aluguel de Servidor" /> <!-- Server Rental -->
     <string id="str_coop_in_clan" text="No Clã" /> <!-- In Clan -->
     <string id="str_coop_interaction_accept" text="Eu aceito." /> <!-- I accept. -->
     <string id="str_coop_interaction_accept_terms" text="Aceito estes termos." /> <!-- I accept these terms. -->
@@ -547,6 +556,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_menu_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_menu_donate" text="Doar" /> <!-- Donate -->
     <string id="str_coop_menu_host_sandbox" text="Hospedar Mundo Aberto Co-op" /> <!-- Host Co-op Sandbox -->
+    <string id="str_coop_menu_hosting_options" text="Hospedar um Servidor" /> <!-- Host a Server -->
     <string id="str_coop_menu_invite_overlay_unavailable" text="Sobreposição do Steam indisponível; amigos podem clicar com o botão direito em você na lista de amigos do Steam e escolher Entrar no jogo" /> <!-- Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game -->
     <string id="str_coop_menu_join_community" text="Junte-se à Comunidade" /> <!-- Join the Community -->
     <string id="str_coop_menu_join_sandbox" text="Entrar no Mundo Aberto Co-op" /> <!-- Join Co-op Sandbox -->
@@ -588,6 +598,7 @@ Continue at your own risk. -->
     <string id="str_coop_options_player_list_key_description" text="Mostra ou oculta a lista de jogadores no mapa da campanha." /> <!-- Toggle the player list on the campaign map. -->
     <string id="str_coop_options_player_list_key_extra" text="Escolha uma tecla não usada por outro controle. Padrão: O." /> <!-- Choose a key not used by another control. Default: O. -->
     <string id="str_coop_options_show_bug_report_button" text="Mostrar opção de relatório de bug no menu" /> <!-- Show bug report menu option -->
+    <string id="str_coop_options_show_hosting_popup" text="Mostrar janela '{MENU_BUTTON}'" /> <!-- Show {MENU_BUTTON} popup -->
     <string id="str_coop_options_show_map_time" text="Mostrar Tempo do Mapa nas Missões" /> <!-- Show Map Time in Missions -->
     <string id="str_coop_options_show_player_chat" text="Mostrar Chat de Jogadores" /> <!-- Show Player Chat -->
     <string id="str_coop_options_tab_bug_report" text="Relatório de Bug" /> <!-- Bug Report -->

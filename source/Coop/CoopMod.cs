@@ -15,7 +15,6 @@ using Coop.Lib.NoHarmony;
 #if DEBUG
 using Coop.LiveTesting;
 #endif
-using Coop.UI.LoadGameUI;
 using GameInterface.Localization;
 using GameInterface;
 using GameInterface.Services.Addons;
@@ -30,6 +29,7 @@ using GameInterface.Services.UI;
 using GameInterface.Services.UI.BugReporting;
 using GameInterface.Services.UI.CoopOptions;
 using GameInterface.Services.UI.CrashReporting;
+using GameInterface.Services.UI.HostingOptions;
 using GameInterface.Services.UI.MainMenuNotices;
 using GameInterface.Utils;
 using HarmonyLib;
@@ -63,7 +63,9 @@ namespace Coop
     {
         public static UpdateableList Updateables => UpdateablesHolder.List;
 
+#if DEBUG
         private static TextObject HostSandboxText => new TextObject("{=str_coop_menu_host_sandbox}Host Co-op Sandbox");
+#endif
 
         // Kept out of CoopMod's type initializer, which runs before the constructor's check for a foreign Common.dll
         private static class UpdateablesHolder
@@ -583,14 +585,9 @@ namespace Coop
 #else
             CoopCampaign = new InitialStateOption(
                     "CoOp Campaign",
-                    HostSandboxText,
+                    CoopMenuTexts.HostingOptions,
                     9990,
-                    () =>
-                    {
-                        ScreenManager.PushScreen(
-                            ViewCreatorManager.CreateScreenView<CoopLoadScreen>(
-                                new object[] { }));
-                    },
+                    HostingOptionsPopupOverlay.ShowOrHost,
                     () => { return (false, new TextObject("")); }
                 );
 #endif

@@ -10,6 +10,7 @@ namespace GameInterface.Localization;
 public static class SharedTexts
 {
     public static TextObject Cancel => new TextObject("{=3CpNUnVl}Cancel");
+    public static TextObject Back => new TextObject("{=E1OwmQFb}Back");
     public static TextObject Join => new TextObject("{=es0Y3Bxc}Join");
     public static TextObject Allow => new TextObject("{=str_coop_common_allow}Allow");
     public static TextObject Close => new TextObject("{=yQtzabbe}Close");

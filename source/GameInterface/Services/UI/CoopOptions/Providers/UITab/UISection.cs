@@ -34,6 +34,7 @@ public sealed class UISection : CoopOptionsSectionVM, ICoopKeybindingSection
     [DataSourceProperty] public BugReportSection BugReport { get; }
     [DataSourceProperty] public ChatSection Chat { get; }
     [DataSourceProperty] public MapTimeSection MapTime { get; }
+    [DataSourceProperty] public HostingOptionsSection Hosting { get; }
     [DataSourceProperty] public PlayerNameplatesSection Nameplates { get; }
     [DataSourceProperty] public KillFeedSection KillFeed { get; }
 
@@ -57,6 +58,7 @@ public sealed class UISection : CoopOptionsSectionVM, ICoopKeybindingSection
         BugReport = new BugReportSection(BugReportOptionsTabProvider.GetShowBugReportButtonOrDefault(options), messageBroker);
         Chat = new ChatSection(ChatOptionsTabProvider.GetShowChatOrDefault(options), messageBroker);
         MapTime = new MapTimeSection(MapTimeOptionsTabProvider.GetShowMapTimeInMissionsOrDefault(options));
+        Hosting = new HostingOptionsSection(!HostingOptionsPreference.IsSkipped(options));
         Nameplates = new PlayerNameplatesSection(PlayerNameplatesOptionsTabProvider.GetDisplayModeOrDefault(options), messageBroker);
         KillFeed = new KillFeedSection(KillFeedOptionsTabProvider.GetKillFeedColorOrDefault(options), messageBroker);
     }
@@ -68,6 +70,7 @@ public sealed class UISection : CoopOptionsSectionVM, ICoopKeybindingSection
         BugReport.Apply(BugReportOptionsTabProvider.TabId, options);
         Chat.Apply(ChatOptionsTabProvider.TabId, options);
         MapTime.Apply(MapTimeOptionsTabProvider.TabId, options);
+        Hosting.Apply(HostingOptionsPreference.TabId, options);
         KillFeed.Apply(KillFeedOptionsTabProvider.TabId, options);
         if (!NameplatesAvailable) return;
         Nameplates.Apply(PlayerNameplatesOptionsTabProvider.TabId, options);
@@ -81,6 +84,7 @@ public sealed class UISection : CoopOptionsSectionVM, ICoopKeybindingSection
         BugReport.AfterApply();
         Chat.AfterApply();
         MapTime.AfterApply();
+        Hosting.AfterApply();
         KillFeed.AfterApply();
         if (!NameplatesAvailable) return;
         Nameplates.AfterApply();
@@ -94,6 +98,7 @@ public sealed class UISection : CoopOptionsSectionVM, ICoopKeybindingSection
         BugReport.OnFinalize();
         Chat.OnFinalize();
         MapTime.OnFinalize();
+        Hosting.OnFinalize();
         Nameplates.OnFinalize();
         KillFeed.OnFinalize();
         base.OnFinalize();

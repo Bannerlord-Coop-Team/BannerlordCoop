@@ -445,6 +445,15 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_host_visibility_public" text="公開" /> <!-- Public -->
     <string id="str_coop_host_visibility_public_hint" text="すべてのユーザーのサーバー検索に表示されます。" /> <!-- Listed in Server Discovery for everyone. -->
     <string id="str_coop_host_visibility_title" text="サーバーの公開設定" /> <!-- Server visibility -->
+    <string id="str_coop_hosting_dedicated_body" text="ゲームとは別にサーバーを自分で実行し、パフォーマンスと安定性を高めます。" /> <!-- Run the server yourself, separately from the game, for better performance and stability. -->
+    <string id="str_coop_hosting_dedicated_button" text="サーバーをダウンロード" /> <!-- Download Server -->
+    <string id="str_coop_hosting_dedicated_title" text="専用サーバー" /> <!-- Dedicated Server -->
+    <string id="str_coop_hosting_do_not_show_again" text="二度と表示しない。「{MENU_BUTTON}」を選ぶと、直接ゲーム内ホストに進みます。" /> <!-- Do not show this again. {MENU_BUTTON} will go straight to in-game hosting. -->
+    <string id="str_coop_hosting_in_game_body" text="お使いのPCでゲームをもう1つ実行します。メモリの使用量が増え、ラグやクラッシュの原因になることがあります。" /> <!-- Runs a second copy of the game on your PC. This uses more memory and can cause lag or crashes. -->
+    <string id="str_coop_hosting_in_game_button" text="ゲームでホストする" /> <!-- Use Game as Host -->
+    <string id="str_coop_hosting_in_game_title" text="ゲーム内ホスト（非推奨）" /> <!-- In-Game Hosting (not recommended) -->
+    <string id="str_coop_hosting_rental_body" text="サーバーをレンタルして運用します。あなたのPCの電源が切れていても、フレンドはプレイできます。" /> <!-- Rent a server to run. Friends can play even when your PC is off. -->
+    <string id="str_coop_hosting_rental_title" text="サーバーレンタル" /> <!-- Server Rental -->
     <string id="str_coop_in_clan" text="クランに所属" /> <!-- In Clan -->
     <string id="str_coop_interaction_accept" text="受け入れよう。" /> <!-- I accept. -->
     <string id="str_coop_interaction_accept_terms" text="その条件を受け入れよう。" /> <!-- I accept these terms. -->
@@ -547,6 +556,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_menu_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_menu_donate" text="寄付" /> <!-- Donate -->
     <string id="str_coop_menu_host_sandbox" text="協力プレイのサンドボックスをホスト" /> <!-- Host Co-op Sandbox -->
+    <string id="str_coop_menu_hosting_options" text="サーバーをホスト" /> <!-- Host a Server -->
     <string id="str_coop_menu_invite_overlay_unavailable" text="Steamオーバーレイを利用できません。フレンドはSteamのフレンドリストであなたを右クリックし、「ゲームに参加」を選択できます" /> <!-- Steam overlay unavailable; friends can right-click you in the Steam friends list and choose Join Game -->
     <string id="str_coop_menu_join_community" text="コミュニティに参加" /> <!-- Join the Community -->
     <string id="str_coop_menu_join_sandbox" text="協力プレイのサンドボックスに参加" /> <!-- Join Co-op Sandbox -->
@@ -588,6 +598,7 @@ Continue at your own risk. -->
     <string id="str_coop_options_player_list_key_description" text="キャンペーンマップ上のプレイヤーリストの表示を切り替えます。" /> <!-- Toggle the player list on the campaign map. -->
     <string id="str_coop_options_player_list_key_extra" text="他の操作に使われていないキーを選択してください。デフォルト：O" /> <!-- Choose a key not used by another control. Default: O. -->
     <string id="str_coop_options_show_bug_report_button" text="バグレポートのメニュー項目を表示" /> <!-- Show bug report menu option -->
+    <string id="str_coop_options_show_hosting_popup" text="「{MENU_BUTTON}」ポップアップを表示" /> <!-- Show {MENU_BUTTON} popup -->
     <string id="str_coop_options_show_map_time" text="ミッション中にマップ時間を表示" /> <!-- Show Map Time in Missions -->
     <string id="str_coop_options_show_player_chat" text="プレイヤーチャットを表示" /> <!-- Show Player Chat -->
     <string id="str_coop_options_tab_bug_report" text="バグレポート" /> <!-- Bug Report -->

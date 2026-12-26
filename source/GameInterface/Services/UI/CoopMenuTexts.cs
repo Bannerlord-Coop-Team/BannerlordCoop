@@ -8,6 +8,7 @@ namespace GameInterface.Services.UI;
 public static class CoopMenuTexts
 {
     public static TextObject JoinSandbox => new TextObject("{=str_coop_menu_join_sandbox}Join Co-op Sandbox");
+    public static TextObject HostingOptions => new TextObject("{=str_coop_menu_hosting_options}Host a Server");
     public static TextObject Discord => new TextObject("{=str_coop_menu_discord}Discord");
     public static TextObject Donate => new TextObject("{=str_coop_menu_donate}Donate");
     public static TextObject JoinCommunity => new TextObject("{=str_coop_menu_join_community}Join the Community");
