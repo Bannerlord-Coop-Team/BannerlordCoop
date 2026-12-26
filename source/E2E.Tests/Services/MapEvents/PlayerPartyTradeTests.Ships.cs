@@ -20,8 +20,8 @@ using TaleWorlds.Localization;
 
 namespace E2E.Tests.Services.MapEvents;
 
-// Ship trades between players. Shares the party and trade setup of PlayerPartyInteractionFlowTests.
-public partial class PlayerPartyInteractionFlowTests
+// Ship trades between players.
+public partial class PlayerPartyTradeTests
 {
     [Fact]
     public void ShipTrade_Accepted_MovesTheShipAnchorsItAtTheNearestPortAndRedrawsBothFleets()

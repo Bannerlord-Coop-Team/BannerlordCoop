@@ -19,7 +19,6 @@ public interface ICoopMissionComponent
     IShieldDamageHandler ShieldDamageHandler { get; }
     ICombatHitPresentationHandler CombatHitPresentationHandler { get; }
     IAgentDeathHandler AgentDeathHandler { get; }
-    //INetworkMissileRegistry NetworkMissileRegistry { get; }
     IBattleBenchmarkRecorder BattleBenchmark { get; }
 }
 
@@ -46,7 +45,6 @@ public class CoopMissionComponent : ICoopMissionComponent
 
     public IBattleBenchmarkRecorder BattleBenchmark { get; }
 
-    //public INetworkMissileRegistry NetworkMissileRegistry { get; }
 
     public CoopMissionComponent(
         INetworkAgentRegistry agentRegistry,
@@ -60,7 +58,6 @@ public class CoopMissionComponent : ICoopMissionComponent
         IShieldDamageHandler shieldDamageHandler,
         ICombatHitPresentationHandler combatHitPresentationHandler,
         IAgentDeathHandler agentDeathHandler,
-        //INetworkMissileRegistry networkMissileRegistry
         IBattleBenchmarkRecorder battleBenchmark
         )
     {
@@ -75,7 +72,6 @@ public class CoopMissionComponent : ICoopMissionComponent
         ShieldDamageHandler = shieldDamageHandler;
         CombatHitPresentationHandler = combatHitPresentationHandler;
         AgentDeathHandler = agentDeathHandler;
-        //NetworkMissileRegistry = networkMissileRegistry;
         BattleBenchmark = battleBenchmark;
     }
 }

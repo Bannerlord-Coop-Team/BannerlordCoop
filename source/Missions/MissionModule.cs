@@ -56,6 +56,7 @@ public class MissionModule : Module
     internal const string WeaponPickupPatchCategory = "CoopWeaponPickupPatches";
     internal const string StationUsePatchCategory = "CoopStationUsePatches";
     internal const string HideoutPatchCategory = "CoopHideoutPatches";
+    internal const string PuppetDeathPatchCategory = "CoopPuppetDeathPatches";
 
     protected override void Load(ContainerBuilder builder)
     {
@@ -318,7 +319,6 @@ public class MissionModule : Module
             .InstancePerDependency();
 
         builder.RegisterType<NetworkAgentRegistry>().As<INetworkAgentRegistry>().SingleInstance();
-        //builder.RegisterType<NetworkMissileRegistry>().As<INetworkMissileRegistry>().InstancePerDependency();
         builder.RegisterType<NetworkWorldItemRegistry>().As<INetworkWorldItemRegistry>().SingleInstance();
         builder.RegisterType<MissileHandler>().As<IMissileHandler>().InstancePerDependency();
         builder.RegisterType<MissileOrientationCodec>().As<IMissileOrientationCodec>().InstancePerDependency();
@@ -392,5 +392,8 @@ public class MissionModule : Module
         yield return new HarmonyPatchCategoryRegistration(
             typeof(ReplicatedPilotPointPatch).Assembly,
             StationUsePatchCategory);
+        yield return new HarmonyPatchCategoryRegistration(
+            typeof(PuppetDeathPatch).Assembly,
+            PuppetDeathPatchCategory);
     }
 }

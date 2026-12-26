@@ -9,6 +9,7 @@ using GameInterface.Services.Locations;
 using GameInterface.Services.MapEvents;
 using LiteNetLib;
 using Missions.Agents;
+using Missions.Agents.Extensions;
 using Missions.Agents.Packets;
 using Missions.Battles;
 using Missions.Messages;
@@ -1711,49 +1712,6 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         puppetMountStateRepairer.PreserveRiderlessPuppet(mount);
     }
 
-    private static void AddToBatch<T>(
-        Dictionary<string, MovementBatch<T>> compactBatches,
-        ref MovementBatch<T> legacyBatch,
-        CoopAgentInfo agentInfo,
-        T data,
-        bool isPriority = false)
-    {
-        MovementBatch<T> batch;
-        if (agentInfo.MovementId == 0)
-        {
-            batch = legacyBatch ??= new MovementBatch<T>(null, isPriority);
-        }
-        else if (!compactBatches.TryGetValue(agentInfo.MovementScopeId, out batch))
-        {
-            batch = new MovementBatch<T>(agentInfo.MovementScopeId, isPriority);
-            compactBatches[agentInfo.MovementScopeId] = batch;
-        }
-
-        batch.Add(agentInfo, data);
-    }
-
-    private static void AddToBatch<T>(
-        Dictionary<string, MovementBatch<T>> compactBatches,
-        ref MovementBatch<T> legacyBatch,
-        CoopAgentInfo agentInfo,
-        T data,
-        MovementPriorityKey priority,
-        bool isPriority = false)
-    {
-        MovementBatch<T> batch;
-        if (agentInfo.MovementId == 0)
-        {
-            batch = legacyBatch ??= new MovementBatch<T>(null, isPriority);
-        }
-        else if (!compactBatches.TryGetValue(agentInfo.MovementScopeId, out batch))
-        {
-            batch = new MovementBatch<T>(agentInfo.MovementScopeId, isPriority);
-            compactBatches[agentInfo.MovementScopeId] = batch;
-        }
-
-        batch.Add(agentInfo, data, priority);
-    }
-
     // Stamp every candidate fragment with the current capture sequence.
     private IPacket CreateMovementPacket(
         string identityScopeId,
@@ -2102,7 +2060,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                 riderIdentityScopeId,
                 data.MountData);
             if (horse == null) _dismountedHorses.TryGetValue(agent, out horse);
-            if (horse != null && horse.IsActive() && horse.RiderAgent == null)
+            if (horse.IsLive() && horse.RiderAgent == null)
                 agent.MountAgent = horse;
             _dismountedHorses.Remove(agent);
             if (!agent.HasMount)
@@ -2193,8 +2151,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                 rider,
                 out ResolvedMountIdentity cached) &&
             cached.Identity.Equals(identity) &&
-            cached.Mount != null &&
-            cached.Mount.IsActive())
+            cached.Mount.IsLive())
         {
             return cached.Mount;
         }
@@ -2296,9 +2253,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         });
     }
 
-    // Despawn and deregister every agent of the controller's party/parties, then drop the parties. A
-    // self id is ignored (our own party is managed locally). No-ops when nothing is registered, and is
-    // idempotent — so the mesh NetworkLeaveMission path and this server-mediated path can both fire.
+    // A fresh join can also trigger cleanup if the previous departure was missed.
     private void RemoveControllerParty(string controllerId, string reason)
     {
         if (string.IsNullOrEmpty(controllerId)) return;
@@ -2323,10 +2278,10 @@ public partial class AgentMovementHandler : IAgentMovementHandler
             // often arrives mid-teardown with Mission.Current already null.
             if (sceneActive)
             {
-                Agent agent = agentInfo.Agent;
                 GameThread.RunSafe(() =>
                 {
                     if (Mission.Current == null) return;
+                    Agent agent = agentInfo.Agent;
                     if (agent != null && agent.IsActive() && agent.Health > 0)
                     {
                         bool hideMount = agent.HasMount && agent.MountAgent != null && agent.MountAgent.IsActive();
@@ -2335,7 +2290,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                 });
             }
 
-            agentRegistry.RemoveAgent(agentInfo.Agent);
+            agentRegistry.RemoveAgent(agentInfo.AgentId);
             removedAgentCount++;
         }
         Logger.Information("[LocationSync] {reason} {ControllerId}: removed {AgentCount} agents (fadedOut={fadedOut})",
