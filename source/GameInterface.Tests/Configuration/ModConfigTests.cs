@@ -538,6 +538,8 @@ public class ModConfigTests : IDisposable
             Assert.NotNull(modOptions.GetValue(key.Name, StringComparison.OrdinalIgnoreCase));
         }
         Assert.True(config.ModOptions.WarSails);
+        // An upgrade must not turn the whitelist on and lock out everyone not on it.
+        Assert.False(config.ModOptions.WhitelistEnabled);
         Assert.DoesNotContain("\"warSails\": false", File.ReadAllText(ConfigPath));
     }
 

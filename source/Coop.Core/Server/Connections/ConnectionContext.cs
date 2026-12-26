@@ -37,7 +37,7 @@ public class ConnectionContext
         IConnectionMessageQueue connectionMessageQueue,
         ISendCoalescer coalescer,
         IExistingPlayerSender existingPlayerSender,
-        ISteamBanList steamBanList,
+        IPlayerAccessControl playerAccessControl,
         IJoinCampaignBaselineSender joinCampaignBaselineSender,
         IJoinCampaignKingdomBaseLineSender joinCampaignKingdomBaseLineSender,
         IJoinValidationDenialLog joinValidationDenialLog,
@@ -57,7 +57,7 @@ public class ConnectionContext
         ConnectionMessageQueue = connectionMessageQueue;
         Coalescer = coalescer;
         ExistingPlayerSender = existingPlayerSender;
-        SteamBanList = steamBanList;
+        PlayerAccessControl = playerAccessControl;
         JoinCampaignBaselineSender = joinCampaignBaselineSender;
         JoinCampaignKingdomBaseLineSender = joinCampaignKingdomBaseLineSender;
         JoinValidationDenialLog = joinValidationDenialLog;
@@ -81,7 +81,7 @@ public class ConnectionContext
     public IConnectionMessageQueue ConnectionMessageQueue { get; }
     public ISendCoalescer Coalescer { get; }
     public IExistingPlayerSender ExistingPlayerSender { get; }
-    public ISteamBanList SteamBanList { get; }
+    public IPlayerAccessControl PlayerAccessControl { get; }
     public IJoinCampaignBaselineSender JoinCampaignBaselineSender { get; }
     public IJoinCampaignKingdomBaseLineSender JoinCampaignKingdomBaseLineSender { get; }
     public IJoinValidationDenialLog JoinValidationDenialLog { get; }

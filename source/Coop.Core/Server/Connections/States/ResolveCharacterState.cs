@@ -50,7 +50,7 @@ public class ResolveCharacterState : ConnectionStateBase
     private readonly IModuleInfoProvider moduleInfoProvider;
     private readonly IModuleNameProvider moduleNameProvider;
     private readonly IExistingPlayerSender existingPlayerSender;
-    private readonly ISteamBanList steamBanList;
+    private readonly IPlayerAccessControl playerAccessControl;
     private readonly IJoinValidationDenialLog denialLog;
 
     // Refused validations on this connection; only the first is logged.
@@ -66,7 +66,7 @@ public class ResolveCharacterState : ConnectionStateBase
         IModuleInfoProvider moduleInfoProvider,
         IModuleNameProvider moduleNameProvider,
         IExistingPlayerSender existingPlayerSender,
-        ISteamBanList steamBanList,
+        IPlayerAccessControl playerAccessControl,
         IJoinValidationDenialLog denialLog)
         : base(connectionLogic)
     {
@@ -79,7 +79,7 @@ public class ResolveCharacterState : ConnectionStateBase
         this.moduleInfoProvider = moduleInfoProvider;
         this.moduleNameProvider = moduleNameProvider;
         this.existingPlayerSender = existingPlayerSender;
-        this.steamBanList = steamBanList;
+        this.playerAccessControl = playerAccessControl;
         this.denialLog = denialLog;
 
         messageBroker.Subscribe<NetworkClientValidate>(Handle_ClientValidate);
@@ -195,14 +195,7 @@ public class ResolveCharacterState : ConnectionStateBase
 
         try
         {
-            if (steamBanList.IsBanned(obj.What.PlayerId))
-            {
-                Logger.Warning(
-                    "Controller {ControllerId} is banned; disconnecting the joining peer",
-                    obj.What.PlayerId);
-                peer.Disconnect();
-                return;
-            }
+            if (playerAccessControl.DisconnectIfDenied(peer, obj.What.PlayerId)) return;
 
             ResolveCharacter(peer, obj.What.PlayerId);
         }
@@ -257,6 +250,10 @@ public class ResolveCharacterState : ConnectionStateBase
                 return;
 
             case RejoinRepair.Ready:
+                // A list change during the repair found no bound peer to disconnect. The bound peer now leaves the way any
+                // disconnect does, and the character is kept.
+                if (playerAccessControl.DisconnectIfDenied(peer, controllerId)) return;
+
                 network.SendImmediate(peer, new NetworkClientValidated(true, registration));
                 ConnectionLogic.TransferSave(registration);
 

@@ -9,6 +9,7 @@ using Common.Serialization;
 using Common.Util;
 using Common.Voice;
 using Coop.Core.Common.Configuration;
+using Coop.Core.Common.Network;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Validators;
@@ -44,6 +45,7 @@ public abstract class CommonModule : Module
         #region Network
         builder.RegisterType<NetworkConfig>().As<INetworkConfig>().SingleInstance();
         builder.RegisterType<PeerTerminator>().As<IPeerTerminator>().InstancePerDependency();
+        builder.RegisterType<DisconnectReasonFormat>().As<IDisconnectReasonFormat>().InstancePerDependency();
         builder.RegisterGeneric(typeof(ReliableMessageBatcher<>))
             .As(typeof(IReliableMessageBatcher<>))
             .InstancePerDependency();
