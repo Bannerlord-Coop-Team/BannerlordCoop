@@ -257,6 +257,9 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     // InitWithSinglePhase appends, and the sally-out controller may also have initialized phases before reserves land.
     internal void RunJointInit(BattleSizing captured)
     {
+        _defenderSupplier.SpawnContext = _missionAgentSpawnLogic._battleSideSpawnContexts[(int)BattleSideEnum.Defender];
+        _attackerSupplier.SpawnContext = _missionAgentSpawnLogic._battleSideSpawnContexts[(int)BattleSideEnum.Attacker];
+
         var sizing = captured.Sizing;
         var defender = captured.DefenderSnapshot;
         var attacker = captured.AttackerSnapshot;
@@ -386,9 +389,8 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     {
         if (phase == null) return;
 
-        int nativeSpawned = Math.Max(0, phase.TotalSpawnNumber - phase.RemainingSpawnNumber);
-        int consumedSupply = Math.Max(0, supplied - reserved);
-        int committed = Math.Max(nativeSpawned, consumedSupply);
+        // The native total includes troops from parties that have since left this owner's reserve.
+        int committed = Math.Max(0, supplied - reserved);
         int remaining = Math.Max(0, refreshedOwnedTarget - committed);
         phase.RemainingSpawnNumber = remaining;
         phase.TotalSpawnNumber = committed + remaining;

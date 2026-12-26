@@ -3,7 +3,6 @@ using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using System;
-using TaleWorlds.Core;
 
 namespace GameInterface.Services.MapEvents.TroopSupply.Handlers;
 
@@ -44,14 +43,19 @@ internal class BattleTroopReserveHandler : IHandler
         if (ModInformation.IsServer) return;
 
         var message = payload.What;
-        var dropped = CoopTroopSupplierRegistry.Feed(
-            message.MapEventId,
-            (BattleSideEnum)message.Side,
-            message.Parties ?? Array.Empty<PartyReserve>(),
-            message.SideTotalTroops,
-            message.PlayerOwnedPartyCount,
-            message.AllocationRevision,
-            message.BattleSize);
+        var supplier = CoopTroopSupplierRegistry.GetOrBuffer(message);
+        // The first grant can arrive during scene load. A replacement must run between native spawns.
+        if (supplier != null && supplier.IsPopulated)
+            GameThread.RunSafe(() => ApplyReserve(message, supplier));
+        else
+            ApplyReserve(message, supplier);
+    }
+
+    private void ApplyReserve(NetworkBattleTroopReserve message, CoopTroopSupplier supplier)
+    {
+        var dropped = supplier?.SetReserve(message.Parties, message.SideTotalTroops,
+            message.PlayerOwnedPartyCount, message.BattleSize, message.AllocationRevision)
+            ?? Array.Empty<(string PartyId, int Supplied)>();
 
         if (!message.FlushRequested)
             return; // legacy shrink — REPLACE only, no ack (today's behavior)

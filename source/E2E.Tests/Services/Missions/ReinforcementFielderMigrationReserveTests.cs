@@ -14,6 +14,7 @@ using System.Collections;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
 using TaleWorlds.Engine;
 using TaleWorlds.Library;
@@ -181,6 +182,99 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         });
     }
 
+    [Fact]
+    public void ReturningOwner_WithNoInitialWave_FieldsTheHostsPendingRecoveryAsSlotsOpen()
+    {
+        using var fixture = new MissionEngineFixture();
+        NpcReleaseMockPatches.Apply();
+        var (battleId, partyIds, heroIds) = SetupCoopBattleWithHeroes("host", "returner");
+        var troopId = CreateRegisteredObject<CharacterObject>();
+        var client = Clients.First();
+        SetControllerId(client, "returner");
+        CoopTroopSupplierRegistry.ClearBattle(battleId);
+        try
+        {
+            client.Call(() =>
+            {
+                const BattleSideEnum side = BattleSideEnum.Defender;
+                var mission = fixture.CreateMission(client);
+                mission.PlayerTeam = mission.DefenderTeam;
+                var team = mission.DefenderTeam.Shell;
+                var hero = client.GetRegisteredObject<Hero>(heroIds[1]);
+                Game.Current.PlayerTroop = hero.CharacterObject;
+                Assert.True(client.ObjectManager.TryGetId(hero.CharacterObject, out var heroId));
+                var party = client.GetRegisteredObject<MobileParty>(partyIds[1]);
+                var eventParty = party.MapEvent.DefenderSide.Parties.Single(value => value.Party == party.Party);
+                Assert.True(client.ObjectManager.TryGetId(eventParty, out var partyId));
+                var entries = Enumerable.Range(1, 5).Select(seed =>
+                    new TroopReserveEntry(seed, seed == 1 ? heroId : troopId, 0)).ToArray();
+                var budget = new BattleAgentBudget();
+                var host = new CoopTroopSupplier(battleId, side, client.ObjectManager, budget);
+                var reserve = new[] { new PartyReserve(partyId, 2, entries) };
+                host.SetReserve(reserve, 10, 1, 12);
+                var recovery = host.ClaimRecoveryTroops(partyId, new Dictionary<string, int> { [troopId] = 3 },
+                    new HashSet<int> { 3, 4, 5 });
+                var recovered = recovery.Dequeue();
+                var survivor = mission.SpawnAgent(new AgentBuildData(recovered.Troop).Team(team).TroopOrigin(recovered));
+                host.SetReserve(reserve, 10, 1, 12);
+                Assert.Equal(3, Assert.Single(host.GetSuppliedByParty()).supplied);
+                var flush = Assert.Single(host.SetReserve(Array.Empty<PartyReserve>(), 10, 2, 12));
+                Assert.Equal(3, flush.Supplied);
+                Assert.Empty(recovery);
+
+                var defender = new CoopTroopSupplier(battleId, side, client.ObjectManager, budget);
+                var attacker = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, client.ObjectManager, budget);
+                // Each player owns three of the six defender slots. The ally is still placing their troops.
+                defender.SetReserve(new[] { new PartyReserve(partyId, flush.Supplied, entries,
+                    isReceiverPlayerParty: true, playerOwnedRank: 0) }, 10, 2, 12);
+                attacker.SetReserve(Array.Empty<PartyReserve>(), 10, 1, 12);
+                CoopTroopSupplierRegistry.Register(defender);
+                CoopTroopSupplierRegistry.Register(attacker);
+                var logic = HeadlessSpawnEngine.CreateSpawnLogic(mission.Shell);
+                logic._spawnSettings = new MissionSpawnSettings(MissionSpawnSettings.InitialSpawnMethod.FreeAllocation,
+                    MissionSpawnSettings.ReinforcementTimingMethod.GlobalTimer, MissionSpawnSettings.ReinforcementSpawnMethod.Wave,
+                    globalReinforcementInterval: 3f, reinforcementWavePercentage: 0.5f);
+                var context = new MissionBattleSideSpawnContext(logic, side, defender, isPlayerSide: true);
+                logic._battleSideSpawnContexts[(int)side] = context;
+                defender.SpawnContext = context;
+                mission.Shell.MissionBehaviors.Add(logic);
+                var phase = new MissionSpawnPhase { TotalSpawnNumber = 10, InitialSpawnNumber = 6 };
+                logic._phases[(int)side].Add(phase);
+                var broker = client.Resolve<Coop.Api.Messaging.IMessageBroker>();
+                var handler = new CoopBattleMissionSpawnHandler(defender, attacker, broker, side) { _missionAgentSpawnLogic = logic };
+                handler.ClampPhasesToOwnedShare(side, defender.CaptureAllocationSnapshot());
+                Assert.Equal(0, phase.InitialSpawnNumber);
+                Assert.Equal(2, phase.RemainingSpawnNumber);
+                Assert.Equal(0, context.ComputeWaveBatch(phase));
+
+                var heroOrigin = new CoopAgentOrigin(hero.CharacterObject, party.Party, 0, null, new UniqueTroopDescriptor(1), partyId);
+                var player = mission.SpawnAgent(new AgentBuildData(hero.CharacterObject).Team(team)
+                    .Controller(AgentControllerType.Player).TroopOrigin(heroOrigin));
+                var registry = client.Resolve<INetworkAgentRegistry>();
+                Assert.True(registry.TryRegisterAgent("returner", Guid.NewGuid(), player));
+                Assert.True(registry.TryRegisterAgent("host", Guid.NewGuid(), survivor));
+                var component = Mock.Of<ICoopMissionComponent>(value => value.AgentRegistry == registry);
+                var session = Mock.Of<IBattleSession>(value => value.InstanceId == battleId && value.OwnControllerId == "returner");
+                using var fielder = new ReinforcementFielder(broker, client.ObjectManager, component, session,
+                    Mock.Of<IBattleDeploymentCoordinator>(value => value.IsCommitted), Mock.Of<IAgentFormationAssigner>(),
+                    new CasualtyAttributionMap(), budget, TeamResolverReturning(team, team));
+                Assert.Empty(ErrorsLoggedBy(fielder.Tick));
+                Assert.Equal(3, mission.Agents.Count);
+                Assert.Equal(4, Assert.Single(defender.GetSuppliedByParty()).supplied);
+                Assert.True(AgentMirror.TryGet(survivor, out var removed));
+                removed.IsActive = false;
+                Assert.Empty(ErrorsLoggedBy(fielder.Tick));
+                Assert.Equal(new[] { 1, 3, 4, 5 }, mission.Agents.Select(agent => agent.Origin)
+                    .OfType<CoopAgentOrigin>().Select(origin => origin.UniqueSeed).OrderBy(seed => seed));
+                Assert.Equal(5, Assert.Single(defender.GetSuppliedByParty()).supplied);
+            });
+        }
+        finally
+        {
+            CoopTroopSupplierRegistry.ClearBattle(battleId);
+        }
+    }
+
     [Theory]
     [InlineData(BattleSideEnum.Attacker)]
     [InlineData(BattleSideEnum.Defender)]
@@ -190,6 +284,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         const int opponents = 3;
         using var fixture = new MissionEngineFixture();
         var (mapEventId, partyIds) = SetupCoopBattle("host", "peer");
+        var troopId = CreateRegisteredObject<CharacterObject>();
         // Fresh test environments reuse map-event ids, so drop a reserve an earlier test buffered in the static registry.
         CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         var client = Clients.First();
@@ -201,24 +296,30 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             var session = Mock.Of<IBattleSession>(value => value.InstanceId == mapEventId
                 && value.OwnControllerId == "host" && value.IsLocalHost);
             var budget = new BattleAgentBudget();
+            var casualties = new CasualtyAttributionMap();
             using var fielder = new ReinforcementFielder(client.Resolve<Coop.Api.Messaging.IMessageBroker>(), client.ObjectManager,
                 component, session, Mock.Of<IBattleDeploymentCoordinator>(value => value.IsCommitted),
-                Mock.Of<IAgentFormationAssigner>(), new CasualtyAttributionMap(), budget, client.Resolve<IBattleTeamResolver>());
-            var character = (CharacterObject)Game.Current.PlayerTroop;
-            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyIds[0], out var party));
+                Mock.Of<IAgentFormationAssigner>(), casualties, budget, client.Resolve<IBattleTeamResolver>());
+            var character = client.GetRegisteredObject<CharacterObject>(troopId);
+            var party = client.GetRegisteredObject<MobileParty>(partyIds[recoveringSide == BattleSideEnum.Attacker ? 0 : 1]);
+            var eventParty = party.Party.MapEventSide.Parties.Single(value => value.Party == party.Party);
+            Assert.True(client.ObjectManager.TryGetId(eventParty, out var partyId));
+            eventParty._roster = new FlattenedTroopRoster();
+            var entries = Enumerable.Range(1, 3).Select(_ =>
+                new TroopReserveEntry(eventParty.Troops.Add(character).UniqueSeed, troopId, 0)).ToArray();
             var opposingTeam = recoveringSide == BattleSideEnum.Attacker ? mock.DefenderTeam.Shell : mock.AttackerTeam.Shell;
             for (int index = 0; index < opponents; index++)
                 mock.SpawnAgent(new AgentBuildData(character).Team(opposingTeam));
 
             var recovering = new CoopTroopSupplier(mapEventId, recoveringSide, client.ObjectManager, budget);
             var opposing = new CoopTroopSupplier(mapEventId, opposingTeam.Side, client.ObjectManager, budget);
-            var entries = Enumerable.Range(1, 3).Select(seed => new TroopReserveEntry(seed, "troop", 0)).ToArray();
-            recovering.SetReserve(new[] { new PartyReserve("late", 0, entries) }, sideTotal: entries.Length, playerOwnedParties: 0,
-                authoritativeBattleSize: battleSize);
-            opposing.SetReserve(Array.Empty<PartyReserve>(), sideTotal: opponents, playerOwnedParties: 0,
-                authoritativeBattleSize: battleSize);
-            QueueRecovery(fielder, recovering, recoveringSide, "late", entries.Select(entry =>
-                new CoopAgentOrigin(character, party.Party, 0, null, new UniqueTroopDescriptor(entry.Seed), "late")));
+            void Disconnect(int supplied)
+            {
+                fielder.PrepareForReserveOwnershipExpansion();
+                recovering.SetReserve(new[] { new PartyReserve(partyId, supplied, entries) }, entries.Length, 0, battleSize);
+                opposing.SetReserve(Array.Empty<PartyReserve>(), opponents, 0, battleSize);
+                Assert.Empty(ErrorsLoggedBy(fielder.Tick));
+            }
 
             var logic = Common.Util.ObjectHelper.SkipConstructor<DefaultBattleMissionAgentSpawnLogic>();
             logic._spawnSettings = MissionSpawnSettings.CreateDefaultSpawnSettings();
@@ -230,10 +331,22 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             CoopTroopSupplierRegistry.Register(opposing);
             try
             {
-                fielder.Tick();
-
+                Disconnect(0);
                 Assert.Equal(battleSize, mock.Agents.Count);
-                Assert.Equal(new[] { 2, 3 }, fielder.TakeMigrationReserve(recoveringSide).Select(origin => origin.UniqueSeed));
+                var first = Assert.Single(mock.Agents, agent => agent.Origin is CoopAgentOrigin);
+                var agentId = Guid.NewGuid();
+                Assert.True(registry.TryRegisterAgent("host", agentId, first));
+                casualties.Record(agentId, partyId, entries[0].Seed, troopId);
+
+                // The battle stays full across the return and the second disconnect.
+                var flush = Assert.Single(recovering.SetReserve(Array.Empty<PartyReserve>(), entries.Length, 1, battleSize));
+                Assert.Equal(1, flush.Supplied);
+                Assert.Empty(ErrorsLoggedBy(fielder.Tick));
+                Assert.False(fielder.HasMigrationReserve(recoveringSide));
+                Disconnect(flush.Supplied);
+                Assert.Equal(battleSize, mock.Agents.Count);
+                Assert.Equal(entries.Skip(1).Select(entry => entry.Seed),
+                    fielder.TakeMigrationReserve(recoveringSide).Select(origin => origin.UniqueSeed));
             }
             finally
             {
