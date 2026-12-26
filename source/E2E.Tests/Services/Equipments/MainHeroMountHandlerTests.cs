@@ -1,13 +1,17 @@
 ﻿using Coop.Api.Messaging;
 using Common.Util;
-using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Environment.MockEngine;
+using E2E.Tests.Services.MapEvents;
 using GameInterface.Services.Equipments.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using SandBox.Missions.MissionLogics;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
 using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
 
@@ -16,20 +20,9 @@ namespace E2E.Tests.Services.Equipments;
 /// <summary>
 /// Covers a client's main hero losing or laming their horse in a mission, which the server applies for every machine.
 /// </summary>
-public class MainHeroMountHandlerTests : IDisposable
+public class MainHeroMountHandlerTests : MapEventTestBase
 {
-    private E2ETestEnvironment TestEnvironment { get; }
-    private EnvironmentInstance Server => TestEnvironment.Server;
-
-    public MainHeroMountHandlerTests(ITestOutputHelper output)
-    {
-        TestEnvironment = new E2ETestEnvironment(output);
-    }
-
-    public void Dispose()
-    {
-        TestEnvironment.Dispose();
-    }
+    public MainHeroMountHandlerTests(ITestOutputHelper output) : base(output) { }
 
     [Theory]
     [InlineData(MountLoss.Lost)]
@@ -95,5 +88,79 @@ public class MainHeroMountHandlerTests : IDisposable
                 }
             });
         }
+    }
+
+    [Fact]
+    public void HorseReportedLostInPracticeBattle_IsKeptOnTheServer_WhileAnOrdinaryBattleTakesIt()
+    {
+        var ordinary = CreateServerMapEvent();
+        var practice = CreateServerMapEvent();
+        MarkPracticeBattle(Server, practice.MapEventId);
+        var horseId = TestEnvironment.CreateRegisteredObject<ItemObject>();
+
+        bool KeepsHorse(EnvironmentInstance client, string controllerId, MapEventContext battle)
+        {
+            string? heroId = null;
+            Server.Call(() =>
+            {
+                var hero = Server.GetRegisteredObject<MobileParty>(battle.AttackerPartyId).LeaderHero;
+                Assert.True(Server.ObjectManager.TryGetId(hero, out heroId));
+                Assert.Same(Server.GetRegisteredObject<MapEvent>(battle.MapEventId), hero.PartyBelongedTo.MapEvent);
+                hero.BattleEquipment[EquipmentIndex.Horse] = new EquipmentElement(Server.GetRegisteredObject<ItemObject>(horseId));
+            });
+            RegisterAsPlayerParty(controllerId, heroId!, battle.AttackerPartyId);
+            TestEnvironment.ConnectRegisteredPlayer(client, controllerId);
+
+            client.Call(() => client.Resolve<IMessageBroker>().Publish(this,
+                new MainHeroMountKilled(client.GetRegisteredObject<Hero>(heroId!), usesCivilianEquipment: false, MountLoss.Lost)));
+
+            var kept = false;
+            Server.Call(() => kept = Server.GetRegisteredObject<Hero>(heroId!).BattleEquipment[EquipmentIndex.Horse].Item != null);
+            return kept;
+        }
+
+        Assert.False(KeepsHorse(Clients.First(), "ordinary-rider", ordinary));
+        Assert.True(KeepsHorse(Clients.Last(), "practice-rider", practice));
+    }
+
+    [Fact]
+    public void HorseKilledInAPracticeMission_IsNotReportedLost_EvenOnceTheServerEndedTheBattle()
+    {
+        var client = TestEnvironment.Clients.First();
+        var ordinary = CreateServerMapEvent();
+        var practice = CreateServerMapEvent();
+        MarkPracticeBattle(client, practice.MapEventId);
+        var heroId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var horseId = TestEnvironment.CreateRegisteredObject<ItemObject>();
+        using var fixture = new MissionEngineFixture();
+
+        int LossesReportedAfter(MapEventContext battle)
+        {
+            EnterMission(client, battle.MapEventId);
+            DestroyServerMapEvent(battle.MapEventId);
+            client.InternalMessages.Clear();
+            client.Call(() =>
+            {
+                Assert.False(client.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out _));
+                var hero = client.GetRegisteredObject<Hero>(heroId);
+                Game.Current.PlayerTroop = hero.CharacterObject;
+                // A horse that is already lame is always lost, whatever the roll.
+                var lame = ObjectHelper.SkipConstructor<ItemModifier>();
+                lame.StringId = MainHeroMountKilled.LameHorseModifierId;
+                using (new AllowedThread())
+                    hero.BattleEquipment[EquipmentIndex.Horse] = new EquipmentElement(client.GetRegisteredObject<ItemObject>(horseId), lame);
+                var horse = fixture.CreateMission(client).SpawnMount();
+                Assert.True(AgentMirror.TryGet(horse, out var mirror));
+                NativeAgentFields.Back(horse, mirror);
+                var logic = ObjectHelper.SkipConstructor<MountAgentLogic>();
+                logic._mainHeroMountAgent = horse;
+
+                logic.OnAgentRemoved(horse, null, AgentState.Killed, default);
+            }, MapEventDisabledMethods);
+            return client.InternalMessages.GetMessages<MainHeroMountKilled>().Count();
+        }
+
+        Assert.Equal(1, LossesReportedAfter(ordinary));
+        Assert.Equal(0, LossesReportedAfter(practice));
     }
 }

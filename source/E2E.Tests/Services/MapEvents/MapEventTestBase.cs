@@ -457,6 +457,29 @@ public abstract class MapEventTestBase : IDisposable
         Assert.Contains(mapEventParty, side.Parties);
     }
 
+    /// <summary>Attaches the party to the leader in a new army, which puts it on the leader's battle side after it.</summary>
+    protected void FollowLeader(string leaderId, string partyId)
+    {
+        Server.Call(() =>
+        {
+            var leader = Server.GetRegisteredObject<MobileParty>(leaderId);
+            var party = Server.GetRegisteredObject<MobileParty>(partyId);
+            party.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leader, Army.ArmyTypes.Patrolling);
+            party.AttachedTo = leader;
+        }, MapEventDisabledMethods);
+    }
+
+    protected static void MarkPracticeBattle(EnvironmentInstance instance, string mapEventId)
+        => instance.Call(() => instance.Resolve<IPracticeBattleRegistry>().Mark(instance.GetRegisteredObject<MapEvent>(mapEventId)));
+
+    protected static bool IsPracticeBattle(EnvironmentInstance instance, string mapEventId)
+    {
+        var isPractice = false;
+        instance.Call(() => isPractice = instance.Resolve<IPracticeBattleRegistry>()
+            .IsPractice(instance.GetRegisteredObject<MapEvent>(mapEventId)));
+        return isPractice;
+    }
+
     /// <summary>Puts the client in the battle's mission without opening one. The test's dispose closes it.</summary>
     protected static void EnterMission(EnvironmentInstance client, string mapEventId) => client.Call(() =>
     {

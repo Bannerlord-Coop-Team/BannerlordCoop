@@ -38,9 +38,7 @@ public partial class PlayerPartyPracticeTests
         var mapEventId = practice ? StartPracticeBattle(players) : StartOrdinaryBattle(players);
         Wound(troopId, players.InitiatorId, players.ResponderId);
 
-        // A side leader's Leave asks the server to end the battle, unlike the leave of a player who joined later.
-        Server.Call(() => Server.SimulateMessage(Clients.First().NetPeer, new NetworkMapEventFinalizeAttempted(mapEventId)), JoinDisabledMethods);
-        PumpServerAndClients();
+        LeaveAsLeader(mapEventId);
 
         AssertBattleEnded(mapEventId);
         AssertHealthEverywhere(practice ? Before : Beaten, troopId, players.InitiatorId, players.ResponderId);
@@ -58,7 +56,7 @@ public partial class PlayerPartyPracticeTests
 
         Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnected(client.NetPeer, default(DisconnectInfo))),
             JoinDisabledMethods);
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
         // The other player was never connected, so nobody is left online and the battle ends once the grace period is over.
         Server.Call(() =>
         {
@@ -66,7 +64,7 @@ public partial class PlayerPartyPracticeTests
             MapEventPatches.SetAllPlayersOfflineSince(mapEvent, DateTime.UtcNow - MapEventConfig.OfflinePlayerGracePeriod - TimeSpan.FromMinutes(1));
             mapEvent.Update();
         }, JoinDisabledMethods);
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
 
         AssertBattleEnded(mapEventId);
         AssertHealthEverywhere(Before, troopId, players.InitiatorId, players.ResponderId);
@@ -109,12 +107,37 @@ public partial class PlayerPartyPracticeTests
             VillageHostileFactionStanceHelper.ApplyWarStance(initiator.MapFaction, responder.MapFaction);
         }, JoinDisabledMethods);
         Wound(troopId, players.InitiatorId, players.ResponderId);
-        LeaveBattle(players.InitiatorId);
+        LeaveAsLeader(mapEventId);
 
         AssertBattleEnded(mapEventId);
         AssertHealthEverywhere(Before, troopId, players.InitiatorId, players.ResponderId);
         Server.Call(() => Assert.False(Server.Resolve<IPracticeBattleService>().CanStart(
             Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party, Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party)));
+    }
+
+    [Fact]
+    public void BothPlayersMissions_ArePracticeMissions_WhileAnOrdinaryBattlesAreNot()
+    {
+        var practicePlayers = CreateBattlePlayers("Practice");
+        var ordinaryPlayers = CreateBattlePlayers("Ordinary");
+        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), "PracticeInitiator");
+        TestEnvironment.ConnectRegisteredPlayer(Clients.Last(), "PracticeResponder");
+        var practiceId = StartPracticeBattle(practicePlayers);
+        var ordinaryId = StartOrdinaryBattle(ordinaryPlayers);
+
+        foreach (var client in Clients)
+        {
+            Assert.True(OpensPracticeMission(client, practiceId));
+            Assert.False(OpensPracticeMission(client, ordinaryId));
+        }
+
+        static bool OpensPracticeMission(EnvironmentInstance client, string mapEventId)
+        {
+            EnterMission(client, mapEventId);
+            var isPractice = false;
+            client.Call(() => isPractice = client.Resolve<IPracticeBattleRegistry>().IsInPracticeMission);
+            return isPractice;
+        }
     }
 
     [Theory]
@@ -132,7 +155,7 @@ public partial class PlayerPartyPracticeTests
             ReportHitPoints(client, players.InitiatorId, 40);
             Assert.Equal(40, HealthOn(Server, players.InitiatorId, troopId).HeroHitPoints);
 
-            LeaveBattle(players.InitiatorId);
+            LeaveAsLeader(mapEventId);
             if (isInTheNextOne) StartPracticeBattle(players);
             ReportHitPoints(client, players.InitiatorId, 5);
             AssertHealthEverywhere(Before, troopId, players.InitiatorId);
@@ -179,7 +202,7 @@ public partial class PlayerPartyPracticeTests
             Assert.True(PracticeBattles.IsPractice(mapEvent));
             Assert.Empty(Server.Resolve<ICoopSessionProvider>().CoopSession.PracticeBattleData.PartyHealth);
         }, JoinDisabledMethods);
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
 
         AssertBattleEnded(mapEventId);
         AssertHealthEverywhere(Before, troopId, players.InitiatorId, players.ResponderId);
@@ -234,7 +257,7 @@ public partial class PlayerPartyPracticeTests
 
         using (recordIsEmpty ? null : new FailingGiveBack(brokenStringId))
             Server.Call(() => Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents(), JoinDisabledMethods);
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
 
         AssertHealthEverywhere(Beaten, troopId, brokenId);
         AssertHealthEverywhere(Before, troopId, otherId);
@@ -303,7 +326,7 @@ public partial class PlayerPartyPracticeTests
                 party.MemberRoster.SetElementWoundedNumber(party.MemberRoster.FindIndexOfTroop(troop), health.WoundedTroops);
             }
         });
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
     }
 
     private static PartyHealth HealthOn(EnvironmentInstance instance, string partyId, string troopId)
@@ -325,12 +348,19 @@ public partial class PlayerPartyPracticeTests
                 Assert.Equal(expected, HealthOn(instance, partyId, troopId));
     }
 
-    // The player's own leave request, which ends the battle when it empties their side.
+    // A side leader's Leave asks the server to end the battle.
+    private void LeaveAsLeader(string mapEventId)
+    {
+        Server.Call(() => Server.SimulateMessage(Clients.First().NetPeer, new NetworkMapEventFinalizeAttempted(mapEventId)), JoinDisabledMethods);
+        TestEnvironment.PumpAndFlush();
+    }
+
+    // The leave request of a player who joined later.
     private void LeaveBattle(string partyId)
     {
         var request = new NetworkRequestLeaveBattle(GetPartyBaseId(Server, partyId));
         Server.Call(() => Server.SimulateMessage(Clients.First().NetPeer, request), JoinDisabledMethods);
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
     }
 
     private void AssertBattleEnded(string mapEventId)
@@ -340,6 +370,6 @@ public partial class PlayerPartyPracticeTests
     {
         client.Call(() => client.Resolve<IMessageBroker>().Publish(this,
             new HeroHitPointsChangeRequested(client.GetRegisteredObject<MobileParty>(partyId).LeaderHero, hitPoints)));
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
     }
 }

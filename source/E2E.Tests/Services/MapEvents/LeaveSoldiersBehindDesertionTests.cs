@@ -4,7 +4,6 @@ using E2E.Tests.Environment;
 using E2E.Tests.Services.Issues;
 using GameInterface.CoopSessionData;
 using GameInterface.Services.Issues.Framework.Interface;
-using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Messages;
 using HarmonyLib;
@@ -13,7 +12,6 @@ using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
-using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using Xunit.Abstractions;
@@ -95,8 +93,7 @@ public class LeaveSoldiersBehindDesertionTests : MapEventTestBase
     {
         var quest = AttachListenerQuest(scenario.NotableId, QuestScenario.IssueId, QuestScenario.ControllerA);
         var losses = ArrangeRetreatLosses();
-        Server.Call(() => Server.Resolve<IPracticeBattleRegistry>().Mark(Server.GetRegisteredObject<MapEvent>(losses.Battle.MapEventId)),
-            MapEventDisabledMethods);
+        MarkPracticeBattle(Server, losses.Battle.MapEventId);
 
         SendLeftSoldiersBehind(MapEventDisabledMethods);
 

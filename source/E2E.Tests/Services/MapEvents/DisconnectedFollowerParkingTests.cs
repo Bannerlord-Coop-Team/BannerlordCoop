@@ -1,7 +1,6 @@
 ﻿using Coop.Api.Messaging;
 using Common.Network.Messages;
 using E2E.Tests.Environment.Instance;
-using E2E.Tests.Util;
 using GameInterface.Services.MapEvents.Messages;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -105,18 +104,6 @@ public class DisconnectedFollowerParkingTests : MapEventTestBase
 
         AssertFinalized(secondMapEventId);
         AssertParty(partyId, active: false, inBattle: false);
-    }
-
-    // Attaching to the leader puts the follower on the leader's battle side after it
-    private void FollowLeader(string leaderId, string partyId)
-    {
-        Server.Call(() =>
-        {
-            var leader = Server.GetRegisteredObject<MobileParty>(leaderId);
-            var party = Server.GetRegisteredObject<MobileParty>(partyId);
-            party.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leader, Army.ArmyTypes.Patrolling);
-            party.AttachedTo = leader;
-        }, MapEventDisabledMethods);
     }
 
     private void LeaveBattle(string leaderId)

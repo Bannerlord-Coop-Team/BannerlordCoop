@@ -4,7 +4,6 @@ using Common.Util;
 using Coop.Api.Messaging;
 using Coop.Core.Server.Connections.Messages;
 using E2E.Tests.Environment.Instance;
-using E2E.Tests.Util;
 using GameInterface.Configuration;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
@@ -143,6 +142,45 @@ public partial class PlayerPartyPracticeTests
         }
     }
 
+    // The mark sent with a battle's start is gone for a player who loads the campaign later.
+    [Fact]
+    public void PlayerWhoEntersTheCampaignLater_IsToldItIsPractice_BeforeTheirJoinIsAnswered()
+    {
+        var client = Clients.First();
+        var (_, joinerId) = CreatePlayerHeroParty(JoinerId);
+        TestEnvironment.ConnectRegisteredPlayer(client, JoinerId);
+        // An ordinary start sends no mark.
+        var mapEventId = StartOrdinaryBattle(CreateBattlePlayers("Practice"));
+        MarkPracticeBattle(Server, mapEventId);
+        Assert.False(IsPracticeBattle(client, mapEventId));
+
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new PlayerCampaignSynchronized(client.NetPeer)));
+        Assert.True(RequestJoin(client, mapEventId, joinerId, BattleSideEnum.Defender));
+
+        Assert.True(IsPracticeBattle(client, mapEventId));
+        var received = client.InternalMessages.ToList();
+        Assert.InRange(received.FindIndex(message => message is NetworkPracticeBattleMarked), 0,
+            received.FindIndex(message => message is NetworkJoinBattleReply));
+    }
+
+    [Fact]
+    public void PlayerInASiegeCamp_JoinsAPracticeBattleOnlyAfterLeavingIt()
+    {
+        var mapEventId = StartPracticeBattle(CreateBattlePlayers("Practice"));
+        var (_, joinerId) = CreatePlayerHeroParty(JoinerId);
+        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), JoinerId);
+        CreateSyncedSiege(joinerId);
+
+        Assert.False(RequestJoin(Clients.First(), mapEventId, joinerId, BattleSideEnum.Defender));
+        AssertJoinerStayedOut(joinerId, mapEventId);
+
+        Server.Call(() =>
+        {
+            using (new AllowedThread()) Server.GetRegisteredObject<MobileParty>(joinerId)._besiegerCamp = null;
+        });
+        Assert.True(RequestJoin(Clients.First(), mapEventId, joinerId, BattleSideEnum.Defender));
+    }
+
     [Fact]
     public void WoundedPlayer_StaysOutOfARunningPracticeBattle_AloneAndInTheArmyOfAPlayerWhoJoins()
     {
@@ -273,7 +311,7 @@ public partial class PlayerPartyPracticeTests
         WithModOptions(new ModOptionsData(), () => Assert.Equal("The host needs to turn on practice battles.", HelpRefusal()));
 
         var clanId = PutInClanAtWarWith(joinerId, players.ResponderId);
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
         // The war itself reaches clients through another message, so it is set here.
         client.Call(() =>
         {
@@ -289,25 +327,12 @@ public partial class PlayerPartyPracticeTests
             string? refusal = null;
             client.Call(() =>
             {
-                var previousMainParty = Campaign.Current.MainParty;
-                var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
-                encounter._encounteredParty = client.GetRegisteredObject<MobileParty>(players.InitiatorId).Party;
-                Campaign.Current.PlayerEncounter = encounter;
-                Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(joinerId);
-                try
+                WithEncounter(client, joinerId, players.InitiatorId, () => WithGlobalStrings(() =>
                 {
-                    WithGlobalStrings(() =>
-                    {
-                        var (shown, args) = InvokeEncounterMenuCondition(helpCondition);
-                        Assert.True(shown);
-                        refusal = args.IsEnabled ? null : args.Tooltip.ToString();
-                    });
-                }
-                finally
-                {
-                    Campaign.Current.PlayerEncounter = null;
-                    Campaign.Current.MainParty = previousMainParty;
-                }
+                    var (shown, args) = InvokeEncounterMenuCondition(helpCondition);
+                    Assert.True(shown);
+                    refusal = args.IsEnabled ? null : args.Tooltip.ToString();
+                }));
             }, MapEventDisabledMethods);
             return refusal;
         }
@@ -355,7 +380,7 @@ public partial class PlayerPartyPracticeTests
 
         // Published while the peer is still bound, so the server's own disconnect handler clears it.
         Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnected(client.NetPeer, default)));
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
         var disconnected = Assert.Single(Server.InternalMessages.GetMessages<PlayerDisconnectedFromMapEvent>());
         Assert.Equal("PracticeInitiator", disconnected.ControllerId);
         Server.Call(() => Assert.Same(Server.GetRegisteredObject<MapEvent>(mapEventId), disconnected.MapEvent));
@@ -365,7 +390,7 @@ public partial class PlayerPartyPracticeTests
             Server.Resolve<IPlayerManager>().BindRegisteredPeer("PracticeInitiator", client.NetPeer);
             Server.Resolve<IMessageBroker>().Publish(this, new PlayerCampaignSynchronized(client.NetPeer));
         });
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
         var reconnected = Assert.Single(Server.InternalMessages.GetMessages<PlayerReconnectedToMapEvent>());
         Assert.Equal("PracticeInitiator", reconnected.ControllerId);
 
@@ -389,15 +414,29 @@ public partial class PlayerPartyPracticeTests
     private string AttachAiFollower(string leaderId)
     {
         var followerId = TestEnvironment.CreateRegisteredObject<MobileParty>();
-        Server.Call(() =>
-        {
-            var leader = Server.GetRegisteredObject<MobileParty>(leaderId);
-            var follower = Server.GetRegisteredObject<MobileParty>(followerId);
-            follower.ActualClan = leader.ActualClan;
-            follower.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leader, Army.ArmyTypes.Patrolling);
-            follower.AttachedTo = leader;
-        }, MapEventDisabledMethods);
+        Server.Call(() => Server.GetRegisteredObject<MobileParty>(followerId).ActualClan =
+            Server.GetRegisteredObject<MobileParty>(leaderId).ActualClan);
+        FollowLeader(leaderId, followerId);
         return followerId;
+    }
+
+    // Runs the action while the client's player, in the main party, stands before the encountered party. Call it inside client.Call.
+    private static void WithEncounter(EnvironmentInstance client, string mainPartyId, string encounteredPartyId, Action action)
+    {
+        var previousMainParty = Campaign.Current.MainParty;
+        var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+        encounter._encounteredParty = client.GetRegisteredObject<MobileParty>(encounteredPartyId).Party;
+        Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(mainPartyId);
+        Campaign.Current.PlayerEncounter = encounter;
+        try
+        {
+            action();
+        }
+        finally
+        {
+            Campaign.Current.PlayerEncounter = null;
+            Campaign.Current.MainParty = previousMainParty;
+        }
     }
 
     private static bool PassesAttackerCheck(EnvironmentInstance instance, string mapEventId, string partyId)
@@ -419,7 +458,7 @@ public partial class PlayerPartyPracticeTests
         Server.Call(() => mapEventId = Server.Resolve<IPracticeBattleService>().Start(
             Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party,
             Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party), MapEventDisabledMethods);
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
         Assert.NotNull(mapEventId);
         return mapEventId!;
     }
@@ -434,7 +473,7 @@ public partial class PlayerPartyPracticeTests
                 Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party, default, beforeInitialize: null);
             Assert.True(Server.ObjectManager.TryGetId(mapEvent, out mapEventId));
         }, MapEventDisabledMethods);
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
         return mapEventId!;
     }
 
@@ -487,7 +526,7 @@ public partial class PlayerPartyPracticeTests
         var request = new NetworkRequestJoinBattle(Guid.NewGuid().ToString(), mapEventId, GetPartyBaseId(Server, partyId), side);
         Server.NetworkSentMessages.Clear();
         Server.Call(() => Server.SimulateMessage(client.NetPeer, request), JoinDisabledMethods);
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
         return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>()).Accepted;
     }
 
@@ -517,12 +556,5 @@ public partial class PlayerPartyPracticeTests
             Assert.Null(joiner.MapEventSide);
             Assert.DoesNotContain(Server.GetRegisteredObject<MapEvent>(mapEventId).InvolvedParties, party => party == joiner);
         });
-    }
-
-    private void PumpServerAndClients()
-    {
-        Server.PumpGameThread();
-        foreach (var client in Clients)
-            client.PumpGameThread();
     }
 }

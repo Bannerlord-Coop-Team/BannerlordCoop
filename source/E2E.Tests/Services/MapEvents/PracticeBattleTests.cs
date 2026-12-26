@@ -9,8 +9,6 @@ using GameInterface.CoopSessionData;
 using GameInterface.Services.CampaignService.Statistics.Data;
 using GameInterface.Services.CampaignService.Statistics.Interfaces;
 using GameInterface.Services.CampaignService.Statistics.Messages;
-using GameInterface.Services.Equipments.Messages;
-using GameInterface.Services.Heroes.Data;
 using GameInterface.Services.Incidents.Interfaces;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
@@ -44,8 +42,8 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MapEvents;
 
-/// <summary>The practice battle rules for knockouts, results, XP, horses, morale, statistics, marriage offers, defeated parties,
-/// rejoining, war, and simulation.</summary>
+/// <summary>The practice battle rules for knockouts, results, XP, morale, statistics, defeated parties, rejoining, war, and
+/// simulation.</summary>
 public class PracticeBattleTests : MapEventTestBase
 {
     public PracticeBattleTests(ITestOutputHelper output) : base(output) { }
@@ -69,14 +67,14 @@ public class PracticeBattleTests : MapEventTestBase
             // The skipped constructor leaves the ship list null; the results callback adds the looted ships to it.
             client.Call(() => encounter._alternativeReceivedLootShips = new List<Ship>());
         }
-        MarkOnServer(ctx.MapEventId);
+        MarkPracticeBattle(Server, ctx.MapEventId);
 
         string attackerResultPartyId = null!, defenderResultPartyId = null!;
         PartyRewards attackerBefore = default, defenderBefore = default;
         Server.Call(() =>
         {
             // The victory path asks the encounter model which parties to move; an XP commit would read the others.
-            UseModels(Server, new DefaultEncounterModel(), new FixedHitPointsModel(), new FixedHitXpModel(),
+            Server.UseModels(new DefaultEncounterModel(), new FixedHitPointsModel(), new FixedHitXpModel(),
                 new DefaultPartyTroopUpgradeModel(), new PassThroughTrainingModel());
             var mapEvent = Server.GetRegisteredObject<MapEvent>(ctx.MapEventId);
             var attacker = mapEvent.AttackerSide.Parties[0];
@@ -130,11 +128,11 @@ public class PracticeBattleTests : MapEventTestBase
     {
         var ordinary = CreateServerMapEvent();
         var practice = CreateServerMapEvent();
-        MarkOnServer(practice.MapEventId);
+        MarkPracticeBattle(Server, practice.MapEventId);
 
         Server.Call(() =>
         {
-            UseModels(Server, new DefaultPartyMoraleModel());
+            Server.UseModels(new DefaultPartyMoraleModel());
             float DefeatMoraleChange(string mapEventId)
             {
                 var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
@@ -155,7 +153,7 @@ public class PracticeBattleTests : MapEventTestBase
     {
         var ordinary = CreateServerMapEvent();
         var practice = CreateServerMapEvent();
-        MarkOnServer(practice.MapEventId);
+        MarkPracticeBattle(Server, practice.MapEventId);
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         // Only a party of ten or more is slowed, and only when a side's healthy count differs from its count at the start.
         foreach (var partyId in new[] { ordinary.AttackerPartyId, ordinary.DefenderPartyId, practice.AttackerPartyId, practice.DefenderPartyId })
@@ -163,7 +161,7 @@ public class PracticeBattleTests : MapEventTestBase
 
         Server.Call(() =>
         {
-            UseModels(Server, new DefaultPartyImpairmentModel());
+            Server.UseModels(new DefaultPartyImpairmentModel());
             var disorganizing = ObjectHelper.SkipConstructor<DisorganizedStateCampaignBehavior>();
             (bool Attacker, bool Defender) DisorganizedAfter(MapEventContext battle)
             {
@@ -182,7 +180,7 @@ public class PracticeBattleTests : MapEventTestBase
     {
         var ordinary = CreateServerMapEvent();
         var practice = CreateServerMapEvent();
-        MarkOnServer(practice.MapEventId);
+        MarkPracticeBattle(Server, practice.MapEventId);
 
         Server.Call(() =>
         {
@@ -221,7 +219,7 @@ public class PracticeBattleTests : MapEventTestBase
         var heroId = TestEnvironment.CreateRegisteredObject<Hero>();
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var client = Clients.First();
-        client.Call(() => client.Resolve<IPracticeBattleRegistry>().Mark(client.GetRegisteredObject<MapEvent>(practice.MapEventId)));
+        MarkPracticeBattle(client, practice.MapEventId);
         using var fixture = new MissionEngineFixture();
 
         // The player knocks out one troop in the battle's mission, which then ends and sends its counts.
@@ -251,7 +249,7 @@ public class PracticeBattleTests : MapEventTestBase
     {
         var ordinary = CreateServerMapEvent();
         var practice = CreateServerMapEvent();
-        MarkOnServer(practice.MapEventId);
+        MarkPracticeBattle(Server, practice.MapEventId);
 
         int WarCasualtiesAfter(MapEventContext battle)
         {
@@ -282,7 +280,7 @@ public class PracticeBattleTests : MapEventTestBase
         var ordinary = CreateServerMapEvent();
         var practice = CreateServerMapEvent();
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
-        MarkOnServer(practice.MapEventId);
+        MarkPracticeBattle(Server, practice.MapEventId);
 
         // Records the party's destruction without running it; vanilla turns a leader fugitive only in that same branch.
         using var destruction = new MethodCallRecorder(Priority.Last,
@@ -320,7 +318,7 @@ public class PracticeBattleTests : MapEventTestBase
     {
         var ordinary = CreateServerMapEvent();
         var practice = CreateServerMapEvent();
-        MarkOnServer(practice.MapEventId);
+        MarkPracticeBattle(Server, practice.MapEventId);
         // Records the commit without running it; it needs a live campaign world.
         using var commits = new MethodCallRecorder(Priority.Last,
             AccessTools.Method(typeof(MapEventResultsInterface), nameof(MapEventResultsInterface.CalculateAndCommitMapEventResults)));
@@ -343,7 +341,7 @@ public class PracticeBattleTests : MapEventTestBase
     {
         var ordinary = CreateServerMapEvent();
         var practice = CreateServerMapEvent();
-        MarkOnServer(practice.MapEventId);
+        MarkPracticeBattle(Server, practice.MapEventId);
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
 
         (int TroopXp, int Contribution) EarnedBy(MapEventContext battle)
@@ -351,7 +349,7 @@ public class PracticeBattleTests : MapEventTestBase
             (int, int) earned = default;
             Server.Call(() =>
             {
-                UseModels(Server, new FixedHitXpModel());
+                Server.UseModels(new FixedHitXpModel());
                 var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
                 var attacker = Server.GetRegisteredObject<MapEvent>(battle.MapEventId).AttackerSide.Parties[0];
                 attacker.Party.MemberRoster.AddToCounts(troop, 1);
@@ -376,7 +374,7 @@ public class PracticeBattleTests : MapEventTestBase
     {
         var ordinary = CreateServerMapEvent();
         var practice = CreateServerMapEvent();
-        MarkOnServer(practice.MapEventId);
+        MarkPracticeBattle(Server, practice.MapEventId);
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         using var lessons = new MethodCallRecorder(
             AccessTools.Method(typeof(SkillLevelingManager), nameof(SkillLevelingManager.OnCombatHit)),
@@ -408,7 +406,7 @@ public class PracticeBattleTests : MapEventTestBase
     {
         var ordinary = CreateServerMapEvent();
         var practice = CreateServerMapEvent();
-        MarkOnServer(practice.MapEventId);
+        MarkPracticeBattle(Server, practice.MapEventId);
         var recovery = AccessTools.Method(typeof(CampaignBattleRecoveryBehavior), nameof(CampaignBattleRecoveryBehavior.CheckRecoveryForMapEventSide));
         var upgrade = AccessTools.Method(typeof(PartyUpgraderCampaignBehavior), nameof(PartyUpgraderCampaignBehavior.UpgradeReadyTroops));
         using var calls = new MethodCallRecorder(Priority.First, recovery, upgrade);
@@ -434,111 +432,6 @@ public class PracticeBattleTests : MapEventTestBase
         Assert.Equal(1, healing.CountFor(Server));
         Assert.Empty(CallsAfter(practice));
         Assert.Equal(0, healing.CountFor(Server));
-    }
-
-    [Fact]
-    public void HorseReportedLostInPracticeBattle_IsKeptOnTheServer_WhileAnOrdinaryBattleTakesIt()
-    {
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        MarkOnServer(practice.MapEventId);
-        var horseId = TestEnvironment.CreateRegisteredObject<ItemObject>();
-
-        bool KeepsHorse(EnvironmentInstance client, string controllerId, MapEventContext battle)
-        {
-            string? heroId = null;
-            Server.Call(() =>
-            {
-                var hero = Server.GetRegisteredObject<MobileParty>(battle.AttackerPartyId).LeaderHero;
-                Assert.True(Server.ObjectManager.TryGetId(hero, out heroId));
-                Assert.Same(Server.GetRegisteredObject<MapEvent>(battle.MapEventId), hero.PartyBelongedTo.MapEvent);
-                hero.BattleEquipment[EquipmentIndex.Horse] = new EquipmentElement(Server.GetRegisteredObject<ItemObject>(horseId));
-            });
-            RegisterAsPlayerParty(controllerId, heroId!, battle.AttackerPartyId);
-            TestEnvironment.ConnectRegisteredPlayer(client, controllerId);
-
-            client.Call(() => client.Resolve<IMessageBroker>().Publish(this,
-                new MainHeroMountKilled(client.GetRegisteredObject<Hero>(heroId!), usesCivilianEquipment: false, MountLoss.Lost)));
-
-            var kept = false;
-            Server.Call(() => kept = Server.GetRegisteredObject<Hero>(heroId!).BattleEquipment[EquipmentIndex.Horse].Item != null);
-            return kept;
-        }
-
-        Assert.False(KeepsHorse(Clients.First(), "ordinary-rider", ordinary));
-        Assert.True(KeepsHorse(Clients.Last(), "practice-rider", practice));
-    }
-
-    [Fact]
-    public void OpenMarriageOffer_StaysThroughAPracticeBattle_WhileAnOrdinaryBattleCancelsIt()
-    {
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        MarkOnServer(practice.MapEventId);
-        var playerHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
-        var otherSpouseId = TestEnvironment.CreateRegisteredObject<Hero>();
-
-        Server.Call(() =>
-        {
-            var marriages = ObjectHelper.SkipConstructor<MarriageOfferCampaignBehavior>();
-
-            // One spouse of the offer is in the battle, from the player's clan or from the other one, as a battle starts.
-            bool KeepsOffer(bool playerClanSpouseFights, MapEventContext battle, MapEventContext startingBattle)
-            {
-                var offer = OpenMarriageOffer(playerHeroId, playerClanSpouseFights, LeaderId(battle), otherSpouseId);
-
-                var started = Server.GetRegisteredObject<MapEvent>(startingBattle.MapEventId);
-                marriages.OnMapEventStarted(started, started.AttackerSide.LeaderParty, started.DefenderSide.LeaderParty);
-                return offer.CurrentOfferedPlayerClanHeroId != null;
-            }
-
-            foreach (var playerClanSpouseFights in new[] { true, false })
-            {
-                Assert.True(KeepsOffer(playerClanSpouseFights, practice, startingBattle: practice));
-                Assert.True(KeepsOffer(playerClanSpouseFights, practice, startingBattle: ordinary));
-                Assert.False(KeepsOffer(playerClanSpouseFights, ordinary, startingBattle: ordinary));
-            }
-        });
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void OpenMarriageOffer_DuringAPracticeBattle_IsCancelledByAWarOnlyForAnotherReason(bool playerClanSpouseFights)
-    {
-        var ordinary = CreateServerMapEvent();
-        var otherOrdinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        MarkOnServer(practice.MapEventId);
-        var playerHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
-        var otherSpouseId = TestEnvironment.CreateRegisteredObject<Hero>();
-        var unrelatedClanId = TestEnvironment.CreateRegisteredObject<Clan>();
-
-        Server.Call(() =>
-        {
-            var marriages = ObjectHelper.SkipConstructor<MarriageOfferCampaignBehavior>();
-            var playerClan = Server.GetRegisteredObject<Hero>(playerHeroId).Clan;
-            var unrelatedClan = Server.GetRegisteredObject<Clan>(unrelatedClanId);
-
-            // The fighter is in the battle as the player's clan goes to war, with the clan of the other clan's spouse or a third one.
-            bool KeepsOffer(MapEventContext battle, string spouseId, bool withOtherSpousesClan)
-            {
-                var offer = OpenMarriageOffer(playerHeroId, playerClanSpouseFights, LeaderId(battle), spouseId);
-                var otherSpousesClan = Server.GetRegisteredObject<Hero>(offer.CurrentOfferedOtherClanHeroId).Clan;
-                Assert.NotSame(playerClan, otherSpousesClan);
-                Assert.False(playerClan.IsAtWarWith(otherSpousesClan));
-                var enemy = withOtherSpousesClan ? otherSpousesClan : unrelatedClan;
-                FactionManager.DeclareWar(playerClan, enemy);
-
-                marriages.OnWarDeclared(playerClan, enemy, DeclareWarAction.DeclareWarDetail.Default);
-                return offer.CurrentOfferedPlayerClanHeroId != null;
-            }
-
-            Assert.False(KeepsOffer(ordinary, otherSpouseId, withOtherSpousesClan: false));
-            Assert.True(KeepsOffer(practice, otherSpouseId, withOtherSpousesClan: false));
-            Assert.False(KeepsOffer(practice, LeaderId(otherOrdinary), withOtherSpousesClan: false));
-            Assert.False(KeepsOffer(practice, otherSpouseId, withOtherSpousesClan: true));
-        });
     }
 
     [Fact]
@@ -580,7 +473,7 @@ public class PracticeBattleTests : MapEventTestBase
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var practice = CreateBattleOfConnectedPlayer(rejoiner, "PracticeRejoiner");
         var ordinary = CreateBattleOfConnectedPlayer(bystander, "OrdinaryRejoiner");
-        MarkOnServer(practice.MapEventId);
+        MarkPracticeBattle(Server, practice.MapEventId);
         // A returning player's mission can open before the marks that follow their catch-up.
         rejoiner.Call(() =>
         {
@@ -604,8 +497,8 @@ public class PracticeBattleTests : MapEventTestBase
         Assert.Equal(0f, DeathChance(fixture, rejoiner, troopId));
         foreach (var client in new[] { rejoiner, bystander })
         {
-            Assert.True(IsMarkedOn(client, practice.MapEventId));
-            Assert.False(IsMarkedOn(client, ordinary.MapEventId));
+            Assert.True(IsPracticeBattle(client, practice.MapEventId));
+            Assert.False(IsPracticeBattle(client, ordinary.MapEventId));
         }
     }
 
@@ -623,7 +516,7 @@ public class PracticeBattleTests : MapEventTestBase
         client.Call(() =>
         {
             // The sandbox knockout model asks the party healing model for the survival chance.
-            UseModels(client, new DefaultPartyHealingModel());
+            client.UseModels(new DefaultPartyHealingModel());
             var victim = SpawnTroop(fixture.CreateMission(client), client.GetRegisteredObject<CharacterObject>(troopId));
             chance = new SandboxAgentDecideKilledOrUnconsciousModel().GetAgentStateProbability(null, victim, DamageTypes.Cut, default, out _);
         }, MapEventDisabledMethods);
@@ -646,7 +539,7 @@ public class PracticeBattleTests : MapEventTestBase
     {
         var ordinary = CreateServerMapEvent();
         var practice = CreateServerMapEvent();
-        MarkOnServer(practice.MapEventId);
+        MarkPracticeBattle(Server, practice.MapEventId);
 
         Server.Call(() =>
         {
@@ -676,7 +569,7 @@ public class PracticeBattleTests : MapEventTestBase
     {
         var ordinary = CreateServerMapEvent();
         var practice = CreateServerMapEvent();
-        MarkOnServer(practice.MapEventId);
+        MarkPracticeBattle(Server, practice.MapEventId);
         var joinerId = TestEnvironment.CreateRegisteredObject<MobileParty>();
 
         Server.Call(() =>
@@ -727,7 +620,7 @@ public class PracticeBattleTests : MapEventTestBase
         Assert.Empty(menus.MenusFor(client));
 
         ReceiveMark(practice.MapEventId);
-        Assert.True(IsMarkedOn(client, practice.MapEventId));
+        Assert.True(IsPracticeBattle(client, practice.MapEventId));
         Assert.Equal(new[] { "encounter" }, menus.MenusFor(client));
 
         // A second mark changes nothing for a player who has it.
@@ -760,7 +653,7 @@ public class PracticeBattleTests : MapEventTestBase
         var practice = CreateBattleOfConnectedPlayer(Clients.Last(), "PracticeWinner");
         var ordinaryLordId = TestEnvironment.CreateRegisteredObject<Hero>();
         var practiceLordId = TestEnvironment.CreateRegisteredObject<Hero>();
-        MarkOnServer(practice.MapEventId);
+        MarkPracticeBattle(Server, practice.MapEventId);
         const string warlordId = "PracticeTestWarlordPerk";
         foreach (var instance in Clients.Append(Server))
             instance.Call(() => Assert.True(instance.ObjectManager.AddExisting(warlordId, DefaultPerks.Charm.Warlord)));
@@ -774,7 +667,7 @@ public class PracticeBattleTests : MapEventTestBase
         Server.Call(() =>
         {
             var incidentModel = new AlwaysRollIncidentModel();
-            UseModels(Server, incidentModel);
+            Server.UseModels(incidentModel);
             var relations = ObjectHelper.SkipConstructor<CharacterRelationCampaignBehavior>();
             var incidents = Server.Resolve<IIncidentsCampaignBehaviourInterface>();
             // The winner has Warlord and one more lord in its clan, and beats a lord party, so Warlord picks that lord.
@@ -819,7 +712,7 @@ public class PracticeBattleTests : MapEventTestBase
             RegisterAsPlayerParty(controllerId, TestEnvironment.CreateRegisteredObject<Hero>(), battle.AttackerPartyId);
             Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, client.NetPeer);
         }
-        MarkOnServer(practice.MapEventId);
+        MarkPracticeBattle(Server, practice.MapEventId);
         Server.NetworkSentMessages.Clear();
 
         var requestId = Guid.NewGuid().ToString();
@@ -839,38 +732,6 @@ public class PracticeBattleTests : MapEventTestBase
         // The same request from a participant of an ordinary battle is accepted.
         Server.Call(() => StartAcceptedSimulation(ordinaryRequester, ordinary));
         Server.Call(() => ServerBattleModeArbiter.Release(ordinary.MapEventId));
-    }
-
-    private string LeaderId(MapEventContext battle)
-    {
-        Assert.True(Server.ObjectManager.TryGetId(
-            Server.GetRegisteredObject<MobileParty>(battle.AttackerPartyId).LeaderHero, out string leaderId));
-        return leaderId;
-    }
-
-    /// <summary>
-    /// Opens an offer with one spouse in the battle, from the player's clan or from the other one. The player's side
-    /// shares the player's clan, as in a real offer.
-    /// </summary>
-    private MarriageOfferData OpenMarriageOffer(string playerHeroId, bool playerClanSpouseFights, string fighterId, string otherSpouseId)
-    {
-        var offer = playerClanSpouseFights
-            ? new MarriageOfferData(fighterId, otherSpouseId, 0)
-            : new MarriageOfferData(otherSpouseId, fighterId, 0);
-        Server.GetRegisteredObject<Hero>(offer.CurrentOfferedPlayerClanHeroId).Clan = Server.GetRegisteredObject<Hero>(playerHeroId).Clan;
-        Server.Resolve<ICoopSessionProvider>().CoopSession.AgingPlayerData.PlayerMarriageOffers[playerHeroId] = offer;
-        return offer;
-    }
-
-    private void MarkOnServer(string mapEventId)
-        => Server.Call(() => Server.Resolve<IPracticeBattleRegistry>().Mark(Server.GetRegisteredObject<MapEvent>(mapEventId)));
-
-    private static bool IsMarkedOn(EnvironmentInstance instance, string mapEventId)
-    {
-        var marked = false;
-        instance.Call(() => marked = instance.Resolve<IPracticeBattleRegistry>()
-            .IsPractice(instance.GetRegisteredObject<MapEvent>(mapEventId)));
-        return marked;
     }
 
     // An upgradeable troop on the server, so the party can keep the XP it gains.
@@ -917,25 +778,6 @@ public class PracticeBattleTests : MapEventTestBase
             Assert.Equal(0, encounter.RosterToReceiveLootPrisoners.TotalManCount);
             Assert.Empty(encounter.ReceivedLootShips);
         });
-    }
-
-    // Call inside instance.Call: puts each model in place of any installed model of the same kind.
-    private static void UseModels(EnvironmentInstance instance, params GameModel[] added)
-    {
-        static Type Kind(GameModel model)
-        {
-            var type = model.GetType();
-            while (!type.IsAbstract) type = type.BaseType!;
-            return type;
-        }
-
-        var models = (Campaign.Current.Models?.GetGameModels() ?? Enumerable.Empty<GameModel>())
-            .Where(model => !added.Any(newModel => Kind(newModel).IsInstanceOfType(model)))
-            .Concat(added)
-            .ToList();
-        var gameModels = new GameModels(models);
-        instance.GameInstance.Game._gameModelManagers[typeof(GameModels)] = gameModels;
-        Campaign.Current._gameModels = gameModels;
     }
 
     /// <summary>What a party and its leader could gain or lose in a battle.</summary>

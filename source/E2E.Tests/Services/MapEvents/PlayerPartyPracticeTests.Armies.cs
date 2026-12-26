@@ -76,22 +76,10 @@ public partial class PlayerPartyPracticeTests
             var tracker = mapEvent.TroopUpgradeTracker;
             Assert.NotNull(tracker);
             var joiner = client.GetRegisteredObject<MobileParty>(joinerId);
-            var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
-            encounter._encounteredParty = client.GetRegisteredObject<MobileParty>(players.InitiatorId).Party;
 
             // Only a client's own main party replaces the tracker when it enters a battle side.
-            var previousMainParty = Campaign.Current.MainParty;
-            Campaign.Current.MainParty = joiner;
-            Campaign.Current.PlayerEncounter = encounter;
-            try
-            {
-                ObjectHelper.SkipConstructor<EncounterGameMenuBehavior>().game_menu_army_join_on_consequence(null);
-            }
-            finally
-            {
-                Campaign.Current.PlayerEncounter = null;
-                Campaign.Current.MainParty = previousMainParty;
-            }
+            WithEncounter(client, joinerId, players.InitiatorId,
+                () => ObjectHelper.SkipConstructor<EncounterGameMenuBehavior>().game_menu_army_join_on_consequence(null));
 
             Assert.Null(joiner.Army);
             Assert.Null(joiner.Party.MapEventSide);
@@ -172,7 +160,7 @@ public partial class PlayerPartyPracticeTests
             var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
             Assert.True(Server.Resolve<IServerMapEventFinalizer>().TryFinalize(mapEvent));
         }, MapEventDisabledMethods);
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
         TickArmy(initiatorId);
 
         foreach (var instance in Clients.Append(Server))
@@ -212,7 +200,7 @@ public partial class PlayerPartyPracticeTests
                 Army.ArmyTypes.Patrolling);
             Assert.True(Server.ObjectManager.TryGetId(army, out armyId));
         }, MapEventDisabledMethods);
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
         return (armyId!, joinerId);
     }
 
@@ -231,7 +219,7 @@ public partial class PlayerPartyPracticeTests
             }
             client.Resolve<IMessageBroker>().Publish(this, new MobilePartyInArmyAdded(army, joiner, true));
         }, JoinDisabledMethods);
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
     }
 
     // An AI party in the leader's army, standing at the leader and escorting it, but not merged into it yet.
@@ -252,7 +240,7 @@ public partial class PlayerPartyPracticeTests
             Assert.Same(leader, member.ShortTermTargetParty);
             Assert.Null(member.AttachedTo);
         }, MapEventDisabledMethods);
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
         return (armyId!, memberId);
     }
 
@@ -264,7 +252,7 @@ public partial class PlayerPartyPracticeTests
             EnsureEncounterModel();
             Server.GetRegisteredObject<MobileParty>(leaderId).Army.Tick(null, null);
         }, MapEventDisabledMethods);
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
     }
 
     // Army.Tick merges only a member that targets its leader, so a lost target would also keep the member out.

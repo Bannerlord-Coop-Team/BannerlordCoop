@@ -37,7 +37,7 @@ public partial class PlayerPartyPracticeTests
             Assert.True(FailingStart.ReachedStep);
             Assert.False(FailingStart.EndedForever, "Ending the failed battle never returns, so the server freezes.");
         }
-        PumpServerAndClients();
+        TestEnvironment.PumpAndFlush();
 
         AssertPracticeBattleUnavailable(sessionId, initiatorPartyId, responderPartyId, client1, client2);
         Server.Call(() =>

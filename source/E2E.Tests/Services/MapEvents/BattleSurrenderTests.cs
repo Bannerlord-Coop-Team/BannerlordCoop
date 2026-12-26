@@ -577,7 +577,7 @@ public class BattleSurrenderTests : MapEventTestBase
 
     private void AssertSurrenderRefusedInPracticeBattle(SurrenderSetup setup)
     {
-        Server.Call(() => Server.Resolve<IPracticeBattleRegistry>().Mark(Server.GetRegisteredObject<MapEvent>(setup.ctx.MapEventId)));
+        MarkPracticeBattle(Server, setup.ctx.MapEventId);
         Server.NetworkSentMessages.Clear();
 
         PublishRecipientSurrender(setup);
