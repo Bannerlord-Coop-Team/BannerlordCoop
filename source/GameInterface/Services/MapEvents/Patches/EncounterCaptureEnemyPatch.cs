@@ -1,7 +1,6 @@
 ﻿using Common.Logging;
 using Common.Messaging;
 using GameInterface.Policies;
-using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Messages;
 using HarmonyLib;
 using Helpers;
@@ -22,11 +21,12 @@ internal class EncounterCaptureEnemyPatch
     {
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
 
+        // A winner who waits for the server's results already has the victory here, but not on the server. If everyone else
+        // left the mission without a result, this click is what ends the battle.
         var mapEvent = PlayerEncounter.Battle;
-        if (!mapEvent.IsOpen())
+        if (mapEvent == null || mapEvent.IsFinalized)
         {
-            Logger.Debug("Ignoring capture the enemy because battle {MapEventId} is not open ({BattleState})",
-                mapEvent?.StringId, mapEvent?.BattleState);
+            Logger.Debug("Ignoring capture the enemy because battle {MapEventId} is over", mapEvent?.StringId);
             return false;
         }
 

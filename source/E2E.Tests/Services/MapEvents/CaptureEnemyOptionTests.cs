@@ -217,26 +217,64 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         SeatPlayer(client, "1", side == BattleSideEnum.Attacker ? context.AttackerPartyId : context.DefenderPartyId,
             context.MapEventId, side);
         AddMapState(client);
-        client.Call(() =>
-        {
-            var mapEvent = client.GetRegisteredObject<MapEvent>(context.MapEventId);
-            mapEvent.SetBattleType(battleType);
-            mapEvent._battleState = side == BattleSideEnum.Attacker ? BattleState.AttackerVictory : BattleState.DefenderVictory;
-            var encounter = PlayerEncounter.Current;
-            encounter.EncounterState = PlayerEncounterState.ApplyResults;
-            encounter._stateHandled = false;
+        client.Call(() => client.GetRegisteredObject<MapEvent>(context.MapEventId).SetBattleType(battleType), MapEventDisabledMethods);
 
-            encounter.DoApplyMapEventResults();
-
-            Assert.Equal(PlayerEncounterState.ApplyResults, encounter.EncounterState);
-            Assert.True(encounter._stateHandled);
-        }, MapEventDisabledMethods
-            .Append(AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnPlayerBattleEnd)))
-            .Append(AccessTools.Method(typeof(MapEvent), nameof(MapEvent.CalculateAndCommitMapEventResults))));
+        Assert.Equal(PlayerEncounterState.ApplyResults, ApplyOwnWin(client, context.MapEventId, side, wonMission: true));
 
         ReceiveWinWithLoot(client, context, side);
 
         AssertServerLootIsShownOnce(client);
+    }
+
+    /// <summary>
+    /// Everyone else can drop out of the mission before the host reports the win. The waiting winner, here a defender who gets
+    /// no "Leave...", ends the battle with the button.
+    /// </summary>
+    [Fact]
+    public void WaitingWinner_WhenNobodyIsLeftToReportTheWin_CanCaptureTheEnemy()
+    {
+        var context = CreateServerMapEvent();
+        WoundWholeParty(context.AttackerPartyId);
+        var client = Clients.First();
+        SeatPlayer(client, "1", context.DefenderPartyId, context.MapEventId, BattleSideEnum.Defender);
+        Assert.Equal(PlayerEncounterState.ApplyResults,
+            ApplyOwnWin(client, context.MapEventId, BattleSideEnum.Defender, wonMission: true));
+
+        ClickCapture(client);
+
+        AssertWonEverywhere(context.MapEventId, context.DefenderPartyId, BattleSideEnum.Defender);
+        AssertLootIsStaged(client);
+    }
+
+    /// <summary>The server ends a battle whose bandits surrendered only when the client's encounter finishes, so it can't wait.</summary>
+    [Fact]
+    public void WinWithoutAMission_DoesNotWaitForTheServer()
+    {
+        var (client, context) = SeatAttackerAgainstWoundedEnemy();
+
+        Assert.Equal(PlayerEncounterState.PlayerVictory,
+            ApplyOwnWin(client, context.MapEventId, BattleSideEnum.Attacker, wonMission: false));
+    }
+
+    /// <summary>Runs the client's own result step for a win the server has not concluded, and returns the step it ends on.</summary>
+    private PlayerEncounterState ApplyOwnWin(EnvironmentInstance client, string mapEventId, BattleSideEnum side, bool wonMission)
+    {
+        var victory = side == BattleSideEnum.Attacker ? BattleState.AttackerVictory : BattleState.DefenderVictory;
+        var reached = PlayerEncounterState.Begin;
+        client.Call(() =>
+        {
+            client.GetRegisteredObject<MapEvent>(mapEventId)._battleState = victory;
+            var encounter = PlayerEncounter.Current;
+            encounter._campaignBattleResult = wonMission ? CampaignBattleResult.GetResult(victory) : null;
+            encounter.EncounterState = PlayerEncounterState.ApplyResults;
+
+            encounter.DoApplyMapEventResults();
+
+            reached = encounter.EncounterState;
+        }, MapEventDisabledMethods
+            .Append(AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnPlayerBattleEnd)))
+            .Append(AccessTools.Method(typeof(MapEvent), nameof(MapEvent.CalculateAndCommitMapEventResults))));
+        return reached;
     }
 
     /// <summary>Only the server's loot waits. The prisoner screen opens first, then the item screen, and then the encounter closes.</summary>

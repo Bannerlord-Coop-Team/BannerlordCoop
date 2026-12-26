@@ -562,7 +562,8 @@ internal class PlayerEncounterPatches
     }
 
     // A member back on the map before the server concluded waits for the server's loot, which advances this encounter;
-    // native would generate it again locally.
+    // native would generate it again locally. A win without a mission (bandits who surrender) must not wait, because the
+    // server ends that battle only when this encounter finishes.
     [HarmonyPatch(nameof(PlayerEncounter.DoApplyMapEventResults))]
     [HarmonyPrefix]
     private static bool WaitForServerResults(PlayerEncounter __instance)
@@ -570,9 +571,9 @@ internal class PlayerEncounterPatches
         if (ModInformation.IsServer) return true;
         var mapEvent = __instance._mapEvent;
         if (mapEvent == null) return true;
-        bool wonServerLoot = mapEvent.WinningSide == __instance.PlayerSide &&
-            StagedBattleResultUpdatePatch.HasLootFromParties(__instance);
-        if (!mapEvent.WaitsForServerResults() && !wonServerLoot) return true;
+        bool wonMission = __instance._campaignBattleResult?.PlayerVictory == true;
+        bool waitsForLoot = wonMission && StagedBattleResultUpdatePatch.HasLootFromParties(__instance);
+        if (!mapEvent.WaitsForServerResults() && !waitsForLoot) return true;
 
         __instance._stateHandled = true;
         return false;
