@@ -55,19 +55,8 @@ public static class PlayerPartyInteractionDialogState
     internal static bool CanCancelWaiting => Phase == PlayerPartyInteractionPhase.WaitingForResponse &&
         Proposal != PlayerPartyInteractionProposal.HostileDemand;
 
-    // The choices the client shows by itself under the initial options.
-    private static bool ShowsLocalOptions => Phase == PlayerPartyInteractionPhase.MarriageOptions ||
-        Phase == PlayerPartyInteractionPhase.DivorceOptions || Phase == PlayerPartyInteractionPhase.OfferServices;
-
     internal static void Apply(NetworkPlayerPartyInteractionState state)
     {
-        // The host changed a setting. The open choices and their way back stay, and Cancel returns to the new options.
-        if (ShowsLocalOptions && state.SessionId == SessionId && state.Phase == PlayerPartyInteractionPhase.InitialOptions)
-        {
-            localOptionsInitialState = state;
-            return;
-        }
-
         if (confirmationSessionId != null &&
             (state.SessionId != SessionId || state.Phase != Phase || state.OtherPartyId != OtherPartyId))
             ClearConfirmation();
@@ -144,9 +133,7 @@ public static class PlayerPartyInteractionDialogState
 
         if (option == PlayerPartyInteractionOption.PracticeBattle)
         {
-            explanation = GameTexts.FindText(ModConfigProvider.ModOptions.PracticeBattlesEnabled
-                ? "str_coop_practice_battle_unavailable"
-                : "str_coop_practice_battle_host_off");
+            explanation = currentState.PracticeBattleRefusal.GetText();
             return false;
         }
 
@@ -559,7 +546,8 @@ public static class PlayerPartyInteractionDialogState
             currentState.MercenaryUnavailableReason,
             currentState.ClanJoinUnavailableReason,
             currentState.PatrilinealMarriageUnavailableReason,
-            currentState.MatrilinealMarriageUnavailableReason);
+            currentState.MatrilinealMarriageUnavailableReason,
+            currentState.PracticeBattleRefusal);
 
         RefreshConversation();
     }
@@ -591,7 +579,8 @@ public static class PlayerPartyInteractionDialogState
             currentState.MercenaryUnavailableReason,
             currentState.ClanJoinUnavailableReason,
             currentState.PatrilinealMarriageUnavailableReason,
-            currentState.MatrilinealMarriageUnavailableReason);
+            currentState.MatrilinealMarriageUnavailableReason,
+            currentState.PracticeBattleRefusal);
 
         RefreshConversation();
     }
@@ -624,7 +613,8 @@ public static class PlayerPartyInteractionDialogState
             currentState.MercenaryUnavailableReason,
             currentState.ClanJoinUnavailableReason,
             currentState.PatrilinealMarriageUnavailableReason,
-            currentState.MatrilinealMarriageUnavailableReason);
+            currentState.MatrilinealMarriageUnavailableReason,
+            currentState.PracticeBattleRefusal);
 
         RefreshConversation();
     }

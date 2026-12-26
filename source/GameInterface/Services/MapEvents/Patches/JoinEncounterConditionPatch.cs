@@ -72,12 +72,7 @@ internal class JoinEncounterConditionPatch
         if (refusal == PracticeBattleRefusal.None) return;
 
         args.IsEnabled = false;
-        args.Tooltip = GameTexts.FindText(refusal switch
-        {
-            PracticeBattleRefusal.HostOff => "str_coop_practice_battle_host_off",
-            PracticeBattleRefusal.AtWar => "str_coop_practice_battle_at_war",
-            _ => "str_coop_practice_battle_unavailable",
-        });
+        args.Tooltip = refusal.GetText();
     }
 
     // Vanilla reads the leader of the side not being joined, and a client's sides and leaders arrive after the battle.

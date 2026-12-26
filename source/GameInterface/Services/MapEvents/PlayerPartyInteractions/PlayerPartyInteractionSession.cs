@@ -24,6 +24,7 @@ internal sealed class PlayerPartyInteractionSession
     public ClanJoinUnavailableReason PatrilinealMarriageUnavailableReason { get; set; }
     public ClanJoinUnavailableReason MatrilinealMarriageUnavailableReason { get; set; }
     public PlayerPartyInteractionMercenaryUnavailableReason MercenaryUnavailableReason { get; set; }
+    public PracticeBattleRefusal PracticeBattleRefusal { get; set; }
     public int MercenaryAwardMultiplier { get; set; }
     public PlayerPartyInteractionProposal Proposal { get; set; }
     public bool HostileDemandConfirmed { get; set; }
@@ -80,10 +81,6 @@ internal sealed class PlayerPartyInteractionSession
         InitiatorPeer = initiatorPeer;
         IsHostile = isHostile;
     }
-
-    /// <summary>Enables or disables an option the initiator already has. Returns whether that changed it.</summary>
-    public bool SetInitiatorOptionEnabled(PlayerPartyInteractionOption option, bool enabled)
-        => InitiatorOptions.Contains(option) && (enabled ? InitiatorEnabledOptions.Add(option) : InitiatorEnabledOptions.Remove(option));
 
     public bool ContainsParty(string partyId)
         => partyId == InitiatorPartyId || partyId == ResponderPartyId;

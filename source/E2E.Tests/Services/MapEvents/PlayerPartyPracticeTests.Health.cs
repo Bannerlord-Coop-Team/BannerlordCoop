@@ -111,7 +111,7 @@ public partial class PlayerPartyPracticeTests
 
         AssertBattleEnded(mapEventId);
         AssertHealthEverywhere(Before, troopId, players.InitiatorId, players.ResponderId);
-        Server.Call(() => Assert.False(Server.Resolve<IPracticeBattleService>().CanStart(
+        Server.Call(() => Assert.Equal(PracticeBattleRefusal.AtWar, Server.Resolve<IPracticeBattleService>().GetStartRefusal(
             Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party, Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party)));
     }
 

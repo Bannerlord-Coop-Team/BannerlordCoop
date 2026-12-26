@@ -8,7 +8,6 @@ using Common.Network.Messages;
 using Common.Util;
 using GameInterface.Localization;
 using GameInterface.Configuration;
-using GameInterface.Services.CampaignService.Messages;
 using GameInterface.Services.AnchorPoints.Interfaces;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans;
@@ -158,7 +157,6 @@ internal class PlayerPartyInteractionHandler : IHandler
         messageBroker.Subscribe<NetworkPlayerPartyTradeOfferUpdated>(Handle_NetworkPlayerPartyTradeOfferUpdated);
         messageBroker.Subscribe<NetworkPlayerPartyTradeAcceptChanged>(Handle_NetworkPlayerPartyTradeAcceptChanged);
         messageBroker.Subscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
-        messageBroker.Subscribe<ModConfigApplied>(Handle_ModConfigApplied);
 
         if (ModInformation.IsServer)
             pvpRulesTimer = new System.Threading.Timer(_ => QueuePvpRulesTick(), null, PvpRulesTickInterval, PvpRulesTickInterval);
@@ -184,7 +182,6 @@ internal class PlayerPartyInteractionHandler : IHandler
         messageBroker.Unsubscribe<NetworkPlayerPartyTradeOfferUpdated>(Handle_NetworkPlayerPartyTradeOfferUpdated);
         messageBroker.Unsubscribe<NetworkPlayerPartyTradeAcceptChanged>(Handle_NetworkPlayerPartyTradeAcceptChanged);
         messageBroker.Unsubscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
-        messageBroker.Unsubscribe<ModConfigApplied>(Handle_ModConfigApplied);
 
         // The dialog state is a process-wide static, not container state: a session that ends mid-dialog
         // would otherwise leave HasActiveState set after this handler's container is torn down, and
@@ -287,37 +284,9 @@ internal class PlayerPartyInteractionHandler : IHandler
         }, context: "Apply player-party interaction state");
     }
 
-    // The host can turn practice battles on or off while two players talk.
-    private void Handle_ModConfigApplied(MessagePayload<ModConfigApplied> payload)
-    {
-        GameThread.RunSafe(() =>
-        {
-            if (ModInformation.IsClient)
-            {
-                // The reason shown on a disabled option comes from the client's own copy of the setting.
-                if (PlayerPartyInteractionDialogState.HasActiveState)
-                    PlayerPartyInteractionDialogState.RefreshConversation();
-                return;
-            }
-
-            foreach (var session in sessionsById.Values)
-                UpdatePracticeBattleOption(session);
-        }, context: nameof(Handle_ModConfigApplied));
-    }
-
-    private void UpdatePracticeBattleOption(PlayerPartyInteractionSession session)
-    {
-        if (!session.SetInitiatorOptionEnabled(PlayerPartyInteractionOption.PracticeBattle, CanStartPracticeBattle(session))) return;
-        if (session.Proposal != PlayerPartyInteractionProposal.None) return;
-
-        // Sent without SendInitiatorState, which would restart the response timer.
-        network.SendAll(CreateInitiatorState(session, PlayerPartyInteractionPhase.InitialOptions, PlayerPartyInteractionProposal.None,
-            session.InitiatorOptions.ToArray(), session.InitiatorEnabledOptions.ToArray()));
-    }
-
     private bool CanStartPracticeBattle(PlayerPartyInteractionSession session)
         => TryGetParties(session, out var initiatorParty, out var responderParty) &&
-            practiceBattles.CanStart(initiatorParty, responderParty);
+            practiceBattles.GetStartRefusal(initiatorParty, responderParty) == PracticeBattleRefusal.None;
 
     private void Handle_PlayerPartyInteractionOptionSelected(MessagePayload<PlayerPartyInteractionOptionSelected> payload)
     {
@@ -1037,7 +1006,8 @@ internal class PlayerPartyInteractionHandler : IHandler
             session.MercenaryUnavailableReason,
             session.ClanJoinUnavailableReason,
             session.PatrilinealMarriageUnavailableReason,
-            session.MatrilinealMarriageUnavailableReason);
+            session.MatrilinealMarriageUnavailableReason,
+            session.PracticeBattleRefusal);
 
     // Builds the dialog state the responder's client shows.
     private static NetworkPlayerPartyInteractionState CreateResponderState(
@@ -1162,7 +1132,10 @@ internal class PlayerPartyInteractionHandler : IHandler
         // Between enemies a battle is a real one, so practice is not offered at all. While the host has it turned off the
         // option stays, disabled, so the client can say so.
         if (!session.IsHostile)
-            AddInitiatorOption(session, PlayerPartyInteractionOption.PracticeBattle, practiceBattles.CanStart(initiatorParty, responderParty));
+        {
+            session.PracticeBattleRefusal = practiceBattles.GetStartRefusal(initiatorParty, responderParty);
+            AddInitiatorOption(session, PlayerPartyInteractionOption.PracticeBattle, session.PracticeBattleRefusal == PracticeBattleRefusal.None);
+        }
         session.ClanJoinUnavailableReason = clanJoinRules.GetUnavailableReason(initiatorParty.LeaderHero, responderParty.LeaderHero);
         if (session.ClanJoinUnavailableReason != ClanJoinUnavailableReason.MissingClan &&
             session.ClanJoinUnavailableReason != ClanJoinUnavailableReason.SameClan)

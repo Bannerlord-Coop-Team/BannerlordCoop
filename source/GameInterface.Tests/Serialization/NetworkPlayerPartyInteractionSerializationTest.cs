@@ -1,4 +1,5 @@
 ﻿using GameInterface.Services.Inventory.Data;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Data;
 using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
@@ -66,7 +67,8 @@ public class NetworkPlayerPartyInteractionSerializationTest
             enabledOptions: new[] { PlayerPartyInteractionOption.AcceptProposal },
             isHostile: true,
             mercenaryUnavailableReason: PlayerPartyInteractionMercenaryUnavailableReason.InitiatorClanTierTooLow,
-            clanJoinUnavailableReason: ClanJoinUnavailableReason.IncompatibleWars);
+            clanJoinUnavailableReason: ClanJoinUnavailableReason.IncompatibleWars,
+            practiceBattleRefusal: PracticeBattleRefusal.AtWar);
 
         var result = RoundTrip(original);
 
@@ -85,6 +87,7 @@ public class NetworkPlayerPartyInteractionSerializationTest
         Assert.Equal(original.MercenaryAwardMultiplier, result.MercenaryAwardMultiplier);
         Assert.Equal(original.MercenaryUnavailableReason, result.MercenaryUnavailableReason);
         Assert.Equal(original.ClanJoinUnavailableReason, result.ClanJoinUnavailableReason);
+        Assert.Equal(original.PracticeBattleRefusal, result.PracticeBattleRefusal);
     }
 
     [Theory]

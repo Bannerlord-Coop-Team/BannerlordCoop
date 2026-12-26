@@ -6,7 +6,6 @@ using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Configuration;
-using GameInterface.Services.CampaignService.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Conversation;
@@ -211,82 +210,38 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         Assert.DoesNotContain(PlayerPartyInteractionOption.PracticeBattle, initialState.EnabledOptions);
     }
 
+    // The server sends the reason, so the client's own copy of the setting, on here, doesn't count.
     [Fact]
-    public void PracticeBattle_TurnedOffByTheHost_IsShownDisabledWithTheReason_AndFollowsTheHostDuringTheTalk()
+    public void PracticeBattle_TurnedOffByTheHost_IsShownDisabledWithTheReason()
     {
-        var (client1, client2, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
+        var (client1, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
         AssignDistinctClans(initiatorPartyId, responderPartyId);
 
-        WithModOptions(new ModOptionsData(), () =>
+        WithModOptions(new ModOptionsData(), () => RequestInteraction(client1, initiatorPartyId, responderPartyId));
+
+        var initialState = InitialStateOf(initiatorPartyId);
+        Assert.Contains(PlayerPartyInteractionOption.PracticeBattle, initialState.Options);
+        client1.Call(() => WithGlobalStrings(() =>
         {
-            RequestInteraction(client1, initiatorPartyId, responderPartyId);
-            var initialState = InitialStateOf(initiatorPartyId);
-            Assert.Contains(PlayerPartyInteractionOption.PracticeBattle, initialState.Options);
             // Both clients share one static dialogue state, and the responder's arrived last.
-            client1.Call(() => PlayerPartyInteractionDialogState.Apply(initialState));
-            AssertDisabledByTheHost();
-
-            HostSetsPracticeBattles(true);
-            client1.Call(() => Assert.True(PlayerPartyInteractionDialogState.IsOptionEnabled(PlayerPartyInteractionOption.PracticeBattle)));
-
-            HostSetsPracticeBattles(false);
-            AssertDisabledByTheHost();
-
-            // A click made just before the host turned it off still arrives, and its dialogue already waits for an answer.
-            SubmitOption(client1, initialState.SessionId, initiatorPartyId, PlayerPartyInteractionOption.PracticeBattle, MapEventDisabledMethods);
-            AssertPracticeBattleUnavailable(initialState.SessionId, initiatorPartyId, responderPartyId, client1, client2);
-        });
-
-        void HostSetsPracticeBattles(bool enabled)
-        {
-            Server.Call(() =>
-            {
-                ModConfigProvider.ModOptions = new ModOptions(ModConfigProvider.ModOptions, practiceBattlesEnabled: enabled);
-                Server.Resolve<IMessageBroker>().Publish(this, new ModConfigApplied(ModConfigProvider.ModOptions));
-            });
-            TestEnvironment.PumpAndFlush();
-        }
-
-        void AssertDisabledByTheHost() => client1.Call(() => WithGlobalStrings(() =>
-        {
+            PlayerPartyInteractionDialogState.Apply(initialState);
             Assert.False(PlayerPartyInteractionDialogState.IsOptionEnabled(PlayerPartyInteractionOption.PracticeBattle, out var explanation));
             Assert.Equal("The host needs to turn on practice battles.", explanation.ToString());
         }));
     }
 
     [Fact]
-    public void NewInitialOptions_KeepTheChoicesTheClientHasOpen_AndCancelShowsThem()
+    public void PracticeBattle_TurnedOffDuringTheTalk_EndsTheTalkForBothAtTheAsk()
     {
-        Clients.First().Call(() =>
-        {
-            PlayerPartyInteractionDialogState.Apply(InitialState(practiceEnabled: true));
-            PlayerPartyInteractionDialogState.ShowMarriageOptions();
+        var (client1, client2, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
+        AssignDistinctClans(initiatorPartyId, responderPartyId);
+        RequestInteraction(client1, initiatorPartyId, responderPartyId);
+        var sessionId = InitialStateOf(initiatorPartyId).SessionId;
 
-            PlayerPartyInteractionDialogState.Apply(InitialState(practiceEnabled: false));
-            Assert.Equal(PlayerPartyInteractionPhase.MarriageOptions, PlayerPartyInteractionDialogState.Phase);
-            Assert.True(PlayerPartyInteractionDialogState.IsOptionEnabled(PlayerPartyInteractionOption.CancelMarriage));
+        WithModOptions(new ModOptionsData(), () =>
+            SubmitOption(client1, sessionId, initiatorPartyId, PlayerPartyInteractionOption.PracticeBattle, MapEventDisabledMethods));
 
-            PlayerPartyInteractionDialogState.CancelMarriageOptions();
-            Assert.Equal(PlayerPartyInteractionPhase.InitialOptions, PlayerPartyInteractionDialogState.Phase);
-            Assert.False(PlayerPartyInteractionDialogState.IsOptionEnabled(PlayerPartyInteractionOption.PracticeBattle));
-
-            PlayerPartyInteractionDialogState.ShowServiceOptions();
-            PlayerPartyInteractionDialogState.Apply(InitialState(practiceEnabled: true));
-            Assert.Equal(PlayerPartyInteractionPhase.OfferServices, PlayerPartyInteractionDialogState.Phase);
-        });
-
-        NetworkPlayerPartyInteractionState InitialState(bool practiceEnabled)
-        {
-            var others = new[]
-            {
-                PlayerPartyInteractionOption.ProposeMarriage,
-                PlayerPartyInteractionOption.OfferServices,
-                PlayerPartyInteractionOption.Leave
-            };
-            var options = others.Append(PlayerPartyInteractionOption.PracticeBattle).ToArray();
-            return new NetworkPlayerPartyInteractionState("talk", "asker", "asked", "Asked", PlayerPartyInteractionPhase.InitialOptions,
-                PlayerPartyInteractionProposal.None, options, isInitiator: true, enabledOptions: practiceEnabled ? options : others);
-        }
+        AssertPracticeBattleUnavailable(sessionId, initiatorPartyId, responderPartyId, client1, client2);
     }
 
     [Fact]
@@ -330,29 +285,31 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         var (_, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
         AssignDistinctClans(initiatorPartyId, responderPartyId);
         var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
-        bool CanStart() => CanStartPractice(initiatorPartyId, responderPartyId);
+        PracticeBattleRefusal Refusal() => StartRefusal(initiatorPartyId, responderPartyId);
+        void AssertUnavailableWhile(string reason, Action begin, Action end)
+            => AssertRefusedWhile(PracticeBattleRefusal.Unavailable, Refusal, reason, begin, end);
         Server.Call(() =>
         {
-            Assert.True(CanStart());
-            Assert.False(CanStartPractice(initiatorPartyId, initiatorPartyId), "a party against itself");
-            WithModOptions(new ModOptionsData { PracticeBattlesEnabled = false }, () => Assert.False(CanStart(), "the host has them turned off"));
+            Assert.Equal(PracticeBattleRefusal.None, Refusal());
+            Assert.Equal(PracticeBattleRefusal.Unavailable, StartRefusal(initiatorPartyId, initiatorPartyId));
+            WithModOptions(new ModOptionsData(), () => Assert.Equal(PracticeBattleRefusal.HostOff, Refusal()));
 
             var initiator = Server.GetRegisteredObject<PartyBase>(initiatorPartyId).MobileParty;
             var responder = Server.GetRegisteredObject<PartyBase>(responderPartyId).MobileParty;
-            AssertRefusedWhile(CanStart, "the initiator is protected from attacks",
+            AssertUnavailableWhile("the initiator is protected from attacks",
                 () => DefaultMobilePartyAIModelPatches.PreventAttacksUntil(initiator, responder,
                     Campaign.Current.MapTimeTracker.Now + CampaignTime.Hours(32)),
                 () => DefaultMobilePartyAIModelPatches.RemoveAttackProtectionsForParty(initiator));
-            AssertRefusedWhile(CanStart, "the responder is in a settlement",
+            AssertUnavailableWhile("the responder is in a settlement",
                 () => responder.CurrentSettlement = Server.GetRegisteredObject<Settlement>(settlementId),
                 () => responder.CurrentSettlement = null);
-            AssertRefusedWhile(CanStart, "the initiator is at sea",
+            AssertUnavailableWhile("the initiator is at sea",
                 () => { using (new AllowedThread()) initiator.IsCurrentlyAtSea = true; },
                 () => { using (new AllowedThread()) initiator.IsCurrentlyAtSea = false; });
             foreach (var (party, name) in new[] { (initiator, "initiator"), (responder, "responder") })
             {
-                WithoutItsHero(party, () => Assert.False(CanStart(), $"the {name}'s hero is not in the party"));
-                AssertRefusedWhile(CanStart, $"the {name} is wounded",
+                WithoutItsHero(party, () => Assert.Equal(PracticeBattleRefusal.Unavailable, Refusal()));
+                AssertUnavailableWhile($"the {name} is wounded",
                     () => party.LeaderHero.HitPoints = 1,
                     () => party.LeaderHero.HitPoints = 100);
             }
@@ -361,14 +318,14 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         CreateSyncedSiege(GetMobilePartyId(Server, responderPartyId));
         Server.Call(() =>
         {
-            Assert.False(CanStart(), "the responder is in a siege camp");
-            Assert.False(CanStartPractice(responderPartyId, initiatorPartyId), "the initiator is in a siege camp");
+            Assert.Equal(PracticeBattleRefusal.Unavailable, Refusal());
+            Assert.Equal(PracticeBattleRefusal.Unavailable, StartRefusal(responderPartyId, initiatorPartyId));
             using (new AllowedThread()) Server.GetRegisteredObject<PartyBase>(responderPartyId).MobileParty._besiegerCamp = null;
-            Assert.True(CanStart());
+            Assert.Equal(PracticeBattleRefusal.None, Refusal());
         });
 
         CreateServerMapEvent(attackerId: GetMobilePartyId(Server, responderPartyId));
-        Server.Call(() => Assert.False(CanStart(), "the responder is in a battle"));
+        Server.Call(() => Assert.Equal(PracticeBattleRefusal.Unavailable, Refusal()));
     }
 
     // Attached parties fight on their leader's side: none of them may be at war with the other side, or start a battle itself.
@@ -380,18 +337,19 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         var aiMemberId = AttachAiFollower(GetMobilePartyId(Server, responderPartyId));
         var (_, playerMemberId) = CreatePlayerHeroParty("PracticeArmyMember");
         var enemyClanId = TestEnvironment.CreateRegisteredObject<Clan>();
-        bool CanStart() => CanStartPractice(initiatorPartyId, responderPartyId);
+        PracticeBattleRefusal Refusal() => StartRefusal(initiatorPartyId, responderPartyId);
         Server.Call(() =>
         {
-            Assert.True(CanStart());
+            Assert.Equal(PracticeBattleRefusal.None, Refusal());
             var responder = Server.GetRegisteredObject<PartyBase>(responderPartyId).MobileParty;
             var aiMember = Server.GetRegisteredObject<MobileParty>(aiMemberId);
             var playerMember = Server.GetRegisteredObject<MobileParty>(playerMemberId);
             playerMember.Army = responder.Army;
             playerMember.AttachedTo = responder;
-            Assert.True(CanStart());
-            Assert.False(Server.Resolve<IPracticeBattleService>()
-                .CanStart(playerMember.Party, Server.GetRegisteredObject<PartyBase>(initiatorPartyId)), "an army member starts it");
+            Assert.Equal(PracticeBattleRefusal.None, Refusal());
+            // An army member starts none itself.
+            Assert.Equal(PracticeBattleRefusal.Unavailable, Server.Resolve<IPracticeBattleService>()
+                .GetStartRefusal(playerMember.Party, Server.GetRegisteredObject<PartyBase>(initiatorPartyId)));
 
             var enemyClan = Server.GetRegisteredObject<Clan>(enemyClanId);
             VillageHostileFactionStanceHelper.ApplyWarStance(enemyClan, Server.GetRegisteredObject<PartyBase>(initiatorPartyId).MapFaction);
@@ -400,29 +358,32 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
                 var clan = member.ActualClan;
                 void JoinTheEnemy() => member.ActualClan = enemyClan;
                 void LeaveTheEnemy() => member.ActualClan = clan;
-                AssertRefusedWhile(CanStart, $"the responder's {name} member is at war with the initiator", JoinTheEnemy, LeaveTheEnemy);
-                AssertRefusedWhile(() => CanStartPractice(responderPartyId, initiatorPartyId),
+                AssertRefusedWhile(PracticeBattleRefusal.AtWar, Refusal,
+                    $"the responder's {name} member is at war with the initiator", JoinTheEnemy, LeaveTheEnemy);
+                AssertRefusedWhile(PracticeBattleRefusal.AtWar, () => StartRefusal(responderPartyId, initiatorPartyId),
                     $"the initiator's {name} member is at war with the responder", JoinTheEnemy, LeaveTheEnemy);
             }
         }, MapEventDisabledMethods);
     }
 
     // Call inside Server.Call.
-    private bool CanStartPractice(string initiatorPartyId, string responderPartyId) => Server.Resolve<IPracticeBattleService>()
-        .CanStart(Server.GetRegisteredObject<PartyBase>(initiatorPartyId), Server.GetRegisteredObject<PartyBase>(responderPartyId));
+    private PracticeBattleRefusal StartRefusal(string initiatorPartyId, string responderPartyId) => Server.Resolve<IPracticeBattleService>()
+        .GetStartRefusal(Server.GetRegisteredObject<PartyBase>(initiatorPartyId), Server.GetRegisteredObject<PartyBase>(responderPartyId));
 
-    private static void AssertRefusedWhile(Func<bool> canStart, string reason, Action begin, Action end)
+    private static void AssertRefusedWhile(PracticeBattleRefusal expected, Func<PracticeBattleRefusal> refusal, string reason,
+        Action begin, Action end)
     {
         begin();
         try
         {
-            Assert.False(canStart(), $"Allowed while {reason}.");
+            var actual = refusal();
+            Assert.True(actual == expected, $"Expected {expected} while {reason}, but got {actual}.");
         }
         finally
         {
             end();
         }
-        Assert.True(canStart(), $"Still refused once this is over: {reason}.");
+        Assert.True(refusal() == PracticeBattleRefusal.None, $"Still refused once this is over: {reason}.");
     }
 
     [Fact]

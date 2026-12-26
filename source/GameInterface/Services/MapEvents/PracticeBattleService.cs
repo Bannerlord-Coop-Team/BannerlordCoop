@@ -10,15 +10,12 @@ using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.MapEvents;
 
-/// <summary>Why a party can't join a practice battle.</summary>
-internal enum PracticeBattleRefusal { None, HostOff, AtWar, Unavailable }
-
 /// <summary>Who may fight a practice battle, and its start. It needs no war, so friends in one kingdom or clan can fight,
 /// and enemies can't, because theirs is a real battle. Any number of players may join either side.</summary>
 internal interface IPracticeBattleService
 {
-    /// <summary>Whether the two parties can start a practice battle now, together with the parties attached to them.</summary>
-    bool CanStart(PartyBase initiatorParty, PartyBase responderParty);
+    /// <summary>Why the two parties, together with the parties attached to them, can't start a practice battle now.</summary>
+    PracticeBattleRefusal GetStartRefusal(PartyBase initiatorParty, PartyBase responderParty);
 
     /// <summary>[Server, game thread] Creates and marks the battle. Returns its id, or null when no battle is left behind.</summary>
     string Start(PartyBase initiatorParty, PartyBase responderParty);
@@ -42,16 +39,21 @@ internal sealed class PracticeBattleService : IPracticeBattleService
         this.practiceBattles = practiceBattles;
     }
 
-    public bool CanStart(PartyBase initiatorParty, PartyBase responderParty)
-        => ModConfigProvider.ModOptions.PracticeBattlesEnabled &&
-           CanLead(initiatorParty.MobileParty) && CanLead(responderParty.MobileParty) &&
-           !AnyAtWar(WithAttachedParties(initiatorParty), WithAttachedParties(responderParty)) &&
-           // The factory's own refusals too, such as safe passage and attack protection, so an accepted battle can start.
-           MapEventBattleFactory.CanCreateMapEvent(initiatorParty, responderParty, default);
+    public PracticeBattleRefusal GetStartRefusal(PartyBase initiatorParty, PartyBase responderParty)
+    {
+        if (!ModConfigProvider.ModOptions.PracticeBattlesEnabled) return PracticeBattleRefusal.HostOff;
+        if (!CanLead(initiatorParty.MobileParty) || !CanLead(responderParty.MobileParty)) return PracticeBattleRefusal.Unavailable;
+        if (AnyAtWar(WithAttachedParties(initiatorParty), WithAttachedParties(responderParty))) return PracticeBattleRefusal.AtWar;
+
+        // The factory's own refusals too, such as safe passage and attack protection, so an accepted battle can start.
+        return MapEventBattleFactory.CanCreateMapEvent(initiatorParty, responderParty, default)
+            ? PracticeBattleRefusal.None
+            : PracticeBattleRefusal.Unavailable;
+    }
 
     public string Start(PartyBase initiatorParty, PartyBase responderParty)
     {
-        if (!CanStart(initiatorParty, responderParty)) return null;
+        if (GetStartRefusal(initiatorParty, responderParty) != PracticeBattleRefusal.None) return null;
 
         // Marked before its parties join, so its join refusals and the reinforcement check apply from its start.
         var battle = MapEventBattleFactory.CreateFieldBattle(initiatorParty, responderParty, default, practiceBattles.Mark);
