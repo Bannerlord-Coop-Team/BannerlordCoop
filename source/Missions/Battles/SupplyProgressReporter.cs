@@ -1,4 +1,4 @@
-using Common.Network;
+﻿using Common.Network;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using System.Collections.Generic;
@@ -52,13 +52,13 @@ public class SupplyProgressReporter : ISupplyProgressReporter
         bool changed = false;
         foreach (var supplier in CoopTroopSupplierRegistry.GetSuppliers(session.InstanceId))
         {
-            foreach (var (partyId, supplied) in supplier.GetSuppliedByParty())
+            foreach (var (partyId, committed) in supplier.GetCommittedSupplyByParty())
             {
-                entries.Add(new SupplyProgressEntry(partyId, supplied));
-                if (!lastReport.TryGetValue(partyId, out var last) || last != supplied)
+                entries.Add(new SupplyProgressEntry(partyId, committed));
+                if (!lastReport.TryGetValue(partyId, out var last) || last != committed)
                 {
                     changed = true;
-                    lastReport[partyId] = supplied;
+                    lastReport[partyId] = committed;
                 }
             }
         }

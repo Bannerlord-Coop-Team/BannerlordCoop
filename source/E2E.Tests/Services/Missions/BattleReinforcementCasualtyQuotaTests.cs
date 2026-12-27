@@ -78,8 +78,8 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
                 seed => false, new HashSet<int> { 500, 501, 502, 503 });
 
             Assert.Equal(3, count);
-            Assert.Equal(new[] { 500, 502, 503 }, supplier.GetPendingRecovery("unresolvable-party").Select(origin => origin.UniqueSeed));
-            Assert.Equal(10, Assert.Single(supplier.GetSuppliedByParty()).supplied);
+            Assert.Equal(new[] { 500, 502, 503 }, supplier.GetPendingRecovery().Select(origin => origin.UniqueSeed));
+            Assert.Equal(10, Assert.Single(supplier.GetCommittedSupplyByParty()).committed);
         });
     }
 
@@ -95,7 +95,7 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             supplier.ClaimRecoveryTroops("unresolvable-party", new Dictionary<string, int>(),
                 _ => false, new HashSet<int> { 500, 501, 502 });
 
-            var recovered = supplier.GetPendingRecovery("unresolvable-party");
+            var recovered = supplier.GetPendingRecovery();
             Assert.Equal(new[] { 501, 502 }, recovered.Select(origin => origin.UniqueSeed));
             supplier.CompleteRecovery(recovered[0]);
             recovered[0].SetKilled();
@@ -122,7 +122,7 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             supplier.CompleteRecovery(recovered);
 
             supplier.SetReserve(reserve, sideTotal: 10, playerOwnedParties: 1, authoritativeBattleSize: 12);
-            Assert.Equal(3, Assert.Single(supplier.GetSuppliedByParty()).supplied);
+            Assert.Equal(3, Assert.Single(supplier.GetCommittedSupplyByParty()).committed);
             var flush = Assert.Single(supplier.SetReserve(Array.Empty<PartyReserve>(), sideTotal: 10,
                 playerOwnedParties: 2, authoritativeBattleSize: 12));
             Assert.Equal(3, flush.Supplied);
@@ -369,7 +369,7 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
         CoopAgentOrigin fielded = null!;
         var context = new MissionBattleSideSpawnContext(
             new StubBattleSpawnLogic(default), supplier.Side, supplier, isPlayerSide: true);
-        supplier.SpawnContext = context;
+        supplier.NativeReservations = NativeTroopReservations.For(context);
         CoopTroopSupplierRegistry.Register(supplier);
         try
         {
@@ -388,7 +388,7 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
                 context._reinforcementBatchSize = 3;
                 context.UpdateReinforcementQuotaRequirement(0);
                 Assert.Equal(3, context.ReinforcementQuotaRequirement);
-                Assert.Equal(1, supplier.GetSuppliedByParty().Single(p => p.partyId == "returning").supplied);
+                Assert.Equal(1, supplier.GetCommittedSupplyByParty().Single(p => p.partyId == "returning").committed);
             });
 
             client.SimulateMessage(Server.NetPeer, new NetworkBattleTroopReserve(battleId, (int)supplier.Side,
