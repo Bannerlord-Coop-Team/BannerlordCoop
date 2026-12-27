@@ -10,6 +10,7 @@ using GameInterface.Services.CampaignService.Messages;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.Players;
@@ -122,6 +123,7 @@ public partial class PlayerPartyPracticeTests
         AssertOnSide(practiceId, BattleSideEnum.Attacker, practicePlayers.InitiatorId, practiceFollowerId);
         AssertOnSide(practiceId, BattleSideEnum.Defender, practicePlayers.ResponderId);
         Assert.True(IsPracticeBattle(Server, practiceId));
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>());
         AssertOutsideBattle(ordinaryId, ordinaryFollowerId);
     }
 

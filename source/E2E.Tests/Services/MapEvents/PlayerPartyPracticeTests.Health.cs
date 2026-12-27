@@ -376,6 +376,50 @@ public partial class PlayerPartyPracticeTests
         }));
     }
 
+    [Fact]
+    public void LoadedPracticeBattle_IsAlsoKnownByAPartyItNoLongerLists()
+    {
+        var players = CreateBattlePlayers(HealthPlayers);
+        var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
+        var mapEventId = StartOrdinaryBattle(players);
+        Server.Call(() => RememberHealth(mapEventId, players.ResponderId));
+        Wound(troopId, players.InitiatorId, players.ResponderId);
+        Server.Call(() =>
+        {
+            var responder = Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party;
+            Assert.Equal(1, responder.MapEventSide._battleParties.RemoveAll(entry => entry.Party == responder));
+        });
+
+        LoadSave(mapEventId);
+
+        AssertEndedByTheLoad(mapEventId, players.InitiatorId, players.ResponderId);
+        AssertHealthOnServer(Beaten, troopId, players.InitiatorId);
+        AssertHealthOnServer(Before, troopId, players.ResponderId);
+    }
+
+    // The game ends such a battle before the cleanup drops the records that don't fit.
+    [Fact]
+    public void OrdinaryBattleThatFailsWhileALoadEndsIt_LeavesTheWoundsOfAPartyWithAnotherBattlesRecord()
+    {
+        var players = CreateBattlePlayers(HealthPlayers);
+        var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
+        var mapEventId = StartOrdinaryBattle(players);
+        MapEvent mapEvent = null!;
+        Server.Call(() =>
+        {
+            mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
+            Server.Resolve<IPracticeBattleHealth>().Remember(
+                Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party, ObjectHelper.SkipConstructor<MapEvent>());
+        });
+        Wound(troopId, players.InitiatorId, players.ResponderId);
+
+        using (ThrowingMethodsScope.OnlyFor(mapEvent, AccessTools.Method(typeof(MapEvent), nameof(MapEvent.DoVisualAdjustmentsOfParties))))
+            LoadSave(mapEventId, isPractice: false);
+
+        AssertEndedByTheLoad(mapEventId, players.InitiatorId, players.ResponderId);
+        AssertHealthOnServer(Beaten, troopId, players.InitiatorId, players.ResponderId);
+    }
+
     // Records the parties' health as at the start of this battle. Call inside Server.Call.
     private void RememberHealth(string mapEventId, params string[] partyIds)
     {
