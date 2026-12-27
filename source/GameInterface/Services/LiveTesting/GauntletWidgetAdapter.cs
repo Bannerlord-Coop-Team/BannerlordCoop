@@ -7,6 +7,9 @@ using System.Numerics;
 using TaleWorlds.Engine.GauntletUI;
 using TaleWorlds.GauntletUI;
 using TaleWorlds.GauntletUI.BaseTypes;
+using TaleWorlds.MountAndBlade.GauntletUI.Widgets;
+using TaleWorlds.MountAndBlade.GauntletUI.Widgets.Party;
+using TaleWorlds.MountAndBlade.GauntletUI.Widgets.Quest;
 using TaleWorlds.ScreenSystem;
 using TaleWorlds.Library;
 
@@ -179,9 +182,20 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
         }
     }
 
+    private bool SupportsClick(Widget widget)
+    {
+        // The compiled journal generates a subclass for each quest row template.
+        if (widget is QuestItemButtonWidget) return true;
+
+        var type = widget.GetType();
+        return type == typeof(ButtonWidget) ||
+            type == typeof(IconOffsetButtonWidget) ||
+            type == typeof(PartyHeaderToggleWidget);
+    }
+
     internal string[] Actions(Widget widget, bool scoped = false)
     {
-        if (widget.GetType() == typeof(ButtonWidget))
+        if (SupportsClick(widget))
             return ((ButtonWidget)widget).IsToggle ? new[] { "click", "toggle" } : new[] { "click" };
         if (scoped) return Array.Empty<string>();
         if (widget.GetType() == typeof(EditableTextWidget)) return new[] { "text" };
@@ -273,8 +287,8 @@ public sealed class GauntletWidgetAdapter : IUiWidgetAdapter
     // Semantic native activation, not a simulated pointer gesture or a VM/event-name dispatch.
     internal void ActivateButton(ButtonWidget button)
     {
-        if (button.GetType() != typeof(ButtonWidget))
-            throw new UiAutomationException("unsupported_action", "Only the exact native ButtonWidget supports semantic activation.");
+        if (!SupportsClick(button))
+            throw new UiAutomationException("unsupported_action", "This native button does not support semantic activation.");
         var events = button.EventManager;
         if (events._mouseIsDown || events._mouseAlternateIsDown || events.IsDragging || button.IsPressed ||
             button._clickState != ButtonWidget.ButtonClickState.None)
