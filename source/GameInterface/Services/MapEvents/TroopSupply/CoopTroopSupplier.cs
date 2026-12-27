@@ -127,6 +127,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     {
         public string PartyId;
         public TroopReserveEntry[] Entries = Array.Empty<TroopReserveEntry>();
+        // The next entry to hand out. Entries before it can still be queued, so ledger reports use GetCommittedSupply.
         public int Supplied;
         // The highest pointer the server confirmed. Recovered troops can sit before it, so reports never go below it.
         public int ServerSupplied;
@@ -560,19 +561,32 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             var selected = SelectRecoverable(party.Entries, party.Supplied, neededByCharacter,
                 isUnavailable, activeRosterSeeds, nativeSeeds);
             var origins = new LinkedList<CoopAgentOrigin>();
-            // Keep the queue in ledger order. A failed lookup leaves that entry and its tail unclaimed.
+            // Keep the queue in ledger order. A failed lookup is logged and skipped, as in SupplyTroops.
             for (int i = 0; i < party.Entries.Length; i++)
             {
                 if (selected[i])
                 {
                     var origin = CreateOrigin(party.Entries[i], partyId);
-                    if (origin == null) break;
-                    origins.AddLast(origin);
+                    if (origin != null) origins.AddLast(origin);
                 }
                 party.Supplied = Math.Max(party.Supplied, i + 1);
             }
             party.PendingRecovery = origins;
             return origins.Count;
+        }
+    }
+
+    internal int RecoveryReserveCount
+    {
+        get
+        {
+            lock (gate)
+            {
+                int count = 0;
+                foreach (var party in parties)
+                    count += party.PendingRecovery?.Count ?? 0;
+                return count;
+            }
         }
     }
 

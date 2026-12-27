@@ -23,7 +23,7 @@ public interface INavalMigrationReserveFielder
     /// </summary>
     int PendingReserve(BattleSideEnum side);
 
-    /// <summary>Recovered, pending and fielded counts (diagnostics).</summary>
+    /// <summary>Pending and fielded counts (diagnostics).</summary>
     object Inspect();
 }
 
@@ -38,8 +38,6 @@ public class NavalMigrationReserveFielder : INavalMigrationReserveFielder
     private readonly INetworkShipRegistry registry;
     private readonly INavalShipEngine engine;
     private readonly INavalHullAuthority hullAuthority;
-    private readonly List<CoopAgentOrigin>[] pending = { new List<CoopAgentOrigin>(), new List<CoopAgentOrigin>() };
-    private int recovered;
     private int fielded;
 
     public NavalMigrationReserveFielder(IBattleSession session, IReinforcementFielder reinforcementFielder,
@@ -58,29 +56,15 @@ public class NavalMigrationReserveFielder : INavalMigrationReserveFielder
 
         foreach (var side in Sides)
         {
-            var waiting = pending[(int)side];
-            if (!reinforcementFielder.HasRecoveryReserve(side))
-            {
-                waiting.Clear();
-                continue;
-            }
+            if (reinforcementFielder.RecoveryReserveCount(side) == 0) continue;
 
             var hulls = AfloatHostHulls(side);
             if (hulls.Count == 0) continue;
 
-            // Refresh the snapshot even while hulls are full. A replay or a return can cancel waiting crew.
-            var reserve = reinforcementFielder.GetRecoveryReserve(side);
-            int added = reserve.Except(waiting).Count();
-            waiting.Clear();
-            waiting.AddRange(reserve);
-            if (added > 0)
-            {
-                recovered += added;
-                Logger.Information("[NavalBattle] Recovered {Count} {Side} reserve troop(s) after a host change",
-                    added, side);
-            }
-
-            FieldPending(side, hulls.Where(ship => !hullAuthority.IsReplacing(ship.ShipId)).ToList());
+            // Exclude late replays even while every hull is full or being replaced.
+            var waiting = reinforcementFielder.GetRecoveryReserve(side);
+            hulls.RemoveAll(ship => hullAuthority.IsReplacing(ship.ShipId));
+            FieldPending(side, hulls, waiting);
         }
     }
 
@@ -88,14 +72,13 @@ public class NavalMigrationReserveFielder : INavalMigrationReserveFielder
     {
         if (side != BattleSideEnum.Attacker && side != BattleSideEnum.Defender) return 0;
 
-        var waiting = pending[(int)side];
-        return waiting.Count > 0 && AfloatHostHulls(side).Count > 0 ? waiting.Count : 0;
+        int waiting = reinforcementFielder.RecoveryReserveCount(side);
+        return waiting > 0 && AfloatHostHulls(side).Count > 0 ? waiting : 0;
     }
 
     // Each hull takes its own party's troops first, then any party's, so one party's hulls do not fill up on another's.
-    private void FieldPending(BattleSideEnum side, List<NetworkShipInfo> hulls)
+    private void FieldPending(BattleSideEnum side, List<NetworkShipInfo> hulls, List<CoopAgentOrigin> waiting)
     {
-        var waiting = pending[(int)side];
         if (waiting.Count == 0 || hulls.Count == 0) return;
 
         int added = 0;
@@ -135,9 +118,8 @@ public class NavalMigrationReserveFielder : INavalMigrationReserveFielder
 
     public object Inspect() => new
     {
-        recovered,
         fielded,
-        pendingAttacker = pending[(int)BattleSideEnum.Attacker].Count,
-        pendingDefender = pending[(int)BattleSideEnum.Defender].Count,
+        pendingAttacker = reinforcementFielder.RecoveryReserveCount(BattleSideEnum.Attacker),
+        pendingDefender = reinforcementFielder.RecoveryReserveCount(BattleSideEnum.Defender),
     };
 }

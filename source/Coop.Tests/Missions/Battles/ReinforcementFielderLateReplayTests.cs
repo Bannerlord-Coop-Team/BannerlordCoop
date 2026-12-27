@@ -9,6 +9,7 @@ using Moq;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using TaleWorlds.Core;
 using Xunit;
 
 namespace Coop.Tests.Missions.Battles;
@@ -24,13 +25,31 @@ public class ReinforcementFielderLateReplayTests
         // The rebuilt roster has new seeds for every troop.
         var roster = new[] { (3, "recruit", true), (4, "recruit", true), (5, "archer", false) };
 
-        var (needed, unavailable, active) = ReinforcementFielder.CountMissingTroops(
-            "party", new[] { replay, replay, pendingDeath }, roster, out _, out _);
+        var (needed, unavailable, active, live) = ReinforcementFielder.CountMissingTroops(
+            "party", new[] { replay, replay, pendingDeath }, roster);
 
+        Assert.Equal(1, live);
         Assert.Equal(1, needed["recruit"]);
         Assert.Equal(0, needed["archer"]);
         Assert.True(unavailable.SetEquals(new[] { 1, 2, 5 }));
         Assert.True(active.SetEquals(new[] { 3, 4 }));
+    }
+
+    [Fact]
+    public void CountFieldedHumans_ReservesOneSlotPerNewLiveAgentForItsPartyOwner()
+    {
+        const BattleSideEnum side = BattleSideEnum.Defender;
+        BattleAgentSpawnData Replay(int seed) => new(Guid.NewGuid(), "recruit", default, side, 100f, "host",
+            "returner", seed, null, default, null);
+        var registered = Replay(1);
+        var buffered = Replay(2);
+        var pending = new[] { (registered, false), (buffered, false), (buffered.WithPosition(default), false), (Replay(3), true) };
+
+        var counts = ReinforcementFielder.CountFieldedHumans(
+            new[] { (side, "returner"), (BattleSideEnum.Attacker, "opponent") }, pending,
+            id => id == registered.AgentId, (team, partyId) => team == side && partyId == "returner");
+
+        Assert.Equal((Defenders: 2, Attackers: 1, OwnedDefenders: 2, OwnedAttackers: 0, Buffered: 1), counts);
     }
 
     // A waiting batch reads the agent registry once, not once per troop, so a large recovery doesn't scale with agents per troop.

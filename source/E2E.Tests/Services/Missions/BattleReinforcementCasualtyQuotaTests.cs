@@ -64,18 +64,21 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
         client.Call(() =>
         {
             var supplier = new CoopTroopSupplier("M1", BattleSideEnum.Attacker, client.ObjectManager, new BattleAgentBudget());
+            var entries = Entries(characterId, count: 10);
+            // A failed lookup must not strand the later seeds behind the server's pointer.
+            entries[1] = new TroopReserveEntry(501, "missing-character", 0);
             supplier.SetReserve(new[]
             {
-                new PartyReserve("unresolvable-party", suppliedCount: 10, entries: Entries(characterId, count: 10)),
+                new PartyReserve("unresolvable-party", suppliedCount: 10, entries: entries),
             }, sideTotal: 10, playerOwnedParties: 0, authoritativeBattleSize: 1000);
 
             int count = supplier.ClaimRecoveryTroops(
                 "unresolvable-party",
                 new Dictionary<string, int> { [characterId] = 3 },
-                seed => false, new HashSet<int> { 500, 501, 502 });
+                seed => false, new HashSet<int> { 500, 501, 502, 503 });
 
             Assert.Equal(3, count);
-            Assert.Equal(new[] { 500, 501, 502 }, supplier.GetPendingRecovery("unresolvable-party").Select(origin => origin.UniqueSeed));
+            Assert.Equal(new[] { 500, 502, 503 }, supplier.GetPendingRecovery("unresolvable-party").Select(origin => origin.UniqueSeed));
             Assert.Equal(10, Assert.Single(supplier.GetSuppliedByParty()).supplied);
         });
     }

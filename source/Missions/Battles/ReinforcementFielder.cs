@@ -33,10 +33,10 @@ public interface IReinforcementFielder : IDisposable
     void Tick();
 
     /// <summary>[Game thread] Exclude late replays and snapshot the remaining troops for hull selection.</summary>
-    IReadOnlyList<CoopAgentOrigin> GetRecoveryReserve(BattleSideEnum side);
+    List<CoopAgentOrigin> GetRecoveryReserve(BattleSideEnum side);
 
-    /// <summary>[Game thread] Whether the side has queued recovery parties.</summary>
-    bool HasRecoveryReserve(BattleSideEnum side);
+    /// <summary>[Game thread] Number of troops still waiting for recovery on this side.</summary>
+    int RecoveryReserveCount(BattleSideEnum side);
 
     /// <summary>[Game thread] Commit a recovered troop once its hull accepts it or a replay accounts for it.</summary>
     void CompleteRecovery(CoopAgentOrigin origin);
@@ -124,6 +124,7 @@ public class ReinforcementFielder : IReinforcementFielder
         {
             if (!deployment.IsCommitted) return;
 
+            // Wait for the host's replay so its live troops are counted. Set the flag first so a failure isn't repeated every tick.
             if (!checkedReturningReserve && (session.IsLocalHost || replayedControllers.Contains(session.HostControllerId)))
             {
                 checkedReturningReserve = true;
@@ -237,30 +238,23 @@ public class ReinforcementFielder : IReinforcementFielder
             if (knownPartyIds.Contains(partyId)) continue;
             if (supplier.TryPeekRecovery(partyId, out _)) continue;
 
-            int count = ClaimMissingTroops(supplier, partyId, out var activeRoster, out var liveAgents);
-            if (count == 0) continue;
-
-            queued++;
-            Logger.Information("[BattleSync] Migration reserve party {Party}: roster active={Roster}, locally present={Live}, queued={Queued}, server remaining={Remaining}",
-                partyId, activeRoster, liveAgents, count, serverRemaining);
+            if (ClaimMissingTroops(supplier, partyId, serverRemaining) > 0) queued++;
         }
         return queued;
     }
 
-    private int ClaimMissingTroops(
-        CoopTroopSupplier supplier,
-        string partyId,
-        out int activeRoster,
-        out int liveAgents)
+    private int ClaimMissingTroops(CoopTroopSupplier supplier, string partyId, int serverRemaining)
     {
-        activeRoster = 0;
-        liveAgents = 0;
         if (!objectManager.TryGetObjectWithLogging<MapEventParty>(partyId, out var mapEventParty)) return 0;
 
-        var (neededByCharacter, unavailableSeeds, activeRosterSeeds) = CountMissingTroops(
-            partyId, FieldedTroops(), ReadRoster(), out activeRoster, out liveAgents);
-        return supplier.ClaimRecoveryTroops(partyId, neededByCharacter,
+        var (neededByCharacter, unavailableSeeds, activeRosterSeeds, liveAgents) =
+            CountMissingTroops(partyId, FieldedTroops(), ReadRoster());
+        int count = supplier.ClaimRecoveryTroops(partyId, neededByCharacter,
             seed => unavailableSeeds.Contains(seed) || casualties.WasRemoved(partyId, seed), activeRosterSeeds);
+        if (count > 0)
+            Logger.Information("[BattleSync] Migration reserve party {Party}: roster active={Roster}, locally present={Live}, queued={Queued}, server remaining={Remaining}",
+                partyId, activeRosterSeeds.Count, liveAgents, count, serverRemaining);
+        return count;
 
         IEnumerable<(int Seed, string CharacterId, bool Active)> ReadRoster()
         {
@@ -279,11 +273,12 @@ public class ReinforcementFielder : IReinforcementFielder
         }
     }
 
-    internal static (Dictionary<string, int> NeededByCharacter, HashSet<int> UnavailableSeeds, HashSet<int> ActiveRosterSeeds)
+    internal static (Dictionary<string, int> NeededByCharacter, HashSet<int> UnavailableSeeds,
+        HashSet<int> ActiveRosterSeeds, int LiveAgents)
         CountMissingTroops(string partyId, IEnumerable<CasualtyAttribution> fielded,
-            IEnumerable<(int Seed, string CharacterId, bool Active)> roster, out int activeRoster, out int liveAgents)
+            IEnumerable<(int Seed, string CharacterId, bool Active)> roster)
     {
-        liveAgents = 0;
+        int liveAgents = 0;
         var unavailableSeeds = new HashSet<int>();
         var liveByCharacter = new Dictionary<string, int>();
         foreach (var troop in fielded)
@@ -296,7 +291,6 @@ public class ReinforcementFielder : IReinforcementFielder
             liveAgents++;
         }
 
-        activeRoster = 0;
         var activeByCharacter = new Dictionary<string, int>();
         var activeRosterSeeds = new HashSet<int>();
         foreach (var (seed, characterId, active) in roster)
@@ -311,12 +305,11 @@ public class ReinforcementFielder : IReinforcementFielder
 
             activeRosterSeeds.Add(seed);
             Increment(activeByCharacter, characterId);
-            activeRoster++;
         }
 
         // Mission setup can replace every roster seed after the reserve was built. Character counts
         // still limit how many waiting troops can join the field.
-        return (CalculateMissingByCharacter(activeByCharacter, liveByCharacter), unavailableSeeds, activeRosterSeeds);
+        return (CalculateMissingByCharacter(activeByCharacter, liveByCharacter), unavailableSeeds, activeRosterSeeds, liveAgents);
     }
 
     private static void Increment(Dictionary<string, int> counts, string key)
@@ -345,7 +338,7 @@ public class ReinforcementFielder : IReinforcementFielder
 
     private void FieldRecoveryReserves()
     {
-        if (!HasRecoveryReserve(BattleSideEnum.Defender) && !HasRecoveryReserve(BattleSideEnum.Attacker)) return;
+        if (RecoveryReserveCount(BattleSideEnum.Defender) == 0 && RecoveryReserveCount(BattleSideEnum.Attacker) == 0) return;
 
         var mission = Mission.Current;
         var spawnLogic = mission.GetMissionBehavior<DefaultBattleMissionAgentSpawnLogic>();
@@ -364,7 +357,9 @@ public class ReinforcementFielder : IReinforcementFielder
         int attackerOwnedTarget = attackerSupplier.OwnedShareOf(targets.Attackers);
 
         var (activeDefenders, activeAttackers, activeOwnedDefenders, activeOwnedAttackers, buffered) =
-            CountFieldedHumans(defenderSupplier, attackerSupplier);
+            CountFieldedHumans(ActiveHumans(), pendingTroops(),
+                id => coopMissionComponent.AgentRegistry.TryGetAgentInfo(id, out _),
+                (side, partyId) => (side == BattleSideEnum.Defender ? defenderSupplier : attackerSupplier).ContainsParty(partyId));
         // One room serves both sides: the side targets sum to at most battleSize, so it only limits a side whose opponent is over target.
         int battleSizeRoom = agentBudget.RemainingBattleSizeSlots(mission, battleSize) - buffered;
         var joinedFormations = new Dictionary<Formation, bool>();
@@ -388,25 +383,33 @@ public class ReinforcementFielder : IReinforcementFielder
             actionCounts[(int)JoinedFormationAction.KeepPlayerOrder],
             actionCounts[(int)JoinedFormationAction.KeepAllyOrder],
             actionCounts[(int)JoinedFormationAction.ChargeWithoutDelegating]);
+
+        IEnumerable<(BattleSideEnum Side, string PartyId)> ActiveHumans()
+        {
+            foreach (var agent in mission.Agents)
+            {
+                if (agent == null || !agent.IsActive() || !agent.IsHuman) continue;
+                yield return (agent.Team?.Side ?? BattleSideEnum.None, (agent.Origin as CoopAgentOrigin)?.MapEventPartyId);
+            }
+        }
     }
 
     // The host can still control a returner's earlier troops. They occupy the returner's share even
     // while an ally's deployment is hidden and the side appears to have room.
-    private (int Defenders, int Attackers, int OwnedDefenders, int OwnedAttackers, int Buffered) CountFieldedHumans(
-        CoopTroopSupplier defenderSupplier, CoopTroopSupplier attackerSupplier)
+    internal static (int Defenders, int Attackers, int OwnedDefenders, int OwnedAttackers, int Buffered) CountFieldedHumans(
+        IEnumerable<(BattleSideEnum Side, string PartyId)> activeHumans,
+        IEnumerable<(BattleAgentSpawnData Spawn, bool Dead)> pending, Func<Guid, bool> isRegistered,
+        Func<BattleSideEnum, string, bool> ownsParty)
     {
         int defenders = 0, attackers = 0, ownedDefenders = 0, ownedAttackers = 0;
-        foreach (var agent in Mission.Current.Agents)
-        {
-            if (agent == null || !agent.IsActive() || !agent.IsHuman) continue;
-            Count(agent.Team?.Side ?? BattleSideEnum.None, (agent.Origin as CoopAgentOrigin)?.MapEventPartyId);
-        }
+        foreach (var (side, partyId) in activeHumans)
+            Count(side, partyId);
 
         // Leave room for the next drain. Retransmits and records already registered need no extra slot.
         HashSet<Guid> buffered = null;
-        foreach (var (spawn, dead) in pendingTroops())
+        foreach (var (spawn, dead) in pending)
         {
-            if (dead || coopMissionComponent.AgentRegistry.TryGetAgentInfo(spawn.AgentId, out _)) continue;
+            if (dead || isRegistered(spawn.AgentId)) continue;
             buffered ??= new HashSet<Guid>();
             if (buffered.Add(spawn.AgentId)) Count(spawn.Side, spawn.MapEventPartyId);
         }
@@ -417,12 +420,12 @@ public class ReinforcementFielder : IReinforcementFielder
             if (side == BattleSideEnum.Defender)
             {
                 defenders++;
-                if (defenderSupplier.ContainsParty(partyId)) ownedDefenders++;
+                if (ownsParty(side, partyId)) ownedDefenders++;
             }
             else if (side == BattleSideEnum.Attacker)
             {
                 attackers++;
-                if (attackerSupplier.ContainsParty(partyId)) ownedAttackers++;
+                if (ownsParty(side, partyId)) ownedAttackers++;
             }
         }
     }
@@ -460,15 +463,8 @@ public class ReinforcementFielder : IReinforcementFielder
         int index = parties.IndexOf(cursor.PartyId);
         if (index < 0) index = cursor.Index;
         int spawned = 0;
-        while (parties.Count > 0)
+        while (TryNextRecovery(supplier, parties, ref index, out var partyId, out var origin))
         {
-            if (index >= parties.Count) index = 0;
-            var partyId = parties[index];
-            if (!supplier.TryPeekRecovery(partyId, out var origin))
-            {
-                parties.RemoveAt(index);
-                continue;
-            }
             // Keep the cursor on the next non-empty party, even after the last slot was filled.
             if (available <= 0 || !agentBudget.HasCapacityFor(Mission.Current, SlotsForOrigin(origin, sideSpawnsHorses)))
             {
@@ -501,6 +497,7 @@ public class ReinforcementFielder : IReinforcementFielder
             {
                 Logger.Error(e, "[BattleSync] Failed to spawn recovery seed {Seed} for party {Party}",
                     origin.UniqueSeed, partyId);
+                // Stop this batch. The next pass saves the cursor and returns.
                 available = 0;
             }
         }
@@ -508,22 +505,37 @@ public class ReinforcementFielder : IReinforcementFielder
         return spawned;
     }
 
-    public bool HasRecoveryReserve(BattleSideEnum side)
-        => CoopTroopSupplierRegistry.GetSupplier(session.InstanceId, side)?.GetRecoveryPartyIds().Count > 0;
+    private static bool TryNextRecovery(CoopTroopSupplier supplier, IList<string> parties, ref int index,
+        out string partyId, out CoopAgentOrigin origin)
+    {
+        while (parties.Count > 0)
+        {
+            if (index >= parties.Count) index = 0;
+            partyId = parties[index];
+            if (supplier.TryPeekRecovery(partyId, out origin)) return true;
+            parties.RemoveAt(index);
+        }
+        partyId = null;
+        origin = null;
+        return false;
+    }
 
-    public IReadOnlyList<CoopAgentOrigin> GetRecoveryReserve(BattleSideEnum side)
+    public int RecoveryReserveCount(BattleSideEnum side)
+        => CoopTroopSupplierRegistry.GetSupplier(session.InstanceId, side)?.RecoveryReserveCount ?? 0;
+
+    public List<CoopAgentOrigin> GetRecoveryReserve(BattleSideEnum side)
     {
         var supplier = CoopTroopSupplierRegistry.GetSupplier(session.InstanceId, side);
-        if (supplier == null) return Array.Empty<CoopAgentOrigin>();
-
         var origins = new List<CoopAgentOrigin>();
+        if (supplier == null) return origins;
+
         foreach (var partyId in supplier.GetRecoveryPartyIds())
             origins.AddRange(supplier.GetPendingRecovery(partyId));
         RemoveLateReplayed(origins);
         return origins;
     }
 
-    public void CompleteRecovery(CoopAgentOrigin origin) => origin.Supplier?.CompleteRecovery(origin);
+    public void CompleteRecovery(CoopAgentOrigin origin) => origin.CompleteRecovery();
 
     // Check the whole batch in one registry pass and commit late replays before offering the rest to hulls.
     internal void RemoveLateReplayed(List<CoopAgentOrigin> origins)

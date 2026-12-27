@@ -662,6 +662,7 @@ public class CoopBattleController : CoopMissionController
 
     protected override void HandleJoinInfo(NetPeer peer, NetworkMissionJoinInfo joinInfo)
     {
+        // SendJoinInfo sends this after its agent batches, so it also marks the end of that peer's replay.
         reinforcementFielder.OnAgentReplayReceived(joinInfo.ControllerId);
         Logger.Information("[BattleSync] Received join info from {Controller} (instance {Instance})", joinInfo.ControllerId, Session.InstanceId);
     }
