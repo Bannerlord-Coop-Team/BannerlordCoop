@@ -2,12 +2,14 @@
 using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
+using E2E.Tests.Util;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Time.UI;
 using GameInterface.Services.Tournaments.Data;
 using GameInterface.Services.Tournaments.Messages;
 using GameInterface.Services.UI.PlayerNameplates;
 using Missions;
+using Missions.Agents;
 using Missions.Battles;
 using Missions.Services.Network;
 using Missions.Taverns;
@@ -123,14 +125,18 @@ public class MissionLifetimeTests : MissionTestEnvironment
         var component = (ICoopMissionComponent)typeof(CoopMissionController)
             .GetField("coopMissionComponent", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(controller)!;
+        var item = MissionTestObjects.CreateWorldItem();
+        client.Resolve<INetworkWorldItemRegistry>().Register(Guid.NewGuid(), item);
         var references = new[]
         {
             new WeakReference(controller), new WeakReference(component),
             new WeakReference(nameplates), new WeakReference(mapTime), new WeakReference(nameplateResolver),
             new WeakReference(component.AgentMovementHandler), new WeakReference(component.AgentActionHandler),
             new WeakReference(component.MissileHandler), new WeakReference(component.WeaponDropHandler),
-            new WeakReference(component.WeaponPickupHandler), new WeakReference(component.AgentDeathHandler)
+            new WeakReference(component.WeaponPickupHandler), new WeakReference(component.AgentDeathHandler),
+            new WeakReference(item)
         };
+
         if (exitPath == 0) controller.OnEndMissionInternal();
         else if (exitPath == 1) controller.OnRemoveBehavior();
         else controller.Dispose();
