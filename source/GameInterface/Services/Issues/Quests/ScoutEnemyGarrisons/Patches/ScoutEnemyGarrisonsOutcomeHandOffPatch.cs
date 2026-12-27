@@ -14,6 +14,7 @@ internal class ScoutEnemyGarrisonsOutcomeHandOffPatch
 {
     private static IEnumerable<MethodBase> TargetMethods()
     {
+        // Leave out CompleteQuestWithTimeOut because the server can refuse it and a hand-off is permanent.
         yield return AccessTools.Method(typeof(QuestBase), nameof(QuestBase.CompleteQuestWithCancel));
         yield return AccessTools.Method(typeof(QuestBase), nameof(QuestBase.CompleteQuestWithFail));
     }

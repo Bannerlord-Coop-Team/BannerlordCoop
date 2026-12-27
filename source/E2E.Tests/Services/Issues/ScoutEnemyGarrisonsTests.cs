@@ -189,6 +189,7 @@ public class ScoutEnemyGarrisonsTests : IDisposable
                 Client.Resolve<IMessageBroker>().Subscribe<QuestBranchRequested>(payload => requests.Add(payload.What));
 
                 var quest = QuestWithTargets(Resolve(Client, targetIds));
+                quest.QuestDueTime = CampaignTime.Never;
 
                 quest.AllScoutingDone();
 
@@ -202,6 +203,39 @@ public class ScoutEnemyGarrisonsTests : IDisposable
 
         var request = Assert.Single(requests);
         Assert.Equal((byte)ScoutEnemyGarrisonsBranch.AllScoutingDone, request.Proof);
+    }
+
+    [Fact]
+    public void OwnerPastTheDeadline_PausesHourlyScoutingButStillCountsSettlementChanges()
+    {
+        var targetIds = CreateTargets();
+        var giverId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var outcomes = new List<QuestOutcomeRequested>();
+        using var calls = new MethodCallRecorder(Priority.Last,
+            AccessTools.Method(typeof(Quest), nameof(Quest.HourlyTick)),
+            AccessTools.Method(typeof(Quest), nameof(Quest.OnSettlementOwnerChanged)),
+            AccessTools.Method(typeof(Quest), nameof(Quest.OnClanChangedKingdom)));
+
+        Client.Call(() =>
+        {
+            Client.Resolve<IMessageBroker>().Subscribe<QuestOutcomeRequested>(payload => outcomes.Add(payload.What));
+            var giver = Client.GetRegisteredObject<Hero>(giverId);
+            var targets = Resolve(Client, targetIds);
+            var quest = IssueBackedQuest(giver, targets);
+            quest.QuestDueTime = CampaignTime.Now - CampaignTime.Hours(1);
+            quest.CompleteQuestWithTimeOut();
+
+            quest.HourlyTick();
+            quest.OnSettlementOwnerChanged(targets[0], false, giver, null, null, default);
+            quest.OnClanChangedKingdom(null, null, null, default);
+
+            quest.QuestDueTime = CampaignTime.HoursFromNow(1);
+            quest.HourlyTick();
+        });
+
+        Assert.Equal(IssueOutcome.QuestTimeOut, Assert.Single(outcomes).Outcome);
+        Assert.Equal(new[] { nameof(Quest.OnSettlementOwnerChanged), nameof(Quest.OnClanChangedKingdom), nameof(Quest.HourlyTick) },
+            calls.CallsFor(Client));
     }
 
     [Fact]

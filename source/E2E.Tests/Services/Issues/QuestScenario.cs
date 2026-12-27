@@ -119,11 +119,8 @@ internal sealed class QuestScenario
     {
         foreach (var instance in new[] { server, owner })
         {
-            instance.Call(() =>
-            {
-                var quest = instance.GetRegisteredObject<Hero>(giverId).Issue.IssueQuest;
-                quest.ChangeQuestDueTime(CampaignTime.Now - CampaignTime.Hours(1));
-            });
+            var quest = QuestOf(instance, giverId);
+            instance.Call(() => quest.ChangeQuestDueTime(CampaignTime.Now - CampaignTime.Hours(1)));
         }
     }
 

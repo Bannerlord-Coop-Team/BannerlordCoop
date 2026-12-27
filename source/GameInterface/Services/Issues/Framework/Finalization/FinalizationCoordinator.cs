@@ -501,8 +501,12 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
             return;
         }
 
-        // The owner's hourly tick can reach the deadline before the server's clock does.
-        if (outcome == IssueOutcome.QuestTimeOut && !quest.QuestDueTime.IsPast) return;
+        // The owner's clock can reach the deadline first. Its next hourly tick asks again.
+        if (outcome == IssueOutcome.QuestTimeOut && !quest.QuestDueTime.IsPast)
+        {
+            Logger.Information("Ignoring an early timeout for {issue} because the server has not reached its deadline", issue.StringId);
+            return;
+        }
 
         TryCompleteQuest(quest, outcome, log);
     }
