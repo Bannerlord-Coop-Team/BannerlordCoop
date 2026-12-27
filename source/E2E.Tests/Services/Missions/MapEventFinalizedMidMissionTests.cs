@@ -6,6 +6,7 @@ using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.PlayerCaptivityService.Messages;
@@ -17,6 +18,7 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Xunit;
@@ -57,6 +59,59 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void EmptyingAttackerSide_WhilePlayersFight_KeepsTheBattleUntilTheirResultsConcludeIt()
+    {
+        var (mapEventId, partyIds) = SetupCoopBattle(ControllerIds);
+        var clients = Clients.ToArray();
+        using var fixture = new MissionEngineFixture();
+        var missions = clients.Select((client, i) => EnterBattleMission(fixture, client, ControllerIds[i], mapEventId)).ToArray();
+        AssertHost(clients[0], mapEventId, "host", "successor");
+
+        EmptyAttackerSideMidMission(mapEventId, partyIds[0]);
+
+        Assert.All(missions, mission => Assert.False(mission.EndMissionCalled));
+
+        SendResults(clients, mapEventId, BattleState.DefenderVictory);
+
+        var conclusion = Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
+        Assert.Equal(BattleState.DefenderVictory, conclusion.BattleState);
+        Server.Call(() => Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkEndBattleMission>());
+    }
+
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void EmptiedSide_PlayersLeaveWithoutAResult_BattleStillEnds()
+    {
+        var (mapEventId, partyIds) = SetupCoopBattle(ControllerIds);
+        var clients = Clients.ToArray();
+        using var fixture = new MissionEngineFixture();
+        for (int i = 0; i < clients.Length; i++)
+            EnterBattleMission(fixture, clients[i], ControllerIds[i], mapEventId);
+
+        EmptyAttackerSideMidMission(mapEventId, partyIds[0]);
+
+        Server.Call(() => Server.SimulateMessage(clients[0].NetPeer, new NetworkMissionLeft(ControllerIds[0], mapEventId)),
+            MapEventDisabledMethods);
+        Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _),
+            "the successor is still in the mission"));
+
+        Server.Call(() => Server.SimulateMessage(clients[1].NetPeer, new NetworkMissionLeft(ControllerIds[1], mapEventId)),
+            MapEventDisabledMethods);
+
+        Assert.Empty(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
+        foreach (var instance in clients.Append(Server))
+        {
+            instance.Call(() =>
+            {
+                Assert.False(instance.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _));
+                Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(partyIds[1], out var defenderParty));
+                Assert.Null(defenderParty.MapEvent);
+            });
+        }
+    }
+
+    [Fact]
     public void PlayersConcludeTheirBattle_KeepTheirMissionsForTheResults()
     {
         var (mapEventId, _) = SetupCoopBattle(ControllerIds);
@@ -64,15 +119,7 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         using var fixture = new MissionEngineFixture();
         var missions = clients.Select((client, i) => EnterBattleMission(fixture, client, ControllerIds[i], mapEventId)).ToArray();
 
-        foreach (var client in clients)
-        {
-            client.Call(() =>
-            {
-                Assert.True(client.Resolve<IBattleHostRegistry>().TryGet(mapEventId, out var assignment));
-                client.Resolve<INetwork>().SendAll(
-                    new NetworkBattleResultReady(mapEventId, BattleState.AttackerVictory, assignment.Epoch));
-            }, VictoryConclusionDisabledMethods());
-        }
+        SendResults(clients, mapEventId, BattleState.AttackerVictory);
 
         Server.Call(() => Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkEndBattleMission>());
@@ -223,6 +270,35 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         Assert.False(successorMission.EndMissionCalled);
     }
 
+    [Fact]
+    public void HostFinalizeArrivesBeforeItsMissionLeave_EndsTheBattleOnceTheMissionEmpties()
+    {
+        var (mapEventId, _) = SetupCoopBattle(ControllerIds);
+        var (host, successor) = (Clients.First(), Clients.Last());
+        using var fixture = new MissionEngineFixture();
+        EnterBattleMission(fixture, host, "host", mapEventId);
+        var successorMission = EnterBattleMission(fixture, successor, "successor", mapEventId);
+        Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId)));
+
+        // Finalize uses the campaign message path while MissionLeft uses the mission relay. Deliver the finalize
+        // first to model the ordering that left the migrated host's party attached to a destroyed map event.
+        host.Call(() => host.Resolve<INetwork>().SendAll(new NetworkMapEventFinalizeAttempted(mapEventId)),
+            MapEventDisabledMethods);
+
+        Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
+        Assert.False(successorMission.EndMissionCalled);
+
+        Server.SimulateMessage(host.NetPeer, new NetworkMissionLeft("host", mapEventId));
+
+        Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
+        AssertHost(Server, mapEventId, "successor");
+        Assert.False(successorMission.EndMissionCalled);
+
+        Server.SimulateMessage(successor.NetPeer, new NetworkMissionLeft("successor", mapEventId));
+
+        Server.Call(() => Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
+    }
+
     private void FinalizeOnServer(string mapEventId)
     {
         Server.Call(() =>
@@ -230,6 +306,37 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
             mapEvent.FinalizeEvent();
         }, MapEventDisabledMethods);
+    }
+
+    // The only attacker's party leaves the battle while the players are in its mission, which must not end it (#5306).
+    private void EmptyAttackerSideMidMission(string mapEventId, string attackerPartyId)
+    {
+        Server.Call(() =>
+        {
+            Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId));
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(attackerPartyId, out var attackerParty));
+            Assert.True(Server.Resolve<IStalledMapEventResolver>().HasOccupiedBattleMission(mapEvent));
+
+            attackerParty.Party.MapEventSide = null;
+
+            Assert.Empty(mapEvent.AttackerSide.Parties);
+            Assert.Equal(BattleState.None, mapEvent.BattleState);
+            Assert.False(mapEvent.IsFinalized);
+        }, MapEventDisabledMethods);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkEndBattleMission>());
+    }
+
+    private void SendResults(EnvironmentInstance[] clients, string mapEventId, BattleState state)
+    {
+        foreach (var client in clients)
+        {
+            client.Call(() =>
+            {
+                Assert.True(client.Resolve<IBattleHostRegistry>().TryGet(mapEventId, out var assignment));
+                client.Resolve<INetwork>().SendAll(new NetworkBattleResultReady(mapEventId, state, assignment.Epoch));
+            }, VictoryConclusionDisabledMethods());
+        }
     }
 
     private MockMission EnterBattleMission(MissionEngineFixture fixture, EnvironmentInstance client, string controllerId, string mapEventId)

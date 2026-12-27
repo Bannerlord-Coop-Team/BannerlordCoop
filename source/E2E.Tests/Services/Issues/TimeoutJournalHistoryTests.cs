@@ -199,14 +199,44 @@ public class TimeoutJournalHistoryTests : IDisposable
     }
 
     [Fact]
+    public void OwnerClockAheadOfServerRetriesTheTimeoutOnTheNextHourlyTick()
+    {
+        Accept();
+        var deadline = serverQuest.QuestDueTime.NumTicks;
+        scenario.Server.Call(() => Campaign.Current.MapTimeTracker._numTicks = deadline - 1);
+        scenario.ClientA.Call(() =>
+        {
+            Campaign.Current.MapTimeTracker._numTicks = deadline + 1;
+            Campaign.Current.QuestManager.HourlyTick();
+        });
+        environment.FlushCoalescer();
+
+        var request = Assert.Single(scenario.ClientA.NetworkSentMessages.GetMessages<RequestQuestOutcome>());
+        Assert.Equal(IssueOutcome.QuestTimeOut, request.Outcome);
+        Assert.Empty(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.True(serverQuest.IsOngoing);
+        Assert.True(ownerQuest.IsOngoing);
+
+        var nextHour = deadline + CampaignTime.Hours(1).NumTicks;
+        scenario.Server.Call(() => Campaign.Current.MapTimeTracker._numTicks = nextHour);
+        scenario.ClientA.Call(() =>
+        {
+            Campaign.Current.MapTimeTracker._numTicks = nextHour;
+            Campaign.Current.QuestManager.HourlyTick();
+        });
+        environment.FlushCoalescer();
+
+        var ending = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.Equal(IssueOutcome.QuestTimeOut, ending.Outcome);
+        Assert.True(ownerQuest.IsFinalized);
+    }
+
+    [Fact]
     public void HourlyTimeoutRetainsTheFullOwnerHistoryThroughSaveContextAndLoadContext()
     {
         Accept();
-        scenario.ClientA.Call(() =>
-        {
-            ownerQuest.ChangeQuestDueTime(CampaignTime.DaysFromNow(-1));
-            Campaign.Current.QuestManager.HourlyTick();
-        });
+        scenario.ExpireQuest(scenario.ClientA);
+        scenario.ClientA.Call(() => Campaign.Current.QuestManager.HourlyTick());
         environment.FlushCoalescer();
 
         string[] expected = null!;

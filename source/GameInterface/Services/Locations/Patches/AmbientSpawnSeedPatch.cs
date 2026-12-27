@@ -74,10 +74,11 @@ internal class AmbientSpawnSeedPatch
         var location = CampaignMission.Current?.Location;
         if (location?.GetCharacterList() == null) return;
 
+        var hasRoster = ContainerProvider.TryResolve<ILocationNpcRoster>(out var roster);
         foreach (var entry in location.GetCharacterList()
                      .Where(c => c?.Character?.HeroObject?.IsPlayerHero() == true).ToList())
         {
-            SyncedLocationCharacters.Unregister(entry);
+            if (hasRoster) roster.Unregister(entry);
             location._characterList.Remove(entry);
         }
     }

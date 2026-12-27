@@ -46,7 +46,7 @@ public class ContainerProvider
     /// <summary>
     /// Returns the main menu's opener, or false before it is set.
     /// </summary>
-    public static bool TryResolveLinkOpener(out ILinkOpener opener)
+    public static bool TryGetMenuLinkOpener(out ILinkOpener opener)
     {
         opener = _menuLinkOpener;
         return opener != null;

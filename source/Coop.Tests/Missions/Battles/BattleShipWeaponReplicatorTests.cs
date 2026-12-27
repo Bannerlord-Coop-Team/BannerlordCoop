@@ -91,6 +91,45 @@ public class BattleShipWeaponReplicatorTests
         harness.Engine.Verify(e => e.ReadWeaponState(It.Is<MissionObject>(weapon => weapon != own.Weapon)), Times.Never);
     }
 
+    // #5038: once the bolt has left, the spent phases look the same on a copy, so moving between them isn't sent.
+    [Fact]
+    public void Tick_SendsNothing_WhenOnlyAFiredWeaponsSpentPhaseChanges()
+    {
+        var harness = new Harness();
+        var own = harness.Register(Own, isNpcParty: false);
+        var shooting = new BattleShipWeaponState(0.2f, 0.1f, (int)RangedSiegeWeapon.WeaponState.Shooting, 5);
+        var waiting = new BattleShipWeaponState(0.2f, 0.1f, (int)RangedSiegeWeapon.WeaponState.WaitingAfterShooting, 5);
+        var beforeReloading = new BattleShipWeaponState(0.2f, 0.1f, (int)RangedSiegeWeapon.WeaponState.WaitingBeforeReloading, 5);
+        var adjustedAim = new BattleShipWeaponState(0.3f, 0.1f, (int)RangedSiegeWeapon.WeaponState.WaitingBeforeReloading, 5);
+        var reloading = new BattleShipWeaponState(0.3f, 0.1f, (int)RangedSiegeWeapon.WeaponState.Reloading, 5);
+
+        const float sendInterval = BattleShipWeaponReplicator.SendIntervalSeconds;
+        var samples = new (BattleShipWeaponState State, float Elapsed, int SentCount)[]
+        {
+            (shooting, sendInterval, 1),
+            (waiting, sendInterval, 1), // spent phase change: not sent
+            (waiting, BattleShipWeaponReplicator.KeyframeSeconds, 2), // keyframe: resent
+            (beforeReloading, sendInterval, 2), // spent phase change: not sent
+            (adjustedAim, sendInterval, 3),
+            (reloading, sendInterval, 4),
+        };
+        BattleShipWeaponState sampled = null;
+        harness.Engine.Setup(e => e.ReadWeaponState(own.Weapon)).Returns(() => sampled);
+        foreach (var (state, elapsed, sentCount) in samples)
+        {
+            sampled = state;
+            harness.Replicator.Tick(elapsed);
+            Assert.Equal(sentCount, harness.Sent<NetworkShipWeaponState>().Count);
+        }
+
+        var sent = harness.Sent<NetworkShipWeaponState>();
+        Assert.Equal(new[] { shooting, waiting, adjustedAim, reloading }.Select(WireFields),
+            sent.Select(message => WireFields(message.State)));
+
+        static (int Phase, float Direction, float ReleaseAngle, int Ammo) WireFields(BattleShipWeaponState state) =>
+            (state.WeaponState, state.Direction, state.ReleaseAngle, state.AmmoCount);
+    }
+
     // S18 A2: a received shot and the reload state it caused wait for the naval tick, then apply in that order, so the state's
     // reload animation never plays before the shot's fire animation.
     [Fact]

@@ -42,11 +42,7 @@ public class BugReportServerSaveProvider : IBugReportServerSaveProvider
 
             if (!result.HasSidecar)
             {
-                if (result.SidecarReadError != null)
-                    logger.Warning(result.SidecarReadError, "Reading the co-op session data for the diagnostic bug report failed");
-                else
-                    logger.Warning("The co-op session data for the diagnostic bug report could not be read");
-
+                logger.Warning(result.SidecarReadError, "The co-op session data for the diagnostic bug report could not be read");
                 save = new CollectedBugReportServerSave(files.CampaignFileName, result.Data);
                 return true;
             }

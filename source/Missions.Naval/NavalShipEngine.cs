@@ -992,12 +992,12 @@ public class NavalShipEngine : INavalShipEngine
         SiegeMissionAuthorityGate.SetRemoteAim(siegeWeapon.Id.Id, state.Direction, state.ReleaseAngle);
         siegeWeapon.SetAmmo(state.AmmoCount);
         copyWeaponStates.Remember(weapon, state);
-        if (previous != null && previous.WeaponState == state.WeaponState) return;
 
-        var weaponState = (RangedSiegeWeapon.WeaponState)state.WeaponState;
-        weaponPresentation.PlayWeaponStateAnimation(siegeWeapon, weaponState);
+        var replicatedPhase = state.ReplicatedPhase;
+        if (previous?.ReplicatedPhase == replicatedPhase) return;
+        weaponPresentation.PlayWeaponStateAnimation(siegeWeapon, replicatedPhase);
         ShowLoadedProjectile(siegeWeapon,
-            weaponState == RangedSiegeWeapon.WeaponState.Idle || weaponState == RangedSiegeWeapon.WeaponState.WaitingBeforeIdle);
+            replicatedPhase == RangedSiegeWeapon.WeaponState.Idle || replicatedPhase == RangedSiegeWeapon.WeaponState.WaitingBeforeIdle);
     }
 
     public bool ReplayWeaponShot(MissionObject weapon, NetworkShipWeaponShot shot, Agent shooter, bool playLaunchEffects)

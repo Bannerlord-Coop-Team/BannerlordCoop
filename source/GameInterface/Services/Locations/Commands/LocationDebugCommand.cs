@@ -5,6 +5,12 @@ using GameInterface.Services.Locations.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Utils.Commands;
+#if DEBUG
+using GameInterface.Services.Heroes.Extensions;
+using Helpers;
+using SandBox.BoardGames.MissionLogics;
+using SandBox.CampaignBehaviors;
+#endif
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -28,6 +34,37 @@ public class LocationDebugCommand
 
     private static CoopCommandResult Failed(string output) =>
         new CoopCommandResult(false, output, "command_failed");
+
+#if DEBUG
+    /// <summary>Runs the lord win callback and reports which reward the game rolled.</summary>
+    public sealed class BoardGameLordWinCoopCommand : ICoopCommand
+    {
+        private readonly ICommandObjectResolver resolver;
+
+        public BoardGameLordWinCoopCommand(ICommandObjectResolver resolver) => this.resolver = resolver;
+
+        public string Prefix => "coop.debug.location";
+        public string Name => "board_game_lord_win";
+        public string Description => "Finishes a Hard lord game as a win in a location with board game logic.";
+        public CoopCommandSide Side => CoopCommandSide.Client;
+        public IExpectedArgs[] ExpectedArgs { get; } = { new ExpectedArgs("lord", "Opposing lord name or id.") };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            var boardGame = Mission.Current?.GetMissionBehavior<MissionBoardGameLogic>();
+            if (boardGame == null || boardGame.IsGameInProgress)
+                return Failed("Enter a location with idle board game logic.");
+            if (!resolver.TryResolveHero(args[0], out var lord, out var error)) return Failed(error);
+            if (!lord.IsLord || !lord.IsAlive || lord.IsPlayerHero()) return Failed("Choose a living AI lord.");
+            var behavior = Campaign.Current.GetCampaignBehavior<BoardGameCampaignBehavior>();
+            if (behavior == null || behavior._betAmount != 0) return Failed("Need the board game behavior with no wager.");
+
+            behavior.SetDifficulty(BoardGameHelper.AIDifficulty.Hard);
+            behavior.OnPlayerBoardGameOver(lord, BoardGameHelper.BoardGameState.Win);
+            return Succeeded($"renown={behavior._renownGained} relation={behavior._relationGained} influence={behavior._influenceGained}");
+        }
+    }
+#endif
 
     public sealed class EnterLocationCoopCommand : ICoopCommand
     {
@@ -354,10 +391,12 @@ public class LocationDebugCommand
     public sealed class RemoveCharacterCoopCommand : ICoopCommand
     {
         private readonly ICommandObjectResolver resolver;
+        private readonly ILocationNpcRoster roster;
 
-        public RemoveCharacterCoopCommand(ICommandObjectResolver resolver)
+        public RemoveCharacterCoopCommand(ICommandObjectResolver resolver, ILocationNpcRoster roster)
         {
             this.resolver = resolver;
+            this.roster = roster;
         }
 
         public string Prefix => "coop.debug.location";
@@ -391,7 +430,7 @@ public class LocationDebugCommand
                 return Failed($"'{args[1]}' is not a character in {resolver.DisplayId(location)}.");
             }
 
-            var entry = SyncedLocationCharacters.Find(location, character);
+            var entry = roster.Find(location, character);
 
             GameThread.Run(() => location.RemoveLocationCharacter(entry));
 

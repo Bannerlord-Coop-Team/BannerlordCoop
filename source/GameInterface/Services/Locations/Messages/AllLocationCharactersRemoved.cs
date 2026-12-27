@@ -9,9 +9,12 @@ namespace GameInterface.Services.Locations.Messages;
 public readonly struct AllLocationCharactersRemoved : IEvent
 {
     public readonly Location Location;
+    // Entry ids of the synced NPCs the list held before the clear.
+    public readonly string[] EntryIds;
 
-    public AllLocationCharactersRemoved(Location location)
+    public AllLocationCharactersRemoved(Location location, string[] entryIds)
     {
         Location = location;
+        EntryIds = entryIds;
     }
 }

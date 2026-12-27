@@ -106,7 +106,8 @@ internal class GameSaveDataPacketHandler : IPacketHandler
         PendingTransfer completedTransfer = currentTransfer;
         currentTransfer = null;
         byte[] compressedSave = completedTransfer.Assemble();
-        byte[] saveData = SaveDataCompression.Decompress(compressedSave);
+        byte[] saveData = SaveDataCompression.Decompress(compressedSave, completedTransfer.UncompressedSize);
+        var attachmentIdMap = SaveDataCompression.Decompress<AttachmentIdMap>(completedTransfer.CompressedAttachmentIdMap);
         Logger.Information(
             "Received host save transfer {TransferId}: {CompressedSize:N0} compressed bytes decompressed to {UncompressedSize:N0} bytes",
             completedTransfer.TransferId,
@@ -126,7 +127,7 @@ internal class GameSaveDataPacketHandler : IPacketHandler
             completedTransfer.HeroMeetingData,
             completedTransfer.AgingPlayerData,
             completedTransfer.NavalPlayerData,
-            completedTransfer.AttachmentIdMap,
+            attachmentIdMap,
             completedTransfer.ServerOptions,
             completedTransfer.ClanFinance,
             completedTransfer.OrderOfBattlePlayerData,
@@ -144,6 +145,7 @@ internal class GameSaveDataPacketHandler : IPacketHandler
         {
             TransferId = firstChunk.TransferId;
             CompressedSize = firstChunk.CompressedSize;
+            UncompressedSize = firstChunk.UncompressedSize;
             chunks = new byte[firstChunk.ChunkCount][];
             CampaignID = firstChunk.CampaignID;
             CraftingPlayerData = firstChunk.CraftingPlayerData;
@@ -156,7 +158,7 @@ internal class GameSaveDataPacketHandler : IPacketHandler
             HeroMeetingData = firstChunk.HeroMeetingData;
             AgingPlayerData = firstChunk.AgingPlayerData;
             NavalPlayerData = firstChunk.NavalPlayerData;
-            AttachmentIdMap = firstChunk.AttachmentIdMap;
+            CompressedAttachmentIdMap = firstChunk.CompressedAttachmentIdMap;
             ServerOptions = firstChunk.ServerOptions;
             ClanFinance = firstChunk.ClanFinance;
             OrderOfBattlePlayerData = firstChunk.OrderOfBattlePlayerData;
@@ -167,6 +169,7 @@ internal class GameSaveDataPacketHandler : IPacketHandler
 
         public int TransferId { get; }
         public int CompressedSize { get; }
+        public int UncompressedSize { get; }
         public int ChunksRemaining => chunks.Length - chunksReceived;
         public string CampaignID { get; }
         public CraftingPlayerData CraftingPlayerData { get; }
@@ -179,7 +182,7 @@ internal class GameSaveDataPacketHandler : IPacketHandler
         public HeroMeetingData HeroMeetingData { get; }
         public AgingPlayerData AgingPlayerData { get; }
         public NavalPlayerData NavalPlayerData { get; }
-        public AttachmentIdMap AttachmentIdMap { get; }
+        public byte[] CompressedAttachmentIdMap { get; }
         public ServerOptions ServerOptions { get; }
         public Dictionary<string, ClanFinanceSettings> ClanFinance { get; }
         public OrderOfBattlePlayerData OrderOfBattlePlayerData { get; }

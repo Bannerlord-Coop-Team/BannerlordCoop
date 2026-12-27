@@ -440,6 +440,7 @@ public class EscortMerchantCaravanTests : IDisposable
         {
             var caravan = Server.GetRegisteredObject<MobileParty>(caravanId);
             var destination = Server.GetRegisteredObject<Settlement>(destinationId);
+            // Run the AI update the next tick would, applying the route ReleaseParty queued.
             caravan.Ai.CheckPartyNeedsUpdate();
             Assert.False(caravan.Ai.IsDisabled);
             Assert.Same(destination, caravan.TargetSettlement);

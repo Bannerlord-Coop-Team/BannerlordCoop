@@ -61,6 +61,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         IControllerIdProvider controllerIdProvider,
         ILocationHostRegistry hostRegistry,
         ILocationPuppetRosterBinder rosterBinder,
+        ILocationNpcRoster roster,
         ILocationNpcHoldRegistry npcHoldRegistry,
         ILocationConversationAgentGuard conversationAgentGuard,
         IBattleAgentBudget agentBudget,
@@ -109,8 +110,8 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             npcHoldRegistry, conversationAgentGuard);
         npcPuppetSpawner = new LocationPuppetSpawner(
             messageBroker, objectManager, coopMissionComponent, session, conversationAgentGuard,
-            bindingMap, partyAgentMap, rosterBinder, agentBudget, spawnBatchCodec, authorityMigrator, withdrawalState,
-            authorityState);
+            bindingMap, partyAgentMap, rosterBinder, roster, agentBudget, spawnBatchCodec, authorityMigrator,
+            withdrawalState, authorityState);
         populationDirector = new LocationPopulationDirector(
             messageBroker, session, bindingMap, npcPuppetSpawner, authorityState);
 
@@ -625,15 +626,11 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         MissionEquipmentData missionEquipmentData = null,
         AgentEquipmentData? currentEquipment = null)
     {
-        // A remote player's hero CharacterObject often does not resolve to a fully-initialized
-        // object on this client (live campaign: each player has a distinct, not-yet-synced hero),
-        // so GetBodyPropertiesMax / FirstCivilianEquipment NRE internally. Try the supplied
-        // character, then fall back to the local player character so an agent still spawns.
-        // (Proper fix: sync the remote player's hero identity — see doc/LocationSync.md §7.)
+        // Skip this spawn if the remote hero hasn't fully synced. Building the agent
+        // requires a usable character for body properties and equipment.
         if (LooksUsable(character) == false)
         {
-            Logger.Warning("[LocationSync] Remote CharacterObject '{Name}' looks unresolved (null culture/etc). " +
-                "Falling back to the local player character so an agent still spawns. REPORT THIS.",
+            Logger.Warning("[LocationSync] Skipping remote agent spawn because CharacterObject '{Name}' is unresolved.",
                 character?.StringId ?? "<null>");
             return null;
         }

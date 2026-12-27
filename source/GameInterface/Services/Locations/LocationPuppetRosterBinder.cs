@@ -48,10 +48,12 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
     private static readonly ILogger Logger = LogManager.GetLogger<LocationPuppetRosterBinder>();
 
     private readonly IObjectManager objectManager;
+    private readonly ILocationNpcRoster roster;
 
-    public LocationPuppetRosterBinder(IObjectManager objectManager)
+    public LocationPuppetRosterBinder(IObjectManager objectManager, ILocationNpcRoster roster)
     {
         this.objectManager = objectManager;
+        this.roster = roster;
     }
 
     public bool TryBindOrReconstruct(LocationCharacterData rosterData, out LocationCharacter entry)
@@ -76,7 +78,7 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
         foreach (var candidate in location.GetCharacterList() ?? (IEnumerable<LocationCharacter>)new List<LocationCharacter>())
         {
             if (candidate?.Character != character) continue;
-            if (SyncedLocationCharacters.GetEntryId(candidate) != rosterData.EntryId) continue;
+            if (roster.GetEntryId(candidate) != rosterData.EntryId) continue;
             if (LocationCharacterGuardPatches.IsBoundToLiveAgent(candidate)) continue;
 
             entry = candidate;
@@ -112,7 +114,7 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
         // Records with a server entry id join the synced roster, so the next snapshot or a late server
         // add matches this entry instead of adding it again; an older snapshot cannot remove it.
         if (!string.IsNullOrEmpty(rosterData.EntryId))
-            SyncedLocationCharacters.RegisterUnconfirmed(entry, rosterData.EntryId);
+            roster.RegisterUnconfirmed(entry, rosterData.EntryId);
         return true;
     }
 
@@ -128,7 +130,7 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
 
         if (!objectManager.TryGetId(location, out var locationId)) return false;
 
-        return LocationCharacterFactory.TryCreateData(objectManager, locationId, entry, out rosterData);
+        return LocationCharacterFactory.TryCreateData(objectManager, locationId, entry, roster.GetEntryId(entry), out rosterData);
     }
 
     public bool TryMoveBoundEntry(Agent agent, string sourceLocationId, string destinationLocationId)

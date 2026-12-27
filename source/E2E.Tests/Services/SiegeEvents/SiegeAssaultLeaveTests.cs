@@ -30,6 +30,7 @@ using HarmonyLib;
 using Helpers;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
@@ -361,41 +362,21 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         });
     }
 
-    [Theory]
-    [InlineData("encounter", "absent", false)]
-    [InlineData("join_siege_event", "absent", false)]
-    [InlineData("join_siege_event", "empty", false)]
-    [InlineData("join_siege_event", "settlement", true)]
-    [InlineData("join_siege_event", "matching", true)]
-    [InlineData("join_siege_event", "other-battle", false)]
-    public void InvolvedParties_PreservesSnapshotAndOnlyResumesMatchingJoinMenu(
-        string menuId, string encounterState, bool expectMenuSwitch)
+    [Fact]
+    public void InvolvedParties_WithoutDeferredJoinPreservesSnapshotAndCurrentMenu()
     {
         var context = CreateServerMapEvent();
         var partyId = JoinNewServerPartyToSide(context.MapEventId, BattleSideEnum.Attacker);
         var client = Clients.First();
         SetMapEventType(context.MapEventId, MapEvent.BattleTypes.Siege);
         SetMainParty(client, partyId);
-        var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
         string[] involvedPartyIds = Array.Empty<string>();
         client.Call(() =>
         {
             Assert.True(client.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out var mapEvent));
-            var encounter = encounterState == "absent" ? null : ObjectHelper.SkipConstructor<PlayerEncounter>();
-            Campaign.Current.PlayerEncounter = encounter;
-            if (encounterState == "matching")
-                encounter!._mapEvent = mapEvent;
-            if (encounterState == "other-battle")
-                encounter!._mapEvent = ObjectHelper.SkipConstructor<MapEvent>();
-            if (encounterState == "settlement")
-            {
-                Assert.True(client.ObjectManager.TryGetObject<Settlement>(settlementId, out var settlement));
-                settlement.SiegeEvent = null;
-                settlement.Party._mapEventSide = null;
-                encounter!._encounteredParty = settlement.Party;
-            }
-
-            OpenClientMenu(menuId);
+            Campaign.Current.PlayerEncounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+            Campaign.Current.PlayerEncounter._mapEvent = mapEvent;
+            OpenClientMenu("join_siege_event");
             involvedPartyIds = mapEvent._sides.SelectMany(side => side.Parties).Select(party =>
             {
                 Assert.True(client.ObjectManager.TryGetId(party, out var id));
@@ -421,8 +402,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
                 AssertTrackerMatchesSides(mapEvent);
             });
             Assert.Equal(0, Volatile.Read(ref applyFailures));
-            Assert.Equal(expectMenuSwitch ? new[] { "encounter" } : Array.Empty<string>(),
-                menuSwitchRecorder.MenusFor(client));
+            Assert.Empty(menuSwitchRecorder.MenusFor(client));
         }
         finally
         {
@@ -545,6 +525,65 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
                     Hero.MainHero.HitPoints = healthyHitPoints;
             }
         }, MapEventDisabledMethods);
+    }
+
+    [Fact]
+    public void EmptySiegeDefense_LeadAssaultResolvesToSettlementTaken()
+    {
+        var client = Clients.First();
+        var (settlementId, partyId, mapEventId) = CreateEmptyDefenderAssault(client);
+        // The harness has no encounter model for vanilla's hostile action, which changes nothing between sides already at war.
+        var disabledMethods = BattleResultDisabledMethods.Union(WithoutNetworkDelivery())
+            .Append(AccessTools.Method(typeof(BeHostileAction), nameof(BeHostileAction.ApplyEncounterHostileAction)))
+            .ToList();
+
+        client.NetworkSentMessages.Clear();
+        Server.NetworkSentMessages.Clear();
+        using var menuSwitches = new MethodCallRecorder(Priority.First, runOriginal: true,
+            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu), new[] { typeof(string) }));
+        client.Call(() =>
+        {
+            var party = client.GetRegisteredObject<MobileParty>(partyId);
+            var settlement = client.GetRegisteredObject<Settlement>(settlementId);
+            var localBattle = settlement.Party.MapEvent;
+            Assert.NotNull(PlayerSiege.PlayerSiegeEvent);
+            Assert.True(localBattle.IsSiegeAssault);
+
+            UseBattleStartCoordinatorOf(client);
+            client.Resolve<ISiegeEventInterface>().PromptSiegeAssault(party, settlement);
+            Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkBattleStartRequest>());
+            Assert.Equal(BattleState.AttackerVictory, localBattle.BattleState);
+        }, disabledMethods);
+
+        var battleStateRequest = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkChangeBattleState>());
+        Assert.Equal(new[] { "assault_town", "encounter", "menu_settlement_taken" },
+            menuSwitches.MenusFor(client));
+
+        var siegeCompletions = new List<(string SettlementId, bool Won)>();
+        var settlementStringId = string.Empty;
+        Server.Call(() =>
+        {
+            settlementStringId = Server.GetRegisteredObject<Settlement>(settlementId).StringId;
+            var listener = new object();
+            CampaignEvents.SiegeCompletedEvent.AddNonSerializedListener(listener,
+                (captured, _, won, _) => siegeCompletions.Add((captured.StringId, won)));
+            try
+            {
+                Server.Resolve<IMessageBroker>().Publish(client.NetPeer, battleStateRequest);
+            }
+            finally
+            {
+                CampaignEvents.SiegeCompletedEvent.ClearListeners(listener);
+            }
+        }, BattleResultDisabledMethods);
+        var completion = Assert.Single(siegeCompletions);
+        Assert.Equal((settlementStringId, true), completion);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkStartSiegeMission>());
+        foreach (var instance in Clients.Append(Server))
+        {
+            instance.Call(() => Assert.False(instance.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
+        }
     }
 
     [Fact]
@@ -791,6 +830,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         SetMapEventType(mapEventContext.MapEventId, MapEvent.BattleTypes.Siege);
         SetMainParty(client, partyId);
         var siegeEventId = SetClientOnlyCamp(client, partyId);
+        using var menuSwitchRecorder = CreateMenuSwitchRecorder();
 
         client.Call(() =>
         {
@@ -804,6 +844,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             PlayerEncounter.Start();
             PlayerEncounter.Current._mapEvent = mapEvent;
             var encounter = PlayerEncounter.Current;
+            OpenClientMenu("menu_siege_strategies");
 
             client.Resolve<ISiegeEventInterface>().PromptSiegeAssault(party, settlement);
 
@@ -811,6 +852,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             Assert.Same(mapEvent, PlayerEncounter.Battle);
             Assert.Same(mapEvent.AttackerSide, party.Party.MapEventSide);
         });
+        Assert.Empty(menuSwitchRecorder.MenusFor(client));
     }
 
     // #4858: the defender's Leave only finished the encounter on the client, so the server kept the party in the
@@ -1013,6 +1055,41 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         {
             AssertPartyState(client, woundedPartyId, expectMapEvent: false, expectCamp: false);
         }
+    }
+
+    private (string settlementId, string partyId, string mapEventId) CreateEmptyDefenderAssault(EnvironmentInstance client)
+    {
+        var (settlementId, _, partyId) = CreateCastleAssault();
+        foreach (var instance in Clients.Append(Server))
+        {
+            instance.Call(() =>
+            {
+                var settlement = instance.GetRegisteredObject<Settlement>(settlementId);
+                // The empty-defense check counts the party's roster, but the battle keeps its own copy of the troops.
+                foreach (var mapEventParty in settlement.Party.MapEvent.DefenderSide.Parties)
+                {
+                    mapEventParty.Party.MemberRoster.Clear();
+                    mapEventParty._roster.Clear();
+                }
+
+                // The siege fixture never sets the besieger's own camp, which PromptSiegeAssault and PlayerSide read.
+                instance.GetRegisteredObject<MobileParty>(partyId)._besiegerCamp = settlement.SiegeEvent.BesiegerCamp;
+            });
+        }
+
+        StageClientOnAssault(client, settlementId, partyId, playerIsBesieger: true);
+        client.Call(() =>
+        {
+            var starter = new CampaignGameStarter(Campaign.Current.GameMenuManager, Campaign.Current.ConversationManager);
+            starter.AddGameMenu("menu_siege_strategies", "Siege", _ => { });
+            starter.AddGameMenu("assault_town", "Assault", new EncounterGameMenuBehavior().game_menu_town_assault_on_init);
+            Campaign.Current.CurrentMenuContext.GameMenu = Campaign.Current.GameMenuManager.GetGameMenu("menu_siege_strategies");
+        });
+
+        string? mapEventId = null;
+        Server.Call(() => Assert.True(Server.ObjectManager.TryGetId(
+            Server.GetRegisteredObject<Settlement>(settlementId).Party.MapEvent, out mapEventId)));
+        return (settlementId, partyId, mapEventId!);
     }
 
     private void SetMapEventType(string mapEventId, MapEvent.BattleTypes battleType)

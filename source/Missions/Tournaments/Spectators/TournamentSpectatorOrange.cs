@@ -1,3 +1,4 @@
+﻿using GameInterface.Registry.Auto;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 
@@ -11,6 +12,7 @@ public static class TournamentSpectatorOrange
 
     public static Equipment BuildEquipment(Equipment civilianEquipment, ItemObject orangeItem)
     {
+        using var scope = new TransientEquipmentSyncScope();
         var equipment = civilianEquipment == null
             ? new Equipment(Equipment.EquipmentType.Civilian)
             : new Equipment(civilianEquipment);

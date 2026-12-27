@@ -18,7 +18,8 @@ public interface ISaveInterface : IGameAbstraction
     /// <summary>Returns the written campaign and its sidecar. Success only requires the campaign file.</summary>
     SaveResults SaveCurrentGameToFile(string saveName);
 
-    bool SaveFileExists(string fileName);
+    /// <summary>True when the campaign file or its sidecar already exists under this name.</summary>
+    bool SaveExists(string saveName);
 
     /// <summary>True when a campaign's SaveHandler can take a queued save.</summary>
     bool CanQueueSave { get; }
@@ -90,8 +91,12 @@ internal class SaveInterface : ISaveInterface
         }
     }
 
-    public bool SaveFileExists(string fileName) =>
-        FileHelper.FileExists(FileDriver.GetSaveFilePath(fileName));
+    public bool SaveExists(string saveName)
+    {
+        var files = new SaveFileNames(saveName);
+        return FileHelper.FileExists(FileDriver.GetSaveFilePath(files.CampaignFileName))
+            || FileHelper.FileExists(FileDriver.GetSaveFilePath(files.SidecarFileName));
+    }
 
     private static byte[] ReadSaveFile(string fileName) =>
         FileHelper.GetFileContent(FileDriver.GetSaveFilePath(fileName));

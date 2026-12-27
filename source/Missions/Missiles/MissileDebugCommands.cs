@@ -20,6 +20,26 @@ namespace Missions.Missiles;
 
 internal static class MissileDebugCommands
 {
+    /// <summary>Reads both indexes even after the mission that populated them has ended.</summary>
+    public sealed class RegistryCountsCoopCommand : ICoopCommand
+    {
+        private readonly INetworkWorldItemRegistry registry;
+
+        public RegistryCountsCoopCommand(INetworkWorldItemRegistry registry) => this.registry = registry;
+
+        public string Prefix => "coop.debug.missile";
+        public string Name => "registry_counts";
+        public string Description => "Counts world items by id and by item, in a mission or on the campaign map.";
+        public CoopCommandSide Side => CoopCommandSide.Both;
+        public IExpectedArgs[] ExpectedArgs { get; } = Array.Empty<IExpectedArgs>();
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            var counts = ((NetworkWorldItemRegistry)registry).GetCounts();
+            return new CoopCommandResult(true, $"byId={counts.ById} byItem={counts.ByItem} inMission={Mission.Current != null}");
+        }
+    }
+
     public sealed class ForceBounceMissilesCoopCommand : ICoopCommand
     {
         public string Prefix => "coop.debug.missile";
