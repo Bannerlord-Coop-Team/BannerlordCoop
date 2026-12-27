@@ -323,7 +323,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         double maximumJoinLeadTicks = Math.Max(
             leadBandTicks,
             GetLeadBandTicks(0L) + (localTicksPerSecond * SlowdownLeadRangeSeconds));
-        // Next to a slow server the client stays ahead, so a limit below the pause lead could keep it from joining.
+        // Next to a slow server the client stays ahead, so a limit at the lead band alone could keep it from joining.
         bool withinJoinRange = clientLeadTicks >= -leadBandTicks && clientLeadTicks <= maximumJoinLeadTicks;
         if (withinJoinRange)
         {

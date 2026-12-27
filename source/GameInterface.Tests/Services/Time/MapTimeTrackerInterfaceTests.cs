@@ -417,7 +417,8 @@ public class MapTimeTrackerInterfaceTests
     public void CompleteCampaignJoinBaseline_LongFrameDoesNotWidenLimitAhead()
     {
         // The server stands still while the client runs 0.2 s and then a one second frame, all at 200 ticks per second.
-        // The 240 ticks of lead are past the pause lead of 210, however long the last frame was.
+        // The 240 ticks of lead are past the pause lead of 210. The last frame's 200 ticks are fewer than that, so they
+        // don't raise the limit.
         const long localTicks = StartTicks + 240L;
         var tracker = CreateJoinTracker(StartTicks);
         Assert.Equal(0L, tracker.PaceFrame(StartTicks + 40L, 40L, 0.2f));
