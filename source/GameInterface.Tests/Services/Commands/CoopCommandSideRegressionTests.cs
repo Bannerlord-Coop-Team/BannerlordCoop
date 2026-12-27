@@ -92,6 +92,7 @@ public class CoopCommandSideRegressionTests
         yield return ("HeroDebugCommand", "HeroRefreshVolunteersCoopCommand", CoopCommandSide.Server);
         yield return ("TacticalUnitSymbolsDebugCommand", "UiTacticalSymbolsCoopCommand", CoopCommandSide.Server);
         yield return ("ModOptionsCommands", "PracticeBattlesEnabledCoopCommand", CoopCommandSide.Server);
+        yield return ("ModOptionsCommands", "VoiceEnabledCoopCommand", CoopCommandSide.Server);
         yield return ("PlayerCaptivityCommands", "PlayerCaptivityRandomCapturePlayerCoopCommand", CoopCommandSide.Server);
         yield return ("PlayerCaptivityCommands", "PlayerCaptivityCapturePlayerCoopCommand", CoopCommandSide.Server);
         yield return ("PlayerCaptivityCommands", "PlayerCaptivityCapturePlayerFixtureCoopCommand", CoopCommandSide.Server);

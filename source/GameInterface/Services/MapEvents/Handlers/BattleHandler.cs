@@ -239,7 +239,7 @@ internal class BattleHandler : IHandler
 
     private void Handle_PartyOccupancyChanged(MessagePayload<PartyOccupancyChanged> payload)
     {
-        // A battle that failed to start lets its parties go without a finalize.
+        // Any way out of a battle, because one that failed to start lets its parties go without a finalize.
         if (payload.What.MobileParty?.MapEvent == null) RefreshFastForwardState();
     }
 

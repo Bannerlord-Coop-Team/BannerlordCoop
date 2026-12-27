@@ -289,8 +289,8 @@
     "playerWoundedBattleEntry": true,
 
     // Let two players who aren't at war agree to a practice battle when they meet on the map. Other players can join either side.
-    // It changes nothing in the campaign: nobody dies, everyone has the health from before the battle again when it ends,
-    // and there is no experience, renown, loot or anything else to gain or lose.
+    // Nobody dies, everyone has the health from before the battle again when it ends, and there is no experience, renown,
+    // loot or anything else to gain or lose. Time, food and wages follow your other settings, as in every battle.
     // true: Players can ask each other for a practice battle, and join one.
     // (Default) false: The option is greyed out, and the server refuses new practice battles and new players in a running one. A running one goes on.
     "practiceBattlesEnabled": false,

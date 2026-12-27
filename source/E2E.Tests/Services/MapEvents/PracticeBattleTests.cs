@@ -43,7 +43,6 @@ public partial class PracticeBattleTests : MapEventTestBase
         var loser = Clients.Last();
         PutPlayerInEncounter(winner, "1", ctx.AttackerPartyId, ctx.MapEventId);
         PutPlayerInEncounter(loser, "2", ctx.DefenderPartyId, ctx.MapEventId);
-        MarkPracticeBattle(Server, ctx.MapEventId);
 
         string attackerResultPartyId = null!, defenderResultPartyId = null!;
         PartyRewards attackerBefore = default, defenderBefore = default;
@@ -63,6 +62,8 @@ public partial class PracticeBattleTests : MapEventTestBase
             Assert.True(Server.ObjectManager.TryGetId(attacker, out attackerResultPartyId));
             Assert.True(Server.ObjectManager.TryGetId(defender, out defenderResultPartyId));
         }, MapEventDisabledMethods);
+        // Only now, because a hit in a practice battle leaves no XP to commit.
+        MarkPracticeBattle(Server, ctx.MapEventId);
 
         winner.Call(() => winner.GetRegisteredObject<MapEvent>(ctx.MapEventId).BattleState = BattleState.AttackerVictory,
             ConcludeVictoryDisabledMethods());
@@ -114,6 +115,7 @@ public partial class PracticeBattleTests : MapEventTestBase
         // A knockout, which would earn the troop XP.
         winner.OnTroopScoreHit(winner.Troops.First(element => element.Troop == troop).Descriptor, troop, 30,
             isFatal: true, isTeamKill: false, attackerWeapon: null, isSimulatedHit: false, captain: null);
+        Assert.Contains(winner.Troops, element => element.XpGained > 0);
     }
 
     [Fact]
