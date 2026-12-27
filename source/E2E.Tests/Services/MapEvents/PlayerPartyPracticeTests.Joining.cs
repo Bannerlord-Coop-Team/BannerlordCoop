@@ -421,12 +421,16 @@ public partial class PlayerPartyPracticeTests
     }
 
     [Fact]
-    public void PracticePlayerReconnecting_KeepsItsPlaceInTheBattle()
+    public void PracticePlayerReconnecting_KeepsItsPlaceAndHealthInTheBattle_AndGetsItsOwnBackAfterIt()
     {
         var (initiatorId, responderId) = CreateBattlePlayers("Practice");
         var client = Clients.First();
         TestEnvironment.ConnectRegisteredPlayer(client, "PracticeInitiator");
+        var troopId = SeedHealth(initiatorId, responderId);
         var mapEventId = StartPracticeBattle((initiatorId, responderId));
+        EnterTheFight(mapEventId, "PracticeInitiator");
+        KeepHealthOfTheFight(mapEventId, FindMapEventParty(initiatorId));
+        Wound(troopId, initiatorId, responderId);
 
         // Published while the peer is still bound, so the server's own disconnect handler clears it.
         Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnected(client.NetPeer, default)));
@@ -448,6 +452,10 @@ public partial class PlayerPartyPracticeTests
         Assert.Equal(mapEventId, mark.MapEventId);
 
         AssertOnSide(mapEventId, BattleSideEnum.Attacker, initiatorId);
+        Assert.All(EnterTheFight(mapEventId, "PracticeInitiator"), health => Assert.Equal(HealthOfTheFight, health));
+
+        LeaveAsLeader(mapEventId, client, "PracticeInitiator");
+        AssertHealthEverywhere(Before, troopId, initiatorId, responderId);
     }
 
     private int CountReinforcementScans(string mapEventId)

@@ -14,6 +14,7 @@ using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Patches;
+using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Messages;
 using GameInterface.Services.Villages.Interfaces;
@@ -130,6 +131,31 @@ public partial class PlayerPartyPracticeTests
         AssertHealthRecords(players.InitiatorId, players.ResponderId);
         LeaveAsLeader(mapEventId, Clients.Last());
         AssertHealthRecords();
+    }
+
+    [Fact]
+    public void PlayerWhoComesBack_FightsOnWithTheHealthOfTheFight_AfterARetreat_ButWithTheirOwnAfterLeavingForGood()
+    {
+        var players = CreateBattlePlayers(HealthPlayers);
+        var joinerId = CreateConnectedJoiner();
+        var troopId = SeedHealth(joinerId);
+        var mapEventId = StartPracticeBattle(players);
+        var client = Clients.First();
+        Assert.True(RequestJoin(client, mapEventId, joinerId, BattleSideEnum.Defender));
+        var fresh = EnterTheFight(mapEventId, JoinerId);
+        var firstStay = FindMapEventParty(joinerId);
+
+        KeepHealthOfTheFight(mapEventId, firstStay);
+        Assert.Equal(fresh.Select(_ => (float?)HealthOfTheFight), EnterTheFight(mapEventId, JoinerId));
+
+        KeepHealthOfTheFight(mapEventId, firstStay);
+        Wound(troopId, joinerId);
+        LeaveBattle(joinerId);
+        // The mission's host can still answer for the player who left.
+        KeepHealthOfTheFight(mapEventId, firstStay);
+        Assert.True(RequestJoin(client, mapEventId, joinerId, BattleSideEnum.Defender));
+
+        Assert.Equal(fresh, EnterTheFight(mapEventId, JoinerId));
     }
 
     // A war between the two sides changes nothing for those already fighting: it stays practice to its end.
@@ -706,6 +732,45 @@ public partial class PlayerPartyPracticeTests
         var request = new NetworkRequestLeaveBattle(GetPartyBaseId(Server, partyId));
         Server.Call(() => Server.SimulateMessage(Clients.First().NetPeer, request), JoinDisabledMethods);
         TestEnvironment.PumpAndFlush();
+    }
+
+    private const float HealthOfTheFight = 37f;
+
+    // As when the party's player retreats or drops out: the server keeps what every troop has left in the mission.
+    private void KeepHealthOfTheFight(string mapEventId, MapEventParty party) => Server.Call(() =>
+    {
+        var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
+        Assert.True(Server.ObjectManager.TryGetId(party, out var partyId));
+        Assert.True(Server.Resolve<IBattleTroopLedger>().TryGetReserve(mapEventId, partyId, out var troops, out _));
+        Server.Resolve<IBattleTroopReserveBuilder>().RecordHealth(mapEvent, party,
+            troops.ToDictionary(troop => troop.Seed, _ => HealthOfTheFight), troops.Count);
+    });
+
+    // The health each of the player's troops enters the mission with, for the first time or again; null is the one it has on the map.
+    private float?[] EnterTheFight(string mapEventId, string controllerId)
+    {
+        float?[] health = Array.Empty<float?>();
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
+            var reserves = Server.Resolve<IBattleTroopReserveBuilder>();
+            reserves.ForgetController(mapEvent, controllerId);
+            health = reserves.GetOwnedReserves(mapEvent, controllerId, isHost: false)
+                .SelectMany(side => side.Parties).Single().Entries.Select(troop => troop.Health).ToArray();
+        });
+        Assert.NotEmpty(health);
+        return health;
+    }
+
+    private MapEventParty FindMapEventParty(string partyId)
+    {
+        MapEventParty? found = null;
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(partyId).Party;
+            found = party.MapEventSide.Parties.Single(mapEventParty => mapEventParty.Party == party);
+        });
+        return found!;
     }
 
     // Exactly these parties are still to get their health back.
