@@ -1,6 +1,7 @@
 ﻿using E2E.Tests.Util;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Leave;
+using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEventSides.Messages;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -141,6 +142,9 @@ public class MapEventPeaceTests : MapEventTestBase
 
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkRemoveMapEventParty>());
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>());
+        var cancelled = Assert.Single(Server.InternalMessages.GetMessages<BattleJoinCancelled>());
+        Assert.Equal(battle.MapEventId, cancelled.InstanceId);
+        Assert.Equal("Follower", cancelled.ControllerId);
         AssertReleasedOnClients(battle.MapEventId, BattleSideEnum.Attacker, leaderId, followerId);
         AssertHasPlayerEncounter(followerClient, false);
         joinerClient.Call(() =>

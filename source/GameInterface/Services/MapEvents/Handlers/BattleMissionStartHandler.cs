@@ -263,6 +263,8 @@ internal class BattleMissionStartHandler : IHandler
                 ApplyClientAttackHostileConsequences(mapEvent, attackerMobileParty.Party);
                 if (mapEvent.IsFinalized)
                 {
+                    Logger.Information("Rejecting attack mission start for map event {MapEventId}: declaring war ended the battle",
+                        payload.What.MapEventId);
                     ServerBattleModeArbiter.Release(payload.What.MapEventId);
                     network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
