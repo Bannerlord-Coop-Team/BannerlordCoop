@@ -1,5 +1,7 @@
-﻿using Common.Network;
+﻿using Common;
+using Common.Network;
 using Common.Util;
+using Coop.Api.Messaging;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Encounters;
@@ -10,6 +12,7 @@ using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Participation;
+using Moq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using Xunit.Abstractions;
@@ -270,6 +273,45 @@ public class BattleModeExclusionTests : MapEventTestBase
         {
             Server.Call(() => ServerBattleModeArbiter.Release(ctx.MapEventId));
         }
+    }
+
+    /// <summary>BR-003: a teammate's simulation was given up just before this player's own one is accepted. Its end can still be
+    /// queued when the accept is in, and must not close the new window, because the server would wait for its rounds.</summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    public void SimulationAcceptedWhileTheEndOfATeammatesOneIsQueued_KeepsItsWindow()
+    {
+        const string mapEventId = "battle";
+        var client = Clients.First();
+        var broker = client.Resolve<IMessageBroker>();
+        var network = new Mock<INetwork>();
+        network.Setup(n => n.SendAll(It.IsAny<IMessage>())).Callback<IMessage>(message =>
+        {
+            var request = (NetworkBattleStartRequest)message;
+            // The network thread hands both over while the game thread is busy, as it is when it opens the teammate's window.
+            GameThread.EnqueueSafe(() =>
+            {
+                var networkThread = new Thread(() =>
+                {
+                    broker.Publish(Server.NetPeer, new NetworkBattleSimulationCancelled(mapEventId));
+                    broker.Publish(Server.NetPeer, new NetworkBattleStartReply(request.RequestId, true));
+                });
+                networkThread.Start();
+                networkThread.Join();
+            });
+        });
+
+        client.Call(() =>
+        {
+            using var coordinator = new BattleStartCoordinator(broker, network.Object);
+            BattleSimulationReplay.Begin(mapEventId, spectator: true);
+
+            Assert.True(coordinator.RequestBlocking(BattleStartMode.Simulation, mapEventId, "party"));
+            BattleSimulationReplay.Begin(mapEventId);
+            GameThread.WaitWhilePumping(() => true, DateTime.UtcNow);
+
+            Assert.True(BattleSimulationReplay.IsActiveFor(mapEventId));
+        });
     }
 
     // A connection the player has replaced no longer speaks for them, as for a mission start.

@@ -96,8 +96,8 @@ encounter menu, "attack" option consequence
 
 The **mission scene** (the actual fight) is a separate step, launched via
 `CampaignMission.OpenBattleMission(record)`. In this mod that is already driven over the
-network: see `BattleHandler.Handle_NetworkStartAttackMission`, which builds the
-`MissionInitializerRecord` and calls `OpenBattleMission` on the client.
+network: the server's `BattleMissionStartBuilder` builds the `MissionInitializerRecord`, and
+`BattleMissionOpenHandler` opens the mission on the client.
 
 ### 2.3 The encounter state machine
 

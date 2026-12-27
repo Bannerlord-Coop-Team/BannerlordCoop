@@ -75,13 +75,16 @@ internal class BattleStartCoordinator : IHandler
             // On a client, SendAll targets the server (its only connected peer).
             network.SendAll(new NetworkBattleStartRequest(requestId, (int)mode, mapEventId, attackerPartyId));
 
-            if (GameThread.WaitWhilePumping(() => pending.Completed.IsSet, deadline))
-                return pending.Accepted;
-
             // Whoever takes the request out decides: a reply that did so just now still counts.
-            if (!pendingRequests.TryRemove(requestId, out _))
+            if (GameThread.WaitWhilePumping(() => pending.Completed.IsSet, deadline) || !pendingRequests.TryRemove(requestId, out _))
             {
                 pending.Completed.Wait();
+
+                // The reply overtakes the queue. The end of a teammate's simulation that came in before it has to run first, or
+                // it would close the window this reply opens.
+                if (mode == BattleStartMode.Simulation)
+                    GameThread.WaitWhilePumping(() => true, DateTime.UtcNow);
+
                 return pending.Accepted;
             }
 

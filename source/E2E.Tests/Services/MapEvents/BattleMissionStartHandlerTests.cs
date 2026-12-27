@@ -102,11 +102,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 Assert.Same(client.GetRegisteredObject<MapEvent>(battle.MapEventId), PlayerEncounter.Battle);
                 var start = Assert.Single(client.InternalMessages.GetMessages<NetworkStartAttackMission>());
                 Assert.Equal(battle.MapEventId, start.MapEventId);
-
-                // The queued mission open needs the engine. Without a main party it is rejected before that.
-                Campaign.Current.MainParty = null;
             });
-            client.PumpGameThread();
         }
     }
 

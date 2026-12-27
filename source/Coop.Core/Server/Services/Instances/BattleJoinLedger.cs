@@ -55,7 +55,7 @@ public class BattleJoinLedger : IBattleJoinLedger
         pendingJoins.Where(join => join.InstanceId == instanceId).Select(join => join.Peer).ToList();
 
     public void RemoveJoins(string instanceId, string controllerId, Guid reservationId) =>
-        RemoveWhere(join => join.InstanceId == instanceId && join.ControllerId == controllerId &&
+        pendingJoins.RemoveAll(join => join.InstanceId == instanceId && join.ControllerId == controllerId &&
             (reservationId == Guid.Empty || join.ReservationId == reservationId));
 
     public void RemoveEnteredJoins(string instanceId, string controllerId, Guid reservationId) => RemoveAnsweredJoins(
@@ -90,7 +90,7 @@ public class BattleJoinLedger : IBattleJoinLedger
 
     public List<PendingJoin> RemoveExpiredJoins(DateTime now) => RemoveWhere(join => now >= join.ExpiresUtc);
 
-    public void ForgetJoins(string instanceId) => RemoveWhere(join => join.InstanceId == instanceId);
+    public void ForgetJoins(string instanceId) => pendingJoins.RemoveAll(join => join.InstanceId == instanceId);
 
     private List<PendingJoin> RemoveWhere(Predicate<PendingJoin> match)
     {
