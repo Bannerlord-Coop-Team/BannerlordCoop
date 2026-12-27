@@ -52,6 +52,7 @@ internal static class MarriageBarterDebugCommands
             if (other.Clan?.Leader != other || proposed.Clan == proposer.Clan || (!playerClanProposes && !otherClanProposes))
                 return CoopCommandResult.Fail("Choose one hero from each negotiating clan.");
 
+            // Same rule as MarriageBarterHandler: only the player's own courtship earns the discount.
             int discount = 0;
             if (proposed == Hero.MainHero || proposer == Hero.MainHero)
                 discount = (int)(Romance.GetRomanticState(proposed, proposer)?.ScoreFromPersuasion ?? 0f);

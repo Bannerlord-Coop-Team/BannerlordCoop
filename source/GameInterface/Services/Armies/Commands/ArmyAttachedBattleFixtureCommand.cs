@@ -1,6 +1,6 @@
 ﻿#if DEBUG
-using Common.Messaging;
 using Coop.Api.Commands;
+using Coop.Api.Messaging;
 using GameInterface.Services.Heroes.Enum;
 using GameInterface.Services.Heroes.Interaces;
 using GameInterface.Services.MobileParties.Extensions;
@@ -19,11 +19,13 @@ public sealed class ArmyAttachedBattleFixtureCommand : ICoopCommand
 {
     private readonly ICommandObjectResolver resolver;
     private readonly ITimeControlInterface time;
+    private readonly IMessageBroker messageBroker;
 
-    public ArmyAttachedBattleFixtureCommand(ICommandObjectResolver resolver, ITimeControlInterface time)
+    public ArmyAttachedBattleFixtureCommand(ICommandObjectResolver resolver, ITimeControlInterface time, IMessageBroker messageBroker)
     {
         this.resolver = resolver;
         this.time = time;
+        this.messageBroker = messageBroker;
     }
 
     public string Prefix => "coop.debug.army";
@@ -60,7 +62,7 @@ public sealed class ArmyAttachedBattleFixtureCommand : ICoopCommand
         foreach (var party in new[] { leader, ally, bandit })
         {
             party.Position = follower.Position;
-            MessageBroker.Instance.Publish(this, new PartyBehaviorChangeAttempted(party, forcePosition: true));
+            messageBroker.Publish(this, new PartyBehaviorChangeAttempted(party, forcePosition: true));
         }
 
         first.CreateArmy(leader.LeaderHero, target, Army.ArmyTypes.Defender);

@@ -49,6 +49,10 @@ internal static class BattleDebugCommands
     /// <summary>Separates local supply and queued recovery from the authority of troops already on the field.</summary>
     public sealed class PartyReserveStateCoopCommand : ICoopCommand
     {
+        private readonly INetworkAgentRegistry registry;
+
+        public PartyReserveStateCoopCommand(INetworkAgentRegistry registry) => this.registry = registry;
+
         public string Prefix => "coop.debug.battle";
         public string Name => "party_reserve_state";
         public string Description => "Lists local reserve pointers, recovery queues and live agents by map event party.";
@@ -58,11 +62,10 @@ internal static class BattleDebugCommands
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
             var battle = Mission.Current?.GetMissionBehavior<CoopBattleController>();
-            if (battle?.Context == null)
+            if (battle == null)
                 return Failed("No active co-op battle.");
 
             var session = battle.Session;
-            var registry = battle.Context.MissionComponent.AgentRegistry;
             var live = registry.GetControllerIds().SelectMany(registry.GetAgents)
                 .Where(info => info.Agent?.Origin is CoopAgentOrigin && info.Agent.IsHuman && info.Agent.IsActive())
                 .Select(info =>
@@ -78,11 +81,10 @@ internal static class BattleDebugCommands
                     remaining: supplier.GetRemainingForParty(row.partyId),
                     ownParty: supplier.PlayerPartyId == row.partyId)));
 
-            var queued = suppliers.SelectMany(supplier => supplier.GetPendingRecovery())
-                .GroupBy(origin => origin.MapEventPartyId)
-                .Select(party => (party.Key, party.Count()));
+            var queuedPartyIds = suppliers.SelectMany(supplier => supplier.GetPendingRecovery())
+                .Select(origin => origin.MapEventPartyId);
 
-            var parties = SummarizeParties(session.OwnControllerId, supply, queued, live);
+            var parties = SummarizeParties(session.OwnControllerId, supply, queuedPartyIds, live);
             return Succeeded("LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new
             {
                 session.InstanceId,
@@ -95,11 +97,11 @@ internal static class BattleDebugCommands
         internal static IEnumerable<object> SummarizeParties(
             string supplierControllerId,
             IEnumerable<(string partyId, int committed, int remaining, bool ownParty)> supply,
-            IEnumerable<(string PartyId, int Count)> queued,
+            IEnumerable<string> queuedPartyIds,
             IEnumerable<(string partyId, int seed, string authority)> live)
         {
             var supplyByParty = supply.ToDictionary(row => row.partyId);
-            var queuedByParty = queued.ToLookup(row => row.PartyId);
+            var queuedByParty = queuedPartyIds.ToLookup(id => id);
             var liveByParty = live.ToLookup(row => row.partyId);
             var partyIds = supplyByParty.Keys
                 .Union(queuedByParty.Select(group => group.Key))
@@ -118,7 +120,7 @@ internal static class BattleDebugCommands
                     ownParty = hasSupply ? local.ownParty : (bool?)null,
                     committed = hasSupply ? local.committed : (int?)null,
                     remaining = hasSupply ? local.remaining : (int?)null,
-                    queued = queuedByParty[partyId].Sum(row => row.Count),
+                    queued = queuedByParty[partyId].Count(),
                     live = liveCount,
                     duplicateSeeds = liveCount - distinctSeeds,
                     authorities = agents.GroupBy(agent => agent.authority).Select(group => new
@@ -134,6 +136,10 @@ internal static class BattleDebugCommands
     /// <summary>Opens a few slots through normal casualties without killing heroes or another client's troops.</summary>
     public sealed class FreePartySlotsCoopCommand : ICoopCommand
     {
+        private readonly INetworkAgentRegistry registry;
+
+        public FreePartySlotsCoopCommand(INetworkAgentRegistry registry) => this.registry = registry;
+
         public string Prefix => "coop.debug.battle";
         public string Name => "free_party_slots";
         public string Description => "Kills up to five locally controlled non-hero troops from the chosen map event party.";
@@ -152,7 +158,7 @@ internal static class BattleDebugCommands
                 return Failed("No active co-op battle.");
 
             var owner = battle.Session.OwnControllerId;
-            var targets = battle.Context.MissionComponent.AgentRegistry.GetAgents(owner)
+            var targets = registry.GetAgents(owner)
                 .Where(info => info.CurrentAuthority == owner &&
                     info.Agent?.Origin is CoopAgentOrigin origin && origin.MapEventPartyId == args[0])
                 .Select(info => info.Agent)
