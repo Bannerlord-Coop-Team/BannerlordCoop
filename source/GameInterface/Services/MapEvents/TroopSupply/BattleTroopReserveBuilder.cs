@@ -249,7 +249,9 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
             !ledger.TryGetReserve(mapEventId, partyId, out var entries, out _))
             return new BattlePartyStrength(side, troopCount: 0, lostMen, isResolved: false);
 
-        return new BattlePartyStrength(side, entries.Count, lostMen, isResolved: !incompleteParties.Contains(partyId));
+        bool isResolved;
+        lock (gate) isResolved = !incompleteParties.Contains(partyId);
+        return new BattlePartyStrength(side, entries.Count, lostMen, isResolved);
     }
 
     private IEnumerable<(MapEventParty Party, BattleSideEnum Side, string PartyId,

@@ -48,10 +48,10 @@ public class EmptyFieldBattleRule : IEmptyFieldBattleRule
         if (attackerStands && defenderStands) return EmptyFieldBattleOutcome.BothSidesHaveTroops;
         if (!attackerStands && !defenderStands) return EmptyFieldBattleOutcome.NoWinner;
 
-        var standingSide = attackerStands ? BattleSideEnum.Attacker : BattleSideEnum.Defender;
+        var emptySide = attackerStands ? BattleSideEnum.Defender : BattleSideEnum.Attacker;
         bool allReservesResolved = parties.All(party => party.IsResolved);
-        bool otherSideLostMen = parties.Any(party => party.Side != standingSide && party.LostMen);
-        if (!allReservesResolved || !otherSideLostMen) return EmptyFieldBattleOutcome.NoWinner;
+        bool emptySideLostMen = parties.Any(party => party.Side == emptySide && party.LostMen);
+        if (!allReservesResolved || !emptySideLostMen) return EmptyFieldBattleOutcome.NoWinner;
 
         return attackerStands ? EmptyFieldBattleOutcome.AttackerWon : EmptyFieldBattleOutcome.DefenderWon;
     }
