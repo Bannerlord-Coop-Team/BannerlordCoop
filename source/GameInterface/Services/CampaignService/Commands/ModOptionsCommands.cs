@@ -24,7 +24,7 @@ internal class ModOptionsCommands
 
     private static void StoreOptions(ModOptions options) => ModConfigProvider.ModOptions = options;
 
-    // Changes one on/off option until the server restarts and sends the new options to every player.
+    /// <summary>Changes one on/off option until the server restarts and sends the new options to every player.</summary>
     private sealed class SessionSwitch
     {
         private readonly INetwork network;

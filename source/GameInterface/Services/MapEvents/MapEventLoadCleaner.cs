@@ -70,24 +70,30 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
 
         // The session file is written before the campaign save. After a save that broke off, it can know a party in a battle
         // that this campaign doesn't have, or that the party isn't in yet.
-        var practiceParties = MarkLoadedPracticeBattles();
-        practiceBattleHealth.KeepOnlyRecordsOf(practiceParties);
+        var practiceBattles = MarkLoadedPracticeBattles();
+        practiceBattleHealth.KeepOnlyRecordsOf(practiceBattles.Keys);
 
         foreach (var mapEvent in GetLoadedPlayerMapEvents())
         {
             CleanUpLoadedPlayerMapEvent(mapEvent);
         }
 
+        // MapEventPatches kept the game from ending these, so one that failed its cleanup must not go on. Released below.
+        foreach (var battle in practiceBattles.Values.Where(mapEvent => !mapEvent.IsFinalized))
+        {
+            battle.State = MapEventState.WaitingRemoval;
+        }
+
         // A save can hold an AI battle left with no healthy troops on one side, which nothing ends on its own.
         stalledMapEventResolver.ResolveStalledMapEvents();
         ReleaseEndedMapEventLinks();
 
-        GiveBackHealth(practiceParties);
+        GiveBackHealth(practiceBattles.Keys);
     }
 
     // The save doesn't keep the practice mark, so a battle with a recorded party is marked again before the load ends it.
-    // Returns the parties of those battles that get their health back.
-    private PartyBase[] MarkLoadedPracticeBattles()
+    // Returns the parties that get their health back, each with its battle.
+    private Dictionary<PartyBase, MapEvent> MarkLoadedPracticeBattles()
     {
         var recordedParties = Campaign.Current.CampaignObjectManager.MobileParties
             .Where(party => party?.Party != null)
@@ -96,17 +102,17 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
             .ToArray();
 
         var loadedBattles = GetLoadedMapEvents();
-        var practiceParties = new List<PartyBase>();
+        var practiceBattles = new Dictionary<PartyBase, MapEvent>();
         foreach (var party in recordedParties)
         {
             var battle = loadedBattles.FirstOrDefault(loaded => practiceBattleHealth.HasRecordFrom(party, loaded) && IsIn(party, loaded));
             if (battle == null) continue;
 
             practiceBattleRegistry.Mark(battle);
-            practiceParties.Add(party);
+            practiceBattles[party] = battle;
         }
 
-        return practiceParties.ToArray();
+        return practiceBattles;
     }
 
     // Also the battles the map event manager no longer lists, which only their parties still link to.
@@ -486,6 +492,10 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
                 mapEvent.StringId,
                 mapEvent.InvolvedParties.Count());
             mapEvent.FinalizeEvent();
+
+            // The finalize patches stand down until the server runs, so without this nobody parks the offline players' parties.
+            if (practiceBattleRegistry.IsPractice(mapEvent))
+                DetachFromFinalizedEvent(mapEvent);
             return;
         }
 

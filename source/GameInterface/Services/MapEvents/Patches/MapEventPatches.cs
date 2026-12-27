@@ -578,9 +578,11 @@ internal class MapEventPatches
         if (waitsForPlayers && !__instance.IsRaidHostileAction())
             return false;
 
-        // Receive path / setup: let the original run when patches are standing down.
+        // Receive path / setup: let the original run when patches are standing down. A load does that too, and the campaign's first two
+        // ticks update the battles before MapEventLoadCleaner marks the practice ones again. The game would end those there, because
+        // their sides aren't at war.
         if (CallOriginalPolicy.IsOriginalAllowed())
-            return true;
+            return !HasPracticeHealthRecord(__instance);
 
         if (!RepairLeaderParties(__instance))
             return false;
@@ -616,6 +618,10 @@ internal class MapEventPatches
 
         return true;
     }
+
+    private static bool HasPracticeHealthRecord(MapEvent mapEvent) =>
+        ContainerProvider.TryResolve<IPracticeBattleHealth>(out var practiceBattleHealth) &&
+        mapEvent.InvolvedParties.Any(party => party != null && practiceBattleHealth.HasRecordFrom(party, mapEvent));
 
     [HarmonyPatch(nameof(MapEvent.Update))]
     [HarmonyPostfix]
