@@ -31,7 +31,7 @@ public class NavalMigrationReserveFielderTests
 
         harness.Fielder.Tick();
 
-        harness.Reinforcements.Verify(r => r.TakeMigrationReserve(It.IsAny<BattleSideEnum>()), Times.Never);
+        harness.Reinforcements.Verify(r => r.GetRecoveryReserve(It.IsAny<BattleSideEnum>()), Times.Never);
     }
 
     [Fact]
@@ -48,6 +48,7 @@ public class NavalMigrationReserveFielderTests
         Assert.Equal(new[] { Pirates, Pirates, Pirates }, harness.Queued[pirateHull].Select(origin => origin.MapEventPartyId));
         Assert.Equal(new[] { Raiders, Raiders, Pirates, Pirates }, harness.Queued[raiderHull].Select(origin => origin.MapEventPartyId));
         Assert.Equal(1, harness.Fielder.PendingReserve(BattleSideEnum.Defender));
+        harness.Reinforcements.Verify(r => r.CompleteRecovery(It.IsAny<CoopAgentOrigin>()), Times.Exactly(7));
 
         harness.Capacity[pirateHull] = 4;
         harness.Fielder.Tick();
@@ -146,12 +147,12 @@ public class NavalMigrationReserveFielderTests
             ShipTestHulls.Create(), null));
         harness.Recover(Origin(Pirates));
         // The attacker has reserve, so only having no afloat attacker AI hull keeps it from being taken.
-        harness.Reinforcements.Setup(r => r.HasMigrationReserve(BattleSideEnum.Attacker)).Returns(true);
+        harness.Reinforcements.Setup(r => r.HasRecoveryReserve(BattleSideEnum.Attacker)).Returns(true);
 
         harness.Fielder.Tick();
 
-        harness.Reinforcements.Verify(r => r.TakeMigrationReserve(BattleSideEnum.Defender), Times.Once);
-        harness.Reinforcements.Verify(r => r.TakeMigrationReserve(BattleSideEnum.Attacker), Times.Never);
+        harness.Reinforcements.Verify(r => r.GetRecoveryReserve(BattleSideEnum.Defender), Times.Once);
+        harness.Reinforcements.Verify(r => r.GetRecoveryReserve(BattleSideEnum.Attacker), Times.Never);
         Assert.Single(harness.Queued);
     }
 
@@ -189,16 +190,12 @@ public class NavalMigrationReserveFielderTests
             session.SetupGet(s => s.IsLocalHost).Returns(isHost);
             session.Setup(s => s.IsOwn(It.IsAny<string>())).Returns((string id) => id == Host);
 
-            Reinforcements.Setup(r => r.TakeMigrationReserve(BattleSideEnum.Defender)).Returns(() =>
-            {
-                var taken = recovered.ToList();
-                recovered.Clear();
-                return taken;
-            });
-            Reinforcements.Setup(r => r.TakeMigrationReserve(BattleSideEnum.Attacker)).Returns(Array.Empty<CoopAgentOrigin>());
-            Reinforcements.Setup(r => r.HasMigrationReserve(BattleSideEnum.Defender)).Returns(() => recovered.Count > 0);
-            Reinforcements.Setup(r => r.RemoveLateReplayed(It.IsAny<List<CoopAgentOrigin>>()))
-                .Returns((List<CoopAgentOrigin> origins) => origins.RemoveAll(LateReplayed.Contains));
+            Reinforcements.Setup(r => r.GetRecoveryReserve(BattleSideEnum.Defender)).Returns(() =>
+                recovered.Where(origin => !LateReplayed.Contains(origin)).ToList());
+            Reinforcements.Setup(r => r.GetRecoveryReserve(BattleSideEnum.Attacker)).Returns(Array.Empty<CoopAgentOrigin>());
+            Reinforcements.Setup(r => r.HasRecoveryReserve(BattleSideEnum.Defender)).Returns(() => recovered.Count > 0);
+            Reinforcements.Setup(r => r.CompleteRecovery(It.IsAny<CoopAgentOrigin>()))
+                .Callback((CoopAgentOrigin origin) => recovered.Remove(origin));
 
             var engine = new Mock<INavalShipEngine>();
             engine.Setup(e => e.SideOf(It.IsAny<MissionObject>())).Returns((MissionObject hull) =>

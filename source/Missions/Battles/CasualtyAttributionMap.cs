@@ -35,7 +35,8 @@ public interface ICasualtyAttributionMap
     /// <summary>The recorded attribution, or an empty default (null party/character ids) when none was captured.</summary>
     CasualtyAttribution GetOrDefault(Guid agentId);
 
-    void Forget(Guid agentId);
+    /// <summary>Remove the attribution and exclude this troop from recovery for the rest of the battle.</summary>
+    void RecordRemoval(Guid agentId);
 
     /// <summary>Record a removal even when the troop died before its puppet registered.</summary>
     void RecordRemoval(string partyId, int troopSeed);
@@ -56,7 +57,7 @@ public class CasualtyAttributionMap : ICasualtyAttributionMap
     public CasualtyAttribution GetOrDefault(Guid agentId)
         => attributions.TryGetValue(agentId, out var attribution) ? attribution : default;
 
-    public void Forget(Guid agentId)
+    public void RecordRemoval(Guid agentId)
     {
         if (attributions.TryRemove(agentId, out var troop))
             RecordRemoval(troop.MapEventPartyId, troop.TroopSeed);

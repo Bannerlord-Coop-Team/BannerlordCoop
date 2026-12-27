@@ -42,7 +42,7 @@ public interface IPuppetSpawner : IDisposable
     int StalledPuppetCount { get; }
 
     /// <summary>[Game thread] Replays waiting for registration and any deaths that arrived first.</summary>
-    IEnumerable<(BattleAgentSpawnData Spawn, bool Dead)> GetPendingTroops();
+    IReadOnlyList<(BattleAgentSpawnData Spawn, bool Dead)> GetPendingTroops();
 }
 
 /// <inheritdoc cref="IPuppetSpawner"/>
@@ -305,10 +305,13 @@ public class PuppetSpawner : IPuppetSpawner
         }
     }
 
-    public IEnumerable<(BattleAgentSpawnData Spawn, bool Dead)> GetPendingTroops()
+    public IReadOnlyList<(BattleAgentSpawnData Spawn, bool Dead)> GetPendingTroops()
     {
-        foreach (var data in pendingPuppets)
-            yield return (data, puppetDeathApplier?.HasDeath(data.AgentId) == true);
+        lock (pendingPuppetLock)
+        {
+            if (pendingPuppets.Count == 0) return Array.Empty<(BattleAgentSpawnData, bool)>();
+            return pendingPuppets.Select(data => (data, puppetDeathApplier?.HasDeath(data.AgentId) == true)).ToList();
+        }
     }
 
     public int StalledPuppetCount

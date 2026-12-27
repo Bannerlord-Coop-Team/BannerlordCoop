@@ -383,6 +383,20 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         return initialTarget + remaining;
     }
 
+    // CheckDeployment skips plan creation when the returning side has no initial wave.
+    internal void PrepareReturningReserve(BattleSideEnum side)
+    {
+        var team = BattleTeams.Resolve(side);
+        if (_missionAgentSpawnLogic.DeploymentPlan is DefaultMissionDeploymentPlan plan && !plan.IsReinforcementPlanMade(team))
+            _missionAgentSpawnLogic.MakeTeamPlans(team, Array.Empty<MissionFormationSpawnData>());
+    }
+
+    internal void ReconcileReturningReserve(BattleSideEnum side, CoopTroopSupplier supplier)
+    {
+        // Claimed origins now belong to recovery. Leave only unclaimed troops for native waves.
+        _missionAgentSpawnLogic.GetActivePhaseForSide(side).RemainingSpawnNumber = supplier.NumTroopsNotSupplied;
+    }
+
     internal static void ReconcilePhaseLifetimeQuota(MissionSpawnPhase phase, int refreshedOwnedTarget,
         int supplied, int reserved)
     {

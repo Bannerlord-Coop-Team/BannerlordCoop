@@ -130,7 +130,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         public int Supplied;
         // Migration can recover missing agents even before the server's monotonic pointer.
         public int ServerSupplied;
-        public Queue<CoopAgentOrigin> PendingRecovery;
+        public LinkedList<CoopAgentOrigin> PendingRecovery;
         /// <summary>Where this party starts within its side; see <see cref="PartyReserve.SideOffset"/>.</summary>
         public int SideOffset;
         /// <summary>Its position among the side's player-owned parties, or -1; see <see cref="PartyReserve.PlayerOwnedRank"/>.</summary>
@@ -262,10 +262,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
 
             // The returner resumes at its first unspawned troop. Read that position before pruning the queue.
             foreach (var prior in priorParties.Values)
-            {
                 dropped.Add((prior.PartyId, GetCommittedSupply(prior)));
-                prior.PendingRecovery?.Clear();
-            }
             if (priorParties.Count > 0 && SpawnContext != null)
                 RemoveDroppedReservations(priorParties);
         }
@@ -305,24 +302,27 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     // The server ledger never rewinds. Even periodic reports must stop at the first queued seed.
     private int GetCommittedSupply(PartyState party)
     {
-        int committed = party.Supplied;
-        if (party.PendingRecovery?.Count > 0)
-            committed = LimitToQueuedTroop(party, party.PendingRecovery.Peek(), committed);
-        if (SpawnContext == null) return committed;
-        foreach (var origin in SpawnContext._reservedTroops)
+        int recovery = QueuedIndex(party, party.PendingRecovery?.First?.Value);
+        int native = party.Supplied;
+        if (SpawnContext != null)
         {
-            if (origin is not CoopAgentOrigin troop || troop.MapEventPartyId != party.PartyId) continue;
-            return LimitToQueuedTroop(party, troop, committed);
+            foreach (var origin in SpawnContext._reservedTroops)
+            {
+                if (origin is not CoopAgentOrigin troop || troop.MapEventPartyId != party.PartyId) continue;
+                native = QueuedIndex(party, troop);
+                break;
+            }
         }
-        return committed;
+        return Math.Max(party.ServerSupplied, Math.Min(recovery, native));
     }
 
-    private static int LimitToQueuedTroop(PartyState party, CoopAgentOrigin troop, int committed)
+    private static int QueuedIndex(PartyState party, CoopAgentOrigin troop)
     {
+        if (troop == null) return party.Supplied;
         for (int i = party.Supplied - 1; i >= 0; i--)
             if (party.Entries[i].Seed == troop.UniqueSeed)
-                return Math.Max(party.ServerSupplied, Math.Min(committed, i));
-        return committed;
+                return i;
+        return party.Supplied;
     }
 
     /// <summary>[Game thread] Each party's progress for the server ledger, excluding queued origins.</summary>
@@ -512,44 +512,48 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     }
 
     /// <summary>
-    /// Claim missing troops in reserve order. Without roster counts, claim only the unsupplied tail.
+    /// An absent character has no limit, zero excludes it. Only active roster seeds can be recovered
+    /// before the waiting tail. Prefer the tail when the roster was rebuilt with new seeds.
     /// </summary>
-    public Queue<CoopAgentOrigin> ClaimRecoveryTroops(
-        string partyId,
-        IReadOnlyDictionary<string, int> neededByCharacter,
-        Func<int, bool> isUnavailable,
-        ISet<int> activeRosterSeeds = null)
+    internal static bool[] SelectRecoverable(TroopReserveEntry[] entries, int supplied,
+        IReadOnlyDictionary<string, int> neededByCharacter, Func<int, bool> isUnavailable,
+        ISet<int> activeRosterSeeds, ISet<int> nativeSeeds)
     {
-        var origins = new Queue<CoopAgentOrigin>();
+        var remainingNeeded = new Dictionary<string, int>();
+        foreach (var pair in neededByCharacter)
+            remainingNeeded[pair.Key] = pair.Value;
+
+        var selected = new bool[entries.Length];
+        for (int i = entries.Length - 1; i >= 0; i--)
+        {
+            var entry = entries[i];
+            if (i < supplied && !activeRosterSeeds.Contains(entry.Seed)) continue;
+            if (isUnavailable(entry.Seed)) continue;
+            if (remainingNeeded.TryGetValue(entry.CharacterId, out int needed))
+            {
+                if (needed <= 0) continue;
+                remainingNeeded[entry.CharacterId] = needed - 1;
+            }
+
+            // Native reinforcement selection can run between a refresh and the recovery tick.
+            selected[i] = !nativeSeeds.Contains(entry.Seed);
+        }
+        return selected;
+    }
+
+    /// <summary>Reserve missing troops for recovery and return the number queued.</summary>
+    public int ClaimRecoveryTroops(string partyId, IReadOnlyDictionary<string, int> neededByCharacter,
+        Func<int, bool> isUnavailable, ISet<int> activeRosterSeeds)
+    {
         lock (gate)
         {
             foreach (var party in parties)
             {
                 if (party.PartyId != partyId) continue;
 
-                var remainingNeeded = new Dictionary<string, int>();
-                if (neededByCharacter != null)
-                    foreach (var pair in neededByCharacter)
-                        remainingNeeded[pair.Key] = pair.Value;
-
-                // A successor can miss a rout before joining. Only the waiting tail can be recovered
-                // by character alone. Earlier troops still need their original seed in the active roster.
-                var selected = new bool[party.Entries.Length];
-                for (int i = party.Entries.Length - 1; i >= 0; i--)
-                {
-                    var entry = party.Entries[i];
-                    if (i < party.Supplied && activeRosterSeeds?.Contains(entry.Seed) != true) continue;
-                    if (isUnavailable(entry.Seed)) continue;
-                    if (remainingNeeded.TryGetValue(entry.CharacterId, out int needed))
-                    {
-                        if (needed <= 0) continue;
-                        remainingNeeded[entry.CharacterId] = needed - 1;
-                    }
-
-                    // Native reinforcement selection can run between a refresh and the recovery tick.
-                    selected[i] = !nativeSeeds.Contains(entry.Seed);
-                }
-
+                var selected = SelectRecoverable(party.Entries, party.Supplied, neededByCharacter,
+                    isUnavailable, activeRosterSeeds, nativeSeeds);
+                var origins = new LinkedList<CoopAgentOrigin>();
                 // Keep the queue in ledger order. A failed lookup leaves that entry and its tail unclaimed.
                 for (int i = 0; i < party.Entries.Length; i++)
                 {
@@ -557,15 +561,45 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                     {
                         var origin = CreateOrigin(party.Entries[i], partyId);
                         if (origin == null) break;
-                        origins.Enqueue(origin);
+                        origins.AddLast(origin);
                     }
                     if (i == party.Supplied) party.Supplied++;
                 }
                 party.PendingRecovery = origins;
-                break;
+                return origins.Count;
             }
+            return 0;
         }
-        return origins;
+    }
+
+    public bool TryPeekRecovery(string partyId, out CoopAgentOrigin origin)
+    {
+        lock (gate)
+        {
+            origin = parties.Find(p => p.PartyId == partyId)?.PendingRecovery?.First?.Value;
+            return origin != null;
+        }
+    }
+
+    /// <summary>A snapshot for hull selection. Reading it does not advance the ledger.</summary>
+    public IReadOnlyList<CoopAgentOrigin> GetPendingRecovery(string partyId)
+    {
+        lock (gate)
+        {
+            var pending = parties.Find(p => p.PartyId == partyId)?.PendingRecovery;
+            if (pending == null) return Array.Empty<CoopAgentOrigin>();
+            return new List<CoopAgentOrigin>(pending);
+        }
+    }
+
+    /// <summary>Commit a spawn attempt, accepted crew member or replay. A replay can arrive out of order.</summary>
+    public void CompleteRecovery(CoopAgentOrigin origin)
+    {
+        lock (gate)
+        {
+            var party = parties.Find(p => p.PartyId == origin.MapEventPartyId);
+            party?.PendingRecovery?.Remove(origin);
+        }
     }
 
     /// <summary>Total troops this side's supplier owns (across its parties), regardless of supplied state —

@@ -58,22 +58,28 @@ public class NavalMigrationReserveFielder : INavalMigrationReserveFielder
 
         foreach (var side in Sides)
         {
-            // Reserve exists only after a host change, so skip the afloat-hull scan when nothing is pending or held.
-            if (pending[(int)side].Count == 0 && !reinforcementFielder.HasMigrationReserve(side)) continue;
+            var waiting = pending[(int)side];
+            if (!reinforcementFielder.HasRecoveryReserve(side))
+            {
+                waiting.Clear();
+                continue;
+            }
 
             var hulls = AfloatHostHulls(side);
             if (hulls.Count == 0) continue;
 
-            var taken = reinforcementFielder.TakeMigrationReserve(side);
-            if (taken.Count > 0)
+            // Refresh the snapshot even while hulls are full. A replay or a return can cancel waiting crew.
+            var reserve = reinforcementFielder.GetRecoveryReserve(side);
+            int added = reserve.Except(waiting).Count();
+            waiting.Clear();
+            waiting.AddRange(reserve);
+            if (added > 0)
             {
-                pending[(int)side].AddRange(taken);
-                recovered += taken.Count;
+                recovered += added;
                 Logger.Information("[NavalBattle] Recovered {Count} {Side} reserve troop(s) after a host change",
-                    taken.Count, side);
+                    added, side);
             }
 
-            DropLateReplayed(side);
             FieldPending(side, hulls.Where(ship => !hullAuthority.IsReplacing(ship.ShipId)).ToList());
         }
     }
@@ -84,16 +90,6 @@ public class NavalMigrationReserveFielder : INavalMigrationReserveFielder
 
         var waiting = pending[(int)side];
         return waiting.Count > 0 && AfloatHostHulls(side).Count > 0 ? waiting.Count : 0;
-    }
-
-    // A troop can wait here across a hull replacement or a full hull, so one a late replay brought in meanwhile is dropped.
-    private void DropLateReplayed(BattleSideEnum side)
-    {
-        int dropped = reinforcementFielder.RemoveLateReplayed(pending[(int)side]);
-        if (dropped == 0) return;
-
-        Logger.Information("[NavalBattle] Dropped {Count} pending {Side} reserve troop(s); a late replay already brought them in",
-            dropped, side);
     }
 
     // Each hull takes its own party's troops first, then any party's, so one party's hulls do not fill up on another's.
@@ -126,6 +122,8 @@ public class NavalMigrationReserveFielder : INavalMigrationReserveFielder
 
         int added = engine.AddHullReserve(ship.Hull, origins);
         var queued = new HashSet<CoopAgentOrigin>(origins.Take(added));
+        foreach (var origin in queued)
+            reinforcementFielder.CompleteRecovery(origin);
         waiting.RemoveAll(queued.Contains);
         return added;
     }

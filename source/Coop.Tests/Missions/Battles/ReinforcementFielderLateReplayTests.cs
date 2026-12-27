@@ -4,6 +4,7 @@ using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using Missions;
 using Missions.Battles;
+using Missions.Messages;
 using Moq;
 using System;
 using System.Collections.Generic;
@@ -26,7 +27,8 @@ public class ReinforcementFielderLateReplayTests
         component.SetupGet(c => c.AgentRegistry).Returns(registry.Object);
         using var fielder = new ReinforcementFielder(Mock.Of<IMessageBroker>(), Mock.Of<IObjectManager>(), component.Object,
             Mock.Of<IBattleSession>(), Mock.Of<IBattleDeploymentCoordinator>(), Mock.Of<IAgentFormationAssigner>(),
-            Mock.Of<ICasualtyAttributionMap>(), Mock.Of<IBattleAgentBudget>(), Mock.Of<IBattleTeamResolver>());
+            Mock.Of<ICasualtyAttributionMap>(), Mock.Of<IBattleAgentBudget>(), Mock.Of<IBattleTeamResolver>(),
+            () => Array.Empty<(BattleAgentSpawnData, bool)>());
         var waiting = new List<CoopAgentOrigin> { Origin(), Origin(), Origin() };
 
         Assert.Equal(0, fielder.RemoveLateReplayed(waiting));

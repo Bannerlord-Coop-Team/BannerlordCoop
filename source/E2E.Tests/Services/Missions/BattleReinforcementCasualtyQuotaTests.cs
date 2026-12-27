@@ -69,14 +69,61 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
                 new PartyReserve("unresolvable-party", suppliedCount: 10, entries: Entries(characterId, count: 10)),
             }, sideTotal: 10, playerOwnedParties: 0, authoritativeBattleSize: 1000);
 
-            var origins = supplier.ClaimRecoveryTroops(
+            int count = supplier.ClaimRecoveryTroops(
                 "unresolvable-party",
                 new Dictionary<string, int> { [characterId] = 3 },
                 seed => false, new HashSet<int> { 500, 501, 502 });
 
-            Assert.Equal(3, origins.Count);
-            Assert.Equal(new[] { 500, 501, 502 }, origins.Select(origin => origin.UniqueSeed));
+            Assert.Equal(3, count);
+            Assert.Equal(new[] { 500, 501, 502 }, supplier.GetPendingRecovery("unresolvable-party").Select(origin => origin.UniqueSeed));
             Assert.Equal(10, Assert.Single(supplier.GetSuppliedByParty()).supplied);
+        });
+    }
+
+    [Fact]
+    public void Recovery_SkipsNativeSeedsAndOnlyNativeCasualtiesAdvanceTheWave()
+    {
+        var characterId = CreateRegisteredObject<CharacterObject>();
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            var supplier = CreateSuppliedSupplier(client.ObjectManager, characterId, reserveCount: 3);
+            var native = Assert.IsType<CoopAgentOrigin>(Assert.Single(supplier.SupplyTroops(1)));
+            supplier.ClaimRecoveryTroops("unresolvable-party", new Dictionary<string, int>(),
+                _ => false, new HashSet<int> { 500, 501, 502 });
+
+            var recovered = supplier.GetPendingRecovery("unresolvable-party");
+            Assert.Equal(new[] { 501, 502 }, recovered.Select(origin => origin.UniqueSeed));
+            supplier.CompleteRecovery(recovered[0]);
+            recovered[0].SetKilled();
+            Assert.Equal(0, supplier.NumRemovedTroops);
+            native.SetKilled();
+            Assert.Equal(1, supplier.NumRemovedTroops);
+        });
+    }
+
+    [Fact]
+    public void DroppingAPartyMidRecovery_FlushesUpToTheFirstQueuedTroop()
+    {
+        var characterId = CreateRegisteredObject<CharacterObject>();
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            const string partyId = "unresolvable-party";
+            var supplier = new CoopTroopSupplier("M1", BattleSideEnum.Defender, client.ObjectManager, new BattleAgentBudget());
+            var reserve = new[] { new PartyReserve(partyId, suppliedCount: 2, entries: Entries(characterId, count: 5)) };
+            supplier.SetReserve(reserve, sideTotal: 10, playerOwnedParties: 1, authoritativeBattleSize: 12);
+            supplier.ClaimRecoveryTroops(partyId, new Dictionary<string, int> { [characterId] = 3 },
+                seed => seed < 502, new HashSet<int>());
+            Assert.True(supplier.TryPeekRecovery(partyId, out var recovered));
+            supplier.CompleteRecovery(recovered);
+
+            supplier.SetReserve(reserve, sideTotal: 10, playerOwnedParties: 1, authoritativeBattleSize: 12);
+            Assert.Equal(3, Assert.Single(supplier.GetSuppliedByParty()).supplied);
+            var flush = Assert.Single(supplier.SetReserve(Array.Empty<PartyReserve>(), sideTotal: 10,
+                playerOwnedParties: 2, authoritativeBattleSize: 12));
+            Assert.Equal(3, flush.Supplied);
+            Assert.False(supplier.TryPeekRecovery(partyId, out _));
         });
     }
 

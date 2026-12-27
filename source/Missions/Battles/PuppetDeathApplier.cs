@@ -298,7 +298,7 @@ public class PuppetDeathApplier : IPuppetDeathApplier
 
     private void CompleteDeath(Guid agentId)
     {
-        casualties.Forget(agentId);
+        casualties.RecordRemoval(agentId);
         completedDeaths.Add(agentId);
     }
 
