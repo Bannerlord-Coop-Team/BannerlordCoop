@@ -319,8 +319,8 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         double leadBandTicks = GetLeadBandTicks(correctedDeltaTicks);
         double speedLeadBandTicks = GetLeadBandTicks(0L); // without the frame length
         // Next to a slow server the client stays ahead, so a limit at the lead band alone could keep it from joining.
-        // The limit below equals the pause lead for frames up to 0.35 s. The slowdown range isn't added to longer ones.
-        // The limit is never below the lead band, or longer frames could block the join.
+        // The limit below equals the pause lead for frames up to 0.35 s. The slowdown range isn't added on top of a
+        // longer frame's ticks. The limit is never below the lead band, or longer frames could block the join.
         double maximumJoinLeadTicks = Math.Max(
             leadBandTicks,
             speedLeadBandTicks + (localTicksPerSecond * SlowdownLeadRangeSeconds));
