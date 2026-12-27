@@ -3297,7 +3297,10 @@ public class MapEventDebugCommands
 
         public CoopCommandSide Side => CoopCommandSide.Client;
 
-        public IExpectedArgs[] ExpectedArgs { get; } = Array.Empty<IExpectedArgs>();
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("scope", "'enemies' keeps only the enemies alive, so player troops still die.", isRequired: false),
+        };
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
@@ -3307,6 +3310,19 @@ public class MapEventDebugCommands
             var mission = Mission.Current;
             if (mission == null)
                 return Failed("No mission is active.");
+
+            if (args.Count == 1)
+            {
+                if (args[0] != "enemies")
+                    return Failed("Expected 'enemies' or no argument.");
+                if (mission.MainAgent == null)
+                    return Failed("The local player is not assigned yet.");
+
+                var enemies = mission.Agents.Where(a => a.IsActive() && a.IsHuman && a.IsEnemyOf(mission.MainAgent)).ToArray();
+                foreach (var enemy in enemies)
+                    enemy.SetMortalityState(Agent.MortalityState.Immortal);
+                return Succeeded($"Protected {enemies.Length} active enemies in the local fixture mission.");
+            }
 
             mission.DisableDying = true;
             var playerProtected = ProtectLateJoinModeFixturePlayer(mission);
