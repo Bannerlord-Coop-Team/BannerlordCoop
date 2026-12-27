@@ -317,9 +317,11 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
 
         double clientLeadTicks = localTicks - GetProjectedServerTicks();
         double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
-        // Not worked out from leadBandTicks: a long frame widens that, and the limit ahead would grow with it.
-        double pauseLeadTicks =
-            (localTicksPerSecond * ClientLeadBandSeconds) + (localTicksPerSecond * SlowdownLeadRangeSeconds);
+        // The slowdown range is added to the band of the client's speed alone, so a long frame that widens the lead band
+        // doesn't widen this limit by the range as well. Never below the lead band, or such frames could block the join.
+        double pauseLeadTicks = Math.Max(
+            leadBandTicks,
+            (localTicksPerSecond * ClientLeadBandSeconds) + (localTicksPerSecond * SlowdownLeadRangeSeconds));
         // Next to a slow server the client stays ahead, so a limit below the pause lead could keep it from joining.
         bool withinJoinRange = clientLeadTicks >= -leadBandTicks && clientLeadTicks <= pauseLeadTicks;
         if (withinJoinRange)

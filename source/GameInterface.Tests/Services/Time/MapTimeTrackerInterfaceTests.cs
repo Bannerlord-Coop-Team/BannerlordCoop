@@ -413,6 +413,18 @@ public class MapTimeTrackerInterfaceTests
     }
 
     [Fact]
+    public void CompleteCampaignJoinBaseline_LeadOfOneVeryLongFrameCompletes()
+    {
+        // The server stands still. A 1.2 s frame alone is 240 ticks, more than the pause lead of 210.
+        const long localTicks = StartTicks + 240L;
+        var tracker = CreateJoinTracker(StartTicks);
+        Assert.Equal(0L, tracker.PaceFrame(localTicks, 240L, 1.2f));
+
+        tracker.BeginCorrection(StartTicks, MaxServerProgressTicks);
+        AssertJoinStatus(tracker, localTicks, 240L, expectedComplete: true, expectedRefresh: false);
+    }
+
+    [Fact]
     public void CompleteCampaignJoinBaseline_ClientTooFarAheadSlowsDownUntilItCompletes()
     {
         const long firstServerTicks = StartTicks + 100L;
@@ -431,9 +443,10 @@ public class MapTimeTrackerInterfaceTests
         tracker.BeginCorrection(firstServerTicks, MaxServerProgressTicks);
         AssertJoinStatus(tracker, localTicks, FastForwardFrameTicks, expectedComplete: false, expectedRefresh: false);
 
-        // Without the slowdown the lead would grow to 1000. With it the client can join while it is still ahead.
+        // Without the slowdown the lead would grow to 1000. With it the client stands still for three frames, then moves
+        // 2 and 4 ticks, and can join while it is still ahead.
         localTicks = RunHeartbeat(tracker, localTicks, secondServerTicks, FastForwardFrameTicks);
-        Assert.True(localTicks - secondServerTicks > FastForwardLeadBandTicks);
+        Assert.Equal(806L, localTicks - secondServerTicks);
         AssertJoinStatus(tracker, localTicks, FastForwardFrameTicks, expectedComplete: true, expectedRefresh: false);
     }
 
