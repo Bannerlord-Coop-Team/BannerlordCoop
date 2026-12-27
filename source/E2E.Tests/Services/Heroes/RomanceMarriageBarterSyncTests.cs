@@ -440,13 +440,6 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             });
         }
 
-        if (!settlementConversation)
-        {
-            Server.Call(() => ConversationPartyHold.EndEngagement(
-                Server.Resolve<ConversationPartyTracker>(),
-                client.NetPeer));
-        }
-
         client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestMarriageBarter(
             counterparty.HeroId,
             conversationContext,
@@ -465,6 +458,13 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             },
             requestId)));
         TestEnvironment.FlushCoalescer();
+
+        if (!settlementConversation)
+        {
+            Server.Call(() => ConversationPartyHold.EndEngagement(
+                Server.Resolve<ConversationPartyTracker>(),
+                client.NetPeer));
+        }
 
         var result = Server.NetworkSentMessages.GetMessages<NetworkMarriageBarterResult>().Single();
         if (counterpartyLeaves)
@@ -696,10 +696,6 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             });
         }
 
-        Server.Call(() => ConversationPartyHold.EndEngagement(
-            Server.Resolve<ConversationPartyTracker>(),
-            client.NetPeer));
-
         client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestMarriageBarter(
             counterparty.HeroId,
             MarriageConversationContext.MapParty,
@@ -718,6 +714,10 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             },
             requestId)));
         TestEnvironment.FlushCoalescer();
+
+        Server.Call(() => ConversationPartyHold.EndEngagement(
+            Server.Resolve<ConversationPartyTracker>(),
+            client.NetPeer));
 
         var result = Server.NetworkSentMessages.GetMessages<NetworkMarriageBarterResult>().Single();
         Assert.True(result.Accepted, result.Reason);
@@ -826,8 +826,10 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
         }
     }
 
-    [Fact]
-    public void MarriageBarter_WithAttachedArmyMember_IsAcceptedUnderTheLeaderHold()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MarriageBarter_LeaderHoldCoversArmyMemberOnlyWhileAttached(bool memberStaysAttached)
     {
         const int initialPlayerGold = 1_000_000;
         const int offeredGold = 500_000;
@@ -875,6 +877,16 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
                 member.PartyId,
                 spouseId,
                 player.HeroId)));
+
+            if (!memberStaysAttached)
+            {
+                Server.Call(() =>
+                {
+                    Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(member.MobilePartyId, out var memberParty));
+                    memberParty.AttachedTo = null;
+                });
+            }
+
             client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestMarriageBarter(
                 member.HeroId,
                 MarriageConversationContext.MapParty,
@@ -895,8 +907,23 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             TestEnvironment.FlushCoalescer();
 
             var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMarriageBarterResult>());
-            Assert.True(result.Accepted);
-            Assert.Null(result.Reason);
+            Assert.Equal(memberStaysAttached, result.Accepted);
+            if (memberStaysAttached)
+            {
+                Assert.Null(result.Reason);
+            }
+            else
+            {
+                Assert.Equal("The marriage conversation is no longer active.", result.Reason);
+                Server.Call(() =>
+                {
+                    Assert.True(Server.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
+                    Assert.True(Server.ObjectManager.TryGetObject<Hero>(spouseId, out var spouse));
+                    Assert.Null(playerHero.Spouse);
+                    Assert.Null(spouse.Spouse);
+                    Assert.Equal(initialPlayerGold, playerHero.Gold);
+                });
+            }
         }
         finally
         {
