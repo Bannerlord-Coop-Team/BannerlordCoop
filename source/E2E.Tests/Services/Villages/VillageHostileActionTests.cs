@@ -4916,10 +4916,12 @@ public class VillageHostileActionTests : MapEventTestBase
         ServerBattleModeArbiter.Release(raid.MapEventId);
     }
 
-    // #2987: only the player who was told to open the mission counts as loading when a later send fails.
-    [Fact]
+    // #2987: a send that fails doesn't keep the start from the other player, and only that player counts as loading.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
     [Trait("Requirement", "BR-017")]
-    public void MultiPlayerRaid_SecondMissionStartFails_WaitsOnlyForThePlayerWhoWasTold()
+    public void MultiPlayerRaid_OneMissionStartFails_WaitsOnlyForThePlayerWhoWasTold(int failingStart)
     {
         var raid = CreateHostileActionWithTwoPlayerParties(VillageHostileAction.Raid);
         int startsSent = 0;
@@ -4929,7 +4931,7 @@ public class VillageHostileActionTests : MapEventTestBase
                 if (message is not NetworkStartAttackMission)
                     return false;
                 startsSent++;
-                return startsSent == 2;
+                return startsSent == failingStart;
             }));
         Server.InternalMessages.Clear();
 

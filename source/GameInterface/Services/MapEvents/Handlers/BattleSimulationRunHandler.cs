@@ -64,6 +64,7 @@ internal class BattleSimulationRunHandler : IHandler
     {
         public NetPeer Peer;
         public PartyBase Party;
+        public bool WasRetreated;
         public MapEvent MapEvent;
         public ForwardingBattleObserver Observer;
         public IBattleObserver PreviousObserver;
@@ -230,12 +231,15 @@ internal class BattleSimulationRunHandler : IHandler
                     {
                         Peer = requestingPeer,
                         Party = attackerParty.Party,
+                        WasRetreated = retreatedPartyTracker.IsRetreated(mapEvent, attackerParty.Party),
                         MapEvent = mapEvent,
                         Observer = observer,
                         PreviousObserver = previousObserver,
                     };
                 }
 
+                // Simulating is fighting the battle again, so an earlier mission retreat must not cost the requester the loot.
+                retreatedPartyTracker.MarkReentered(mapEvent, attackerParty.Party);
                 setupAccepted = true;
                 // Greys the mission option for anyone at the menu, before the spectators' window and the reply go out.
                 missionClaim.Announce(mapEventId, BattleStartMode.Simulation);
@@ -304,10 +308,16 @@ internal class BattleSimulationRunHandler : IHandler
                 return;
             }
 
-            var outcome = CancelSimulationSession(mapEventId, simulation);
+            // No window opened for a timed out start, and the word of its end could close the one of the player's next try.
+            var outcome = CancelSimulationSession(mapEventId, simulation, tellPacer: !startTimedOut);
             // only the cancel that released the claim owns the retreat, so a repeated cancel does nothing
-            if (outcome != CancelOutcome.AlreadyEnded && !startTimedOut)
-                LeaveOrFinalizeCancelledSimulation(requestingPeer, simulation.MapEvent, outcome);
+            if (outcome != CancelOutcome.AlreadyEnded)
+            {
+                if (!startTimedOut)
+                    LeaveOrFinalizeCancelledSimulation(requestingPeer, simulation.MapEvent, outcome);
+                else if (simulation.WasRetreated)
+                    retreatedPartyTracker.MarkRetreated(simulation.MapEvent, simulation.Party);
+            }
             mapEventLogger.DebugMapEvent(simulation.MapEvent, "Battle simulation cancelled by initiating client");
         }, context: nameof(Handle_NetworkCancelBattleSimulation));
     }
@@ -456,8 +466,6 @@ internal class BattleSimulationRunHandler : IHandler
                 CancelSimulationSession(mapEventId, sim);
                 return;
             }
-
-            MarkFighting(sim);
 
             // Accumulate every round resolved in this advance into one update. Normal playback advances
             // a single round per call (one packet per round, as before), but a "skip" resolves the whole
@@ -888,13 +896,8 @@ internal class BattleSimulationRunHandler : IHandler
         }, context: nameof(Handle_PlayerDisconnected));
     }
 
-    // Simulating is fighting the battle again, so an earlier mission retreat must not cost the pacer the loot. A simulation
-    // that was accepted too late plays no round, so it changes nothing.
-    private void MarkFighting(ActiveSimulation sim) => retreatedPartyTracker.MarkReentered(sim.MapEvent, sim.Party);
-
     private void ResolveRemainingRounds(string mapEventId, ActiveSimulation sim)
     {
-        MarkFighting(sim);
         // No client left to pace the playback, so resolve whatever remains and let the battle reach its decision.
         try
         {
@@ -984,10 +987,10 @@ internal class BattleSimulationRunHandler : IHandler
 
     /// <summary>
     /// [Server, main thread] End an unfinished session; when this call released the simulation claim,
-    /// tell every client it was cancelled. A player who got into the mission meanwhile has the battle from then on
+    /// tell the clients it was cancelled. A player who got into the mission meanwhile has the battle from then on
     /// (BR-003).
     /// </summary>
-    private CancelOutcome CancelSimulationSession(string mapEventId, ActiveSimulation sim)
+    private CancelOutcome CancelSimulationSession(string mapEventId, ActiveSimulation sim, bool tellPacer = true)
     {
         lock (simLock)
             activeSimulations.Remove(mapEventId);
@@ -998,8 +1001,14 @@ internal class BattleSimulationRunHandler : IHandler
             return CancelOutcome.AlreadyEnded;
 
         // A failed send must not keep the battle from the player who fights in its mission.
-        GameThread.RunSafe(() => network.SendAll(new NetworkBattleSimulationCancelled(mapEventId)),
-            context: $"Cancel the simulation of battle {mapEventId}");
+        GameThread.RunSafe(() =>
+        {
+            var cancelled = new NetworkBattleSimulationCancelled(mapEventId);
+            if (tellPacer)
+                network.SendAll(cancelled);
+            else
+                network.SendAllBut(sim.Peer, cancelled);
+        }, context: $"Cancel the simulation of battle {mapEventId}");
         return missionClaim.ReturnAfterSimulation(mapEventId) ? CancelOutcome.KeptForMission : CancelOutcome.Freed;
     }
 

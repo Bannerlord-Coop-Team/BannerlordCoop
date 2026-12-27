@@ -440,8 +440,8 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         ServerBattleModeArbiter.Release(mapEventId);
     }
 
-    /// <summary>#2987: a simulation start that fails after it took the battle hands it on like a stopped simulation does, and
-    /// leaves no observer on it, which would send the next joiner into a simulation.</summary>
+    /// <summary>#2987: a simulation start that fails after it took the battle hands it on like a stopped simulation does,
+    /// leaves no observer on it, which would send the next joiner into a simulation, and an earlier retreat still counts.</summary>
     [Theory]
     [InlineData(true, BattleStartMode.Mission)]
     [InlineData(false, BattleStartMode.Unclaimed)]
@@ -458,6 +458,8 @@ public class BattleAbandonmentTests : MissionTestEnvironment
             // Set by hand, because a normal entry claims the battle in the same step and refuses the simulation.
             if (teammateIsInTheMission)
                 Assert.True(Server.Resolve<IMissionManager>().TryEnterMission(clients[1].NetPeer, "ctrl-B", mapEventId, out _));
+            Server.Resolve<IRetreatedMapEventPartyTracker>().MarkRetreated(Server.GetRegisteredObject<MapEvent>(mapEventId),
+                Server.GetRegisteredObject<MobileParty>(partyIds[0]).Party);
         });
         Server.NetworkSentMessages.Clear();
 
@@ -475,7 +477,13 @@ public class BattleAbandonmentTests : MissionTestEnvironment
 
         Assert.Equal((int)expected, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>()).Mode);
         Assert.Equal(teammateIsInTheMission, ServerBattleModeArbiter.IsMissionClaimed(mapEventId));
-        Server.Call(() => Assert.Null(Server.GetRegisteredObject<MapEvent>(mapEventId).BattleObserver));
+        Server.Call(() =>
+        {
+            var battle = Server.GetRegisteredObject<MapEvent>(mapEventId);
+            Assert.Null(battle.BattleObserver);
+            Assert.True(Server.Resolve<IRetreatedMapEventPartyTracker>().IsRetreated(
+                battle, Server.GetRegisteredObject<MobileParty>(partyIds[0]).Party));
+        });
         ServerBattleModeArbiter.Release(mapEventId);
     }
 

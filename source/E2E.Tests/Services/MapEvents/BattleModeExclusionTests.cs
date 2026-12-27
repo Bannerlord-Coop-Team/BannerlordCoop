@@ -215,19 +215,24 @@ public class BattleModeExclusionTests : MapEventTestBase
 
     /// <summary>BR-003: a simulation whose player stopped waiting for its accept has nobody to drive it, so it is given up at
     /// once, however late that accept is. The player leads the side and stays in the battle, and "Send Troops" works again. No
-    /// round was played, so an earlier retreat still counts.</summary>
-    [Fact]
+    /// round was played, so an earlier retreat still counts, and nobody counts as retreated who didn't.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait("Requirement", "BR-003")]
-    public void SimulationAcceptedAfterItsPlayerStoppedWaiting_IsCancelledAndTheBattleGoesOn()
+    public void SimulationAcceptedAfterItsPlayerStoppedWaiting_IsCancelledAndTheBattleGoesOn(bool hadRetreated)
     {
         var ctx = CreateServerMapEvent();
         var client = Clients.First();
         RegisterAsPlayerParty("attacker", TestEnvironment.CreateRegisteredObject<Hero>(), ctx.AttackerPartyId);
         TestEnvironment.ConnectRegisteredPlayer(client, "attacker");
         var router = Server.Resolve<TestNetworkRouter>();
-        Server.Call(() => Server.Resolve<IRetreatedMapEventPartyTracker>().MarkRetreated(
-            Server.GetRegisteredObject<MapEvent>(ctx.MapEventId),
-            Server.GetRegisteredObject<MobileParty>(ctx.AttackerPartyId).Party));
+        if (hadRetreated)
+        {
+            Server.Call(() => Server.Resolve<IRetreatedMapEventPartyTracker>().MarkRetreated(
+                Server.GetRegisteredObject<MapEvent>(ctx.MapEventId),
+                Server.GetRegisteredObject<MobileParty>(ctx.AttackerPartyId).Party));
+        }
         Server.NetworkSentMessages.Clear();
 
         try
@@ -248,7 +253,7 @@ public class BattleModeExclusionTests : MapEventTestBase
                 Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(ctx.MapEventId, out var mapEvent));
                 var attackerParty = Server.GetRegisteredObject<MobileParty>(ctx.AttackerPartyId);
                 Assert.Same(mapEvent, attackerParty.MapEvent);
-                Assert.True(Server.Resolve<IRetreatedMapEventPartyTracker>().IsRetreated(mapEvent, attackerParty.Party));
+                Assert.Equal(hadRetreated, Server.Resolve<IRetreatedMapEventPartyTracker>().IsRetreated(mapEvent, attackerParty.Party));
             }, MapEventDisabledMethods);
 
             client.Call(() =>
@@ -256,6 +261,9 @@ public class BattleModeExclusionTests : MapEventTestBase
                 router.ResumeLink(Server.NetPeer, client.NetPeer);
                 router.DrainReady();
             }, MapEventDisabledMethods);
+            // Only the others hear of the end, because it could close the window of this player's next try.
+            Assert.Empty(client.InternalMessages.GetMessages<NetworkBattleSimulationCancelled>());
+            Assert.Single(Clients.Last().InternalMessages.GetMessages<NetworkBattleSimulationCancelled>());
             Server.Call(() => StartAcceptedSimulation(client, ctx), MapEventDisabledMethods);
         }
         finally

@@ -126,6 +126,7 @@ public class BattleMissionOpenAcceptanceTests : MissionTestEnvironment
         });
         Assert.Equal(fault != LauncherFault.Missing, launcherAsked);
         Assert.Null(openMissions[Third]);
+        Assert.Equal(Guid.Empty, clients[Third].Resolve<IMissionContext>().StartReservationId);
         Enter(First);
         Enter(Enemy);
         Assert.False(SendTroops(Third), "two players still fight in the mission");

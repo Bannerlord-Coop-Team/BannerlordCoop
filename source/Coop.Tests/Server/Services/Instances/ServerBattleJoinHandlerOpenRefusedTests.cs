@@ -142,12 +142,14 @@ public class ServerBattleJoinHandlerOpenRefusedTests : IDisposable
         Assert.Single(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
     }
 
-    [Fact]
-    public void LateRefusalOfAnEndedStartKeepsTheNewerStart()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LateRefusalOfAnEndedStartKeepsTheNewerJoin(bool entersMission)
     {
         var peer = RegisterPlayer(JoinerControllerId, port: 52212);
         var endedStart = Reserve(peer, MapEventId, JoinerControllerId);
-        Reserve(peer, MapEventId, JoinerControllerId);
+        Reserve(peer, MapEventId, JoinerControllerId, entersMission);
         // The first join is gone, as after it expired, before its answer arrives.
         broker.Publish(this, new BattleJoinCancelled(MapEventId, JoinerControllerId, endedStart));
         Drain();

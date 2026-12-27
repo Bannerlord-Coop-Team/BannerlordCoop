@@ -370,14 +370,22 @@ internal class BattleMissionStartHandler : IHandler
 
         foreach (var participant in participants)
         {
-            // Replay the recipient's authoritative membership first. The ordered channel and
-            // idempotent client attachment make it present before the mission-start guard runs.
-            network.Send(participant.Peer, new NetworkAddBattleParty(
-                participant.MapEventSideId,
-                participant.MapEventPartyId,
-                participant.PartyId));
-            joins.Tell(participant.ControllerId,
-                reservationId => network.Send(participant.Peer, ForReservation(message, reservationId)));
+            try
+            {
+                // Replay the recipient's authoritative membership first. The ordered channel and
+                // idempotent client attachment make it present before the mission-start guard runs.
+                network.Send(participant.Peer, new NetworkAddBattleParty(
+                    participant.MapEventSideId,
+                    participant.MapEventPartyId,
+                    participant.PartyId));
+                joins.Tell(participant.ControllerId,
+                    reservationId => network.Send(participant.Peer, ForReservation(message, reservationId)));
+            }
+            catch (Exception e)
+            {
+                // The others still have to hear of the start.
+                Logger.Error(e, "Failed to send the mission start to {ControllerId}", participant.ControllerId);
+            }
         }
     }
 

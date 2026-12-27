@@ -305,7 +305,10 @@ internal class BattleMissionOpenHandler : IHandler
         {
             // The lifecycle attached to an opened mission owns EndBattle from here.
             if (mission == null)
+            {
                 UnwindSpawnGateAfterFailedOpen(BattleSpawnConfig.Enabled);
+                messageBroker.Publish(this, new BattleMissionOpening(Guid.Empty));
+            }
         }
     }
 

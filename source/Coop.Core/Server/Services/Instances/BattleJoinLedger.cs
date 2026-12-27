@@ -24,8 +24,8 @@ public interface IBattleJoinLedger
     /// reservation id, which a naval raid sends, stands for the oldest start.</summary>
     void RemoveEnteredJoins(string instanceId, string controllerId, Guid reservationId);
 
-    /// <summary>Removes the joins that a refused open of this peer ends and returns how many those were. An empty
-    /// reservation id stands for the oldest start here too.</summary>
+    /// <summary>Removes the joins that a refused open of this peer ends and returns how many those were: none when the start
+    /// it names is gone. An empty reservation id stands for the oldest start here too.</summary>
     int RemoveRefusedJoins(string instanceId, string controllerId, NetPeer peer, Guid reservationId);
 
     /// <summary>Removes and returns every join made through this peer.</summary>
@@ -62,9 +62,16 @@ public class BattleJoinLedger : IBattleJoinLedger
         pendingJoins.FindAll(join => join.InstanceId == instanceId && join.ControllerId == controllerId), reservationId);
 
     // Only joins made through the sending peer, so a refusal never releases a join another connection holds.
-    public int RemoveRefusedJoins(string instanceId, string controllerId, NetPeer peer, Guid reservationId) => RemoveAnsweredJoins(
-        pendingJoins.FindAll(join => join.InstanceId == instanceId && join.ControllerId == controllerId &&
-            ReferenceEquals(join.Peer, peer)), reservationId);
+    public int RemoveRefusedJoins(string instanceId, string controllerId, NetPeer peer, Guid reservationId)
+    {
+        var ownJoins = pendingJoins.FindAll(join => join.InstanceId == instanceId && join.ControllerId == controllerId &&
+            ReferenceEquals(join.Peer, peer));
+        // The player can have left the battle and joined it again from the menu since that start.
+        if (reservationId != Guid.Empty && !ownJoins.Exists(join => join.ReservationId == reservationId))
+            return 0;
+
+        return RemoveAnsweredJoins(ownJoins, reservationId);
+    }
 
     // An answer is for one start, so of the joins that load it ends only that start's: another one may still load.
     private int RemoveAnsweredJoins(List<PendingJoin> ownJoins, Guid reservationId)
