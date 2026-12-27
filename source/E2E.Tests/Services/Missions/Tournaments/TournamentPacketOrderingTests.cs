@@ -1,6 +1,7 @@
 ﻿using System.Reflection;
 using Common.Util;
 using Coop.Api.Messaging;
+using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.Tournaments;
 using GameInterface.Services.Tournaments.Data;
@@ -36,28 +37,8 @@ public class TournamentPacketOrderingTests : MissionTestEnvironment
 
         host.Call(() =>
         {
-            var controller = host.Resolve<CoopTournamentController>();
-            controller.Mission = fixture.CreateMission(host).Shell;
-            foreach (var contestant in live.Contestants)
-            {
-                var character = host.CreateRegisteredObject<CharacterObject>(contestant.CharacterId);
-                character.HeroObject = ObjectHelper.SkipConstructor<Hero>();
-                character.HeroObject._health = 100;
-            }
-            BannerManager.Initialize();
-            var behavior = ObjectHelper.SkipConstructor<CoopTournamentBehavior>();
-            SetField(behavior, "snapshot", live);
-            new TournamentNativeBracketHydrator(host.ObjectManager).Apply(behavior, live);
-            var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
-            fight._currentTournamentAgents = behavior.CurrentMatch.Participants
-                .Select(TournamentMissionRulesTests.SpawnTournamentAgent).ToList();
-            controller.Initialize(live, behavior, fight, controller.Mission);
-            SetField(controller, "startedMatchId", live.CurrentMatchId);
-
-            var submit = typeof(CoopTournamentController).GetMethod(
-                "TrySubmitSpawnManifest", BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.NotNull(submit);
-            submit.Invoke(controller, null);
+            var controller = StageStartedBout(host, fixture, live);
+            controller.TrySubmitSpawnManifest();
             var first = Assert.Single(
                 host.NetworkSentMessages.GetMessages<NetworkSubmitTournamentSpawnManifest>()).Manifest;
             host.NetworkSentMessages.Clear();
@@ -67,8 +48,8 @@ public class TournamentPacketOrderingTests : MissionTestEnvironment
             Assert.Equal(TournamentMutationStatus.StaleRevision,
                 sessions.TryStoreSpawnManifest(first, "host", out var canonical));
             host.Resolve<IMessageBroker>().Publish(this, new TournamentSessionUpdated(canonical));
-            submit.Invoke(controller, null);
-            submit.Invoke(controller, null);
+            controller.TrySubmitSpawnManifest();
+            controller.TrySubmitSpawnManifest();
 
             var retry = Assert.Single(
                 host.NetworkSentMessages.GetMessages<NetworkSubmitTournamentSpawnManifest>()).Manifest;
@@ -200,6 +181,29 @@ public class TournamentPacketOrderingTests : MissionTestEnvironment
             Assert.True(AgentMirror.TryGet(agent, out var mirror));
             Assert.False(mirror.IsActive);
         });
+    }
+
+    private static CoopTournamentController StageStartedBout(
+        EnvironmentInstance host, MissionEngineFixture fixture, TournamentSessionSnapshot live)
+    {
+        var controller = host.Resolve<CoopTournamentController>();
+        controller.Mission = fixture.CreateMission(host).Shell;
+        foreach (var contestant in live.Contestants)
+        {
+            var character = host.CreateRegisteredObject<CharacterObject>(contestant.CharacterId);
+            character.HeroObject = ObjectHelper.SkipConstructor<Hero>();
+            character.HeroObject._health = 100;
+        }
+        BannerManager.Initialize();
+        var behavior = ObjectHelper.SkipConstructor<CoopTournamentBehavior>();
+        SetField(behavior, "snapshot", live);
+        new TournamentNativeBracketHydrator(host.ObjectManager).Apply(behavior, live);
+        var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
+        fight._currentTournamentAgents = behavior.CurrentMatch.Participants
+            .Select(TournamentMissionRulesTests.SpawnTournamentAgent).ToList();
+        controller.Initialize(live, behavior, fight, controller.Mission);
+        SetField(controller, "startedMatchId", live.CurrentMatchId);
+        return controller;
     }
 
     private static TournamentSpawnManifestData CreateManifest(Guid agentId, string controllerId) =>

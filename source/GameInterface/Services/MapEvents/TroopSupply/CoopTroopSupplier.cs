@@ -189,16 +189,14 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     /// A party's pointer never rewinds: if we have already supplied further than a (possibly stale) resend
     /// carries, we keep our local pointer — see the monotonic resume below.
     /// <para>
-    /// Returns the FINAL local supplied pointers of the parties this REPLACE dropped (held before, absent
-    /// from the new set) — the BR-033 flush payload. Captured under the same lock as the replace itself, so
-    /// no supply can advance a dropped party between the capture and the removal: the returned pointers are
-    /// definitively this supplier's last word on those parties.
+    /// Returns the committed supply for each dropped party. Capturing it under the same lock as the
+    /// replacement keeps the flush in sync with the last troop committed before the party changed hands.
     /// </para>
     /// </summary>
-    public IReadOnlyList<(string PartyId, int Supplied)> SetReserve(IReadOnlyList<PartyReserve> reserve,
+    public IReadOnlyList<(string PartyId, int Committed)> SetReserve(IReadOnlyList<PartyReserve> reserve,
         int sideTotal, int playerOwnedParties, int authoritativeBattleSize, long snapshotRevision = 0)
     {
-        var dropped = new List<(string PartyId, int Supplied)>();
+        var dropped = new List<(string PartyId, int Committed)>();
         lock (gate)
         {
             sideTotalTroops = Math.Max(0, sideTotal);
@@ -270,8 +268,8 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             // The returner resumes at its first unspawned troop. Read that position before pruning the queue.
             foreach (var prior in priorParties.Values)
                 dropped.Add((prior.PartyId, GetCommittedSupply(prior)));
-            if (priorParties.Count > 0)
-                NativeReservations?.RemoveDroppedParties(priorParties.ContainsKey, seed => nativeSeeds.Remove(seed));
+            if (priorParties.Count > 0 && NativeReservations != null)
+                nativeSeeds.ExceptWith(NativeReservations.RemoveDroppedParties(priorParties.ContainsKey));
         }
 
         Logger.Information("[TroopSupply] Supplier {MapEvent} side {Side}: SetReserve {Parties} parties / {Entries} troops ({Dropped} parties dropped), receiver party {PlayerParty}",

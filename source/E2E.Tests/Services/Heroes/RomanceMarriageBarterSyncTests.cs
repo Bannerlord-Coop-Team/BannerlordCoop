@@ -459,13 +459,6 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             requestId)));
         TestEnvironment.FlushCoalescer();
 
-        if (!settlementConversation)
-        {
-            Server.Call(() => ConversationPartyHold.EndEngagement(
-                Server.Resolve<ConversationPartyTracker>(),
-                client.NetPeer));
-        }
-
         var result = Server.NetworkSentMessages.GetMessages<NetworkMarriageBarterResult>().Single();
         if (counterpartyLeaves)
         {
@@ -512,6 +505,12 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
                 assertMainHero: true);
         }
 
+        if (!settlementConversation)
+        {
+            Server.Call(() => ConversationPartyHold.EndEngagement(
+                Server.Resolve<ConversationPartyTracker>(),
+                client.NetPeer));
+        }
         Server.PumpGameThread();
     }
 
@@ -715,10 +714,6 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             requestId)));
         TestEnvironment.FlushCoalescer();
 
-        Server.Call(() => ConversationPartyHold.EndEngagement(
-            Server.Resolve<ConversationPartyTracker>(),
-            client.NetPeer));
-
         var result = Server.NetworkSentMessages.GetMessages<NetworkMarriageBarterResult>().Single();
         Assert.True(result.Accepted, result.Reason);
         Assert.Equal(requestId, result.RequestId);
@@ -737,6 +732,9 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
                 initialCounterpartyGold + offeredGold);
         }
 
+        Server.Call(() => ConversationPartyHold.EndEngagement(
+            Server.Resolve<ConversationPartyTracker>(),
+            client.NetPeer));
         Server.PumpGameThread();
     }
 
