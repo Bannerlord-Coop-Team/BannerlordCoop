@@ -108,7 +108,7 @@ public class LordNeedsHorsesQuestEventTests : IDisposable
     }
 
     [Fact]
-    public void AHandInMovesTheMountsOnTheServerAndTheOwnersReplayDoesNotMoveThemAgain()
+    public void AHandInMovesTheMountsAndAwardsRenownOnlyOnce()
     {
         var mount = DefaultItems.Grain;
         SetUpHandIn(mount, carried: 2 * Requested);
@@ -120,6 +120,10 @@ public class LordNeedsHorsesQuestEventTests : IDisposable
         Assert.Equal(Requested, MountsOf(Server, captorPartyId, mount));
         // The client's replay leaves the roster to the server's sync, which these test rosters are not registered for
         Assert.Equal(2 * Requested, MountsOf(ClientA, player.MobilePartyId, mount));
+        foreach (var instance in Instances)
+        {
+            instance.Call(() => Assert.Equal(1f, instance.GetRegisteredObject<Hero>(player.HeroId).Clan.Renown));
+        }
 
         ClientA.Call(() =>
         {
