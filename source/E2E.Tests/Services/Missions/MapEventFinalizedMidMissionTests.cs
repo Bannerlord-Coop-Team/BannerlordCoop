@@ -11,7 +11,6 @@ using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
-using HarmonyLib;
 using Missions.Battles;
 using Missions.Messages;
 using Moq;
@@ -211,13 +210,11 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         var joiner = Clients.Last();
         using var fixture = new MissionEngineFixture();
         if (joinRanOut)
-            Server.Call(() => { Server.Resolve<ServerBattleJoinHandler>().JoinReservationTimeout = TimeSpan.Zero; });
+            Server.Call(() => { Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero; });
         AcceptJoin(joiner, "successor", mapEventId);
+        // The next tick drops the expired join.
         if (joinRanOut)
-        {
-            // The next tick drops the expired join.
             Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()), MapEventDisabledMethods);
-        }
 
         FinalizeOnServer(mapEventId);
         var joinerMission = OpenBattleMission(fixture, joiner, mapEventId);
@@ -238,7 +235,7 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         EnterBattleMission(fixture, host, "host", mapEventId);
         Server.Call(() =>
         {
-            Server.Resolve<ServerBattleJoinHandler>().JoinReservationTimeout = TimeSpan.Zero;
+            Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero;
             Server.Resolve<IMessageBroker>().Publish(this,
                 new SideLeaderFinalizeRefused(mapEventId, Stopwatch.GetTimestamp()));
         });
@@ -260,49 +257,6 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
 
         Assert.True(joinerMission.EndMissionCalled);
         Server.Call(() => Assert.False(Server.Resolve<IMissionManager>().TryGetControllers(mapEventId, out _)));
-    }
-
-    // Several server handlers hear of the last departure. Only one of them may recheck the battle, because every recheck
-    // spends one of the few attempts to finalize it.
-    [Fact]
-    [Trait("Requirement", "BR-017")]
-    public void LastMemberLeaves_AfterARefusedFinalize_SpendsOneAttempt()
-    {
-        var (mapEventId, _) = SetupCoopBattle(ControllerIds);
-        var host = Clients.First();
-        using var fixture = new MissionEngineFixture();
-        EnterBattleMission(fixture, host, "host", mapEventId);
-        AssertHost(Server, mapEventId, "host");
-        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this,
-            new SideLeaderFinalizeRefused(mapEventId, Stopwatch.GetTimestamp())));
-        var harmony = new Harmony($"{nameof(MapEventFinalizedMidMissionTests)}.{Guid.NewGuid():N}");
-        finalizeAttempts = 0;
-        try
-        {
-            harmony.Patch(AccessTools.Method(typeof(MapEvent), nameof(MapEvent.FinalizeEventAux)),
-                prefix: new HarmonyMethod(typeof(MapEventFinalizedMidMissionTests), nameof(CountAndSkipFinalize))
-                {
-                    priority = Priority.First,
-                });
-
-            Server.SimulateMessage(host.NetPeer, new NetworkMissionLeft("host", mapEventId));
-        }
-        finally
-        {
-            harmony.UnpatchAll(harmony.Id);
-        }
-
-        Assert.Equal(1, finalizeAttempts);
-        AssertNoHost(Server, mapEventId);
-    }
-
-    private static int finalizeAttempts;
-
-    // Leaves the battle open, because a finalize that works would hide a second attempt.
-    private static bool CountAndSkipFinalize()
-    {
-        finalizeAttempts++;
-        return false;
     }
 
     // The host can only finalize from its menu while it is host, and leaving the mission hands that to the successor.
@@ -406,8 +360,7 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         Server.Call(() =>
         {
             Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, joiner.NetPeer);
-            Server.Resolve<IMessageBroker>().Publish(this,
-                new BattleJoinAccepted(mapEventId, controllerId, Guid.NewGuid(), joiner.NetPeer, entersMission: true));
+            Server.Resolve<IMessageBroker>().Publish(joiner.NetPeer, new BattleJoinAccepted(mapEventId, controllerId, Guid.NewGuid(), entersMission: true));
         });
     }
 

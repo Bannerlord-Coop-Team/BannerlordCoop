@@ -16,7 +16,6 @@ using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Data;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Handlers;
-using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.Players;
 using GameInterface.Services.TroopRosters.Data;
 using GameInterface.Services.TroopRosters.Messages;
@@ -1153,7 +1152,7 @@ public class HideoutMapEventTests : MapEventTestBase
                 leader._defaultBehavior = AiBehavior.GoToSettlement;
                 Campaign.Current.PlayerEncounter = null;
                 // The encounter the raid entry and the hideout mission open for the attacker.
-                client.Resolve<IPlayerEncounterInterface>().InitializePlayerEncounter(leader.MapEvent);
+                BattleMissionStartHandler.InitializePlayerEncounter(leader.MapEvent);
                 fixture.CreateMission(client).Shell.MissionBehaviors.Add(ObjectHelper.SkipConstructor<HideoutMissionController>());
                 Assert.True(BossOffersDuel());
             }, MapEventDisabledMethods);
@@ -1346,7 +1345,7 @@ public class HideoutMapEventTests : MapEventTestBase
             });
     }
 
-    // Matches the encounter BattleMissionOpenHandler opens for a player who joined the hideout battle.
+    // Matches the encounter BattleMissionStartHandler opens for a player who joined the hideout battle.
     private void EnterHideoutBattleEncounter(
         EnvironmentInstance client, string partyId, string settlementId, PlayerEncounterState state)
     {

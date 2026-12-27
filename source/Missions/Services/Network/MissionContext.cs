@@ -1,7 +1,6 @@
 using Coop.Api.Messaging;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Locations.Messages;
-using GameInterface.Services.MapEvents.Messages.Start;
 using LiteNetLib;
 using Missions.Messages;
 using System;
@@ -19,9 +18,6 @@ public interface IMissionContext : IDisposable
 
     /// <summary>Counts local mission exits, so state captured during one visit can tell it is from an earlier one.</summary>
     int Generation { get; }
-
-    /// <summary>The battle start this client opened its mission from, or empty outside such a mission.</summary>
-    Guid StartReservationId { get; }
 
     void MapPeer(string controllerId, NetPeer peer);
     void RemovePeer(NetPeer peer);
@@ -61,7 +57,6 @@ public class MissionContext : IMissionContext, IHandler
 
     private readonly object gate = new();
     private int generation;
-    private Guid startReservationId;
 
     public IReadOnlyCollection<string> ControllersInMission
     {
@@ -88,14 +83,6 @@ public class MissionContext : IMissionContext, IHandler
         }
     }
 
-    public Guid StartReservationId
-    {
-        get
-        {
-            lock (gate) return startReservationId;
-        }
-    }
-
     public MissionContext(
         IMessageBroker messageBroker,
         IControllerIdProvider controllerIdProvider)
@@ -108,7 +95,6 @@ public class MissionContext : IMissionContext, IHandler
         messageBroker.Subscribe<MissionPeerDisconnected>(Handle_MissionPeerDisconnected);
 
         messageBroker.Subscribe<PlayerLeftLocation>(Handle_PlayerLeftLocation);
-        messageBroker.Subscribe<BattleMissionOpening>(Handle_BattleMissionOpening);
     }
 
 
@@ -120,7 +106,6 @@ public class MissionContext : IMissionContext, IHandler
         messageBroker.Unsubscribe<MissionPeerDisconnected>(Handle_MissionPeerDisconnected);
 
         messageBroker.Unsubscribe<PlayerLeftLocation>(Handle_PlayerLeftLocation);
-        messageBroker.Unsubscribe<BattleMissionOpening>(Handle_BattleMissionOpening);
 
         Clear();
     }
@@ -134,7 +119,6 @@ public class MissionContext : IMissionContext, IHandler
             idToPeer.Clear();
             peerToId.Clear();
             incompleteStreams.Clear();
-            startReservationId = Guid.Empty;
             generation++;
         }
     }
@@ -238,11 +222,6 @@ public class MissionContext : IMissionContext, IHandler
         if (!idToPeer.TryGetValue(controllerId, out var peer)) return;
         idToPeer.Remove(controllerId);
         peerToId.Remove(peer);
-    }
-
-    private void Handle_BattleMissionOpening(MessagePayload<BattleMissionOpening> payload)
-    {
-        lock (gate) startReservationId = payload.What.ReservationId;
     }
 
     private void Handle_PlayerLeftLocation(MessagePayload<PlayerLeftLocation> payload)

@@ -62,7 +62,7 @@ AI-vs-AI map events before a player joins.
 
 The mutual exclusion is scoped to the battle instance: if the battle instance is destroyed while
 its map event is still unresolved (BR-017, BR-054), both resolution options become available
-again. BR-017 says when.
+again.
 
 ### BR-004 — Player Eligibility
 
@@ -174,15 +174,8 @@ the server shall destroy the battle instance.
 
 The map event itself shall persist, reflecting the last synchronized battle state, and shall
 remain available for resolution at the players' discretion: a re-engaging player may start a new
-playable battle mission (BR-002, BR-054), or players may choose player simulation once BR-003's
-mutual exclusion resets:
-
-- It resets once nobody is in the mission and nobody the server sent into it is still loading.
-- A player counts as loading for at most 2 minutes. One whose game opens no mission for a start, as a wounded
-  player's does, says so and stops counting for that start.
-- A player who gets in after that restores the exclusion until they leave.
-- If a player simulation is running when they get in, the exclusion returns when that simulation is
-  cancelled, and the map event stays open for the player in the mission.
+playable battle mission (BR-002, BR-054), or players may choose player simulation — BR-003's
+mutual exclusion resets when the battle instance is destroyed.
 
 Exception: the server ends the map event without a result once all of these hold when it checks:
 the mission is empty, it recorded the side leader's refused finalize (its Leave or vanilla's early

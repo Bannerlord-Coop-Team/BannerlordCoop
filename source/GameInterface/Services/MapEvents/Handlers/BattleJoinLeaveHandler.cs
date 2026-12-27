@@ -52,7 +52,6 @@ internal class BattleJoinLeaveHandler : IHandler
     private readonly ISiegeMapEventLeaderReconciler siegeMapEventLeaderReconciler;
     private readonly ISiegeJoinMenuDeferralTracker siegeJoinMenuDeferralTracker;
     private readonly IBattleJoinRequestTracker joinRequests;
-    private readonly IBattleJoinReservations joinReservations;
     private readonly IMenuOptionsRefresher menuOptionsRefresher;
 
     public BattleJoinLeaveHandler(
@@ -66,7 +65,6 @@ internal class BattleJoinLeaveHandler : IHandler
         ISiegeMapEventLeaderReconciler siegeMapEventLeaderReconciler,
         ISiegeJoinMenuDeferralTracker siegeJoinMenuDeferralTracker,
         IBattleJoinRequestTracker joinRequests,
-        IBattleJoinReservations joinReservations,
         IMenuOptionsRefresher menuOptionsRefresher)
     {
         this.messageBroker = messageBroker;
@@ -79,7 +77,6 @@ internal class BattleJoinLeaveHandler : IHandler
         this.siegeMapEventLeaderReconciler = siegeMapEventLeaderReconciler;
         this.siegeJoinMenuDeferralTracker = siegeJoinMenuDeferralTracker;
         this.joinRequests = joinRequests;
-        this.joinReservations = joinReservations;
         this.menuOptionsRefresher = menuOptionsRefresher;
 
         messageBroker.Subscribe<NetworkAddInvolvedParties>(Handle_NetworkAddInvolvedParties);
@@ -289,15 +286,8 @@ internal class BattleJoinLeaveHandler : IHandler
 
         void JoinOnGameThread()
         {
-            string reservedControllerId = null;
-            Guid reservationId = default;
-            if (playerManager.TryGetPlayer(requestingPeer, out var player))
-            {
-                reservedControllerId = player.ControllerId;
-                reservationId = joinReservations.Reserve(
-                    data.MapEventId, reservedControllerId, requestingPeer, entersMission: false);
-            }
-
+            var reservationId = Guid.NewGuid();
+            var reservedControllerId = ReserveJoin(requestingPeer, data.MapEventId, reservationId);
             bool committed = false;
             bool joined = false;
             try
@@ -316,7 +306,7 @@ internal class BattleJoinLeaveHandler : IHandler
             finally
             {
                 if (!joined && reservedControllerId != null)
-                    joinReservations.Cancel(data.MapEventId, reservedControllerId, reservationId);
+                    PublishJoinCancelled(requestingPeer, data.MapEventId, reservedControllerId, reservationId);
                 if (committed) Reply(joined);
             }
         }
@@ -406,10 +396,9 @@ internal class BattleJoinLeaveHandler : IHandler
         if (ServerBattleModeArbiter.TryGetMode(data.MapEventId, out var mode))
             network.Send(requestingPeer, new NetworkBattleModeSet(data.MapEventId, (int)mode));
 
-        // Send the simulation after the membership so the joiner's party is in the scoreboard. Only to the joiner: the others
-        // heard of it when it started, and a player who gave up waiting for it must not get its window.
+        // Send the simulation after the membership so the joiner's party is in the scoreboard.
         if (mapEvent.BattleObserver is ForwardingBattleObserver && !mapEvent.IsUnsupportedMultiPlayerHostileAction())
-            network.Send(requestingPeer, new NetworkOpenBattleSimulation(data.MapEventId));
+            network.SendAll(new NetworkOpenBattleSimulation(data.MapEventId));
     }
 
     /// <summary>[Client] Bridge a joiner's leave to a server request; [Server] perform it directly.</summary>
@@ -465,7 +454,9 @@ internal class BattleJoinLeaveHandler : IHandler
                     objectManager.TryGetId(mapEvent, out var mapEventId) &&
                     TryGetRequestingPlayer(requestingPeer, party, out var controllerId))
                 {
-                    joinReservations.Cancel(mapEventId, controllerId);
+                    messageBroker.Publish(
+                        requestingPeer,
+                        new BattleJoinCancelled(mapEventId, controllerId));
                 }
             },
             context: nameof(RemovePartyFromBattleAndBroadcast));
@@ -482,7 +473,7 @@ internal class BattleJoinLeaveHandler : IHandler
         // The player's pending mission join must not hold up the battle's conclusion.
         if (!objectManager.TryGetIdWithLogging(payload.What.Battle, out var mapEventId)) return;
         if (!playerManager.TryGetPlayer(party.MobileParty, out var player)) return;
-        joinReservations.Cancel(mapEventId, player.ControllerId);
+        messageBroker.Publish(this, new BattleJoinCancelled(mapEventId, player.ControllerId));
     }
 
     /// <summary>[Client] Apply a joiner's removal from its map event side.</summary>
@@ -523,6 +514,27 @@ internal class BattleJoinLeaveHandler : IHandler
         }
 
         messageBroker.Publish(mobileParty, new PartyBehaviorChangeAttempted(mobileParty));
+    }
+
+    private string ReserveJoin(NetPeer requestingPeer, string mapEventId, Guid reservationId)
+    {
+        if (!playerManager.TryGetPlayer(requestingPeer, out var player))
+            return null;
+
+        messageBroker.Publish(requestingPeer,
+            new BattleJoinAccepted(mapEventId, player.ControllerId, reservationId));
+        return player.ControllerId;
+    }
+
+    private void PublishJoinCancelled(
+        NetPeer requestingPeer,
+        string mapEventId,
+        string controllerId,
+        Guid reservationId)
+    {
+        messageBroker.Publish(
+            requestingPeer,
+            new BattleJoinCancelled(mapEventId, controllerId, reservationId));
     }
 
     private bool TryGetRequestingPlayer(

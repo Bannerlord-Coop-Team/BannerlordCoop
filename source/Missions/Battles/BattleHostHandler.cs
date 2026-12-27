@@ -5,8 +5,10 @@ using Common.Network;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
+using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using GameInterface.Services.ObjectManager;
@@ -269,7 +271,9 @@ internal class BattleHostHandler : IHandler
         messageBroker.Subscribe<BattleMissionReady>(Handle_BattleMissionReady);
         messageBroker.Subscribe<NetworkRequestBattleHost>(Handle_NetworkRequestBattleHost);
         messageBroker.Subscribe<NetworkBattleHostAssigned>(Handle_NetworkBattleHostAssigned);
+        messageBroker.Subscribe<MissionMemberEntered>(Handle_MissionMemberEntered);
         messageBroker.Subscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
+        messageBroker.Subscribe<BattleMissionVacated>(Handle_BattleMissionVacated);
         messageBroker.Subscribe<PlayerDisconnectedFromMapEvent>(Handle_PlayerDisconnectedFromMapEvent);
         messageBroker.Subscribe<NetworkRequestBattleReserves>(Handle_NetworkRequestBattleReserves);
         messageBroker.Subscribe<NetworkBattleSupplyProgress>(Handle_NetworkBattleSupplyProgress);
@@ -287,7 +291,9 @@ internal class BattleHostHandler : IHandler
         messageBroker.Unsubscribe<BattleMissionReady>(Handle_BattleMissionReady);
         messageBroker.Unsubscribe<NetworkRequestBattleHost>(Handle_NetworkRequestBattleHost);
         messageBroker.Unsubscribe<NetworkBattleHostAssigned>(Handle_NetworkBattleHostAssigned);
+        messageBroker.Unsubscribe<MissionMemberEntered>(Handle_MissionMemberEntered);
         messageBroker.Unsubscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
+        messageBroker.Unsubscribe<BattleMissionVacated>(Handle_BattleMissionVacated);
         messageBroker.Unsubscribe<PlayerDisconnectedFromMapEvent>(Handle_PlayerDisconnectedFromMapEvent);
         messageBroker.Unsubscribe<NetworkRequestBattleReserves>(Handle_NetworkRequestBattleReserves);
         messageBroker.Unsubscribe<NetworkBattleSupplyProgress>(Handle_NetworkBattleSupplyProgress);
@@ -872,15 +878,10 @@ internal class BattleHostHandler : IHandler
             if (player.ControllerId == assignment.HostControllerId)
                 network.Send(peer, new NetworkBattleReserveOwnershipExpanded(mapEventId));
 
-            // The host and its successors reported their mission ready. Anyone else hears of an empty side when they ask.
-            bool isMissionReady = player.ControllerId == assignment.HostControllerId
-                || assignment.SuccessorControllerIds.Contains(player.ControllerId);
-            // A returning player waits for the host's last troop count, or troops the host already fielded come twice.
-            if (TryDeferToPendingReturn(mapEventId, player.ControllerId, peer, isMissionReady))
-                continue;
-
             // Told of an empty side while loading, a player would start without enemies if the host leaves before they get in.
-            SendOwnedReserves(mapEventId, mapEvent, peer, player.ControllerId, includeEmptySides: isMissionReady);
+            bool isHostOrSuccessor = player.ControllerId == assignment.HostControllerId
+                || assignment.SuccessorControllerIds.Contains(player.ControllerId);
+            SendOwnedReserves(mapEventId, mapEvent, peer, player.ControllerId, includeEmptySides: isHostOrSuccessor);
         }
     }
 
@@ -1159,6 +1160,34 @@ internal class BattleHostHandler : IHandler
             pendings.RemoveAt(i);
             Logger.Information("[BattleHost] Cancelled the pending return grant of {Controller} to {MapEventId}: it departed again before the flush ack",
                 returnerControllerId, mapEventId);
+        }
+    }
+
+    /// <summary>[Server] Nobody is in the mission or still loading into it, so both ways to resolve the battle open again
+    /// (BR-003, BR-017).</summary>
+    private void Handle_BattleMissionVacated(MessagePayload<BattleMissionVacated> payload)
+    {
+        var mapEventId = payload.What.MapEventId;
+        if (ServerBattleModeArbiter.ReleaseMission(mapEventId))
+            network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
+    }
+
+    /// <summary>[Server] A player who gets in after their join ran out finds the battle given back, so the mission claims it
+    /// again unless a simulation has it (BR-003).</summary>
+    private void Handle_MissionMemberEntered(MessagePayload<MissionMemberEntered> payload)
+    {
+        var mapEventId = payload.What.InstanceId;
+        // Towns and tournaments are instances too, but have no battle to claim.
+        if (!objectManager.TryGetObject<MapEvent>(mapEventId, out _)) return;
+
+        if (!ServerBattleModeArbiter.TryClaimMission(mapEventId, out var isNewClaim))
+        {
+            Logger.Warning("[BattleHost] {Controller} got into battle {MapEventId} while a simulation has it",
+                payload.What.ControllerId, mapEventId);
+        }
+        else if (isNewClaim)
+        {
+            network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Mission));
         }
     }
 
@@ -1542,6 +1571,8 @@ internal class BattleHostHandler : IHandler
 
         // With no surviving mission host, the native hideout phase cannot be resumed.
         hostRegistry.Remove(mapEventId);
+        if (ServerBattleModeArbiter.ReleaseMission(mapEventId))
+            network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
         ClearBattleRecords(mapEventId);
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
         return true;

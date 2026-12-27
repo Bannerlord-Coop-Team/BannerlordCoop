@@ -347,17 +347,10 @@ public class CoopBattleFinalizeTests : MapEventTestBase
                 fighter.Resolve<IMessageBroker>().Publish(this, new NetworkOpenBattleSimulation(setup.ctx.MapEventId));
             }
             finally { MissionState.Current = previousMission; }
-
-            Assert.False(BattleSimulationReplay.IsActiveFor(setup.ctx.MapEventId));
-            Assert.Null(PlayerEncounter.CurrentBattleSimulation);
         }, MapEventDisabledMethods);
 
+        // Opening the window first closes the encounter menu.
         Assert.Equal(0, exitToLast.CountFor(fighter));
-
-        // Outside the mission the same message does open it, which starts by closing the menu.
-        fighter.Call(() => fighter.Resolve<IMessageBroker>().Publish(this, new NetworkOpenBattleSimulation(setup.ctx.MapEventId)),
-            MapEventDisabledMethods);
-        Assert.Equal(1, exitToLast.CountFor(fighter));
     }
 
     /// <summary>

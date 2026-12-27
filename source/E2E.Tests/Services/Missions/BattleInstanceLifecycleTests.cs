@@ -4,11 +4,9 @@ using System.Linq;
 using Coop.Api.Messaging;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents.Messages;
-using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
 using Common.Network;
 using Common.Network.Session;
@@ -166,46 +164,6 @@ public class BattleInstanceLifecycleTests : MissionTestEnvironment
             Assert.Empty(context.ControllersInMission);
             agentRegistry.Verify(registry => registry.Clear(), Times.Once);
             Assert.Equal(1, worldItemRegistry.ClearCalls);
-        });
-    }
-
-    /// <summary>#2987: the server ends only the start that the entry names.</summary>
-    [Fact]
-    [Trait("Requirement", "BR-003")]
-    public void Entry_NamesTheStartItCameFromAndLeavingForgetsIt()
-    {
-        var (mapEventId, _) = SetupCoopBattle("A", "B");
-        var client = Clients.First();
-        var start = Guid.NewGuid();
-
-        client.Call(() =>
-        {
-            var broker = client.Resolve<IMessageBroker>();
-            var context = client.Resolve<IMissionContext>();
-            var session = new BattleSession(
-                client.Resolve<IControllerIdProvider>(),
-                client.Resolve<IBattleHostRegistry>());
-            var agentRegistry = new Mock<INetworkAgentRegistry>();
-            agentRegistry.Setup(registry => registry.GetControllerIds()).Returns(Array.Empty<string>());
-            var missionComponent = new Mock<ICoopMissionComponent>();
-            missionComponent.SetupGet(component => component.AgentRegistry).Returns(agentRegistry.Object);
-
-            using var lifecycle = new BattleInstanceLifecycle(
-                Mock.Of<IBattleNetwork>(),
-                client.Resolve<INetwork>(),
-                broker,
-                client.ObjectManager,
-                coopMissionComponent: missionComponent.Object,
-                worldItemRegistry: new RecordingWorldItemRegistry(),
-                session: session,
-                missionContext: context);
-
-            broker.Publish(this, new BattleMissionOpening(start));
-            broker.Publish(this, new PlayerEnteredBattle(client.GetRegisteredObject<MapEvent>(mapEventId)));
-            Assert.Equal(start, Assert.Single(client.NetworkSentMessages.GetMessages<NetworkMissionEntered>()).StartReservationId);
-
-            lifecycle.Leave(wasRetreat: false);
-            Assert.Equal(Guid.Empty, context.StartReservationId);
         });
     }
 
