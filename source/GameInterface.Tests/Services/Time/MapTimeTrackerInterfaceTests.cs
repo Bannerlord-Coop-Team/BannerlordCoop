@@ -554,18 +554,20 @@ public class MapTimeTrackerInterfaceTests
         AssertJoinStatus(tracker, localTicks, 240L, expectedComplete: true, expectedRefresh: false);
     }
 
-    // The limit behind is the 70 of the client's speed plus the last frame's 240, so a very long frame counts once.
+    // A frame of 100 ticks is longer than the 70 of the client's speed, so it is the lead band too. The limit behind is
+    // the band plus the frame.
     [Theory]
-    [InlineData(300L, true)]
-    [InlineData(320L, false)]
-    public void CompleteCampaignJoinBaseline_VeryLongFrameWidensLimitBehindOnce(long clientLagTicks, bool completes)
+    [InlineData(200L, true)]
+    [InlineData(201L, false)]
+    public void CompleteCampaignJoinBaseline_LongFrameWidensLimitBehind(long clientLagTicks, bool completes)
     {
-        const long localTicks = StartTicks + 240L;
+        const long frameTicks = 100L;
+        const long localTicks = StartTicks + frameTicks;
         var tracker = CreateJoinTracker(StartTicks);
-        Assert.Equal(0L, tracker.PaceFrame(localTicks, 240L, 1.2f));
+        Assert.Equal(0L, tracker.PaceFrame(localTicks, frameTicks, 0.5f));
 
         tracker.BeginCorrection(localTicks + clientLagTicks, MaxServerProgressTicks);
-        AssertJoinStatus(tracker, localTicks, 240L, completes, expectedRefresh: false);
+        AssertJoinStatus(tracker, localTicks, frameTicks, completes, expectedRefresh: false);
     }
 
     // On even frames only the pacing changes the lag, and it stops speeding the client up 80 ticks behind, a frame past

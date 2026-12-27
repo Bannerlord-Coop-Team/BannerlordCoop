@@ -326,7 +326,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
             GetLeadBandTicks(0L) + (localTicksPerSecond * SlowdownLeadRangeSeconds));
         // PaceFrame compares before the server's time moves on, so there the same client is one frame less behind.
         // Without that frame here, a client could be too far behind to join but not far enough to be sped up.
-        double maximumJoinLagTicks = GetLeadBandTicks(0L) + localDeltaTicks;
+        double maximumJoinLagTicks = leadBandTicks + localDeltaTicks;
         bool withinJoinRange = clientLeadTicks >= -maximumJoinLagTicks && clientLeadTicks <= maximumJoinLeadTicks;
         if (withinJoinRange)
         {
