@@ -292,9 +292,9 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
 
         // The server sent both players into the mission, so it isn't over until the defender is out too.
         var clients = Clients.ToArray();
-        EnterAndLeaveMission(clients[0], "attacker", battle.MapEventId);
+        EnterAndLeaveMission(clients[0], "attacker", ReceivedStart(clients[0]));
         Assert.True(ServerBattleModeArbiter.IsMissionClaimed(battle.MapEventId));
-        EnterAndLeaveMission(clients[1], "defender", battle.MapEventId);
+        EnterAndLeaveMission(clients[1], "defender", ReceivedStart(clients[1]));
         Assert.False(ServerBattleModeArbiter.IsClaimed(battle.MapEventId));
         if (flipsToSiegeOutside)
         {
@@ -332,17 +332,17 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         RequestSiegeMission(battle);
         ReportDamagedCatapult(battle, engine);
         var clients = Clients.ToArray();
-        EnterAndLeaveMission(clients[0], "attacker", battle.MapEventId);
+        var defendersFirstStart = ReceivedStart(clients[1]);
+        EnterAndLeaveMission(clients[0], "attacker", ReceivedStart(clients[0]));
 
         var startsWhileLoading = RequestSiegeMission(battle);
         Assert.All(startsWhileLoading, start => Assert.Equal(100f, Assert.Single(start.AttackerEngines).Health));
         // The defender's game already opens the first start's mission.
-        var secondStart = Assert.Single(clients[1].InternalMessages.GetMessages<NetworkStartSiegeMission>());
         clients[1].Call(() => clients[1].Resolve<INetwork>().SendAll(
-            new NetworkBattleOpenRefused(battle.MapEventId, secondStart.ReservationId)));
+            new NetworkBattleOpenRefused(battle.MapEventId, ReceivedStart(clients[1]).ReservationId)));
 
-        EnterAndLeaveMission(clients[0], "attacker", battle.MapEventId);
-        EnterAndLeaveMission(clients[1], "defender", battle.MapEventId);
+        EnterAndLeaveMission(clients[0], "attacker", ReceivedStart(clients[0]));
+        EnterAndLeaveMission(clients[1], "defender", defendersFirstStart);
         Assert.False(ServerBattleModeArbiter.IsClaimed(battle.MapEventId));
         var startsAfterwards = RequestSiegeMission(battle);
         Assert.All(startsAfterwards, start => Assert.Equal(40f, Assert.Single(start.AttackerEngines).Health));
@@ -376,10 +376,14 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         Server.Call(() => Assert.Equal(40f, engine.Hitpoints));
     }
 
-    private void EnterAndLeaveMission(EnvironmentInstance client, string controllerId, string mapEventId)
+    /// <summary>The start the client got since the last <see cref="RequestSiegeMission"/>.</summary>
+    private static NetworkStartSiegeMission ReceivedStart(EnvironmentInstance client) =>
+        Assert.Single(client.InternalMessages.GetMessages<NetworkStartSiegeMission>());
+
+    private void EnterAndLeaveMission(EnvironmentInstance client, string controllerId, NetworkStartSiegeMission start)
     {
-        Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(controllerId, mapEventId, 0));
-        Server.SimulateMessage(client.NetPeer, new NetworkMissionLeft(controllerId, mapEventId));
+        Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(controllerId, start.MapEventId, 0, start.ReservationId));
+        Server.SimulateMessage(client.NetPeer, new NetworkMissionLeft(controllerId, start.MapEventId));
     }
 
     private NetworkStartSiegeMission[] RequestSiegeMission(InteractionContext battle)

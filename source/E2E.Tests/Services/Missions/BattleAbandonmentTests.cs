@@ -1,6 +1,7 @@
 ﻿using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
+using Common.Util;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Instances.Handlers;
@@ -543,7 +544,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         Server.NetworkSentMessages.Clear();
 
         RefuseToOpen(clients[1], mapEventId);
-        Server.SimulateMessage(clients[0].NetPeer, new NetworkMissionEntered("ctrl-A", mapEventId, 0));
+        EnterFromTheFirstStart(clients[0], "ctrl-A", mapEventId);
         // Their game already has the first start's mission open.
         RefuseToOpen(clients[0], mapEventId, start: 1);
         Server.SimulateMessage(clients[0].NetPeer, new NetworkMissionLeft("ctrl-A", mapEventId));
@@ -571,7 +572,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         RequestMissionStart(clients[0], mapEventId, partyIds[0]);
         if (attacksBeforeTheEntry)
             RequestMissionStart(clients[1], mapEventId, partyIds[1]);
-        Server.SimulateMessage(clients[0].NetPeer, new NetworkMissionEntered("ctrl-A", mapEventId, 0));
+        EnterFromTheFirstStart(clients[0], "ctrl-A", mapEventId);
         if (!attacksBeforeTheEntry)
             RequestMissionStart(clients[1], mapEventId, partyIds[1]);
         Server.NetworkSentMessages.Clear();
@@ -646,12 +647,14 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         {
             Campaign.Current.MainParty = wounded.GetRegisteredObject<MobileParty>(partyIds[2]);
             var hero = wounded.GetRegisteredObject<Hero>(heroIds[2]);
-            hero.HitPoints = 1;
+            using (new AllowedThread())
+                hero.HitPoints = 1;
             Game.Current.PlayerTroop = hero.CharacterObject;
             Assert.True(Hero.MainHero.IsWounded);
         });
+        var launcher = new Mock<ICoopFieldBattleLauncher>();
         using var handler = new BattleMissionOpenHandler(wounded.Resolve<IMessageBroker>(), wounded.ObjectManager,
-            wounded.Resolve<INetwork>(), wounded.Resolve<IPlayerEncounterInterface>());
+            wounded.Resolve<INetwork>(), wounded.Resolve<IPlayerEncounterInterface>(), getFieldLauncher: () => launcher.Object);
 
         RequestMissionStart(late, mapEventId, partyIds[0]);
         Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().Count());
@@ -662,6 +665,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         var refusal = Assert.Single(wounded.NetworkSentMessages.GetMessages<NetworkBattleOpenRefused>());
         Assert.NotEqual(Guid.Empty, start.ReservationId);
         Assert.Equal(start.ReservationId, refusal.ReservationId);
+        launcher.VerifyNoOtherCalls();
         AssertMissionKeepsTheBattle(mapEventId);
 
         Server.SimulateMessage(late.NetPeer, new NetworkMissionEntered("ctrl-Late", mapEventId, 0));
@@ -970,6 +974,10 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         var reservationId = client.InternalMessages.GetMessages<NetworkStartAttackMission>().ElementAt(start ?? refused).ReservationId;
         client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkBattleOpenRefused(mapEventId, reservationId)));
     }
+
+    private void EnterFromTheFirstStart(EnvironmentInstance client, string controllerId, string mapEventId) =>
+        Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(controllerId, mapEventId, 0,
+            client.InternalMessages.GetMessages<NetworkStartAttackMission>().First().ReservationId));
 
     private void AssertMissionKeepsTheBattle(string mapEventId)
     {

@@ -126,6 +126,7 @@ public class BattleMissionOpenAcceptanceTests : MissionTestEnvironment
         });
         Assert.Equal(fault != LauncherFault.Missing, launcherAsked);
         Assert.Null(openMissions[Third]);
+        Assert.Single(clients[Third].NetworkSentMessages.GetMessages<NetworkBattleOpenRefused>());
         Assert.Equal(Guid.Empty, clients[Third].Resolve<IMissionContext>().StartReservationId);
         Enter(First);
         Enter(Enemy);
@@ -366,8 +367,15 @@ public class BattleMissionOpenAcceptanceTests : MissionTestEnvironment
     private void Wound(int player)
     {
         isWounded[player] = true;
-        foreach (var instance in clients.Prepend(Server))
-            instance.Call(() => instance.GetRegisteredObject<Hero>(heroIds[player]).HitPoints = 1);
+        Server.Call(() => Server.GetRegisteredObject<Hero>(heroIds[player]).HitPoints = 1);
+        foreach (var client in clients)
+        {
+            client.Call(() =>
+            {
+                using (new AllowedThread())
+                    client.GetRegisteredObject<Hero>(heroIds[player]).HitPoints = 1;
+            });
+        }
     }
 
     private void SetLoadingTimeout(TimeSpan timeout) =>

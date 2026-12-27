@@ -5569,6 +5569,8 @@ public class VillageHostileActionTests : MapEventTestBase
 
         var open = Server.NetworkSentMessages.GetMessages<NetworkOpenBattleSimulation>().Single();
         Assert.Equal(mapEventId, open.MapEventId);
+        Assert.Single(client.InternalMessages.GetMessages<NetworkOpenBattleSimulation>());
+        Assert.Empty(Clients.Last().InternalMessages.GetMessages<NetworkOpenBattleSimulation>());
 
         var warDeclared = Server.NetworkSentMessages.GetMessages<NetworkDeclareWar>().Single();
         Assert.Equal(GetMobilePartyMapFactionId(Server, joinerMobilePartyId), warDeclared.Faction1Id);

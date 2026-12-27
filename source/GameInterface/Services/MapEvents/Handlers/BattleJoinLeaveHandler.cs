@@ -404,9 +404,10 @@ internal class BattleJoinLeaveHandler : IHandler
         if (ServerBattleModeArbiter.TryGetMode(data.MapEventId, out var mode))
             network.Send(requestingPeer, new NetworkBattleModeSet(data.MapEventId, (int)mode));
 
-        // Send the simulation after the membership so the joiner's party is in the scoreboard.
+        // Send the simulation after the membership so the joiner's party is in the scoreboard. Only to the joiner: the others
+        // heard of it when it started, and a player who gave up waiting for it must not get its window.
         if (mapEvent.BattleObserver is ForwardingBattleObserver && !mapEvent.IsUnsupportedMultiPlayerHostileAction())
-            network.SendAll(new NetworkOpenBattleSimulation(data.MapEventId));
+            network.Send(requestingPeer, new NetworkOpenBattleSimulation(data.MapEventId));
     }
 
     /// <summary>[Client] Bridge a joiner's leave to a server request; [Server] perform it directly.</summary>
