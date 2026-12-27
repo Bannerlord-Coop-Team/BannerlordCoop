@@ -123,8 +123,7 @@ internal class BattleMissionStartHandler : IHandler
         var operation = "validate start request";
         var isNewMissionClaim = false;
         var startAccepted = false;
-        // The reservation of each player this start loads into the mission, until the player is told to open it.
-        var unsentStarts = new Dictionary<string, Guid>();
+        var joins = new MissionStartJoins(joinReservations, request.MapEventId);
 
         // Refusing a start is returning before it is accepted: the finally block gives everything back and replies.
         try
@@ -146,15 +145,12 @@ internal class BattleMissionStartHandler : IHandler
 
             // From here on the requester counts as loading, so taking wounded players out can't free the claim.
             operation = "reserve requesting player";
-            ReserveMissionEntry(start.MapEventId, start.Player.ControllerId, requester, unsentStarts);
+            joins.Reserve(start.Player.ControllerId, requester);
 
             operation = "claim naval raid mission";
             if (MapEventHelper.IsNavalRaid(mapEvent))
             {
-                startAccepted = TryStartNavalRaid(requester, request, start, isNewMissionClaim);
-                // The accepted reply alone opens this mission.
-                if (startAccepted)
-                    unsentStarts.Remove(start.Player.ControllerId);
+                startAccepted = TryStartNavalRaid(requester, request, start, isNewMissionClaim, joins);
                 return;
             }
 
@@ -191,7 +187,7 @@ internal class BattleMissionStartHandler : IHandler
 
             operation = "reserve mission participants";
             foreach (var participant in participants)
-                ReserveMissionEntry(start.MapEventId, participant.ControllerId, participant.Peer, unsentStarts);
+                joins.Reserve(participant.ControllerId, participant.Peer);
 
             // Reply first so the requesting client's blocked consequence unblocks before the mission-open
             // message arrives — the mission then opens off the menu-consequence stack, as in the pre-coordinator
@@ -204,7 +200,7 @@ internal class BattleMissionStartHandler : IHandler
                 startBuilder.KeepInitiator(missionStart);
 
             operation = "send mission start";
-            SendMissionStart(participants, missionStart, unsentStarts);
+            SendMissionStart(participants, missionStart, joins);
         }
         catch (Exception e)
         {
@@ -220,8 +216,7 @@ internal class BattleMissionStartHandler : IHandler
             else if (isNewMissionClaim)
                 missionClaim.Release(request.MapEventId);
 
-            foreach (var unsentStart in unsentStarts)
-                joinReservations.Cancel(request.MapEventId, unsentStart.Key, unsentStart.Value);
+            joins.CancelUntold();
 
             if (!startAccepted)
                 network.Send(requester, new NetworkBattleStartReply(request.RequestId, false));
@@ -298,7 +293,7 @@ internal class BattleMissionStartHandler : IHandler
 
     // Naval village raids are single player until #4117, so only the first claim opens the battle and nobody else is sent into it
     private bool TryStartNavalRaid(NetPeer requester, NetworkBattleStartRequest request, BattleMissionStartRequest start,
-        bool isNewMissionClaim)
+        bool isNewMissionClaim, MissionStartJoins joins)
     {
         if (!isNewMissionClaim)
         {
@@ -307,7 +302,8 @@ internal class BattleMissionStartHandler : IHandler
         }
 
         ApplyClientAttackHostileConsequences(start.MapEvent, start.Party.Party);
-        network.Send(requester, new NetworkBattleStartReply(request.RequestId, true));
+        // The accepted reply alone opens this mission.
+        joins.Tell(start.Player.ControllerId, _ => network.Send(requester, new NetworkBattleStartReply(request.RequestId, true)));
         return true;
     }
 
@@ -365,14 +361,8 @@ internal class BattleMissionStartHandler : IHandler
         return participants;
     }
 
-    private void ReserveMissionEntry(string mapEventId, string controllerId, NetPeer peer, Dictionary<string, Guid> unsentStarts)
-    {
-        if (!unsentStarts.ContainsKey(controllerId))
-            unsentStarts.Add(controllerId, joinReservations.Reserve(mapEventId, controllerId, peer, entersMission: true));
-    }
-
     private void SendMissionStart(IReadOnlyList<MissionParticipant> participants, IMessage message,
-        Dictionary<string, Guid> unsentStarts)
+        MissionStartJoins joins)
     {
         if (message is NetworkStartAttackMission attackMission)
         {
@@ -391,8 +381,8 @@ internal class BattleMissionStartHandler : IHandler
                 participant.MapEventSideId,
                 participant.MapEventPartyId,
                 participant.PartyId));
-            network.Send(participant.Peer, ForReservation(message, unsentStarts[participant.ControllerId]));
-            unsentStarts.Remove(participant.ControllerId);
+            joins.Tell(participant.ControllerId,
+                reservationId => network.Send(participant.Peer, ForReservation(message, reservationId)));
         }
     }
 

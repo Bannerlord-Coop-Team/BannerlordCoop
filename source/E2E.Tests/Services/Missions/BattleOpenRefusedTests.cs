@@ -1,12 +1,11 @@
 ﻿using Common.Messaging;
 using Coop.Api.Messaging;
 using Common.Network;
-using Autofac;
 using Common;
 using E2E.Tests.Environment.Instance;
-using GameInterface;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.Players;
 using HarmonyLib;
@@ -59,9 +58,6 @@ public class BattleOpenRefusedTests : MissionTestEnvironment
         SendResult(host, mapEventId, BattleState.AttackerVictory);
         AssertMapEventPresent(mapEventId);
 
-        using var launcherScope = refusing.Container.BeginLifetimeScope(builder =>
-            builder.RegisterInstance(CreateLauncher(refusing)).As<ICoopFieldBattleLauncher>());
-
         refusing.Call(() =>
         {
             Assert.True(refusing.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var battle));
@@ -73,21 +69,14 @@ public class BattleOpenRefusedTests : MissionTestEnvironment
             {
                 using var broker = new MessageBroker();
                 using var handler = new BattleMissionOpenHandler(broker, refusing.ObjectManager,
-                    refusing.Resolve<INetwork>());
-                ContainerProvider.SetContainer(launcherScope);
-                try
+                    refusing.Resolve<INetwork>(), refusing.Resolve<IPlayerEncounterInterface>(),
+                    getFieldLauncher: () => CreateLauncher(refusing));
+                broker.Publish(this, new NetworkStartAttackMission(mapEventId,
+                    new MissionInitializerRecord("battle_terrain_biome_012"), partyIds[0], partyIds[0])
                 {
-                    broker.Publish(this, new NetworkStartAttackMission(mapEventId,
-                        new MissionInitializerRecord("battle_terrain_biome_012"), partyIds[0], partyIds[0])
-                    {
-                        ReservationId = reservationId,
-                    });
-                    GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
-                }
-                finally
-                {
-                    ContainerProvider.SetContainer(refusing.Container);
-                }
+                    ReservationId = reservationId,
+                });
+                GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
             });
         }, VictoryConclusionDisabledMethods());
 

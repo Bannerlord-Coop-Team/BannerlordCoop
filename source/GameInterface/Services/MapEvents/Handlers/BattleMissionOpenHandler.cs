@@ -5,6 +5,7 @@ using Common.Util;
 using Coop.Api.Messaging;
 using GameInterface.Services.Hideouts;
 using GameInterface.Services.MapEvents.Extensions;
+using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.ObjectManager;
@@ -12,7 +13,6 @@ using Serilog;
 using System;
 using System.Threading;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -37,13 +37,35 @@ internal class BattleMissionOpenHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
+    private readonly IPlayerEncounterInterface playerEncounterInterface;
+    private readonly Func<ICoopFieldBattleLauncher> getFieldLauncher;
+    private readonly Func<ICoopSiegeBattleLauncher> getSiegeLauncher;
+    private readonly Func<ICoopNavalBattleLauncher> getNavalLauncher;
+    private readonly Func<ICoopHideoutMissionLauncher> getHideoutLauncher;
+    private readonly Func<DateTime> getUtcNow;
     private static long attackMissionStartSequence;
 
-    public BattleMissionOpenHandler(IMessageBroker messageBroker, IObjectManager objectManager, INetwork network)
+    // The launchers live in Missions, and the naval one only where NavalDLC is, so one that isn't there stays null.
+    public BattleMissionOpenHandler(
+        IMessageBroker messageBroker,
+        IObjectManager objectManager,
+        INetwork network,
+        IPlayerEncounterInterface playerEncounterInterface,
+        Func<ICoopFieldBattleLauncher> getFieldLauncher = null,
+        Func<ICoopSiegeBattleLauncher> getSiegeLauncher = null,
+        Func<ICoopNavalBattleLauncher> getNavalLauncher = null,
+        Func<ICoopHideoutMissionLauncher> getHideoutLauncher = null,
+        Func<DateTime> getUtcNow = null)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.network = network;
+        this.playerEncounterInterface = playerEncounterInterface;
+        this.getFieldLauncher = getFieldLauncher;
+        this.getSiegeLauncher = getSiegeLauncher;
+        this.getNavalLauncher = getNavalLauncher;
+        this.getHideoutLauncher = getHideoutLauncher;
+        this.getUtcNow = getUtcNow ?? (() => DateTime.UtcNow);
 
         messageBroker.Subscribe<NetworkStartAttackMission>(Handle_NetworkStartAttackMission);
         messageBroker.Subscribe<NetworkStartSiegeMission>(Handle_NetworkStartSiegeMission);
@@ -68,17 +90,40 @@ internal class BattleMissionOpenHandler : IHandler
             message.MapEventId,
             message.InitiatingPartyId);
         GameThread.RunSafe(
-            () => ShowLoadingScreenAndQueueAttackMission(message, sequence),
-            context: nameof(Handle_NetworkStartAttackMission));
+            () => OpenOrRefuse(message.MapEventId, message.ReservationId, () => QueueAttackMission(message, sequence)),
+            context: $"queue the attack mission of {message.MapEventId}");
     }
 
-    private void ShowLoadingScreenAndQueueAttackMission(NetworkStartAttackMission message, long sequence)
+    private void Handle_NetworkStartSiegeMission(MessagePayload<NetworkStartSiegeMission> payload)
+    {
+        var message = payload.What;
+        var retryDeadline = getUtcNow().AddSeconds(SiegeMissionOpenRetrySeconds);
+        GameThread.RunSafe(() => OpenOrRefuseSiegeMission(message, retryDeadline),
+            context: $"open the siege mission of {message.MapEventId}");
+    }
+
+    /// <summary>Runs one step of a start. Unless it opened the mission or queued the next step, which is what
+    /// <paramref name="open"/> returns, the server hears that this start opens none.</summary>
+    private void OpenOrRefuse(string mapEventId, Guid reservationId, Func<bool> open)
+    {
+        bool openedOrQueued = false;
+        try
+        {
+            openedOrQueued = open();
+        }
+        finally
+        {
+            if (!openedOrQueued)
+                network.SendAll(new NetworkBattleOpenRefused(mapEventId, reservationId));
+        }
+    }
+
+    private bool QueueAttackMission(NetworkStartAttackMission message, long sequence)
     {
         if (!TryGetValidBattle(nameof(NetworkStartAttackMission), message.MapEventId, out _))
         {
             LogAttackMissionLifecycle("rejected before queue", sequence, message.MapEventId);
-            AnswerUnopenedStart(message.MapEventId, message.ReservationId);
-            return;
+            return false;
         }
 
         LoadingWindow.EnableGlobalLoadingWindow();
@@ -89,133 +134,181 @@ internal class BattleMissionOpenHandler : IHandler
         GameThread.EnqueueSafe(() =>
         {
             LogAttackMissionLifecycle("executing queued open", sequence, message.MapEventId);
-            OpenAttackMission(message.MapEventId, message.ReservationId, message.MissionInitializer,
-                message.WoundedEntryPartyId, sequence, message.IsHideout, message.IsDirectAssault);
-
-            if (MissionState.Current == null)
-                LoadingWindow.DisableGlobalLoadingWindow();
-        }, context: nameof(Handle_NetworkStartAttackMission));
-    }
-
-    private void Handle_NetworkStartSiegeMission(MessagePayload<NetworkStartSiegeMission> payload)
-    {
-        var message = payload.What;
-        var retryDeadline = DateTime.UtcNow.AddSeconds(SiegeMissionOpenRetrySeconds);
-        GameThread.RunSafe(() => OpenSiegeMission(message, retryDeadline),
-            context: nameof(Handle_NetworkStartSiegeMission));
-    }
-
-    private void OpenSiegeMission(NetworkStartSiegeMission payload, DateTime retryDeadline)
-    {
-        bool spawnGateEngaged = false;
-        // Stays false unless a mission opens or a retry is queued, so every other way out answers the start.
-        bool openedOrRetrying = false;
-        try
-        {
-            if (!TryGetValidBattle(nameof(NetworkStartSiegeMission), payload.MapEventId, out var battle))
-                return;
-
-            objectManager.TryGetId(MobileParty.MainParty, out var localPartyId);
-            if (!ShouldOpenBattleMission(Hero.MainHero?.IsWounded == true, localPartyId,
-                    payload.WoundedEntryPartyId))
+            try
             {
-                Logger.Information("Not opening {Message}: the local party is not the wounded-entry party", nameof(NetworkStartSiegeMission));
-                return;
+                OpenOrRefuse(message.MapEventId, message.ReservationId, () => OpenAttackMission(message, sequence));
             }
-
-            var settlementResolution = ResolveMissionSettlement(battle, payload.SettlementId, out var settlement);
-            if (settlementResolution == MissionSettlementResolution.Retry)
+            finally
             {
-                if (DateTime.UtcNow >= retryDeadline)
+                if (MissionState.Current == null)
+                    LoadingWindow.DisableGlobalLoadingWindow();
+            }
+        }, context: $"open the attack mission of {message.MapEventId}");
+        return true;
+    }
+
+    private bool OpenAttackMission(NetworkStartAttackMission message, long sequence)
+    {
+        if (!TryGetBattleToOpen(nameof(NetworkStartAttackMission), message.MapEventId, message.WoundedEntryPartyId, out var battle))
+        {
+            LogAttackMissionLifecycle("rejected at open", sequence, message.MapEventId);
+            return false;
+        }
+
+        var navalLauncher = battle.IsNavalMapEvent ? getNavalLauncher?.Invoke() : null;
+        if (battle.IsNavalMapEvent && navalLauncher == null)
+        {
+            Logger.Error("[BattleSync] ICoopNavalBattleLauncher unavailable (NavalDLC or the coop naval code missing); cannot open naval map event {MapEventId}", message.MapEventId);
+            return false;
+        }
+
+        LogAttackMissionLifecycle("opening", sequence, message.MapEventId);
+        var mission = OpenMission(nameof(NetworkStartAttackMission), message.MapEventId, battle,
+            () => LaunchAttackMission(message, battle, navalLauncher));
+        if (mission == null)
+            return false;
+
+        MissionStateFinalizeDiagnosticsPatch.RecordCorrelation(mission, sequence, message.MapEventId);
+        Logger.Information(
+            "[BattleMissionLifecycle] Attack mission opened: sequence={Sequence} mapEvent={MapEventId} naval={IsNaval} scene={Scene} missionStatePresent={MissionStatePresent} missionPresent={MissionPresent}",
+            sequence,
+            message.MapEventId,
+            battle.IsNavalMapEvent,
+            mission.SceneName,
+            MissionState.Current != null,
+            Mission.Current != null);
+        return true;
+    }
+
+    // Coop opens a custom battle mission (per-client troop suppliers) instead of the native one. There is deliberately no
+    // native fallback: BattleMissionEntryPatch couldn't attach the lifecycle that owns EndBattle, while the already-engaged
+    // spawn patches could corrupt native setup.
+    private Mission LaunchAttackMission(NetworkStartAttackMission message, MapEvent battle, ICoopNavalBattleLauncher navalLauncher)
+    {
+        if (message.IsHideout)
+        {
+            if (battle.EventType != MapEvent.BattleTypes.Hideout || battle.IsFinalized || battle.BattleState != BattleState.None)
+            {
+                Logger.Information("Not opening the hideout mission of {MapEventId}: the raid is over", message.MapEventId);
+                return null;
+            }
+            return getHideoutLauncher?.Invoke()?.OpenCoopHideoutMission(message.MissionInitializer, message.IsDirectAssault);
+        }
+
+        if (navalLauncher != null)
+            return navalLauncher.OpenCoopNavalBattle(message.MissionInitializer);
+        return getFieldLauncher?.Invoke()?.OpenCoopFieldBattle(message.MissionInitializer);
+    }
+
+    private void OpenOrRefuseSiegeMission(NetworkStartSiegeMission message, DateTime retryDeadline) =>
+        OpenOrRefuse(message.MapEventId, message.ReservationId, () => OpenSiegeMission(message, retryDeadline));
+
+    private bool OpenSiegeMission(NetworkStartSiegeMission message, DateTime retryDeadline)
+    {
+        if (!TryGetBattleToOpen(nameof(NetworkStartSiegeMission), message.MapEventId, message.WoundedEntryPartyId, out var battle))
+            return false;
+
+        switch (ResolveMissionSettlement(battle, message.SettlementId, out var settlement))
+        {
+            case MissionSettlementResolution.Rejected:
+                return false;
+            case MissionSettlementResolution.Retry:
+                if (getUtcNow() >= retryDeadline)
                 {
                     Logger.Error("Timed out waiting for settlement {SettlementId} for siege map event {MapEventId}",
-                        payload.SettlementId, payload.MapEventId);
-                    return;
+                        message.SettlementId, message.MapEventId);
+                    return false;
                 }
 
-                GameThread.EnqueueSafe(() => OpenSiegeMission(payload, retryDeadline),
-                    context: nameof(Handle_NetworkStartSiegeMission));
-                openedOrRetrying = true;
-                return;
-            }
-            if (settlementResolution == MissionSettlementResolution.Rejected)
-                return;
+                GameThread.EnqueueSafe(() => OpenOrRefuseSiegeMission(message, retryDeadline),
+                    context: $"open the siege mission of {message.MapEventId}");
+                return true;
+        }
 
-            InitializePlayerEncounter(battle);
+        if (battle.MapEventSettlement == null)
+        {
+            using (new AllowedThread())
+                battle.Component.MapEventSettlement = settlement;
+        }
 
-            // The scene is the fixed settlement scene keyed by wall level — no terrain seed on the siege
-            // path. Mirrors vanilla CreateSandBoxMissionInitializerRecord; atmosphere is client-local,
-            // same tolerance as the field path. The keep loads the lord's hall the way vanilla's hall menu does.
-            string locationId = "center";
-            string sceneLevels = Campaign.Current.Models.LocationModel.GetUpgradeLevelTag(payload.WallLevel) + " siege";
-            if (payload.IsLordsHall)
-            {
-                locationId = Extensions.MapEventExtensions.LordsHallLocationId;
-                sceneLevels = "siege";
-            }
+        return OpenMission(nameof(NetworkStartSiegeMission), message.MapEventId, battle,
+            () => LaunchSiegeMission(message, settlement)) != null;
+    }
 
-            string sceneName = settlement.LocationComplex.GetLocationWithId(locationId).GetSceneName(payload.WallLevel);
-            var rec = new MissionInitializerRecord(sceneName)
-            {
-                SceneLevels = sceneLevels,
-                DamageToFriendsMultiplier = Campaign.Current.Models.DifficultyModel.GetPlayerTroopsReceivedDamageMultiplier(),
-                DamageFromPlayerToFriendsMultiplier = Campaign.Current.Models.DifficultyModel.GetPlayerTroopsReceivedDamageMultiplier(),
-                PlayingInCampaignMode = true,
-                AtmosphereOnCampaign = Campaign.Current.Models.MapWeatherModel.GetAtmosphereModel(MobileParty.MainParty.Position),
-                TerrainType = (int)Campaign.Current.MapSceneWrapper.GetFaceTerrainType(MobileParty.MainParty.CurrentNavigationFace),
-                DecalAtlasGroup = 3,
-            };
+    // No native fallback: SandBoxMissions.OpenSiegeMissionWithDeployment would size to whole-side
+    // counts and never attach the coop behaviors, so a missing launcher opens nothing.
+    private Mission LaunchSiegeMission(NetworkStartSiegeMission message, Settlement settlement)
+    {
+        var launcher = getSiegeLauncher?.Invoke();
+        if (launcher == null)
+            return null;
 
+        var initializer = CreateSiegeMissionInitializer(message, settlement);
+        if (message.IsLordsHall)
+            return launcher.OpenCoopLordsHallBattle(initializer);
+
+        return launcher.OpenCoopSiegeBattle(initializer, message.WallHitPointRatios,
+            SiegeEngineStateConverter.ToMissionWeapons(message.AttackerEngines),
+            SiegeEngineStateConverter.ToMissionWeapons(message.DefenderEngines), message.IsSallyOut);
+    }
+
+    // The scene is the fixed settlement scene keyed by wall level — no terrain seed on the siege
+    // path. Mirrors vanilla CreateSandBoxMissionInitializerRecord; atmosphere is client-local,
+    // same tolerance as the field path. The keep loads the lord's hall the way vanilla's hall menu does.
+    private static MissionInitializerRecord CreateSiegeMissionInitializer(NetworkStartSiegeMission message, Settlement settlement)
+    {
+        string locationId = "center";
+        string sceneLevels = Campaign.Current.Models.LocationModel.GetUpgradeLevelTag(message.WallLevel) + " siege";
+        if (message.IsLordsHall)
+        {
+            locationId = Extensions.MapEventExtensions.LordsHallLocationId;
+            sceneLevels = "siege";
+        }
+
+        string sceneName = settlement.LocationComplex.GetLocationWithId(locationId).GetSceneName(message.WallLevel);
+        return new MissionInitializerRecord(sceneName)
+        {
+            SceneLevels = sceneLevels,
+            DamageToFriendsMultiplier = Campaign.Current.Models.DifficultyModel.GetPlayerTroopsReceivedDamageMultiplier(),
+            DamageFromPlayerToFriendsMultiplier = Campaign.Current.Models.DifficultyModel.GetPlayerTroopsReceivedDamageMultiplier(),
+            PlayingInCampaignMode = true,
+            AtmosphereOnCampaign = Campaign.Current.Models.MapWeatherModel.GetAtmosphereModel(MobileParty.MainParty.Position),
+            TerrainType = (int)Campaign.Current.MapSceneWrapper.GetFaceTerrainType(MobileParty.MainParty.CurrentNavigationFace),
+            DecalAtlasGroup = 3,
+        };
+    }
+
+    /// <summary>The part every battle kind shares: the player's encounter, the spawn gate and the launch. Null when the
+    /// launch opened no mission.</summary>
+    private Mission OpenMission(string messageName, string mapEventId, MapEvent battle, Func<Mission> launch)
+    {
+        playerEncounterInterface.InitializePlayerEncounter(battle);
+
+        Mission mission = null;
+        try
+        {
+            // Engage the spawn gate BEFORE the launcher builds the mission — the deployment controller
+            // spawns the initial wave during mission setup, earlier than the
+            // CoopBattleController attach. The gate only marks "a coop battle is active" for the spawn patches;
+            // who fields which troops is decided by the server-fed reserves (CoopTroopSupplier).
             if (BattleSpawnConfig.Enabled)
             {
-                BattleSpawnGate.BeginBattle(payload.MapEventId);
-                spawnGateEngaged = true;
-                Logger.Information("[BattleSync] Engaged spawn gate in OpenSiegeMission: mapEvent={MapEventId}", payload.MapEventId);
+                BattleSpawnGate.BeginBattle(mapEventId);
+                Logger.Information("[BattleSync] Engaged spawn gate for {Message}: mapEvent={MapEventId}", messageName, mapEventId);
             }
 
-            // No native fallback: SandBoxMissions.OpenSiegeMissionWithDeployment would size to whole-side
-            // counts and never attach the coop behaviors, so a missing launcher is a hard error.
-            if (ContainerProvider.TryResolve(out ICoopSiegeBattleLauncher siegeLauncher))
-            {
-                Mission mission;
-                if (payload.IsLordsHall)
-                {
-                    mission = siegeLauncher.OpenCoopLordsHallBattle(rec);
-                }
-                else
-                {
-                    var attackerWeapons = SiegeEngineStateConverter.ToMissionWeapons(payload.AttackerEngines);
-                    var defenderWeapons = SiegeEngineStateConverter.ToMissionWeapons(payload.DefenderEngines);
-                    mission = siegeLauncher.OpenCoopSiegeBattle(rec, payload.WallHitPointRatios,
-                        attackerWeapons, defenderWeapons, payload.IsSallyOut);
-                }
-                openedOrRetrying = mission != null;
-                if (mission != null)
-                    spawnGateEngaged = false; // the attached mission lifecycle owns EndBattle from here
-                else
-                    Logger.Error("[BattleSync] Coop siege launcher returned no mission");
-            }
-            else
-            {
-                Logger.Error("[BattleSync] ICoopSiegeBattleLauncher unavailable; cannot open the siege mission");
-            }
-        }
-        catch (Exception e)
-        {
-            // GameThread runs queued actions unguarded, so a throw from here
-            // would escape into the game's main tick and crash it.
-            Logger.Error(e, "Failed to open the siege mission for {Message}", nameof(NetworkStartSiegeMission));
+            mission = launch();
+            if (mission == null)
+                Logger.Error("[BattleSync] {Message} opened no mission for map event {MapEventId}: its launcher is missing or refused", messageName, mapEventId);
+            return mission;
         }
         finally
         {
-            UnwindSpawnGateAfterFailedOpen(spawnGateEngaged);
-            if (!openedOrRetrying)
-                AnswerUnopenedStart(payload.MapEventId, payload.ReservationId);
+            // The lifecycle attached to an opened mission owns EndBattle from here.
+            if (mission == null)
+                UnwindSpawnGateAfterFailedOpen(BattleSpawnConfig.Enabled);
         }
     }
-
-    private void AnswerUnopenedStart(string mapEventId, Guid reservationId) =>
-        network.SendAll(new NetworkBattleOpenRefused(mapEventId, reservationId));
 
     private MissionSettlementResolution ResolveMissionSettlement(
         MapEvent battle,
@@ -249,8 +342,6 @@ internal class BattleMissionOpenHandler : IHandler
         if (!objectManager.TryGetObject(settlementId, out settlement))
             return MissionSettlementResolution.Retry;
 
-        using (new AllowedThread())
-            battle.Component.MapEventSettlement = settlement;
         return MissionSettlementResolution.Resolved;
     }
 
@@ -259,6 +350,20 @@ internal class BattleMissionOpenHandler : IHandler
         Resolved,
         Retry,
         Rejected,
+    }
+
+    // A valid battle whose mission this player enters: a wounded one only enters the start they asked for.
+    private bool TryGetBattleToOpen(string messageName, string mapEventId, string woundedEntryPartyId, out MapEvent battle)
+    {
+        if (!TryGetValidBattle(messageName, mapEventId, out battle))
+            return false;
+
+        objectManager.TryGetId(MobileParty.MainParty, out var localPartyId);
+        if (ShouldOpenBattleMission(Hero.MainHero?.IsWounded == true, localPartyId, woundedEntryPartyId))
+            return true;
+
+        Logger.Information("Not opening {Message}: the local party is not the wounded-entry party", messageName);
+        return false;
     }
 
     /// <summary>[Client] Re-validates everything a mission open depends on: the battle can end (or
@@ -304,127 +409,8 @@ internal class BattleMissionOpenHandler : IHandler
 
     internal static bool MatchesMapEventId(IObjectManager objectManager, MapEvent battle, string expectedMapEventId)
     {
-        return objectManager != null
-            && battle != null
-            && objectManager.TryGetId(battle, out var actualMapEventId)
+        return objectManager.TryGetId(battle, out var actualMapEventId)
             && string.Equals(actualMapEventId, expectedMapEventId, StringComparison.Ordinal);
-    }
-
-    private void OpenAttackMission(string mapEventId, Guid reservationId, MissionInitializerRecord missionInitializer,
-        string woundedEntryPartyId, long sequence, bool isHideout = false, bool isDirectAssault = false)
-    {
-        bool spawnGateEngaged = false;
-        bool opened = false;
-        try
-        {
-            if (!TryGetValidBattle(nameof(NetworkStartAttackMission), mapEventId, out var battle))
-            {
-                LogAttackMissionLifecycle("rejected at open", sequence, mapEventId);
-                return;
-            }
-
-            ICoopNavalBattleLauncher navalLauncher = null;
-            if (battle.IsNavalMapEvent && !ContainerProvider.TryResolve(out navalLauncher))
-            {
-                Logger.Error("[BattleSync] ICoopNavalBattleLauncher unavailable (NavalDLC or the coop naval code missing); cannot open naval map event {MapEventId}", mapEventId);
-                LogAttackMissionLifecycle("naval launcher unavailable", sequence, mapEventId);
-                return;
-            }
-
-            objectManager.TryGetId(MobileParty.MainParty, out var localPartyId);
-            if (!ShouldOpenBattleMission(Hero.MainHero?.IsWounded == true, localPartyId, woundedEntryPartyId))
-            {
-                Logger.Information("Not opening {Message}: the local party is not the wounded-entry party", nameof(NetworkStartAttackMission));
-                LogAttackMissionLifecycle("rejected wounded non-requester", sequence, mapEventId);
-                return;
-            }
-
-            LogAttackMissionLifecycle("opening", sequence, mapEventId);
-            InitializePlayerEncounter(battle);
-
-            // Engage the spawn gate BEFORE OpenBattleMission builds the mission — the deployment controller
-            // spawns the initial wave during mission setup (inside OpenBattleMission), earlier than the
-            // CoopBattleController attach. The gate only marks "a coop battle is active" for the spawn patches;
-            // who fields which troops is decided by the server-fed reserves (CoopTroopSupplier).
-            if (BattleSpawnConfig.Enabled)
-            {
-                BattleSpawnGate.BeginBattle(mapEventId);
-                spawnGateEngaged = true;
-                Logger.Information("[BattleSync] Engaged spawn gate in OpenAttackMission: mapEvent={MapEventId}", mapEventId);
-            }
-
-            // Coop opens a custom battle mission (per-client troop suppliers) instead of the native one; the
-            // launcher lives in Missions and is resolved from the container. There is deliberately no native
-            // fallback: the same unavailable container would prevent BattleMissionEntryPatch from attaching the
-            // lifecycle that owns EndBattle, while the already-engaged spawn patches could corrupt native setup.
-            Mission mission;
-            if (isHideout)
-            {
-                if (battle.EventType != MapEvent.BattleTypes.Hideout ||
-                    battle.IsFinalized || battle.BattleState != BattleState.None ||
-                    !ContainerProvider.TryResolve(out ICoopHideoutMissionLauncher hideoutLauncher))
-                    return;
-                mission = hideoutLauncher.OpenCoopHideoutMission(missionInitializer, isDirectAssault);
-                opened = mission != null;
-                if (mission != null)
-                {
-                    spawnGateEngaged = false;
-                    MissionStateFinalizeDiagnosticsPatch.RecordCorrelation(mission, sequence, mapEventId);
-                }
-                return;
-            }
-
-            if (navalLauncher != null)
-            {
-                mission = navalLauncher.OpenCoopNavalBattle(missionInitializer);
-            }
-            else if (ContainerProvider.TryResolve(out ICoopFieldBattleLauncher battleLauncher))
-            {
-                mission = battleLauncher.OpenCoopFieldBattle(missionInitializer);
-            }
-            else
-            {
-                Logger.Error("[BattleSync] ICoopFieldBattleLauncher unavailable; cannot safely open the field battle mission");
-                LogAttackMissionLifecycle("launcher unavailable", sequence, mapEventId);
-                return;
-            }
-
-            opened = mission != null;
-            if (mission != null)
-            {
-                spawnGateEngaged = false; // the attached mission lifecycle owns EndBattle from here
-                MissionStateFinalizeDiagnosticsPatch.RecordCorrelation(mission, sequence, mapEventId);
-                Logger.Information(
-                    "[BattleMissionLifecycle] Attack mission opened: sequence={Sequence} mapEvent={MapEventId} naval={IsNaval} scene={Scene} missionStatePresent={MissionStatePresent} missionPresent={MissionPresent}",
-                    sequence,
-                    mapEventId,
-                    battle.IsNavalMapEvent,
-                    mission.SceneName,
-                    MissionState.Current != null,
-                    Mission.Current != null);
-            }
-            else
-            {
-                Logger.Error("[BattleSync] Coop battle launcher returned no mission");
-                LogAttackMissionLifecycle("launcher returned no mission", sequence, mapEventId);
-            }
-        }
-        catch (Exception e)
-        {
-            // GameThread runs queued actions unguarded, so a throw from here
-            // would escape into the game's main tick and crash it.
-            Logger.Error(e,
-                "[BattleMissionLifecycle] Failed to open attack mission: sequence={Sequence} mapEvent={MapEventId} message={Message}",
-                sequence,
-                mapEventId,
-                nameof(NetworkStartAttackMission));
-        }
-        finally
-        {
-            UnwindSpawnGateAfterFailedOpen(spawnGateEngaged);
-            if (!opened)
-                AnswerUnopenedStart(mapEventId, reservationId);
-        }
     }
 
     private void LogAttackMissionLifecycle(string stage, long sequence, string mapEventId)
@@ -436,31 +422,6 @@ internal class BattleMissionOpenHandler : IHandler
             mapEventId,
             MissionState.Current != null,
             Mission.Current != null);
-    }
-
-    internal static void InitializePlayerEncounter(MapEvent battle)
-    {
-        if (PlayerEncounter.Battle == battle)
-            return;
-
-        PlayerEncounter.Start();
-        var encounter = PlayerEncounter.Current;
-        var playerSide = battle.PlayerSide;
-        var opponentSide = playerSide.GetOppositeSide();
-        var opponentParty = playerSide == BattleSideEnum.Attacker
-            ? battle.DefenderSide.LeaderParty
-            : battle.AttackerSide.LeaderParty;
-
-        // The server already assigned map-event membership; restore this client's joined-battle context.
-        encounter._attackerParty = playerSide == BattleSideEnum.Attacker ? PartyBase.MainParty : opponentParty;
-        encounter._defenderParty = playerSide == BattleSideEnum.Defender ? PartyBase.MainParty : opponentParty;
-        encounter._encounteredParty = opponentParty;
-        encounter._mapEvent = battle;
-        encounter.PlayerSide = playerSide;
-        encounter.OpponentSide = opponentSide;
-        encounter.EncounterSettlementAux = battle.MapEventSettlement;
-        encounter.PlayerPartyInitialStrength = PartyBase.MainParty.CalculateCurrentStrength();
-        encounter.IsJoinedBattle = true;
     }
 
     internal static void UnwindSpawnGateAfterFailedOpen(bool spawnGateEngaged)

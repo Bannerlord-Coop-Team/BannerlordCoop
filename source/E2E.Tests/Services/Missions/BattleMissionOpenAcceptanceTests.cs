@@ -8,6 +8,7 @@ using E2E.Tests.Environment.Instance;
 using GameInterface;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Tests.Utils;
@@ -230,7 +231,10 @@ public class BattleMissionOpenAcceptanceTests : MissionTestEnvironment
         PreparePlayersForMissionStart(Controllers, partyIds);
         foreach (var client in clients)
             client.Call(() => openHandlers.Add(new BattleMissionOpenHandler(
-                client.Resolve<IMessageBroker>(), client.ObjectManager, client.Resolve<INetwork>())));
+                client.Resolve<IMessageBroker>(), client.ObjectManager, client.Resolve<INetwork>(),
+                client.Resolve<IPlayerEncounterInterface>(),
+                getFieldLauncher: () => ContainerProvider.TryResolve(out ICoopFieldBattleLauncher launcher) ? launcher : null,
+                getSiegeLauncher: () => ContainerProvider.TryResolve(out ICoopSiegeBattleLauncher launcher) ? launcher : null)));
         if (isSiege)
             TurnIntoSiege();
     }

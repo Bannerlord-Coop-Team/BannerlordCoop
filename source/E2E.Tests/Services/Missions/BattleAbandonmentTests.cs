@@ -10,6 +10,7 @@ using GameInterface.Services.Heroes.Enum;
 using GameInterface.Services.Heroes.Interaces;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
@@ -596,7 +597,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
             Assert.True(Hero.MainHero.IsWounded);
         });
         using var handler = new BattleMissionOpenHandler(wounded.Resolve<IMessageBroker>(), wounded.ObjectManager,
-            wounded.Resolve<INetwork>());
+            wounded.Resolve<INetwork>(), wounded.Resolve<IPlayerEncounterInterface>());
 
         RequestMissionStart(late, mapEventId, partyIds[0]);
         Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().Count());

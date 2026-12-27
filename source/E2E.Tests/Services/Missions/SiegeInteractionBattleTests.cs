@@ -1,5 +1,4 @@
-﻿using Autofac;
-using Common;
+﻿using Common;
 using Common.Messaging;
 using Coop.Api.Messaging;
 using Common.Network;
@@ -8,10 +7,10 @@ using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Tests.Utils;
-using GameInterface;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -597,9 +596,6 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 })
             .Returns((Mission)null!);
 
-        using var scope = client.Container.BeginLifetimeScope(builder =>
-            builder.RegisterInstance(launcher.Object).As<ICoopSiegeBattleLauncher>());
-
         var disabledMethods = MapEventDisabledMethods
             .Append(AccessTools.Method(typeof(DefaultMapWeatherModel),
                 nameof(DefaultMapWeatherModel.GetAtmosphereModel)))
@@ -633,11 +629,12 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             Assert.Equal(isSiegeAmbush, snapshot.IsSallyOut);
 
             using var broker = new MessageBroker();
-            using var handler = new BattleMissionOpenHandler(broker, client.ObjectManager, client.Resolve<INetwork>());
+            using var handler = new BattleMissionOpenHandler(broker, client.ObjectManager,
+                client.Resolve<INetwork>(), client.Resolve<IPlayerEncounterInterface>(),
+                getSiegeLauncher: () => launcher.Object);
 
             try
             {
-                ContainerProvider.SetContainer(scope);
                 broker.Publish(this, new NetworkStartSiegeMission(
                     battle.MapEventId,
                     2,
@@ -662,7 +659,6 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 Campaign.Current.MainParty = previousMainParty;
                 Campaign.Current.Models.MilitaryPowerModel = previousMilitaryPowerModel;
                 mapEvent.SetMapEventSettlement(previousSettlement);
-                ContainerProvider.SetContainer(client.Container);
                 BattleSpawnGate.EndBattle();
             }
         }, disabledMethods);
@@ -887,9 +883,6 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             .Callback<MissionInitializerRecord>(record => captured = record)
             .Returns((Mission)null!);
 
-        using var scope = client.Container.BeginLifetimeScope(builder =>
-            builder.RegisterInstance(fieldLauncher.Object).As<ICoopFieldBattleLauncher>());
-
         client.Call(() =>
         {
             Assert.True(client.ObjectManager.TryGetObject<MobileParty>(battle.AttackerPlayerPartyId, out var mainParty));
@@ -898,11 +891,12 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             PlayerEncounter.Start();
             PlayerEncounter.Current._mapEvent = mainParty.MapEvent;
             using var broker = new MessageBroker();
-            using var handler = new BattleMissionOpenHandler(broker, client.ObjectManager, client.Resolve<INetwork>());
+            using var handler = new BattleMissionOpenHandler(broker, client.ObjectManager,
+                client.Resolve<INetwork>(), client.Resolve<IPlayerEncounterInterface>(),
+                getFieldLauncher: () => fieldLauncher.Object);
 
             try
             {
-                ContainerProvider.SetContainer(scope);
                 broker.Publish(this, new NetworkStartAttackMission(
                     battle.MapEventId,
                     new MissionInitializerRecord(expectedScene) { RandomTerrainSeed = 1234 },
@@ -917,7 +911,6 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             {
                 Campaign.Current.MainParty = previousMainParty;
                 Campaign.Current.PlayerEncounter = null;
-                ContainerProvider.SetContainer(client.Container);
                 BattleSpawnGate.EndBattle();
             }
         });
