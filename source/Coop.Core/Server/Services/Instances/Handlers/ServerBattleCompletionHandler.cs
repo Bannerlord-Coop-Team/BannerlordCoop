@@ -51,6 +51,8 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly Dictionary<string, Dictionary<Guid, PendingJoin>> pendingJoiners = new();
     // Battles a player took too long to get into. They can still try after the battle is over.
     private readonly HashSet<string> overdueJoins = new();
+    // One entry for every time a player was sent into a battle's mission.
+    private readonly List<(string InstanceId, string ControllerId)> startsSent = new();
     private readonly Dictionary<string, DateTime> conclusionRetries = new();
     // When each kept host's battle stops waiting for members that never match its report (Q7).
     private readonly Dictionary<string, DateTime> keptHostDeadlines = new();
@@ -345,12 +347,13 @@ public class ServerBattleCompletionHandler : IHandler
             return pendingJoiners.TryGetValue(instanceId, out var joiners) && joiners.Count > 0;
     }
 
-    // Gives a mission's battle back once nobody is in it or loading into it. A player who only joined the battle stands in the
-    // encounter menu and doesn't count. Called only when the mission emptied or a player on their way in dropped out: a start
-    // that still takes wounded players out has the claim before it sends anybody in.
+    // Gives a mission's battle back once nobody of the battle is in it or loading into it. A player who only joined the battle
+    // stands in the encounter menu and doesn't count. Called only when the mission emptied or a player on their way in dropped
+    // out: a start that still takes wounded players out has the claim before it sends anybody in.
     private void ReleaseVacatedMission(string instanceId)
     {
-        if (missionManager.TryGetControllers(instanceId, out _))
+        if (missionManager.TryGetControllers(instanceId, out var members) &&
+            members.Any(member => IsInBattle(member, instanceId)))
             return;
 
         lock (pendingJoinersGate)
@@ -370,6 +373,9 @@ public class ServerBattleCompletionHandler : IHandler
         var reservation = payload.What;
         RunSerialized(() =>
         {
+            if (reservation.EntersMission)
+                startsSent.Add((reservation.InstanceId, reservation.ControllerId));
+
             lock (pendingJoinersGate)
             {
                 if (missionManager.TryGetControllers(reservation.InstanceId, out var members) &&
@@ -423,8 +429,8 @@ public class ServerBattleCompletionHandler : IHandler
             int released = RemovePeerReservations(mapEventId, controllerId, peer, out bool removedEntrant);
             if (released == 0)
             {
-                // The reservation already expired or the player entered, so there is nothing left to release.
-                Logger.Information("Refused field battle open from {Controller} for {Instance} had no pending join to release",
+                // The join ran out, the player entered, or the refusal may answer another start than the one still open.
+                Logger.Information("Refused field battle open from {Controller} for {Instance} released no pending join",
                     controllerId, mapEventId);
                 return;
             }
@@ -443,8 +449,8 @@ public class ServerBattleCompletionHandler : IHandler
         RunSerialized(() =>
         {
             // Towns and tournaments are instances too, but have no battle to claim or finalize.
-            bool isBattle = objectManager.TryGetObject<MapEvent>(entry.InstanceId, out var mapEvent);
-            if (isBattle && IsInBattle(entry.ControllerId, mapEvent))
+            bool isBattle = objectManager.TryGetObject<MapEvent>(entry.InstanceId, out _);
+            if (isBattle && IsInBattle(entry.ControllerId, entry.InstanceId))
                 missionClaim.ClaimForEntrant(entry.InstanceId, entry.ControllerId);
             // Only battles get a refused finalize; nothing would clear a non-battle instance's start once it ends.
             long? missionStartedAt = entry.IsFirstMember && isBattle
@@ -460,7 +466,8 @@ public class ServerBattleCompletionHandler : IHandler
     }
 
     // War or peace can take a player's party out of the battle while they still load. Then the battle isn't theirs to lock.
-    private bool IsInBattle(string controllerId, MapEvent mapEvent) =>
+    private bool IsInBattle(string controllerId, string mapEventId) =>
+        objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent) &&
         playerManager.TryGetPlayer(controllerId, out var player) &&
         objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party) &&
         party.MapEvent == mapEvent;
@@ -588,6 +595,7 @@ public class ServerBattleCompletionHandler : IHandler
             conclusionRetries.Remove(result.MapEventId);
             keptHostDeadlines.Remove(result.MapEventId);
             overdueJoins.Remove(result.MapEventId);
+            startsSent.RemoveAll(start => start.InstanceId == result.MapEventId);
             lock (pendingJoinersGate)
                 pendingJoiners.Remove(result.MapEventId);
         });
@@ -721,8 +729,8 @@ public class ServerBattleCompletionHandler : IHandler
     }
 
     // Only reservations made through the sending peer, so a refusal never releases a join another connection holds.
-    // A refusal answers one start, so only the oldest one goes: a newer start may still load. Once a start ran out in this
-    // battle, the refusal may be a late answer to that one, so the newer start keeps its own time.
+    // A refusal doesn't say which start it answers, so it takes a start back only if the player was sent just one in this
+    // battle. Otherwise a newer one may still load, and every start waits until it runs out.
     private int RemovePeerReservations(string instanceId, string controllerId, NetPeer peer, out bool removedEntrant)
     {
         removedEntrant = false;
@@ -731,13 +739,11 @@ public class ServerBattleCompletionHandler : IHandler
             if (!pendingJoiners.TryGetValue(instanceId, out var joiners))
                 return 0;
 
-            var ownJoins = joiners
-                .Where(entry => entry.Value.ControllerId == controllerId && ReferenceEquals(entry.Value.Peer, peer))
-                .OrderBy(entry => entry.Value.ExpiresUtc)
+            bool isOnlyStart = startsSent.Count(start => start == (instanceId, controllerId)) == 1;
+            var refused = joiners
+                .Where(entry => entry.Value.ControllerId == controllerId && ReferenceEquals(entry.Value.Peer, peer) &&
+                    (isOnlyStart || !entry.Value.EntersMission))
                 .ToList();
-            var refused = ownJoins.Where(entry => !entry.Value.EntersMission).ToList();
-            if (!overdueJoins.Contains(instanceId))
-                refused.AddRange(ownJoins.Where(entry => entry.Value.EntersMission).Take(1));
             foreach (var entry in refused)
                 joiners.Remove(entry.Key);
             removedEntrant = refused.Any(entry => entry.Value.EntersMission);
@@ -805,11 +811,12 @@ public class ServerBattleCompletionHandler : IHandler
         });
     }
 
-    // Everything this handler holds for one battle's conclusion: its retry, kept-host deadline, pending and overdue joins, and
-    // reports.
+    // Everything this handler holds for one battle's conclusion: its retry, kept-host deadline, sent starts, pending and overdue
+    // joins, and reports.
     private void ForgetConclusionState(string mapEventId)
     {
         overdueJoins.Remove(mapEventId);
+        startsSent.RemoveAll(start => start.InstanceId == mapEventId);
         conclusionRetries.Remove(mapEventId);
         keptHostDeadlines.Remove(mapEventId);
         lock (pendingJoinersGate)

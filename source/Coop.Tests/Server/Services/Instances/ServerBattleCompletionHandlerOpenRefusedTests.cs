@@ -130,11 +130,23 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
 
         broker.Publish(peer, new NetworkFieldBattleOpenRefused(MapEventId));
         Drain();
+
         AssertHeld();
+    }
+
+    [Fact]
+    public void RefusedStartFromTheMissionBefore_KeepsANewerStartOfTheSender()
+    {
+        var peer = RegisterPlayer(JoinerControllerId, port: 52211);
+        Assert.True(missionManager.TryEnterMission(peer, JoinerControllerId, MapEventId, out _));
+        Reserve(peer, MapEventId, JoinerControllerId);
+        Assert.True(missionManager.TryLeaveMission(peer, JoinerControllerId, MapEventId, out _));
+        Reserve(peer, MapEventId, JoinerControllerId);
 
         broker.Publish(peer, new NetworkFieldBattleOpenRefused(MapEventId));
         Drain();
-        Assert.Single(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
+
+        AssertHeld();
     }
 
     [Fact]

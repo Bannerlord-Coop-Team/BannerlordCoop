@@ -316,9 +316,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         var mapEventId = AbandonWhileTeammateLoads();
         AssertMissionKeepsTheBattle(mapEventId);
 
-        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this,
-            new PlayerDisconnected(Clients.ElementAt(1).NetPeer, default)));
-        Server.PumpGameThread();
+        Disconnect(Clients.ElementAt(1));
 
         AssertBattleInstanceDestroyed(mapEventId);
         AssertMapEventPersistsUnresolved(mapEventId);
@@ -401,23 +399,23 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         AssertMapEventPersistsUnresolved(mapEventId);
     }
 
-    /// <summary>#2987: a peace takes the teammate out of the battle while they load. When they still get into the mission, the
-    /// battle stays free for the others.</summary>
-    [Fact]
+    /// <summary>
+    /// #2987: a peace takes a player out of the battle while they load. When they still get into the mission, before or after
+    /// the last teammate drops out, the battle stays free for the others.
+    /// </summary>
+    [Theory]
     [Trait("Requirement", "BR-003")]
     [Trait("Requirement", "BR-017")]
-    public void TeammateEntersAfterAPeaceTookThemOut_LeavesTheBattleFree()
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PlayerEntersAfterAPeaceTookThemOut_LeavesTheBattleFree(bool entersFirst)
     {
-        var mapEventId = SendBothPlayersIntoTheMission();
-        var clients = Clients.ToArray();
-        var thirdPartyId = JoinBattleFromTheMenu(clients[2], "ctrl-C", mapEventId);
-        AssertPlayersSentIn(3, () => RequestMissionStart(clients[2], mapEventId, thirdPartyId));
-        RefuseToOpen(clients[0], mapEventId);
-        RefuseToOpen(clients[0], mapEventId);
-        RefuseToOpen(clients[1], mapEventId);
-        RefuseToOpen(clients[1], mapEventId);
-        AssertMissionKeepsTheBattle(mapEventId);
-
+        var mapEventId = AbandonWhileTeammateLoads();
+        var third = Clients.Last();
+        var thirdPartyId = JoinBattleFromTheMenu(third, "ctrl-C", mapEventId);
+        AssertPlayersSentIn(3, () => RequestMissionStart(third, mapEventId, thirdPartyId));
+        Server.SimulateMessage(Clients.First().NetPeer, new NetworkMissionEntered("ctrl-A", mapEventId, 0));
+        Server.SimulateMessage(Clients.First().NetPeer, new NetworkMissionLeft("ctrl-A", mapEventId));
         Server.Call(() =>
         {
             var party = Server.GetRegisteredObject<MobileParty>(thirdPartyId).Party;
@@ -426,9 +424,15 @@ public class BattleAbandonmentTests : MissionTestEnvironment
             Server.Resolve<IMessageBroker>().Publish(this, new PartyLeftBattleByDiplomacy(battle, party));
         }, MapEventDisabledMethods);
         Server.PumpGameThread();
+        AssertMissionKeepsTheBattle(mapEventId);
+
+        if (entersFirst)
+            Server.SimulateMessage(third.NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
+        Disconnect(Clients.ElementAt(1));
         AssertBattleInstanceDestroyed(mapEventId);
 
-        Server.SimulateMessage(clients[2].NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
+        if (!entersFirst)
+            Server.SimulateMessage(third.NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
         Assert.True(Server.Resolve<IMissionManager>().TryGetControllers(mapEventId, out var members));
         Assert.Contains("ctrl-C", members);
         AssertBattleInstanceDestroyed(mapEventId);
@@ -477,30 +481,25 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     }
 
     /// <summary>
-    /// #2987: the server can send a player into the same mission twice, and each start that can't open sends its own refusal.
-    /// The refusal of the first one doesn't free the battle while the player still loads the second.
+    /// #2987: the server can send a player into the same mission twice. A refusal doesn't say which start it answers, so the
+    /// battle waits until both run out: the player may still load the other one.
     /// </summary>
     [Fact]
     [Trait("Requirement", "BR-003")]
     [Trait("Requirement", "BR-017")]
-    public void TeammateCannotOpenTheFirstOfTwoStarts_KeepsTheBattleForTheSecond()
+    public void TeammateCannotOpenOneOfTwoStarts_KeepsTheBattleUntilBothRunOut()
     {
         var mapEventId = SendBothPlayersIntoTheMission();
         var clients = Clients.ToArray();
-        PassTime(JoinTimeout / 2);
         var thirdPartyId = JoinBattleFromTheMenu(clients[2], "ctrl-C", mapEventId);
         AssertPlayersSentIn(3, () => RequestMissionStart(clients[2], mapEventId, thirdPartyId));
+
         RefuseToOpen(clients[0], mapEventId);
-        RefuseToOpen(clients[0], mapEventId);
+        RefuseToOpen(clients[1], mapEventId);
         RefuseToOpen(clients[2], mapEventId);
-
-        RefuseToOpen(clients[1], mapEventId);
         AssertMissionKeepsTheBattle(mapEventId);
 
-        PassTime(JoinTimeout / 2);
-        AssertMissionKeepsTheBattle(mapEventId);
-
-        RefuseToOpen(clients[1], mapEventId);
+        PassTime(JoinTimeout);
         AssertBattleInstanceDestroyed(mapEventId);
         AssertMapEventPersistsUnresolved(mapEventId);
     }
@@ -842,6 +841,12 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     {
         serverTime += time;
         Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()));
+    }
+
+    private void Disconnect(EnvironmentInstance client)
+    {
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnected(client.NetPeer, default)));
+        Server.PumpGameThread();
     }
 
     private static void RefuseToOpen(EnvironmentInstance client, string mapEventId)
