@@ -7,6 +7,7 @@ using GameInterface.Services.Armies.Patches;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Start;
 using HarmonyLib;
+using Missions.Messages;
 using Serilog.Events;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
@@ -148,6 +149,44 @@ public partial class PlayerPartyPracticeTests
             Assert.NotNull(member.Party.MapEventSide);
             Assert.Same(leader.Party.MapEventSide, member.Party.MapEventSide);
         });
+    }
+
+    // The other players' mission goes on with the men of an AI party whose army leader left the practice battle.
+    [Fact]
+    public void AiPartyThatLeftAPracticeBattleWithItsLeader_IsNotWoundedInItsNextBattle_ByItsMenInTheOldOne()
+    {
+        var players = CreateBattlePlayers("Practice");
+        var (_, enemyId) = CreateBattlePlayers("Next");
+        var leaderId = CreateConnectedJoiner();
+        AssignDistinctClans(GetPartyBaseId(Server, leaderId), GetPartyBaseId(Server, enemyId));
+        var followerId = AttachAiFollower(leaderId);
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        Server.Call(() => Server.GetRegisteredObject<MobileParty>(followerId).MemberRoster
+            .AddToCounts(Server.GetRegisteredObject<CharacterObject>(troopId), 5));
+        var practiceId = StartPracticeBattle(players);
+        Assert.True(RequestJoin(Clients.First(), practiceId, leaderId, BattleSideEnum.Defender));
+        var practiceStay = FindMapEventParty(followerId);
+        LeaveBattle(leaderId);
+        StartOrdinaryBattle((leaderId, enemyId));
+
+        ReportWounded(practiceStay, troopId);
+        Assert.Equal(0, CountWounded(followerId));
+
+        ReportWounded(FindMapEventParty(followerId), troopId);
+        Assert.Equal(1, CountWounded(followerId));
+    }
+
+    private void ReportWounded(MapEventParty party, string troopId) => Server.Call(() =>
+    {
+        Assert.True(Server.ObjectManager.TryGetId(party, out var partyId));
+        Server.Resolve<IMessageBroker>().Publish(this, new NetworkRequestBattleCasualty(partyId, troopId, wounded: true));
+    });
+
+    private int CountWounded(string partyId)
+    {
+        var wounded = 0;
+        Server.Call(() => wounded = Server.GetRegisteredObject<MobileParty>(partyId).MemberRoster.TotalWounded);
+        return wounded;
     }
 
     // An army the leader leads, and a third player on the first client who is not in it yet.

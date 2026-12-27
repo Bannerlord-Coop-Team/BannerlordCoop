@@ -102,6 +102,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     private readonly IPlayerManager playerManager;
     private readonly IHideoutTroopSelection hideoutSelection;
     private readonly ISiegeKeepRoster keepRoster;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
 
     // Parties already flattened into the ledger (by object-manager id). Per-PARTY, not per-map-event, so a
     // party that joins AFTER the battle started (a mid-battle joiner) gets flattened on demand the next time
@@ -116,13 +117,14 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     private readonly object gate = new object();
 
     public BattleTroopReserveBuilder(IBattleTroopLedger ledger, IObjectManager objectManager, IPlayerManager playerManager,
-        ISiegeKeepRoster keepRoster, IHideoutTroopSelection hideoutSelection = null)
+        ISiegeKeepRoster keepRoster, IPracticeBattleRegistry practiceBattleRegistry, IHideoutTroopSelection hideoutSelection = null)
     {
         this.ledger = ledger;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.hideoutSelection = hideoutSelection;
         this.keepRoster = keepRoster;
+        this.practiceBattleRegistry = practiceBattleRegistry;
     }
 
     public void PrepareMissionReserves(MapEvent mapEvent, MobileParty initiatingParty)
@@ -360,7 +362,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         if (!retainedHealth.TryGetValue(mapEventId, out var parties) ||
             !parties.TryGetValue(party, out var health)) return;
         // Only leaving and joining again gives a party a new MapEventParty, and leaving a practice battle healed it.
-        bool wasHealed = health.RecordedFor != mapEventParty && PracticeBattles.IsPractice(mapEvent);
+        bool wasHealed = health.RecordedFor != mapEventParty && practiceBattleRegistry.IsPractice(mapEvent);
         for (int i = 0; i < entries.Count && !wasHealed; i++)
         {
             var entry = entries[i];

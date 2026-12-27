@@ -55,10 +55,13 @@ internal class BattleCasualtyHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging<MapEventParty>(msg.MapEventPartyId, out var mapEventParty))
                 return;
 
-            var mapEvent = mapEventParty.Party?.MapEventSide?.MapEvent;
-            if (mapEvent == null || mapEvent.IsFinalized)
+            var side = mapEventParty.Party?.MapEventSide;
+            var mapEvent = side?.MapEvent;
+            // The men of an AI party can fight on in a mission after it left that battle, when it may already be in its next
+            // one. It has a new MapEventParty there, so their casualties don't count against it.
+            if (mapEvent == null || mapEvent.IsFinalized || !side.Parties.Contains(mapEventParty))
             {
-                Logger.Information("[BattleSync] Casualty for {Char} in party {Party} dropped: map event is no longer active",
+                Logger.Information("[BattleSync] Casualty for {Char} in party {Party} dropped: its battle is over or it left it",
                     msg.TroopCharacterId, msg.MapEventPartyId);
                 return;
             }

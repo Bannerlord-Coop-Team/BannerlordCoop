@@ -158,6 +158,26 @@ public partial class PlayerPartyPracticeTests
         Assert.Equal(fresh, EnterTheFight(mapEventId, JoinerId));
     }
 
+    [Fact]
+    public void PlayerWhoLeavesAnOrdinaryBattleAndJoinsAgain_StillFightsWithTheHealthOfTheFight()
+    {
+        var players = CreateBattlePlayers("Ordinary");
+        var joinerId = CreateConnectedJoinerAtWarWith(players.ResponderId);
+        SeedHealth(joinerId);
+        var mapEventId = StartOrdinaryBattle(players);
+        var client = Clients.First();
+        Assert.True(RequestJoin(client, mapEventId, joinerId, BattleSideEnum.Attacker));
+        EnterTheFight(mapEventId, JoinerId);
+        var firstStay = FindMapEventParty(joinerId);
+
+        KeepHealthOfTheFight(mapEventId, firstStay);
+        LeaveBattle(joinerId);
+        Assert.True(RequestJoin(client, mapEventId, joinerId, BattleSideEnum.Attacker));
+
+        Assert.NotSame(firstStay, FindMapEventParty(joinerId));
+        Assert.All(EnterTheFight(mapEventId, JoinerId), health => Assert.Equal(HealthOfTheFight, health));
+    }
+
     // A war between the two sides changes nothing for those already fighting: it stays practice to its end.
     [Fact]
     public void WarStartingDuringPractice_LetsItFinishAsPractice_ButNoNewOneStarts()
