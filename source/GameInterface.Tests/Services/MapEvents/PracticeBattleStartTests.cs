@@ -6,6 +6,7 @@ using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Stances;
+using GameInterface.Tests.Bootstrap;
 using Moq;
 using System;
 using TaleWorlds.CampaignSystem;
@@ -28,6 +29,9 @@ public class PracticeBattleStartTests
     private readonly Mock<IMapEventInitializationBarrier> barrier = new();
     private readonly PracticeBattleRegistry registry = new();
     private readonly PracticeBattleHealth health = new(new CoopSessionProvider());
+
+    // For the campaign time in a health record.
+    public PracticeBattleStartTests() => GameBootStrap.Initialize();
 
     [Fact]
     public void Start_IsRefusedByTheOptionsOfItsOwnServer()

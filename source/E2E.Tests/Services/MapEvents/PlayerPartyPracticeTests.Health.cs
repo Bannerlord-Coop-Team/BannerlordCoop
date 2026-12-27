@@ -196,16 +196,15 @@ public partial class PlayerPartyPracticeTests
         AssertHealthEverywhere(Before, troopId, players.ResponderId);
     }
 
-    // The session file is written before the campaign save. When the second one fails, a load can find records of a battle
-    // that the campaign doesn't have, while their parties are in another one. That one is only a practice battle when a
-    // record is from it, and then only the party of that record is healed.
+    // The session file is written before the campaign save. When the second one fails, a load can find newer records: of a
+    // battle that the campaign doesn't have, while their parties are in another one, or of a party that left this battle and
+    // joined it again. Then only the parties whose record fits the campaign are healed.
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public void SessionFileFromAnotherMoment_HealsNobodyWhoseRecordIsFromAnotherBattle(
-        bool isInitiatorsRecordFromThisBattle, bool hasTheOtherBattleTheSameStart)
+    public void SessionFileFromAnotherMoment_HealsOnlyThePartiesWhoseRecordFits(bool doesTheInitiatorsRecordFit, bool isFromAnotherBattle)
     {
         var players = CreateBattlePlayers(HealthPlayers);
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
@@ -218,11 +217,11 @@ public partial class PlayerPartyPracticeTests
             {
                 foreach (var (partyId, record) in file["PracticeBattleData"]!["PartyHealth"]!.AsObject())
                 {
-                    if (isInitiatorsRecordFromThisBattle && partyId == initiatorStringId) continue;
-                    if (hasTheOtherBattleTheSameStart)
+                    if (doesTheInitiatorsRecordFit && partyId == initiatorStringId) continue;
+                    if (isFromAnotherBattle)
                         record!["BattleId"] = "AnotherBattle";
                     else
-                        record!["BattleStartTicks"] = record["BattleStartTicks"]!.GetValue<long>() + 1;
+                        record!["RecordedAtTicks"] = CampaignTime.Now.NumTicks + CampaignTime.Hours(1f).NumTicks;
                 }
             });
         });
@@ -232,11 +231,11 @@ public partial class PlayerPartyPracticeTests
         {
             var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
             Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents();
-            Assert.Equal(isInitiatorsRecordFromThisBattle, PracticeBattles.IsPractice(mapEvent));
+            Assert.Equal(doesTheInitiatorsRecordFit, PracticeBattles.IsPractice(mapEvent));
         }, JoinDisabledMethods);
         TestEnvironment.PumpAndFlush();
 
-        AssertHealthEverywhere(isInitiatorsRecordFromThisBattle ? Before : Beaten, troopId, players.InitiatorId);
+        AssertHealthEverywhere(doesTheInitiatorsRecordFit ? Before : Beaten, troopId, players.InitiatorId);
         AssertHealthEverywhere(Beaten, troopId, players.ResponderId);
         AssertHealthRecords();
     }

@@ -345,42 +345,75 @@ namespace Coop.Tests.Server.Services.Save
             }
         }
 
+        // Written into a file as half a character, which is valid JSON but throws when it is read.
+        private const string BrokenEscape = "BROKENESCAPE";
+
         [Fact]
         public void LoadSession_WithDamagedPracticeHealth_KeepsThePlayersAndTheGoodRows()
         {
-            var saveManager = container.Resolve<ICoopSaveManager>();
             string saveName = NewSaveName();
             var session = NewSession(saveName, new Player("MyPlayer1", "MyHero1", "MyParty1", "MyClan1", "MyCharacter1"));
             session.PracticeBattleData.PartyHealth["Party_1"] = new PartyHealthData("Battle_1", 123, new() { ["Hero_1"] = 80 }, new() { ["Troop_1"] = 2 });
-            session.PracticeBattleData.PartyHealth[saveName + "_nostart"] = new PartyHealthData("Battle_1", 123, new(), new());
+            session.PracticeBattleData.PartyHealth[saveName + "_notime"] = new PartyHealthData("Battle_1", 123, new(), new());
             session.PracticeBattleData.PartyHealth[saveName + "_nobattle"] = new PartyHealthData("Battle_1", 123, new(), new());
+            session.PracticeBattleData.PartyHealth[saveName + "_brokenbattle"] = new PartyHealthData(BrokenEscape, 123, new(), new());
+            session.PracticeBattleData.PartyHealth[saveName + "_brokenneighbour"] = new PartyHealthData("Battle_1", 123, new(), new());
+            session.PracticeBattleData.PartyHealth[BrokenEscape + saveName + "_brokenparty"] = new PartyHealthData("Battle_1", 123, new(), new());
 
+            var (loaded, logs) = LoadDamagedSession(saveName, session, file =>
+            {
+                var records = file["PracticeBattleData"]!["PartyHealth"]!;
+                records["Party_1"]!["HeroHitPoints"]![saveName + "_null"] = null;
+                records["Party_1"]!["HeroHitPoints"]![BrokenEscape + saveName + "_brokenhero"] = 1;
+                records["Party_1"]!["WoundedTroops"]![saveName + "_text"] = "three";
+                records["Party_1"]!["WoundedTroops"]![saveName + "_negative"] = -1;
+                records["Party_1"]!["WoundedTroops"]![BrokenEscape + saveName + "_brokentroop"] = 1;
+                records[saveName + "_empty"] = null;
+                records[saveName + "_notime"]!["RecordedAtTicks"] = null;
+                records[saveName + "_nobattle"]!["BattleId"] = null;
+                records[saveName + "_brokenneighbour"]![BrokenEscape + "LongerThanEveryNameThatIsLookedUp"] = 1;
+            });
+
+            Assert.Equal("MyPlayer1", Assert.Single(loaded!.Players).ControllerId);
+            var (partyId, health) = Assert.Single(loaded.PracticeBattleData.PartyHealth);
+            Assert.Equal("Party_1", partyId);
+            Assert.Equal("Battle_1", health.BattleId);
+            Assert.Equal(123, health.RecordedAtTicks);
+            Assert.Equal(new Dictionary<string, int> { ["Hero_1"] = 80 }, health.HeroHitPoints);
+            Assert.Equal(new Dictionary<string, int> { ["Troop_1"] = 2 }, health.WoundedTroops);
+            foreach (var damaged in new[] { "_null", "_text", "_negative", "_empty", "_notime", "_nobattle",
+                "_brokenbattle", "_brokenneighbour", "_brokenparty", "_brokenhero", "_brokentroop" })
+                Assert.Single(logs, log => log.Contains(saveName + damaged));
+        }
+
+        [Fact]
+        public void LoadSession_WithABrokenNameBesideThePracticeHealth_KeepsThePlayers()
+        {
+            string saveName = NewSaveName();
+            var session = NewSession(saveName, new Player("MyPlayer1", "MyHero1", "MyParty1", "MyClan1", "MyCharacter1"));
+
+            var (loaded, _) = LoadDamagedSession(saveName, session,
+                file => file["PracticeBattleData"]![BrokenEscape + "LongerThanEveryNameThatIsLookedUp"] = 1);
+
+            Assert.Equal("MyPlayer1", Assert.Single(loaded!.Players).ControllerId);
+            Assert.Empty(loaded.PracticeBattleData.PartyHealth);
+        }
+
+        // Saves the session, damages its file and loads it. The logs are the lines that name one of the test's own rows.
+        private (ICoopSession? Loaded, string[] Logs) LoadDamagedSession(string saveName, ICoopSession session, Action<JsonNode> damage)
+        {
+            var saveManager = container.Resolve<ICoopSaveManager>();
             try
             {
                 saveManager.SaveCoopSession(saveName, session);
                 string path = saveManager.DefaultPath + saveName + saveManager.FileType;
                 var file = JsonNode.Parse(File.ReadAllText(path))!;
-                var records = file["PracticeBattleData"]!["PartyHealth"]!;
-                records["Party_1"]!["HeroHitPoints"]![saveName + "_null"] = null;
-                records["Party_1"]!["WoundedTroops"]![saveName + "_text"] = "three";
-                records["Party_1"]!["WoundedTroops"]![saveName + "_negative"] = -1;
-                records[saveName + "_empty"] = null;
-                records[saveName + "_nostart"]!["BattleStartTicks"] = null;
-                records[saveName + "_nobattle"]!["BattleId"] = null;
-                File.WriteAllText(path, file.ToJsonString());
+                damage(file);
+                File.WriteAllText(path, file.ToJsonString().Replace(BrokenEscape, "\\uD800"));
 
                 ICoopSession? loaded = null;
                 var logs = CaptureLogs(saveName + "_", () => loaded = saveManager.LoadCoopSession(saveName));
-
-                Assert.Equal("MyPlayer1", Assert.Single(loaded!.Players).ControllerId);
-                var (partyId, health) = Assert.Single(loaded.PracticeBattleData.PartyHealth);
-                Assert.Equal("Party_1", partyId);
-                Assert.Equal("Battle_1", health.BattleId);
-                Assert.Equal(123, health.BattleStartTicks);
-                Assert.Equal(new Dictionary<string, int> { ["Hero_1"] = 80 }, health.HeroHitPoints);
-                Assert.Equal(new Dictionary<string, int> { ["Troop_1"] = 2 }, health.WoundedTroops);
-                foreach (var damaged in new[] { "_null", "_text", "_negative", "_empty", "_nostart", "_nobattle" })
-                    Assert.Single(logs, log => log.Contains(saveName + damaged));
+                return (loaded, logs);
             }
             finally
             {

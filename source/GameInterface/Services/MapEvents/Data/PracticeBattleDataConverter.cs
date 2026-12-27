@@ -19,22 +19,22 @@ internal sealed class PracticeBattleDataConverter : JsonConverter<PracticeBattle
     {
         using var document = JsonDocument.ParseValue(ref reader);
         var partyHealth = new Dictionary<string, PartyHealthData>();
-        foreach (var party in ReadRows(document.RootElement, nameof(PracticeBattleData.PartyHealth), "session"))
+        ReadRows(document.RootElement, nameof(PracticeBattleData.PartyHealth), "session", party =>
         {
             if (party.Value.ValueKind != JsonValueKind.Object ||
                 !party.Value.TryGetProperty(nameof(PartyHealthData.BattleId), out var battleId) ||
                 battleId.ValueKind != JsonValueKind.String ||
-                !party.Value.TryGetProperty(nameof(PartyHealthData.BattleStartTicks), out var startTicks) ||
-                startTicks.ValueKind != JsonValueKind.Number || !startTicks.TryGetInt64(out var battleStartTicks))
+                !party.Value.TryGetProperty(nameof(PartyHealthData.RecordedAtTicks), out var recordedAt) ||
+                recordedAt.ValueKind != JsonValueKind.Number || !recordedAt.TryGetInt64(out var recordedAtTicks))
             {
-                LogSkipped(nameof(PracticeBattleData.PartyHealth), party.Name, party.ToString());
-                continue;
+                return false;
             }
 
-            partyHealth[party.Name] = new PartyHealthData(battleId.GetString(), battleStartTicks,
+            partyHealth[party.Name] = new PartyHealthData(battleId.GetString(), recordedAtTicks,
                 ReadCounts(party, nameof(PartyHealthData.HeroHitPoints)),
                 ReadCounts(party, nameof(PartyHealthData.WoundedTroops)));
-        }
+            return true;
+        });
 
         return new PracticeBattleData(partyHealth);
     }
@@ -45,31 +45,46 @@ internal sealed class PracticeBattleDataConverter : JsonConverter<PracticeBattle
     private static Dictionary<string, int> ReadCounts(JsonProperty party, string name)
     {
         var counts = new Dictionary<string, int>();
-        foreach (var row in ReadRows(party.Value, name, party.Name))
+        ReadRows(party.Value, name, party.Name, row =>
         {
-            if (row.Value.ValueKind == JsonValueKind.Number && row.Value.TryGetInt32(out var count) && count >= 0)
-            {
-                counts[row.Name] = count;
-            }
-            else
-            {
-                LogSkipped(name, party.Name, row.ToString());
-            }
-        }
+            if (row.Value.ValueKind != JsonValueKind.Number || !row.Value.TryGetInt32(out var count) || count < 0) return false;
+
+            counts[row.Name] = count;
+            return true;
+        });
 
         return counts;
     }
 
-    private static IEnumerable<JsonProperty> ReadRows(JsonElement parent, string name, string owner)
+    private static void ReadRows(JsonElement parent, string name, string owner, Func<JsonProperty, bool> readRow)
     {
-        if (parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var rows) && rows.ValueKind == JsonValueKind.Object)
-            return rows.EnumerateObject();
+        JsonElement rows = default;
+        if (!TryRead(() => parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out rows) && rows.ValueKind == JsonValueKind.Object))
+        {
+            Logger.Warning("The co-op session file has no readable list of practice battle health. List={List}, Owner={Owner}", name, owner);
+            return;
+        }
 
-        Logger.Warning("The co-op session file has no readable list of practice battle health. List={List}, Owner={Owner}", name, owner);
-        return Array.Empty<JsonProperty>();
+        foreach (var row in rows.EnumerateObject())
+        {
+            if (TryRead(() => readRow(row))) continue;
+
+            // The raw text, because the row's name can be what is damaged.
+            Logger.Warning("Skipping damaged practice battle health in the co-op session file. List={List}, Owner={Owner}, Damaged={Damaged}",
+                name, owner, row.ToString());
+        }
     }
 
-    private static void LogSkipped(string listName, string partyId, string damaged)
-        => Logger.Warning("Skipping damaged practice battle health in the co-op session file. List={List}, Party={Party}, Damaged={Damaged}",
-            listName, partyId, damaged);
+    // A broken escape like a lone \uD800 is valid JSON. It only throws when its text or name is read, or when a name beside it is looked up.
+    private static bool TryRead(Func<bool> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
 }

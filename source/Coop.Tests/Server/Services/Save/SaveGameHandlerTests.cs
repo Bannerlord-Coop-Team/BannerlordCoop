@@ -255,7 +255,7 @@ public class SaveGameHandlerTests
         var (partyId, health) = Assert.Single(session.PracticeBattleData.PartyHealth);
         Assert.Equal(LivePartyId, partyId);
         Assert.Equal("Battle_1", health.BattleId);
-        Assert.Equal(123, health.BattleStartTicks);
+        Assert.Equal(123, health.RecordedAtTicks);
         Assert.Equal(40, health.HeroHitPoints[LiveHeroId]);
         Assert.Equal(2, health.WoundedTroops["Troop_1"]);
     }

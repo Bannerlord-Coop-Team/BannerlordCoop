@@ -16,22 +16,23 @@ public class PracticeBattleData
     }
 }
 
-/// <summary>One party's hit points by hero StringId and wounded counts by troop StringId, and which battle it is from.</summary>
+/// <summary>One party's hit points by hero StringId and wounded counts by troop StringId, from when it joined the battle.</summary>
 public class PartyHealthData
 {
-    /// <summary>
-    /// The battle's StringId. With the start it tells the battle apart from others in a campaign save that is from another
-    /// moment than this record. The id alone can repeat after a restart, and the start while the campaign time stands still.
-    /// </summary>
+    /// <summary>The battle's StringId.</summary>
     public string BattleId { get; }
-    public long BattleStartTicks { get; }
+    /// <summary>
+    /// The campaign time of this record. After a save that broke off, the campaign can be older than the record. The party
+    /// is then in another battle there, or in this one from an earlier visit.
+    /// </summary>
+    public long RecordedAtTicks { get; }
     public Dictionary<string, int> HeroHitPoints { get; }
     public Dictionary<string, int> WoundedTroops { get; }
 
-    public PartyHealthData(string battleId, long battleStartTicks, Dictionary<string, int> heroHitPoints, Dictionary<string, int> woundedTroops)
+    public PartyHealthData(string battleId, long recordedAtTicks, Dictionary<string, int> heroHitPoints, Dictionary<string, int> woundedTroops)
     {
         BattleId = battleId;
-        BattleStartTicks = battleStartTicks;
+        RecordedAtTicks = recordedAtTicks;
         HeroHitPoints = heroHitPoints;
         WoundedTroops = woundedTroops;
     }
