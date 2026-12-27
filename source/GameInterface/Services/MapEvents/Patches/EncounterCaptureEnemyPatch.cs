@@ -21,8 +21,6 @@ internal class EncounterCaptureEnemyPatch
     {
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
 
-        // Don't check IsOpen() here: a winner who waits for the server's results already has a BattleState, and this click may
-        // be what ends the battle.
         var mapEvent = PlayerEncounter.Battle;
         if (mapEvent == null || mapEvent.IsFinalized)
         {

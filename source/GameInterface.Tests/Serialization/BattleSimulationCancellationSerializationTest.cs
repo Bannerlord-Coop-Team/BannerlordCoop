@@ -7,11 +7,11 @@ namespace GameInterface.Tests.Serialization;
 
 public class BattleSimulationCancellationSerializationTest
 {
-    // Ensures the cancellation message keeps its fields after serialization.
+    // Ensures the cancellation message keeps its MapEventId after serialization.
     [Fact]
     public void NetworkCancelBattleSimulation_RoundTrips()
     {
-        var original = new NetworkCancelBattleSimulation("mapEvent_1", startTimedOut: true);
+        var original = new NetworkCancelBattleSimulation("mapEvent_1");
 
         using var stream = new MemoryStream();
         Serializer.Serialize(stream, original);
@@ -20,7 +20,6 @@ public class BattleSimulationCancellationSerializationTest
         var copy = Serializer.Deserialize<NetworkCancelBattleSimulation>(stream);
 
         Assert.Equal(original.MapEventId, copy.MapEventId);
-        Assert.True(copy.StartTimedOut);
     }
 
     [Fact]

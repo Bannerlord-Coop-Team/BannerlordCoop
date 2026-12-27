@@ -263,7 +263,10 @@ public class StalledMapEventTests : MapEventTestBase
             using (new AllowedThread())
             {
                 if (woundDefenders)
-                    ReplaceWithWoundedRegulars(defender.Party, Server.GetRegisteredObject<CharacterObject>(troopId), TroopCount);
+                {
+                    defender.MemberRoster.Clear();
+                    defender.MemberRoster.AddToCounts(Server.GetRegisteredObject<CharacterObject>(troopId), TroopCount, woundedCount: TroopCount);
+                }
 
                 if (battleType.HasValue)
                 {

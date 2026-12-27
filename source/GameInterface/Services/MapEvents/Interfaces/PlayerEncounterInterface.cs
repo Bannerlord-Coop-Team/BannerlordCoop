@@ -12,7 +12,6 @@ using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.Core;
 
 namespace GameInterface.Services.MapEvents.Interfaces;
 
@@ -30,14 +29,8 @@ public interface IPlayerEncounterInterface : IGameAbstraction
     /// </summary>
     public bool TryCompleteEncounterMeeting(out string failure);
 
-    /// <summary>[Game thread] Whether the player's encounter is about this battle.</summary>
-    public bool IsCurrentBattle(MapEvent mapEvent);
-
     /// <summary>[Game thread] Opens the owner's encounter meeting for a replicated map event.</summary>
     public void OpenEncounterMeeting(MapEvent battle, PartyBase otherParty);
-
-    /// <summary>[Game thread] Gives this client the encounter of a battle the server put its party in, unless it has it already.</summary>
-    public void InitializePlayerEncounter(MapEvent battle);
 }
 
 /// <summary>Runs vanilla <see cref="PlayerEncounter"/> steps on this machine for the co-op encounter flow.</summary>
@@ -54,8 +47,6 @@ public class PlayerEncounterInterface : IPlayerEncounterInterface
     {
         this.siegeEventInterface = siegeEventInterface;
     }
-
-    public bool IsCurrentBattle(MapEvent mapEvent) => PlayerEncounter.Battle == mapEvent;
 
     public void UpdateInternalAfterBattle(PlayerEncounter playerEncounter)
     {
@@ -157,31 +148,6 @@ public class PlayerEncounterInterface : IPlayerEncounterInterface
 
         Campaign.Current.ConversationManager.EndConversation();
         return true;
-    }
-
-    public void InitializePlayerEncounter(MapEvent battle)
-    {
-        if (PlayerEncounter.Battle == battle)
-            return;
-
-        PlayerEncounter.Start();
-        var encounter = PlayerEncounter.Current;
-        var playerSide = battle.PlayerSide;
-        var opponentSide = playerSide.GetOppositeSide();
-        var opponentParty = playerSide == BattleSideEnum.Attacker
-            ? battle.DefenderSide.LeaderParty
-            : battle.AttackerSide.LeaderParty;
-
-        // The server already assigned map-event membership; restore this client's joined-battle context.
-        encounter._attackerParty = playerSide == BattleSideEnum.Attacker ? PartyBase.MainParty : opponentParty;
-        encounter._defenderParty = playerSide == BattleSideEnum.Defender ? PartyBase.MainParty : opponentParty;
-        encounter._encounteredParty = opponentParty;
-        encounter._mapEvent = battle;
-        encounter.PlayerSide = playerSide;
-        encounter.OpponentSide = opponentSide;
-        encounter.EncounterSettlementAux = battle.MapEventSettlement;
-        encounter.PlayerPartyInitialStrength = PartyBase.MainParty.CalculateCurrentStrength();
-        encounter.IsJoinedBattle = true;
     }
 
     public void OpenEncounterMeeting(MapEvent battle, PartyBase otherParty)

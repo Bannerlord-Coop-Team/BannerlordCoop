@@ -1,4 +1,5 @@
-﻿using E2E.Tests.Environment.Instance;
+﻿using Common.Util;
+using E2E.Tests.Environment.Instance;
 using Moq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameMenus;
@@ -89,7 +90,11 @@ public class EncounterMenuRebuildTests : MapEventTestBase
             starter.AddGameMenuOption("encounter", AttackOption, "Attack!", _ => CountAttackCondition(), _ => { });
             starter.AddGameMenuOption("encounter", LeaveOption, "Leave...", _ => true, _ => { });
 
-            PushMapState(openMenuId: "encounter", handler);
+            var state = Game.Current.GameStateManager.CreateState<MapState>();
+            state._menuContext = ObjectHelper.SkipConstructor<MenuContext>();
+            state._menuContext.GameMenu = Campaign.Current.GameMenuManager.GetGameMenu("encounter");
+            state._menuContext.Handler = handler;
+            Game.Current.GameStateManager._gameStates.Add(state);
         });
     }
 

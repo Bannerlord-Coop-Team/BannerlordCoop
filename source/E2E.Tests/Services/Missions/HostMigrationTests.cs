@@ -138,7 +138,7 @@ public class HostMigrationTests : MissionTestEnvironment
 
         // Model the retreat transition: the mission mode is still recorded, but this harness's main party and
         // PlayerEncounter do not point at the event while the unclaimed update arrives.
-        client.Call(() => client.Resolve<IBattleModeRegistry>().Begin(mapEventId, BattleStartMode.Mission));
+        client.Call(() => BattleModeRegistry.Begin(mapEventId, BattleStartMode.Mission));
 
         Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId)));
         Server.NetworkSentMessages.Clear();
@@ -148,7 +148,7 @@ public class HostMigrationTests : MissionTestEnvironment
         var modeChange = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>());
         Assert.Equal(mapEventId, modeChange.MapEventId);
         Assert.Equal((int)BattleStartMode.Unclaimed, modeChange.Mode);
-        client.Call(() => Assert.False(client.Resolve<IBattleModeRegistry>().IsMission(mapEventId)));
+        client.Call(() => Assert.False(BattleModeRegistry.IsMission(mapEventId)));
 
         Server.Call(() =>
         {

@@ -24,6 +24,7 @@ using TaleWorlds.CampaignSystem.Naval;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
+using TaleWorlds.ObjectSystem;
 using TaleWorlds.MountAndBlade;
 using Xunit;
 using Xunit.Abstractions;
@@ -259,7 +260,15 @@ public class BattleResultDistributionTests : MapEventTestBase
         // Distinct prisoners for each winner — the loot content the result messages carry.
         var troopForP1 = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var troopForP2 = TestEnvironment.CreateRegisteredObject<CharacterObject>();
-        var lootItemId = BattleLootStaging.CreateLootItem(TestEnvironment);
+        var lootItemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
+        foreach (var instance in Clients.Prepend(Server))
+            instance.Call(() =>
+            {
+                Assert.True(instance.ObjectManager.TryGetObject<ItemObject>(lootItemId, out var item));
+                item.StringId = "hideout_result_loot";
+                // Loot packets resolve authored items through the native catalog, as a loaded campaign does.
+                MBObjectManager.Instance.RegisterObject(item);
+            });
 
         // Each winner sits in its own post-battle encounter to receive its loot.
         SetMockPlayerEncounter(Clients.First(), mapEventId: ctx.MapEventId);

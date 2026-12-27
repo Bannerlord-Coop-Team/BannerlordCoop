@@ -1,9 +1,13 @@
 ﻿using Common;
+using Common.Network;
 using Common.Tests.Utils;
 using Common.Util;
 using Coop.Core.Server.Services.Instances;
+using Coop.Core.Server.Services.Instances.Handlers;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
@@ -40,7 +44,7 @@ public class ServerBattleCompletionHandlerRecoveryTests : IDisposable
     private readonly Mock<IBattleHostRegistry> hostRegistry = new();
     private readonly Mock<IBattleCompletionTracker> completionTracker = new();
     private readonly MissionManager missionManager;
-    private readonly BattleCompletionHandlers handlers;
+    private readonly ServerBattleCompletionHandler handler;
     private readonly NetPeer peer;
 
     public ServerBattleCompletionHandlerRecoveryTests()
@@ -87,11 +91,20 @@ public class ServerBattleCompletionHandlerRecoveryTests : IDisposable
                 return true;
             });
 
-        handlers = new BattleCompletionHandlers(broker, missionManager, playerManager.Object, hostRegistry.Object,
-            completionTracker.Object, objectManager.Object);
+        handler = new ServerBattleCompletionHandler(
+            broker,
+            Mock.Of<INetwork>(),
+            missionManager,
+            objectManager.Object,
+            playerManager.Object,
+            hostRegistry.Object,
+            completionTracker.Object,
+            Mock.Of<IBattleTroopReserveBuilder>(),
+            Mock.Of<IStalledMapEventResolver>(),
+            Mock.Of<IServerMapEventFinalizer>());
     }
 
-    public void Dispose() => handlers.Dispose();
+    public void Dispose() => handler.Dispose();
 
     // The handler marshals its work onto the game thread, which this assembly's pump runs. A blocking
     // no-op queued behind that work returns once the work itself has run.

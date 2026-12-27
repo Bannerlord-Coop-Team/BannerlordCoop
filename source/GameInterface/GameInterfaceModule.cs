@@ -196,9 +196,6 @@ public class GameInterfaceModule : Module
         builder.RegisterType<ControllerIdProvider>().As<IControllerIdProvider>().SingleInstance();
         builder.RegisterType<TimeControlModeConverter>().As<ITimeControlModeConverter>().SingleInstance();
         builder.RegisterType<OrderAttackRule>().As<IOrderAttackRule>().InstancePerDependency();
-        builder.RegisterType<BattleConclusionRule>().As<IBattleConclusionRule>().InstancePerDependency();
-        builder.RegisterType<CaptureEnemyRule>().As<ICaptureEnemyRule>().InstancePerDependency();
-        builder.RegisterType<EmptyFieldBattleRule>().As<IEmptyFieldBattleRule>().InstancePerDependency();
         builder.RegisterType<RomanceRetryHistory>().As<IRomanceRetryHistory>().SingleInstance();
         builder.RegisterType<RomanceRetryCooldown>().As<IRomanceRetryCooldown>().InstancePerDependency();
         builder.RegisterType<Services.Crime.CrimeRatingService>().As<Services.Crime.ICrimeRatingService>().InstancePerDependency();
@@ -267,11 +264,6 @@ public class GameInterfaceModule : Module
         builder.RegisterType<ConversationRestartContextTracker>().As<IConversationRestartContextTracker>().SingleInstance();
         builder.RegisterType<BattleHostRegistry>().As<IBattleHostRegistry>().SingleInstance();
         builder.RegisterType<BattleHostRetentionPolicy>().As<IBattleHostRetentionPolicy>().InstancePerDependency();
-        builder.RegisterType<BattleMissionClaim>().As<IBattleMissionClaim>().InstancePerDependency();
-        builder.RegisterType<BattleConcluder>().As<IBattleConcluder>().InstancePerDependency();
-        builder.RegisterType<BattleModeRegistry>().As<IBattleModeRegistry>().InstancePerLifetimeScope();
-        builder.RegisterType<BattleMissionStartBuilder>().As<IBattleMissionStartBuilder>().SingleInstance();
-        builder.RegisterType<BattleJoinReservations>().As<IBattleJoinReservations>().InstancePerDependency();
         // The handler keeps which map events it finalized, so the service is that same instance.
         builder.Register(context => context.Resolve<BattleFinalizeHandler>()).As<IServerMapEventFinalizer>();
         if (ModInformation.IsNavalEnabled)

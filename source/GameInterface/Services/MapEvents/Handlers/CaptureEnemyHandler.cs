@@ -4,16 +4,18 @@ using Common.Network;
 using Coop.Api.Messaging;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.MapEvents.Extensions;
-using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Participation;
+using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using LiteNetLib;
 using Serilog;
-using System;
+using System.Linq;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Core;
 using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents.Handlers;
@@ -26,42 +28,33 @@ internal class CaptureEnemyHandler : IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<CaptureEnemyHandler>();
     private static readonly TextObject EnemyCanFightText = new("{=str_coop_encounter_enemy_can_fight}The enemy can still fight.");
-    private static readonly TextObject WinNotWrittenText = new("{=str_coop_encounter_capture_failed}The server could not end the battle. Try again.");
 
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
-    private readonly ICaptureEnemyRule captureEnemyRule;
+    private readonly IBattleHostRegistry hostRegistry;
     private readonly IRetreatedMapEventPartyTracker retreatedPartyTracker;
-    private readonly IBattleConcluder battleConcluder;
-    private readonly IPlayerEncounterInterface playerEncounterInterface;
-    private readonly IEncounterMenuConditionRefresher menuRefresher;
 
     public CaptureEnemyHandler(
         IMessageBroker messageBroker,
         INetwork network,
         IObjectManager objectManager,
         IPlayerManager playerManager,
-        ICaptureEnemyRule captureEnemyRule,
-        IRetreatedMapEventPartyTracker retreatedPartyTracker,
-        IBattleConcluder battleConcluder,
-        IPlayerEncounterInterface playerEncounterInterface,
-        IEncounterMenuConditionRefresher menuRefresher)
+        IBattleHostRegistry hostRegistry,
+        IRetreatedMapEventPartyTracker retreatedPartyTracker)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
-        this.captureEnemyRule = captureEnemyRule;
+        this.hostRegistry = hostRegistry;
         this.retreatedPartyTracker = retreatedPartyTracker;
-        this.battleConcluder = battleConcluder;
-        this.playerEncounterInterface = playerEncounterInterface;
-        this.menuRefresher = menuRefresher;
 
         messageBroker.Subscribe<CaptureEnemyAttempted>(Handle_CaptureEnemyAttempted);
         messageBroker.Subscribe<NetworkRequestCaptureEnemy>(Handle_NetworkRequestCaptureEnemy);
         messageBroker.Subscribe<NetworkCaptureEnemyDenied>(Handle_NetworkCaptureEnemyDenied);
+        messageBroker.Subscribe<NetworkEnemyCaptured>(Handle_NetworkEnemyCaptured);
     }
 
     public void Dispose()
@@ -69,6 +62,7 @@ internal class CaptureEnemyHandler : IHandler
         messageBroker.Unsubscribe<CaptureEnemyAttempted>(Handle_CaptureEnemyAttempted);
         messageBroker.Unsubscribe<NetworkRequestCaptureEnemy>(Handle_NetworkRequestCaptureEnemy);
         messageBroker.Unsubscribe<NetworkCaptureEnemyDenied>(Handle_NetworkCaptureEnemyDenied);
+        messageBroker.Unsubscribe<NetworkEnemyCaptured>(Handle_NetworkEnemyCaptured);
     }
 
     private void Handle_CaptureEnemyAttempted(MessagePayload<CaptureEnemyAttempted> payload)
@@ -96,31 +90,46 @@ internal class CaptureEnemyHandler : IHandler
 
         if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party)) return;
 
-        // A second click can arrive after the first one ended the battle.
-        if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
+        // A second click, or a battle that ended while the request travelled, needs no answer: the encounter closes with it.
+        if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent) || !mapEvent.IsOpen() || party.MapEvent != mapEvent)
         {
-            Logger.Debug("Ignoring capture the enemy from {PartyId}: battle {MapEventId} is gone", player.MobilePartyId, mapEventId);
+            Logger.Debug("Ignoring capture the enemy from {PartyId}: not in open battle {MapEventId}", player.MobilePartyId, mapEventId);
             return;
         }
 
-        var decision = captureEnemyRule.Evaluate(mapEvent, mapEventId, party.Party, out var reason);
-        Logger.Information("Capture the enemy in {MapEventId} by {PartyId}: {Decision}", mapEventId, player.MobilePartyId, decision);
-        switch (decision)
+        bool enemyCanFight = party.Party.MapEventSide.OtherSide.Parties.Any(enemy => CanFight(enemy.Party));
+        if (enemyCanFight || ServerBattleModeArbiter.IsClaimed(mapEventId))
         {
-            case BattleConclusionDecision.Deny:
-                network.Send(peer, new NetworkCaptureEnemyDenied(mapEventId, reason));
-                break;
-            case BattleConclusionDecision.Conclude:
-                // The player takes the win here, so an earlier mission retreat must not cost them the prisoners and the loot.
-                bool hadRetreated = retreatedPartyTracker.IsRetreated(mapEvent, party.Party);
-                retreatedPartyTracker.ClearRetreat(mapEvent, party.Party);
-                if (battleConcluder.TryConclude(mapEventId, party.Party.Side.ToVictoryState(), hostEpoch: null)) break;
-
-                // The battle is still open. A teammate's later win must not count the retreat as taken back.
-                if (hadRetreated) retreatedPartyTracker.MarkRetreated(mapEvent, party.Party);
-                network.Send(peer, new NetworkCaptureEnemyDenied(mapEventId, BattleConclusionDeniedReason.WinNotWritten));
-                break;
+            Logger.Information("Denied capture the enemy in {MapEventId} to {PartyId}: enemy can fight = {EnemyCanFight}",
+                mapEventId, player.MobilePartyId, enemyCanFight);
+            network.Send(peer, new NetworkCaptureEnemyDenied(mapEventId, enemyCanFight));
+            return;
         }
+
+        var victory = party.Party.Side == BattleSideEnum.Attacker ? BattleState.AttackerVictory : BattleState.DefenderVictory;
+        // The player takes the win here, so an earlier mission retreat must not cost them the prisoners and the loot.
+        retreatedPartyTracker.MarkReentered(mapEvent, party.Party);
+        network.SendAll(new NetworkEnemyCaptured(mapEventId));
+        messageBroker.Publish(this, new AuthoritativeBattleConclusionRequested(
+            mapEventId, victory, hostRegistry.CurrentEpochOrZero(mapEventId)));
+    }
+
+    // The opposite of what vanilla's EncounterCaptureEnemyCondition asks of every enemy party.
+    private static bool CanFight(PartyBase party)
+    {
+        if (party.IsSettlement) return true;
+
+        return party.NumberOfHealthyMembers > 0 && !party.MobileParty.IsInRaftState;
+    }
+
+    private void Handle_NetworkEnemyCaptured(MessagePayload<NetworkEnemyCaptured> payload)
+    {
+        var mapEventId = payload.What.MapEventId;
+        GameThread.RunSafe(() =>
+        {
+            if (objectManager.TryGetObjectWithLogging<MapEvent>(mapEventId, out var mapEvent))
+                StagedBattleResultUpdatePatch.HoldCapturedBattle(mapEvent);
+        }, context: nameof(Handle_NetworkEnemyCaptured));
     }
 
     private void Handle_NetworkCaptureEnemyDenied(MessagePayload<NetworkCaptureEnemyDenied> payload)
@@ -129,23 +138,14 @@ internal class CaptureEnemyHandler : IHandler
         GameThread.RunSafe(() =>
         {
             // The player can leave the battle before the answer arrives.
-            if (!objectManager.TryGetObject<MapEvent>(denied.MapEventId, out var mapEvent) ||
-                !playerEncounterInterface.IsCurrentBattle(mapEvent))
+            if (!objectManager.TryGetObject<MapEvent>(denied.MapEventId, out var mapEvent) || PlayerEncounter.Battle != mapEvent)
             {
                 Logger.Debug("Ignoring the denied capture in {MapEventId}: the player is no longer in that battle", denied.MapEventId);
                 return;
             }
 
-            messageBroker.Publish(this, new ShowLocalizedInformation(GetText(denied.Reason)));
-            menuRefresher.RefreshForMapEvent(mapEvent);
+            messageBroker.Publish(this, new ShowLocalizedInformation(
+                denied.EnemyCanFight ? EnemyCanFightText : BattleModeEncounterOptionsPatch.MissionUnderwayTooltip));
         }, context: nameof(Handle_NetworkCaptureEnemyDenied));
     }
-
-    private static TextObject GetText(BattleConclusionDeniedReason reason) => reason switch
-    {
-        BattleConclusionDeniedReason.EnemyCanFight => EnemyCanFightText,
-        BattleConclusionDeniedReason.BattleUnderway => BattleModeRegistry.MissionUnderwayText,
-        BattleConclusionDeniedReason.WinNotWritten => WinNotWrittenText,
-        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, null)
-    };
 }

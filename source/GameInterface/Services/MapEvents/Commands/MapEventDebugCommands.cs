@@ -3446,13 +3446,10 @@ public class MapEventDebugCommands
             {
                 if (ModInformation.IsServer && ServerBattleModeArbiter.TryGetMode(mapEventId, out var serverMode))
                     mode = serverMode.ToString();
-                else if (ContainerProvider.TryResolve<IBattleModeRegistry>(out var battleModeRegistry))
-                {
-                    if (battleModeRegistry.IsMission(mapEventId))
-                        mode = BattleStartMode.Mission.ToString();
-                    else if (battleModeRegistry.IsSimulation(mapEventId))
-                        mode = BattleStartMode.Simulation.ToString();
-                }
+                else if (BattleModeRegistry.IsMission(mapEventId))
+                    mode = BattleStartMode.Mission.ToString();
+                else if (BattleModeRegistry.IsSimulation(mapEventId))
+                    mode = BattleStartMode.Simulation.ToString();
             }
 
             var missionActive = ModInformation.IsServer

@@ -7,7 +7,6 @@ using GameInterface.Configuration;
 using GameInterface.Policies;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEventParties.Messages;
-using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -221,7 +220,12 @@ internal class MapEventPatches
         if (ModInformation.IsServer || CallOriginalPolicy.IsOriginalAllowed())
             return true;
 
-        var state = winner.ToVictoryState();
+        var state = winner switch
+        {
+            BattleSideEnum.Attacker => BattleState.AttackerVictory,
+            BattleSideEnum.Defender => BattleState.DefenderVictory,
+            _ => BattleState.None
+        };
 
         // Skip unchanged client writes before the managed setter reports them.
         if (state == __instance.BattleState) return false;

@@ -53,7 +53,6 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
     private readonly ISettlementInterface settlementInterface;
-    private readonly IBattleConclusionRule conclusionRule;
     private readonly ConcurrentDictionary<string, MapEventStartApproval> approvedMapEventStarts = new ConcurrentDictionary<string, MapEventStartApproval>();
     private readonly ConcurrentDictionary<string, bool> pendingHostileActionSettlements = new ConcurrentDictionary<string, bool>();
     private readonly ConcurrentDictionary<string, CampaignTime> forceActionCooldowns = new ConcurrentDictionary<string, CampaignTime>();
@@ -64,15 +63,13 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     public VillageHostileActionInterface(
         IMessageBroker messageBroker,
         IObjectManager objectManager,
-        ISettlementInterface settlementInterface,
-        IBattleConclusionRule conclusionRule)
+        ISettlementInterface settlementInterface)
     {
         if (messageBroker == null) throw new ArgumentNullException(nameof(messageBroker));
         if (objectManager == null) throw new ArgumentNullException(nameof(objectManager));
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.settlementInterface = settlementInterface;
-        this.conclusionRule = conclusionRule;
     }
 
     public void Dispose()
@@ -343,35 +340,41 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     /// <summary>Vanilla's no-resist consequences return to the village menu before the loot screen.</summary>
     public void ReturnToVillageMenu() => GameMenu.SwitchToMenu("village");
 
-    public BattleConclusionDecision EvaluateUndefendedForceActionConclusion(MapEvent mapEvent, PartyBase requesterParty)
+    public ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(MapEvent mapEvent, PartyBase requesterParty)
     {
         if (!objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId))
-            return BattleConclusionDecision.Ignore;
+            return ForceActionConclusionDecision.Ignore;
+
+        if (!mapEvent.IsOpen())
+        {
+            Logger.Debug("Ignoring force-action Continue for closed battle {MapEventId} ({BattleState})", mapEventId, mapEvent.BattleState);
+            return ForceActionConclusionDecision.Ignore;
+        }
 
         // A joiner who picked Help Attackers can also reach Continue, so any attacking party may conclude.
         bool requesterIsAttacker = mapEvent.AttackerSide.Parties
             .Any(party => party.Party == requesterParty);
         if (!requesterIsAttacker)
         {
-            Logger.Information("Ignoring force-action Continue from {PartyId}: outside attacker side of battle {MapEventId} ({BattleState})",
-                requesterParty.Id, mapEventId, mapEvent.BattleState);
-            return BattleConclusionDecision.Ignore;
+            Logger.Information("Ignoring force-action Continue from {PartyId}: outside attacker side of battle {MapEventId}", requesterParty.Id, mapEventId);
+            return ForceActionConclusionDecision.Ignore;
         }
 
-        var decision = conclusionRule.Evaluate(mapEvent, mapEventId, requesterParty,
-            canEnemyFight: () => mapEvent.HasDefenderTroops(), out var reason);
-        if (decision == BattleConclusionDecision.Deny)
+        if (mapEvent.HasDefenderTroops())
         {
-            Logger.Information("Denied force-action Continue for {MapEventId} from party {PartyId}: {Reason}",
-                mapEventId, requesterParty.Id, reason);
-        }
-        else if (decision == BattleConclusionDecision.Ignore)
-        {
-            Logger.Debug("Ignoring force-action Continue from {PartyId}: battle {MapEventId} ({BattleState}) is closed or the party left it",
-                requesterParty.Id, mapEventId, mapEvent.BattleState);
+            Logger.Information("Denied force-action Continue for {MapEventId} from party {PartyId}: healthy defenders remain",
+                mapEventId, requesterParty.Id);
+            return ForceActionConclusionDecision.Deny;
         }
 
-        return decision;
+        if (ServerBattleModeArbiter.IsClaimed(mapEventId))
+        {
+            Logger.Information("Denied force-action Continue for {MapEventId} from party {PartyId}: a battle mode already claimed it",
+                mapEventId, requesterParty.Id);
+            return ForceActionConclusionDecision.Deny;
+        }
+
+        return ForceActionConclusionDecision.Conclude;
     }
 
     public void ApplyForceActionOutcome(MapEvent mapEvent, VillageHostileAction action)

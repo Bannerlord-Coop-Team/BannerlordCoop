@@ -6,10 +6,12 @@ using GameInterface.Services.MapEvents.Initialization;
 using HarmonyLib;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
@@ -25,7 +27,7 @@ namespace E2E.Tests.Services.MapEvents;
 /// surrender, even while its side still counts healthy troops elsewhere (the client-side lag that natively hides
 /// the option and soft-locks the player: attack is blocked by the wound, send-troops by the mode claim, get-away
 /// by its troop cost, and a defender has no plain leave).</item>
-/// <item>While a live mission or an auto-resolve simulation owns the event (<see cref="IBattleModeRegistry"/>),
+/// <item>While a live mission or an auto-resolve simulation owns the event (<see cref="BattleModeRegistry"/>),
 /// the option is shown but refused, and the claim's release restores it — one player's surrender must not
 /// conclude a battle other players are resolving (BR-001's exclusivity extended to surrender; the authoritative
 /// server backstop is covered by <c>BattleSurrenderTests</c>).</item>
@@ -95,11 +97,18 @@ public class EncounterSurrenderOptionTests : MapEventTestBase
                 PartyBase.MainParty.NumberOfHealthyMembers,
                 MobileParty.MainParty.MapEvent.DefenderSide.TroopCount);
 
-            client.Resolve<IBattleModeRegistry>().Begin(ctx.MapEventId, BattleStartMode.Mission);
-            var (shown, args) = InvokeSurrenderCondition();
+            BattleModeRegistry.Begin(ctx.MapEventId, BattleStartMode.Mission);
+            try
+            {
+                var (shown, args) = InvokeSurrenderCondition();
 
-            Assert.True(shown);
-            Assert.False(args.IsEnabled, "surrender must be refused while a mission resolves the event");
+                Assert.True(shown);
+                Assert.False(args.IsEnabled, "surrender must be refused while a mission resolves the event");
+            }
+            finally
+            {
+                BattleModeRegistry.End();
+            }
         }, MapEventDisabledMethods);
     }
 
@@ -175,11 +184,21 @@ public class EncounterSurrenderOptionTests : MapEventTestBase
                     PlayerEncounter.Init();
             });
             starter.AddGameMenuOption("encounter", "leave_soldiers_behind", "Leave soldiers behind",
-                _ => InvokeEncounterCondition("game_menu_encounter_leave_your_soldiers_behind_on_condition").shown,
+                _ => InvokeEncounterCondition("game_menu_encounter_leave_your_soldiers_behind_on_condition"),
                 _ => { });
 
-            PushMapState(openMenuId: "encounter");
+            var state = Game.Current.GameStateManager.CreateState<MapState>();
+            state._menuContext = ObjectHelper.SkipConstructor<MenuContext>();
+            state._menuContext.GameMenu = Campaign.Current.GameMenuManager.GetGameMenu("encounter");
+            Game.Current.GameStateManager._gameStates.Add(state);
         });
+    }
+
+    private static bool InvokeEncounterCondition(string conditionName)
+    {
+        var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), conditionName);
+        Assert.NotNull(method);
+        return (bool)method.Invoke(new EncounterGameMenuBehavior(), new object[] { new MenuCallbackArgs((MenuContext)null, null) });
     }
 
     /// <summary>
@@ -286,11 +305,18 @@ public class EncounterSurrenderOptionTests : MapEventTestBase
 
         client.Call(() =>
         {
-            client.Resolve<IBattleModeRegistry>().Begin(ctx.MapEventId, BattleStartMode.Mission);
-            var (shown, args) = InvokeOrderAttackCondition();
+            BattleModeRegistry.Begin(ctx.MapEventId, BattleStartMode.Mission);
+            try
+            {
+                var (shown, args) = InvokeOrderAttackCondition();
 
-            Assert.True(shown);
-            Assert.False(args.IsEnabled);
+                Assert.True(shown);
+                Assert.False(args.IsEnabled);
+            }
+            finally
+            {
+                BattleModeRegistry.End();
+            }
         }, MapEventDisabledMethods);
     }
 
@@ -304,15 +330,20 @@ public class EncounterSurrenderOptionTests : MapEventTestBase
 
         client.Call(() =>
         {
-            var battleModes = client.Resolve<IBattleModeRegistry>();
-            battleModes.Begin(ctx.MapEventId, mode);
-            var (shown, args) = InvokeSurrenderCondition();
+            BattleModeRegistry.Begin(ctx.MapEventId, mode);
+            try
+            {
+                var (shown, args) = InvokeSurrenderCondition();
 
-            Assert.True(shown);
-            Assert.False(args.IsEnabled, $"surrender must be refused while a {mode} resolves the event");
-            Assert.NotNull(args.Tooltip);
+                Assert.True(shown);
+                Assert.False(args.IsEnabled, $"surrender must be refused while a {mode} resolves the event");
+                Assert.NotNull(args.Tooltip);
+            }
+            finally
+            {
+                BattleModeRegistry.End();
+            }
 
-            battleModes.End();
             // The released claim restores the option — the live path is NetworkBattleModeSet → Unclaimed.
             var (shownAfter, argsAfter) = InvokeSurrenderCondition();
 
@@ -323,11 +354,29 @@ public class EncounterSurrenderOptionTests : MapEventTestBase
 
     /// <summary>Runs the real (Harmony-patched) surrender menu condition in the calling instance's scope.</summary>
     private static (bool shown, MenuCallbackArgs args) InvokeSurrenderCondition()
-        => InvokeEncounterCondition("game_menu_encounter_surrender_on_condition");
+    {
+        var behavior = new EncounterGameMenuBehavior();
+        var args = new MenuCallbackArgs((MenuContext)null, null);
+
+        var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), "game_menu_encounter_surrender_on_condition");
+        Assert.NotNull(method);
+
+        var shown = (bool)method.Invoke(behavior, new object[] { args });
+        return (shown, args);
+    }
 
     /// <summary>Runs the real (Harmony-patched) order-attack menu condition in the calling instance's scope.</summary>
     private static (bool shown, MenuCallbackArgs args) InvokeOrderAttackCondition()
-        => InvokeEncounterCondition("game_menu_encounter_order_attack_on_condition");
+    {
+        var behavior = new EncounterGameMenuBehavior();
+        var args = new MenuCallbackArgs((MenuContext)null, null);
+
+        var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), "game_menu_encounter_order_attack_on_condition");
+        Assert.NotNull(method);
+
+        var shown = (bool)method.Invoke(behavior, new object[] { args });
+        return (shown, args);
+    }
 
     // ------------------------------------------------------------------
     // Setup

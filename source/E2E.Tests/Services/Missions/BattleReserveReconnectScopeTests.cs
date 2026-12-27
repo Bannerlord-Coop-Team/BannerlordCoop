@@ -3,7 +3,6 @@ using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using E2E.Tests.Environment.Instance;
-using E2E.Tests.Util;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.TroopSupply;
@@ -68,12 +67,20 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
 
     /// <summary>Give a party a known battle-ready roster on the server (what the reserve flatten reads),
     /// replacing the nondeterministic harness roster so entry counts are assertable.</summary>
-    private void GiveRoster(string partyId, int troopCount)
+    private void GiveRoster(string mapEventId, string partyId, int troopCount)
     {
-        Server.Call(() => PartyRosterStaging.SetTroops(
-            Server.GetRegisteredObject<MobileParty>(partyId).Party,
-            Server.CreateRegisteredObject<CharacterObject>($"reserve_scope_troop_{partyId}"),
-            troopCount), MapEventDisabledMethods);
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
+            var mep = mapEvent.AttackerSide.Parties.Concat(mapEvent.DefenderSide.Parties)
+                .Last(p => p.Party == party.Party);
+
+            var troop = Server.CreateRegisteredObject<CharacterObject>($"reserve_scope_troop_{partyId}");
+            mep.Party.MemberRoster.Clear();
+            mep.Party.MemberRoster.AddToCounts(troop, troopCount);
+            mep.Update();
+        }, MapEventDisabledMethods);
     }
 
     /// <summary>Count of this battle's reserve feeds RECEIVED so far by an instance (the baseline for
@@ -122,7 +129,7 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         try
         {
-            GiveRoster(partyIds[1], ReturnerTroopCount);
+            GiveRoster(mapEventId, partyIds[1], ReturnerTroopCount);
             var hostMepId = GetMapEventPartyId(mapEventId, partyIds[0]);
             var returnerMepId = GetMapEventPartyId(mapEventId, partyIds[1]);
 
@@ -178,7 +185,7 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         try
         {
-            GiveRoster(partyIds[1], ReturnerTroopCount);
+            GiveRoster(mapEventId, partyIds[1], ReturnerTroopCount);
             var hostMepId = GetMapEventPartyId(mapEventId, partyIds[0]);
             var returnerMepId = GetMapEventPartyId(mapEventId, partyIds[1]);
 
@@ -240,7 +247,7 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         try
         {
-            GiveRoster(partyIds[1], ReturnerTroopCount);
+            GiveRoster(mapEventId, partyIds[1], ReturnerTroopCount);
             var returningMepId = GetMapEventPartyId(mapEventId, partyIds[1]);
 
             // The second player is registered in the MapEvent but offline and has never entered this mission.
@@ -286,7 +293,7 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         try
         {
-            GiveRoster(partyIds[1], ReturnerTroopCount);
+            GiveRoster(mapEventId, partyIds[1], ReturnerTroopCount);
             var loadingMepId = GetMapEventPartyId(mapEventId, partyIds[1]);
 
             // The second player is connected and registered in the MapEvent but has not entered the mission.
@@ -339,7 +346,7 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         try
         {
-            GiveRoster(partyIds[1], ReturnerTroopCount);
+            GiveRoster(mapEventId, partyIds[1], ReturnerTroopCount);
             var offlineMepId = GetMapEventPartyId(mapEventId, partyIds[1]);
             Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer("offline-ctrl", offline.NetPeer));
 
@@ -385,7 +392,7 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         try
         {
-            GiveRoster(partyIds[1], ReturnerTroopCount);
+            GiveRoster(mapEventId, partyIds[1], ReturnerTroopCount);
             var returnerMepId = GetMapEventPartyId(mapEventId, partyIds[1]);
 
             EnterBattle(clients[0], mapEventId);
@@ -455,7 +462,7 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         try
         {
-            GiveRoster(partyIds[2], ReturnerTroopCount);
+            GiveRoster(mapEventId, partyIds[2], ReturnerTroopCount);
             var firstHostMepId = GetMapEventPartyId(mapEventId, partyIds[0]);
             var promotedMepId = GetMapEventPartyId(mapEventId, partyIds[1]);
             var returnerMepId = GetMapEventPartyId(mapEventId, partyIds[2]);
@@ -547,7 +554,7 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         try
         {
-            GiveRoster(partyIds[1], ReturnerTroopCount);
+            GiveRoster(mapEventId, partyIds[1], ReturnerTroopCount);
             var dropperMepId = GetMapEventPartyId(mapEventId, partyIds[1]);
 
             // Both participants ENTER but neither becomes mission-ready — no host is elected yet.
@@ -607,7 +614,7 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         var clients = Clients.ToArray();
         var host = clients[0];
 
-        GiveRoster(partyIds[1], ReturnerTroopCount);
+        GiveRoster(mapEventId, partyIds[1], ReturnerTroopCount);
         var returnerMepId = GetMapEventPartyId(mapEventId, partyIds[1]);
 
         EnterBattle(clients[0], mapEventId); // first mission-ready -> host
@@ -819,66 +826,6 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
     }
 
     /// <summary>
-    /// BR-033: a party joins the battle while the returner still waits for the host's flush acks. The refresh for that party
-    /// must not send the returner the count from the last report. They get one grant per side after the last ack.
-    /// </summary>
-    [Fact]
-    [Trait("Requirement", "BR-033")]
-    public void PartyJoinsBeforeTheFlushAcks_TheReturnerStillWaitsForTheHostsTruePointer()
-    {
-        const int reportedToLedger = 1;
-        const int suppliedLocally = 3;
-
-        var (mapEventId, returnerMepId, _) = SetupHostAheadOfLedger(reportedToLedger, suppliedLocally);
-        var clients = Clients.ToArray();
-        var host = clients[0];
-        var returner = clients[1];
-        try
-        {
-            Server.Call(() =>
-            {
-                var players = Server.Resolve<IPlayerManager>();
-                players.BindRegisteredPeer("host-ctrl", host.NetPeer);
-                players.BindRegisteredPeer("returner-ctrl", returner.NetPeer);
-            });
-
-            // The host's acks are sent by hand below.
-            host.Call(() => host.Resolve<BattleTroopReserveHandler>().Dispose());
-            int hostBaseline = FeedBaseline(host, mapEventId);
-            int returnerBaseline = FeedBaseline(returner, mapEventId);
-            EnterBattle(returner, mapEventId);
-            Assert.Equal(2, FeedsSince(host, mapEventId, hostBaseline).Count(feed => feed.FlushRequested));
-
-            var joiningPartyId = CreateRegisteredObject<MobileParty>();
-            Server.Call(() =>
-            {
-                Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
-                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(joiningPartyId, out var joiningParty));
-                joiningParty.Party.MapEventSide = mapEvent.DefenderSide;
-            }, MapEventDisabledMethods);
-            Assert.Equal(4, FeedsSince(host, mapEventId, hostBaseline).Length); // the party's refresh went out
-            Assert.Empty(FeedsSince(returner, mapEventId, returnerBaseline));
-
-            SendFlushAck(host, mapEventId);
-            Assert.Empty(FeedsSince(returner, mapEventId, returnerBaseline));
-            SendFlushAck(host, mapEventId, new SupplyProgressEntry(returnerMepId, suppliedLocally));
-
-            var grants = FeedsSince(returner, mapEventId, returnerBaseline);
-            Assert.Equal(2, grants.Length);
-            Assert.Single(grants, feed => feed.Side == (int)BattleSideEnum.Attacker);
-            var ownSide = Assert.Single(grants, feed => feed.Side == (int)BattleSideEnum.Defender);
-            Assert.Equal(suppliedLocally, ownSide.Parties.Single(party => party.PartyId == returnerMepId).SuppliedCount);
-        }
-        finally
-        {
-            CoopTroopSupplierRegistry.ClearBattle(mapEventId);
-        }
-    }
-
-    private static void SendFlushAck(EnvironmentInstance host, string mapEventId, params SupplyProgressEntry[] entries) =>
-        host.Call(() => host.Resolve<INetwork>().SendAll(new NetworkBattleSupplyProgress(mapEventId, entries, isFlush: true)));
-
-    /// <summary>
     /// BR-033 legacy client contract: an UNFLAGGED shrink (FlushRequested = false — what today's server, or
     /// a legacy one, sends) behaves exactly as before: the REPLACE applies and NO flush ack is sent. A
     /// FLAGGED shrink acks each message once with the dropped parties' final local pointers (IsFlush set),
@@ -997,7 +944,7 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         try
         {
-            GiveRoster(partyIds[1], ReturnerTroopCount);
+            GiveRoster(mapEventId, partyIds[1], ReturnerTroopCount);
             var returnerMepId = GetMapEventPartyId(mapEventId, partyIds[1]);
             Server.Call(() =>
             {
@@ -1053,7 +1000,7 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         try
         {
-            GiveRoster(partyIds[1], ReturnerTroopCount);
+            GiveRoster(mapEventId, partyIds[1], ReturnerTroopCount);
             var returnerMepId = GetMapEventPartyId(mapEventId, partyIds[1]);
             Server.Call(() =>
             {

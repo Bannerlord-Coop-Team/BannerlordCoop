@@ -123,7 +123,6 @@ public class ServerModule : CommonModule
             .InstancePerLifetimeScope();
         builder.RegisterType<RelayDropLog>().As<IRelayDropLog>().InstancePerLifetimeScope();
         builder.RegisterType<BattleCompletionTracker>().As<IBattleCompletionTracker>().InstancePerDependency();
-        builder.RegisterType<BattleJoinLedger>().As<IBattleJoinLedger>().InstancePerLifetimeScope();
         builder.RegisterType<NavalBattleMemberResolver>().As<INavalBattleMemberResolver>().InstancePerDependency();
         builder.RegisterType<SettlementEncounterDistanceValidator>()
             .As<ISettlementEncounterDistanceValidator>()

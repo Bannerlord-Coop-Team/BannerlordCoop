@@ -37,6 +37,7 @@ internal class ServerVillageHostileActionHandler : IHandler
     private readonly ISettlementInterface settlementInterface;
     private readonly IVillageHostileActionInterface villageHostileActionInterface;
     private readonly IRaidAiInterventionConfigInterface raidAiInterventionConfigInterface;
+    private readonly IBattleHostRegistry battleHostRegistry;
     private readonly ConcurrentDictionary<string, PendingForceTransferRequester> pendingForceRequesters = new ConcurrentDictionary<string, PendingForceTransferRequester>();
     // Covers the approve-to-outcome window, which includes the battle itself.
     private static readonly TimeSpan ForceRequesterTimeout = TimeSpan.FromMinutes(30);
@@ -48,7 +49,8 @@ internal class ServerVillageHostileActionHandler : IHandler
         IPlayerManager playerManager,
         ISettlementInterface settlementInterface,
         IVillageHostileActionInterface villageHostileActionInterface,
-        IRaidAiInterventionConfigInterface raidAiInterventionConfigInterface)
+        IRaidAiInterventionConfigInterface raidAiInterventionConfigInterface,
+        IBattleHostRegistry battleHostRegistry)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -57,6 +59,7 @@ internal class ServerVillageHostileActionHandler : IHandler
         this.settlementInterface = settlementInterface;
         this.villageHostileActionInterface = villageHostileActionInterface;
         this.raidAiInterventionConfigInterface = raidAiInterventionConfigInterface;
+        this.battleHostRegistry = battleHostRegistry;
 
         messageBroker.Subscribe<NetworkRequestVillageHostileAction>(Handle_NetworkRequestVillageHostileAction);
         messageBroker.Subscribe<NetworkRequestConcludeForceAction>(Handle_NetworkRequestConcludeForceAction);
@@ -127,14 +130,14 @@ internal class ServerVillageHostileActionHandler : IHandler
 
         switch (villageHostileActionInterface.EvaluateUndefendedForceActionConclusion(mapEvent, requesterParty.Party))
         {
-            case BattleConclusionDecision.Ignore:
+            case ForceActionConclusionDecision.Ignore:
                 break;
-            case BattleConclusionDecision.Deny:
+            case ForceActionConclusionDecision.Deny:
                 network.Send(peer, new NetworkConcludeForceActionDenied(mapEventId));
                 break;
-            case BattleConclusionDecision.Conclude:
+            case ForceActionConclusionDecision.Conclude:
                 messageBroker.Publish(this, new AuthoritativeBattleConclusionRequested(
-                    mapEventId, BattleState.AttackerVictory, hostEpoch: null));
+                    mapEventId, BattleState.AttackerVictory, battleHostRegistry.CurrentEpochOrZero(mapEventId)));
                 break;
         }
     }

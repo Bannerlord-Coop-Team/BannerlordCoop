@@ -27,16 +27,14 @@ public readonly struct NetworkChangeBattleState : ICommand
     }
 }
 
-/// <summary>[Local] Requests the server to commit a battle conclusion, reconciled from mission members or reached by the
-/// server itself.</summary>
+/// <summary>[Local] Requests the server to commit a battle conclusion reconciled from mission members.</summary>
 public readonly struct AuthoritativeBattleConclusionRequested : IEvent
 {
     public readonly string MapEventId;
     public readonly BattleState BattleState;
-    /// <summary>The host epoch the mission reports belong to, or null when the server decided the battle itself just now.</summary>
-    public readonly int? HostEpoch;
+    public readonly int HostEpoch;
 
-    public AuthoritativeBattleConclusionRequested(string mapEventId, BattleState battleState, int? hostEpoch)
+    public AuthoritativeBattleConclusionRequested(string mapEventId, BattleState battleState, int hostEpoch)
     {
         MapEventId = mapEventId;
         BattleState = battleState;

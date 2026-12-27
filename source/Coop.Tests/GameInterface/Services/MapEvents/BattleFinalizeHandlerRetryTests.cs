@@ -38,8 +38,7 @@ public class BattleFinalizeHandlerRetryTests : IDisposable
             Mock.Of<IPlayerManager>(),
             leaderReconciler,
             Mock.Of<IBattleHostRetentionPolicy>(),
-            Mock.Of<IStalledMapEventResolver>(),
-            new BattleModeRegistry());
+            Mock.Of<IStalledMapEventResolver>());
     }
 
     [Fact]

@@ -10,36 +10,27 @@ public class BattleModeRegistryTests
     [Fact]
     public void End_DifferentMapEvent_DoesNotClearCurrentMode()
     {
-        var registry = new BattleModeRegistry();
-        registry.Begin("current-map-event", BattleStartMode.Mission);
+        BattleModeRegistry.Begin("current-map-event", BattleStartMode.Mission);
 
-        Assert.False(registry.End("old-map-event"));
-        Assert.True(registry.IsMission("current-map-event"));
+        try
+        {
+            Assert.False(BattleModeRegistry.End("old-map-event"));
+
+            Assert.True(BattleModeRegistry.IsMission("current-map-event"));
+        }
+        finally
+        {
+            BattleModeRegistry.End();
+        }
     }
 
     [Fact]
     public void End_CurrentMapEvent_ClearsModeAndReportsChange()
     {
-        var registry = new BattleModeRegistry();
-        registry.Begin("current-map-event", BattleStartMode.Mission);
+        BattleModeRegistry.Begin("current-map-event", BattleStartMode.Mission);
 
-        Assert.True(registry.End("current-map-event"));
-        Assert.False(registry.IsMission("current-map-event"));
-    }
-
-    /// <summary>Every client has a registry of its own, so one player who leaves changes nothing for a teammate.</summary>
-    [Fact]
-    public void End_InOneRegistry_LeavesAnotherOneAlone()
-    {
-        var leaver = new BattleModeRegistry();
-        var teammate = new BattleModeRegistry();
-        leaver.Begin("map-event", BattleStartMode.Simulation);
-        teammate.Begin("map-event", BattleStartMode.Mission);
-
-        Assert.True(leaver.IsSimulation("map-event"));
-        leaver.End();
-
-        Assert.True(teammate.IsMission("map-event"));
+        Assert.True(BattleModeRegistry.End("current-map-event"));
+        Assert.False(BattleModeRegistry.IsMission("current-map-event"));
     }
 
     // BR-104: the client's mode record is scoped to the battle instance id, so a query keyed by a previous or
@@ -49,11 +40,17 @@ public class BattleModeRegistryTests
     [Trait("Requirement", "BR-104")]
     public void IsMission_ForForeignMapEventId_DoesNotSeeTheCurrentMission()
     {
-        var registry = new BattleModeRegistry();
-        registry.Begin("current-map-event", BattleStartMode.Mission);
+        BattleModeRegistry.Begin("current-map-event", BattleStartMode.Mission);
 
-        Assert.True(registry.IsMission("current-map-event"));
-        Assert.False(registry.IsMission("previous-map-event"));
-        Assert.False(registry.IsSimulation("previous-map-event"));
+        try
+        {
+            Assert.True(BattleModeRegistry.IsMission("current-map-event"));
+            Assert.False(BattleModeRegistry.IsMission("previous-map-event"));
+            Assert.False(BattleModeRegistry.IsSimulation("previous-map-event"));
+        }
+        finally
+        {
+            BattleModeRegistry.End();
+        }
     }
 }

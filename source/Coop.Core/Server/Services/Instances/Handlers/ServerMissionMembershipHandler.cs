@@ -113,26 +113,20 @@ public class ServerMissionMembershipHandler : IHandler
                 return;
             }
 
-            try
-            {
-                // This is sent first on the same ReliableOrdered campaign connection. The client does not
-                // initiate or accept a mapped mission link until it has this server-issued credential.
-                network.Send(peer, new NetworkMissionCredentialIssued(
-                    result.InstanceId,
-                    result.PeerCredential));
-            }
-            finally
-            {
-                // The member is in either way, so the battle has to hear of it even when that send fails.
-                if (result.Status != MissionEntryStatus.Unchanged)
-                {
-                    foreach (var departure in result.PreviousDepartures)
-                        PublishDeparture(departure, wasRetreat: true);
+            // This is sent first on the same ReliableOrdered campaign connection. The client does not
+            // initiate or accept a mapped mission link until it has this server-issued credential.
+            network.Send(peer, new NetworkMissionCredentialIssued(
+                result.InstanceId,
+                result.PeerCredential));
 
-                    // A replacement peer must report battle completion again even though membership is preserved.
-                    messageBroker.Publish(this, new MissionMemberEntered(
-                        result.ControllerId, result.InstanceId, result.IsFirstMember, message.StartReservationId));
-                }
+            if (result.Status != MissionEntryStatus.Unchanged)
+            {
+                foreach (var departure in result.PreviousDepartures)
+                    PublishDeparture(departure, wasRetreat: true);
+
+                // A replacement peer must report battle completion again even though membership is preserved.
+                messageBroker.Publish(this,
+                    new MissionMemberEntered(result.ControllerId, result.InstanceId, result.IsFirstMember));
             }
 
             // Introduce the entrant and each existing member to each other so both sides can rebuild their mesh.
@@ -219,14 +213,10 @@ public class ServerMissionMembershipHandler : IHandler
         bool leaves = wasRetreat || retentionPolicy.DisconnectWithdraws(departure.InstanceId);
         foreach (var (_, otherPeer) in departure.RemainingMembers)
         {
-            // Each on its own, so a failed send doesn't keep the other members or the server's own handlers from hearing it.
-            GameThread.RunSafe(() =>
-            {
-                if (leaves)
-                    network.Send(otherPeer, new MissionPeerLeft(departure.ControllerId, departure.InstanceId));
-                else
-                    network.Send(otherPeer, new MissionPeerDisconnected(departure.ControllerId, departure.InstanceId));
-            }, context: $"Tell a member of {departure.InstanceId} that {departure.ControllerId} left");
+            if (leaves)
+                network.Send(otherPeer, new MissionPeerLeft(departure.ControllerId, departure.InstanceId));
+            else
+                network.Send(otherPeer, new MissionPeerDisconnected(departure.ControllerId, departure.InstanceId));
         }
 
         messageBroker.Publish(this, new MissionMemberDeparted(

@@ -9,7 +9,6 @@ using Helpers;
 using Serilog;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
@@ -24,19 +23,25 @@ using TaleWorlds.Localization;
 namespace GameInterface.Services.MapEvents.Patches;
 
 /// <summary>
-/// Keeps a shared map event in one mode on the encounter menu: while a live mission or a simulation owns it
-/// (<see cref="IBattleModeRegistry"/>), the options that start the other one or end the battle grey out. Surrender,
-/// Abandon army and Attack have more rules of their own below. <see cref="WonLootLeaveOptionsPatch"/> greys the options that
-/// leave the battle.
+/// Enforces mission-XOR-simulation on the encounter menu of a shared map event: while it is claimed for a live
+/// mission (<see cref="BattleModeRegistry.IsMission"/>) the auto-resolve options grey out, and while claimed for an
+/// auto-resolve (<see cref="BattleModeRegistry.IsSimulation"/>) the mission-start options grey out. The mode comes
+/// from the server's <see cref="Messages.Start.NetworkBattleModeSet"/>. The surrender option gets the inverse
+/// treatment: forced available for a defender that cannot fight (see <see cref="PostfixSurrenderCondition"/>) and
+/// refused while either mode owns the event. Abandon army is hidden while a destroyed battle waits for deferred
+/// encounter cleanup, and Attack greys out for a ship-less party in a naval battle; other options (join, regular
+/// leave, talk) are untouched. "Capture the enemy." greys out in either mode.
 /// </summary>
 /// <remarks>
 /// One shared postfix per option-condition in <see cref="MissionStartConditions"/> / <see cref="SimulationStartConditions"/> /
-/// <see cref="SurrenderCondition"/> / <see cref="CaptureEnemyCondition"/>; the patched method name selects the bucket.
+/// <see cref="SurrenderCondition"/>; the patched method name selects the bucket.
 /// </remarks>
 [HarmonyPatch]
 internal class BattleModeEncounterOptionsPatch
 {
     private static readonly ILogger Logger = LogManager.GetLogger<BattleModeEncounterOptionsPatch>();
+    internal static readonly TextObject MissionUnderwayTooltip = new("{=str_coop_encounter_battle_underway}A battle is already underway.");
+    private static readonly TextObject SimulationUnderwayTooltip = new("{=str_coop_encounter_simulation_underway}A battle simulation is already underway.");
     private static readonly TextObject EncounterUnavailableTooltip = new("{=str_coop_encounter_no_longer_available}The battle encounter is no longer available.");
     internal static readonly TextObject BattleNotReadyTooltip = new("{=str_coop_encounter_battle_not_ready}Waiting for the server to set up the battle.");
     private static readonly TextObject LowMoraleTooltip = new("{=xnRtINwH}Your men lack the courage to continue the battle without you. (Low Morale)");
@@ -69,25 +74,39 @@ internal class BattleModeEncounterOptionsPatch
     private const string SurrenderCondition = "game_menu_encounter_surrender_on_condition"; // Surrender.
     private const string AbandonArmyCondition = "game_menu_encounter_abandon_army_on_condition"; // Abandon army.
 
-    // "Capture the enemy." ends the battle, so it is greyed in either mode.
-    private const string CaptureEnemyCondition = nameof(EncounterGameMenuBehavior.game_menu_encounter_capture_the_enemy_on_condition);
+    // Ends the battle, so it is greyed in either mode.
+    private const string CaptureEnemyCondition = "game_menu_encounter_capture_the_enemy_on_condition"; // Capture the enemy.
 
     // Map events a greyed Surrender already waits on, so repeated menu refreshes queue one commit callback each.
     private static readonly ConditionalWeakTable<MapEvent, object> refreshQueued = new();
 
     static IEnumerable<MethodBase> TargetMethods()
     {
-        var conditions = MissionStartConditions
-            .Concat(SimulationStartConditions)
-            .Append(SurrenderCondition)
-            .Append(AbandonArmyCondition)
-            .Append(CaptureEnemyCondition);
-        foreach (var name in conditions)
+        foreach (var name in MissionStartConditions)
         {
             var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), name);
             if (method != null)
                 yield return method;
         }
+
+        foreach (var name in SimulationStartConditions)
+        {
+            var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), name);
+            if (method != null)
+                yield return method;
+        }
+
+        var surrender = AccessTools.Method(typeof(EncounterGameMenuBehavior), SurrenderCondition);
+        if (surrender != null)
+            yield return surrender;
+
+        var abandonArmy = AccessTools.Method(typeof(EncounterGameMenuBehavior), AbandonArmyCondition);
+        if (abandonArmy != null)
+            yield return abandonArmy;
+
+        var captureEnemy = AccessTools.Method(typeof(EncounterGameMenuBehavior), CaptureEnemyCondition);
+        if (captureEnemy != null)
+            yield return captureEnemy;
     }
 
     [HarmonyPrefix]
@@ -120,13 +139,6 @@ internal class BattleModeEncounterOptionsPatch
             return;
         }
 
-        if (name == CaptureEnemyCondition)
-        {
-            GreyWhileMission(__0);
-            GreyWhileSimulation(__0);
-            return;
-        }
-
         if (SimulationStartConditions.Contains(name))
         {
             EnableAlliedSimulationForIncapacitatedPlayer(__0, __result);
@@ -152,26 +164,22 @@ internal class BattleModeEncounterOptionsPatch
             return;
         }
 
-        if (SimulationStartConditions.Contains(name))
-            GreyWhileMission(__0);
-        else if (MissionStartConditions.Contains(name))
-            GreyWhileSimulation(__0);
-    }
+        if (!TryGetCurrentMapEventId(out var mapEventId)) return;
 
-    internal static void GreyWhileMission(MenuCallbackArgs args)
-    {
-        if (!TryGetCurrentMode(out var mapEventId, out var battleModeRegistry) || !battleModeRegistry.IsMission(mapEventId)) return;
+        // Live mission underway → block starting a simulation or ending the battle.
+        if ((SimulationStartConditions.Contains(name) || name == CaptureEnemyCondition) && BattleModeRegistry.IsMission(mapEventId))
+        {
+            __0.IsEnabled = false;
+            __0.Tooltip = MissionUnderwayTooltip;
+            return;
+        }
 
-        args.IsEnabled = false;
-        args.Tooltip = BattleModeRegistry.MissionUnderwayText;
-    }
-
-    private static void GreyWhileSimulation(MenuCallbackArgs args)
-    {
-        if (!TryGetCurrentMode(out var mapEventId, out var battleModeRegistry) || !battleModeRegistry.IsSimulation(mapEventId)) return;
-
-        args.IsEnabled = false;
-        args.Tooltip = BattleModeRegistry.SimulationUnderwayText;
+        // Simulation underway → block starting a live mission or ending the battle.
+        if ((MissionStartConditions.Contains(name) || name == CaptureEnemyCondition) && BattleModeRegistry.IsSimulation(mapEventId))
+        {
+            __0.IsEnabled = false;
+            __0.Tooltip = SimulationUnderwayTooltip;
+        }
     }
 
     internal static bool ShouldShowClientSiegeAttackOption()
@@ -375,7 +383,7 @@ internal class BattleModeEncounterOptionsPatch
     /// the claim releases (<see cref="Messages.Start.NetworkBattleModeSet"/>); the server mirrors this refusal
     /// authoritatively via <see cref="ServerBattleModeArbiter"/> in <c>PlayerCaptivityServerHandler</c>.
     /// Until the encounter's own map event has reached this client the option is also refused, because the
-    /// request is built from it (<see cref="IMapEventInitializationBarrier.IsReadyForRequest"/>).
+    /// request is built from it (<see cref="PlayerEncounterPatches.IsSurrenderRequestReady"/>).
     /// </summary>
     private static void PostfixSurrenderCondition(MenuCallbackArgs args, ref bool __result)
     {
@@ -389,21 +397,26 @@ internal class BattleModeEncounterOptionsPatch
 
         // The surrender request carries the encounter's map event; a click before it arrives would be dropped.
         var encounter = PlayerEncounter.Current;
-        if (encounter != null)
+        if (encounter != null && !PlayerEncounterPatches.IsSurrenderRequestReady(encounter))
         {
-            var surrenderMapEvent = encounter.GetSurrenderMapEvent();
-            if (!ContainerProvider.TryResolve<IMapEventInitializationBarrier>(out var barrier) ||
-                !barrier.IsReadyForRequest(surrenderMapEvent))
-            {
-                args.IsEnabled = false;
-                args.Tooltip = BattleNotReadyTooltip;
-                RefreshMenuAfterCommit(surrenderMapEvent);
-                return;
-            }
+            args.IsEnabled = false;
+            args.Tooltip = BattleNotReadyTooltip;
+            RefreshMenuAfterCommit(PlayerEncounterPatches.GetSurrenderMapEvent(encounter));
+            return;
         }
 
-        GreyWhileMission(args);
-        GreyWhileSimulation(args);
+        if (!TryGetCurrentMapEventId(out var mapEventId)) return;
+
+        if (BattleModeRegistry.IsMission(mapEventId))
+        {
+            args.IsEnabled = false;
+            args.Tooltip = MissionUnderwayTooltip;
+        }
+        else if (BattleModeRegistry.IsSimulation(mapEventId))
+        {
+            args.IsEnabled = false;
+            args.Tooltip = SimulationUnderwayTooltip;
+        }
     }
 
     /// <summary>Re-evaluates the encounter menu once a still initializing map event commits on this client.</summary>
@@ -433,17 +446,16 @@ internal class BattleModeEncounterOptionsPatch
         return !MapEventHelper.CanMainPartyLeaveBattleCommonCondition();
     }
 
-    private static bool TryGetCurrentMode(out string mapEventId, out IBattleModeRegistry battleModeRegistry)
+    private static bool TryGetCurrentMapEventId(out string mapEventId)
     {
         mapEventId = null;
-        battleModeRegistry = null;
 
         var mapEvent = GetCurrentBattle();
         if (mapEvent == null) return false;
 
         if (!ContainerProvider.TryResolve<IObjectManager>(out var objectManager)) return false;
 
-        return objectManager.TryGetId(mapEvent, out mapEventId) && ContainerProvider.TryResolve(out battleModeRegistry);
+        return objectManager.TryGetId(mapEvent, out mapEventId);
     }
 
     [HarmonyFinalizer]

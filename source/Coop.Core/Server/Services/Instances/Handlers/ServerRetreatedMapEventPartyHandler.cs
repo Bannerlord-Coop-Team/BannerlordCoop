@@ -61,7 +61,7 @@ internal sealed class ServerRetreatedMapEventPartyHandler : IHandler
     private void Handle_MissionMemberEntered(MessagePayload<MissionMemberEntered> payload)
     {
         if (TryResolve(payload.What.ControllerId, payload.What.InstanceId, out var mapEvent, out var party))
-            tracker.ClearRetreat(mapEvent, party);
+            tracker.MarkReentered(mapEvent, party);
     }
 
     private void Handle_MapEventFinalized(MessagePayload<MapEventFinalized> payload)

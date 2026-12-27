@@ -5,8 +5,10 @@ using Common.Network;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
+using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using GameInterface.Services.ObjectManager;
@@ -74,8 +76,6 @@ internal class BattleHostHandler : IHandler
     private readonly IBattleHostSuccession succession;
     private readonly IPreferredBattleHosts preferredHosts;
     private readonly IPreferredBattleHostHold preferredHostHold;
-    private readonly IBattleConcluder battleConcluder;
-    private readonly IEmptyFieldBattleRule emptyFieldBattleRule;
 
     // [Server] Mutable state that lives exactly as long as one battle mission instance. The epoch watermark lives in the
     // succession, because it must survive teardown and increase when the same MapEvent is entered again.
@@ -251,9 +251,7 @@ internal class BattleHostHandler : IHandler
         IBattleHostRetentionPolicy retentionPolicy,
         IBattleHostSuccession succession,
         IPreferredBattleHosts preferredHosts,
-        IPreferredBattleHostHold preferredHostHold,
-        IBattleConcluder battleConcluder,
-        IEmptyFieldBattleRule emptyFieldBattleRule)
+        IPreferredBattleHostHold preferredHostHold)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -268,8 +266,6 @@ internal class BattleHostHandler : IHandler
         this.succession = succession;
         this.preferredHosts = preferredHosts;
         this.preferredHostHold = preferredHostHold;
-        this.battleConcluder = battleConcluder;
-        this.emptyFieldBattleRule = emptyFieldBattleRule;
 
         messageBroker.Subscribe<PlayerEnteredBattle>(Handle_PlayerEnteredBattle);
         messageBroker.Subscribe<BattleMissionReady>(Handle_BattleMissionReady);
@@ -878,15 +874,7 @@ internal class BattleHostHandler : IHandler
             if (player.ControllerId == assignment.HostControllerId)
                 network.Send(peer, new NetworkBattleReserveOwnershipExpanded(mapEventId));
 
-            // The host and its successors reported their mission ready. Anyone else hears of an empty side when they ask.
-            bool isMissionReady = player.ControllerId == assignment.HostControllerId
-                || assignment.SuccessorControllerIds.Contains(player.ControllerId);
-            // A returning player waits for the host's last troop count, or troops the host already fielded come twice.
-            if (TryDeferToPendingReturn(mapEventId, player.ControllerId, peer, isMissionReady))
-                continue;
-
-            // Told of an empty side while loading, a player would start without enemies if the host leaves before they get in.
-            SendOwnedReserves(mapEventId, mapEvent, peer, player.ControllerId, includeEmptySides: isMissionReady);
+            SendOwnedReserves(mapEventId, mapEvent, peer, player.ControllerId, includeEmptySides: true);
         }
     }
 
@@ -1176,6 +1164,11 @@ internal class BattleHostHandler : IHandler
 
         var controllerId = payload.What.ControllerId;
         var mapEventId = payload.What.InstanceId;
+
+        // Release before a later battle-start request can be handled on this poll thread. The reliable ordered
+        // stream guarantees the departure is published first, but the host/reserve cleanup below runs next frame.
+        if (payload.What.IsInstanceEmpty && ServerBattleModeArbiter.ReleaseMission(mapEventId))
+            network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
 
         // Mutates the shared assignment, so run on the main thread (serializes with election).
         GameThread.RunSafe(() =>
@@ -1532,31 +1525,13 @@ internal class BattleHostHandler : IHandler
 
     private bool TryFinalizeEmptyFieldBattle(string mapEventId, MapEvent mapEvent)
     {
-        if (!mapEvent.IsFieldBattle || !reserveBuilder.TryGetPartyStrengths(mapEvent, out var parties))
+        if (!mapEvent.IsFieldBattle || !reserveBuilder.HasEmptySide(mapEvent))
             return false;
 
-        var outcome = emptyFieldBattleRule.Evaluate(parties);
-        if (outcome == EmptyFieldBattleOutcome.BothSidesHaveTroops)
-            return false;
-
-        // The winner can leave while a teammate still loads. The teammate finds nobody left to fight, but the win still counts.
-        if (outcome == EmptyFieldBattleOutcome.AttackerWon && TryConcludeBeatenSide(mapEventId, BattleState.AttackerVictory))
-            return true;
-        if (outcome == EmptyFieldBattleOutcome.DefenderWon && TryConcludeBeatenSide(mapEventId, BattleState.DefenderVictory))
-            return true;
-
-        // Also after a win that could not be written: the teammate has nobody to fight, so an open battle would never end.
         Logger.Warning("[BattleHost] Finalizing field battle {MapEventId}: the authoritative reserve has an empty side",
             mapEventId);
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
         return true;
-    }
-
-    private bool TryConcludeBeatenSide(string mapEventId, BattleState victory)
-    {
-        Logger.Information("[BattleHost] Concluding field battle {MapEventId} as {Victory}: the other side was already beaten",
-            mapEventId, victory);
-        return battleConcluder.TryConclude(mapEventId, victory, hostEpoch: null);
     }
 
     private bool TryFinalizeAbandonedHideout(string mapEventId, MapEvent mapEvent)
@@ -1566,6 +1541,8 @@ internal class BattleHostHandler : IHandler
 
         // With no surviving mission host, the native hideout phase cannot be resumed.
         hostRegistry.Remove(mapEventId);
+        if (ServerBattleModeArbiter.ReleaseMission(mapEventId))
+            network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
         ClearBattleRecords(mapEventId);
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
         return true;

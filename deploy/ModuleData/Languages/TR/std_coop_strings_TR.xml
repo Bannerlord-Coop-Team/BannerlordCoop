@@ -418,7 +418,6 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_education_stage_changed" text="Bir ebeveynin nitelikleri arttığı için {CHILD} adlı çocuğun eğitim seçenekleri değişti, bu yüzden seçimleriniz kaydedilmedi. Yarın yeniden seçebilirsiniz." /> <!-- {CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow. -->
     <string id="str_coop_encounter_battle_not_ready" text="Sunucunun savaşı hazırlaması bekleniyor." /> <!-- Waiting for the server to set up the battle. -->
     <string id="str_coop_encounter_battle_underway" text="Zaten devam eden bir savaş var." /> <!-- A battle is already underway. -->
-    <string id="str_coop_encounter_capture_failed" text="Sunucu savaşı bitiremedi. Tekrar deneyin." /> <!-- The server could not end the battle. Try again. -->
     <string id="str_coop_encounter_enemy_can_fight" text="Düşman hâlâ savaşabilir." /> <!-- The enemy can still fight. -->
     <string id="str_coop_encounter_no_longer_available" text="Bu savaş karşılaşması artık mevcut değil." /> <!-- The battle encounter is no longer available. -->
     <string id="str_coop_encounter_party_busy_with_player" text="Başka bir oyuncu bu birlikle etkileşimdeyken sen etkileşime giremezsin" /> <!-- You cannot interact with the party while another player is interacting with it -->

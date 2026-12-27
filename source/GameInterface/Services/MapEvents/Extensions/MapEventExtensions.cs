@@ -1,5 +1,4 @@
-﻿using Common.Util;
-using GameInterface.Services.PartyBases.Extensions;
+﻿using GameInterface.Services.PartyBases.Extensions;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -79,31 +78,9 @@ public static class MapEventExtensions
     public static bool IsNavalBattleWithoutShips(this MapEvent mapEvent, MobileParty party)
         => mapEvent.IsNavalMapEvent && party.Ships.Count == 0;
 
-    /// <summary>
-    /// Whether a player on either side waits for the server's results instead of applying its own: hideout and naval battles.
-    /// A mission winner waits in other battles too, see <see cref="PlayerEncounterExtensions.WaitsForWonLoot"/>.
-    /// </summary>
+    /// <summary>Whether a player on either side waits for the server's results instead of applying its own: hideout and naval battles.</summary>
     public static bool WaitsForServerResults(this MapEvent mapEvent)
         => mapEvent.IsHideoutBattle || mapEvent.IsNavalMapEvent;
-
-    /// <summary>The battle state in which the side has won, or None without a side.</summary>
-    public static BattleState ToVictoryState(this BattleSideEnum winner)
-        => winner switch
-        {
-            BattleSideEnum.Attacker => BattleState.AttackerVictory,
-            BattleSideEnum.Defender => BattleState.DefenderVictory,
-            _ => BattleState.None
-        };
-
-    /// <summary>Clears a result that only this machine has.</summary>
-    internal static void ResetLocalBattleState(this MapEvent mapEvent)
-    {
-        // Local only. Otherwise the BattleState patch would send this reset to the server.
-        using (new AllowedThread())
-        {
-            mapEvent.ResetBattleState();
-        }
-    }
 
     /// <summary>Whether the party leads its map event side.</summary>
     public static bool LeadsItsMapEventSide(this PartyBase party)

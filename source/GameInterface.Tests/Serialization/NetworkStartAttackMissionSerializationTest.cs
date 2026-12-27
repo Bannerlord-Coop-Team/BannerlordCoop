@@ -1,7 +1,6 @@
 ﻿using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Surrogates;
 using ProtoBuf.Meta;
-using System;
 using System.IO;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
@@ -39,10 +38,7 @@ public class NetworkStartAttackMissionSerializationTest
             },
         };
         var original = new NetworkStartAttackMission("map-event-1", initializer, "player-party-1",
-            "player-party-2", isHideout, isDirectAssault)
-        {
-            ReservationId = Guid.NewGuid(),
-        };
+            "player-party-2", isHideout, isDirectAssault);
 
         byte[] bytes;
         using (var ms = new MemoryStream())
@@ -60,7 +56,6 @@ public class NetworkStartAttackMissionSerializationTest
         }
 
         Assert.Equal(original.MapEventId, result.MapEventId);
-        Assert.Equal(original.ReservationId, result.ReservationId);
         Assert.Equal(isHideout, result.IsHideout);
         Assert.Equal(isDirectAssault, result.IsDirectAssault);
         Assert.Equal(original.RandomTerrainSeed, result.RandomTerrainSeed);

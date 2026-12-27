@@ -170,9 +170,6 @@ internal abstract class TestComponentBase
         // which the real containers get from GameInterfaceModule — not loaded here.
         RegisterMock<IBattleHostRegistry>(builder);
         RegisterMock<IBattleHostRetentionPolicy>(builder);
-        RegisterMock<IBattleMissionClaim>(builder);
-        RegisterMock<IBattleConcluder>(builder);
-        RegisterMock<IEmptyFieldBattleRule>(builder);
         RegisterMock<IBattleTroopLedger>(builder);
         RegisterMock<IRetreatedMapEventPartyTracker>(builder);
         // ServerBattleShipFateHandler (ServerModule, auto-activated) holds and applies naval ship fates through these, and

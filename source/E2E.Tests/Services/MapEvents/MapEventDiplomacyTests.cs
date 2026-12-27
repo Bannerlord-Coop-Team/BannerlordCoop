@@ -142,7 +142,6 @@ public class MapEventDiplomacyTests : MapEventTestBase
         var cancelled = Assert.Single(Server.InternalMessages.GetMessages<BattleJoinCancelled>());
         Assert.Equal(battle.MapEventId, cancelled.InstanceId);
         Assert.Equal("Follower", cancelled.ControllerId);
-        Assert.Equal(Guid.Empty, cancelled.ReservationId);
         AssertReleasedOnClients(battle.MapEventId, BattleSideEnum.Attacker, leaderId, followerId);
         AssertHasPlayerEncounter(followerClient, false);
         joinerClient.Call(() =>

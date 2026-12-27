@@ -26,11 +26,9 @@ internal class MapEventHandler : IHandler
     private readonly IMapEventLogger mapEventLogger;
     private readonly IBattleHostRegistry hostRegistry;
     private readonly IPlayerManager playerManager;
-    private readonly IBattleConcluder battleConcluder;
 
     public MapEventHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager,
-        IMapEventLogger mapEventLogger, IBattleHostRegistry hostRegistry, IPlayerManager playerManager,
-        IBattleConcluder battleConcluder)
+        IMapEventLogger mapEventLogger, IBattleHostRegistry hostRegistry, IPlayerManager playerManager)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -38,7 +36,6 @@ internal class MapEventHandler : IHandler
         this.mapEventLogger = mapEventLogger;
         this.hostRegistry = hostRegistry;
         this.playerManager = playerManager;
-        this.battleConcluder = battleConcluder;
 
         messageBroker.Subscribe<MapEventBattleStateChangeAttempted>(Handle_MapEventBattleStateChangeAttempted);
         messageBroker.Subscribe<NetworkChangeBattleState>(Handle_NetworkChangeBattleState);
@@ -78,32 +75,12 @@ internal class MapEventHandler : IHandler
 
     private void Handle_NetworkChangeBattleState(MessagePayload<NetworkChangeBattleState> payload)
     {
-        var report = payload.What;
-        var sender = payload.Who as NetPeer;
-        GameThread.Run(() =>
-        {
-            bool isRefused;
-            try
-            {
-                // Every report on a battle that already has its result gets the same answer, so the sender only counts before.
-                isRefused = objectManager.TryGetObject<MapEvent>(report.MapEventId, out var mapEvent) &&
-                    mapEvent.BattleState == BattleState.None &&
-                    !CanReport(report.MapEventId, report.BattleState, sender);
-            }
-            catch (Exception e)
-            {
-                Logger.Error(e, "Failed to check battle state {BattleState} for {MapEventId}", report.BattleState, report.MapEventId);
-                isRefused = true;
-            }
-
-            if (isRefused)
-            {
-                messageBroker.Publish(this, new BattleStateChangeProcessed(report.MapEventId, report.BattleState, applied: false));
-                return;
-            }
-
-            battleConcluder.TryConclude(report.MapEventId, report.BattleState, report.HostEpoch);
-        });
+        ApplyBattleStateChange(
+            payload.What.MapEventId,
+            payload.What.BattleState,
+            payload.What.HostEpoch,
+            payload.Who as NetPeer,
+            false);
     }
 
     private void Handle_AuthoritativeBattleConclusionRequested(
@@ -112,40 +89,125 @@ internal class MapEventHandler : IHandler
         if (ModInformation.IsClient)
             return;
 
-        var request = payload.What;
-        GameThread.Run(() => battleConcluder.TryConclude(request.MapEventId, request.BattleState, request.HostEpoch));
+        ApplyBattleStateChange(
+            payload.What.MapEventId,
+            payload.What.BattleState,
+            payload.What.HostEpoch,
+            null,
+            true);
     }
 
-    // Only the elected battle host's conclusion is authoritative: a non-host's local mission can
-    // conclude a victory the shared battle never reached (its enemies arrive as another client's
-    // puppets). Applying it would run the full capture/finalize on a battle still being fought.
-    private bool CanReport(string mapEventId, BattleState battleState, NetPeer sender)
+    private void ApplyBattleStateChange(
+        string mapEventId,
+        BattleState battleState,
+        int hostEpoch,
+        NetPeer sender,
+        bool isAuthoritativeServerConclusion)
     {
-        if (battleState != BattleState.AttackerVictory && battleState != BattleState.DefenderVictory) return true;
-        if (!hostRegistry.TryGet(mapEventId, out var hostAssignment)) return true;
-
-        if (sender == null)
+        // Do NOT wrap in AllowedThread. Setting BattleState to a victory state runs the native setter ->
+        // OnBattleWon -> CalculateAndCommitMapEventResults -> CaptureDefeatedPartyMembers, which is the
+        // server-authoritative capture path. Under AllowedThread CallOriginalPolicy.IsOriginalAllowed() is
+        // true, so the coop capture interceptors (PlayerStartCaptivityPatches, TakePrisonerActionPatches and
+        // the PartyBelongedToAsPrisoner sync) all run the original and the capture is never replicated -
+        // the client gets no capture UI and the player party is never parked. The server's BattleState
+        // setter does not re-broadcast (MapEventPatches.Prefix_BattleState returns without publishing on the
+        // server), so no AllowedThread is needed to prevent an echo.
+        GameThread.Run(() =>
         {
-            Logger.Information("Refused battle state {BattleState} for {MapEventId}: sender was not a network peer (expected host {HostControllerId})",
-                battleState, mapEventId, hostAssignment.HostControllerId);
-            return false;
-        }
+            bool applied = false;
+            bool publishConclusion = false;
+            MapEvent mapEvent = null;
+            string[] playerPartyIds = Array.Empty<string>();
+            try
+            {
+                if (!objectManager.TryGetObjectWithLogging(mapEventId, out mapEvent))
+                    return;
 
-        if (!playerManager.TryGetPlayer(sender, out var sendingPlayer))
-        {
-            Logger.Information("Refused battle state {BattleState} for {MapEventId}: sender was not a registered player (expected host {HostControllerId})",
-                battleState, mapEventId, hostAssignment.HostControllerId);
-            return false;
-        }
+                mapEventLogger.DebugMapEvent(mapEvent,
+                    "Applying network battle state change. BattleState={BattleState}",
+                    battleState);
 
-        if (sendingPlayer.ControllerId != hostAssignment.HostControllerId)
-        {
-            Logger.Information("Refused battle state {BattleState} for {MapEventId} from non-host {ControllerId}",
-                battleState, mapEventId, sendingPlayer.ControllerId);
-            return false;
-        }
+                if (mapEvent.BattleState != BattleState.None)
+                {
+                    applied = mapEvent.BattleState == battleState;
+                    mapEventLogger.DebugMapEvent(mapEvent,
+                        "Ignoring network battle state change because battle is already concluded. CurrentBattleState={CurrentBattleState}, IncomingBattleState={IncomingBattleState}",
+                        mapEvent.BattleState,
+                        battleState);
+                    return;
+                }
 
-        return true;
+                // CampaignMissionComponent sets this on an attacker client before its result-ready report, and a walls
+                // peer's pull-back report can arrive after the keep opened. The server keeps the map event unresolved
+                // until the coop completion barrier finalizes the ambush or the keep ends.
+                if (ModInformation.IsServer && battleState == BattleState.DefenderPullBack &&
+                    mapEvent.HoldsPullBackOnServer())
+                    return;
+
+                // Only the elected battle host's conclusion is authoritative: a non-host's local mission can
+                // conclude a victory the shared battle never reached (its enemies arrive as another client's
+                // puppets). Applying it would run the full capture/finalize on a battle still being fought.
+                if ((battleState == BattleState.AttackerVictory || battleState == BattleState.DefenderVictory)
+                    && hostRegistry.TryGet(mapEventId, out var hostAssignment))
+                {
+                    if (!isAuthoritativeServerConclusion)
+                    {
+                        if (sender == null)
+                        {
+                            Logger.Information("Refused battle state {BattleState} for {MapEventId}: sender was not a network peer (expected host {HostControllerId})",
+                                battleState, mapEventId, hostAssignment.HostControllerId);
+                            return;
+                        }
+
+                        if (!playerManager.TryGetPlayer(sender, out var sendingPlayer))
+                        {
+                            Logger.Information("Refused battle state {BattleState} for {MapEventId}: sender was not a registered player (expected host {HostControllerId})",
+                                battleState, mapEventId, hostAssignment.HostControllerId);
+                            return;
+                        }
+
+                        if (sendingPlayer.ControllerId != hostAssignment.HostControllerId)
+                        {
+                            Logger.Information("Refused battle state {BattleState} for {MapEventId} from non-host {ControllerId}",
+                                battleState, mapEventId, sendingPlayer.ControllerId);
+                            return;
+                        }
+                    }
+
+                    // BR-102: even the correct sender may hold stale authority — a report stamped with the epoch
+                    // of an earlier hosting stint (in flight across a migration, or from a former host that has
+                    // since been re-promoted) must not conclude the battle. Only a report stamped with the
+                    // CURRENT assignment's epoch is honored.
+                    if (hostEpoch != hostAssignment.Epoch)
+                    {
+                        Logger.Information("Refused battle state {BattleState} for {MapEventId}: stale host epoch {Stale} (current {Current})",
+                            battleState, mapEventId, hostEpoch, hostAssignment.Epoch);
+                        return;
+                    }
+                }
+
+                playerPartyIds = MapEventPlayerPartyCollector.CollectPartyIds(mapEvent, objectManager);
+                publishConclusion = battleState == BattleState.AttackerVictory ||
+                    battleState == BattleState.DefenderVictory;
+
+                mapEvent.BattleState = battleState;
+                applied = mapEvent.BattleState == battleState;
+            }
+            catch (Exception e)
+            {
+                Logger.Error(e, "Failed to apply {Message}", nameof(NetworkChangeBattleState));
+            }
+            finally
+            {
+                applied |= mapEvent?.BattleState == battleState;
+                // Victory finalization is separate from the native result commit, so run it even if a later
+                // callback in the BattleState setter threw after the state itself changed.
+                if (applied && publishConclusion)
+                    messageBroker.Publish(this, new MapEventConcluded(mapEventId, playerPartyIds));
+
+                messageBroker.Publish(this, new BattleStateChangeProcessed(mapEventId, battleState, applied));
+            }
+        });
     }
 
     private void Handle_MapEventSurrenderAttempted(MessagePayload<MapEventSurrenderAttempted> payload)

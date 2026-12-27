@@ -6,7 +6,6 @@ using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEventParties;
-using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.Party.Data;
@@ -60,9 +59,9 @@ public abstract class MapEventTestBase : IDisposable
     /// </summary>
     protected IReadOnlyList<MethodBase> MapEventDisabledMethods { get; }
 
-    protected MapEventTestBase(ITestOutputHelper output, Action<Autofac.ContainerBuilder>? configureDependencies = null, int numClients = 2)
+    protected MapEventTestBase(ITestOutputHelper output, Action<Autofac.ContainerBuilder>? configureDependencies = null)
     {
-        TestEnvironment = new E2ETestEnvironment(output, numClients, configureDependencies);
+        TestEnvironment = new E2ETestEnvironment(output, configureDependencies: configureDependencies);
 
         MapEventDisabledMethods = new List<MethodBase>
         {
@@ -308,14 +307,8 @@ public abstract class MapEventTestBase : IDisposable
     {
         if (Campaign.Current.Models?.EncounterModel != null) return;
 
-        AddGameModel(new DefaultEncounterModel());
-    }
-
-    /// <summary>Adds a game model that the harness campaign lacks, in the calling instance's scope.</summary>
-    protected static void AddGameModel(GameModel model)
-    {
         var models = Campaign.Current.Models?.GetGameModels().ToList() ?? new List<GameModel>();
-        models.Add(model);
+        models.Add(new DefaultEncounterModel());
         Campaign.Current._gameModels = new GameModels(models);
     }
 
@@ -1267,67 +1260,6 @@ public abstract class MapEventTestBase : IDisposable
         return encounter!;
     }
 
-    /// <summary>Makes the party a connected player's, with that client in the battle's encounter.</summary>
-    protected void SeatPlayer(EnvironmentInstance client, string controllerId, string partyId, string mapEventId, BattleSideEnum side)
-    {
-        RegisterAsPlayerParty(controllerId, TestEnvironment.CreateRegisteredObject<Hero>(), partyId);
-        TestEnvironment.ConnectRegisteredPlayer(client, controllerId);
-        var encounter = SetMockPlayerEncounter(client, mapEventId: mapEventId);
-        encounter.PlayerSide = side;
-        EnableHeadlessEncounterFinish(client);
-        client.Call(() => Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(partyId), MapEventDisabledMethods);
-    }
-
-    /// <summary>Brings a seated player back from a won mission before the server has concluded the battle.</summary>
-    protected void WinMissionAndWaitForServer(EnvironmentInstance client, string mapEventId, BattleSideEnum side)
-        => Assert.Equal(PlayerEncounterState.ApplyResults, ApplyOwnWin(client, mapEventId, side, wonMission: true));
-
-    /// <summary>Runs the client's own result step for a win the server has not concluded, and returns the step it ends on.</summary>
-    protected PlayerEncounterState ApplyOwnWin(EnvironmentInstance client, string mapEventId, BattleSideEnum side, bool wonMission)
-    {
-        var reached = PlayerEncounterState.Begin;
-        client.Call(() =>
-        {
-            client.GetRegisteredObject<MapEvent>(mapEventId)._battleState = side.ToVictoryState();
-            var encounter = PlayerEncounter.Current;
-            encounter._campaignBattleResult = wonMission ? CampaignBattleResult.GetResult(side.ToVictoryState()) : null;
-            encounter.EncounterState = PlayerEncounterState.ApplyResults;
-
-            encounter.DoApplyMapEventResults();
-
-            reached = encounter.EncounterState;
-        }, MapEventDisabledMethods
-            .Append(AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnPlayerBattleEnd)))
-            .Append(AccessTools.Method(typeof(MapEvent), nameof(MapEvent.CalculateAndCommitMapEventResults))));
-        return reached;
-    }
-
-    /// <summary>Leaves only wounded regulars in the party on every instance, as a finished fight does, and returns their troop's id.</summary>
-    protected string WoundWholeParty(string partyId, int count)
-    {
-        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
-        foreach (var instance in Clients.Prepend(Server))
-        {
-            instance.Call(() => ReplaceWithWoundedRegulars(
-                instance.GetRegisteredObject<MobileParty>(partyId).Party,
-                instance.GetRegisteredObject<CharacterObject>(troopId), count), MapEventDisabledMethods);
-        }
-
-        return troopId;
-    }
-
-    /// <summary>Leaves only wounded regulars in the party, in the calling instance's scope.</summary>
-    protected static void ReplaceWithWoundedRegulars(PartyBase party, CharacterObject troop, int count)
-    {
-        using (new AllowedThread())
-        {
-            PartyRosterStaging.SetTroops(party, troop, count, wounded: count);
-        }
-
-        Assert.Equal(count, party.MemberRoster.TotalManCount);
-        Assert.Equal(0, party.NumberOfHealthyMembers);
-    }
-
     /// <summary>
     /// Asserts whether a <c>PlayerEncounter.Current</c> is active on the given <paramref name="instance"/>.
     /// </summary>
@@ -1364,7 +1296,12 @@ public abstract class MapEventTestBase : IDisposable
     /// <summary>Collects a client's staged hideout results through the loot screens from the campaign map.</summary>
     protected void CollectHideoutResultsFromMap(EnvironmentInstance client, bool hasWaitingMenu, bool hasLoot)
     {
-        BattleLootStaging.WithLootScreenStandIns(() =>
+        var harmony = new Harmony($"hideout-loot-ui.{Guid.NewGuid()}");
+        harmony.Patch(AccessTools.Method(typeof(PartyScreenHelper), nameof(PartyScreenHelper.OpenScreenAsLoot)),
+            prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootPartyScreen)));
+        harmony.Patch(AccessTools.Method(typeof(InventoryScreenHelper), nameof(InventoryScreenHelper.OpenScreenAsLoot)),
+            prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootInventoryScreen)));
+        try
         {
             client.Call(() =>
             {
@@ -1422,32 +1359,23 @@ public abstract class MapEventTestBase : IDisposable
                 Assert.Null(MobileParty.MainParty.CurrentSettlement);
                 Assert.Null(Campaign.Current.CurrentMenuContext);
             }, MapTickDisabledMethods);
-        });
-    }
-
-    /// <summary>Puts the campaign map on top, with an already added menu open if one is named. Runs in the calling instance's scope.</summary>
-    protected static void PushMapState(string? openMenuId = null, IMenuContextHandler? menuHandler = null)
-    {
-        var state = Game.Current.GameStateManager.CreateState<MapState>();
-        if (openMenuId != null)
-        {
-            state._menuContext = ObjectHelper.SkipConstructor<MenuContext>();
-            state._menuContext.GameMenu = Campaign.Current.GameMenuManager.GetGameMenu(openMenuId);
-            state._menuContext.Handler = menuHandler;
         }
-
-        Game.Current.GameStateManager._gameStates.Add(state);
+        finally { harmony.UnpatchAll(harmony.Id); }
     }
 
-    /// <summary>Runs the real (Harmony patched) condition of an encounter menu option in the calling instance's scope.</summary>
-    protected static (bool shown, MenuCallbackArgs args) InvokeEncounterCondition(string conditionName)
+    protected static bool OpenLootPartyScreen()
     {
-        var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), conditionName);
-        Assert.NotNull(method);
+        var states = Game.Current.GameStateManager;
+        states._gameStates.Add(states.CreateState<PartyState>());
+        return false;
+    }
 
-        var args = new MenuCallbackArgs((MenuContext)null!, null);
-        var shown = (bool)method.Invoke(new EncounterGameMenuBehavior(), new object[] { args })!;
-        return (shown, args);
+    protected static bool OpenLootInventoryScreen(Dictionary<PartyBase, ItemRoster> itemRostersToLoot)
+    {
+        Assert.True(itemRostersToLoot[PartyBase.MainParty].Sum(item => item.Amount) > 0);
+        var states = Game.Current.GameStateManager;
+        states._gameStates.Add(states.CreateState<InventoryState>());
+        return false;
     }
 
     /// <summary>Adds a menu with vanilla's own options, read from the menus the behavior registers, because some callbacks are lambdas.</summary>

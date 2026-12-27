@@ -13,6 +13,7 @@ using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using GameInterface.Services.Players.Data;
 using LiteNetLib;
 using Serilog;
 using System;
@@ -26,7 +27,6 @@ using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
-using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.MapEvents.Handlers;
 
@@ -58,25 +58,13 @@ internal class BattleSimulationRunHandler : IHandler
     private readonly IPlayerManager playerManager;
     private readonly IRetreatedMapEventPartyTracker retreatedPartyTracker;
     private readonly IOrderAttackRule orderAttackRule;
-    private readonly IBattleMissionClaim missionClaim;
-    private readonly BattleStartCoordinator battleStarts;
 
     private sealed class ActiveSimulation
     {
         public NetPeer Peer;
-        public PartyBase Party;
-        public bool WasRetreated;
         public MapEvent MapEvent;
         public ForwardingBattleObserver Observer;
         public IBattleObserver PreviousObserver;
-    }
-
-    /// <summary>Who has the battle after an unfinished simulation was cancelled.</summary>
-    private enum CancelOutcome
-    {
-        AlreadyEnded,
-        Freed,
-        KeptForMission,
     }
 
     private readonly Dictionary<string, ActiveSimulation> activeSimulations = new();
@@ -89,9 +77,7 @@ internal class BattleSimulationRunHandler : IHandler
         IMapEventLogger mapEventLogger,
         IPlayerManager playerManager,
         IRetreatedMapEventPartyTracker retreatedPartyTracker,
-        IOrderAttackRule orderAttackRule,
-        IBattleMissionClaim missionClaim,
-        BattleStartCoordinator battleStarts)
+        IOrderAttackRule orderAttackRule)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -100,8 +86,6 @@ internal class BattleSimulationRunHandler : IHandler
         this.playerManager = playerManager;
         this.retreatedPartyTracker = retreatedPartyTracker;
         this.orderAttackRule = orderAttackRule;
-        this.missionClaim = missionClaim;
-        this.battleStarts = battleStarts;
 
         messageBroker.Subscribe<RequestAdvanceBattleSimulation>(Handle_RequestAdvanceBattleSimulation);
         messageBroker.Subscribe<RequestCancelBattleSimulation>(Handle_RequestCancelBattleSimulation);
@@ -167,6 +151,7 @@ internal class BattleSimulationRunHandler : IHandler
         var observer = new ForwardingBattleObserver(objectManager);
         MapEvent mapEvent = null;
         bool setupAccepted = false;
+        bool claimAcquired = false;
         bool unsupportedHostileAction = false;
 
         GameThread.RunSafe(() =>
@@ -186,18 +171,13 @@ internal class BattleSimulationRunHandler : IHandler
                 return;
             }
 
-            if (!playerManager.TryGetSenderPartyInBattle(requestingPeer, payload.What.AttackerPartyId, mapEvent, out var player, out var attackerParty))
-            {
-                Logger.Warning("Rejecting battle simulation start for map event {MapEventId}: requester is not an authoritative participant", mapEventId);
-                return;
-            }
-
             // Server-authoritative mode gate: accept the auto-resolve only if no live mission already owns this event.
             if (!ServerBattleModeArbiter.TryClaimSimulation(mapEventId))
             {
                 mapEventLogger.DebugMapEvent(mapEvent, "Rejecting battle simulation: a live mission is already underway for this event");
                 return;
             }
+            claimAcquired = true;
 
             // An existing simulation owns the arbiter claim, so a duplicate rejection must not release it.
             lock (simLock)
@@ -205,62 +185,54 @@ internal class BattleSimulationRunHandler : IHandler
                 if (activeSimulations.ContainsKey(mapEventId))
                 {
                     mapEventLogger.DebugMapEvent(mapEvent, "Battle simulation already active for this event; rejecting duplicate start");
+                    claimAcquired = false;
                     return;
                 }
             }
 
-            // From here on the claim is this request's own, so a start that fails hands the battle on.
+            if (!TryGetRequestingParticipant(requestingPeer, payload.What, mapEvent, out var attackerParty, out var player))
+            {
+                Logger.Warning("Rejecting battle simulation start for map event {MapEventId}: requester is not an authoritative participant", mapEventId);
+                return;
+            }
+
+            if (!objectManager.TryGetObjectWithLogging<Hero>(player.HeroId, out var requesterHero))
+                return;
+
+            var requesterCharacter = requesterHero.CharacterObject;
+            MapEventHostileActionConsequences.Apply(mapEvent, attackerParty.Party, "battle simulation attack");
+
+            // Match vanilla MenuHelper.EncounterOrderAttackCondition: only a valid player attack clears protection.
+            if (orderAttackRule.CanOrderAttack(mapEvent, attackerParty, requesterCharacter))
+                mapEvent.IsInvulnerable = false;
+
+            // v1: simulate the full participating troop count (null), not the player's selected subset.
             var previousObserver = mapEvent.BattleObserver;
-            try
+            mapEvent.BattleObserver = observer;
+            mapEvent.SimulateBattleSetup(null);
+            observer.FlushRound();
+
+            lock (simLock)
             {
-                if (!objectManager.TryGetObjectWithLogging<Hero>(player.HeroId, out var requesterHero))
-                    return;
-
-                var requesterCharacter = requesterHero.CharacterObject;
-                MapEventHostileActionConsequences.Apply(mapEvent, attackerParty.Party, "battle simulation attack");
-
-                // Match vanilla MenuHelper.EncounterOrderAttackCondition: only a valid player attack clears protection.
-                if (orderAttackRule.CanOrderAttack(mapEvent, attackerParty, requesterCharacter))
-                    mapEvent.IsInvulnerable = false;
-
-                // v1: simulate the full participating troop count (null), not the player's selected subset.
-                mapEvent.BattleObserver = observer;
-                mapEvent.SimulateBattleSetup(null);
-                observer.FlushRound();
-
-                lock (simLock)
+                activeSimulations[mapEventId] = new ActiveSimulation
                 {
-                    activeSimulations[mapEventId] = new ActiveSimulation
-                    {
-                        Peer = requestingPeer,
-                        Party = attackerParty.Party,
-                        WasRetreated = retreatedPartyTracker.IsRetreated(mapEvent, attackerParty.Party),
-                        MapEvent = mapEvent,
-                        Observer = observer,
-                        PreviousObserver = previousObserver,
-                    };
-                }
+                    Peer = requestingPeer,
+                    MapEvent = mapEvent,
+                    Observer = observer,
+                    PreviousObserver = previousObserver,
+                };
+            }
 
-                // Simulating is fighting the battle again, so an earlier mission retreat must not cost the requester the loot.
-                retreatedPartyTracker.ClearRetreat(mapEvent, attackerParty.Party);
-                setupAccepted = true;
-                // Greys the mission option for anyone at the menu, before the spectators' window and the reply go out.
-                missionClaim.Announce(mapEventId, BattleStartMode.Simulation);
-            }
-            finally
-            {
-                if (!setupAccepted)
-                {
-                    // A player who joins later is sent into a simulation while its observer is on the battle.
-                    mapEvent.BattleObserver = previousObserver;
-                    if (ServerBattleModeArbiter.ReleaseSimulation(mapEventId))
-                        missionClaim.ReturnAfterSimulation(mapEventId);
-                }
-            }
+            // Simulating is fighting the battle again, so an earlier mission retreat must not cost the requester the loot.
+            retreatedPartyTracker.MarkReentered(mapEvent, attackerParty.Party);
+            setupAccepted = true;
         }, blocking: true, context: nameof(Handle_NetworkBattleStartRequest));
 
         if (!setupAccepted)
         {
+            if (claimAcquired)
+                ServerBattleModeArbiter.Release(mapEventId);
+
             if (unsupportedHostileAction)
             {
                 // Reset the requester client from its tentative simulation state before the rejected start reply.
@@ -274,6 +246,9 @@ internal class BattleSimulationRunHandler : IHandler
         // Mirror the simulation onto every other client in this map event. Each client opens the window only if its
         // own party is in the event; the requesting client and uninvolved clients ignore it. The requester keeps
         // pacing; spectators replay passively.
+        // Claim the event for the simulation mode on every client (greys the mission option for anyone at the menu),
+        // then open the spectator scoreboards and accept the requester.
+        network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Simulation));
         network.SendAllBut(requestingPeer, new NetworkOpenBattleSimulation(mapEventId));
         network.Send(requestingPeer, new NetworkBattleStartReply(payload.What.RequestId, true));
 
@@ -281,8 +256,7 @@ internal class BattleSimulationRunHandler : IHandler
     }
 
     /// <summary>
-    /// Cancels an unfinished simulation for the client pacing it and retreats: a joiner leaves the event, and a side leader
-    /// finalizes it unless a teammate is fighting in its mission. A player whose simulation never opened doesn't retreat.
+    /// Cancels an unfinished simulation for the client pacing it and retreats: a side leader finalizes the event, a joiner leaves it.
     /// </summary>
     private void Handle_NetworkCancelBattleSimulation(MessagePayload<NetworkCancelBattleSimulation> payload)
     {
@@ -295,34 +269,47 @@ internal class BattleSimulationRunHandler : IHandler
         }
         
         var mapEventId = payload.What.MapEventId;
-        var startTimedOut = payload.What.StartTimedOut;
+        ActiveSimulation simulation;
 
-        GameThread.RunCleanupSafe(() =>
+        lock (simLock)
         {
-            ActiveSimulation simulation;
-            lock (simLock)
-            {
-                if (!activeSimulations.TryGetValue(mapEventId, out simulation)) return;
-            }
+            if (!activeSimulations.TryGetValue(mapEventId, out simulation)) return;
 
             if (simulation.Peer != requestingPeer)
             {
                 Logger.Warning("Peer attempted to cancel a battle simulation it does not own. MapEventId={MapEventId}", mapEventId);
                 return;
             }
-
-            // No window opened for a timed out start, and the word of its end could close the one of the player's next try.
-            var outcome = CancelSimulationSession(mapEventId, simulation, tellPacer: !startTimedOut);
+        }
+        
+        GameThread.RunCleanupSafe(() =>
+        {
+            var releasedClaim = CancelSimulationSession(mapEventId, simulation);
             // only the cancel that released the claim owns the retreat, so a repeated cancel does nothing
-            if (outcome != CancelOutcome.AlreadyEnded)
-            {
-                if (!startTimedOut)
-                    LeaveOrFinalizeCancelledSimulation(requestingPeer, simulation.MapEvent, outcome);
-                else if (simulation.WasRetreated)
-                    retreatedPartyTracker.MarkRetreated(simulation.MapEvent, simulation.Party);
-            }
+            if (releasedClaim)
+                LeaveOrFinalizeCancelledSimulation(requestingPeer, simulation.MapEvent);
             mapEventLogger.DebugMapEvent(simulation.MapEvent, "Battle simulation cancelled by initiating client");
         }, context: nameof(Handle_NetworkCancelBattleSimulation));
+    }
+
+    private bool TryGetRequestingParticipant(
+        NetPeer requester,
+        NetworkBattleStartRequest request,
+        MapEvent mapEvent,
+        out MobileParty party,
+        out Player player)
+    {
+        party = null;
+        player = null;
+        if (requester == null ||
+            !playerManager.TryGetPlayer(requester, out player) ||
+            !string.Equals(player.MobilePartyId, request.AttackerPartyId, StringComparison.Ordinal) ||
+            !objectManager.TryGetObject(player.MobilePartyId, out party))
+        {
+            return false;
+        }
+
+        return mapEvent.FindMapEventParty(party.Party) != null;
     }
 
     /// <summary>
@@ -738,8 +725,6 @@ internal class BattleSimulationRunHandler : IHandler
     /// <summary>[Client] Server finished simulating: end playback once the queued rounds drain.</summary>
     private void Handle_NetworkBattleSimulationFinished(MessagePayload<NetworkBattleSimulationFinished> payload)
     {
-        battleStarts.TakeBackAccept(payload.What.MapEventId);
-
         // Both the encounter state and the replay's finish flag belong to the main-thread tick.
         GameThread.RunSafe(() =>
         {
@@ -764,9 +749,7 @@ internal class BattleSimulationRunHandler : IHandler
     private void Handle_NetworkBattleSimulationCancelled(MessagePayload<NetworkBattleSimulationCancelled> payload)
     {
         if (ModInformation.IsServer) return;
-
-        battleStarts.TakeBackAccept(payload.What.MapEventId);
-
+        
         GameThread.RunSafe(() =>
         {
             if (!BattleSimulationReplay.IsActiveFor(payload.What.MapEventId)) return;
@@ -815,10 +798,6 @@ internal class BattleSimulationRunHandler : IHandler
                 return;
 
             if (PlayerEncounter.CurrentBattleSimulation != null)
-                return;
-
-            // A player in a mission stays there, also while it loads: the window's setup would reset their battle.
-            if (MissionState.Current != null || Mission.Current != null)
                 return;
 
             CloseEncounterMenuBehindSimulation();
@@ -973,31 +952,29 @@ internal class BattleSimulationRunHandler : IHandler
 
         messageBroker.Publish(this, new MapEventFinalizeAttempted(sim.MapEvent));
         if (released)
-            missionClaim.Announce(mapEventId, BattleStartMode.Unclaimed);
+            network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
         network.SendAll(new NetworkBattleSimulationFinished(mapEventId));
     }
 
-    // A simulation leader ends the event while a joiner only removes its own party. A leader whose teammate fights in the
-    // mission stays at the encounter menu, because ending the event would end that fight.
-    private void LeaveOrFinalizeCancelledSimulation(NetPeer requester, MapEvent mapEvent, CancelOutcome outcome)
+    // A simulation leader ends the event while a joiner only removes its own party.
+    private void LeaveOrFinalizeCancelledSimulation(NetPeer requester, MapEvent mapEvent)
     {
         if (!playerManager.TryGetPlayer(requester, out var player) ||
             !objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party) ||
             party.MapEvent != mapEvent)
             return;
 
-        if (!party.Party.LeadsItsMapEventSide())
-            messageBroker.Publish(requester, new PlayerLeaveBattleAttempted(party.Party));
-        else if (outcome == CancelOutcome.Freed)
+        if (party.Party.LeadsItsMapEventSide())
             messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
+        else
+            messageBroker.Publish(requester, new PlayerLeaveBattleAttempted(party.Party));
     }
 
     /// <summary>
     /// [Server, main thread] End an unfinished session; when this call released the simulation claim,
-    /// tell the clients it was cancelled. A player who got into the mission meanwhile has the battle from then on
-    /// (BR-003).
+    /// tell every client it was cancelled. True when the claim was released here.
     /// </summary>
-    private CancelOutcome CancelSimulationSession(string mapEventId, ActiveSimulation sim, bool tellPacer = true)
+    private bool CancelSimulationSession(string mapEventId, ActiveSimulation sim)
     {
         lock (simLock)
             activeSimulations.Remove(mapEventId);
@@ -1005,18 +982,11 @@ internal class BattleSimulationRunHandler : IHandler
         EndSimulationSessionSafe(mapEventId, sim);
 
         if (!ServerBattleModeArbiter.ReleaseSimulation(mapEventId))
-            return CancelOutcome.AlreadyEnded;
+            return false;
 
-        // A failed send must not keep the battle from the player who fights in its mission.
-        GameThread.RunSafe(() =>
-        {
-            var cancelled = new NetworkBattleSimulationCancelled(mapEventId);
-            if (tellPacer)
-                network.SendAll(cancelled);
-            else
-                network.SendAllBut(sim.Peer, cancelled);
-        }, context: $"Cancel the simulation of battle {mapEventId}");
-        return missionClaim.ReturnAfterSimulation(mapEventId) ? CancelOutcome.KeptForMission : CancelOutcome.Freed;
+        network.SendAll(new NetworkBattleSimulationCancelled(mapEventId));
+        network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
+        return true;
     }
 
     private static void EndSimulationSessionSafe(string mapEventId, ActiveSimulation sim)
@@ -1042,18 +1012,13 @@ internal class BattleSimulationRunHandler : IHandler
         if (sim.MapEvent.IsFinalized)
             return;
 
-        try
+        foreach (var side in sim.MapEvent._sides)
         {
-            foreach (var side in sim.MapEvent._sides)
-            {
-                sim.MapEvent.CommitXpGains();
-                side.EndSimulation();
-            }
+            sim.MapEvent.CommitXpGains();
+            side.EndSimulation();
         }
-        finally
-        {
-            sim.MapEvent.BattleObserver = sim.PreviousObserver;
-        }
+
+        sim.MapEvent.BattleObserver = sim.PreviousObserver;
     }
 
     private bool TryResolveCharacterObject(string objectId, bool isHero, out CharacterObject characterObject)

@@ -418,7 +418,6 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_education_stage_changed" text="Die Erziehungsoptionen für {CHILD} haben sich geändert, weil die Attribute eines Elternteils gestiegen sind, daher wurden Eure Entscheidungen nicht gespeichert. Ihr könnt morgen erneut wählen." /> <!-- {CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow. -->
     <string id="str_coop_encounter_battle_not_ready" text="Warte darauf, dass der Server die Schlacht vorbereitet." /> <!-- Waiting for the server to set up the battle. -->
     <string id="str_coop_encounter_battle_underway" text="Eine Schlacht ist bereits im Gange." /> <!-- A battle is already underway. -->
-    <string id="str_coop_encounter_capture_failed" text="Der Server konnte die Schlacht nicht beenden. Versuche es erneut." /> <!-- The server could not end the battle. Try again. -->
     <string id="str_coop_encounter_enemy_can_fight" text="Der Feind kann noch kämpfen." /> <!-- The enemy can still fight. -->
     <string id="str_coop_encounter_no_longer_available" text="Die Begegnung ist nicht mehr verfügbar." /> <!-- The battle encounter is no longer available. -->
     <string id="str_coop_encounter_party_busy_with_player" text="Ihr könnt nicht mit dem Trupp interagieren, während ein anderer Spieler mit ihm interagiert" /> <!-- You cannot interact with the party while another player is interacting with it -->

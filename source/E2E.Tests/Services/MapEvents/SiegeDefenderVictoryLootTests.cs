@@ -3,11 +3,11 @@ using Common.Util;
 using Coop.Core.Client.Services.MobileParties.Messages;
 using Coop.Core.Server.Services.MobileParties.Messages;
 using E2E.Tests.Environment.Instance;
-using E2E.Tests.Util;
 using GameInterface.Tests.Utils;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Data;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MobileParties.Messages.Behavior;
@@ -29,6 +29,7 @@ using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MapEvents;
@@ -382,7 +383,7 @@ public class SiegeDefenderVictoryLootTests : MapEventTestBase
         var ctx = CreateServerMapEvent();
         var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
         var prisonerId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
-        var lootItemId = BattleLootStaging.CreateLootItem(TestEnvironment);
+        var lootItemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
         var client = Clients.First();
         string? defenderMapEventPartyId = null;
         string? defenderPartyBaseId = null;
@@ -390,6 +391,10 @@ public class SiegeDefenderVictoryLootTests : MapEventTestBase
 
         client.Call(() =>
         {
+            Assert.True(client.ObjectManager.TryGetObject<ItemObject>(lootItemId, out var item));
+            item.StringId = "siege_defender_loot";
+            MBObjectManager.Instance.RegisterObject(item);
+
             Assert.True(client.ObjectManager.TryGetObject<MapEvent>(ctx.MapEventId, out var mapEvent));
             Assert.True(client.ObjectManager.TryGetObject<MobileParty>(ctx.DefenderPartyId, out var party));
             Assert.True(client.ObjectManager.TryGetObject(settlementId, out settlement));
@@ -410,13 +415,31 @@ public class SiegeDefenderVictoryLootTests : MapEventTestBase
         {
             encounter.PlayerSide = BattleSideEnum.Defender;
             encounter._alternativeReceivedLootShips = new List<Ship>();
-            PushMapState();
+            var states = Game.Current.GameStateManager;
+            states._gameStates.Add(states.CreateState<MapState>());
         }, MapEventDisabledMethods);
 
-        client.SimulateMessage(Server.NetPeer, BattleLootStaging.CreateWinnerResult(
-            ctx.MapEventId, defenderMapEventPartyId!, BattleSideEnum.Defender,
-            item: new ItemRosterElement(GetItem(client, lootItemId), 3),
-            prisoners: new TroopRosterElementData(client.GetHandle<CharacterObject>(prisonerId), 1, 0, 0)));
+        client.SimulateMessage(Server.NetPeer, new NetworkCommitMapEventResults(
+            ctx.MapEventId,
+            BattleSideEnum.Defender,
+            BattleSideEnum.Defender,
+            defenderMapEventPartyId!,
+            new NetworkPlayerLootData(
+                new Dictionary<string, ItemRosterElement[]>
+                {
+                    { defenderMapEventPartyId!, new[] { new ItemRosterElement(GetItem(client, lootItemId), 3) } },
+                },
+                new Dictionary<string, TroopRosterData>(),
+                new Dictionary<string, TroopRosterData>
+                {
+                    {
+                        defenderMapEventPartyId!,
+                        new TroopRosterData(new[]
+                        {
+                            new TroopRosterElementData(client.GetHandle<CharacterObject>(prisonerId), 1, 0, 0),
+                        })
+                    },
+                })));
 
         // Either way the destroy fallback must leave the staged encounter for the map tick to resume.
         DestroyMapEvent(client, ctx.MapEventId, missionActive: !destroyedAfterMissionExit);

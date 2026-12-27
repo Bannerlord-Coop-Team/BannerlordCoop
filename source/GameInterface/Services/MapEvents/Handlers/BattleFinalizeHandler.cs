@@ -79,7 +79,6 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
     private readonly ISiegeMapEventLeaderReconciler siegeMapEventLeaderReconciler;
     private readonly IBattleHostRetentionPolicy retentionPolicy;
     private readonly IStalledMapEventResolver stalledMapEventResolver;
-    private readonly IBattleModeRegistry battleModeRegistry;
 
     public BattleFinalizeHandler(
         IMessageBroker messageBroker,
@@ -93,8 +92,7 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
         IPlayerManager playerManager,
         ISiegeMapEventLeaderReconciler siegeMapEventLeaderReconciler,
         IBattleHostRetentionPolicy retentionPolicy,
-        IStalledMapEventResolver stalledMapEventResolver,
-        IBattleModeRegistry battleModeRegistry)
+        IStalledMapEventResolver stalledMapEventResolver)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
@@ -108,7 +106,6 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
         this.siegeMapEventLeaderReconciler = siegeMapEventLeaderReconciler;
         this.retentionPolicy = retentionPolicy;
         this.stalledMapEventResolver = stalledMapEventResolver;
-        this.battleModeRegistry = battleModeRegistry;
 
         messageBroker.Subscribe<MapEventFinalizeAttempted>(Handle_MapEventFinalizeAttempted);
         messageBroker.Subscribe<NetworkMapEventFinalizeAttempted>(Handle_NetworkMapEventFinalizeAttempted);
@@ -643,7 +640,7 @@ internal class BattleFinalizeHandler : IHandler, IServerMapEventFinalizer
             if (Campaign.Current == null) return;
 
             // The battle has ended, so clear its recorded mode even when the encounter below is left alone.
-            battleModeRegistry.End(payload.What.MapEventId);
+            BattleModeRegistry.End(payload.What.MapEventId);
 
             var mainParty = MobileParty.MainParty;
             var battle = PlayerEncounter.Battle;

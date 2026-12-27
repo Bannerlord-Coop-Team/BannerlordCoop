@@ -72,8 +72,8 @@ public interface IBattleTroopReserveBuilder : IGameAbstraction
         IReadOnlyCollection<string> absentControllers = null,
         IReadOnlyCollection<string> presentControllers = null);
 
-    /// <summary>What every party of the battle has left and lost. False when the battle isn't registered.</summary>
-    bool TryGetPartyStrengths(MapEvent mapEvent, out IReadOnlyList<BattlePartyStrength> parties);
+    /// <summary>Whether either side has no troops in the authoritative reserve.</summary>
+    bool HasEmptySide(MapEvent mapEvent);
 
     /// <summary>Forget a controller's withdrawn parties: drop them from the ledger and the built-set so that,
     /// if it rejoins, its party is re-flattened fresh (supplied pointer reset) and re-spawns.</summary>
@@ -108,8 +108,6 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     // reserves are built — otherwise it would never be in the ledger and that player would own nothing.
     private readonly Dictionary<string, Dictionary<PartyBase, Dictionary<int, float>>> routedHealth = new();
     private readonly HashSet<string> builtParties = new HashSet<string>();
-    // Built parties with a troop left out because the server couldn't name it.
-    private readonly HashSet<string> incompleteParties = new HashSet<string>();
     private readonly Dictionary<string, Dictionary<int, int>> ambushSupplyOrders =
         new Dictionary<string, Dictionary<int, int>>();
     private readonly Dictionary<string, Dictionary<string, string>> hideoutPartyReserves = new();
@@ -230,28 +228,23 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         };
     }
 
-    public bool TryGetPartyStrengths(MapEvent mapEvent, out IReadOnlyList<BattlePartyStrength> parties)
+    public bool HasEmptySide(MapEvent mapEvent)
     {
-        parties = Array.Empty<BattlePartyStrength>();
         if (mapEvent == null || !objectManager.TryGetId(mapEvent, out var mapEventId))
             return false;
 
         EnsureBuilt(mapEvent, mapEventId);
-        parties = EnumerateParties(mapEvent).Select(party => GetStrength(mapEventId, party)).ToList();
-        return true;
-    }
+        int attackerTotal = 0;
+        int defenderTotal = 0;
+        foreach (var partyReserve in EnumeratePartyReserves(mapEvent, mapEventId))
+        {
+            if (partyReserve.Side == BattleSideEnum.Attacker)
+                attackerTotal += partyReserve.Entries.Count;
+            else
+                defenderTotal += partyReserve.Entries.Count;
+        }
 
-    private BattlePartyStrength GetStrength(string mapEventId, MapEventParty party)
-    {
-        var side = party.Party?.Side ?? BattleSideEnum.None;
-        bool lostMen = party.DiedInBattle.Count > 0 || party.WoundedInBattle.Count > 0;
-        if (!objectManager.TryGetIdWithLogging(party, out var partyId) ||
-            !ledger.TryGetReserve(mapEventId, partyId, out var entries, out _))
-            return new BattlePartyStrength(side, troopCount: 0, lostMen, isResolved: false);
-
-        bool isResolved;
-        lock (gate) isResolved = !incompleteParties.Contains(partyId);
-        return new BattlePartyStrength(side, entries.Count, lostMen, isResolved);
+        return attackerTotal == 0 || defenderTotal == 0;
     }
 
     private IEnumerable<(MapEventParty Party, BattleSideEnum Side, string PartyId,
@@ -290,7 +283,6 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         {
             ledger.RemoveParty(mapEventId, partyId);
             builtParties.Remove(partyId);
-            incompleteParties.Remove(partyId);
         }
     }
 
@@ -308,11 +300,8 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
             routedHealth.Remove(mapEventId);
             int forgotten = 0;
             foreach (var partyId in ledger.GetParties(mapEventId))
-            {
-                incompleteParties.Remove(partyId);
                 if (builtParties.Remove(partyId))
                     forgotten++;
-            }
 
             // Drop the whole battle's reserves in one shot — covers every party (including any no longer
             // enumerable) and leaves no empty per-battle entry behind, so a restart re-flattens fresh.
@@ -422,7 +411,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 var supplyOrders = party.Party?.Side == BattleSideEnum.Defender
                     ? defenderSupplyOrders
                     : null;
-                var entries = FlattenParty(party, supplyOrders, ref nextAmbushSupplyOrder, out bool isComplete);
+                var entries = FlattenParty(party, supplyOrders, ref nextAmbushSupplyOrder);
                 if (mapEvent.IsHideoutBattle && party.Party?.Side == BattleSideEnum.Attacker)
                     hideoutSelection.FilterReserve(mapEvent, party, entries);
                 // The keep fields only the seated players' chosen troops and vanilla's hall defenders.
@@ -432,7 +421,6 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 RestoreHealth(mapEventId, party.Party, entries);
                 ledger.SetReserve(mapEventId, partyId, entries);
                 builtParties.Add(partyId);
-                if (!isComplete) incompleteParties.Add(partyId);
                 Logger.Information("[TroopSupply] Built reserve: party {PartyId} side {Side} -> {Count} troops (roster was {Roster})",
                     partyId, party.Party?.Side, entries.Count, hadRoster ? "present" : "null");
             }
@@ -459,7 +447,6 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         ledger.RemoveParty(mapEventId, previousPartyId);
         builtParties.Remove(previousPartyId);
         builtParties.Add(partyId);
-        if (incompleteParties.Remove(previousPartyId)) incompleteParties.Add(partyId);
         return true;
     }
 
@@ -468,10 +455,8 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     private List<TroopReserveEntry> FlattenParty(
         MapEventParty party,
         Dictionary<int, int> supplyOrders,
-        ref int nextSupplyOrder,
-        out bool isComplete)
+        ref int nextSupplyOrder)
     {
-        isComplete = true;
         var entries = new List<TroopReserveEntry>();
 
         if (party._roster == null)
@@ -507,7 +492,6 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
             if (!objectManager.TryGetId(character, out var characterId))
             {
                 Logger.Warning("[TroopSupply] Skipped troop {Char} (CharacterObject unresolvable on server)", character.StringId);
-                isComplete = false;
                 continue;
             }
 

@@ -96,8 +96,8 @@ encounter menu, "attack" option consequence
 
 The **mission scene** (the actual fight) is a separate step, launched via
 `CampaignMission.OpenBattleMission(record)`. In this mod that is already driven over the
-network: the server's `BattleMissionStartBuilder` builds the `MissionInitializerRecord`, and
-`BattleMissionOpenHandler` opens the mission on the client.
+network: see `BattleHandler.Handle_NetworkStartAttackMission`, which builds the
+`MissionInitializerRecord` and calls `OpenBattleMission` on the client.
 
 ### 2.3 The encounter state machine
 
@@ -360,12 +360,6 @@ local `taken_prisoner` menu) → `Handle_NetworkPlayerSurrendered` (`DoSurrender
 > There is no separate "no‑MapEvent meeting finish" path; a neutral meeting ends through the
 > vanilla `LeaveEncounter` → `PlayerEncounter.Finish()` flow locally.
 
-A player who won the mission and is back on the map before the server ended the battle stays at
-`ApplyResults` until `NetworkCommitMapEventResults` brings the server's loot
-(`PlayerEncounterExtensions.WaitsForWonLoot`). Attackers of a settlement or a village don't wait like this, they
-keep their own result flow. While teammates still fight the mission, the options that
-leave the battle are greyed. A new mission or simulation drops the old win.
-
 ### 5.6 Time / pause — actual
 
 Unchanged from the design decision and implemented in `BattleHandler.Handle_BattleStarted`:
@@ -410,9 +404,8 @@ source/GameInterface/Services/MapEvents/
     ├── MapEventPatches.cs                    // FinalizeEventAux / Update(client-disabled) / OnBattleWon /
     │                                         //   BattleState / AddInvolvedPartyInternal / CanPartyJoinBattle
     ├── StartBattleActionPatches.cs / EncounterAttackConsequencePatch.cs / TakePrisonerActionPatches.cs
-    ├── EncounterCaptureEnemyPatch.cs         // "Capture the enemy." asks the server to conclude the battle
     ├── EncounterManagerAllowTemporaryRosters.cs / MapEventRobustnessPatches.cs / MapEventUpdatePatch.cs
-    └── Disable/  (DisableBattle… / DisableCampaignWarManager… / …)
+    └── Disable/  (DisableBattle… / DisableCampaignWarManager… / DisableEncounterCaptureTheEnemyOnConsequence / …)
 ```
 
 Removed in the rework (do **not** re-add unless re-designing): the `PlayerEncounters` service

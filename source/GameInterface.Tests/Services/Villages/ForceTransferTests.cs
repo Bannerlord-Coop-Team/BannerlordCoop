@@ -1,6 +1,5 @@
 ﻿using Common.Messaging;
 using GameInterface.Services.Inventory.Data;
-using GameInterface.Services.MapEvents;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.TroopRosters.Data;
@@ -303,8 +302,7 @@ public class ForceTransferTests
 
     private static VillageHostileActionInterface CreateSubject()
     {
-        return new VillageHostileActionInterface(
-            new MessageBroker(), new StubObjectManager(), Mock.Of<ISettlementInterface>(), Mock.Of<IBattleConclusionRule>());
+        return new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager(), Mock.Of<ISettlementInterface>());
     }
 
     [Fact]

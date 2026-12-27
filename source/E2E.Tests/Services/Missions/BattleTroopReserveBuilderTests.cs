@@ -1,6 +1,4 @@
 ﻿using Common.Messaging;
-using E2E.Tests.Util;
-using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
@@ -84,39 +82,6 @@ public class BattleTroopReserveBuilderTests : MissionTestEnvironment
             builder.ForgetController(mapEvent, "defender");
             Assert.All(builder.GetOwnedReserves(mapEvent, "defender", false).SelectMany(side => side.Parties)
                 .SelectMany(reserve => reserve.Entries), entry => Assert.Null(entry.Health));
-        });
-    }
-
-    /// <summary>The server can't count a troop it has no id for, so the party must not pass for one with nobody left.</summary>
-    [Fact]
-    public void PartyStrengths_TroopTheServerCannotName_IsUnresolvedUntilThePartyIsRebuilt()
-    {
-        var (mapEventId, _) = SetupCoopBattle("attacker", "defender");
-        Server.Call(() =>
-        {
-            const string troopId = "unnamed_reserve_troop";
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
-            var party = mapEvent.DefenderSide.Parties[0];
-            var troop = Server.CreateRegisteredObject<CharacterObject>(troopId);
-            PartyRosterStaging.SetTroops(party.Party, troop, 3);
-            Assert.True(Server.ObjectManager.Remove(troop));
-            var builder = Server.Resolve<IBattleTroopReserveBuilder>();
-            BattlePartyStrength DefenderStrength()
-            {
-                Assert.True(builder.TryGetPartyStrengths(mapEvent, out var parties));
-                return parties.Single(strength => strength.Side == BattleSideEnum.Defender);
-            }
-
-            var unnamed = DefenderStrength();
-            Assert.False(unnamed.IsResolved);
-            Assert.Equal(0, unnamed.TroopCount);
-
-            Assert.True(Server.ObjectManager.AddExisting(troopId, troop));
-            builder.ForgetParty(mapEvent, party);
-
-            var named = DefenderStrength();
-            Assert.True(named.IsResolved);
-            Assert.Equal(3, named.TroopCount);
         });
     }
 

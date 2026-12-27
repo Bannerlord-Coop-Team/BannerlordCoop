@@ -27,7 +27,7 @@ internal sealed class RetreatedMapEventPartyTracker : IRetreatedMapEventPartyTra
         }
     }
 
-    public void ClearRetreat(MapEvent mapEvent, PartyBase party)
+    public void MarkReentered(MapEvent mapEvent, PartyBase party)
     {
         if (mapEvent == null || party == null) return;
 

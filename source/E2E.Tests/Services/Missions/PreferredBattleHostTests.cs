@@ -241,7 +241,7 @@ public class PreferredBattleHostTests : MissionTestEnvironment, IDisposable
         CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         try
         {
-            GiveRoster(partyIds[2], 3);
+            GiveRoster(mapEventId, partyIds[2], 3);
             var leaverMepId = GetMapEventPartyId(mapEventId, partyIds[2]);
 
             EnterBattle(clients[2], mapEventId, missionReady: false);
@@ -336,9 +336,9 @@ public class PreferredBattleHostTests : MissionTestEnvironment, IDisposable
         SetPreferredHosts("ctrl-C");
         ConnectPeers(clients, "ctrl-A", "ctrl-B", "ctrl-C");
         Server.Call(() => Server.Resolve<BattleHostHandler>().PreferredHostWait = TimeSpan.Zero);
-        GiveRoster(partyIds[0], 3);
-        GiveRoster(partyIds[1], 3);
-        GiveRoster(partyIds[2], 3);
+        GiveRoster(mapEventId, partyIds[0], 3);
+        GiveRoster(mapEventId, partyIds[1], 3);
+        GiveRoster(mapEventId, partyIds[2], 3);
 
         EnterBattle(clients[0], mapEventId);
         EnterBattle(clients[1], mapEventId);
@@ -399,12 +399,17 @@ public class PreferredBattleHostTests : MissionTestEnvironment, IDisposable
     }
 
     // A known roster, so the party is in the reserve grant whatever the harness rolled.
-    private void GiveRoster(string partyId, int troopCount)
+    private void GiveRoster(string mapEventId, string partyId, int troopCount)
     {
-        Server.Call(() => PartyRosterStaging.SetTroops(
-            Server.GetRegisteredObject<MobileParty>(partyId).Party,
-            Server.CreateRegisteredObject<CharacterObject>($"preferred_host_troop_{partyId}"),
-            troopCount), MapEventDisabledMethods);
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(partyId);
+            var mep = Server.GetRegisteredObject<MapEvent>(mapEventId).FindMapEventParty(party.Party);
+            var troop = Server.CreateRegisteredObject<CharacterObject>($"preferred_host_troop_{partyId}");
+            mep.Party.MemberRoster.Clear();
+            mep.Party.MemberRoster.AddToCounts(troop, troopCount);
+            mep.Update();
+        }, MapEventDisabledMethods);
     }
 
     private void Tick()

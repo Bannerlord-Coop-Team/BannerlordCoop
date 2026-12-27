@@ -1,4 +1,5 @@
 ﻿using Common.Network;
+using Common.Util;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -70,17 +71,29 @@ public class BattleEligibilityTests : MissionTestEnvironment
         var clients = Clients.ToArray();
         var outsiderPartyId = CreateRegisteredObject<MobileParty>(MapEventDisabledMethods);
         var outsiderHeroId = CreateRegisteredObject<Hero>();
+        var troopId = CreateRegisteredObject<CharacterObject>();
         SetControllerId(clients[2], "ctrl-Outsider");
         RegisterAsPlayerParty("ctrl-Outsider", outsiderHeroId, outsiderPartyId);
 
-        PreparePlayersForMissionStart(new[] { "ctrl-A", "ctrl-B" }, partyIds);
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("ctrl-A", clients[0].NetPeer);
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("ctrl-B", clients[1].NetPeer);
         Server.Resolve<IPlayerManager>().BindRegisteredPeer("ctrl-Outsider", clients[2].NetPeer);
 
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyIds[0], out var attacker));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyIds[1], out var defender));
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(outsiderPartyId, out var outsider));
+            Assert.True(Server.ObjectManager.TryGetObject<CharacterObject>(troopId, out var troop));
             outsider.Party._mapEventSide = mapEvent.AttackerSide;
+
+            using (new AllowedThread())
+            {
+                attacker.MemberRoster.AddToCounts(troop, 5);
+                defender.MemberRoster.AddToCounts(troop, 5);
+            }
+
             Assert.DoesNotContain(mapEvent.AttackerSide.Parties, party => party.Party == outsider.Party);
         }, MapEventDisabledMethods);
 
@@ -90,7 +103,11 @@ public class BattleEligibilityTests : MissionTestEnvironment
         try
         {
             Server.NetworkSentMessages.Clear();
-            RequestMissionStart(clients[2], mapEventId, outsiderPartyId);
+            clients[2].Call(() => clients[2].Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
+                Guid.NewGuid().ToString(),
+                (int)BattleStartMode.Mission,
+                mapEventId,
+                outsiderPartyId)), MapEventDisabledMethods);
 
             Assert.False(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>().Single().Accepted);
             Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>());
@@ -116,7 +133,11 @@ public class BattleEligibilityTests : MissionTestEnvironment
                     party => party.Party == participant.Party);
             });
 
-            RequestMissionStart(clients[0], mapEventId, partyIds[0]);
+            clients[0].Call(() => clients[0].Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
+                Guid.NewGuid().ToString(),
+                (int)BattleStartMode.Mission,
+                mapEventId,
+                partyIds[0])), MapEventDisabledMethods);
 
             Assert.True(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>().Single().Accepted);
             Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().Count());
