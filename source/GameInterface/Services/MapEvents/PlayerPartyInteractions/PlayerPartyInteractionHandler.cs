@@ -229,8 +229,8 @@ internal class PlayerPartyInteractionHandler : IHandler
 
         GameThread.RunSafe(() =>
         {
-            HoldParty(initiatorParty.MobileParty);
-            HoldParty(responderParty.MobileParty);
+            BattleJoinRefusal.Hold(initiatorParty.MobileParty);
+            BattleJoinRefusal.Hold(responderParty.MobileParty);
         }, context: "Hold player-party interaction parties");
 
         network.SendAll(new NetworkPlayerPartyInteractionStarted(
@@ -1520,14 +1520,6 @@ internal class PlayerPartyInteractionHandler : IHandler
     private static bool IsSamePair(PlayerPartyInteractionSession session, string partyA, string partyB)
         => (session.InitiatorPartyId == partyA && session.ResponderPartyId == partyB) ||
            (session.InitiatorPartyId == partyB && session.ResponderPartyId == partyA);
-
-    private static void HoldParty(MobileParty party)
-    {
-        if (party == null) return;
-
-        party.SetMoveModeHold();
-        MessageBroker.Instance.Publish(party.Ai, new PartyBehaviorChangeAttempted(party));
-    }
 
     private static string GetPartyName(PartyBase party, string fallback)
         => party?.LeaderHero?.Name?.ToString() ?? party?.Name?.ToString() ?? fallback;

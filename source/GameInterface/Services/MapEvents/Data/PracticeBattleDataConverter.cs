@@ -19,7 +19,7 @@ internal sealed class PracticeBattleDataConverter : JsonConverter<PracticeBattle
     {
         using var document = JsonDocument.ParseValue(ref reader);
         var partyHealth = new Dictionary<string, PartyHealthData>();
-        foreach (var party in ReadRows(document.RootElement, nameof(PracticeBattleData.PartyHealth), "all parties"))
+        foreach (var party in ReadRows(document.RootElement, nameof(PracticeBattleData.PartyHealth), "session"))
         {
             if (party.Value.ValueKind != JsonValueKind.Object ||
                 !party.Value.TryGetProperty(nameof(PartyHealthData.BattleStartTicks), out var startTicks) ||
@@ -46,20 +46,24 @@ internal sealed class PracticeBattleDataConverter : JsonConverter<PracticeBattle
         foreach (var row in ReadRows(party.Value, name, party.Name))
         {
             if (row.Value.ValueKind == JsonValueKind.Number && row.Value.TryGetInt32(out var count) && count >= 0)
+            {
                 counts[row.Name] = count;
+            }
             else
+            {
                 LogSkipped(name, party.Name, row.ToString());
+            }
         }
 
         return counts;
     }
 
-    private static IEnumerable<JsonProperty> ReadRows(JsonElement parent, string name, string partyId)
+    private static IEnumerable<JsonProperty> ReadRows(JsonElement parent, string name, string owner)
     {
         if (parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var rows) && rows.ValueKind == JsonValueKind.Object)
             return rows.EnumerateObject();
 
-        LogSkipped(name, partyId, "the whole list");
+        Logger.Warning("The co-op session file has no readable list of practice battle health. List={List}, Owner={Owner}", name, owner);
         return Array.Empty<JsonProperty>();
     }
 

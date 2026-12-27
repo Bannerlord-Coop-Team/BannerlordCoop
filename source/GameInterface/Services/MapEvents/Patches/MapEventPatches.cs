@@ -608,7 +608,7 @@ internal class MapEventPatches
         {
             var ended = ContainerProvider.TryResolve<IServerMapEventFinalizer>(out var finalizer) && finalizer.TryFinalize(__instance);
             if (!ended)
-                Logger.Error("Could not end an abandoned practice battle; it waits for its next update");
+                Logger.Error("Could not end abandoned practice battle {MapEventId}; it waits for its next update", __instance.StringId);
             return false;
         }
 

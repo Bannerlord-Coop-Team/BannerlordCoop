@@ -284,7 +284,7 @@ public partial class PlayerPartyPracticeTests
 
         Server.Call(() =>
         {
-            // Some server adds, such as an army merge, run on the allowed thread, which must not skip the refusal.
+            // Some server adds run on the allowed thread, which must not skip the refusal.
             using (new AllowedThread())
             {
                 Assert.Equal((false, false), JoinDefenders(practiceId, practiceThirdId));

@@ -45,7 +45,7 @@ internal class MapEventSidePatches
     [HarmonyPrefix]
     private static bool Prefix_AddPartyInternal(MapEventSide __instance, PartyBase party)
     {
-        // Checked before the allowed-thread return, so a server add made under it, such as an army merge, is refused too.
+        // Checked before the allowed-thread return, so a server add made under it is refused too.
         if (ModInformation.IsServer &&
             party?.MobileParty != null &&
             ContainerProvider.TryResolve<IPracticeBattleRules>(out var practiceBattleRules) &&

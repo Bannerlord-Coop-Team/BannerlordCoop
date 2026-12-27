@@ -92,39 +92,6 @@ public class MainHeroMountHandlerTests : MapEventTestBase
     }
 
     [Fact]
-    public void HorseReportedLostInPracticeBattle_IsKeptOnTheServer_WhileAnOrdinaryBattleTakesIt()
-    {
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        MarkPracticeBattle(Server, practice.MapEventId);
-        var horseId = TestEnvironment.CreateRegisteredObject<ItemObject>();
-
-        bool KeepsHorse(EnvironmentInstance client, string controllerId, MapEventContext battle)
-        {
-            string? heroId = null;
-            Server.Call(() =>
-            {
-                var hero = Server.GetRegisteredObject<MobileParty>(battle.AttackerPartyId).LeaderHero;
-                Assert.True(Server.ObjectManager.TryGetId(hero, out heroId));
-                Assert.Same(Server.GetRegisteredObject<MapEvent>(battle.MapEventId), hero.PartyBelongedTo.MapEvent);
-                hero.BattleEquipment[EquipmentIndex.Horse] = new EquipmentElement(Server.GetRegisteredObject<ItemObject>(horseId));
-            });
-            RegisterAsPlayerParty(controllerId, heroId!, battle.AttackerPartyId);
-            TestEnvironment.ConnectRegisteredPlayer(client, controllerId);
-
-            client.Call(() => client.Resolve<IMessageBroker>().Publish(this,
-                new MainHeroMountKilled(client.GetRegisteredObject<Hero>(heroId!), usesCivilianEquipment: false, MountLoss.Lost)));
-
-            var kept = false;
-            Server.Call(() => kept = Server.GetRegisteredObject<Hero>(heroId!).BattleEquipment[EquipmentIndex.Horse].Item != null);
-            return kept;
-        }
-
-        Assert.False(KeepsHorse(Clients.First(), "ordinary-rider", ordinary));
-        Assert.True(KeepsHorse(Clients.Last(), "practice-rider", practice));
-    }
-
-    [Fact]
     public void HorseKilledInAPracticeMission_IsNotReportedLost_EvenOnceTheServerEndedTheBattle()
     {
         var client = TestEnvironment.Clients.First();

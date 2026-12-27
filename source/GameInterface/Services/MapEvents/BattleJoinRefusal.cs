@@ -21,6 +21,7 @@ internal static class BattleJoinRefusal
             Hold(party.MobileParty);
     }
 
+    /// <summary>Stops the party on the map, for the clients too.</summary>
     internal static void Hold(MobileParty party)
     {
         if (ModInformation.IsClient)

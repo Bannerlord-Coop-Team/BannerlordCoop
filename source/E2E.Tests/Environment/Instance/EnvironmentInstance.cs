@@ -63,6 +63,7 @@ public abstract class EnvironmentInstance : IDisposable
     /// <summary>Puts each model in place of any installed model of the same kind. Call it inside <c>Call</c>.</summary>
     public void UseModels(params GameModel[] added)
     {
+        // The game looks a model up by its abstract type, so that type decides which one is replaced.
         static Type Kind(GameModel model)
         {
             var type = model.GetType();

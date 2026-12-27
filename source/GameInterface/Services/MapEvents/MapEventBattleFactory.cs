@@ -68,6 +68,7 @@ internal sealed class MapEventBattleFactory : IFieldBattleFactory
         return CreateFieldBattleEvent(attacker, defender, mapEventManager);
     }
 
+    // Without flags, because nothing forces another kind of battle here.
     public bool CanCreate(PartyBase attacker, PartyBase defender)
         => CanCreateMapEvent(attacker, defender, flags: default) && WillCreateFieldBattle(attacker, defender, flags: default);
 

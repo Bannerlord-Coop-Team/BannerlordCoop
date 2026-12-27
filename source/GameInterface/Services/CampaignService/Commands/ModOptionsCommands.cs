@@ -20,19 +20,28 @@ internal class ModOptionsCommands
     private static CoopCommandResult Failed(string output) =>
         new CoopCommandResult(false, output, "command_failed");
 
+    private static ModOptions ReadOptions() => ModConfigProvider.ModOptions;
+
+    private static void StoreOptions(ModOptions options) => ModConfigProvider.ModOptions = options;
+
     // Changes one on/off option until the server restarts and sends the new options to every player.
     private sealed class SessionSwitch
     {
         private readonly INetwork network;
         private readonly IMessageBroker broker;
         private readonly string optionName;
-        private readonly Func<bool, ModOptions> withOption;
+        private readonly Func<ModOptions> readOptions;
+        private readonly Action<ModOptions> storeOptions;
+        private readonly Func<ModOptions, bool, ModOptions> withOption;
 
-        public SessionSwitch(INetwork network, IMessageBroker broker, string optionName, Func<bool, ModOptions> withOption)
+        public SessionSwitch(INetwork network, IMessageBroker broker, string optionName,
+            Func<ModOptions> readOptions, Action<ModOptions> storeOptions, Func<ModOptions, bool, ModOptions> withOption)
         {
             this.network = network;
             this.broker = broker;
             this.optionName = optionName;
+            this.readOptions = readOptions;
+            this.storeOptions = storeOptions;
             this.withOption = withOption;
         }
 
@@ -42,9 +51,11 @@ internal class ModOptionsCommands
         {
             if (args.Count != 1 || !bool.TryParse(args[0], out bool enabled))
                 return Failed($"Usage: {command.Prefix}.{command.Name} true|false");
-            ModConfigProvider.ModOptions = withOption(enabled);
-            broker.Publish(command, new ModConfigApplied(ModConfigProvider.ModOptions));
-            network.SendAll(new NetworkLoadModConfig(ModConfigProvider.ModOptions));
+
+            var options = withOption(readOptions(), enabled);
+            storeOptions(options);
+            broker.Publish(command, new ModConfigApplied(options));
+            network.SendAll(new NetworkLoadModConfig(options));
             return Succeeded(optionName + (enabled ? " enabled" : " disabled") + " for this session.");
         }
     }
@@ -54,8 +65,8 @@ internal class ModOptionsCommands
         private readonly SessionSwitch voice;
         public VoiceEnabledCoopCommand(INetwork network, IMessageBroker broker)
         {
-            voice = new SessionSwitch(network, broker, "Server voice",
-                enabled => new ModOptions(ModConfigProvider.ModOptions, voiceEnabled: enabled));
+            voice = new SessionSwitch(network, broker, "Server voice", ReadOptions, StoreOptions,
+                (options, enabled) => new ModOptions(options, voiceEnabled: enabled));
         }
         public string Prefix => "coop.debug.mod_config";
         public string Name => "voice_enabled";
@@ -70,9 +81,13 @@ internal class ModOptionsCommands
     {
         private readonly SessionSwitch practiceBattles;
         public PracticeBattlesEnabledCoopCommand(INetwork network, IMessageBroker broker)
+            : this(network, broker, ReadOptions, StoreOptions) { }
+
+        internal PracticeBattlesEnabledCoopCommand(
+            INetwork network, IMessageBroker broker, Func<ModOptions> readOptions, Action<ModOptions> storeOptions)
         {
-            practiceBattles = new SessionSwitch(network, broker, "Practice battles",
-                enabled => new ModOptions(ModConfigProvider.ModOptions, practiceBattlesEnabled: enabled));
+            practiceBattles = new SessionSwitch(network, broker, "Practice battles", readOptions, storeOptions,
+                (options, enabled) => new ModOptions(options, practiceBattlesEnabled: enabled));
         }
         public string Prefix => "coop.debug.mod_config";
         public string Name => "practice_battles_enabled";

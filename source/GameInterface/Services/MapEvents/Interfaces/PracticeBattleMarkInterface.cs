@@ -2,8 +2,10 @@ using Common.Network;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.ObjectManager;
 using LiteNetLib;
+using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.MapEvents;
 
 namespace GameInterface.Services.MapEvents.Interfaces;
 
@@ -29,9 +31,11 @@ internal class PracticeBattleMarkInterface : IPracticeBattleMarkInterface
         this.practiceBattleRegistry = practiceBattleRegistry;
     }
 
-    public void SendMarks(NetPeer peer)
+    public void SendMarks(NetPeer peer) => SendMarks(peer, Campaign.Current.MapEventManager.MapEvents);
+
+    internal void SendMarks(NetPeer peer, IEnumerable<MapEvent> runningBattles)
     {
-        foreach (var mapEvent in Campaign.Current.MapEventManager.MapEvents.Where(practiceBattleRegistry.IsPractice))
+        foreach (var mapEvent in runningBattles.Where(practiceBattleRegistry.IsPractice))
         {
             if (objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId))
                 network.Send(peer, new NetworkPracticeBattleMarked(mapEventId));

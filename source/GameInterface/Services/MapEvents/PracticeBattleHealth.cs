@@ -77,7 +77,7 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
 
         try
         {
-            GiveBack(party.MemberRoster, health);
+            RestoreRoster(party.MemberRoster, health);
         }
         catch (Exception e)
         {
@@ -88,7 +88,7 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
         Forget(party);
     }
 
-    private static void GiveBack(TroopRoster roster, PartyHealthData health)
+    private static void RestoreRoster(TroopRoster roster, PartyHealthData health)
     {
         // A removal under an allowed thread would keep these changes from the clients.
         using var patchesLive = AllowedThread.Suspend();
