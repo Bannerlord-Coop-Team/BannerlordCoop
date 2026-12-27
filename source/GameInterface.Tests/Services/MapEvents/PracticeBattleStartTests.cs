@@ -8,6 +8,7 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Stances;
 using Moq;
 using System;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
@@ -151,6 +152,8 @@ public class PracticeBattleStartTests
         public (PartyBase, PartyBase)? Enemies { get; set; }
 
         public bool AreHostile(PartyBase party1, PartyBase party2) => Enemies == (party1, party2) || Enemies == (party2, party1);
+        public bool AreHostile(IFaction faction1, IFaction faction2) => throw new NotSupportedException();
+        public IFaction GetMapFaction(PartyBase party) => throw new NotSupportedException();
     }
 
     /// <summary>Lets its one battle be marked before the parties join it, like the real factory.</summary>

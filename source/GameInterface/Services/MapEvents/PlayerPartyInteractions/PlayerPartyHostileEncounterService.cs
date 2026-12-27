@@ -28,15 +28,18 @@ internal class PlayerPartyHostileEncounterService : IPlayerPartyHostileEncounter
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
     private readonly IPlayerManager playerManager;
+    private readonly IFactionHostility factionHostility;
 
     public PlayerPartyHostileEncounterService(
         IObjectManager objectManager,
         INetwork network,
-        IPlayerManager playerManager)
+        IPlayerManager playerManager,
+        IFactionHostility factionHostility)
     {
         this.objectManager = objectManager;
         this.network = network;
         this.playerManager = playerManager;
+        this.factionHostility = factionHostility;
     }
 
     public bool CanStartHostileEncounter(PartyBase initiatorParty, PartyBase responderParty)
@@ -184,7 +187,7 @@ internal class PlayerPartyHostileEncounterService : IPlayerPartyHostileEncounter
         }
     }
 
-    private static bool HasValidHostileEncounterParties(PartyBase initiatorParty, PartyBase responderParty)
+    private bool HasValidHostileEncounterParties(PartyBase initiatorParty, PartyBase responderParty)
     {
         if (initiatorParty?.MobileParty == null || responderParty?.MobileParty == null)
             return false;
@@ -192,19 +195,19 @@ internal class PlayerPartyHostileEncounterService : IPlayerPartyHostileEncounter
         if (initiatorParty.MapEvent != null || responderParty.MapEvent != null)
             return false;
 
-        var initiatorFaction = FactionHostility.GetMapFaction(initiatorParty);
-        var responderFaction = FactionHostility.GetMapFaction(responderParty);
+        var initiatorFaction = factionHostility.GetMapFaction(initiatorParty);
+        var responderFaction = factionHostility.GetMapFaction(responderParty);
         return initiatorFaction != null && responderFaction != null && initiatorFaction != responderFaction;
     }
 
-    private static void DeclareWar(PartyBase initiatorParty, PartyBase responderParty)
+    private void DeclareWar(PartyBase initiatorParty, PartyBase responderParty)
     {
-        var initiatorFaction = FactionHostility.GetMapFaction(initiatorParty);
-        var responderFaction = FactionHostility.GetMapFaction(responderParty);
+        var initiatorFaction = factionHostility.GetMapFaction(initiatorParty);
+        var responderFaction = factionHostility.GetMapFaction(responderParty);
         if (initiatorFaction == null || responderFaction == null || initiatorFaction == responderFaction)
             return;
 
-        if (FactionHostility.AreHostile(initiatorFaction, responderFaction))
+        if (factionHostility.AreHostile(initiatorFaction, responderFaction))
             return;
 
         Logger.Debug(

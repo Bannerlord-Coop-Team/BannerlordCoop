@@ -69,6 +69,7 @@ internal class PlayerPartyInteractionHandler : IHandler
     private readonly ConversationPartyTracker conversationPartyTracker;
     private readonly IPlayerBattleOpener battleOpener;
     private readonly IPlayerPartyHostileEncounterService hostileEncounterService;
+    private readonly IFactionHostility factionHostility;
     private readonly IPracticeBattleRules practiceBattleRules;
     private readonly IPracticeBattleService practiceBattleService;
     private readonly IClanJoinRules clanJoinRules;
@@ -101,6 +102,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         ConversationPartyTracker conversationPartyTracker,
         IPlayerBattleOpener battleOpener,
         IPlayerPartyHostileEncounterService hostileEncounterService,
+        IFactionHostility factionHostility,
         IPracticeBattleRules practiceBattleRules,
         IPracticeBattleService practiceBattleService,
         IKingdomMembershipState kingdomMembershipState,
@@ -123,6 +125,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         this.conversationPartyTracker = conversationPartyTracker;
         this.battleOpener = battleOpener;
         this.hostileEncounterService = hostileEncounterService;
+        this.factionHostility = factionHostility;
         this.practiceBattleRules = practiceBattleRules;
         this.practiceBattleService = practiceBattleService;
         this.clanJoinRules = clanJoinRules;
@@ -144,7 +147,8 @@ internal class PlayerPartyInteractionHandler : IHandler
             mapTracking,
             kingdomClanLimit,
             executionInterface,
-            anchorPointInterface);
+            anchorPointInterface,
+            factionHostility);
 
         messageBroker.Subscribe<NetworkPlayerPartyInteractionStarted>(Handle_NetworkPlayerPartyInteractionStarted);
         messageBroker.Subscribe<NetworkPlayerPartyInteractionState>(Handle_NetworkPlayerPartyInteractionState);
@@ -216,7 +220,7 @@ internal class PlayerPartyInteractionHandler : IHandler
                 GetPartyName(initiatorParty, "Player"),
                 GetPartyName(responderParty, "Player"),
                 initiatorPeer,
-                FactionHostility.AreHostile(initiatorParty, responderParty));
+                factionHostility.AreHostile(initiatorParty, responderParty));
             AddInitialOptions(session, initiatorParty, responderParty);
             if (!sessionsById.TryAdd(session.SessionId, session)) return false;
             sessionsByPartyId[session.InitiatorPartyId] = session.SessionId;
@@ -902,7 +906,7 @@ internal class PlayerPartyInteractionHandler : IHandler
     // Asked again each time, so peace made during the meeting counts.
     private bool IsAtWarNow(PlayerPartyInteractionSession session)
         => TryGetParties(session, out var initiatorParty, out var responderParty) &&
-           FactionHostility.AreHostile(initiatorParty, responderParty);
+           factionHostility.AreHostile(initiatorParty, responderParty);
 
     private bool TryGetParties(PlayerPartyInteractionSession session, out PartyBase initiatorParty, out PartyBase responderParty)
     {
@@ -948,7 +952,7 @@ internal class PlayerPartyInteractionHandler : IHandler
                 continue;
             }
 
-            var atWar = FactionHostility.AreHostile(initiatorParty, responderParty);
+            var atWar = factionHostility.AreHostile(initiatorParty, responderParty);
             if (!RestoreLeaveAfterPeace(session, modOptions, atWar))
                 EndIfUnanswered(session, utcNow, modOptions, atWar);
         }
