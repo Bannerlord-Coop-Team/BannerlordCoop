@@ -38,6 +38,9 @@ internal class BattleStartCoordinator : IHandler
     private readonly INetwork network;
     private readonly ConcurrentDictionary<string, PendingRequest> pendingRequests = new();
 
+    // Used on the network thread only.
+    private PendingRequest lastAnswered;
+
     internal TimeSpan ReplyTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
     public BattleStartCoordinator(IMessageBroker messageBroker, INetwork network)
@@ -65,7 +68,7 @@ internal class BattleStartCoordinator : IHandler
     public bool RequestBlocking(BattleStartMode mode, string mapEventId, string attackerPartyId)
     {
         var requestId = Guid.NewGuid().ToString();
-        var pending = new PendingRequest();
+        var pending = new PendingRequest { SimulatedMapEventId = mode == BattleStartMode.Simulation ? mapEventId : null };
         pendingRequests[requestId] = pending;
 
         try
@@ -110,13 +113,26 @@ internal class BattleStartCoordinator : IHandler
         if (pendingRequests.TryRemove(payload.What.RequestId, out var pending))
         {
             pending.Accepted = payload.What.Accepted;
+            lastAnswered = pending;
             pending.Completed.Set();
         }
     }
 
+    /// <summary>
+    /// [Client] The server ended a simulation. Messages come in one after the other, so an end that follows the accept is that
+    /// simulation's own. Its window may not be open yet, and then nothing would close it. Call this on the network thread
+    /// before the end is queued. Once <see cref="RequestBlocking"/> has returned, it changes nothing anymore.
+    /// </summary>
+    public void TakeBackAccept(string mapEventId)
+    {
+        if (lastAnswered != null && lastAnswered.SimulatedMapEventId == mapEventId)
+            lastAnswered.Accepted = false;
+    }
+
     private sealed class PendingRequest
     {
+        public volatile bool Accepted;
         public ManualResetEventSlim Completed { get; } = new(false);
-        public bool Accepted { get; set; }
+        public string SimulatedMapEventId { get; set; }
     }
 }

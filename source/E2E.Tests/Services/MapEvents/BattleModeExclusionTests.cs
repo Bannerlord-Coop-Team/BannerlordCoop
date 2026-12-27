@@ -8,11 +8,11 @@ using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
 using E2E.Tests.Environment;
+using E2E.Tests.Environment.Instance;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Participation;
-using Moq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using Xunit.Abstractions;
@@ -284,34 +284,65 @@ public class BattleModeExclusionTests : MapEventTestBase
         const string mapEventId = "battle";
         var client = Clients.First();
         var broker = client.Resolve<IMessageBroker>();
-        var network = new Mock<INetwork>();
-        network.Setup(n => n.SendAll(It.IsAny<IMessage>())).Callback<IMessage>(message =>
-        {
-            var request = (NetworkBattleStartRequest)message;
-            // The network thread hands both over while the game thread is busy, as it is when it opens the teammate's window.
-            GameThread.EnqueueSafe(() =>
-            {
-                var networkThread = new Thread(() =>
-                {
-                    broker.Publish(Server.NetPeer, new NetworkBattleSimulationCancelled(mapEventId));
-                    broker.Publish(Server.NetPeer, new NetworkBattleStartReply(request.RequestId, true));
-                });
-                networkThread.Start();
-                networkThread.Join();
-            });
-        });
 
         client.Call(() =>
         {
-            using var coordinator = new BattleStartCoordinator(broker, network.Object);
             BattleSimulationReplay.Begin(mapEventId, spectator: true);
 
-            Assert.True(coordinator.RequestBlocking(BattleStartMode.Simulation, mapEventId, "party"));
+            Assert.True(RequestSimulation(client, mapEventId, requestId =>
+            {
+                broker.Publish(Server.NetPeer, new NetworkBattleSimulationCancelled(mapEventId));
+                broker.Publish(Server.NetPeer, new NetworkBattleStartReply(requestId, true));
+            }));
             BattleSimulationReplay.Begin(mapEventId);
             GameThread.WaitWhilePumping(() => true, DateTime.UtcNow);
 
             Assert.True(BattleSimulationReplay.IsActiveFor(mapEventId));
         });
+    }
+
+    /// <summary>BR-003: the other order. An end that comes in right behind the accept is the accepted simulation's own, so its
+    /// window must not open, because the server has nothing left to show in it. The player's next try opens again.</summary>
+    [Theory]
+    [InlineData("battle", false, false)]
+    [InlineData("battle", true, false)]
+    [InlineData("another battle", false, true)]
+    [Trait("Requirement", "BR-003")]
+    public void SimulationThatEndsRightBehindItsAccept_OpensNoWindow(string endedBattle, bool finished, bool opens)
+    {
+        const string mapEventId = "battle";
+        var client = Clients.First();
+        var broker = client.Resolve<IMessageBroker>();
+
+        client.Call(() =>
+        {
+            Assert.Equal(opens, RequestSimulation(client, mapEventId, requestId =>
+            {
+                broker.Publish(Server.NetPeer, new NetworkBattleStartReply(requestId, true));
+                if (finished)
+                    broker.Publish(Server.NetPeer, new NetworkBattleSimulationFinished(endedBattle));
+                else
+                    broker.Publish(Server.NetPeer, new NetworkBattleSimulationCancelled(endedBattle));
+            }));
+
+            Assert.True(RequestSimulation(client, mapEventId, requestId =>
+                broker.Publish(Server.NetPeer, new NetworkBattleStartReply(requestId, true))));
+        });
+    }
+
+    // The real server doesn't hear the request. The network thread hands the test's answer over while the game thread is busy,
+    // as it is when it opens a window.
+    private bool RequestSimulation(EnvironmentInstance client, string mapEventId, Action<string> answer)
+    {
+        Server.Resolve<TestNetworkRouter>().PauseLink(client.NetPeer, Server.NetPeer);
+        GameThread.EnqueueSafe(() =>
+        {
+            var request = client.NetworkSentMessages.GetMessages<NetworkBattleStartRequest>().Last();
+            var networkThread = new Thread(() => answer(request.RequestId));
+            networkThread.Start();
+            networkThread.Join();
+        });
+        return client.Resolve<BattleStartCoordinator>().RequestBlocking(BattleStartMode.Simulation, mapEventId, "party");
     }
 
     // A connection the player has replaced no longer speaks for them, as for a mission start.

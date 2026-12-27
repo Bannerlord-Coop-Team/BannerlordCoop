@@ -5226,6 +5226,43 @@ public class VillageHostileActionTests : MapEventTestBase
         Server.Call(() => Assert.False(ServerBattleModeArbiter.IsClaimed(hostileAction.MapEventId)));
     }
 
+    // #2987: the teammate joins so soon that the end of the simulation reaches its player right behind the accept.
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    public void MultiPlayerNonRaidHostileAction_JoinerRightBehindTheAccept_OpensNoWindowAndFreesTheBattle()
+    {
+        var pacer = Clients.First();
+        var joiner = Clients.Skip(1).First();
+        var hostileAction = CreateHostileActionWithOnePlayerParty(VillageHostileAction.ForceSupplies);
+        var (_, joinerMobilePartyId) = CreatePlayerHeroParty("PlayerTwo");
+        var joinerPartyId = GetPartyBaseId(joinerMobilePartyId);
+        TestEnvironment.ConnectRegisteredPlayer(pacer, "PlayerOne");
+        TestEnvironment.ConnectRegisteredPlayer(joiner, "PlayerTwo");
+        var router = Server.Resolve<TestNetworkRouter>();
+        Server.NetworkSentMessages.Clear();
+        router.PauseLink(Server.NetPeer, pacer.NetPeer);
+
+        bool opens = true;
+        pacer.Call(() =>
+        {
+            // Runs while the pacer waits for the accept, which is held back until the teammate is in.
+            GameThread.EnqueueSafe(() =>
+            {
+                joiner.Call(() => joiner.Resolve<INetwork>().SendAll(new NetworkRequestJoinBattle(
+                    Guid.NewGuid().ToString(), hostileAction.MapEventId, joinerPartyId, BattleSideEnum.Attacker)), MapEventDisabledMethods);
+                router.ResumeLink(Server.NetPeer, pacer.NetPeer);
+                router.DrainReady();
+            });
+            opens = pacer.Resolve<BattleStartCoordinator>().RequestBlocking(
+                BattleStartMode.Simulation, hostileAction.MapEventId, hostileAction.AttackerMobilePartyId);
+        }, MapEventDisabledMethods);
+
+        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
+        Assert.Single(pacer.InternalMessages.GetMessages<NetworkBattleSimulationCancelled>());
+        Assert.False(opens);
+        Server.Call(() => Assert.False(ServerBattleModeArbiter.IsClaimed(hostileAction.MapEventId)));
+    }
+
     [Fact]
     public void MultiPlayerRaid_BattleSimulationJoinerRetreat_RemovesOnlyJoinerAndKeepsEvent()
     {

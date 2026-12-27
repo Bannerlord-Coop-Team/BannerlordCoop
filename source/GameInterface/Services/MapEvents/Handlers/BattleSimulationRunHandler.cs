@@ -59,6 +59,7 @@ internal class BattleSimulationRunHandler : IHandler
     private readonly IRetreatedMapEventPartyTracker retreatedPartyTracker;
     private readonly IOrderAttackRule orderAttackRule;
     private readonly IBattleMissionClaim missionClaim;
+    private readonly BattleStartCoordinator battleStarts;
 
     private sealed class ActiveSimulation
     {
@@ -89,7 +90,8 @@ internal class BattleSimulationRunHandler : IHandler
         IPlayerManager playerManager,
         IRetreatedMapEventPartyTracker retreatedPartyTracker,
         IOrderAttackRule orderAttackRule,
-        IBattleMissionClaim missionClaim)
+        IBattleMissionClaim missionClaim,
+        BattleStartCoordinator battleStarts)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -99,6 +101,7 @@ internal class BattleSimulationRunHandler : IHandler
         this.retreatedPartyTracker = retreatedPartyTracker;
         this.orderAttackRule = orderAttackRule;
         this.missionClaim = missionClaim;
+        this.battleStarts = battleStarts;
 
         messageBroker.Subscribe<RequestAdvanceBattleSimulation>(Handle_RequestAdvanceBattleSimulation);
         messageBroker.Subscribe<RequestCancelBattleSimulation>(Handle_RequestCancelBattleSimulation);
@@ -735,6 +738,8 @@ internal class BattleSimulationRunHandler : IHandler
     /// <summary>[Client] Server finished simulating: end playback once the queued rounds drain.</summary>
     private void Handle_NetworkBattleSimulationFinished(MessagePayload<NetworkBattleSimulationFinished> payload)
     {
+        battleStarts.TakeBackAccept(payload.What.MapEventId);
+
         // Both the encounter state and the replay's finish flag belong to the main-thread tick.
         GameThread.RunSafe(() =>
         {
@@ -759,7 +764,9 @@ internal class BattleSimulationRunHandler : IHandler
     private void Handle_NetworkBattleSimulationCancelled(MessagePayload<NetworkBattleSimulationCancelled> payload)
     {
         if (ModInformation.IsServer) return;
-        
+
+        battleStarts.TakeBackAccept(payload.What.MapEventId);
+
         GameThread.RunSafe(() =>
         {
             if (!BattleSimulationReplay.IsActiveFor(payload.What.MapEventId)) return;

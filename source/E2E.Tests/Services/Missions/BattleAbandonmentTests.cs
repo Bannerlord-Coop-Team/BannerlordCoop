@@ -428,7 +428,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         Server.Resolve<BattleSimulationRunHandler>().Dispose();
         using var handler = new BattleSimulationRunHandler(Server.Resolve<IMessageBroker>(), network.Object, Server.ObjectManager,
             Server.Resolve<IMapEventLogger>(), Server.Resolve<IPlayerManager>(), Server.Resolve<IRetreatedMapEventPartyTracker>(),
-            Server.Resolve<IOrderAttackRule>(), Server.Resolve<IBattleMissionClaim>());
+            Server.Resolve<IOrderAttackRule>(), Server.Resolve<IBattleMissionClaim>(), Server.Resolve<BattleStartCoordinator>());
         SimulateWhileATeammateGetsIn(mapEventId, "ctrl-Leader", partyIds[0], "ctrl-Ally");
 
         StopSimulation(Clients.First(), mapEventId);
