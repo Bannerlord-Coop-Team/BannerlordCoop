@@ -32,8 +32,7 @@ internal interface IPracticeBattleHealth
     /// <summary>Whether the party is still to get its health back.</summary>
     bool HasRecord(PartyBase party);
 
-    /// <summary>Whether the party is still to get back its health from before this battle. After a load, a record that is newer
-    /// than the campaign doesn't count.</summary>
+    /// <summary>Whether the party has a record that was made during this battle, and not after the loaded campaign was saved.</summary>
     bool HasRecordFrom(PartyBase party, MapEvent battle);
 
     /// <summary>Drops the records of all other parties.</summary>
@@ -134,7 +133,7 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
 
     public bool HasRecordFrom(PartyBase party, MapEvent battle)
         => TryGetRecord(party, out var health) && health.BattleId == battle.StringId &&
-            health.RecordedAtTicks <= CampaignTime.Now.NumTicks;
+            health.RecordedAtTicks >= battle.BattleStartTime.NumTicks && health.RecordedAtTicks <= CampaignTime.Now.NumTicks;
 
     public void KeepOnlyRecordsOf(IEnumerable<PartyBase> parties)
     {

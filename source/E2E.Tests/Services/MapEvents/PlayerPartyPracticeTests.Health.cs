@@ -196,15 +196,24 @@ public partial class PlayerPartyPracticeTests
         AssertHealthEverywhere(Before, troopId, players.ResponderId);
     }
 
-    // The session file is written before the campaign save. When the second one fails, a load can find newer records: of a
-    // battle that the campaign doesn't have, while their parties are in another one, or of a party that left this battle and
-    // joined it again. Then only the parties whose record fits the campaign are healed.
+    public enum RecordMismatch
+    {
+        AnotherBattle,
+        BeforeTheBattle,
+        AfterTheSave,
+    }
+
+    // When only one of the two files of a save was written, a load can find records from another moment: of another battle, of
+    // an earlier battle with the same id, or of a party that left this battle and joined it again after the campaign was saved.
+    // Then only the parties whose record fits the campaign are healed.
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void SessionFileFromAnotherMoment_HealsOnlyThePartiesWhoseRecordFits(bool doesTheInitiatorsRecordFit, bool isFromAnotherBattle)
+    [InlineData(false, RecordMismatch.AnotherBattle)]
+    [InlineData(false, RecordMismatch.BeforeTheBattle)]
+    [InlineData(false, RecordMismatch.AfterTheSave)]
+    [InlineData(true, RecordMismatch.AnotherBattle)]
+    [InlineData(true, RecordMismatch.BeforeTheBattle)]
+    [InlineData(true, RecordMismatch.AfterTheSave)]
+    public void SessionFileFromAnotherMoment_HealsOnlyThePartiesWhoseRecordFits(bool doesTheInitiatorsRecordFit, RecordMismatch mismatch)
     {
         var players = CreateBattlePlayers(HealthPlayers);
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
@@ -213,13 +222,16 @@ public partial class PlayerPartyPracticeTests
         {
             RememberHealth(mapEventId, players.InitiatorId, players.ResponderId);
             var initiatorStringId = Server.GetRegisteredObject<MobileParty>(players.InitiatorId).StringId;
+            var battleStart = Server.GetRegisteredObject<MapEvent>(mapEventId).BattleStartTime;
             SaveAndReloadSession(file =>
             {
                 foreach (var (partyId, record) in file["PracticeBattleData"]!["PartyHealth"]!.AsObject())
                 {
                     if (doesTheInitiatorsRecordFit && partyId == initiatorStringId) continue;
-                    if (isFromAnotherBattle)
+                    if (mismatch == RecordMismatch.AnotherBattle)
                         record!["BattleId"] = "AnotherBattle";
+                    else if (mismatch == RecordMismatch.BeforeTheBattle)
+                        record!["RecordedAtTicks"] = battleStart.NumTicks - 1;
                     else
                         record!["RecordedAtTicks"] = CampaignTime.Now.NumTicks + CampaignTime.Hours(1f).NumTicks;
                 }

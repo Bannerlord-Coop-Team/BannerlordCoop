@@ -19,11 +19,11 @@ public class PracticeBattleData
 /// <summary>One party's hit points by hero StringId and wounded counts by troop StringId, from when it joined the battle.</summary>
 public class PartyHealthData
 {
-    /// <summary>The battle's StringId.</summary>
+    /// <summary>The battle's StringId. After a restart, a later battle can get the same one.</summary>
     public string BattleId { get; }
     /// <summary>
-    /// The campaign time of this record. After a save that broke off, the campaign can be older than the record. The party
-    /// is then in another battle there, or in this one from an earlier visit.
+    /// The campaign time of this record. The session file and the campaign save can be from different moments, so on a load
+    /// it shows whether the record was made during the battle that is in the campaign.
     /// </summary>
     public long RecordedAtTicks { get; }
     public Dictionary<string, int> HeroHitPoints { get; }
