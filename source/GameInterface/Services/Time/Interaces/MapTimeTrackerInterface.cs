@@ -302,7 +302,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
 
     internal bool TryCompleteCampaignJoinCatchUp(
         long localTicks,
-        long localDeltaTicks,
+        long correctedDeltaTicks,
         out bool baselineRefreshRequired)
     {
         baselineRefreshRequired = false;
@@ -316,17 +316,17 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         if (hasPendingHardSync) return false;
 
         double clientLeadTicks = localTicks - GetProjectedServerTicks();
-        double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
+        double leadBandTicks = GetLeadBandTicks(correctedDeltaTicks);
+        double speedLeadBandTicks = GetLeadBandTicks(0L); // without the frame length
         // Next to a slow server the client stays ahead, so a limit at the lead band alone could keep it from joining.
-        // The slowdown range is added to the band of the client's speed alone (0 leaves the frame length out), so a long
-        // frame that widens the lead band doesn't widen this limit by the range as well. The limit equals the pause lead
-        // only for frames up to 0.35 s. Never below the lead band, or longer frames could block the join.
+        // This is the pause lead for frames up to 0.35 s. The slowdown range isn't added on top of a longer frame.
+        // Never below the lead band, or longer frames could block the join.
         double maximumJoinLeadTicks = Math.Max(
             leadBandTicks,
-            GetLeadBandTicks(0L) + (localTicksPerSecond * SlowdownLeadRangeSeconds));
+            speedLeadBandTicks + (localTicksPerSecond * SlowdownLeadRangeSeconds));
         // PaceFrame compares before the server's time moves on, so there the same client is one frame less behind.
         // Without that frame here, a client could be too far behind to join but not far enough to be sped up.
-        double maximumJoinLagTicks = leadBandTicks + localDeltaTicks;
+        double maximumJoinLagTicks = leadBandTicks + correctedDeltaTicks;
         bool withinJoinRange = clientLeadTicks >= -maximumJoinLagTicks && clientLeadTicks <= maximumJoinLeadTicks;
         if (withinJoinRange)
         {
@@ -334,7 +334,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
             return true;
         }
 
-        if (localDeltaTicks <= 0L && lastServerProgressTicks == 0L)
+        if (correctedDeltaTicks <= 0L && lastServerProgressTicks == 0L)
         {
             joinCatchUpActive = false;
             baselineRefreshRequired = true;
