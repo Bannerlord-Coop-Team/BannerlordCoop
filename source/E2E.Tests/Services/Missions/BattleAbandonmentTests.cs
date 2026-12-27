@@ -467,6 +467,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         var harmony = new Harmony($"{nameof(BattleAbandonmentTests)}.{Guid.NewGuid():N}");
         var setup = AccessTools.Method(typeof(MapEvent), nameof(MapEvent.SimulateBattleSetup));
         harmony.Patch(setup, prefix: new HarmonyMethod(typeof(BattleAbandonmentTests), nameof(FailSimulationSetup)));
+        simulationSetupFailed = false;
         try
         {
             Assert.False(RequestSimulation(clients[0], mapEventId, partyIds[0]));
@@ -476,6 +477,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
             harmony.Unpatch(setup, HarmonyPatchType.Prefix, harmony.Id);
         }
 
+        Assert.True(simulationSetupFailed, "the start was refused before it reached the failing setup");
         Assert.Equal((int)expected, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>()).Mode);
         Assert.Equal(teammateIsInTheMission, ServerBattleModeArbiter.IsMissionClaimed(mapEventId));
         Server.Call(() =>
@@ -488,7 +490,13 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         ServerBattleModeArbiter.Release(mapEventId);
     }
 
-    private static void FailSimulationSetup() => throw new InvalidOperationException("no simulation");
+    private static bool simulationSetupFailed;
+
+    private static void FailSimulationSetup()
+    {
+        simulationSetupFailed = true;
+        throw new InvalidOperationException("no simulation");
+    }
 
     /// <summary>
     /// #2987: when none of the players the server sent into the mission can open it, nobody is left to leave it, so the

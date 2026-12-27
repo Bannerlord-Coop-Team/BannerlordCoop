@@ -4817,8 +4817,8 @@ public class VillageHostileActionTests : MapEventTestBase
         var client = Clients.First();
         // Through a public type of the same assembly, which may not be loaded yet.
         var patches = typeof(global::Missions.Naval.NavalShipEngine).Assembly.GetType("Missions.Naval.NavalRaidMissionPatches", throwOnError: true);
-        var openRaid = AccessTools.Method(patches, "OpenNavalRaidMissionPrefix");
-        var raidOpened = AccessTools.Method(patches, "OpenNavalRaidMissionFinalizer");
+        var harmony = new Harmony($"{nameof(VillageHostileActionTests)}.{Guid.NewGuid():N}");
+        var vanilla = new Mock<CampaignMission.ICampaignMissionManager>();
         Server.NetworkSentMessages.Clear();
         if (replyIsLate)
             Server.Resolve<TestNetworkRouter>().PauseLink(Server.NetPeer, client.NetPeer);
@@ -4829,24 +4829,28 @@ public class VillageHostileActionTests : MapEventTestBase
             if (replyIsLate)
                 coordinator.ReplyTimeout = TimeSpan.Zero;
             var previousParty = Campaign.Current.MainParty;
+            var previousManager = Campaign.Current.CampaignMissionManager;
             try
             {
+                harmony.CreateClassProcessor(patches).Patch();
+                Campaign.Current.CampaignMissionManager = vanilla.Object;
                 Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(raid.AttackerMobilePartyId);
                 PlayerEncounter.Start();
                 PlayerEncounter.Current._mapEvent = client.GetRegisteredObject<MapEvent>(raid.MapEventId);
 
-                var arguments = new object?[] { null, null };
-                bool vanillaOpens = (bool)openRaid.Invoke(null, arguments)!;
-                Assert.Equal(!replyIsLate, vanillaOpens);
-                raidOpened.Invoke(null, new[] { null, arguments[1] });
+                Assert.Null(CampaignMission.OpenNavalRaidMission(null, BattleSideEnum.Attacker, null));
             }
             finally
             {
+                harmony.UnpatchAll(harmony.Id);
+                Campaign.Current.CampaignMissionManager = previousManager;
                 Campaign.Current.MainParty = previousParty;
                 Campaign.Current.PlayerEncounter = null;
             }
         }, MapEventDisabledMethods);
 
+        vanilla.Verify(manager => manager.OpenNavalRaidMission(null, BattleSideEnum.Attacker, null),
+            replyIsLate ? Times.Never() : Times.Once());
         Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
         Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBattleOpenRefused>());
         Assert.False(ServerBattleModeArbiter.IsClaimed(raid.MapEventId));

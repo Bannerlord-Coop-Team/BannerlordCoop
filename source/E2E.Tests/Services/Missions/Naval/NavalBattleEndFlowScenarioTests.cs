@@ -1,4 +1,5 @@
-﻿using Coop.Api.Messaging;
+﻿using Common.Network;
+using Coop.Api.Messaging;
 using Coop.Core.Server.Services.Instances.Handlers;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
@@ -139,6 +140,7 @@ public class NavalBattleEndFlowScenarioTests : NavalBattleTestEnvironment
         Assert.True(replies.Single(reply => reply.RequestId == "member-attack").Accepted);
         Assert.Equal(startsToA, a.Instance.InternalMessages.GetMessages<NetworkStartAttackMission>().Count());
         AssertHost(Server, battle.MapEventId, "A", "B");
+        RefuseStartInTheMission(battle, b);
         Assert.Equal(0, concluded());
 
         b.Call(() =>
@@ -191,6 +193,7 @@ public class NavalBattleEndFlowScenarioTests : NavalBattleTestEnvironment
         Assert.True(reply.Accepted);
         Assert.Equal(startsToA + 1, a.Instance.InternalMessages.GetMessages<NetworkStartAttackMission>().Count());
         Assert.Equal(startsToB, bClient.InternalMessages.GetMessages<NetworkStartAttackMission>().Count());
+        RefuseStartInTheMission(battle, a);
 
         ReportWin(a);
         Assert.Equal(1, concluded());
@@ -209,6 +212,14 @@ public class NavalBattleEndFlowScenarioTests : NavalBattleTestEnvironment
             Server.SimulateMessage(player.Instance.NetPeer, new NetworkBattleStartRequest(requestId, (int)BattleStartMode.Mission,
                 battle.MapEventId, partyId));
         }, spawnSettings);
+    }
+
+    // A game that already is in a mission opens no second one and says so. The test clients have no handler that would.
+    private void RefuseStartInTheMission(NavalBattle battle, NavalPeer member)
+    {
+        var start = member.Instance.InternalMessages.GetMessages<NetworkStartAttackMission>().Last();
+        member.Call(() => member.Instance.Resolve<INetwork>().SendAll(
+            new NetworkBattleOpenRefused(battle.MapEventId, start.ReservationId)), VictoryConclusionDisabledMethods());
     }
 
     // The member's mission ends and the server observes it leave.

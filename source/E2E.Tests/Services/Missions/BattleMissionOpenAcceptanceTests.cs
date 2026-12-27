@@ -409,6 +409,8 @@ public class BattleMissionOpenAcceptanceTests : MissionTestEnvironment
             play();
 
             openMissions[player] = MissionState.Current;
+            if (openMissions[player] == null)
+                Assert.False(BattleSpawnGate.IsCoopBattleActive, "a start that opened no mission left the spawn gate on");
         }
         finally
         {
@@ -431,7 +433,8 @@ public class BattleMissionOpenAcceptanceTests : MissionTestEnvironment
             {
                 var battle = instance.GetRegisteredObject<MapEvent>(mapEventId);
                 battle.SetBattleType(MapEvent.BattleTypes.Siege);
-                battle.Position = new CampaignVec2(default, isOnLand: true);
+                using (new AllowedThread())
+                    battle.Position = new CampaignVec2(default, isOnLand: true);
             });
         }
 
