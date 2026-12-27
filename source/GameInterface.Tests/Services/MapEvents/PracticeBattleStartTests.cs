@@ -100,7 +100,7 @@ public class PracticeBattleStartTests
     }
 
     [Fact]
-    public void Start_ThatThrowsAfterThePartiesJoined_ReturnsNothingAndDropsTheHealthRecords()
+    public void Start_ThatThrowsAfterTheHealthWasRecorded_ReturnsNothingAndDropsTheRecords()
     {
         barrier.Setup(states => states.IsPending(factory.Battle)).Returns(true);
         var wereBothRecorded = false;

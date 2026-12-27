@@ -258,6 +258,7 @@ public class CoopBattleController : CoopMissionController
     protected override void DisposeMission()
     {
         Cleanup(
+            // Not before OnLeaving, whose last health reports still count as part of this battle.
             () => messageBroker.Publish(this, new BattleMissionEnded(Session.InstanceId)),
             lifecycle.Dispose,
             replicator.Dispose,
