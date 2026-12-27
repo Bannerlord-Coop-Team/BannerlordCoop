@@ -21,11 +21,9 @@ internal sealed class PracticeBattleDataConverter : JsonConverter<PracticeBattle
         var partyHealth = new Dictionary<string, PartyHealthData>();
         ReadRows(document.RootElement, nameof(PracticeBattleData.PartyHealth), "session", party =>
         {
-            if (party.Value.ValueKind != JsonValueKind.Object ||
-                !party.Value.TryGetProperty(nameof(PartyHealthData.BattleId), out var battleId) ||
-                battleId.ValueKind != JsonValueKind.String ||
-                !party.Value.TryGetProperty(nameof(PartyHealthData.RecordedAtTicks), out var recordedAt) ||
-                recordedAt.ValueKind != JsonValueKind.Number || !recordedAt.TryGetInt64(out var recordedAtTicks))
+            if (!TryGet(party.Value, nameof(PartyHealthData.BattleId), JsonValueKind.String, out var battleId) ||
+                !TryGet(party.Value, nameof(PartyHealthData.RecordedAtTicks), JsonValueKind.Number, out var recordedAt) ||
+                !recordedAt.TryGetInt64(out var recordedAtTicks))
             {
                 return false;
             }
@@ -58,8 +56,7 @@ internal sealed class PracticeBattleDataConverter : JsonConverter<PracticeBattle
 
     private static void ReadRows(JsonElement parent, string name, string owner, Func<JsonProperty, bool> readRow)
     {
-        JsonElement rows = default;
-        if (!TryRead(() => parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out rows) && rows.ValueKind == JsonValueKind.Object))
+        if (!TryGet(parent, name, JsonValueKind.Object, out var rows))
         {
             Logger.Warning("The co-op session file has no readable list of practice battle health. List={List}, Owner={Owner}", name, owner);
             return;
@@ -75,7 +72,24 @@ internal sealed class PracticeBattleDataConverter : JsonConverter<PracticeBattle
         }
     }
 
-    // A broken escape like a lone \uD800 is valid JSON. It only throws when its text or name is read, or when a name beside it is looked up.
+    // Not JsonElement.TryGetProperty, which throws when a name beside the wanted one is broken.
+    private static bool TryGet(JsonElement parent, string name, JsonValueKind kind, out JsonElement value)
+    {
+        value = default;
+        if (parent.ValueKind != JsonValueKind.Object) return false;
+
+        foreach (var property in parent.EnumerateObject())
+        {
+            if (!TryRead(() => property.NameEquals(name))) continue;
+
+            value = property.Value;
+            return value.ValueKind == kind;
+        }
+
+        return false;
+    }
+
+    // A broken escape like a lone \uD800 is valid JSON. It only throws when its text or name is read or compared.
     private static bool TryRead(Func<bool> read)
     {
         try

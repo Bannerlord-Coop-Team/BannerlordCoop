@@ -140,7 +140,7 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
         var partyIds = new HashSet<string>(parties.Select(party => party.MobileParty?.StringId));
         foreach (var partyId in Records.Keys.Where(partyId => !partyIds.Contains(partyId)).ToArray())
         {
-            Logger.Warning("Dropping the practice battle health of party {PartyId}: it is not in that battle in the loaded campaign", partyId);
+            Logger.Warning("Dropping the practice battle health of party {PartyId}: in the loaded campaign the party is in no battle that fits it", partyId);
             Records.Remove(partyId);
         }
     }

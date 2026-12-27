@@ -99,7 +99,7 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         var practiceParties = new List<PartyBase>();
         foreach (var party in recordedParties)
         {
-            var battle = loadedBattles.FirstOrDefault(loaded => IsIn(party, loaded) && practiceBattleHealth.HasRecordFrom(party, loaded));
+            var battle = loadedBattles.FirstOrDefault(loaded => practiceBattleHealth.HasRecordFrom(party, loaded) && IsIn(party, loaded));
             if (battle == null) continue;
 
             practiceBattleRegistry.Mark(battle);
