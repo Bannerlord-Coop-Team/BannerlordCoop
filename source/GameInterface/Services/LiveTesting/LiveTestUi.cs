@@ -160,7 +160,8 @@ public sealed class LiveTestUi : ILiveTestUi
                 !OcclusionMatches(frame.OcclusionWidgets, current.OcclusionWidgets, frame.Widgets[targetIndex]))
                 throw new UiAutomationException("stale_reference", "Upper-layer modal domain changed; inspect again.");
         }
-        // Screens animate their backgrounds, like the journal's smoke. Act checks the target itself again.
+        // Compare only the hierarchy because backgrounds like the journal's smoke keep moving.
+        // Act checks the target's content and geometry.
         for (int i = 0; i < frame.Widgets.Count; i++)
         {
             var a = frame.Widgets[i];
