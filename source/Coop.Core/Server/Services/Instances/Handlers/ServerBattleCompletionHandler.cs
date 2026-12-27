@@ -347,8 +347,8 @@ public class ServerBattleCompletionHandler : IHandler
     }
 
     // Gives a mission's battle back once nobody of the battle is in it or loading into it. A player who only joined the battle
-    // stands in the encounter menu and doesn't count. Called only when a player left the mission or dropped out on their way
-    // in: a start that still takes wounded players out has the claim before it sends anybody in.
+    // stands in the encounter menu and doesn't count. Called only for a player who left the mission, dropped out on their way
+    // in or lost their place in the battle: a start that still takes wounded players out claims before it sends anybody in.
     private void ReleaseVacatedMission(string instanceId)
     {
         if (missionManager.TryGetControllers(instanceId, out var members) &&
@@ -407,7 +407,10 @@ public class ServerBattleCompletionHandler : IHandler
                 cancellation.InstanceId,
                 cancellation.ControllerId,
                 cancellation.ReservationId);
-            if (removedEntrant)
+            // War or peace can also take out the party of a player who is in the mission already.
+            bool isInMission = missionManager.TryGetControllers(cancellation.InstanceId, out var members) &&
+                members.Contains(cancellation.ControllerId);
+            if (removedEntrant || isInMission)
                 ReleaseVacatedMission(cancellation.InstanceId);
             TryConcludeReportedBattle(cancellation.InstanceId);
         });

@@ -399,21 +399,26 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         AssertMapEventPersistsUnresolved(mapEventId);
     }
 
-    /// <summary>#2987: a peace takes the last loading player out of the battle, which frees it. It stays free when that player
-    /// still gets into the mission.</summary>
-    [Fact]
+    /// <summary>#2987: a peace takes the last player out of the battle, which frees it. They may be in the mission already or
+    /// still get in.</summary>
+    [Theory]
     [Trait("Requirement", "BR-003")]
     [Trait("Requirement", "BR-017")]
-    public void PeaceTakesTheLastLoadingPlayerOut_FreesTheBattle()
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PeaceTakesTheLastPlayerOut_FreesTheBattle(bool entersFirst)
     {
         var mapEventId = AbandonWhileTwoPlayersLoad(out var thirdPartyId);
         Disconnect(Clients.ElementAt(1));
+        if (entersFirst)
+            Server.SimulateMessage(Clients.Last().NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
         AssertMissionKeepsTheBattle(mapEventId);
 
         TakeOutByPeace(thirdPartyId);
         AssertBattleInstanceDestroyed(mapEventId);
 
-        Server.SimulateMessage(Clients.Last().NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
+        if (!entersFirst)
+            Server.SimulateMessage(Clients.Last().NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
         AssertInMission("ctrl-C", mapEventId);
         AssertBattleInstanceDestroyed(mapEventId);
     }
