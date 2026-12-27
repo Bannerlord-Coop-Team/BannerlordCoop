@@ -71,14 +71,11 @@ public class HeroHitPointsHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.HeroId, out var hero)) return;
 
             // The mission reports the final health while it closes. By then the party can have left that practice battle with
-            // its health back, or even be in the next one.
-            if (data.PracticeMapEventId != null && !IsFighting(hero, data.PracticeMapEventId)) return;
+            // its health back, or even be in the next one. The lookup doesn't log, because an ended battle is expected to be gone.
+            if (data.PracticeMapEventId != null &&
+                (!objectManager.TryGetObject<MapEvent>(data.PracticeMapEventId, out var battle) || hero.PartyBelongedTo?.MapEvent != battle)) return;
 
             hero.HitPoints = data.HitPoints;
         });
     }
-
-    // Without the logging lookup, because a battle that ended is expected to be gone.
-    private bool IsFighting(Hero hero, string mapEventId)
-        => objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent) && hero.PartyBelongedTo?.MapEvent == mapEvent;
 }
