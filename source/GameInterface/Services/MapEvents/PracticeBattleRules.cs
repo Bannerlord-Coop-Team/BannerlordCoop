@@ -1,5 +1,6 @@
 using GameInterface.Configuration;
 using GameInterface.Services.MapEvents.Initialization;
+using GameInterface.Services.PartyBases.Extensions;
 using GameInterface.Services.Players;
 using GameInterface.Services.Stances;
 using System.Collections.Generic;
@@ -15,9 +16,6 @@ internal interface IPracticeBattleRules
 {
     /// <summary>Why the two parties, together with the parties attached to them, can't start a practice battle now.</summary>
     PracticeBattleRefusal GetStartRefusal(PartyBase initiatorParty, PartyBase responderParty);
-
-    /// <summary>Like <see cref="GetStartRefusal"/>, without what the battle factory checks itself when it creates the battle.</summary>
-    PracticeBattleRefusal GetRefusalBeforeFactoryChecks(PartyBase initiatorParty, PartyBase responderParty);
 
     /// <summary>Why the party can't join this running practice battle.</summary>
     PracticeBattleRefusal GetJoinRefusal(MapEvent practiceBattle, PartyBase party);
@@ -54,20 +52,11 @@ internal sealed class PracticeBattleRules : IPracticeBattleRules
 
     public PracticeBattleRefusal GetStartRefusal(PartyBase initiatorParty, PartyBase responderParty)
     {
-        var refusal = GetRefusalBeforeFactoryChecks(initiatorParty, responderParty);
-        if (refusal != PracticeBattleRefusal.None) return refusal;
-
-        // Such as safe passage and attack protection, so an accepted battle can start.
-        return battleFactory.CanCreate(initiatorParty, responderParty)
-            ? PracticeBattleRefusal.None
-            : PracticeBattleRefusal.Unavailable;
-    }
-
-    public PracticeBattleRefusal GetRefusalBeforeFactoryChecks(PartyBase initiatorParty, PartyBase responderParty)
-    {
         if (!modOptions.Current.PracticeBattlesEnabled) return PracticeBattleRefusal.HostOff;
         if (!CanLead(initiatorParty.MobileParty) || !CanLead(responderParty.MobileParty)) return PracticeBattleRefusal.Unavailable;
-        if (AnyAtWar(WithAttachedParties(initiatorParty), WithAttachedParties(responderParty))) return PracticeBattleRefusal.AtWar;
+        if (AnyAtWar(initiatorParty.WithAttachedParties(), responderParty.WithAttachedParties())) return PracticeBattleRefusal.AtWar;
+        // The factory also refuses for safe passage and attack protection; asking it here means an accepted battle can start.
+        if (!battleFactory.CanCreate(initiatorParty, responderParty)) return PracticeBattleRefusal.Unavailable;
 
         return PracticeBattleRefusal.None;
     }
@@ -98,10 +87,6 @@ internal sealed class PracticeBattleRules : IPracticeBattleRules
 
         return GetJoinRefusal(battle, party) == PracticeBattleRefusal.None;
     }
-
-    /// <summary>The party and the parties that come into its battles with it.</summary>
-    internal static IEnumerable<PartyBase> WithAttachedParties(PartyBase leader)
-        => leader.MobileParty.AttachedParties.Select(party => party.Party).Append(leader);
 
     // An attached party fights its army leader's battles, so it starts none.
     private bool CanLead(MobileParty party)

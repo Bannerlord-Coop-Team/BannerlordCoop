@@ -13,7 +13,7 @@ namespace GameInterface.Services.MapEvents;
 /// <summary>[Server] Creates field battles between two parties.</summary>
 internal interface IFieldBattleFactory
 {
-    /// <summary>Whether the two parties can get a battle now.</summary>
+    /// <summary>Whether the two parties can get a field battle now.</summary>
     bool CanCreate(PartyBase attacker, PartyBase defender);
 
     /// <summary>Creates the battle, running <paramref name="beforeInitialize"/> on it before its parties join. Returns null when
@@ -68,12 +68,12 @@ internal sealed class MapEventBattleFactory : IFieldBattleFactory
         return CreateFieldBattleEvent(attacker, defender, mapEventManager);
     }
 
-    public bool CanCreate(PartyBase attacker, PartyBase defender) => CanCreateMapEvent(attacker, defender, default);
+    public bool CanCreate(PartyBase attacker, PartyBase defender)
+        => CanCreateMapEvent(attacker, defender, flags: default) && WillCreateFieldBattle(attacker, defender, flags: default);
 
     public MapEvent Create(PartyBase attacker, PartyBase defender, Action<MapEvent> beforeInitialize)
     {
-        if (!CanCreate(attacker, defender) || !WillCreateFieldBattle(attacker, defender, default))
-            return null;
+        if (!CanCreate(attacker, defender)) return null;
 
         return CreateFieldBattleEvent(attacker, defender, Campaign.Current.MapEventManager, beforeInitialize);
     }

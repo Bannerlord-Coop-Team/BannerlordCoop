@@ -1,3 +1,4 @@
+using Common.Util;
 using Coop.Core.Server.Services.Time.Messages;
 using GameInterface.CoopSessionData;
 using GameInterface.Registry.Auto;
@@ -59,6 +60,36 @@ public partial class PlayerPartyPracticeTests
         // Nothing of the failed start is in the way of the next one.
         StartPracticeBattle(players);
     }
+
+    [Fact]
+    public void PracticeBattle_ThatCannotBeRegistered_TellsBothPlayers_AndPutsNobodyInIt()
+    {
+        var (client1, client2, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
+        AssignDistinctClans(initiatorPartyId, responderPartyId);
+        var players = (InitiatorId: GetMobilePartyId(Server, initiatorPartyId), ResponderId: GetMobilePartyId(Server, responderPartyId));
+        RequestInteraction(client1, initiatorPartyId, responderPartyId);
+        var sessionId = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionStarted>().Single().SessionId;
+        SubmitOption(client1, sessionId, initiatorPartyId, PlayerPartyInteractionOption.PracticeBattle);
+        TakeTheIdOfTheNextBattle();
+
+        SubmitOption(client2, sessionId, responderPartyId, PlayerPartyInteractionOption.AcceptProposal, MapEventDisabledMethods);
+        TestEnvironment.PumpAndFlush();
+
+        AssertPracticeBattleUnavailable(sessionId, initiatorPartyId, responderPartyId, client1, client2);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkCreateInstance<MapEvent>>());
+        Server.Call(() => Assert.Empty(Campaign.Current.MapEventManager.MapEvents));
+        AssertHealthRecords();
+        StartPracticeBattle(players);
+    }
+
+    // The next battle on the server then can't be registered.
+    private void TakeTheIdOfTheNextBattle() => Server.Call(() =>
+    {
+        var other = ObjectHelper.SkipConstructor<MapEvent>();
+        // Registering the other object takes one number itself.
+        var nextNumber = Server.ObjectManager.GetUniqueTypeId(other) + 2;
+        Assert.True(Server.ObjectManager.AddExisting($"{nameof(MapEvent)}_{AutoRegistryFactory.CreatedIdPrefix}{nextNumber}", other));
+    });
 
     private void AssertFailedBattleIsGoneEverywhere(params string[] partyIds)
     {

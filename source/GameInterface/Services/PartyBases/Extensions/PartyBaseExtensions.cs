@@ -1,6 +1,8 @@
 ﻿using GameInterface.Services.MobileParties.Extensions;
 using SandBox.View.Map.Managers;
 using SandBox.View.Map.Visuals;
+using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.PartyBases.Extensions;
@@ -22,6 +24,10 @@ public static class PartyBaseExtensions
 
         return party.MobileParty.IsPlayerParty();
     }
+
+    /// <summary>The mobile party and the parties attached to it, which come into its battles with it.</summary>
+    public static IEnumerable<PartyBase> WithAttachedParties(this PartyBase leader)
+        => leader.MobileParty.AttachedParties.Select(party => party.Party).Append(leader);
 
     public static string GetPartyName(this PartyBase party)
     {

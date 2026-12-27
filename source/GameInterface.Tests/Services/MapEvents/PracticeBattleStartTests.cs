@@ -24,6 +24,8 @@ public class PracticeBattleStartTests
     private readonly StubModOptions options = new() { IsEnabled = true };
     private readonly StubHostility hostility = new();
     private readonly StubBattleFactory factory = new();
+    private readonly Mock<IMapEventInitializationBarrier> barrier = new();
+    private readonly PracticeBattleRegistry registry = new();
     private readonly PracticeBattleHealth health = new(new CoopSessionProvider());
 
     [Fact]
@@ -64,35 +66,66 @@ public class PracticeBattleStartTests
     public void Start_AfterTheHostTurnedItOff_NeverAsksForABattle()
     {
         var turnedOff = CreateRules(new StubModOptions { IsEnabled = false });
-        var service = new PracticeBattleService(Mock.Of<IObjectManager>(), turnedOff, factory, new PracticeBattleRegistry(), health);
 
-        Assert.Null(service.Start(initiator, responder));
+        Assert.Null(CreateService(turnedOff).Start(initiator, responder));
 
         Assert.False(factory.WasAsked);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Start_WithoutABattle_ReturnsNothingAndDropsTheHealthRecords(bool throws)
+    [Fact]
+    public void Start_OfABattleThatCouldNotBeRegistered_FailsBeforeItsPartiesJoin()
     {
-        factory.Creating = () =>
+        barrier.Setup(states => states.IsPending(factory.Battle)).Returns(false);
+
+        Assert.Null(CreateService(CreateRules(options)).Start(initiator, responder));
+
+        Assert.True(factory.WasAsked);
+        Assert.False(factory.HasPartiesJoined);
+        Assert.False(registry.IsPractice(factory.Battle));
+    }
+
+    [Theory]
+    [InlineData(true, "battle")]
+    [InlineData(false, null)]
+    public void Start_ReturnsTheBattleOnlyOnceItIsCommitted(bool isCommitted, string? expectedId)
+    {
+        barrier.Setup(states => states.IsPending(factory.Battle)).Returns(true);
+        barrier.Setup(states => states.IsCommitted(factory.Battle)).Returns(isCommitted);
+
+        Assert.Equal(expectedId, CreateService(CreateRules(options)).Start(initiator, responder));
+
+        Assert.True(factory.HasPartiesJoined);
+        Assert.True(registry.IsPractice(factory.Battle));
+    }
+
+    [Fact]
+    public void Start_ThatThrowsAfterThePartiesJoined_ReturnsNothingAndDropsTheHealthRecords()
+    {
+        barrier.Setup(states => states.IsPending(factory.Battle)).Returns(true);
+        factory.Joining = () =>
         {
             health.Remember(initiator);
             health.Remember(responder);
-            if (throws) throw new InvalidOperationException("Stubbed failure");
+            throw new InvalidOperationException("Stubbed failure");
         };
-        var service = new PracticeBattleService(Mock.Of<IObjectManager>(), CreateRules(options), factory, new PracticeBattleRegistry(), health);
 
-        Assert.Null(service.Start(initiator, responder));
+        Assert.Null(CreateService(CreateRules(options)).Start(initiator, responder));
 
-        Assert.True(factory.WasAsked);
+        Assert.True(factory.HasPartiesJoined);
         Assert.False(health.HasRecord(initiator));
         Assert.False(health.HasRecord(responder));
     }
 
-    private PracticeBattleRules CreateRules(ILiveModOptions modOptions) => new(modOptions, Mock.Of<IPlayerManager>(), hostility, factory,
-        Mock.Of<IMapEventInitializationBarrier>(), new PracticeBattleRegistry());
+    private PracticeBattleRules CreateRules(ILiveModOptions modOptions)
+        => new(modOptions, Mock.Of<IPlayerManager>(), hostility, factory, barrier.Object, registry);
+
+    private PracticeBattleService CreateService(PracticeBattleRules rules)
+    {
+        var objectManager = new Mock<IObjectManager>();
+        var battleId = "battle";
+        objectManager.Setup(objects => objects.TryGetIdWithLogging(factory.Battle, out battleId)).Returns(true);
+        return new(objectManager.Object, rules, factory, barrier.Object, registry, health);
+    }
 
     private static PartyBase CreateParty(string id)
     {
@@ -120,20 +153,24 @@ public class PracticeBattleStartTests
         public bool AreHostile(PartyBase party1, PartyBase party2) => Enemies == (party1, party2) || Enemies == (party2, party1);
     }
 
-    /// <summary>Creates no battle, like the real factory for two parties that would get another kind.</summary>
+    /// <summary>Lets its one battle be marked before the parties join it, like the real factory.</summary>
     private sealed class StubBattleFactory : IFieldBattleFactory
     {
+        public MapEvent Battle { get; } = ObjectHelper.SkipConstructor<MapEvent>();
         public bool IsAvailable { get; set; } = true;
-        public Action? Creating { get; set; }
+        public Action? Joining { get; set; }
         public bool WasAsked { get; private set; }
+        public bool HasPartiesJoined { get; private set; }
 
         public bool CanCreate(PartyBase attacker, PartyBase defender) => IsAvailable;
 
         public MapEvent Create(PartyBase attacker, PartyBase defender, Action<MapEvent> beforeInitialize)
         {
             WasAsked = true;
-            Creating?.Invoke();
-            return null!;
+            beforeInitialize(Battle);
+            HasPartiesJoined = true;
+            Joining?.Invoke();
+            return Battle;
         }
     }
 }
