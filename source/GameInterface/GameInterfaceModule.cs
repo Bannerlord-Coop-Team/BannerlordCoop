@@ -372,7 +372,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<PacketManager>().As<IPacketManager>().SingleInstance();
         builder.RegisterType<MapEventInitializationBarrierBinding>().SingleInstance().AutoActivate();
         builder.RegisterType<RetreatedMapEventPartyTracker>().As<IRetreatedMapEventPartyTracker>().SingleInstance();
-        builder.RegisterType<CapturedBattleTracker>().As<ICapturedBattleTracker>().InstancePerLifetimeScope();
+        builder.RegisterType<CaptureEnemyTracker>().As<ICaptureEnemyTracker>().InstancePerLifetimeScope();
 
 #if DEBUG
         builder.RegisterModule<global::GameInterface.Services.LiveTesting.LiveTestUiModule>();

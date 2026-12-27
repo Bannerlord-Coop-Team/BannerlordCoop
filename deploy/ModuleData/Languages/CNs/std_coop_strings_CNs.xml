@@ -416,6 +416,7 @@ Donations help cover servers, development tools, and other project costs so we c
 If you enjoy the project and would like to support its development, consider donating. -->
     <string id="str_coop_education_not_educator" text="{CHILD}的教育选择未被应用，因为你已不再负责这项教育。" /> <!-- {CHILD}'s education choices were not applied because this education is no longer yours to choose. -->
     <string id="str_coop_education_stage_changed" text="由于一位父母的属性提升，{CHILD}的教育选项已改变，因此你的选择未被保存。你可以明天重新选择。" /> <!-- {CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow. -->
+    <string id="str_coop_encounter_battle_ending" text="正在等待服务器结束战斗。" /> <!-- Waiting for the server to end the battle. -->
     <string id="str_coop_encounter_battle_not_ready" text="正在等待服务器布置战斗。" /> <!-- Waiting for the server to set up the battle. -->
     <string id="str_coop_encounter_battle_underway" text="一场战斗已在进行中。" /> <!-- A battle is already underway. -->
     <string id="str_coop_encounter_enemy_can_fight" text="敌人仍能战斗。" /> <!-- The enemy can still fight. -->

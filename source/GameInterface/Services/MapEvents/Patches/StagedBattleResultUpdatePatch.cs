@@ -44,7 +44,7 @@ internal static class StagedBattleResultUpdatePatch
         return mapEvent.WaitsForServerResults() ||
             KeepsStagedResultBattle(encounter) ||
             IsSiegeAssaultDefender(encounter) ||
-            WonByCapture(encounter);
+            WonByCapturingEnemy(encounter);
     }
 
     /// <summary>Whether a won raid simulation or a held siege capture still needs its battle at End.</summary>
@@ -56,10 +56,10 @@ internal static class StagedBattleResultUpdatePatch
         encounter._mapEvent.IsSiegeAssault && encounter.PlayerSide == BattleSideEnum.Defender;
 
     // The server's result puts a winner on the first loot step and a loser on End, where nothing is left to show.
-    private static bool WonByCapture(PlayerEncounter encounter) =>
+    private static bool WonByCapturingEnemy(PlayerEncounter encounter) =>
         encounter.EncounterState != PlayerEncounterState.End &&
-        ContainerProvider.TryResolve<ICapturedBattleTracker>(out var tracker) &&
-        tracker.IsCaptured(encounter._mapEvent);
+        ContainerProvider.TryResolve<ICaptureEnemyTracker>(out var tracker) &&
+        tracker.IsEnemyCaptured(encounter._mapEvent);
 
     private static bool IsStagedRaidSimulationResult(PlayerEncounter encounter) =>
         encounter?._mapEvent is MapEvent mapEvent &&

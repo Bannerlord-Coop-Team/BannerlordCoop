@@ -397,6 +397,7 @@
     <string id="str_coop_donate_prompt" text="Bannerlord Coop is free and developed by volunteers.&#xA;&#xA;Donations help cover servers, development tools, and other project costs so we can keep improving the mod.&#xA;&#xA;If you enjoy the project and would like to support its development, consider donating." />
     <string id="str_coop_education_not_educator" text="{CHILD}'s education choices were not applied because this education is no longer yours to choose." />
     <string id="str_coop_education_stage_changed" text="{CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow." />
+    <string id="str_coop_encounter_battle_ending" text="Waiting for the server to end the battle." />
     <string id="str_coop_encounter_battle_not_ready" text="Waiting for the server to set up the battle." />
     <string id="str_coop_encounter_battle_underway" text="A battle is already underway." />
     <string id="str_coop_encounter_enemy_can_fight" text="The enemy can still fight." />

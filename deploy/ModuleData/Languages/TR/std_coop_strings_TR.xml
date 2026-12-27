@@ -416,6 +416,7 @@ Donations help cover servers, development tools, and other project costs so we c
 If you enjoy the project and would like to support its development, consider donating. -->
     <string id="str_coop_education_not_educator" text="Bu eğitim artık sizin seçiminiz olmadığı için {CHILD} adlı çocuğun eğitim seçimleri uygulanmadı." /> <!-- {CHILD}'s education choices were not applied because this education is no longer yours to choose. -->
     <string id="str_coop_education_stage_changed" text="Bir ebeveynin nitelikleri arttığı için {CHILD} adlı çocuğun eğitim seçenekleri değişti, bu yüzden seçimleriniz kaydedilmedi. Yarın yeniden seçebilirsiniz." /> <!-- {CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow. -->
+    <string id="str_coop_encounter_battle_ending" text="Sunucunun savaşı bitirmesi bekleniyor." /> <!-- Waiting for the server to end the battle. -->
     <string id="str_coop_encounter_battle_not_ready" text="Sunucunun savaşı hazırlaması bekleniyor." /> <!-- Waiting for the server to set up the battle. -->
     <string id="str_coop_encounter_battle_underway" text="Zaten devam eden bir savaş var." /> <!-- A battle is already underway. -->
     <string id="str_coop_encounter_enemy_can_fight" text="Düşman hâlâ savaşabilir." /> <!-- The enemy can still fight. -->

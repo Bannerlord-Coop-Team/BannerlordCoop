@@ -416,6 +416,7 @@ Donations help cover servers, development tools, and other project costs so we c
 If you enjoy the project and would like to support its development, consider donating. -->
     <string id="str_coop_education_not_educator" text="Die Erziehungsentscheidungen für {CHILD} wurden nicht übernommen, da Ihr über diese Erziehung nicht mehr entscheidet." /> <!-- {CHILD}'s education choices were not applied because this education is no longer yours to choose. -->
     <string id="str_coop_education_stage_changed" text="Die Erziehungsoptionen für {CHILD} haben sich geändert, weil die Attribute eines Elternteils gestiegen sind, daher wurden Eure Entscheidungen nicht gespeichert. Ihr könnt morgen erneut wählen." /> <!-- {CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow. -->
+    <string id="str_coop_encounter_battle_ending" text="Warte darauf, dass der Server die Schlacht beendet." /> <!-- Waiting for the server to end the battle. -->
     <string id="str_coop_encounter_battle_not_ready" text="Warte darauf, dass der Server die Schlacht vorbereitet." /> <!-- Waiting for the server to set up the battle. -->
     <string id="str_coop_encounter_battle_underway" text="Eine Schlacht ist bereits im Gange." /> <!-- A battle is already underway. -->
     <string id="str_coop_encounter_enemy_can_fight" text="Der Feind kann noch kämpfen." /> <!-- The enemy can still fight. -->

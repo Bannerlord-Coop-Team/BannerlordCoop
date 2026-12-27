@@ -9,7 +9,6 @@ using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Participation;
 using HarmonyLib;
-using Helpers;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -21,6 +20,7 @@ using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Naval;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
@@ -29,12 +29,14 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.MapEvents;
 
 /// <summary>
-/// #5392: a player whose enemies are all wounded gets "Capture the enemy." in the encounter menu. The server
-/// leaves a battle with a connected player to that player, so the click must end it as a win for their side.
+/// #5392: a player whose enemies are all wounded gets "Capture the enemy." in the encounter menu. The server doesn't end a
+/// battle with a connected player by itself, so the click has to ask for it and must end it as a win for their side.
 /// </summary>
 public class CaptureEnemyOptionTests : MapEventTestBase
 {
     private const string CaptureOption = "capture_the_enemy";
+    private const string LeaveOption = "leave";
+    private const string AbandonArmyOption = "abandon_army";
     private const int WoundedEnemies = 5;
 
     public CaptureEnemyOptionTests(ITestOutputHelper output) : base(output) { }
@@ -103,13 +105,13 @@ public class CaptureEnemyOptionTests : MapEventTestBase
     public void Click_AfterBothPlayersRetreated_GivesOnlyTheClickerThePrisoners()
     {
         var context = CreateServerMapEvent();
-        var allyPartyId = JoinNewServerPartyToSide(context.MapEventId, BattleSideEnum.Attacker);
+        var joinerPartyId = JoinNewServerPartyToSide(context.MapEventId, BattleSideEnum.Attacker);
         var enemyTroopId = WoundWholeParty(context.DefenderPartyId);
-        var clicker = Clients.First();
-        SeatPlayer(clicker, "1", context.AttackerPartyId, context.MapEventId, BattleSideEnum.Attacker);
-        var ally = Clients.Last();
-        SeatPlayer(ally, "2", allyPartyId, context.MapEventId, BattleSideEnum.Attacker);
-        foreach (var partyId in new[] { context.AttackerPartyId, allyPartyId })
+        var leader = Clients.First();
+        SeatPlayer(leader, "1", context.AttackerPartyId, context.MapEventId, BattleSideEnum.Attacker);
+        var joiner = Clients.Last();
+        SeatPlayer(joiner, "2", joinerPartyId, context.MapEventId, BattleSideEnum.Attacker);
+        foreach (var partyId in new[] { context.AttackerPartyId, joinerPartyId })
         {
             AddHealthyTroop(partyId);
             MarkRetreated(context.MapEventId, partyId);
@@ -117,10 +119,38 @@ public class CaptureEnemyOptionTests : MapEventTestBase
 
         Server.Call(() => AddGameModel(new DefaultBattleRewardModel()));
 
-        ClickCapture(clicker, RealCaptureDisabledMethods);
+        var joinerMapEventPartyId = GetServerMapEventPartyId(context.MapEventId, joinerPartyId);
 
-        AssertGetsAllPrisoners(clicker, enemyTroopId);
-        ally.Call(() => Assert.Equal(0, PlayerEncounter.Current.RosterToReceiveLootPrisoners.TotalManCount), MapEventDisabledMethods);
+        ClickCapture(joiner, RealCaptureDisabledMethods);
+
+        AssertGetsAllPrisoners(joiner, enemyTroopId);
+        leader.Call(() => Assert.Equal(0, PlayerEncounter.Current.RosterToReceiveLootPrisoners.TotalManCount), MapEventDisabledMethods);
+        // The server itself gave them out that way, not only this client's own view of it.
+        Assert.All(Server.NetworkSentMessages.GetMessages<NetworkCommitMapEventResults>(), result =>
+            Assert.Equal(joinerMapEventPartyId, Assert.Single(result.PlayerLootData.LootedPrisoners.Keys)));
+    }
+
+    /// <summary>An enemy on a raft can't fight, even with healthy men.</summary>
+    [Fact]
+    public void Click_WhenTheHealthyEnemyIsOnARaft_EndsBattleAsWin()
+    {
+        var context = CreateServerMapEvent();
+        WoundWholeParty(context.DefenderPartyId);
+        AddHealthyTroop(context.DefenderPartyId);
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() => instance.GetRegisteredObject<MobileParty>(context.DefenderPartyId)._isInRaftState = true,
+                MapEventDisabledMethods);
+        }
+
+        AssertHealthyCount(Server, context.DefenderPartyId, 1);
+        var client = Clients.First();
+        SeatPlayer(client, "1", context.AttackerPartyId, context.MapEventId, BattleSideEnum.Attacker);
+
+        ClickCapture(client);
+
+        AssertWonEverywhere(context.MapEventId, context.AttackerPartyId, BattleSideEnum.Attacker);
+        AssertLootIsStaged(client);
     }
 
     [Fact]
@@ -162,6 +192,61 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         {
             ServerBattleModeArbiter.Release(context.MapEventId);
         }
+    }
+
+    [Fact]
+    public void GetDeniedReason_NamesTheHealthyEnemyBeforeTheFight()
+    {
+        Assert.Equal(CaptureEnemyDeniedReason.EnemyCanFight, CaptureEnemyHandler.GetDeniedReason(true, BattleStartMode.Mission));
+        Assert.Equal(CaptureEnemyDeniedReason.MissionUnderway, CaptureEnemyHandler.GetDeniedReason(false, BattleStartMode.Mission));
+        Assert.Null(CaptureEnemyHandler.GetDeniedReason(false, BattleStartMode.Unclaimed));
+    }
+
+    /// <summary>A player who leaves before the server has answered would lose the prisoners and the loot.</summary>
+    [Theory]
+    [InlineData(LeaveOption)]
+    [InlineData(AbandonArmyOption)]
+    public void WayOut_WhileTheServerHasNotAnswered_SaysWaitAndKeepsTheLoot(string optionId)
+    {
+        var (client, context) = SeatAttackerAgainstWoundedEnemy();
+        var request = ClickCaptureWithoutAnswer(client);
+
+        client.Call(() =>
+        {
+            var encounter = PlayerEncounter.Current;
+            ClickOption(optionId);
+            Assert.Same(encounter, PlayerEncounter.Current);
+        }, WithoutNetworkDelivery());
+
+        var shown = Assert.Single(client.InternalMessages.GetMessages<ShowLocalizedInformation>());
+        Assert.Contains("{=str_coop_encounter_battle_ending}", shown.Text.Value);
+
+        Server.Call(() => Server.SimulateMessage(client.NetPeer, request), BattleResultDisabledMethods);
+
+        AssertWonEverywhere(context.MapEventId, context.AttackerPartyId, BattleSideEnum.Attacker);
+        AssertLootIsStaged(client);
+    }
+
+    /// <summary>The server does nothing with a request from a party it no longer has in the battle, but still answers it.</summary>
+    [Fact]
+    public void DroppedRequest_FreesTheMenuAgain()
+    {
+        var (client, context) = SeatAttackerAgainstWoundedEnemy();
+        var request = ClickCaptureWithoutAnswer(client);
+        Server.Call(() =>
+        {
+            using (new AllowedThread())
+            {
+                Server.GetRegisteredObject<MobileParty>(context.AttackerPartyId).Party._mapEventSide = null;
+            }
+        }, WithoutNetworkDelivery());
+
+        Server.Call(() => Server.SimulateMessage(client.NetPeer, request), BattleResultDisabledMethods);
+
+        Assert.Null(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkCaptureEnemyAnswered>()).DeniedReason);
+        Assert.Empty(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
+        Assert.Empty(client.InternalMessages.GetMessages<ShowLocalizedInformation>());
+        AssertMenuIsFree(client);
     }
 
     [Theory]
@@ -213,7 +298,8 @@ public class CaptureEnemyOptionTests : MapEventTestBase
 
         var conclusion = Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
         Assert.Equal(HostEpoch, conclusion.HostEpoch);
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkCaptureEnemyDenied>());
+        Assert.Equal(new CaptureEnemyDeniedReason?[] { null, null },
+            Server.NetworkSentMessages.GetMessages<NetworkCaptureEnemyAnswered>().Select(answer => answer.DeniedReason));
 
         AssertWonEverywhere(context.MapEventId, context.AttackerPartyId, BattleSideEnum.Attacker, players: 2);
     }
@@ -259,12 +345,18 @@ public class CaptureEnemyOptionTests : MapEventTestBase
     {
         RegisterAsPlayerParty(controllerId, TestEnvironment.CreateRegisteredObject<Hero>(), partyId);
         TestEnvironment.ConnectRegisteredPlayer(client, controllerId);
-        SetMockPlayerEncounter(client, mapEventId: mapEventId).PlayerSide = side;
+        var encounter = SetMockPlayerEncounter(client, mapEventId: mapEventId);
+        encounter.PlayerSide = side;
+        // Vanilla sets this list in a field initializer, which the mock leaves out.
+        encounter._alternativeReceivedLootShips = new List<Ship>();
         EnableHeadlessEncounterFinish(client);
         client.Call(() =>
         {
             Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(partyId);
-            AddVanillaMenu(new EncounterGameMenuBehavior(), "encounter", (CaptureOption, "Capture the enemy.", false));
+            AddVanillaMenu(new EncounterGameMenuBehavior(), "encounter",
+                (CaptureOption, "Capture the enemy.", false),
+                (LeaveOption, "Leave...", true),
+                (AbandonArmyOption, "Abandon army.", true));
         }, MapEventDisabledMethods);
     }
 
@@ -279,14 +371,6 @@ public class CaptureEnemyOptionTests : MapEventTestBase
                 AddTroop(Server, partyId, troopId, count: 1, wounded: 0);
             }
         }, MapEventDisabledMethods);
-    }
-
-    // Not AddToCounts, which the server syncs even on an allowed thread (see SeedPartyTroopOnAll).
-    private static void AddTroop(EnvironmentInstance instance, string partyId, string troopId, int count, int wounded)
-    {
-        var roster = instance.GetRegisteredObject<MobileParty>(partyId).MemberRoster;
-        var index = roster.AddNewElement(instance.GetRegisteredObject<CharacterObject>(troopId), -1);
-        roster.AddToCountsAtIndex(index, count, wounded, xpChange: 0, removeDepleted: false);
     }
 
     /// <summary>Leaves only wounded regulars in the party on every instance, as a finished fight does, and returns their troop's id.</summary>
@@ -324,9 +408,22 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         });
     }
 
+    private string GetServerMapEventPartyId(string mapEventId, string partyId)
+    {
+        string? mapEventPartyId = null;
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(partyId).Party;
+            var mapEventParty = Server.GetRegisteredObject<MapEvent>(mapEventId).AttackerSide.Parties.Single(p => p.Party == party);
+            Assert.True(Server.ObjectManager.TryGetId(mapEventParty, out mapEventPartyId));
+        });
+        return mapEventPartyId!;
+    }
+
     /// <summary>
     /// Runs the game's own rule for who gets which prisoner. The other loot steps stay off: they need item and troop
-    /// data the harness campaign doesn't have.
+    /// data the harness campaign doesn't have. The base list only switches off vanilla's versions; these three are the co-op
+    /// server's own.
     /// </summary>
     private IReadOnlyList<MethodBase> RealCaptureDisabledMethods => BattleResultDisabledMethods
         .Where(method => method.Name != nameof(DefaultBattleRewardModel.GetCaptureMemberChancesForWinnerParties))
@@ -344,9 +441,24 @@ public class CaptureEnemyOptionTests : MapEventTestBase
             Assert.True(option.OnCondition(args));
             Assert.True(args.IsEnabled);
 
-            option.OnConsequence(args);
+            ClickOption(CaptureOption);
         }, disabledMethods ?? BattleResultDisabledMethods);
         Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestCaptureEnemy>());
+    }
+
+    /// <summary>Clicks while the server can't hear it yet, and returns the request to deliver later.</summary>
+    private NetworkRequestCaptureEnemy ClickCaptureWithoutAnswer(EnvironmentInstance client)
+    {
+        ClickCapture(client, WithoutNetworkDelivery());
+        return Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestCaptureEnemy>());
+    }
+
+    /// <summary>Runs the option the way the menu does on a click.</summary>
+    private static void ClickOption(string optionId)
+    {
+        var context = Game.Current.ObjectManager.CreateObject<MenuContext>();
+        context.GameMenu = Campaign.Current.GameMenuManager.GetGameMenu("encounter");
+        context.GameMenu.MenuOptions.Single(o => o.IdString == optionId).RunConsequence(context);
     }
 
     private static (GameMenuOption Option, MenuCallbackArgs Args) GetCaptureOption()
@@ -361,14 +473,23 @@ public class CaptureEnemyOptionTests : MapEventTestBase
 
     private void AssertDenied(EnvironmentInstance client, string mapEventId, CaptureEnemyDeniedReason reason, string textId)
     {
-        var denied = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkCaptureEnemyDenied>());
-        Assert.Equal(reason, denied.Reason);
+        var answer = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkCaptureEnemyAnswered>());
+        Assert.Equal(reason, answer.DeniedReason);
         var shown = Assert.Single(client.InternalMessages.GetMessages<ShowLocalizedInformation>());
         Assert.Contains($"{{={textId}}}", shown.Text.Value);
 
         Assert.Empty(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkEnemyCaptured>());
         Server.Call(() => Assert.Equal(
             BattleState.None, Server.GetRegisteredObject<MapEvent>(mapEventId).BattleState), MapEventDisabledMethods);
+        AssertMenuIsFree(client);
+    }
+
+    /// <summary>A menu that still waits would swallow the click, so a second request proves it is free.</summary>
+    private void AssertMenuIsFree(EnvironmentInstance client)
+    {
+        client.NetworkSentMessages.Clear();
+        ClickCaptureWithoutAnswer(client);
     }
 
     /// <summary>The won battle is gone, but the encounter waits so the player still gets the prisoners and loot.</summary>
@@ -378,6 +499,7 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         {
             Assert.NotNull(PlayerEncounter.Current);
             Assert.Equal(PlayerEncounterState.CaptureHeroes, PlayerEncounter.Current.EncounterState);
+            Assert.False(client.Resolve<ICaptureEnemyTracker>().IsWaiting(PlayerEncounter.Current));
         }, MapEventDisabledMethods);
     }
 
@@ -397,9 +519,7 @@ public class CaptureEnemyOptionTests : MapEventTestBase
     /// <summary>Back on the map the prisoner screen opens, and closing it ends the encounter.</summary>
     private void AssertPrisonerScreenOpensAndEncounterCloses(EnvironmentInstance client)
     {
-        var harmony = new Harmony($"capture-enemy-loot-ui.{Guid.NewGuid()}");
-        harmony.Patch(AccessTools.Method(typeof(PartyScreenHelper), nameof(PartyScreenHelper.OpenScreenAsLoot)),
-            prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootPartyScreen)));
+        var harmony = PatchLootScreens();
         try
         {
             client.Call(() =>
@@ -410,9 +530,11 @@ public class CaptureEnemyOptionTests : MapEventTestBase
 
                 mapState.OnMapModeTick(0.1f);
                 Assert.IsType<PartyState>(states.ActiveState);
+                // While the screen is open, a tick must not move the encounter on.
                 mapState.OnMapModeTick(0.1f);
                 Assert.NotNull(PlayerEncounter.Current);
 
+                // The player closes the prisoner screen.
                 states._gameStates.RemoveAt(states._gameStates.Count - 1);
                 mapState.OnMapModeTick(0.1f);
                 Assert.Null(PlayerEncounter.Current);

@@ -9,6 +9,7 @@ using Helpers;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
@@ -80,21 +81,10 @@ internal class BattleModeEncounterOptionsPatch
 
     static IEnumerable<MethodBase> TargetMethods()
     {
-        foreach (var name in MissionStartConditions)
-        {
-            var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), name);
-            if (method != null)
-                yield return method;
-        }
-
-        foreach (var name in SimulationStartConditions)
-        {
-            var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), name);
-            if (method != null)
-                yield return method;
-        }
-
-        foreach (var name in new[] { SurrenderCondition, AbandonArmyCondition, CaptureEnemyCondition })
+        var names = MissionStartConditions
+            .Concat(SimulationStartConditions)
+            .Concat(new[] { SurrenderCondition, AbandonArmyCondition, CaptureEnemyCondition });
+        foreach (var name in names)
         {
             var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), name);
             if (method != null)
