@@ -124,7 +124,7 @@ public class AgentDeathReporter : IAgentDeathReporter
             if (attribution.MapEventPartyId != null)
                 relayNetwork.SendAll(new NetworkRequestBattleCasualty(attribution.MapEventPartyId, attribution.TroopCharacterId, wounded));
 
-            casualties.Forget(info.AgentId);
+            casualties.RecordRemoval(info.AgentId);
             registry.RemoveAgent(info.AgentId);
         });
     }
