@@ -95,11 +95,12 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
             .Where(practiceBattleHealth.HasRecord)
             .ToArray();
 
+        var loadedBattles = GetLoadedMapEvents();
         var practiceParties = new List<PartyBase>();
         foreach (var party in recordedParties)
         {
-            var battle = FindLoadedBattle(party);
-            if (!practiceBattleHealth.HasRecordFrom(party, battle)) continue;
+            var battle = loadedBattles.FirstOrDefault(loaded => IsIn(party, loaded) && practiceBattleHealth.HasRecordFrom(party, loaded));
+            if (battle == null) continue;
 
             practiceBattleRegistry.Mark(battle);
             practiceParties.Add(party);
@@ -108,10 +109,16 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         return practiceParties.ToArray();
     }
 
-    // Also a battle that lists the party without the party's link to it, which the cleanup repairs later.
-    private static MapEvent FindLoadedBattle(PartyBase party) =>
-        party.MapEvent ??
-        Campaign.Current.MapEventManager.MapEvents.FirstOrDefault(mapEvent => GetListedParties(mapEvent).Contains(party));
+    // Also the battles the map event manager no longer lists, which only their parties still link to.
+    private static MapEvent[] GetLoadedMapEvents() =>
+        Campaign.Current.MapEventManager.MapEvents
+            .Concat(GetLinkedParties().Select(party => party.MapEvent))
+            .Distinct()
+            .ToArray();
+
+    // A battle can still list a party that lost its link to it. The cleanup repairs that link later.
+    private static bool IsIn(PartyBase party, MapEvent battle) =>
+        party.MapEvent != null ? party.MapEvent == battle : GetListedParties(battle).Contains(party);
 
     // Covers the parties whose practice battle could not be cleaned up the normal way.
     private void GiveBackHealth(IEnumerable<PartyBase> practiceParties)

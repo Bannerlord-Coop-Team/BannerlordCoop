@@ -351,8 +351,9 @@ namespace Coop.Tests.Server.Services.Save
             var saveManager = container.Resolve<ICoopSaveManager>();
             string saveName = NewSaveName();
             var session = NewSession(saveName, new Player("MyPlayer1", "MyHero1", "MyParty1", "MyClan1", "MyCharacter1"));
-            session.PracticeBattleData.PartyHealth["Party_1"] = new PartyHealthData(123, new() { ["Hero_1"] = 80 }, new() { ["Troop_1"] = 2 });
-            session.PracticeBattleData.PartyHealth[saveName + "_nostart"] = new PartyHealthData(123, new(), new());
+            session.PracticeBattleData.PartyHealth["Party_1"] = new PartyHealthData("Battle_1", 123, new() { ["Hero_1"] = 80 }, new() { ["Troop_1"] = 2 });
+            session.PracticeBattleData.PartyHealth[saveName + "_nostart"] = new PartyHealthData("Battle_1", 123, new(), new());
+            session.PracticeBattleData.PartyHealth[saveName + "_nobattle"] = new PartyHealthData("Battle_1", 123, new(), new());
 
             try
             {
@@ -365,6 +366,7 @@ namespace Coop.Tests.Server.Services.Save
                 records["Party_1"]!["WoundedTroops"]![saveName + "_negative"] = -1;
                 records[saveName + "_empty"] = null;
                 records[saveName + "_nostart"]!["BattleStartTicks"] = null;
+                records[saveName + "_nobattle"]!["BattleId"] = null;
                 File.WriteAllText(path, file.ToJsonString());
 
                 ICoopSession? loaded = null;
@@ -373,10 +375,11 @@ namespace Coop.Tests.Server.Services.Save
                 Assert.Equal("MyPlayer1", Assert.Single(loaded!.Players).ControllerId);
                 var (partyId, health) = Assert.Single(loaded.PracticeBattleData.PartyHealth);
                 Assert.Equal("Party_1", partyId);
+                Assert.Equal("Battle_1", health.BattleId);
                 Assert.Equal(123, health.BattleStartTicks);
                 Assert.Equal(new Dictionary<string, int> { ["Hero_1"] = 80 }, health.HeroHitPoints);
                 Assert.Equal(new Dictionary<string, int> { ["Troop_1"] = 2 }, health.WoundedTroops);
-                foreach (var damaged in new[] { "_null", "_text", "_negative", "_empty", "_nostart" })
+                foreach (var damaged in new[] { "_null", "_text", "_negative", "_empty", "_nostart", "_nobattle" })
                     Assert.Single(logs, log => log.Contains(saveName + damaged));
             }
             finally

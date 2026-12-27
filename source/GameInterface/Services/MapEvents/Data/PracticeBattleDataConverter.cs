@@ -22,6 +22,8 @@ internal sealed class PracticeBattleDataConverter : JsonConverter<PracticeBattle
         foreach (var party in ReadRows(document.RootElement, nameof(PracticeBattleData.PartyHealth), "session"))
         {
             if (party.Value.ValueKind != JsonValueKind.Object ||
+                !party.Value.TryGetProperty(nameof(PartyHealthData.BattleId), out var battleId) ||
+                battleId.ValueKind != JsonValueKind.String ||
                 !party.Value.TryGetProperty(nameof(PartyHealthData.BattleStartTicks), out var startTicks) ||
                 startTicks.ValueKind != JsonValueKind.Number || !startTicks.TryGetInt64(out var battleStartTicks))
             {
@@ -29,7 +31,7 @@ internal sealed class PracticeBattleDataConverter : JsonConverter<PracticeBattle
                 continue;
             }
 
-            partyHealth[party.Name] = new PartyHealthData(battleStartTicks,
+            partyHealth[party.Name] = new PartyHealthData(battleId.GetString(), battleStartTicks,
                 ReadCounts(party, nameof(PartyHealthData.HeroHitPoints)),
                 ReadCounts(party, nameof(PartyHealthData.WoundedTroops)));
         }

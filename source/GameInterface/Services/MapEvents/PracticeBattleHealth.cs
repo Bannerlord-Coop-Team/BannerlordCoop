@@ -32,7 +32,7 @@ internal interface IPracticeBattleHealth
     /// <summary>Whether the party is still to get its health back.</summary>
     bool HasRecord(PartyBase party);
 
-    /// <summary>Whether the party is still to get back its health from before this battle; false for null.</summary>
+    /// <summary>Whether the party is still to get back its health from before this battle.</summary>
     bool HasRecordFrom(PartyBase party, MapEvent battle);
 
     /// <summary>Drops the records of all other parties.</summary>
@@ -58,7 +58,7 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
     {
         if (party.MobileParty == null) return;
 
-        var health = new PartyHealthData(battle.BattleStartTime.NumTicks, new(), new());
+        var health = new PartyHealthData(battle.StringId, battle.BattleStartTime.NumTicks, new(), new());
         foreach (var element in party.MemberRoster.GetTroopRoster())
         {
             if (element.Character.IsHero)
@@ -132,7 +132,8 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
     public bool HasRecord(PartyBase party) => TryGetRecord(party, out _);
 
     public bool HasRecordFrom(PartyBase party, MapEvent battle)
-        => battle != null && TryGetRecord(party, out var health) && health.BattleStartTicks == battle.BattleStartTime.NumTicks;
+        => TryGetRecord(party, out var health) && health.BattleId == battle.StringId &&
+            health.BattleStartTicks == battle.BattleStartTime.NumTicks;
 
     public void KeepOnlyRecordsOf(IEnumerable<PartyBase> parties)
     {

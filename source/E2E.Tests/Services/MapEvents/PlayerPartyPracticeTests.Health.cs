@@ -200,9 +200,12 @@ public partial class PlayerPartyPracticeTests
     // that the campaign doesn't have, while their parties are in another one. That one is only a practice battle when a
     // record is from it, and then only the party of that record is healed.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SessionFileFromAnotherMoment_HealsNobodyWhoseRecordIsFromAnotherBattle(bool isInitiatorsRecordFromThisBattle)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void SessionFileFromAnotherMoment_HealsNobodyWhoseRecordIsFromAnotherBattle(
+        bool isInitiatorsRecordFromThisBattle, bool hasTheOtherBattleTheSameStart)
     {
         var players = CreateBattlePlayers(HealthPlayers);
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
@@ -216,7 +219,10 @@ public partial class PlayerPartyPracticeTests
                 foreach (var (partyId, record) in file["PracticeBattleData"]!["PartyHealth"]!.AsObject())
                 {
                     if (isInitiatorsRecordFromThisBattle && partyId == initiatorStringId) continue;
-                    record!["BattleStartTicks"] = record["BattleStartTicks"]!.GetValue<long>() + 1;
+                    if (hasTheOtherBattleTheSameStart)
+                        record!["BattleId"] = "AnotherBattle";
+                    else
+                        record!["BattleStartTicks"] = record["BattleStartTicks"]!.GetValue<long>() + 1;
                 }
             });
         });
@@ -235,8 +241,7 @@ public partial class PlayerPartyPracticeTests
         AssertHealthRecords();
     }
 
-    // As above, but the record has the start time of a battle that is in the campaign: the party only joined it after the
-    // campaign was saved, or the record is from another battle that started at the same moment.
+    // As above, but the record is from a battle that is in the campaign, and the party only joined it after the campaign was saved.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -266,11 +271,24 @@ public partial class PlayerPartyPracticeTests
         AssertHealthRecords();
     }
 
-    // The load repairs such a link itself, so the record and the practice mark must be there before that.
+    public enum LoadDamage
+    {
+        None,
+        OnePartyLostItsLink,
+        EveryPartyLostItsLink,
+        BattleLostOneParty,
+    }
+
+    // The load repairs such a battle itself, so the records and the practice mark must be there before that.
+    // An unlisted battle that no party links to isn't in the save at all.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void LoadedPartyThatLostTheLinkToItsPracticeBattle_GetsItsHealthBackToo(bool everyPartyLostIt)
+    [InlineData(LoadDamage.OnePartyLostItsLink, true)]
+    [InlineData(LoadDamage.EveryPartyLostItsLink, true)]
+    [InlineData(LoadDamage.BattleLostOneParty, true)]
+    [InlineData(LoadDamage.None, false)]
+    [InlineData(LoadDamage.OnePartyLostItsLink, false)]
+    [InlineData(LoadDamage.BattleLostOneParty, false)]
+    public void DamagedPracticeBattleInASave_StillGivesEveryoneTheirHealthBack(LoadDamage damage, bool isListedByTheManager)
     {
         var players = CreateBattlePlayers(HealthPlayers);
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
@@ -281,13 +299,21 @@ public partial class PlayerPartyPracticeTests
         Server.Call(() =>
         {
             var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
-            Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party._mapEventSide = null;
-            if (everyPartyLostIt) Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party._mapEventSide = null;
+            var initiator = Server.GetRegisteredObject<MobileParty>(players.InitiatorId).Party;
+            var responder = Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party;
+            if (damage == LoadDamage.BattleLostOneParty)
+                Assert.Equal(1, responder.MapEventSide._battleParties.RemoveAll(entry => entry.Party == responder));
+            if (damage is LoadDamage.OnePartyLostItsLink or LoadDamage.EveryPartyLostItsLink) responder._mapEventSide = null;
+            if (damage == LoadDamage.EveryPartyLostItsLink) initiator._mapEventSide = null;
+            if (!isListedByTheManager) Assert.True(Campaign.Current.MapEventManager._mapEvents.Remove(mapEvent));
+
             Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents();
+
             Assert.True(PracticeBattles.IsPractice(mapEvent));
         }, JoinDisabledMethods);
         TestEnvironment.PumpAndFlush();
 
+        AssertBattleEnded(mapEventId);
         AssertHealthEverywhere(Before, troopId, players.InitiatorId, players.ResponderId);
         AssertHealthRecords();
     }
