@@ -1202,6 +1202,7 @@ public abstract class MapEventTestBase : IDisposable
     // PlayerEncounter
     // ------------------------------------------------------------------
 
+    /// <summary>Makes the first client play the first party and the other client the second, each in an encounter with the battle.</summary>
     protected void SetClientEncounters(string mapEventId, string firstPartyId, string secondPartyId)
     {
         foreach (var client in Clients)
