@@ -564,7 +564,7 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
     private static bool IsInPracticeMission(EnvironmentInstance client)
     {
         var isPractice = false;
-        client.Call(() => isPractice = client.Resolve<IPracticeBattleRegistry>().IsInPracticeMission);
+        client.Call(() => isPractice = client.Resolve<IPracticeMissionTracker>().IsInPracticeMission);
         return isPractice;
     }
 

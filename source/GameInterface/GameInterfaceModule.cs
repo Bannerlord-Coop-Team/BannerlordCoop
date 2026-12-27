@@ -302,6 +302,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<SiegeFinalizeTracker>().As<ISiegeFinalizeTracker>().InstancePerLifetimeScope();
         builder.RegisterType<PlayerBattleOpener>().As<IPlayerBattleOpener>().InstancePerLifetimeScope();
         builder.RegisterType<PracticeBattleRegistry>().As<IPracticeBattleRegistry>().InstancePerLifetimeScope();
+        builder.RegisterType<PracticeMissionTracker>().As<IPracticeMissionTracker>().InstancePerLifetimeScope();
         builder.RegisterType<LiveModOptions>().As<ILiveModOptions>().InstancePerDependency();
         builder.RegisterType<FactionHostility>().As<IFactionHostility>().InstancePerDependency();
         builder.RegisterType<MapEventBattleFactory>().As<IFieldBattleFactory>().InstancePerDependency();

@@ -4,18 +4,18 @@ using GameInterface.Services.ObjectManager;
 
 namespace GameInterface.Services.MapEvents.Handlers;
 
-/// <summary>[Client] Tells the practice registry which battle's mission the player is in.</summary>
+/// <summary>[Client] Tells the practice mission tracker which battle's mission the player is in.</summary>
 internal class PracticeMissionHandler : IHandler
 {
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
-    private readonly IPracticeBattleRegistry practiceBattleRegistry;
+    private readonly IPracticeMissionTracker practiceMissionTracker;
 
-    public PracticeMissionHandler(IMessageBroker messageBroker, IObjectManager objectManager, IPracticeBattleRegistry practiceBattleRegistry)
+    public PracticeMissionHandler(IMessageBroker messageBroker, IObjectManager objectManager, IPracticeMissionTracker practiceMissionTracker)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
-        this.practiceBattleRegistry = practiceBattleRegistry;
+        this.practiceMissionTracker = practiceMissionTracker;
 
         messageBroker.Subscribe<PlayerEnteredBattle>(Handle_PlayerEnteredBattle);
         messageBroker.Subscribe<BattleMissionEnded>(Handle_BattleMissionEnded);
@@ -32,10 +32,10 @@ internal class PracticeMissionHandler : IHandler
     {
         var mapEvent = payload.What.MapEvent;
         if (objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId))
-            practiceBattleRegistry.EnterMission(mapEventId, mapEvent);
+            practiceMissionTracker.EnterMission(mapEventId, mapEvent);
     }
 
     // Raised once the mission sent its last health report, which still names the practice battle.
     private void Handle_BattleMissionEnded(MessagePayload<BattleMissionEnded> payload)
-        => practiceBattleRegistry.LeaveMission(payload.What.MapEventId);
+        => practiceMissionTracker.LeaveMission(payload.What.MapEventId);
 }

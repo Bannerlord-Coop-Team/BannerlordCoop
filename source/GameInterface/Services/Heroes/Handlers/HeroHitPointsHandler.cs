@@ -24,15 +24,15 @@ public class HeroHitPointsHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
-    private readonly IPracticeBattleRegistry practiceBattleRegistry;
+    private readonly IPracticeMissionTracker practiceMissionTracker;
 
     public HeroHitPointsHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager,
-        IPracticeBattleRegistry practiceBattleRegistry)
+        IPracticeMissionTracker practiceMissionTracker)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
-        this.practiceBattleRegistry = practiceBattleRegistry;
+        this.practiceMissionTracker = practiceMissionTracker;
 
         // ModInformation is evaluated per call, so each side guards itself.
         messageBroker.Subscribe<HeroHitPointsChangeRequested>(Handle_HeroHitPointsChangeRequested);
@@ -53,7 +53,7 @@ public class HeroHitPointsHandler : IHandler
         if (!objectManager.TryGetIdWithLogging(payload.What.Hero, out var heroId)) return;
 
         network.SendAll(new NetworkHeroHitPointsChangeRequest(
-            heroId, payload.What.HitPoints, practiceBattleRegistry.PracticeMissionMapEventId));
+            heroId, payload.What.HitPoints, practiceMissionTracker.PracticeMissionMapEventId));
     }
 
     // Server: apply authoritatively. Setting Hero.HitPoints runs the server-side property-sync intercept,
