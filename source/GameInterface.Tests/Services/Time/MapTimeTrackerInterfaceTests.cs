@@ -362,6 +362,18 @@ public class MapTimeTrackerInterfaceTests
     }
 
     [Fact]
+    public void CompleteCampaignJoinBaseline_StoppedClientAheadCompletesWithoutRefresh()
+    {
+        // The slowdown stopped the client 200 ticks ahead, inside the limit of 210, and the server stands still too.
+        // That is no reason for a new baseline.
+        var tracker = CreateJoinTracker(StartTicks);
+        RunHeartbeat(tracker, StartTicks, NormalSpeedServerTicks, NormalSpeedFrameTicks);
+
+        tracker.BeginCorrection(NormalSpeedServerTicks, MaxServerProgressTicks);
+        AssertJoinStatus(tracker, NormalSpeedServerTicks + 200L, 0L, expectedComplete: true, expectedRefresh: false);
+    }
+
+    [Fact]
     public void CompleteCampaignJoinBaseline_IgnoresHeartbeatOlderThanBaseline()
     {
         var tracker = CreateJoinTracker(200L);
