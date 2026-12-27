@@ -165,9 +165,9 @@ public class CaptureEnemyOptionTests : MapEventTestBase
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Option_WhileTheBattleIsBeingFought_IsGreyed(bool isMission)
+    [InlineData(true, "str_coop_encounter_battle_underway")]
+    [InlineData(false, "str_coop_encounter_simulation_underway")]
+    public void Option_WhileTheBattleIsBeingFought_IsGreyedAndSaysWhy(bool isMission, string textId)
     {
         var (client, context) = SeatAttackerAgainstWoundedEnemy();
 
@@ -179,6 +179,7 @@ public class CaptureEnemyOptionTests : MapEventTestBase
                 var (option, args) = GetCaptureOption();
                 Assert.True(option.OnCondition(args));
                 Assert.False(args.IsEnabled);
+                Assert.Contains($"{{={textId}}}", args.Tooltip.Value);
             }
             finally
             {
@@ -215,6 +216,33 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkCaptureEnemyDenied>());
 
         AssertWonEverywhere(context.MapEventId, context.AttackerPartyId, BattleSideEnum.Attacker, players: 2);
+    }
+
+    [Fact]
+    public void Click_ClosesTheEncounterOfABeatenPlayer()
+    {
+        var (winner, context) = SeatAttackerAgainstWoundedEnemy();
+        var loser = Clients.Last();
+        SeatPlayer(loser, "2", context.DefenderPartyId, context.MapEventId, BattleSideEnum.Defender);
+
+        ClickCapture(winner);
+
+        AssertWonEverywhere(context.MapEventId, context.AttackerPartyId, BattleSideEnum.Attacker, players: 2);
+        AssertLootIsStaged(winner);
+        AssertEncounterIsClosed(loser);
+    }
+
+    /// <summary>Only the click keeps the encounter open. Any other win of a field battle still closes it.</summary>
+    [Fact]
+    public void WinWithoutAClick_ClosesTheEncounter()
+    {
+        var (client, context) = SeatAttackerAgainstWoundedEnemy();
+
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new AuthoritativeBattleConclusionRequested(
+            context.MapEventId, BattleState.AttackerVictory, hostEpoch: 0)), BattleResultDisabledMethods);
+
+        AssertWonEverywhere(context.MapEventId, context.AttackerPartyId, BattleSideEnum.Attacker);
+        AssertEncounterIsClosed(client);
     }
 
     private (EnvironmentInstance Client, MapEventContext Context) SeatAttackerAgainstWoundedEnemy()
@@ -352,6 +380,9 @@ public class CaptureEnemyOptionTests : MapEventTestBase
             Assert.Equal(PlayerEncounterState.CaptureHeroes, PlayerEncounter.Current.EncounterState);
         }, MapEventDisabledMethods);
     }
+
+    private void AssertEncounterIsClosed(EnvironmentInstance client) =>
+        client.Call(() => Assert.Null(PlayerEncounter.Current), MapEventDisabledMethods);
 
     private void AssertGetsAllPrisoners(EnvironmentInstance client, string enemyTroopId)
     {
