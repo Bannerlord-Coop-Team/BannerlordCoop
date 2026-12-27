@@ -419,7 +419,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     }
 
     /// <summary>#2987: a peace takes the mission's host out of the battle. Their mission can still end it, so it stays locked
-    /// until they leave.</summary>
+    /// until they leave, also when the last loading teammate drops out.</summary>
     [Fact]
     [Trait("Requirement", "BR-003")]
     [Trait("Requirement", "BR-017")]
@@ -427,11 +427,11 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     {
         var mapEventId = AbandonWhileTwoPlayersLoad(out var thirdPartyId);
         var host = Clients.Last();
-        Disconnect(Clients.ElementAt(1));
         Server.SimulateMessage(host.NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
         MakeMissionReady(host, mapEventId);
 
         TakeOutByPeace(thirdPartyId);
+        Disconnect(Clients.ElementAt(1));
         AssertHost(Server, mapEventId, "ctrl-C");
         AssertMissionKeepsTheBattle(mapEventId);
 

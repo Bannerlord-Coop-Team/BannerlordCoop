@@ -28,7 +28,7 @@ namespace Coop.Tests.Server.Services.Instances;
 
 /// <summary>
 /// A client that refuses to open a field battle tells the server, which releases that player's pending join so the
-/// battle's conclusion does not wait for the reservation to expire.
+/// battle's conclusion does not wait for the reservation to expire. After more than one start it releases nothing.
 /// </summary>
 public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
 {
