@@ -1,14 +1,16 @@
 ﻿using Coop.Api.Commands;
 using Common;
 using Common.Messaging;
-using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Locations.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Utils.Commands;
+#if DEBUG
+using GameInterface.Services.Heroes.Extensions;
 using Helpers;
 using SandBox.BoardGames.MissionLogics;
 using SandBox.CampaignBehaviors;
+#endif
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -49,8 +51,9 @@ public class LocationDebugCommand
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
-            if (ModInformation.IsServer || Mission.Current?.GetMissionBehavior<MissionBoardGameLogic>() is not { IsGameInProgress: false })
-                return Failed("Enter a location with idle board game logic on a client.");
+            var boardGame = Mission.Current?.GetMissionBehavior<MissionBoardGameLogic>();
+            if (boardGame == null || boardGame.IsGameInProgress)
+                return Failed("Enter a location with idle board game logic.");
             if (!resolver.TryResolveHero(args[0], out var lord, out var error)) return Failed(error);
             if (!lord.IsLord || !lord.IsAlive || lord.IsPlayerHero()) return Failed("Choose a living AI lord.");
             var behavior = Campaign.Current.GetCampaignBehavior<BoardGameCampaignBehavior>();

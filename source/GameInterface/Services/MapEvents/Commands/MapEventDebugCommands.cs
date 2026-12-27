@@ -2886,6 +2886,18 @@ public class MapEventDebugCommands
         }
     }
 
+    internal static bool IsOnLand(MobileParty party) =>
+        !party.IsCurrentlyAtSea && !party.IsTransitionInProgress && party.Position.IsOnLand;
+
+    internal static MobileParty FindSharedBanditEnemy(IFaction first, IFaction second, Vec2 near) =>
+        MobileParty.All
+            .Where(p => p.IsActive && p.IsBandit && IsOnLand(p) && p.MapEvent == null && p.CurrentSettlement == null &&
+                        p.MemberRoster.TotalHealthyCount > 0 && p.MapFaction != null &&
+                        VillageHostileFactionStanceHelper.HasWarStance(first, p.MapFaction) &&
+                        VillageHostileFactionStanceHelper.HasWarStance(second, p.MapFaction))
+            .OrderBy(p => p.Position.ToVec2().DistanceSquared(near))
+            .FirstOrDefault();
+
     // coop.debug.mapevent.late_join_mode_fixture PlayerOne PlayerTwo
     /// <summary>
     /// Creates a server-authoritative battle, claims mission mode before the second player joins, then routes the
@@ -2960,14 +2972,7 @@ public class MapEventDebugCommands
 
             var firstFaction = firstParty.MapFaction?.MapFaction ?? firstParty.MapFaction;
             var joiningFaction = joiningParty.MapFaction?.MapFaction ?? joiningParty.MapFaction;
-            var firstPosition = firstParty.Position.ToVec2();
-            var opponentParty = MobileParty.All
-                .Where(p => p.IsActive && p.IsBandit && p.MapEvent == null && p.CurrentSettlement == null &&
-                            p.MemberRoster.TotalHealthyCount > 0 && p.MapFaction != null &&
-                            VillageHostileFactionStanceHelper.HasWarStance(firstFaction, p.MapFaction) &&
-                            VillageHostileFactionStanceHelper.HasWarStance(joiningFaction, p.MapFaction))
-                .OrderBy(p => p.Position.ToVec2().DistanceSquared(firstPosition))
-                .FirstOrDefault();
+            var opponentParty = FindSharedBanditEnemy(firstFaction, joiningFaction, firstParty.Position.ToVec2());
 
             if (opponentParty == null)
             {
@@ -3285,6 +3290,35 @@ public class MapEventDebugCommands
         }
     }
 
+    /// <summary>Keeps the current enemies alive while player troops can still die.</summary>
+    public sealed class ProtectEnemiesCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.map_event";
+        public string Name => "protect_enemies";
+        public string Description => "Makes active human enemies immortal in the local fixture mission.";
+        public CoopCommandSide Side => CoopCommandSide.Client;
+        public IExpectedArgs[] ExpectedArgs { get; } = Array.Empty<IExpectedArgs>();
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            var mission = Mission.Current;
+            if (mission == null)
+                return Failed("No mission is active.");
+            if (mission.MainAgent == null)
+                return Failed("The local player is not assigned yet.");
+
+            var enemies = mission.Agents
+                .Where(a => a.IsActive() && a.IsHuman && a.IsEnemyOf(mission.MainAgent))
+                .ToArray();
+            if (enemies.Length == 0)
+                return Failed("No active enemies to protect yet.");
+
+            foreach (var enemy in enemies)
+                enemy.SetMortalityState(Agent.MortalityState.Immortal);
+            return Succeeded($"Protected {enemies.Length} active enemies in the local fixture mission.");
+        }
+    }
+
     // coop.debug.mapevent.late_join_mode_disable_dying
     /// <summary>Prevents the live-test battle from resolving before both client views are captured.</summary>
     public sealed class LateJoinModeDisableDyingCoopCommand : ICoopCommand
@@ -3297,10 +3331,7 @@ public class MapEventDebugCommands
 
         public CoopCommandSide Side => CoopCommandSide.Client;
 
-        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
-        {
-            new ExpectedArgs("scope", "'enemies' keeps only the enemies alive, so player troops still die.", isRequired: false),
-        };
+        public IExpectedArgs[] ExpectedArgs { get; } = Array.Empty<IExpectedArgs>();
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
@@ -3310,19 +3341,6 @@ public class MapEventDebugCommands
             var mission = Mission.Current;
             if (mission == null)
                 return Failed("No mission is active.");
-
-            if (args.Count == 1)
-            {
-                if (args[0] != "enemies")
-                    return Failed("Expected 'enemies' or no argument.");
-                if (mission.MainAgent == null)
-                    return Failed("The local player is not assigned yet.");
-
-                var enemies = mission.Agents.Where(a => a.IsActive() && a.IsHuman && a.IsEnemyOf(mission.MainAgent)).ToArray();
-                foreach (var enemy in enemies)
-                    enemy.SetMortalityState(Agent.MortalityState.Immortal);
-                return Succeeded($"Protected {enemies.Length} active enemies in the local fixture mission.");
-            }
 
             mission.DisableDying = true;
             var playerProtected = ProtectLateJoinModeFixturePlayer(mission);

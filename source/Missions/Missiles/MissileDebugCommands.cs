@@ -35,10 +35,7 @@ internal static class MissileDebugCommands
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
-            if (registry is not NetworkWorldItemRegistry items)
-                return new CoopCommandResult(false, "World item registry unavailable.", "command_failed");
-
-            var counts = items.GetCounts();
+            var counts = ((NetworkWorldItemRegistry)registry).GetCounts();
             return new CoopCommandResult(true, $"byId={counts.ById} byItem={counts.ByItem} inMission={Mission.Current != null}");
         }
     }

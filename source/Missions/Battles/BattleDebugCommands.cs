@@ -64,35 +64,65 @@ internal static class BattleDebugCommands
             var session = battle.Session;
             var registry = battle.Context.MissionComponent.AgentRegistry;
             var live = registry.GetControllerIds().SelectMany(registry.GetAgents)
-                .Where(info => info.Agent != null && info.Agent.IsHuman && info.Agent.IsActive())
-                .Select(info => new { info.CurrentAuthority, origin = fielder.GetAttribution(info.AgentId) })
-                .ToLookup(agent => agent.origin.MapEventPartyId);
-            var queued = fielder.QueuedByParty().ToLookup(row => row.PartyId);
-            var supply = CoopTroopSupplierRegistry.GetSuppliers(session.InstanceId)
-                .SelectMany(supplier => supplier.GetSuppliedByParty().Select(row => new
+                .Where(info => info.Agent?.Origin is CoopAgentOrigin && info.Agent.IsHuman && info.Agent.IsActive())
+                .Select(info =>
                 {
-                    row.partyId, row.supplied, remaining = supplier.GetRemainingForParty(row.partyId),
-                    ownParty = supplier.PlayerPartyId == row.partyId
-                })).ToDictionary(row => row.partyId);
-
-            var parties = supply.Keys.Union(queued.Select(group => group.Key)).Union(live.Select(group => group.Key))
-                .Where(id => !string.IsNullOrEmpty(id)).Select(id =>
-                {
-                    supply.TryGetValue(id, out var local);
-                    var agents = live[id];
-                    return new
-                    {
-                        partyId = id, supplier = local == null ? null : session.OwnControllerId,
-                        ownParty = local?.ownParty, supplied = local?.supplied, remaining = local?.remaining,
-                        queued = queued[id].Sum(row => row.Count), live = agents.Count(),
-                        duplicateSeeds = agents.Count() - agents.Select(agent => agent.origin.TroopSeed).Distinct().Count(),
-                        authorities = agents.GroupBy(agent => agent.CurrentAuthority).Select(group => new { id = group.Key, count = group.Count() })
-                    };
+                    var origin = (CoopAgentOrigin)info.Agent.Origin;
+                    return (origin.MapEventPartyId, origin.UniqueSeed, info.CurrentAuthority);
                 });
+            var supply = CoopTroopSupplierRegistry.GetSuppliers(session.InstanceId)
+                .SelectMany(supplier => supplier.GetSuppliedByParty().Select(row => (
+                    row.partyId,
+                    row.supplied,
+                    remaining: supplier.GetRemainingForParty(row.partyId),
+                    ownParty: supplier.PlayerPartyId == row.partyId)));
+
+            var parties = SummarizeParties(session.OwnControllerId, supply, fielder.QueuedByParty(), live);
             return Succeeded("LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new
             {
-                session.InstanceId, session.OwnControllerId, session.HostControllerId, parties
+                session.InstanceId,
+                session.OwnControllerId,
+                session.HostControllerId,
+                parties
             }));
+        }
+
+        internal static IEnumerable<object> SummarizeParties(
+            string supplierControllerId,
+            IEnumerable<(string partyId, int supplied, int remaining, bool ownParty)> supply,
+            IEnumerable<(string PartyId, int Count)> queued,
+            IEnumerable<(string partyId, int seed, string authority)> live)
+        {
+            var supplyByParty = supply.ToDictionary(row => row.partyId);
+            var queuedByParty = queued.ToLookup(row => row.PartyId);
+            var liveByParty = live.ToLookup(row => row.partyId);
+            var partyIds = supplyByParty.Keys
+                .Union(queuedByParty.Select(group => group.Key))
+                .Union(liveByParty.Select(group => group.Key));
+
+            foreach (string partyId in partyIds.Where(id => !string.IsNullOrEmpty(id)))
+            {
+                bool hasSupply = supplyByParty.TryGetValue(partyId, out var local);
+                var agents = liveByParty[partyId];
+                int liveCount = agents.Count();
+                int distinctSeeds = agents.Select(agent => agent.seed).Distinct().Count();
+                yield return new
+                {
+                    partyId,
+                    supplierControllerId = hasSupply ? supplierControllerId : null,
+                    ownParty = hasSupply ? local.ownParty : (bool?)null,
+                    supplied = hasSupply ? local.supplied : (int?)null,
+                    remaining = hasSupply ? local.remaining : (int?)null,
+                    queued = queuedByParty[partyId].Sum(row => row.Count),
+                    live = liveCount,
+                    duplicateSeeds = liveCount - distinctSeeds,
+                    authorities = agents.GroupBy(agent => agent.authority).Select(group => new
+                    {
+                        id = group.Key,
+                        count = group.Count()
+                    })
+                };
+            }
         }
     }
 
@@ -113,17 +143,25 @@ internal static class BattleDebugCommands
         {
             if (!int.TryParse(args[1], out int count) || count < 1 || count > 5) return Failed("Expected 1 to 5 troops.");
             var battle = Mission.Current?.GetMissionBehavior<CoopBattleController>();
-            if (ModInformation.IsServer || battle?.Context?.ReinforcementFielder is not ReinforcementFielder fielder)
-                return Failed("Run on a client in a co-op battle.");
+            if (battle == null)
+                return Failed("No active co-op battle.");
 
             var owner = battle.Session.OwnControllerId;
             var targets = battle.Context.MissionComponent.AgentRegistry.GetAgents(owner)
-                .Where(info => info.CurrentAuthority == owner && fielder.GetAttribution(info.AgentId).MapEventPartyId == args[0])
+                .Where(info => info.CurrentAuthority == owner &&
+                    info.Agent?.Origin is CoopAgentOrigin origin && origin.MapEventPartyId == args[0])
                 .Select(info => info.Agent)
-                .Where(agent => agent != null && agent.IsActive() && agent.IsHuman && agent.Character is CharacterObject { IsHero: false })
+                .Where(agent => agent.IsActive() && agent.IsHuman && agent.Character is CharacterObject { IsHero: false })
                 .Take(count).ToArray();
             if (targets.Length < count) return Failed($"Found only {targets.Length} eligible local troops.");
-            int killed = targets.Count(BattleTeamKillCommands.Kill);
+
+            int killed = 0;
+            foreach (var target in targets)
+            {
+                if (BattleTeamKillCommands.Kill(target))
+                    killed++;
+            }
+
             return killed == count ? Succeeded($"killed={killed}") : Failed($"killed={killed} requested={count}");
         }
     }

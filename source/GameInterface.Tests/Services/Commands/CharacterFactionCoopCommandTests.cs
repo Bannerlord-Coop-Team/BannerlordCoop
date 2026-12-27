@@ -29,6 +29,7 @@ public class CharacterFactionCoopCommandTests
         "HeroConversationDebugCommand",
         "HeroDebugCommand",
         "KingdomDebugCommand",
+        "MarriageBarterDebugCommands",
         "RomanceDebugCommand",
         "DeletePlayerCommand",
         "PlayerDebugCommands",

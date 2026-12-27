@@ -1,17 +1,18 @@
-﻿using Common;
-using Coop.Api.Commands;
+﻿using Coop.Api.Commands;
 using Coop.Api.Messaging;
 using GameInterface.Services.MobileParties.Data;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Utils.Commands;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
+#if DEBUG
 using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.CampaignSystem.Settlements;
 using Quest = TaleWorlds.CampaignSystem.Issues.ScoutEnemyGarrisonsIssueBehavior.ScoutEnemyGarrisonsQuest;
+#endif
 
 namespace GameInterface.Services.Issues.Quests.ScoutEnemyGarrisons.Commands;
 
@@ -27,8 +28,8 @@ internal sealed class ScoutEnemyGarrisonsPastDueCoopCommand : ICoopCommand
 
     public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
     {
-        if (ModInformation.IsServer || Campaign.Current == null)
-            return new CoopCommandResult(false, "Run on the quest owner's client.", "command_failed");
+        if (Campaign.Current == null)
+            return new CoopCommandResult(false, "No active campaign.", "command_failed");
 
         // Only the accepting client starts the quest in its journal.
         var quest = Campaign.Current.QuestManager.Quests.OfType<Quest>().FirstOrDefault(candidate => candidate.IsOngoing);

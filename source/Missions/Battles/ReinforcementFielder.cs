@@ -111,8 +111,6 @@ public class ReinforcementFielder : IReinforcementFielder
             foreach (var party in side)
                 yield return (party.PartyId, party.Origins.Count);
     }
-
-    internal CasualtyAttribution GetAttribution(Guid agentId) => casualties.GetOrDefault(agentId);
 #endif
 
     public ReinforcementFielder(
