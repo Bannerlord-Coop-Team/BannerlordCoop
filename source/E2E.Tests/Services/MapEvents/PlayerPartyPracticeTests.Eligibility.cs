@@ -1,4 +1,4 @@
-using Common.Util;
+﻿using Common.Util;
 using GameInterface.Configuration;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MobilePartyAIs.Patches;

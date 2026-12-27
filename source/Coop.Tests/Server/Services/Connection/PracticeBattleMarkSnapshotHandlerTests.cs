@@ -1,4 +1,4 @@
-using Common;
+﻿using Common;
 using Common.Messaging;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Connection.Handlers;

@@ -1,4 +1,4 @@
-using Common.Util;
+﻿using Common.Util;
 using GameInterface.Services.MapEvents;
 using TaleWorlds.CampaignSystem.MapEvents;
 using Xunit;

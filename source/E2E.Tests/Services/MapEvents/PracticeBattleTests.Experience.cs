@@ -1,4 +1,4 @@
-using Common.Util;
+﻿using Common.Util;
 using E2E.Tests.Util;
 using GameInterface.Services.MapEventParties.Messages;
 using GameInterface.Services.MapEvents.Messages;

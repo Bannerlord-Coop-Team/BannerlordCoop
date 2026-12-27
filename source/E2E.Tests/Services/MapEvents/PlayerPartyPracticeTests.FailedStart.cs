@@ -1,4 +1,4 @@
-using Common.Util;
+﻿using Common.Util;
 using Coop.Core.Server.Services.Time.Messages;
 using E2E.Tests.Util;
 using GameInterface.CoopSessionData;

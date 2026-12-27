@@ -1,4 +1,4 @@
-using TaleWorlds.CampaignSystem.MapEvents;
+﻿using TaleWorlds.CampaignSystem.MapEvents;
 
 namespace GameInterface.Services.MapEvents;
 

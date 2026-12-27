@@ -1,4 +1,4 @@
-using GameInterface.Configuration;
+﻿using GameInterface.Configuration;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.PartyBases.Extensions;
 using GameInterface.Services.Players;

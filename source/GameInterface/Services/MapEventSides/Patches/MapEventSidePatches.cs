@@ -109,7 +109,7 @@ internal class MapEventSidePatches
     // or be joined.
     private static bool TryRememberPracticeHealth(MapEventSide side, PartyBase party)
     {
-        if (!ModInformation.IsServer || !PracticeBattles.IsPractice(side.MapEvent) ||
+        if (ModInformation.IsClient || !PracticeBattles.IsPractice(side.MapEvent) ||
             !ContainerProvider.TryResolve<IPracticeBattleHealth>(out var health))
         {
             return true;

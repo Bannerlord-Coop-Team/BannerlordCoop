@@ -1,4 +1,4 @@
-using Common.Network;
+﻿using Common.Network;
 using Coop.Api.Messaging;
 using E2E.Tests.Environment.Instance;
 using GameInterface.Services.MapEvents;

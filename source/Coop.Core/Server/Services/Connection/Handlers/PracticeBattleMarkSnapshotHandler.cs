@@ -1,4 +1,4 @@
-using Common;
+﻿using Common;
 using Coop.Api.Messaging;
 using Coop.Core.Server.Connections.Messages;
 using GameInterface.Services.MapEvents.Interfaces;

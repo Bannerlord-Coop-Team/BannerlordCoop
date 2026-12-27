@@ -1,4 +1,4 @@
-using Common.Network;
+﻿using Common.Network;
 using Common.Util;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Interfaces;

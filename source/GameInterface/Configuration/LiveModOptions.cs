@@ -1,4 +1,4 @@
-namespace GameInterface.Configuration;
+﻿namespace GameInterface.Configuration;
 
 /// <summary>The host's options as they are now, also after a console command changed them.</summary>
 internal interface ILiveModOptions

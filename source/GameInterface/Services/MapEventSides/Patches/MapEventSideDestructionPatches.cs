@@ -26,7 +26,7 @@ internal class MapEventSideDestructionPatches
     [HarmonyPriority(Priority.First)]
     static bool Prefix(MapEventSide __instance, PartyBase party)
     {
-        // Every way out of a battle goes through here. It runs first, so the battle's end already sees the party healthy.
+        // Every way out of a battle goes through here, except for a party no side lists, which MapEventLoadCleaner lets go.
         if (ModInformation.IsServer && PracticeBattles.IsPractice(__instance.MapEvent) &&
             ContainerProvider.TryResolve<IPracticeBattleHealth>(out var health))
         {

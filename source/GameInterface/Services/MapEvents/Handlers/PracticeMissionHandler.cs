@@ -1,4 +1,4 @@
-using Coop.Api.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.ObjectManager;
 
