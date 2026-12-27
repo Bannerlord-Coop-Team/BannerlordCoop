@@ -1,4 +1,4 @@
-using Common.Util;
+﻿using Common.Util;
 using GameInterface.Configuration;
 using GameInterface.CoopSessionData;
 using GameInterface.Services.MapEvents;
@@ -103,16 +103,18 @@ public class PracticeBattleStartTests
     public void Start_ThatThrowsAfterThePartiesJoined_ReturnsNothingAndDropsTheHealthRecords()
     {
         barrier.Setup(states => states.IsPending(factory.Battle)).Returns(true);
+        var wereBothRecorded = false;
         factory.Joining = () =>
         {
             health.Remember(initiator, factory.Battle);
             health.Remember(responder, factory.Battle);
+            wereBothRecorded = health.HasRecord(initiator) && health.HasRecord(responder);
             throw new InvalidOperationException("Stubbed failure");
         };
 
         Assert.Null(CreateService(CreateRules(options)).Start(initiator, responder));
 
-        Assert.True(factory.HasPartiesJoined);
+        Assert.True(wereBothRecorded);
         Assert.False(health.HasRecord(initiator));
         Assert.False(health.HasRecord(responder));
     }

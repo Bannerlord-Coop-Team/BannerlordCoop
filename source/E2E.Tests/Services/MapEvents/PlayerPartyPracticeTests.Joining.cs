@@ -4,7 +4,9 @@ using Common.Util;
 using Coop.Api.Messaging;
 using Coop.Core.Server.Connections.Messages;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Util;
 using GameInterface.Configuration;
+using GameInterface.Services.CampaignService.Messages;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
@@ -12,8 +14,10 @@ using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.Players;
 using GameInterface.Services.Villages.Interfaces;
+using Moq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
+using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
@@ -212,6 +216,11 @@ public partial class PlayerPartyPracticeTests
         AssertOnSide(mapEventId, BattleSideEnum.Attacker, players.InitiatorId, aiFollowerId);
         if (isWounded) AssertOutsideBattle(mapEventId, memberId);
         else AssertOnSide(mapEventId, BattleSideEnum.Attacker, memberId);
+        foreach (var instance in Clients.Append(Server))
+        {
+            instance.Call(() => Assert.Equal(isWounded ? 2 : 3,
+                instance.GetRegisteredObject<MapEvent>(mapEventId).AttackerSide.Parties.Count));
+        }
     }
 
     [Theory]
@@ -296,6 +305,26 @@ public partial class PlayerPartyPracticeTests
                 MapEventDisabledMethods);
             return refusal;
         }
+    }
+
+    [Theory]
+    [InlineData("join_encounter", 1)]
+    [InlineData("town", 0)]
+    public void NewHostOptions_RefreshOnlyAnOpenHelpMenu(string openMenuId, int expectedRefreshes)
+    {
+        var client = Clients.First();
+        var players = CreateBattlePlayers("Practice");
+        var menu = new Mock<IMenuContextHandler>();
+        client.Call(() =>
+        {
+            MainPartyMenu.Open(client.GetRegisteredObject<MobileParty>(players.InitiatorId), menu.Object);
+            Campaign.Current.CurrentMenuContext.GameMenu.StringId = openMenuId;
+
+            client.Resolve<IMessageBroker>().Publish(this, new ModConfigApplied(new ModOptions(new ModOptionsData())));
+        });
+        client.PumpGameThread();
+
+        menu.Verify(handler => handler.OnMenuRefresh(), Times.Exactly(expectedRefreshes));
     }
 
     // Help always shows; null means it is enabled. Call it inside client.Call.
