@@ -220,6 +220,21 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         }
     }
 
+    /// <summary>A player can only end their own battle, also when the enemies in both battles are all wounded.</summary>
+    [Fact]
+    public void RequestForAnotherBattle_IsIgnored()
+    {
+        var otherBattle = CreateServerMapEvent();
+        WoundWholeParty(otherBattle.DefenderPartyId, WoundedEnemies);
+        var (client, _) = SeatAttackerAgainstWoundedEnemy();
+
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(
+            client.NetPeer, new NetworkRequestCaptureEnemy(otherBattle.MapEventId)), BattleResultDisabledMethods);
+
+        Assert.Empty(Server.InternalMessages.GetMessages<BattleStateChangeProcessed>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkCaptureEnemyDenied>());
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -266,9 +281,12 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         Assert.True(conclusion.Applied);
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkCaptureEnemyDenied>());
 
+        Server.InternalMessages.Clear();
         Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new AuthoritativeBattleConclusionRequested(
             context.MapEventId, BattleState.AttackerVictory, HostEpoch)), BattleResultDisabledMethods);
 
+        // The late report hears that it changed nothing.
+        Assert.False(Assert.Single(Server.InternalMessages.GetMessages<BattleStateChangeProcessed>()).Applied);
         AssertWonEverywhere(context.MapEventId, context.AttackerPartyId, BattleSideEnum.Attacker, players: 2);
     }
 

@@ -27,6 +27,21 @@ public class BattleModeRegistryTests
         Assert.False(registry.IsMission("current-map-event"));
     }
 
+    /// <summary>Every client has a registry of its own, so one player who leaves changes nothing for a teammate.</summary>
+    [Fact]
+    public void End_InOneRegistry_LeavesAnotherOneAlone()
+    {
+        var leaver = new BattleModeRegistry();
+        var teammate = new BattleModeRegistry();
+        leaver.Begin("map-event", BattleStartMode.Simulation);
+        teammate.Begin("map-event", BattleStartMode.Mission);
+
+        Assert.True(leaver.IsSimulation("map-event"));
+        leaver.End();
+
+        Assert.True(teammate.IsMission("map-event"));
+    }
+
     // BR-104: the client's mode record is scoped to the battle instance id, so a query keyed by a previous or
     // unrelated battle's map-event id never observes the current mission's mode — a message from a different
     // battle cannot be mistaken for the current one.

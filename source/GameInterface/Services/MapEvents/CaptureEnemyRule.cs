@@ -4,6 +4,7 @@ using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.MapEvents;
 
+/// <summary>The server's answer to a click on "Capture the enemy.".</summary>
 public interface ICaptureEnemyRule
 {
     /// <summary>Decides on the server's own rosters whether the party can end the battle by capturing the enemy.</summary>

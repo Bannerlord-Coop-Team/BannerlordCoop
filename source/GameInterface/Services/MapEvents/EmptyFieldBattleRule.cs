@@ -32,6 +32,7 @@ public enum EmptyFieldBattleOutcome
     DefenderWon
 }
 
+/// <summary>Tells a beaten side from one that is empty for another reason.</summary>
 public interface IEmptyFieldBattleRule
 {
     /// <summary>Decides how a field battle ends that a player enters while a side has nobody left to fight.</summary>

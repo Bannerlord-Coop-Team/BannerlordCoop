@@ -25,6 +25,7 @@ public enum BattleConclusionDeniedReason
     WinNotWritten
 }
 
+/// <summary>What every menu click has to pass that ends a battle as a win for the player's side.</summary>
 public interface IBattleConclusionRule
 {
     /// <summary>

@@ -74,6 +74,8 @@ public class HostAuthorityTests : MapEventTestBase
         // delegated only to the elected host, not something a non-host can commit.
         Assert.False(concluded);
         AssertServerBattleState(ctx.MapEventId, BattleState.None);
+        Assert.False(Assert.Single(Server.InternalMessages.GetMessages<BattleStateChangeProcessed>()).Applied);
+        Server.InternalMessages.Clear();
 
         // The SAME message from the elected host IS applied, proving the refusal is a host-authority gate and not
         // a blanket rejection of the message: the server concludes the battle and finalizes (tears down) the event.
@@ -81,6 +83,7 @@ public class HostAuthorityTests : MapEventTestBase
             .SendAll(new NetworkChangeBattleState(ctx.MapEventId, BattleState.AttackerVictory)), disabled);
 
         Assert.True(concluded);
+        Assert.True(Assert.Single(Server.InternalMessages.GetMessages<BattleStateChangeProcessed>()).Applied);
         Server.Call(() =>
             Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(ctx.MapEventId, out _),
                 $"MapEvent {ctx.MapEventId} should have been finalized/removed by the server after the host's report"));
