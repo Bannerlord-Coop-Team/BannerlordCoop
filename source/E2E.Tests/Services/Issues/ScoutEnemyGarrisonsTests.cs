@@ -229,7 +229,7 @@ public class ScoutEnemyGarrisonsTests : IDisposable
             quest.OnSettlementOwnerChanged(targets[0], false, giver, null, null, default);
             quest.OnClanChangedKingdom(null, null, null, default);
 
-            quest.QuestDueTime = CampaignTime.HoursFromNow(1);
+            quest.QuestDueTime = CampaignTime.Never;
             quest.HourlyTick();
         });
 
