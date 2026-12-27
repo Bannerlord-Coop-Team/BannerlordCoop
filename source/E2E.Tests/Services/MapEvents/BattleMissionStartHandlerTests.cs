@@ -69,6 +69,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 // The stance key needs distinct faction ids, which the fixture leaves at zero.
                 joiner.ActualClan.Id = new MBGUID(1);
                 defender.ActualClan.Id = new MBGUID(2);
+                // At war with the joiner on its own side, so the check removes it.
                 attacker.ActualClan.IsBanditFaction = true;
                 Assert.True(attacker.MapFaction.IsAtWarWith(joiner.MapFaction));
                 Assert.False(joiner.MapFaction.IsAtWarWith(defender.MapFaction));
@@ -144,6 +145,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 defender.IsActive = true;
                 ally.IsActive = true;
                 Assert.False(attacker.MapFaction.IsAtWarWith(defender.MapFaction));
+                // The attacker stays neutral to the ally, so the check removes it and its side empties.
                 Assert.False(attacker.MapFaction.IsAtWarWith(ally.MapFaction));
                 new PartyDiplomaticHandlerCampaignBehavior().RegisterEvents();
             });
@@ -190,21 +192,6 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 Assert.Null(client.GetRegisteredObject<MobileParty>(allyId).MapEvent);
                 Assert.Null(PlayerEncounter.Current);
             });
-        }
-    }
-
-    private void SetClientEncounters(string mapEventId, string firstPartyId, string secondPartyId)
-    {
-        foreach (var client in Clients)
-        {
-            client.Call(() =>
-            {
-                var partyId = client == Clients.First() ? firstPartyId : secondPartyId;
-                Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(partyId);
-                Game.Current.PlayerTroop = MobileParty.MainParty.LeaderHero.CharacterObject;
-            });
-            EnableHeadlessEncounterFinish(client);
-            SetMockPlayerEncounter(client, mapEventId: mapEventId);
         }
     }
 

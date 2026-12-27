@@ -1202,6 +1202,21 @@ public abstract class MapEventTestBase : IDisposable
     // PlayerEncounter
     // ------------------------------------------------------------------
 
+    protected void SetClientEncounters(string mapEventId, string firstPartyId, string secondPartyId)
+    {
+        foreach (var client in Clients)
+        {
+            client.Call(() =>
+            {
+                var partyId = client == Clients.First() ? firstPartyId : secondPartyId;
+                Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(partyId);
+                Game.Current.PlayerTroop = MobileParty.MainParty.LeaderHero.CharacterObject;
+            });
+            EnableHeadlessEncounterFinish(client);
+            SetMockPlayerEncounter(client, mapEventId: mapEventId);
+        }
+    }
+
     /// <summary>
     /// Installs a mocked <see cref="PlayerEncounter"/> as <c>PlayerEncounter.Current</c> on the given
     /// <paramref name="instance"/>. <see cref="PlayerEncounter"/> is a per-campaign engine singleton whose

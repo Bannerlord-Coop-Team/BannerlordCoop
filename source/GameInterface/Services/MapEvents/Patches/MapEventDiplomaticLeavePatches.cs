@@ -1,10 +1,11 @@
 ﻿using Common;
 using Common.Messaging;
 using GameInterface.Services.MapEvents.Messages.Leave;
-using GameInterface.Services.ObjectManager;
-using GameInterface.Services.Players;
+using GameInterface.Services.PartyBases.Extensions;
 using HarmonyLib;
 using System.Collections.Generic;
+using System.Linq;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -23,19 +24,12 @@ internal class MapEventDiplomaticLeavePatches
     {
         __state = null;
         if (ModInformation.IsClient) return false;
-        if (!ContainerProvider.TryResolve<IPlayerManager>(out var playerManager) ||
-            !ContainerProvider.TryResolve<IObjectManager>(out var objectManager)) return true;
 
         // RemovePartyInternal only announces AI removals, so remember the players before the check.
-        foreach (var player in playerManager.Players)
-        {
-            if (!objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var mobileParty) ||
-                mobileParty.MapEvent == null)
-                continue;
-
-            __state ??= new();
-            __state.Add((mobileParty.MapEvent, mobileParty.Party));
-        }
+        __state = Campaign.Current.MapEventManager.MapEvents
+            .SelectMany(battle => battle.InvolvedParties.Where(party => party.IsPlayerParty()),
+                (battle, party) => (battle, party))
+            .ToList();
 
         return true;
     }
