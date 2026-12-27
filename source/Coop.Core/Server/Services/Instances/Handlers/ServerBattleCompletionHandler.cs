@@ -51,8 +51,8 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly Dictionary<string, Dictionary<Guid, PendingJoin>> pendingJoiners = new();
     // Battles a player took too long to get into. They can still try after the battle is over.
     private readonly HashSet<string> overdueJoins = new();
-    // One entry for every time a player was sent into a battle's mission.
-    private readonly List<(string InstanceId, string ControllerId)> startsSent = new();
+    // One entry for every time a player's connection was sent into a battle's mission.
+    private readonly List<(string InstanceId, NetPeer Peer)> startsSent = new();
     private readonly Dictionary<string, DateTime> conclusionRetries = new();
     // When each kept host's battle stops waiting for members that never match its report (Q7).
     private readonly Dictionary<string, DateTime> keptHostDeadlines = new();
@@ -200,10 +200,9 @@ public class ServerBattleCompletionHandler : IHandler
         var departure = payload.What;
         RunSerialized(() =>
         {
-            bool removedEntrant = RemovePendingJoiner(departure.InstanceId, departure.ControllerId, Guid.Empty);
+            RemovePendingJoiner(departure.InstanceId, departure.ControllerId, Guid.Empty);
             completionTracker.MemberDeparted(departure.InstanceId, departure.ControllerId);
-            if (departure.IsInstanceEmpty || removedEntrant)
-                ReleaseVacatedMission(departure.InstanceId);
+            ReleaseVacatedMission(departure.InstanceId);
             TryConcludeReportedBattle(departure.InstanceId);
         });
     }
@@ -348,8 +347,8 @@ public class ServerBattleCompletionHandler : IHandler
     }
 
     // Gives a mission's battle back once nobody of the battle is in it or loading into it. A player who only joined the battle
-    // stands in the encounter menu and doesn't count. Called only when the mission emptied or a player on their way in dropped
-    // out: a start that still takes wounded players out has the claim before it sends anybody in.
+    // stands in the encounter menu and doesn't count. Called only when a player left the mission or dropped out on their way
+    // in: a start that still takes wounded players out has the claim before it sends anybody in.
     private void ReleaseVacatedMission(string instanceId)
     {
         if (missionManager.TryGetControllers(instanceId, out var members) &&
@@ -374,7 +373,7 @@ public class ServerBattleCompletionHandler : IHandler
         RunSerialized(() =>
         {
             if (reservation.EntersMission)
-                startsSent.Add((reservation.InstanceId, reservation.ControllerId));
+                startsSent.Add((reservation.InstanceId, peer));
 
             lock (pendingJoinersGate)
             {
@@ -429,7 +428,7 @@ public class ServerBattleCompletionHandler : IHandler
             int released = RemovePeerReservations(mapEventId, controllerId, peer, out bool removedEntrant);
             if (released == 0)
             {
-                // The join ran out, the player entered, or the refusal may answer another start than the one still open.
+                // The join ran out, the player entered, or the server sent them more than one start.
                 Logger.Information("Refused field battle open from {Controller} for {Instance} released no pending join",
                     controllerId, mapEventId);
                 return;
@@ -729,8 +728,8 @@ public class ServerBattleCompletionHandler : IHandler
     }
 
     // Only reservations made through the sending peer, so a refusal never releases a join another connection holds.
-    // A refusal doesn't say which start it answers, so it takes a start back only if the player was sent just one in this
-    // battle. Otherwise a newer one may still load, and every start waits until it runs out.
+    // A refusal doesn't say which start it answers. After more than one, a newer one may still load, so it releases nothing and
+    // every join waits until it runs out.
     private int RemovePeerReservations(string instanceId, string controllerId, NetPeer peer, out bool removedEntrant)
     {
         removedEntrant = false;
@@ -739,10 +738,11 @@ public class ServerBattleCompletionHandler : IHandler
             if (!pendingJoiners.TryGetValue(instanceId, out var joiners))
                 return 0;
 
-            bool isOnlyStart = startsSent.Count(start => start == (instanceId, controllerId)) == 1;
+            if (startsSent.Count(start => start.InstanceId == instanceId && ReferenceEquals(start.Peer, peer)) > 1)
+                return 0;
+
             var refused = joiners
-                .Where(entry => entry.Value.ControllerId == controllerId && ReferenceEquals(entry.Value.Peer, peer) &&
-                    (isOnlyStart || !entry.Value.EntersMission))
+                .Where(entry => entry.Value.ControllerId == controllerId && ReferenceEquals(entry.Value.Peer, peer))
                 .ToList();
             foreach (var entry in refused)
                 joiners.Remove(entry.Key);

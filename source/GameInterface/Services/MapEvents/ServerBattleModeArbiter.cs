@@ -6,7 +6,7 @@ namespace GameInterface.Services.MapEvents;
 /// <summary>
 /// [Server] Authoritative gate that keeps a map event in a single battle-resolution mode: the first player to start
 /// a live mission OR an auto-resolve simulation claims the event, and the other mode is refused until the claim is
-/// released. A mission claim ends when its mission instance is empty and nobody is still loading into it;
+/// released. A mission claim ends when nobody of the battle is in its mission or still loading into it;
 /// either claim ends when the event finalizes. The client-side <c>BattleModeEncounterOptionsPatch</c> greys the menu out
 /// for UX; this is the backstop that wins the race when two clients act within the broadcast latency window.
 /// </summary>

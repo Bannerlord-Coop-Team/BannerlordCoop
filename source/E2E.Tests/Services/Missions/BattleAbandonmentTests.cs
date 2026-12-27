@@ -399,42 +399,52 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         AssertMapEventPersistsUnresolved(mapEventId);
     }
 
-    /// <summary>
-    /// #2987: a peace takes a player out of the battle while they load. When they still get into the mission, before or after
-    /// the last teammate drops out, the battle stays free for the others.
-    /// </summary>
+    /// <summary>#2987: a peace takes the last loading player out of the battle, which frees it. It stays free when that player
+    /// still gets into the mission.</summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    [Trait("Requirement", "BR-017")]
+    public void PeaceTakesTheLastLoadingPlayerOut_FreesTheBattle()
+    {
+        var mapEventId = AbandonWhileTwoPlayersLoad(out var thirdPartyId);
+        Disconnect(Clients.ElementAt(1));
+        AssertMissionKeepsTheBattle(mapEventId);
+
+        TakeOutByPeace(thirdPartyId);
+        AssertBattleInstanceDestroyed(mapEventId);
+
+        Server.SimulateMessage(Clients.Last().NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
+        AssertInMission("ctrl-C", mapEventId);
+        AssertBattleInstanceDestroyed(mapEventId);
+    }
+
+    /// <summary>#2987: a player whom a peace took out of the battle gets into the mission beside a teammate. They don't keep the
+    /// battle once the teammate is gone, whether that one dropped out or got in and left.</summary>
     [Theory]
     [Trait("Requirement", "BR-003")]
     [Trait("Requirement", "BR-017")]
     [InlineData(true)]
     [InlineData(false)]
-    public void PlayerEntersAfterAPeaceTookThemOut_LeavesTheBattleFree(bool entersFirst)
+    public void PlayerTakenOutByAPeaceGetsIn_DoesNotKeepTheBattle(bool teammateGetsIn)
     {
-        var mapEventId = AbandonWhileTeammateLoads();
-        var third = Clients.Last();
-        var thirdPartyId = JoinBattleFromTheMenu(third, "ctrl-C", mapEventId);
-        AssertPlayersSentIn(3, () => RequestMissionStart(third, mapEventId, thirdPartyId));
-        Server.SimulateMessage(Clients.First().NetPeer, new NetworkMissionEntered("ctrl-A", mapEventId, 0));
-        Server.SimulateMessage(Clients.First().NetPeer, new NetworkMissionLeft("ctrl-A", mapEventId));
-        Server.Call(() =>
-        {
-            var party = Server.GetRegisteredObject<MobileParty>(thirdPartyId).Party;
-            var battle = party.MapEvent;
-            party.MapEventSide = null;
-            Server.Resolve<IMessageBroker>().Publish(this, new PartyLeftBattleByDiplomacy(battle, party));
-        }, MapEventDisabledMethods);
-        Server.PumpGameThread();
+        var mapEventId = AbandonWhileTwoPlayersLoad(out var thirdPartyId);
+        var teammate = Clients.ElementAt(1);
+        TakeOutByPeace(thirdPartyId);
+        Server.SimulateMessage(Clients.Last().NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
         AssertMissionKeepsTheBattle(mapEventId);
 
-        if (entersFirst)
-            Server.SimulateMessage(third.NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
-        Disconnect(Clients.ElementAt(1));
-        AssertBattleInstanceDestroyed(mapEventId);
+        if (teammateGetsIn)
+        {
+            Server.SimulateMessage(teammate.NetPeer, new NetworkMissionEntered("ctrl-B", mapEventId, 0));
+            AssertMissionKeepsTheBattle(mapEventId);
+            Server.SimulateMessage(teammate.NetPeer, new NetworkMissionLeft("ctrl-B", mapEventId));
+        }
+        else
+        {
+            Disconnect(teammate);
+        }
 
-        if (!entersFirst)
-            Server.SimulateMessage(third.NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
-        Assert.True(Server.Resolve<IMissionManager>().TryGetControllers(mapEventId, out var members));
-        Assert.Contains("ctrl-C", members);
+        AssertInMission("ctrl-C", mapEventId);
         AssertBattleInstanceDestroyed(mapEventId);
     }
 
@@ -452,8 +462,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         Server.NetworkSentMessages.Clear();
 
         Server.SimulateMessage(teammate.NetPeer, new NetworkMissionEntered("ctrl-B", mapEventId, 0));
-        Assert.True(Server.Resolve<IMissionManager>().TryGetControllers(mapEventId, out var members));
-        Assert.Contains("ctrl-B", members);
+        AssertInMission("ctrl-B", mapEventId);
         AssertSimulationKeepsTheBattle(mapEventId);
 
         Server.SimulateMessage(teammate.NetPeer, new NetworkMissionLeft("ctrl-B", mapEventId));
@@ -794,6 +803,38 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         Server.SimulateMessage(playerA, new NetworkMissionEntered("ctrl-A", mapEventId, 0));
         Server.SimulateMessage(playerA, new NetworkMissionLeft("ctrl-A", mapEventId));
         return mapEventId;
+    }
+
+    // As AbandonWhileTeammateLoads, with ctrl-C loading beside ctrl-B.
+    private string AbandonWhileTwoPlayersLoad(out string thirdPartyId)
+    {
+        var mapEventId = SendBothPlayersIntoTheMission();
+        var playerA = Clients.First().NetPeer;
+        var third = Clients.Last();
+        var partyId = JoinBattleFromTheMenu(third, "ctrl-C", mapEventId);
+        AssertPlayersSentIn(3, () => RequestMissionStart(third, mapEventId, partyId));
+        Server.SimulateMessage(playerA, new NetworkMissionEntered("ctrl-A", mapEventId, 0));
+        Server.SimulateMessage(playerA, new NetworkMissionLeft("ctrl-A", mapEventId));
+        thirdPartyId = partyId;
+        return mapEventId;
+    }
+
+    private void TakeOutByPeace(string partyId)
+    {
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(partyId).Party;
+            var battle = party.MapEvent;
+            party.MapEventSide = null;
+            Server.Resolve<IMessageBroker>().Publish(this, new PartyLeftBattleByDiplomacy(battle, party));
+        }, MapEventDisabledMethods);
+        Server.PumpGameThread();
+    }
+
+    private void AssertInMission(string controllerId, string mapEventId)
+    {
+        Assert.True(Server.Resolve<IMissionManager>().TryGetControllers(mapEventId, out var members));
+        Assert.Contains(controllerId, members);
     }
 
     // ctrl-A attacks and the server sends ctrl-A and ctrl-B into the mission. Neither has opened it yet.

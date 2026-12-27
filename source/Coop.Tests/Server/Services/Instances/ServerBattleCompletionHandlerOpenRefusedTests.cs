@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Network;
+using Common.Network.Messages;
 using Common.Tests.Utils;
 using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Instances.Handlers;
@@ -147,6 +148,28 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
         Drain();
 
         AssertHeld();
+    }
+
+    [Fact]
+    public void RefusedOpenAfterAReconnect_ReleasesTheOnlyStartOnTheNewConnection()
+    {
+        var otherPeer = RegisterPlayer("other-player", port: 52212);
+        Reserve(otherPeer, MapEventId, "other-player");
+        var firstPeer = RegisterPlayer(JoinerControllerId, port: 52213);
+        Reserve(firstPeer, MapEventId, JoinerControllerId);
+        broker.Publish(this, new PlayerDisconnected(firstPeer, default));
+        var newPeer = CreatePeer(52214);
+        Assert.True(playerManager.TryGetPlayer(JoinerControllerId, out var joiner));
+        Assert.True(playerManager.TrySetPeer(joiner, newPeer));
+        Reserve(newPeer, MapEventId, JoinerControllerId);
+
+        broker.Publish(newPeer, new NetworkFieldBattleOpenRefused(MapEventId));
+        Drain();
+        AssertHeld();
+        broker.Publish(this, new BattleJoinCancelled(MapEventId, "other-player"));
+        Drain();
+
+        Assert.Single(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
     }
 
     [Fact]
