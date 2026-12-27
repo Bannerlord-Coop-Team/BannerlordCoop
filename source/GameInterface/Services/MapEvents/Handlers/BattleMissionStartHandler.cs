@@ -156,6 +156,11 @@ internal class BattleMissionStartHandler : IHandler
             // vanilla EncounterAttackConsequence that neither the client nor the server runs.
             operation = "apply attack hostile-action consequences";
             ApplyClientAttackHostileConsequences(mapEvent, start.Party.Party);
+            if (mapEvent.IsFinalized)
+            {
+                Logger.Information("Rejecting attack mission start for map event {MapEventId}: declaring war ended the battle", start.MapEventId);
+                return;
+            }
 
             // Wounded players were never seated in the keep, and they stay in the siege to see its result.
             operation = "remove wounded non-initiating players";
