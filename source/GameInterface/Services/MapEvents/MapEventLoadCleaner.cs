@@ -22,6 +22,9 @@ public interface IMapEventLoadCleaner
     // Finalizes loaded player battles and releases every party still linked to a battle that already ended.
     void CleanUpLoadedMapEvents();
 
+    // Whether a party in this loaded battle has a health record from it, so CleanUpLoadedMapEvents will end it as practice.
+    bool IsSavedPracticeBattle(MapEvent mapEvent);
+
     // Releases every party still linked to a battle that already ended, and returns them with the ids
     // of the battles that failed to release. Also run live by coop.unstuck.
     (PartyBase[] ReleasedParties, string[] FailedMapEventIds) ReleaseEndedMapEventLinks();
@@ -95,17 +98,11 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
     // Returns the parties that get their health back, each with its battle.
     private Dictionary<PartyBase, MapEvent> MarkLoadedPracticeBattles()
     {
-        var recordedParties = Campaign.Current.CampaignObjectManager.MobileParties
-            .Where(party => party?.Party != null)
-            .Select(party => party.Party)
-            .Where(practiceBattleHealth.HasRecord)
-            .ToArray();
-
         var loadedBattles = GetLoadedMapEvents();
         var practiceBattles = new Dictionary<PartyBase, MapEvent>();
-        foreach (var party in recordedParties)
+        foreach (var party in GetRecordedParties())
         {
-            var battle = loadedBattles.FirstOrDefault(loaded => practiceBattleHealth.HasRecordFrom(party, loaded) && IsIn(party, loaded));
+            var battle = loadedBattles.FirstOrDefault(loaded => IsRecordedIn(party, loaded));
             if (battle == null) continue;
 
             practiceBattleRegistry.Mark(battle);
@@ -114,6 +111,16 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
 
         return practiceBattles;
     }
+
+    public bool IsSavedPracticeBattle(MapEvent mapEvent) => GetRecordedParties().Any(party => IsRecordedIn(party, mapEvent));
+
+    private IEnumerable<PartyBase> GetRecordedParties() =>
+        Campaign.Current.CampaignObjectManager.MobileParties
+            .Where(party => party?.Party != null)
+            .Select(party => party.Party)
+            .Where(practiceBattleHealth.HasRecord);
+
+    private bool IsRecordedIn(PartyBase party, MapEvent battle) => practiceBattleHealth.HasRecordFrom(party, battle) && IsIn(party, battle);
 
     // Also the battles the map event manager no longer lists, which only their parties still link to.
     private static MapEvent[] GetLoadedMapEvents() =>
@@ -315,7 +322,8 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         foreach (var party in released)
         {
             // A party its side didn't list left without the normal removal, which gives the health back after practice.
-            practiceBattleHealth.GiveBack(party);
+            if (practiceBattleRegistry.IsPractice(mapEvent))
+                practiceBattleHealth.GiveBack(party);
 
             var mobileParty = party.MobileParty;
             if (mobileParty != null && mobileParty.IsActive && !mobileParty.IsPlayerParty())

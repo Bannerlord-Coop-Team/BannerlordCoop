@@ -582,7 +582,7 @@ internal class MapEventPatches
         // ticks update the battles before MapEventLoadCleaner marks the practice ones again. The game would end those there, because
         // their sides aren't at war.
         if (CallOriginalPolicy.IsOriginalAllowed())
-            return !HasPracticeHealthRecord(__instance);
+            return !(ContainerProvider.TryResolve<IMapEventLoadCleaner>(out var loadCleaner) && loadCleaner.IsSavedPracticeBattle(__instance));
 
         if (!RepairLeaderParties(__instance))
             return false;
@@ -618,10 +618,6 @@ internal class MapEventPatches
 
         return true;
     }
-
-    private static bool HasPracticeHealthRecord(MapEvent mapEvent) =>
-        ContainerProvider.TryResolve<IPracticeBattleHealth>(out var practiceBattleHealth) &&
-        mapEvent.InvolvedParties.Any(party => party != null && practiceBattleHealth.HasRecordFrom(party, mapEvent));
 
     [HarmonyPatch(nameof(MapEvent.Update))]
     [HarmonyPostfix]
