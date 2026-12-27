@@ -1,5 +1,6 @@
 ﻿using Coop.Api.Messaging;
 using ProtoBuf;
+using System;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 
@@ -34,6 +35,10 @@ internal readonly struct NetworkStartAttackMission : ICommand
     [ProtoMember(8)]
     public readonly string WoundedEntryPartyId;
 
+    /// <summary>The recipient's pending join for this start, sent back when no mission opens.</summary>
+    [ProtoMember(9)]
+    public Guid ReservationId { get; init; }
+
     public NetworkStartAttackMission(string mapEventId, MissionInitializerRecord missionInitializer,
         string initiatingPartyId, string woundedEntryPartyId, bool isHideout = false, bool isDirectAssault = false)
     {
@@ -45,5 +50,6 @@ internal readonly struct NetworkStartAttackMission : ICommand
         IsHideout = isHideout;
         IsDirectAssault = isDirectAssault;
         WoundedEntryPartyId = woundedEntryPartyId;
+        ReservationId = default;
     }
 }

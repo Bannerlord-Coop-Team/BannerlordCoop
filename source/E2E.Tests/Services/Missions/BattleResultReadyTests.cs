@@ -233,14 +233,14 @@ public class BattleResultReadyTests : MissionTestEnvironment
         AssertMapEventRemoved(mapEventId);
     }
 
-    // The pending joiner refusing to open the field battle releases the emptied battle.
+    // The pending joiner whose game opens no mission releases the emptied battle.
     [Fact]
     [Trait("Requirement", "BR-005")]
     public void HeldEmptyBattle_FinalizesWhenAcceptedJoinerRefusesToOpen()
     {
-        var (mapEventId, joiner, _) = HoldEmptiedBattleForJoiner();
+        var (mapEventId, joiner, reservationId) = HoldEmptiedBattleForJoiner();
 
-        joiner.Call(() => joiner.Resolve<INetwork>().SendAll(new NetworkFieldBattleOpenRefused(mapEventId)),
+        joiner.Call(() => joiner.Resolve<INetwork>().SendAll(new NetworkBattleOpenRefused(mapEventId, reservationId)),
             VictoryConclusionDisabledMethods());
 
         AssertMapEventRemoved(mapEventId);

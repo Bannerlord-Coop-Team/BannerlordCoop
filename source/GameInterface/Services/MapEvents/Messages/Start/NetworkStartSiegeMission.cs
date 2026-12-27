@@ -1,5 +1,6 @@
 ﻿using Coop.Api.Messaging;
 using ProtoBuf;
+using System;
 
 namespace GameInterface.Services.MapEvents.Messages.Start;
 
@@ -32,6 +33,10 @@ internal record NetworkStartSiegeMission : ICommand
     /// <summary>The party whose explicit start request allows it to enter while wounded.</summary>
     [ProtoMember(10)]
     public string WoundedEntryPartyId { get; init; }
+
+    /// <summary>The recipient's pending join for this start, sent back when no mission opens.</summary>
+    [ProtoMember(11)]
+    public Guid ReservationId { get; init; }
 
     public NetworkStartSiegeMission(string mapEventId, int wallLevel, float[] wallHitPointRatios,
         SiegeEngineState[] attackerEngines, SiegeEngineState[] defenderEngines, string settlementId,

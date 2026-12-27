@@ -4804,6 +4804,53 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Equal((int)BattleStartMode.Unclaimed, modeChange.Mode);
     }
 
+#if COOP_NAVAL
+    // #2987: a raider whose game opens no mission says so and gives the battle back at once, also when the server only
+    // accepted the start after they stopped waiting for it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "BR-017")]
+    public void NavalRaid_PlayerWhoseMissionDoesNotOpen_GivesTheBattleBackAtOnce(bool replyIsLate)
+    {
+        var raid = CreateNavalRaid();
+        var client = Clients.First();
+        var openRaid = AccessTools.Method("Missions.Naval.NavalRaidMissionPatches:OpenNavalRaidMissionPrefix");
+        var raidOpened = AccessTools.Method("Missions.Naval.NavalRaidMissionPatches:OpenNavalRaidMissionFinalizer");
+        Server.NetworkSentMessages.Clear();
+        if (replyIsLate)
+            Server.Resolve<TestNetworkRouter>().PauseLink(Server.NetPeer, client.NetPeer);
+
+        client.Call(() =>
+        {
+            var coordinator = UseBattleStartCoordinatorOf(client);
+            if (replyIsLate)
+                coordinator.ReplyTimeout = TimeSpan.Zero;
+            var previousParty = Campaign.Current.MainParty;
+            try
+            {
+                Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(raid.AttackerMobilePartyId);
+                PlayerEncounter.Start();
+                PlayerEncounter.Current._mapEvent = client.GetRegisteredObject<MapEvent>(raid.MapEventId);
+
+                var arguments = new object?[] { null, null };
+                bool vanillaOpens = (bool)openRaid.Invoke(null, arguments)!;
+                Assert.Equal(!replyIsLate, vanillaOpens);
+                raidOpened.Invoke(null, new[] { null, arguments[1] });
+            }
+            finally
+            {
+                Campaign.Current.MainParty = previousParty;
+                Campaign.Current.PlayerEncounter = null;
+            }
+        }, MapEventDisabledMethods);
+
+        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
+        Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBattleOpenRefused>());
+        Assert.False(ServerBattleModeArbiter.IsClaimed(raid.MapEventId));
+    }
+#endif
+
     private delegate bool TryGetSenderParty(object sender, string partyId, MapEvent mapEvent, out Player player, out MobileParty party);
 
     // #2987: the network thread can drop the raider right after the server looked them up for the start.
@@ -4892,7 +4939,9 @@ public class VillageHostileActionTests : MapEventTestBase
         var untold = told == Clients.First() ? "PlayerTwo" : "PlayerOne";
         Assert.Equal(untold, Assert.Single(Server.InternalMessages.GetMessages<BattleJoinCancelled>()).ControllerId);
 
-        told.Call(() => told.Resolve<INetwork>().SendAll(new NetworkFieldBattleOpenRefused(raid.MapEventId)), MapEventDisabledMethods);
+        var start = Assert.Single(told.InternalMessages.GetMessages<NetworkStartAttackMission>());
+        told.Call(() => told.Resolve<INetwork>().SendAll(new NetworkBattleOpenRefused(raid.MapEventId, start.ReservationId)),
+            MapEventDisabledMethods);
 
         Assert.False(ServerBattleModeArbiter.IsClaimed(raid.MapEventId));
     }

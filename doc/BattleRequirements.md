@@ -178,7 +178,8 @@ playable battle mission (BR-002, BR-054), or players may choose player simulatio
 mutual exclusion resets:
 
 - It resets once nobody is in the mission and nobody the server sent into it is still loading.
-- A player counts as loading for at most 2 minutes.
+- A player counts as loading for at most 2 minutes. One whose game opens no mission for a start, as a wounded
+  player's does, says so and stops counting for that start.
 - A player who gets in after that restores the exclusion until they leave.
 - If a player simulation is running when they get in, the exclusion returns when that simulation is
   cancelled, and the map event stays open for the player in the mission.

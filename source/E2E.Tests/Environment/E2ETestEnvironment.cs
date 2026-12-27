@@ -16,6 +16,7 @@ using GameInterface;
 using GameInterface.AutoSync;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
 using GameInterface.Services.Players;
@@ -75,6 +76,7 @@ public class E2ETestEnvironment : IDisposable
         IntegrationEnvironment = new TestEnvironment(output, numClients, registerGameInterface: true, configureDependencies);
 
         StopCampaignTimeHeartbeat();
+        LeaveClientsLoadingAfterAStart();
 
         SetupMainHero();
 
@@ -98,6 +100,16 @@ public class E2ETestEnvironment : IDisposable
     /// </summary>
     private void StopCampaignTimeHeartbeat()
         => Server.Resolve<CampaignTimeSyncHandler>().Dispose();
+
+    /// <summary>
+    /// A test client can't open a native mission, so it would answer every battle start with "opened none". Without the
+    /// handler it stands for a player who is still loading. A test of the handler creates its own.
+    /// </summary>
+    private void LeaveClientsLoadingAfterAStart()
+    {
+        foreach (var client in Clients)
+            client.Resolve<BattleMissionOpenHandler>().Dispose();
+    }
 
     /// <summary>
     /// Battle-mode gating lives in process-wide statics keyed by object-manager ids, and every

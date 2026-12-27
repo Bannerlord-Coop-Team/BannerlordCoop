@@ -50,7 +50,7 @@ public class ServerBattleJoinHandler : IHandler
 
         messageBroker.Subscribe<BattleJoinAccepted>(Handle_BattleJoinAccepted);
         messageBroker.Subscribe<BattleJoinCancelled>(Handle_BattleJoinCancelled);
-        messageBroker.Subscribe<NetworkFieldBattleOpenRefused>(Handle_NetworkFieldBattleOpenRefused);
+        messageBroker.Subscribe<NetworkBattleOpenRefused>(Handle_NetworkBattleOpenRefused);
         messageBroker.Subscribe<MissionMemberEntered>(Handle_MissionMemberEntered);
         messageBroker.Subscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
         messageBroker.Subscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
@@ -61,7 +61,7 @@ public class ServerBattleJoinHandler : IHandler
     {
         messageBroker.Unsubscribe<BattleJoinAccepted>(Handle_BattleJoinAccepted);
         messageBroker.Unsubscribe<BattleJoinCancelled>(Handle_BattleJoinCancelled);
-        messageBroker.Unsubscribe<NetworkFieldBattleOpenRefused>(Handle_NetworkFieldBattleOpenRefused);
+        messageBroker.Unsubscribe<NetworkBattleOpenRefused>(Handle_NetworkBattleOpenRefused);
         messageBroker.Unsubscribe<MissionMemberEntered>(Handle_MissionMemberEntered);
         messageBroker.Unsubscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
         messageBroker.Unsubscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
@@ -99,28 +99,29 @@ public class ServerBattleJoinHandler : IHandler
         });
     }
 
-    // A client that refused to open the field battle will not enter it, so its join no longer holds the conclusion.
-    private void Handle_NetworkFieldBattleOpenRefused(MessagePayload<NetworkFieldBattleOpenRefused> payload)
+    // A client that opened no mission for a start will not enter from it, so that join no longer holds the claim or the
+    // conclusion (BR-017).
+    private void Handle_NetworkBattleOpenRefused(MessagePayload<NetworkBattleOpenRefused> payload)
     {
         var mapEventId = payload.What.MapEventId;
         if (payload.Who is not NetPeer peer || !playerManager.TryGetCurrentController(peer, out var controllerId))
         {
-            Logger.Warning("Ignoring refused field battle open for {Instance}: sender is not a current player", mapEventId);
+            Logger.Warning("Ignoring refused battle mission open for {Instance}: sender is not a current player", mapEventId);
             return;
         }
 
         RunSerialized(() =>
         {
-            int released = joinLedger.RemoveRefusedJoins(mapEventId, controllerId, peer);
+            int released = joinLedger.RemoveRefusedJoins(mapEventId, controllerId, peer, payload.What.ReservationId);
             if (released == 0)
             {
                 // The reservation already expired or the player entered, so there is nothing left to release.
-                Logger.Information("Refused field battle open from {Controller} for {Instance} had no pending join to release",
+                Logger.Information("Refused battle mission open from {Controller} for {Instance} had no pending join to release",
                     controllerId, mapEventId);
                 return;
             }
 
-            Logger.Information("Released {Count} pending join(s) for {Controller} in {Instance}: the client refused to open the field battle",
+            Logger.Information("Released {Count} pending join(s) for {Controller} in {Instance}: the client opened no mission",
                 released, controllerId, mapEventId);
             EndJoins(mapEventId);
         });

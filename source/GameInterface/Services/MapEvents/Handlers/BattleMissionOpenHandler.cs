@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Logging;
+using Common.Network;
 using Common.Util;
 using Coop.Api.Messaging;
 using GameInterface.Services.Hideouts;
@@ -24,7 +25,8 @@ namespace GameInterface.Services.MapEvents.Handlers;
 /// <summary>
 /// [Client] Opens the coop mission of the battle this player is in when the server sends its start
 /// (<see cref="NetworkStartAttackMission"/>, <see cref="NetworkStartSiegeMission"/>). <see cref="BattleMissionStartHandler"/>
-/// is the server half.
+/// is the server half. The server counts the player as loading from the start until they enter the mission, so every
+/// start that opens none is answered with <see cref="NetworkBattleOpenRefused"/>.
 /// </summary>
 internal class BattleMissionOpenHandler : IHandler
 {
@@ -34,12 +36,14 @@ internal class BattleMissionOpenHandler : IHandler
 
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
+    private readonly INetwork network;
     private static long attackMissionStartSequence;
 
-    public BattleMissionOpenHandler(IMessageBroker messageBroker, IObjectManager objectManager)
+    public BattleMissionOpenHandler(IMessageBroker messageBroker, IObjectManager objectManager, INetwork network)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
+        this.network = network;
 
         messageBroker.Subscribe<NetworkStartAttackMission>(Handle_NetworkStartAttackMission);
         messageBroker.Subscribe<NetworkStartSiegeMission>(Handle_NetworkStartSiegeMission);
@@ -73,6 +77,7 @@ internal class BattleMissionOpenHandler : IHandler
         if (!TryGetValidBattle(nameof(NetworkStartAttackMission), message.MapEventId, out _))
         {
             LogAttackMissionLifecycle("rejected before queue", sequence, message.MapEventId);
+            AnswerUnopenedStart(message.MapEventId, message.ReservationId);
             return;
         }
 
@@ -84,7 +89,7 @@ internal class BattleMissionOpenHandler : IHandler
         GameThread.EnqueueSafe(() =>
         {
             LogAttackMissionLifecycle("executing queued open", sequence, message.MapEventId);
-            OpenAttackMission(message.MapEventId, message.MissionInitializer,
+            OpenAttackMission(message.MapEventId, message.ReservationId, message.MissionInitializer,
                 message.WoundedEntryPartyId, sequence, message.IsHideout, message.IsDirectAssault);
 
             if (MissionState.Current == null)
@@ -103,6 +108,8 @@ internal class BattleMissionOpenHandler : IHandler
     private void OpenSiegeMission(NetworkStartSiegeMission payload, DateTime retryDeadline)
     {
         bool spawnGateEngaged = false;
+        // Stays false unless a mission opens or a retry is queued, so every other way out answers the start.
+        bool openedOrRetrying = false;
         try
         {
             if (!TryGetValidBattle(nameof(NetworkStartSiegeMission), payload.MapEventId, out var battle))
@@ -128,6 +135,7 @@ internal class BattleMissionOpenHandler : IHandler
 
                 GameThread.EnqueueSafe(() => OpenSiegeMission(payload, retryDeadline),
                     context: nameof(Handle_NetworkStartSiegeMission));
+                openedOrRetrying = true;
                 return;
             }
             if (settlementResolution == MissionSettlementResolution.Rejected)
@@ -181,6 +189,7 @@ internal class BattleMissionOpenHandler : IHandler
                     mission = siegeLauncher.OpenCoopSiegeBattle(rec, payload.WallHitPointRatios,
                         attackerWeapons, defenderWeapons, payload.IsSallyOut);
                 }
+                openedOrRetrying = mission != null;
                 if (mission != null)
                     spawnGateEngaged = false; // the attached mission lifecycle owns EndBattle from here
                 else
@@ -200,8 +209,13 @@ internal class BattleMissionOpenHandler : IHandler
         finally
         {
             UnwindSpawnGateAfterFailedOpen(spawnGateEngaged);
+            if (!openedOrRetrying)
+                AnswerUnopenedStart(payload.MapEventId, payload.ReservationId);
         }
     }
+
+    private void AnswerUnopenedStart(string mapEventId, Guid reservationId) =>
+        network.SendAll(new NetworkBattleOpenRefused(mapEventId, reservationId));
 
     private MissionSettlementResolution ResolveMissionSettlement(
         MapEvent battle,
@@ -296,10 +310,11 @@ internal class BattleMissionOpenHandler : IHandler
             && string.Equals(actualMapEventId, expectedMapEventId, StringComparison.Ordinal);
     }
 
-    private void OpenAttackMission(string mapEventId, MissionInitializerRecord missionInitializer,
+    private void OpenAttackMission(string mapEventId, Guid reservationId, MissionInitializerRecord missionInitializer,
         string woundedEntryPartyId, long sequence, bool isHideout = false, bool isDirectAssault = false)
     {
         bool spawnGateEngaged = false;
+        bool opened = false;
         try
         {
             if (!TryGetValidBattle(nameof(NetworkStartAttackMission), mapEventId, out var battle))
@@ -350,6 +365,7 @@ internal class BattleMissionOpenHandler : IHandler
                     !ContainerProvider.TryResolve(out ICoopHideoutMissionLauncher hideoutLauncher))
                     return;
                 mission = hideoutLauncher.OpenCoopHideoutMission(missionInitializer, isDirectAssault);
+                opened = mission != null;
                 if (mission != null)
                 {
                     spawnGateEngaged = false;
@@ -373,6 +389,7 @@ internal class BattleMissionOpenHandler : IHandler
                 return;
             }
 
+            opened = mission != null;
             if (mission != null)
             {
                 spawnGateEngaged = false; // the attached mission lifecycle owns EndBattle from here
@@ -405,6 +422,8 @@ internal class BattleMissionOpenHandler : IHandler
         finally
         {
             UnwindSpawnGateAfterFailedOpen(spawnGateEngaged);
+            if (!opened)
+                AnswerUnopenedStart(mapEventId, reservationId);
         }
     }
 

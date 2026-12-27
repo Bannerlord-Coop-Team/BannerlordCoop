@@ -73,8 +73,8 @@ internal class BattleStartCoordinator : IHandler
         // On a client, SendAll targets the server (its only connected peer).
         network.SendAll(new NetworkBattleStartRequest(requestId, (int)mode, mapEventId, attackerPartyId));
 
-        // A request that timed out stays pending, so its late reply is still recognized. A reply can also land right after
-        // the last look at it; that one counts.
+        // A request that timed out stays pending, so its late reply is still recognized; one that never gets a reply stays
+        // until the session ends. A reply can also land right after the last look at it; that one counts.
         if (!GameThread.WaitWhilePumping(() => pending.Completed.IsSet, deadline) && pending.TryGiveUp())
         {
             Logger.Error("Timed out waiting for the server to accept the {Mode} battle start. MapEventId={MapEventId}", mode, mapEventId);
@@ -92,7 +92,7 @@ internal class BattleStartCoordinator : IHandler
             return;
 
         // Too late: the simulation waits for this client's rounds, but its window never opened. A mission needs nothing here,
-        // because the server's start message opens it or its join runs out.
+        // because the server's start message opens it and a naval raid has already told the server that it won't open.
         if (accepted && pending.Mode == BattleStartMode.Simulation)
         {
             Logger.Warning("The server accepted the battle simulation after this client stopped waiting; cancelling it. MapEventId={MapEventId}",

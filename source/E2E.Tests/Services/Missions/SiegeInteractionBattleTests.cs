@@ -633,7 +633,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             Assert.Equal(isSiegeAmbush, snapshot.IsSallyOut);
 
             using var broker = new MessageBroker();
-            using var handler = new BattleMissionOpenHandler(broker, client.ObjectManager);
+            using var handler = new BattleMissionOpenHandler(broker, client.ObjectManager, client.Resolve<INetwork>());
 
             try
             {
@@ -898,7 +898,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             PlayerEncounter.Start();
             PlayerEncounter.Current._mapEvent = mainParty.MapEvent;
             using var broker = new MessageBroker();
-            using var handler = new BattleMissionOpenHandler(broker, client.ObjectManager);
+            using var handler = new BattleMissionOpenHandler(broker, client.ObjectManager, client.Resolve<INetwork>());
 
             try
             {

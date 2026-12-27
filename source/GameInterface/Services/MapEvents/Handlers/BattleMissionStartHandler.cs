@@ -391,10 +391,18 @@ internal class BattleMissionStartHandler : IHandler
                 participant.MapEventSideId,
                 participant.MapEventPartyId,
                 participant.PartyId));
-            network.Send(participant.Peer, message);
+            network.Send(participant.Peer, ForReservation(message, unsentStarts[participant.ControllerId]));
             unsentStarts.Remove(participant.ControllerId);
         }
     }
+
+    // Each player's copy names their own join, so an answer to it releases that one and no newer start's.
+    private static IMessage ForReservation(IMessage start, Guid reservationId) => start switch
+    {
+        NetworkStartSiegeMission siege => siege with { ReservationId = reservationId },
+        NetworkStartAttackMission attack => attack with { ReservationId = reservationId },
+        _ => start,
+    };
 
     private sealed class MissionParticipant
     {

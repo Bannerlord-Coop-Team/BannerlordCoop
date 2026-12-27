@@ -126,11 +126,11 @@ public class ServerBattleJoinHandlerAbandonedJoinTests : IDisposable
     public void RefusedOpen_ConcludesTheHeldBattle()
     {
         var joinerPeer = RegisterPlayer(JoinerControllerId, port: 52303);
-        Reserve(joinerPeer, out _);
+        Reserve(joinerPeer, out var reservationId);
         HostLeaves();
         Assert.Empty(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
 
-        Publish(joinerPeer, new NetworkFieldBattleOpenRefused(MapEventId));
+        Publish(joinerPeer, new NetworkBattleOpenRefused(MapEventId, reservationId));
 
         Assert.Single(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
     }

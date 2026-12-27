@@ -1,6 +1,7 @@
 ﻿using Autofac;
 using Common;
 using Common.Messaging;
+using Common.Util;
 using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
@@ -84,6 +85,8 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 Assert.True(Hero.MainHero.IsWounded);
 
                 ContainerProvider.SetContainer(launcherScope);
+                using var handler = new BattleMissionOpenHandler(secondClient.Resolve<IMessageBroker>(),
+                    secondClient.ObjectManager, secondClient.Resolve<INetwork>());
                 secondClient.Resolve<IMessageBroker>().Publish(Server.NetPeer, lateStart);
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
 
@@ -324,7 +327,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
             Assert.NotSame(clientBattle, PlayerEncounter.Battle);
 
             using var messageBroker = new MessageBroker();
-            using var handler = new BattleMissionOpenHandler(messageBroker, client.ObjectManager);
+            using var handler = new BattleMissionOpenHandler(messageBroker, client.ObjectManager, client.Resolve<INetwork>());
 
             try
             {
@@ -337,11 +340,19 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                     PatchCoordinates = new Vec2(0.25f, 0.75f),
                     PatchEncounterDir = new Vec2(1f, 0f),
                 };
+                var reservationId = Guid.NewGuid();
                 messageBroker.Publish(this, new NetworkStartAttackMission(
                     mapEvent.MapEventId, missionInitializer, mapEvent.AttackerPartyId,
-                    mapEvent.AttackerPartyId, isHideout, isDirectAssault));
+                    mapEvent.AttackerPartyId, isHideout, isDirectAssault)
+                {
+                    ReservationId = reservationId,
+                });
 
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
+
+                // Neither launcher returned a mission, so the server hears that this start opened none.
+                Assert.Equal(reservationId, Assert.Single(
+                    client.NetworkSentMessages.GetMessages<NetworkBattleOpenRefused>()).ReservationId);
 
                 Assert.Equal("battle_terrain_030", openedInitializer.SceneName);
                 Assert.Equal(7, openedInitializer.TerrainType);
@@ -385,11 +396,12 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
     }
 
     [Theory]
-    [InlineData(BattleSideEnum.Defender, false)]
-    [InlineData(BattleSideEnum.Attacker, false)]
-    [InlineData(BattleSideEnum.Defender, true)]
+    [InlineData(BattleSideEnum.Defender, false, false)]
+    [InlineData(BattleSideEnum.Attacker, false, false)]
+    [InlineData(BattleSideEnum.Defender, true, false)]
+    [InlineData(BattleSideEnum.Attacker, false, true)]
     public void SiegeMissionStart_InitializesEncounterBeforeOpeningMission(
-        BattleSideEnum localSide, bool hasCurrentEncounter)
+        BattleSideEnum localSide, bool hasCurrentEncounter, bool missionOpens)
     {
         var mapEvent = CreateServerMapEvent();
         var partyId = JoinNewServerPartyToSide(mapEvent.MapEventId, localSide);
@@ -446,11 +458,11 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                         Assert.True(PlayerEncounter.Current.IsJoinedBattle);
                         if (hasCurrentEncounter) Assert.Same(existingEncounter, PlayerEncounter.Current);
                         opened = true;
-                        return null!;
+                        return missionOpens ? ObjectHelper.SkipConstructor<Mission>() : null!;
                     });
 
                 using var messageBroker = new MessageBroker();
-                using var handler = new BattleMissionOpenHandler(messageBroker, client.ObjectManager);
+                using var handler = new BattleMissionOpenHandler(messageBroker, client.ObjectManager, client.Resolve<INetwork>());
                 ContainerProvider.SetContainer(launcherScope);
                 messageBroker.Publish(this, new NetworkStartSiegeMission(mapEvent.MapEventId, 0,
                     new[] { 1f, 1f }, Array.Empty<SiegeEngineState>(), Array.Empty<SiegeEngineState>(),
@@ -460,7 +472,10 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 Assert.True(opened);
                 Assert.Same(battle, PlayerEncounter.Battle);
                 Assert.Equal(localSide == BattleSideEnum.Attacker, PlayerEncounter.PlayerIsAttacker);
-                Assert.False(BattleSpawnGate.IsCoopBattleActive);
+                Assert.Equal(missionOpens, BattleSpawnGate.IsCoopBattleActive);
+                // A player who got in is still loading, so only a start that opened nothing is answered.
+                Assert.Equal(missionOpens ? 0 : 1,
+                    client.NetworkSentMessages.GetMessages<NetworkBattleOpenRefused>().Count());
             }
             finally
             {
@@ -525,7 +540,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 Assert.DoesNotContain(clientBattle.AttackerSide.Parties, party => party.Party == outsiderParty.Party);
 
                 using var messageBroker = new MessageBroker();
-                using var handler = new BattleMissionOpenHandler(messageBroker, client.ObjectManager);
+                using var handler = new BattleMissionOpenHandler(messageBroker, client.ObjectManager, client.Resolve<INetwork>());
 
                 messageBroker.Publish(this, new NetworkStartAttackMission(
                     mapEvent.MapEventId,
@@ -534,6 +549,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
 
                 Assert.Null(PlayerEncounter.Current);
+                Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBattleOpenRefused>());
             }
             finally
             {

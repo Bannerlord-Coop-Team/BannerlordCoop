@@ -568,6 +568,55 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     }
 
     /// <summary>
+    /// #2987: a wounded teammate stands in the encounter menu when a player attacks into the open mission. The server sends
+    /// them a start too and their game opens nothing, so the last player leaving frees the battle at once.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    [Trait("Requirement", "BR-017")]
+    public void LastPlayerLeaves_AfterAWoundedTeammateWasSentIntoTheOpenMission_FreesTheBattle()
+    {
+        var (mapEventId, partyIds, heroIds) = SetupCoopBattleWithHeroes("ctrl-Late", "ctrl-Enemy", "ctrl-Wounded");
+        var clients = Clients.ToArray();
+        var late = clients[0];
+        var wounded = clients[1];
+        SetControllerId(wounded, "ctrl-Wounded");
+        PreparePlayersForMissionStart(new[] { "ctrl-Late" }, partyIds);
+        Server.Call(() =>
+        {
+            Server.Resolve<IPlayerManager>().BindRegisteredPeer("ctrl-Wounded", wounded.NetPeer);
+            Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId));
+        });
+        wounded.Call(() =>
+        {
+            Campaign.Current.MainParty = wounded.GetRegisteredObject<MobileParty>(partyIds[2]);
+            var hero = wounded.GetRegisteredObject<Hero>(heroIds[2]);
+            hero.HitPoints = 1;
+            Game.Current.PlayerTroop = hero.CharacterObject;
+            Assert.True(Hero.MainHero.IsWounded);
+        });
+        using var handler = new BattleMissionOpenHandler(wounded.Resolve<IMessageBroker>(), wounded.ObjectManager,
+            wounded.Resolve<INetwork>());
+
+        RequestMissionStart(late, mapEventId, partyIds[0]);
+        Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().Count());
+        Server.NetworkSentMessages.Clear();
+        wounded.PumpGameThread();
+
+        var start = Assert.Single(wounded.InternalMessages.GetMessages<NetworkStartAttackMission>());
+        var refusal = Assert.Single(wounded.NetworkSentMessages.GetMessages<NetworkBattleOpenRefused>());
+        Assert.NotEqual(Guid.Empty, start.ReservationId);
+        Assert.Equal(start.ReservationId, refusal.ReservationId);
+        AssertMissionKeepsTheBattle(mapEventId);
+
+        Server.SimulateMessage(late.NetPeer, new NetworkMissionEntered("ctrl-Late", mapEventId, 0));
+        Server.SimulateMessage(late.NetPeer, new NetworkMissionLeft("ctrl-Late", mapEventId));
+
+        AssertBattleInstanceDestroyed(mapEventId);
+        AssertMapEventPersistsUnresolved(mapEventId);
+    }
+
+    /// <summary>
     /// #2987: a reinforcing player leaves the mission and then the battle while the side leader still loads. That ends only
     /// their own join, so the battle stays with the leader.
     /// </summary>
@@ -859,8 +908,13 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     private void StopSimulation(EnvironmentInstance client, string mapEventId) =>
         client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkCancelBattleSimulation(mapEventId)), MapEventDisabledMethods);
 
+    // Answers the oldest start this client hasn't answered yet.
     private static void RefuseToOpen(EnvironmentInstance client, string mapEventId)
-        => client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkFieldBattleOpenRefused(mapEventId)));
+    {
+        int answered = client.NetworkSentMessages.GetMessages<NetworkBattleOpenRefused>().Count();
+        var start = client.InternalMessages.GetMessages<NetworkStartAttackMission>().ElementAt(answered);
+        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkBattleOpenRefused(mapEventId, start.ReservationId)));
+    }
 
     private void AssertMissionKeepsTheBattle(string mapEventId)
     {

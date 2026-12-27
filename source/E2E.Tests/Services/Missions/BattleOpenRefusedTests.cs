@@ -1,7 +1,12 @@
-﻿using Coop.Api.Messaging;
+﻿using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
+using Autofac;
+using Common;
 using E2E.Tests.Environment.Instance;
+using GameInterface;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.Players;
 using HarmonyLib;
@@ -28,15 +33,15 @@ namespace E2E.Tests.Services.Missions;
 /// A player the server reserved a join for refuses to open the field battle because a side has no combatant on their
 /// client. The battle the others already finished should conclude right away instead of waiting for that join to expire.
 /// </summary>
-public class FieldBattleOpenRefusedTests : MissionTestEnvironment
+public class BattleOpenRefusedTests : MissionTestEnvironment
 {
     private const string HostController = "host";
     private const string RefusingController = "refusing-player";
 
-    public FieldBattleOpenRefusedTests(ITestOutputHelper output) : base(output) { }
+    public BattleOpenRefusedTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
-    public void RefusedFieldBattleOpen_ReleasesJoinSoFinishedBattleConcludes()
+    public void RefusedOpen_ReleasesJoinSoFinishedBattleConcludes()
     {
         var (mapEventId, partyIds) = SetupCoopBattle(HostController, RefusingController);
         var clients = Clients.ToArray();
@@ -47,11 +52,15 @@ public class FieldBattleOpenRefusedTests : MissionTestEnvironment
         EnterBattleWithMembership(host, HostController, mapEventId);
 
         // The mission start reserved a join for the refusing player, so the host's result waits for them.
+        var reservationId = Guid.NewGuid();
         Server.Call(() => Server.Resolve<IMessageBroker>().Publish(
             this,
-            new BattleJoinAccepted(mapEventId, RefusingController, Guid.NewGuid(), refusing.NetPeer, entersMission: true)));
+            new BattleJoinAccepted(mapEventId, RefusingController, reservationId, refusing.NetPeer, entersMission: true)));
         SendResult(host, mapEventId, BattleState.AttackerVictory);
         AssertMapEventPresent(mapEventId);
+
+        using var launcherScope = refusing.Container.BeginLifetimeScope(builder =>
+            builder.RegisterInstance(CreateLauncher(refusing)).As<ICoopFieldBattleLauncher>());
 
         refusing.Call(() =>
         {
@@ -60,15 +69,36 @@ public class FieldBattleOpenRefusedTests : MissionTestEnvironment
             // This client's copy has not received anyone on the attacker side yet.
             battle.AttackerSide._battleParties.Clear();
 
-            WithMainParty(localParty, () => Assert.Null(CreateLauncher(refusing)
-                .OpenCoopFieldBattle(new MissionInitializerRecord("battle_terrain_biome_012"))));
+            WithMainParty(localParty, () =>
+            {
+                using var broker = new MessageBroker();
+                using var handler = new BattleMissionOpenHandler(broker, refusing.ObjectManager,
+                    refusing.Resolve<INetwork>());
+                ContainerProvider.SetContainer(launcherScope);
+                try
+                {
+                    broker.Publish(this, new NetworkStartAttackMission(mapEventId,
+                        new MissionInitializerRecord("battle_terrain_biome_012"), partyIds[0], partyIds[0])
+                    {
+                        ReservationId = reservationId,
+                    });
+                    GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
+                }
+                finally
+                {
+                    ContainerProvider.SetContainer(refusing.Container);
+                }
+            });
         }, VictoryConclusionDisabledMethods());
+
+        var refused = Assert.Single(refusing.NetworkSentMessages.GetMessages<NetworkBattleOpenRefused>());
+        Assert.Equal(reservationId, refused.ReservationId);
 
         AssertMapEventRemoved(mapEventId);
     }
 
     [Fact]
-    public void RefusedFieldBattleOpen_FromAnotherPlayer_KeepsTheJoin()
+    public void RefusedOpen_FromAnotherPlayer_KeepsTheJoin()
     {
         var (mapEventId, _) = SetupCoopBattle(HostController, RefusingController);
         var clients = Clients.ToArray();
@@ -78,13 +108,14 @@ public class FieldBattleOpenRefusedTests : MissionTestEnvironment
         RegisterPeer(refusing, RefusingController);
         EnterBattleWithMembership(host, HostController, mapEventId);
 
+        var reservationId = Guid.NewGuid();
         Server.Call(() => Server.Resolve<IMessageBroker>().Publish(
             this,
-            new BattleJoinAccepted(mapEventId, RefusingController, Guid.NewGuid(), refusing.NetPeer, entersMission: true)));
+            new BattleJoinAccepted(mapEventId, RefusingController, reservationId, refusing.NetPeer, entersMission: true)));
         SendResult(host, mapEventId, BattleState.AttackerVictory);
 
         // Only the player whose join it is can release it.
-        host.Call(() => host.Resolve<INetwork>().SendAll(new NetworkFieldBattleOpenRefused(mapEventId)),
+        host.Call(() => host.Resolve<INetwork>().SendAll(new NetworkBattleOpenRefused(mapEventId, reservationId)),
             VictoryConclusionDisabledMethods());
 
         AssertMapEventPresent(mapEventId);
@@ -93,7 +124,7 @@ public class FieldBattleOpenRefusedTests : MissionTestEnvironment
     private static CoopFieldBattleLauncher CreateLauncher(EnvironmentInstance client)
     {
         return new CoopFieldBattleLauncher(Mock.Of<IMessageBroker>(), client.ObjectManager,
-            Mock.Of<ICoopBattleBehaviorAttacher>(), Mock.Of<IBattleAgentBudget>(), client.Resolve<INetwork>());
+            Mock.Of<ICoopBattleBehaviorAttacher>(), Mock.Of<IBattleAgentBudget>());
     }
 
     private static void WithMainParty(MobileParty party, Action action)
