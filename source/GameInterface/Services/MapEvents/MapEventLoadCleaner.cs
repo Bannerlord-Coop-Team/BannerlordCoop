@@ -68,6 +68,7 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         if (Campaign.Current?.MapEventManager == null)
             return;
 
+        practiceBattleHealth.KeepOnlyRecordsFrom(GetLoadedMapEvents());
         var practiceParties = GetPartiesWithHealthRecord();
         MarkLoadedPracticeBattles(practiceParties);
 
@@ -83,6 +84,13 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         GiveBackHealth(practiceParties);
     }
 
+    // Also the ones only a party still links to, because the parties of an ended battle can keep their link.
+    private static MapEvent[] GetLoadedMapEvents() =>
+        Campaign.Current.MapEventManager.MapEvents
+            .Concat(GetLinkedParties().Select(party => party.MapEvent))
+            .Distinct()
+            .ToArray();
+
     private PartyBase[] GetPartiesWithHealthRecord() =>
         Campaign.Current.CampaignObjectManager.MobileParties
             .Where(party => party?.Party != null)
@@ -95,7 +103,7 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
     {
         foreach (var party in practiceParties)
         {
-            if (party.MapEvent != null) practiceBattleRegistry.Mark(party.MapEvent);
+            if (practiceBattleHealth.HasRecordFrom(party, party.MapEvent)) practiceBattleRegistry.Mark(party.MapEvent);
         }
     }
 

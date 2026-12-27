@@ -2,6 +2,7 @@
 using System.Text.Json.Nodes;
 using Common.Network.Messages;
 using Common.Serialization;
+using Common.Util;
 using Coop.Api.Messaging;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
@@ -158,9 +159,7 @@ public partial class PlayerPartyPracticeTests
 
         Server.Call(() =>
         {
-            var health = Server.Resolve<IPracticeBattleHealth>();
-            foreach (var partyId in new[] { players.InitiatorId, players.ResponderId })
-                health.Remember(Server.GetRegisteredObject<MobileParty>(partyId).Party);
+            RememberHealth(mapEventId, players.InitiatorId, players.ResponderId);
 
             var initiatorStringId = Server.GetRegisteredObject<MobileParty>(players.InitiatorId).StringId;
             var troopStringId = Server.GetRegisteredObject<CharacterObject>(troopId).StringId;
@@ -190,6 +189,66 @@ public partial class PlayerPartyPracticeTests
         AssertHealthEverywhere(Before, troopId, players.ResponderId);
     }
 
+    // The session file is written before the campaign save. When the second one fails, a load can find records of a battle
+    // that the campaign doesn't have, while their parties are in an ordinary one.
+    [Fact]
+    public void SessionFileFromAnotherMoment_NeitherHealsNorEndsAnOrdinaryBattleAsPractice()
+    {
+        var players = CreateBattlePlayers("Health");
+        var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
+        var mapEventId = StartOrdinaryBattle(players);
+        Server.Call(() =>
+        {
+            RememberHealth(mapEventId, players.InitiatorId, players.ResponderId);
+            SaveAndReloadSession(file =>
+            {
+                foreach (var (_, record) in file["PracticeBattleData"]!["PartyHealth"]!.AsObject())
+                    record!["BattleStartTicks"] = record["BattleStartTicks"]!.GetValue<long>() + 1;
+            });
+        });
+        Wound(troopId, players.InitiatorId, players.ResponderId);
+
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
+            Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents();
+            Assert.False(PracticeBattles.IsPractice(mapEvent));
+        }, JoinDisabledMethods);
+        TestEnvironment.PumpAndFlush();
+
+        AssertHealthEverywhere(Beaten, troopId, players.InitiatorId, players.ResponderId);
+        AssertHealthRecords();
+    }
+
+    // The load repairs such a link itself, so the record must still be there then.
+    [Fact]
+    public void LoadedPartyThatLostTheLinkToItsPracticeBattle_GetsItsHealthBackToo()
+    {
+        var players = CreateBattlePlayers("Health");
+        var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
+        var mapEventId = StartOrdinaryBattle(players);
+        Server.Call(() => RememberHealth(mapEventId, players.InitiatorId, players.ResponderId));
+        Wound(troopId, players.InitiatorId, players.ResponderId);
+
+        Server.Call(() =>
+        {
+            Server.GetRegisteredObject<MobileParty>(players.ResponderId).Party._mapEventSide = null;
+            Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents();
+        }, JoinDisabledMethods);
+        TestEnvironment.PumpAndFlush();
+
+        AssertHealthEverywhere(Before, troopId, players.InitiatorId, players.ResponderId);
+        AssertHealthRecords();
+    }
+
+    // Records the parties' health as at the start of this battle. Call inside Server.Call.
+    private void RememberHealth(string mapEventId, params string[] partyIds)
+    {
+        var battle = Server.GetRegisteredObject<MapEvent>(mapEventId);
+        foreach (var partyId in partyIds)
+            Server.Resolve<IPracticeBattleHealth>().Remember(Server.GetRegisteredObject<MobileParty>(partyId).Party, battle);
+    }
+
     // Writes the session file and reads it back, as a save and a load do, after a change to the file. Call inside Server.Call.
     private void SaveAndReloadSession(Action<JsonNode> changeFile)
     {
@@ -208,7 +267,8 @@ public partial class PlayerPartyPracticeTests
         var (partyId, _) = CreateBattlePlayers("Health");
         var firstTroopId = SeedHealth(partyId);
         var secondTroopId = SeedHealth(partyId);
-        Server.Call(() => Server.Resolve<IPracticeBattleHealth>().Remember(Server.GetRegisteredObject<MobileParty>(partyId).Party));
+        Server.Call(() => Server.Resolve<IPracticeBattleHealth>().Remember(
+            Server.GetRegisteredObject<MobileParty>(partyId).Party, ObjectHelper.SkipConstructor<MapEvent>()));
         Wound(firstTroopId, partyId);
         Wound(secondTroopId, partyId);
 
@@ -240,13 +300,11 @@ public partial class PlayerPartyPracticeTests
     [Fact]
     public void HealthRecordThatCannotBeGivenBack_StopsNeitherTheLoadNorTheOthersHealth()
     {
-        var (brokenId, otherId) = CreateBattlePlayers("Health");
+        var players = CreateBattlePlayers("Health");
+        var (brokenId, otherId) = players;
         var troopId = SeedHealth(brokenId, otherId);
-        Server.Call(() =>
-        {
-            foreach (var partyId in new[] { brokenId, otherId })
-                Server.Resolve<IPracticeBattleHealth>().Remember(Server.GetRegisteredObject<MobileParty>(partyId).Party);
-        });
+        var mapEventId = StartOrdinaryBattle(players);
+        Server.Call(() => RememberHealth(mapEventId, brokenId, otherId));
         Wound(troopId, brokenId, otherId);
 
         using (FailTroopRecovery(brokenId))

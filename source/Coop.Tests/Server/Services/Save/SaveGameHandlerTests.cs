@@ -248,12 +248,13 @@ public class SaveGameHandlerTests
     }
 
     private static void AddPracticeHealth(ICoopSession session)
-        => session.PracticeBattleData.PartyHealth[LivePartyId] = new PartyHealthData(new() { [LiveHeroId] = 40 }, new() { ["Troop_1"] = 2 });
+        => session.PracticeBattleData.PartyHealth[LivePartyId] = new PartyHealthData(123, new() { [LiveHeroId] = 40 }, new() { ["Troop_1"] = 2 });
 
     private static void AssertPracticeHealth(ICoopSession session)
     {
         var (partyId, health) = Assert.Single(session.PracticeBattleData.PartyHealth);
         Assert.Equal(LivePartyId, partyId);
+        Assert.Equal(123, health.BattleStartTicks);
         Assert.Equal(40, health.HeroHitPoints[LiveHeroId]);
         Assert.Equal(2, health.WoundedTroops["Troop_1"]);
     }

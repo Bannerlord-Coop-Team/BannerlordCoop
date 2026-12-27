@@ -351,7 +351,8 @@ namespace Coop.Tests.Server.Services.Save
             var saveManager = container.Resolve<ICoopSaveManager>();
             string saveName = NewSaveName();
             var session = NewSession(saveName, new Player("MyPlayer1", "MyHero1", "MyParty1", "MyClan1", "MyCharacter1"));
-            session.PracticeBattleData.PartyHealth["Party_1"] = new PartyHealthData(new() { ["Hero_1"] = 80 }, new() { ["Troop_1"] = 2 });
+            session.PracticeBattleData.PartyHealth["Party_1"] = new PartyHealthData(123, new() { ["Hero_1"] = 80 }, new() { ["Troop_1"] = 2 });
+            session.PracticeBattleData.PartyHealth[saveName + "_nostart"] = new PartyHealthData(123, new(), new());
 
             try
             {
@@ -363,17 +364,19 @@ namespace Coop.Tests.Server.Services.Save
                 records["Party_1"]!["WoundedTroops"]![saveName + "_text"] = "three";
                 records["Party_1"]!["WoundedTroops"]![saveName + "_negative"] = -1;
                 records[saveName + "_empty"] = null;
+                records[saveName + "_nostart"]!["BattleStartTicks"] = null;
                 File.WriteAllText(path, file.ToJsonString());
 
                 ICoopSession? loaded = null;
                 var logs = CaptureLogs(saveName + "_", () => loaded = saveManager.LoadCoopSession(saveName));
 
                 Assert.Equal("MyPlayer1", Assert.Single(loaded!.Players).ControllerId);
-                var health = loaded.PracticeBattleData.PartyHealth["Party_1"];
+                var (partyId, health) = Assert.Single(loaded.PracticeBattleData.PartyHealth);
+                Assert.Equal("Party_1", partyId);
+                Assert.Equal(123, health.BattleStartTicks);
                 Assert.Equal(new Dictionary<string, int> { ["Hero_1"] = 80 }, health.HeroHitPoints);
                 Assert.Equal(new Dictionary<string, int> { ["Troop_1"] = 2 }, health.WoundedTroops);
-                Assert.DoesNotContain(saveName + "_empty", loaded.PracticeBattleData.PartyHealth.Keys);
-                foreach (var damaged in new[] { "_null", "_text", "_negative", "_empty" })
+                foreach (var damaged in new[] { "_null", "_text", "_negative", "_empty", "_nostart" })
                     Assert.Single(logs, log => log.Contains(saveName + damaged));
             }
             finally

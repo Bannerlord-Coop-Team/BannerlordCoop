@@ -104,8 +104,8 @@ public class PracticeBattleStartTests
         barrier.Setup(states => states.IsPending(factory.Battle)).Returns(true);
         factory.Joining = () =>
         {
-            health.Remember(initiator);
-            health.Remember(responder);
+            health.Remember(initiator, factory.Battle);
+            health.Remember(responder, factory.Battle);
             throw new InvalidOperationException("Stubbed failure");
         };
 

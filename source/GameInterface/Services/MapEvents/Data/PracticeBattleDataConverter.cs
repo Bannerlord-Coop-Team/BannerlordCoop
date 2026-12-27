@@ -21,13 +21,16 @@ internal sealed class PracticeBattleDataConverter : JsonConverter<PracticeBattle
         var partyHealth = new Dictionary<string, PartyHealthData>();
         foreach (var party in ReadRows(document.RootElement, nameof(PracticeBattleData.PartyHealth), "all parties"))
         {
-            if (party.Value.ValueKind != JsonValueKind.Object)
+            if (party.Value.ValueKind != JsonValueKind.Object ||
+                !party.Value.TryGetProperty(nameof(PartyHealthData.BattleStartTicks), out var startTicks) ||
+                startTicks.ValueKind != JsonValueKind.Number || !startTicks.TryGetInt64(out var battleStartTicks))
             {
                 LogSkipped(nameof(PracticeBattleData.PartyHealth), party.Name, party.ToString());
                 continue;
             }
 
-            partyHealth[party.Name] = new PartyHealthData(ReadCounts(party, nameof(PartyHealthData.HeroHitPoints)),
+            partyHealth[party.Name] = new PartyHealthData(battleStartTicks,
+                ReadCounts(party, nameof(PartyHealthData.HeroHitPoints)),
                 ReadCounts(party, nameof(PartyHealthData.WoundedTroops)));
         }
 

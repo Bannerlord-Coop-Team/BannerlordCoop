@@ -117,7 +117,7 @@ internal class MapEventSidePatches
 
         try
         {
-            health.Remember(party);
+            health.Remember(party, side.MapEvent);
             return true;
         }
         catch (Exception e)

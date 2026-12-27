@@ -5,7 +5,9 @@ using GameInterface.Services.MapEvents.Data;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 
@@ -14,8 +16,8 @@ namespace GameInterface.Services.MapEvents;
 /// <summary>[Server] Gives every party that leaves a practice battle the health it joined with.</summary>
 internal interface IPracticeBattleHealth
 {
-    /// <summary>Records the health a party joins a practice battle with.</summary>
-    void Remember(PartyBase party);
+    /// <summary>Records the health a party joins this practice battle with.</summary>
+    void Remember(PartyBase party, MapEvent battle);
 
     /// <summary>Takes back the wounds a party got since it was recorded; does nothing for a party without a record. A failure is
     /// only logged, so the party still leaves its battle.</summary>
@@ -29,6 +31,13 @@ internal interface IPracticeBattleHealth
 
     /// <summary>Whether the party is still to get its health back.</summary>
     bool HasRecord(PartyBase party);
+
+    /// <summary>Whether the party is still to get back its health from before this battle; false for null.</summary>
+    bool HasRecordFrom(PartyBase party, MapEvent battle);
+
+    /// <summary>Drops the records of battles that aren't among these. The session file is written before the campaign save, so
+    /// after a save that broke off, a record can be from a battle the loaded campaign doesn't have.</summary>
+    void KeepOnlyRecordsFrom(IEnumerable<MapEvent> battles);
 }
 
 /// <inheritdoc cref="IPracticeBattleHealth"/>
@@ -46,11 +55,11 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
     // Read on each use, because every save and load puts a new session in the provider.
     private Dictionary<string, PartyHealthData> Records => sessionProvider.CoopSession.PracticeBattleData.PartyHealth;
 
-    public void Remember(PartyBase party)
+    public void Remember(PartyBase party, MapEvent battle)
     {
         if (party.MobileParty == null) return;
 
-        var health = new PartyHealthData(new(), new());
+        var health = new PartyHealthData(battle.BattleStartTime.NumTicks, new(), new());
         foreach (var element in party.MemberRoster.GetTroopRoster())
         {
             if (element.Character.IsHero)
@@ -122,6 +131,19 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
     public void ForgetAll() => Records.Clear();
 
     public bool HasRecord(PartyBase party) => TryGetRecord(party, out _);
+
+    public bool HasRecordFrom(PartyBase party, MapEvent battle)
+        => battle != null && TryGetRecord(party, out var health) && health.BattleStartTicks == battle.BattleStartTime.NumTicks;
+
+    public void KeepOnlyRecordsFrom(IEnumerable<MapEvent> battles)
+    {
+        var startTicks = new HashSet<long>(battles.Select(battle => battle.BattleStartTime.NumTicks));
+        foreach (var partyId in Records.Where(record => !startTicks.Contains(record.Value.BattleStartTicks)).Select(record => record.Key).ToArray())
+        {
+            Logger.Warning("Dropping the practice battle health of party {PartyId}: its battle is not in the loaded campaign", partyId);
+            Records.Remove(partyId);
+        }
+    }
 
     private bool TryGetRecord(PartyBase party, out PartyHealthData health)
     {
