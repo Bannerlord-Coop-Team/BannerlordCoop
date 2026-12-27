@@ -5,6 +5,7 @@ using Common.Util;
 using GameInterface.Services.Clans;
 using GameInterface.Services.Clans.Messages;
 using GameInterface.Services.Clans.Patches;
+using GameInterface.Tests.Services.SiegeEvents;
 using HarmonyLib;
 using Moq;
 using System;

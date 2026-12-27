@@ -1,6 +1,7 @@
 ﻿using Common.Util;
 using GameInterface.Services.MobileParties.Data;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Tests.Services.SiegeEvents;
 using Moq;
 using System;
 using System.Collections.Generic;

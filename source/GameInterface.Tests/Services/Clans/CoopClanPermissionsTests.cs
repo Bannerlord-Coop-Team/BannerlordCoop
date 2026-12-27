@@ -6,6 +6,7 @@ using GameInterface.Services.Clans.Patches;
 using GameInterface.Services.Actions.Patches;
 using GameInterface.Services.MobileParties.Patches.Disable;
 using GameInterface.Services.Players;
+using GameInterface.Tests.Services.SiegeEvents;
 using HarmonyLib;
 using Helpers;
 using Moq;

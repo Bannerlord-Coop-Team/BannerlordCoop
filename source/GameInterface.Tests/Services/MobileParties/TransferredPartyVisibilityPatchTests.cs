@@ -3,6 +3,7 @@ using Common;
 using Common.Util;
 using GameInterface.Services.MobileParties;
 using GameInterface.Services.MobileParties.Patches;
+using GameInterface.Tests.Services.SiegeEvents;
 using HarmonyLib;
 using System;
 using TaleWorlds.CampaignSystem;
