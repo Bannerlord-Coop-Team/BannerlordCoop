@@ -4926,6 +4926,7 @@ public class VillageHostileActionTests : MapEventTestBase
             }, MapEventDisabledMethods);
 
             Server.NetworkSentMessages.Clear();
+            firstClient.InternalMessages.Clear();
 
             secondClient.Call(() => secondClient.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
                 Guid.NewGuid().ToString(),
@@ -4934,7 +4935,8 @@ public class VillageHostileActionTests : MapEventTestBase
                 secondPlayerMobilePartyId!)), MapEventDisabledMethods);
 
             Assert.True(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>().Single().Accepted);
-            Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().Count());
+            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>());
+            Assert.Empty(firstClient.InternalMessages.GetMessages<NetworkStartAttackMission>());
             Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>());
             AssertHostileActionJoinerPresent(Server, hostileAction.MapEventId, firstPlayerPartyId!);
             AssertHostileActionJoinerPresent(Server, hostileAction.MapEventId, secondPlayerPartyId!);

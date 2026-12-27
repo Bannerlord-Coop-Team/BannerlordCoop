@@ -808,7 +808,7 @@ public class ServerBattleCompletionHandler : IHandler
     private static void RunSerialized(Action action, [CallerMemberName] string context = null)
         => GameThread.RunSafe(action, context: context);
 
-    // A join the server accepted and that has not entered, been cancelled or run out yet.
+    /// <summary>A join the server accepted and that has not entered, been cancelled or run out yet.</summary>
     private sealed class PendingJoin
     {
         public string ControllerId { get; }
