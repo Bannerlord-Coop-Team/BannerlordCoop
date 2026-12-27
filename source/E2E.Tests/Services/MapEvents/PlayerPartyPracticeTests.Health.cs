@@ -197,9 +197,12 @@ public partial class PlayerPartyPracticeTests
     }
 
     // The session file is written before the campaign save. When the second one fails, a load can find records of a battle
-    // that the campaign doesn't have, while their parties are in an ordinary one.
-    [Fact]
-    public void SessionFileFromAnotherMoment_NeitherHealsNorEndsAnOrdinaryBattleAsPractice()
+    // that the campaign doesn't have, while their parties are in another one. That one is only a practice battle when a
+    // record is from it, and then only the party of that record is healed.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SessionFileFromAnotherMoment_HealsNobodyWhoseRecordIsFromAnotherBattle(bool isInitiatorsRecordFromThisBattle)
     {
         var players = CreateBattlePlayers(HealthPlayers);
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
@@ -207,10 +210,14 @@ public partial class PlayerPartyPracticeTests
         Server.Call(() =>
         {
             RememberHealth(mapEventId, players.InitiatorId, players.ResponderId);
+            var initiatorStringId = Server.GetRegisteredObject<MobileParty>(players.InitiatorId).StringId;
             SaveAndReloadSession(file =>
             {
-                foreach (var (_, record) in file["PracticeBattleData"]!["PartyHealth"]!.AsObject())
+                foreach (var (partyId, record) in file["PracticeBattleData"]!["PartyHealth"]!.AsObject())
+                {
+                    if (isInitiatorsRecordFromThisBattle && partyId == initiatorStringId) continue;
                     record!["BattleStartTicks"] = record["BattleStartTicks"]!.GetValue<long>() + 1;
+                }
             });
         });
         Wound(troopId, players.InitiatorId, players.ResponderId);
@@ -219,11 +226,12 @@ public partial class PlayerPartyPracticeTests
         {
             var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
             Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents();
-            Assert.False(PracticeBattles.IsPractice(mapEvent));
+            Assert.Equal(isInitiatorsRecordFromThisBattle, PracticeBattles.IsPractice(mapEvent));
         }, JoinDisabledMethods);
         TestEnvironment.PumpAndFlush();
 
-        AssertHealthEverywhere(Beaten, troopId, players.InitiatorId, players.ResponderId);
+        AssertHealthEverywhere(isInitiatorsRecordFromThisBattle ? Before : Beaten, troopId, players.InitiatorId);
+        AssertHealthEverywhere(Beaten, troopId, players.ResponderId);
         AssertHealthRecords();
     }
 
