@@ -581,14 +581,13 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
             Network = instance.Resolve<MockBattleNetwork>();
             Broker = instance.Resolve<IMessageBroker>();
             var reinforcements = new Mock<IReinforcementFielder>();
-            reinforcements.Setup(fielder => fielder.TakeMigrationReserve(It.IsAny<BattleSideEnum>())).Returns(() =>
-            {
-                var recovered = RecoveredReserve.ToList();
-                RecoveredReserve.Clear();
-                return recovered;
-            });
-            reinforcements.Setup(fielder => fielder.HasMigrationReserve(It.IsAny<BattleSideEnum>()))
-                .Returns(() => RecoveredReserve.Count > 0);
+            // The recovered pirate crews belong to the defenders.
+            reinforcements.Setup(fielder => fielder.GetRecoveryReserve(BattleSideEnum.Defender))
+                .Returns(() => RecoveredReserve.ToList());
+            reinforcements.Setup(fielder => fielder.RecoveryReserveCount(BattleSideEnum.Defender))
+                .Returns(() => RecoveredReserve.Count);
+            reinforcements.Setup(fielder => fielder.CompleteRecovery(It.IsAny<CoopAgentOrigin>()))
+                .Callback((CoopAgentOrigin origin) => RecoveredReserve.Remove(origin));
             Services = instance.Resolve<INavalBattleServicesFactory>().Create(
                 controller.Context with { ReinforcementFielder = reinforcements.Object, MissionContext = members }, engine,
                 engine, AsyncAgentTick);

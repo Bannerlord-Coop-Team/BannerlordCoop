@@ -15,9 +15,9 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.MapEvents;
 
 /// <summary>Verifies party removal when diplomacy changes an active battle.</summary>
-public class MapEventPeaceTests : MapEventTestBase
+public class MapEventDiplomacyTests : MapEventTestBase
 {
-    public MapEventPeaceTests(ITestOutputHelper output) : base(output) { }
+    public MapEventDiplomacyTests(ITestOutputHelper output) : base(output) { }
 
     [Theory]
     [InlineData(BattleSideEnum.Attacker, false)]
@@ -102,19 +102,15 @@ public class MapEventPeaceTests : MapEventTestBase
 
         var battle = CreateServerMapEvent(attackerId: leaderId);
         JoinServerPartyToSide(battle.MapEventId, joinerId, BattleSideEnum.Attacker);
+        SetClientEncounters(battle.MapEventId, followerId, joinerId);
         foreach (var client in Clients)
         {
             client.Call(() =>
             {
-                var partyId = client == followerClient ? followerId : joinerId;
-                Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(partyId);
-                Game.Current.PlayerTroop = MobileParty.MainParty.LeaderHero.CharacterObject;
                 var side = client.GetRegisteredObject<MapEvent>(battle.MapEventId).AttackerSide;
                 Assert.Same(side, client.GetRegisteredObject<MobileParty>(followerId).MapEventSide);
                 Assert.Equal(3, side.Parties.Count);
             });
-            EnableHeadlessEncounterFinish(client);
-            SetMockPlayerEncounter(client, mapEventId: battle.MapEventId);
         }
 
         Server.NetworkSentMessages.Clear();
@@ -125,6 +121,7 @@ public class MapEventPeaceTests : MapEventTestBase
             var joiner = Server.GetRegisteredObject<MobileParty>(joinerId);
             var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
             joiner.ActualClan.Kingdom = Kingdom.CreateKingdom(Guid.NewGuid().ToString());
+            // Bandits are at war with everyone, so only the war between the attackers removes a party.
             defender.ActualClan.IsBanditFaction = true;
             foreach (var party in new[] { leader, follower, joiner, defender })
                 party.IsActive = true;
