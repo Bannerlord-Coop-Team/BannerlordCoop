@@ -256,18 +256,29 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
                 Assert.True(registry.TryRegisterAgent("returner", Guid.NewGuid(), player));
                 Assert.True(registry.TryRegisterAgent("host", Guid.NewGuid(), survivor));
                 var component = Mock.Of<ICoopMissionComponent>(value => value.AgentRegistry == registry);
-                var session = Mock.Of<IBattleSession>(value => value.InstanceId == battleId && value.OwnControllerId == "returner");
+                var session = Mock.Of<IBattleSession>(value => value.InstanceId == battleId
+                    && value.OwnControllerId == "returner" && value.HostControllerId == "host");
+                var pending = new List<(BattleAgentSpawnData Spawn, bool Dead)>();
+                using var fielder = new ReinforcementFielder(broker, client.ObjectManager, component, session,
+                    Mock.Of<IBattleDeploymentCoordinator>(value => value.IsCommitted), Mock.Of<IAgentFormationAssigner>(),
+                    new CasualtyAttributionMap(), budget, TeamResolverReturning(team, team), () => pending);
+
+                // Local commit and an ally's join info can both precede the holder's last batch.
+                fielder.OnAgentReplayReceived("ally");
+                Assert.Empty(ErrorsLoggedBy(fielder.Tick));
+                Assert.Equal(2, mission.Agents.Count);
+                Assert.False(fielder.HasMigrationReserve(side));
+
                 // A third troop occupies the last slot until its death arrives ahead of the buffered spawn.
                 var replay = new BattleAgentSpawnData(Guid.NewGuid(), troopId, default, side, 100f, "host", partyId, 2,
                     new Equipment(), new BodyProperties(), new MissionEquipmentData(new()));
-                bool died = false;
-                using var fielder = new ReinforcementFielder(broker, client.ObjectManager, component, session,
-                    Mock.Of<IBattleDeploymentCoordinator>(value => value.IsCommitted), Mock.Of<IAgentFormationAssigner>(),
-                    new CasualtyAttributionMap(), budget, TeamResolverReturning(team, team), () => new[] { (replay, died) });
+                pending.Add((replay, false));
+                fielder.OnAgentReplayReceived("host");
                 Assert.Empty(ErrorsLoggedBy(fielder.Tick));
                 Assert.Equal(2, mission.Agents.Count);
+                Assert.True(fielder.HasMigrationReserve(side));
                 Assert.Equal(3, Assert.Single(defender.GetSuppliedByParty()).supplied);
-                died = true;
+                pending[0] = (replay, true);
                 Assert.Empty(ErrorsLoggedBy(fielder.Tick));
                 Assert.Equal(3, mission.Agents.Count);
                 Assert.Equal(4, Assert.Single(defender.GetSuppliedByParty()).supplied);

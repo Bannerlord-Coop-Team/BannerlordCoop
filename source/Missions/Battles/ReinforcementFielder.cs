@@ -26,6 +26,9 @@ public interface IReinforcementFielder : IDisposable
     /// <summary>Queue a snapshot before this host receives newly-owned parties.</summary>
     void PrepareForReserveOwnershipExpansion();
 
+    /// <summary>Record the end of this peer's initial agent replay.</summary>
+    void OnAgentReplayReceived(string controllerId);
+
     /// <summary>[Game thread] Field queued reserves as battle capacity becomes available.</summary>
     void Tick();
 
@@ -96,6 +99,7 @@ public class ReinforcementFielder : IReinforcementFielder
 
     private readonly object migrationGate = new object();
     private MigrationReserveSnapshot pendingMigration;
+    private readonly HashSet<string> replayedControllers = new();
     private bool checkedReturningReserve;
     private readonly List<RecoveryParty>[] recoveryParties =
     {
@@ -138,6 +142,10 @@ public class ReinforcementFielder : IReinforcementFielder
         messageBroker.Unsubscribe<NetworkBattleReserveOwnershipExpanded>(Handle_ReserveOwnershipExpanded);
     }
 
+    // Run behind the spawn batches even when the host assignment has not arrived yet.
+    public void OnAgentReplayReceived(string controllerId)
+        => GameThread.RunSafe(() => replayedControllers.Add(controllerId));
+
     public void Tick()
     {
         if (Mission.Current?.GetMissionBehavior<Missions.Hideouts.CoopHideoutMissionLogic>() != null) return;
@@ -160,7 +168,7 @@ public class ReinforcementFielder : IReinforcementFielder
                 }
             }
 
-            if (!checkedReturningReserve)
+            if (!checkedReturningReserve && (session.IsLocalHost || replayedControllers.Contains(session.HostControllerId)))
             {
                 QueueReturningReserve();
                 checkedReturningReserve = true;

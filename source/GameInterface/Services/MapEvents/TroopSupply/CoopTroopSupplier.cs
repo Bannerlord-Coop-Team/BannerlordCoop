@@ -21,8 +21,8 @@ namespace GameInterface.Services.MapEvents.TroopSupply;
 /// <para>
 /// State is per party (the side aggregates one or more), so the supplied pointer maps cleanly to the server's
 /// per-party ledger and to migration. Substituted into the mission by <c>BattleTroopSupplierInjectionPatch</c>
-/// and fed via <c>CoopTroopSupplierRegistry</c>. The first grant can arrive on the network thread during
-/// scene load. Replacements share the game thread with the native spawn queue.
+/// and fed via <c>CoopTroopSupplierRegistry</c>. Early grants wait for registration. All grants apply
+/// on the game thread with the native spawn queue.
 /// </para>
 /// </summary>
 public class CoopTroopSupplier : IMissionTroopSupplier

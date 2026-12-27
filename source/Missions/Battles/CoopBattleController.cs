@@ -598,18 +598,15 @@ public class CoopBattleController : CoopMissionController
 
     protected override void SendJoinInfo(string controllerId)
     {
-        // Announce presence so the handshake completes and the P2P link is proven.
-        var joinInfo = new NetworkMissionJoinInfo(
-            Session.OwnControllerId,
-            isPlayerAlive: true,
-            aiAgentDatas: Array.Empty<CoopAgentSpawnData>());
-
-        network.Send(controllerId, joinInfo);
-        Logger.Information("[BattleSync] Sent join info to {Controller} for instance {Instance}", controllerId, Session.InstanceId);
-
         void ReplayJoinState()
         {
             replicator.ReplicateCurrentAgentsTo(controllerId);
+            // The returner can receive its hero from the server first. Send join info on the same
+            // ordered stream after all our agent batches, including when there were none.
+            network.Send(controllerId, new NetworkMissionJoinInfo(
+                Session.OwnControllerId, isPlayerAlive: true, aiAgentDatas: Array.Empty<CoopAgentSpawnData>()));
+            Logger.Information("[BattleSync] Sent join info to {Controller} for instance {Instance}", controllerId, Session.InstanceId);
+
             siegeEngineDeployment.CatchUpJoiner(controllerId);
             siegeMachineState.CatchUpJoiner(controllerId);
             Deployment.CatchUpJoiner(controllerId);
@@ -665,8 +662,7 @@ public class CoopBattleController : CoopMissionController
 
     protected override void HandleJoinInfo(NetPeer peer, NetworkMissionJoinInfo joinInfo)
     {
-        // Log receipt to confirm the bidirectional handshake; the joiner catch-up itself happens on the
-        // owners' side (SendJoinInfo -> ReplicateCurrentAgentsTo).
+        reinforcementFielder.OnAgentReplayReceived(joinInfo.ControllerId);
         Logger.Information("[BattleSync] Received join info from {Controller} (instance {Instance})", joinInfo.ControllerId, Session.InstanceId);
     }
 

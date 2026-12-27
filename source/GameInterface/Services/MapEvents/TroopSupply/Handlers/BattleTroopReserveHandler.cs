@@ -44,8 +44,8 @@ internal class BattleTroopReserveHandler : IHandler
 
         var message = payload.What;
         var supplier = CoopTroopSupplierRegistry.GetOrBuffer(message);
-        // The first grant can arrive during scene load. A replacement must run between native spawns.
-        if (supplier != null && supplier.IsPopulated)
+        // Keep both election replies on the same queue. The first defender grant can follow an attacker replacement.
+        if (supplier != null)
             GameThread.RunSafe(() => ApplyReserve(message, supplier));
         else
             ApplyReserve(message, supplier);

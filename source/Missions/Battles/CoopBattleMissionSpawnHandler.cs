@@ -52,8 +52,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     private float _heldSeconds;
     private bool _invalidBattleAbortRequested;
 
-    // Gated on by CoopBattleDeploymentMissionController: a game-thread latch, not the suppliers' network-thread
-    // IsPopulated (which could read true mid-frame before Init has actually sized).
+    // Both suppliers can be populated before joint Init runs. Deployment waits for Init to finish.
     public bool IsSized => _sized;
 
     public CoopBattleMissionSpawnHandler(CoopTroopSupplier defenderSupplier, CoopTroopSupplier attackerSupplier,
