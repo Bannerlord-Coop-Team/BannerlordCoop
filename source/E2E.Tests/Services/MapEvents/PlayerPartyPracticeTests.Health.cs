@@ -220,9 +220,11 @@ public partial class PlayerPartyPracticeTests
         var mapEventId = StartOrdinaryBattle(players);
         Server.Call(() =>
         {
+            // A record that fits is made at any time during the battle, not only at its start.
+            var battleStart = CampaignTime.Now - CampaignTime.Hours(1f);
+            Server.GetRegisteredObject<MapEvent>(mapEventId)._mapEventStartTime = battleStart;
             RememberHealth(mapEventId, players.InitiatorId, players.ResponderId);
             var initiatorStringId = Server.GetRegisteredObject<MobileParty>(players.InitiatorId).StringId;
-            var battleStart = Server.GetRegisteredObject<MapEvent>(mapEventId).BattleStartTime;
             SaveAndReloadSession(file =>
             {
                 foreach (var (partyId, record) in file["PracticeBattleData"]!["PartyHealth"]!.AsObject())
