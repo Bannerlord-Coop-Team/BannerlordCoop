@@ -76,9 +76,9 @@ public class MapTimeTrackerInterfaceTests
     [Fact]
     public void PaceFrame_SpeedChangeBeforeServerSpeedIsKnownKeepsProjection()
     {
-        // Without a second heartbeat the server is taken to be as fast as the client was, 200 ticks per second. After a
-        // pause of 0.75 s it is at 260, so the client is 110 behind, 40 past the lead band, and gets 40 / 1.5 * 0.05,
-        // rounded down to 1. At the new speed the server would be at 740.
+        // Without a second heartbeat the server is taken to be as fast as the client was, 200 ticks per second. In the
+        // 0.8 s before the last frame it gets from 100 to 260. At the new speed it would get to 740. The client is at
+        // 150, so 110 behind, 40 past the lead band, and gets 40 / 1.5 * 0.05, rounded down to 1.
         var tracker = CreateJoinTracker(StartTicks);
         Assert.Equal(0L, tracker.PaceFrame(StartTicks + 10L, NormalSpeedFrameTicks, FrameSeconds));
         Assert.Equal(0L, tracker.PaceFrame(StartTicks + 10L, 0L, 0.75f));
@@ -336,8 +336,9 @@ public class MapTimeTrackerInterfaceTests
         Assert.Equal(-FastForwardFrameTicks, tracker.PaceFrame(
             localTicks + FastForwardFrameTicks, FastForwardFrameTicks, FrameSeconds));
 
-        // That frame was taken off whole, so the same one runs again after the next heartbeat. Its lead of 90 is past
-        // the lead band of normal speed (70), but inside the one of fast forward (280).
+        // That frame was taken off whole, so the same one runs again after the next heartbeat. The lead is then 90, the
+        // 50 plus this frame's 40. That is past the lead band of normal speed (70), but inside the one of fast forward
+        // (280).
         tracker.BeginCorrection(StartTicks, MaxServerProgressTicks);
         Assert.Equal(0L, tracker.PaceFrame(
             localTicks + FastForwardFrameTicks, FastForwardFrameTicks, FrameSeconds));
@@ -488,8 +489,8 @@ public class MapTimeTrackerInterfaceTests
         AssertJoinStatus(tracker, 100L, 10L, true, true);
     }
 
-    // The join completes from the lead band and one frame behind the server to the pause lead ahead of it. Past that it
-    // waits, up to two seconds (400 ticks) on both sides.
+    // The join completes from the lead band and one frame behind the server to the pause lead ahead of it. Farther away
+    // the join waits, up to two seconds (400 ticks) on both sides.
     [Theory]
     [InlineData(-401L, true, true)]
     [InlineData(-400L, false, false)]
@@ -580,13 +581,14 @@ public class MapTimeTrackerInterfaceTests
     [Fact]
     public void CompleteCampaignJoinBaseline_LongSpedUpFrameCompletesMoreThanTwoSecondsBehind()
     {
-        // The client runs at 200 ticks per second. 400 behind is as far as a join may wait.
+        // The client runs at 200 ticks per second and is 400 behind. That is two seconds, as far as a join may wait.
         var tracker = CreateJoinTracker(StartTicks);
         Assert.Equal(0L, tracker.PaceFrame(StartTicks + 50L, 50L, 0.25f));
         tracker.BeginCorrection(StartTicks + 450L, MaxServerProgressTicks);
         AssertJoinStatus(tracker, StartTicks + 50L, 50L, expectedComplete: false, expectedRefresh: false);
 
-        // A frame of 175 ticks is sped up by 29. The limit behind is twice the 204 it moves, so 406 still completes.
+        // The client is 225 behind, 50 past the lead band, which is this frame's 175 ticks, and gets 50 / 1.5 * 0.875,
+        // rounded down to 29. The limit behind is twice the 204 it moves, 408, so 406 still completes.
         const long correctedDeltaTicks = 204L;
         const long localTicks = StartTicks + 50L + correctedDeltaTicks;
         Assert.Equal(29L, tracker.PaceFrame(StartTicks + 225L, 175L, 0.875f));
@@ -598,8 +600,9 @@ public class MapTimeTrackerInterfaceTests
     // the lead band. That has to be close enough to join.
     [Theory]
     [InlineData(75L, 1)]
-    // After the first heartbeat 20 ticks are left to catch up. With k left, the next one takes about 30 / k frames.
-    // That is about 108 frames, or 22 more heartbeats.
+    // After the first heartbeat the client is 20 ticks short of those 80. With k ticks left a frame adds
+    // k / 1.5 * 0.05, so the next tick takes about 30 / k frames. All 20 take about 108 frames, or 22 more heartbeats
+    // of 5 frames.
     [InlineData(100L, 23)]
     public void CompleteCampaignJoinBaseline_ClientBehindCompletesOnEvenFrames(long clientLagTicks, int heartbeats)
     {
@@ -611,7 +614,7 @@ public class MapTimeTrackerInterfaceTests
         {
             serverTicks += NormalSpeedHeartbeatTicks;
             localTicks = RunHeartbeat(tracker, localTicks, serverTicks, NormalSpeedFrameTicks);
-            // The last frame moved 10 or 11 ticks. 10 gives the tighter limit.
+            // The last frame moved its own 10 ticks, or 11 when it was sped up. The limit behind is tighter with 10.
             AssertJoinStatus(
                 tracker, localTicks, NormalSpeedFrameTicks, heartbeat == heartbeats, expectedRefresh: false);
         }
@@ -784,7 +787,7 @@ public class MapTimeTrackerInterfaceTests
         return tracker;
     }
 
-    // The client has run one frame of 0.1 s and is 90 ticks behind the server.
+    // The client has run one frame of 0.1 s and is at 110, 90 ticks behind the server at 200.
     private static MapTimeTrackerInterface CreateJoinTrackerBehindServer()
     {
         var tracker = CreateJoinTracker(StartTicks);
