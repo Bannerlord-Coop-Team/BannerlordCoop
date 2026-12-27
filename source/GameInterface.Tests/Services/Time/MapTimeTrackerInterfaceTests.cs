@@ -48,6 +48,15 @@ public class MapTimeTrackerInterfaceTests
     }
 
     [Fact]
+    public void PaceFrame_FirstFastForwardFrameUsesLeadBandOfNormalSpeed()
+    {
+        var tracker = CreateTrackerWithKnownRates(NormalSpeedServerTicks, NormalSpeedFrameTicks);
+
+        // 110 ticks are past the lead band of normal speed (70), but inside the one of fast forward (280).
+        Assert.Equal(-2L, tracker.PaceFrame(NormalSpeedServerTicks + 110L, FastForwardFrameTicks, FrameSeconds));
+    }
+
+    [Fact]
     public void PaceFrame_SlowerServerDoesNotShrinkClientLeadBand()
     {
         // The server runs at half the client's speed. A band of its speed would be 35 ticks, less than this lead.
@@ -328,22 +337,28 @@ public class MapTimeTrackerInterfaceTests
     [Fact]
     public void CompleteCampaignJoinBaseline_FixedTransitDelayCatchesUpWithoutAnotherRefresh()
     {
+        const long frameTicks = 10L;
+        const long localTicks = StartTicks + frameTicks;
+        const long serverTicks = StartTicks + 100L;
         var tracker = CreateJoinTracker(StartTicks);
-        tracker.PaceFrame(110L, 10L, 0.1f);
-        tracker.BeginCorrection(200L, MaxServerProgressTicks);
-        AssertJoinStatus(tracker, 110L, 10L, false, false);
-        AssertJoinStatus(tracker, 200L, 10L, true, false);
+        tracker.PaceFrame(localTicks, frameTicks, 0.1f);
+        tracker.BeginCorrection(serverTicks, MaxServerProgressTicks);
+        AssertJoinStatus(tracker, localTicks, frameTicks, false, false);
+        AssertJoinStatus(tracker, serverTicks, frameTicks, true, false);
     }
 
     [Fact]
     public void CompleteCampaignJoinBaseline_PausedClientRequestsRefreshInsteadOfWaiting()
     {
+        const long frameTicks = 10L;
+        const long localTicks = StartTicks + frameTicks;
+        const long serverTicks = StartTicks + 100L;
         var tracker = CreateJoinTracker(StartTicks);
-        tracker.PaceFrame(110L, 10L, 0.1f);
-        tracker.BeginCorrection(200L, MaxServerProgressTicks);
-        AssertJoinStatus(tracker, 110L, 0L, false, false);
-        tracker.BeginCorrection(200L, MaxServerProgressTicks);
-        AssertJoinStatus(tracker, 110L, 0L, true, true);
+        tracker.PaceFrame(localTicks, frameTicks, 0.1f);
+        tracker.BeginCorrection(serverTicks, MaxServerProgressTicks);
+        AssertJoinStatus(tracker, localTicks, 0L, false, false);
+        tracker.BeginCorrection(serverTicks, MaxServerProgressTicks);
+        AssertJoinStatus(tracker, localTicks, 0L, true, true);
     }
 
     [Fact]
@@ -476,6 +491,21 @@ public class MapTimeTrackerInterfaceTests
 
         Assert.Equal(0L, tracker.PaceFrame(StartTicks + 50L, 0L, FrameSeconds));
         Assert.Equal(0L, tracker.PaceFrame(StartTicks + 60L, NormalSpeedFrameTicks, FrameSeconds));
+    }
+
+    [Fact]
+    public void PaceFrame_ClientStopsAfterLongPauseWithoutHeartbeats()
+    {
+        // The same lead as above, but the pause is longer than the heartbeat timeout of 1.25 s.
+        var tracker = CreateTrackerWithKnownRates(StartTicks, NormalSpeedFrameTicks);
+
+        for (int frame = 0; frame < 27; frame++)
+        {
+            Assert.Equal(0L, tracker.PaceFrame(StartTicks + 50L, 0L, FrameSeconds));
+        }
+
+        Assert.Equal(-NormalSpeedFrameTicks, tracker.PaceFrame(
+            StartTicks + 60L, NormalSpeedFrameTicks, FrameSeconds));
     }
 
     [Fact]

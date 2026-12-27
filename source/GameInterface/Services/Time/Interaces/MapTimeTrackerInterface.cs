@@ -317,13 +317,14 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
 
         double clientLeadTicks = localTicks - GetProjectedServerTicks();
         double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
-        // The slowdown range is added to the band of the client's speed alone, so a long frame that widens the lead band
-        // doesn't widen this limit by the range as well. Never below the lead band, or such frames could block the join.
-        double pauseLeadTicks = Math.Max(
+        // The slowdown range is added to the band of the client's speed alone (0 leaves the frame length out), so a long
+        // frame that widens the lead band doesn't widen this limit by the range as well. The limit equals the pause lead
+        // only for frames up to 0.35 s. Never below the lead band, or longer frames could block the join.
+        double maximumJoinLeadTicks = Math.Max(
             leadBandTicks,
-            (localTicksPerSecond * ClientLeadBandSeconds) + (localTicksPerSecond * SlowdownLeadRangeSeconds));
+            GetLeadBandTicks(0L) + (localTicksPerSecond * SlowdownLeadRangeSeconds));
         // Next to a slow server the client stays ahead, so a limit below the pause lead could keep it from joining.
-        bool withinJoinRange = clientLeadTicks >= -leadBandTicks && clientLeadTicks <= pauseLeadTicks;
+        bool withinJoinRange = clientLeadTicks >= -leadBandTicks && clientLeadTicks <= maximumJoinLeadTicks;
         if (withinJoinRange)
         {
             joinCatchUpActive = false;
@@ -454,7 +455,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
 
         // Must be worked out before AdvanceClocks: localTicks and the lead band include this frame, the projected server
         // time doesn't yet. With the clocks first, a long frame could widen the band more than the lead, and a stopped
-        // client would jump. The band also needs the speed measured on the frame before, which is overwritten below.
+        // client would jump. The band uses the speed of the frame before, so a speed change reaches it one frame later.
         double clientLeadTicks = localTicks - GetProjectedServerTicks();
         double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
 
