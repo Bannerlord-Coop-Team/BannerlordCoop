@@ -62,7 +62,6 @@ internal class BattleSimulationRunHandler : IHandler
 
     private sealed class ActiveSimulation
     {
-        public string RequestId;
         public NetPeer Peer;
         public PartyBase Party;
         public MapEvent MapEvent;
@@ -207,6 +206,7 @@ internal class BattleSimulationRunHandler : IHandler
             }
 
             // From here on the claim is this request's own, so a start that fails hands the battle on.
+            var previousObserver = mapEvent.BattleObserver;
             try
             {
                 if (!objectManager.TryGetObjectWithLogging<Hero>(player.HeroId, out var requesterHero))
@@ -220,7 +220,6 @@ internal class BattleSimulationRunHandler : IHandler
                     mapEvent.IsInvulnerable = false;
 
                 // v1: simulate the full participating troop count (null), not the player's selected subset.
-                var previousObserver = mapEvent.BattleObserver;
                 mapEvent.BattleObserver = observer;
                 mapEvent.SimulateBattleSetup(null);
                 observer.FlushRound();
@@ -229,7 +228,6 @@ internal class BattleSimulationRunHandler : IHandler
                 {
                     activeSimulations[mapEventId] = new ActiveSimulation
                     {
-                        RequestId = payload.What.RequestId,
                         Peer = requestingPeer,
                         Party = attackerParty.Party,
                         MapEvent = mapEvent,
@@ -244,8 +242,13 @@ internal class BattleSimulationRunHandler : IHandler
             }
             finally
             {
-                if (!setupAccepted && ServerBattleModeArbiter.ReleaseSimulation(mapEventId))
-                    missionClaim.ReturnAfterSimulation(mapEventId);
+                if (!setupAccepted)
+                {
+                    // A player who joins later is sent into a simulation while its observer is on the battle.
+                    mapEvent.BattleObserver = previousObserver;
+                    if (ServerBattleModeArbiter.ReleaseSimulation(mapEventId))
+                        missionClaim.ReturnAfterSimulation(mapEventId);
+                }
             }
         }, blocking: true, context: nameof(Handle_NetworkBattleStartRequest));
 
@@ -285,7 +288,7 @@ internal class BattleSimulationRunHandler : IHandler
         }
         
         var mapEventId = payload.What.MapEventId;
-        var lateStartRequestId = payload.What.LateStartRequestId;
+        var startTimedOut = payload.What.StartTimedOut;
 
         GameThread.RunCleanupSafe(() =>
         {
@@ -301,13 +304,9 @@ internal class BattleSimulationRunHandler : IHandler
                 return;
             }
 
-            // The late start's simulation can be over already, and this one is the same player's next try.
-            if (lateStartRequestId != null && lateStartRequestId != simulation.RequestId)
-                return;
-
             var outcome = CancelSimulationSession(mapEventId, simulation);
             // only the cancel that released the claim owns the retreat, so a repeated cancel does nothing
-            if (outcome != CancelOutcome.AlreadyEnded && lateStartRequestId == null)
+            if (outcome != CancelOutcome.AlreadyEnded && !startTimedOut)
                 LeaveOrFinalizeCancelledSimulation(requestingPeer, simulation.MapEvent, outcome);
             mapEventLogger.DebugMapEvent(simulation.MapEvent, "Battle simulation cancelled by initiating client");
         }, context: nameof(Handle_NetworkCancelBattleSimulation));
@@ -1027,13 +1026,18 @@ internal class BattleSimulationRunHandler : IHandler
         if (sim.MapEvent.IsFinalized)
             return;
 
-        foreach (var side in sim.MapEvent._sides)
+        try
         {
-            sim.MapEvent.CommitXpGains();
-            side.EndSimulation();
+            foreach (var side in sim.MapEvent._sides)
+            {
+                sim.MapEvent.CommitXpGains();
+                side.EndSimulation();
+            }
         }
-
-        sim.MapEvent.BattleObserver = sim.PreviousObserver;
+        finally
+        {
+            sim.MapEvent.BattleObserver = sim.PreviousObserver;
+        }
     }
 
     private bool TryResolveCharacterObject(string objectId, bool isHero, out CharacterObject characterObject)

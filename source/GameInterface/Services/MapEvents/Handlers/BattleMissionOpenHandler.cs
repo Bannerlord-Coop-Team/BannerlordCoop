@@ -162,7 +162,7 @@ internal class BattleMissionOpenHandler : IHandler
         }
 
         LogAttackMissionLifecycle("opening", sequence, message.MapEventId);
-        var mission = OpenMission(nameof(NetworkStartAttackMission), message.MapEventId, battle,
+        var mission = OpenMission(nameof(NetworkStartAttackMission), message.MapEventId, message.ReservationId, battle,
             () => LaunchAttackMission(message, battle, navalLauncher));
         if (mission == null)
             return false;
@@ -230,7 +230,7 @@ internal class BattleMissionOpenHandler : IHandler
                 battle.Component.MapEventSettlement = settlement;
         }
 
-        return OpenMission(nameof(NetworkStartSiegeMission), message.MapEventId, battle,
+        return OpenMission(nameof(NetworkStartSiegeMission), message.MapEventId, message.ReservationId, battle,
             () => LaunchSiegeMission(message, settlement)) != null;
     }
 
@@ -279,7 +279,7 @@ internal class BattleMissionOpenHandler : IHandler
 
     /// <summary>The part every battle kind shares: the player's encounter, the spawn gate and the launch. Null when the
     /// launch opened no mission.</summary>
-    private Mission OpenMission(string messageName, string mapEventId, MapEvent battle, Func<Mission> launch)
+    private Mission OpenMission(string messageName, string mapEventId, Guid reservationId, MapEvent battle, Func<Mission> launch)
     {
         playerEncounterInterface.InitializePlayerEncounter(battle);
 
@@ -294,9 +294,11 @@ internal class BattleMissionOpenHandler : IHandler
                 Logger.Information("[BattleSync] Engaged spawn gate for {Message}: mapEvent={MapEventId}", messageName, mapEventId);
             }
 
+            // The launch announces the entry, so what it names has to be known before.
+            messageBroker.Publish(this, new BattleMissionOpening(reservationId));
             mission = launch();
             if (mission == null)
-                Logger.Error("[BattleSync] {Message} opened no mission for map event {MapEventId}: its launcher is missing or refused", messageName, mapEventId);
+                Logger.Warning("[BattleSync] {Message} opened no mission for map event {MapEventId}: its launcher is missing or refused, or the raid is over", messageName, mapEventId);
             return mission;
         }
         finally

@@ -135,7 +135,7 @@ public class ServerBattleJoinHandler : IHandler
     {
         var entry = payload.What;
         // In calls of their own, so an error in either doesn't stop the other.
-        RunSerialized(() => joinLedger.RemoveEnteredJoins(entry.InstanceId, entry.ControllerId));
+        RunSerialized(() => joinLedger.RemoveEnteredJoins(entry.InstanceId, entry.ControllerId, entry.StartReservationId));
         RunSerialized(() => ClaimMissionForEntrant(entry));
     }
 

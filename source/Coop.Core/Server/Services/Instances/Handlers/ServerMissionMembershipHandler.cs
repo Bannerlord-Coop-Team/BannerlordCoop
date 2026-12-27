@@ -130,8 +130,8 @@ public class ServerMissionMembershipHandler : IHandler
                         PublishDeparture(departure, wasRetreat: true);
 
                     // A replacement peer must report battle completion again even though membership is preserved.
-                    messageBroker.Publish(this,
-                        new MissionMemberEntered(result.ControllerId, result.InstanceId, result.IsFirstMember));
+                    messageBroker.Publish(this, new MissionMemberEntered(
+                        result.ControllerId, result.InstanceId, result.IsFirstMember, message.StartReservationId));
                 }
             }
 

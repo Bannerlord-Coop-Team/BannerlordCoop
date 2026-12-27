@@ -1,5 +1,6 @@
 using Coop.Api.Messaging;
 using ProtoBuf;
+using System;
 
 namespace Missions.Messages;
 
@@ -16,6 +17,10 @@ namespace Missions.Messages;
 /// <see cref="Generation"/> is the client's mission generation for this entry, echoed in the server's relay entry barrier
 /// so the client can ignore a barrier that marks an earlier visit.
 /// </para>
+/// <para>
+/// <see cref="StartReservationId"/> names the battle start this entry comes from. It is empty where no start names one: in
+/// locations, tournaments and naval raids.
+/// </para>
 /// </summary>
 [ProtoContract]
 public readonly struct NetworkMissionEntered : IEvent
@@ -29,11 +34,15 @@ public readonly struct NetworkMissionEntered : IEvent
     [ProtoMember(3)]
     public readonly int Generation;
 
-    // Names the entering controller, the instance and the client's mission generation for this entry.
-    public NetworkMissionEntered(string controllerId, string instanceId, int generation)
+    [ProtoMember(4)]
+    public readonly Guid StartReservationId;
+
+    // Names the entering controller, the instance, the client's mission generation and the start for this entry.
+    public NetworkMissionEntered(string controllerId, string instanceId, int generation, Guid startReservationId = default)
     {
         ControllerId = controllerId;
         InstanceId = instanceId;
         Generation = generation;
+        StartReservationId = startReservationId;
     }
 }

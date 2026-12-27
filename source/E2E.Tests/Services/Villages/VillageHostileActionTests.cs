@@ -5220,64 +5220,6 @@ public class VillageHostileActionTests : MapEventTestBase
         Server.Call(() => Assert.False(ServerBattleModeArbiter.IsClaimed(hostileAction.MapEventId)));
     }
 
-    /// <summary>
-    /// BR-003: the accept of a player's first simulation comes too late, after a joiner ended that simulation and left again
-    /// and the player started a second one. Giving the first one up must not stop the second.
-    /// </summary>
-    [Fact]
-    [Trait("Requirement", "BR-003")]
-    public void HostileAction_LateAcceptOfAnEndedSimulation_KeepsThePlayersNextSimulation()
-    {
-        var pacer = Clients.First();
-        var joiner = Clients.Skip(1).First();
-        var hostileAction = CreateHostileActionWithOnePlayerParty(VillageHostileAction.ForceSupplies);
-        var (_, joinerMobilePartyId) = CreatePlayerHeroParty("PlayerTwo");
-        var joinerPartyId = GetPartyBaseId(joinerMobilePartyId);
-        TestEnvironment.ConnectRegisteredPlayer(pacer, "PlayerOne");
-        TestEnvironment.ConnectRegisteredPlayer(joiner, "PlayerTwo");
-        var router = Server.Resolve<TestNetworkRouter>();
-
-        try
-        {
-            router.PauseLink(Server.NetPeer, pacer.NetPeer);
-            pacer.Call(() =>
-            {
-                var coordinator = pacer.Resolve<BattleStartCoordinator>();
-                coordinator.ReplyTimeout = TimeSpan.Zero;
-                Assert.False(coordinator.RequestBlocking(
-                    BattleStartMode.Simulation, hostileAction.MapEventId, hostileAction.AttackerMobilePartyId));
-            }, MapEventDisabledMethods);
-
-            joiner.Call(() => joiner.Resolve<INetwork>().SendAll(new NetworkRequestJoinBattle(
-                Guid.NewGuid().ToString(), hostileAction.MapEventId, joinerPartyId, BattleSideEnum.Attacker)),
-                MapEventDisabledMethods);
-            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleSimulationCancelled>());
-            joiner.Call(() => joiner.Resolve<INetwork>().SendAll(new NetworkRequestLeaveBattle(joinerPartyId)),
-                MapEventDisabledMethods);
-            StartBattleSimulation(pacer, hostileAction);
-            Server.NetworkSentMessages.Clear();
-
-            pacer.Call(() =>
-            {
-                router.ResumeLink(Server.NetPeer, pacer.NetPeer);
-                router.DrainReady();
-            }, MapEventDisabledMethods);
-
-            Assert.NotNull(Assert.Single(pacer.NetworkSentMessages.GetMessages<NetworkCancelBattleSimulation>()).LateStartRequestId);
-            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkBattleSimulationCancelled>());
-            Server.Call(() =>
-            {
-                Assert.True(ServerBattleModeArbiter.IsClaimed(hostileAction.MapEventId));
-                Assert.IsType<ForwardingBattleObserver>(
-                    Server.GetRegisteredObject<MapEvent>(hostileAction.MapEventId).BattleObserver);
-            });
-        }
-        finally
-        {
-            Server.Call(() => ServerBattleModeArbiter.Release(hostileAction.MapEventId));
-        }
-    }
-
     [Fact]
     public void MultiPlayerRaid_BattleSimulationJoinerRetreat_RemovesOnlyJoinerAndKeepsEvent()
     {

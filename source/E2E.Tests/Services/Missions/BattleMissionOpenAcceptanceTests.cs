@@ -1,11 +1,9 @@
-﻿using Autofac;
-using Common.Network;
+﻿using Common.Network;
 using Common.Util;
 using Coop.Api.Messaging;
 using Coop.Core.Server.Services.Instances.Handlers;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
-using GameInterface;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Interfaces;
@@ -14,8 +12,8 @@ using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Tests.Utils;
 using HarmonyLib;
 using Missions.Messages;
+using Missions.Services.Network;
 using Moq;
-using System.Collections.Concurrent;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.Map;
@@ -52,13 +50,14 @@ public class BattleMissionOpenAcceptanceTests : MissionTestEnvironment
         Missing,
     }
 
-    private readonly StandInLaunchers launchers;
+    private readonly StandInLaunchers launchers = new();
     private readonly EnvironmentInstance[] clients;
     private readonly TestNetworkRouter router;
 
     // Each client is its own game, but the open mission is one static for the whole test process.
     private readonly MissionState?[] openMissions = new MissionState?[Controllers.Length];
     private readonly bool[] isWounded = new bool[Controllers.Length];
+    private readonly bool[] hasNoLauncher = new bool[Controllers.Length];
 
     // The test base drops the clients' open handlers, and here they do the work.
     private readonly List<BattleMissionOpenHandler> openHandlers = new();
@@ -67,12 +66,8 @@ public class BattleMissionOpenAcceptanceTests : MissionTestEnvironment
     private string[] partyIds = null!;
     private string[] heroIds = null!;
 
-    public BattleMissionOpenAcceptanceTests(ITestOutputHelper output) : this(output, new StandInLaunchers()) { }
-
-    private BattleMissionOpenAcceptanceTests(ITestOutputHelper output, StandInLaunchers launchers)
-        : base(output, Controllers.Length, launchers.Register)
+    public BattleMissionOpenAcceptanceTests(ITestOutputHelper output) : base(output, Controllers.Length)
     {
-        this.launchers = launchers;
         clients = Clients.ToArray();
         router = Server.Resolve<TestNetworkRouter>();
     }
@@ -118,8 +113,7 @@ public class BattleMissionOpenAcceptanceTests : MissionTestEnvironment
     public void PlayerWhoseMissionDoesNotOpen_CanSendTroopsOnceTheOthersAreOut(bool isSiege, LauncherFault fault)
     {
         SetupBattle(isSiege);
-        if (fault == LauncherFault.Missing)
-            HideLauncher(clients[Third], isSiege ? typeof(ICoopSiegeBattleLauncher) : typeof(ICoopFieldBattleLauncher));
+        hasNoLauncher[Third] = fault == LauncherFault.Missing;
 
         Attack(First);
         ReceiveStart(First);
@@ -231,16 +225,57 @@ public class BattleMissionOpenAcceptanceTests : MissionTestEnvironment
         Assert.True(SendTroops(First), "nobody is in the mission or loads into it");
     }
 
+    /// <summary>The same slow game, but it does get in from the start the server gave up on. That entry must not count for the
+    /// new start either, which is still on its way.</summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    [Trait("Requirement", "BR-017")]
+    public void LateEntryFromAnEndedStart_KeepsSendTroopsLockedWhileTheNewStartIsOnItsWay()
+    {
+        SetupBattle(isSiege: false);
+        SetLoadingTimeout(TimeSpan.Zero);
+        Attack(First);
+        ReceiveStart(First);
+        ReceiveStart(Enemy);
+        ReceiveStart(Third);
+        Assert.NotNull(openMissions[Third]);
+        Enter(First);
+        Enter(Enemy);
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()));
+        SetLoadingTimeout(TimeSpan.FromMinutes(2));
+        Leave(Enemy);
+
+        Attack(Enemy);
+        Enter(Third);
+        ReceiveStart(First);
+        ReceiveStart(Enemy);
+        Enter(Enemy);
+        Leave(Third);
+        Leave(First);
+        Leave(Enemy);
+        Assert.False(SendTroops(First), "the second start still sends the third player into the mission");
+
+        ReceiveStart(Third);
+        Assert.NotNull(openMissions[Third]);
+        Enter(Third);
+        Leave(Third);
+        Assert.True(SendTroops(First), "nobody is in the mission or loads into it");
+    }
+
     private void SetupBattle(bool isSiege)
     {
         (mapEventId, partyIds, heroIds) = SetupCoopBattleWithHeroes(Controllers);
         PreparePlayersForMissionStart(Controllers, partyIds);
-        foreach (var client in clients)
+        for (int i = 0; i < clients.Length; i++)
+        {
+            int player = i;
+            var client = clients[player];
             client.Call(() => openHandlers.Add(new BattleMissionOpenHandler(
                 client.Resolve<IMessageBroker>(), client.ObjectManager, client.Resolve<INetwork>(),
                 client.Resolve<IPlayerEncounterInterface>(),
-                getFieldLauncher: () => ContainerProvider.TryResolve(out ICoopFieldBattleLauncher launcher) ? launcher : null,
-                getSiegeLauncher: () => ContainerProvider.TryResolve(out ICoopSiegeBattleLauncher launcher) ? launcher : null)));
+                getFieldLauncher: () => hasNoLauncher[player] ? null : launchers.Field,
+                getSiegeLauncher: () => hasNoLauncher[player] ? null : launchers.Siege)));
+        }
         if (isSiege)
             TurnIntoSiege();
     }
@@ -281,7 +316,7 @@ public class BattleMissionOpenAcceptanceTests : MissionTestEnvironment
     private void ReceiveStartWithAnEmptySide(int player)
     {
         var client = clients[player];
-        var realLauncher = client.Resolve<IEnumerable<ICoopFieldBattleLauncher>>().Single(launcher => !launchers.IsStandIn(launcher));
+        var realLauncher = client.Resolve<ICoopFieldBattleLauncher>();
         var defenders = client.GetRegisteredObject<MapEvent>(mapEventId).DefenderSide._battleParties;
         var parties = defenders.ToArray();
         bool asked = false;
@@ -305,8 +340,10 @@ public class BattleMissionOpenAcceptanceTests : MissionTestEnvironment
         return ObjectHelper.SkipConstructor<Mission>();
     }
 
+    /// <summary>The player's game tells the server that it is in the mission, and names the start it came in from.</summary>
     private void Enter(int player) =>
-        Server.SimulateMessage(clients[player].NetPeer, new NetworkMissionEntered(Controllers[player], mapEventId, 0));
+        Server.SimulateMessage(clients[player].NetPeer, new NetworkMissionEntered(
+            Controllers[player], mapEventId, 0, clients[player].Resolve<IMissionContext>().StartReservationId));
 
     private void Leave(int player)
     {
@@ -375,17 +412,6 @@ public class BattleMissionOpenAcceptanceTests : MissionTestEnvironment
         }
     }
 
-    // The container answers that the launcher isn't there, as in a game without the coop battle code.
-    private static void HideLauncher(EnvironmentInstance client, Type launcher)
-    {
-        client.Call(() =>
-        {
-            var scope = AccessTools.Field(typeof(ContainerProvider), "_active").GetValue(null)!;
-            var resolved = (ConcurrentDictionary<Type, object>)AccessTools.Property(scope.GetType(), "Resolved").GetValue(scope)!;
-            resolved[launcher] = AccessTools.Field(scope.GetType(), "NotRegistered").GetValue(null)!;
-        });
-    }
-
     // Vanilla's siege constructors need a full campaign, so wire only what the server reads to send the siege start.
     private void TurnIntoSiege()
     {
@@ -432,10 +458,14 @@ public class BattleMissionOpenAcceptanceTests : MissionTestEnvironment
         }
     }
 
+    // They only ask Open for a mission. The real launchers build one in the engine.
     private sealed class StandInLaunchers
     {
         private readonly Mock<ICoopFieldBattleLauncher> field = new();
         private readonly Mock<ICoopSiegeBattleLauncher> siege = new();
+
+        public ICoopFieldBattleLauncher Field => field.Object;
+        public ICoopSiegeBattleLauncher Siege => siege.Object;
 
         /// <summary>What the launcher of the game that gets a start does.</summary>
         public Func<MissionInitializerRecord, Mission?> Open { get; set; } = _ => null;
@@ -449,13 +479,5 @@ public class BattleMissionOpenAcceptanceTests : MissionTestEnvironment
                 .Returns((MissionInitializerRecord record, float[] _, List<MissionSiegeWeapon> _, List<MissionSiegeWeapon> _,
                     bool _) => Open(record)!);
         }
-
-        public void Register(ContainerBuilder builder)
-        {
-            builder.RegisterInstance(field.Object).As<ICoopFieldBattleLauncher>();
-            builder.RegisterInstance(siege.Object).As<ICoopSiegeBattleLauncher>();
-        }
-
-        public bool IsStandIn(ICoopFieldBattleLauncher launcher) => ReferenceEquals(launcher, field.Object);
     }
 }

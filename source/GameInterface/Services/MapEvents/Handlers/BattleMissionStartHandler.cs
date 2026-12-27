@@ -26,13 +26,8 @@ using TaleWorlds.Core;
 
 namespace GameInterface.Services.MapEvents.Handlers;
 
-/// <summary>
-/// [Server] Owns the live battle-mission start flow (split out of <see cref="BattleHandler"/>). It answers the
-/// mission-mode <see cref="NetworkBattleStartRequest"/>: gate it against <see cref="ServerBattleModeArbiter"/>, apply
-/// the attack's hostile consequences, make the sides mission-ready, reply, send the mission start to participants
-/// (<see cref="NetworkStartAttackMission"/>), and claim the mission mode on every client
-/// (<see cref="NetworkBattleModeSet"/>). <see cref="BattleMissionOpenHandler"/> opens the mission on each client.
-/// </summary>
+/// <summary>[Server] Accepts or refuses a mission-mode <see cref="NetworkBattleStartRequest"/> and sends an accepted start to
+/// the players of the battle. <see cref="BattleMissionOpenHandler"/> opens the mission on each client.</summary>
 internal class BattleMissionStartHandler : IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<BattleMissionStartHandler>();
@@ -391,7 +386,7 @@ internal class BattleMissionStartHandler : IHandler
     {
         NetworkStartSiegeMission siege => siege with { ReservationId = reservationId },
         NetworkStartAttackMission attack => attack with { ReservationId = reservationId },
-        _ => start,
+        _ => throw new ArgumentOutOfRangeException(nameof(start), start, "This start can't name a join"),
     };
 
     private sealed class MissionParticipant

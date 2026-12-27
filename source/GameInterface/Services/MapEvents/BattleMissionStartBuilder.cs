@@ -107,9 +107,12 @@ internal class BattleMissionStartBuilder : IBattleMissionStartBuilder
 
     // Vanilla flips Siege and SiegeOutside as defenders outside the walls join or leave, so a late
     // joiner gets the mission kind the battle opened with instead of re-reading the live type.
-    private bool StartsSiegeMission(string mapEventId, MapEvent mapEvent) =>
-        siegeMissionSnapshots.ContainsKey(mapEventId) ||
-        (!mapEventMissionInitializers.ContainsKey(mapEventId) && (mapEvent.IsSiegeAssault || mapEvent.IsSiegeAmbush));
+    private bool StartsSiegeMission(string mapEventId, MapEvent mapEvent)
+    {
+        if (siegeMissionSnapshots.ContainsKey(mapEventId)) return true;
+        if (mapEventMissionInitializers.ContainsKey(mapEventId)) return false;
+        return mapEvent.IsSiegeAssault || mapEvent.IsSiegeAmbush;
+    }
 
     private NetworkStartSiegeMission CreateSiegeStart(BattleMissionStartRequest request, bool isNewMissionClaim)
     {

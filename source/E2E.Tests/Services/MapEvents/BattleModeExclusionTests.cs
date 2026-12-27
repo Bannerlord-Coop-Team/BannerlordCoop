@@ -213,9 +213,9 @@ public class BattleModeExclusionTests : MapEventTestBase
         }
     }
 
-    /// <summary>BR-003: a simulation accepted after its player stopped waiting has nobody to drive it, so it is given up. The
-    /// player leads the side and stays in the battle, and "Send Troops" works again. No round was played, so an earlier
-    /// retreat still counts.</summary>
+    /// <summary>BR-003: a simulation whose player stopped waiting for its accept has nobody to drive it, so it is given up at
+    /// once, however late that accept is. The player leads the side and stays in the battle, and "Send Troops" works again. No
+    /// round was played, so an earlier retreat still counts.</summary>
     [Fact]
     [Trait("Requirement", "BR-003")]
     public void SimulationAcceptedAfterItsPlayerStoppedWaiting_IsCancelledAndTheBattleGoesOn()
@@ -241,12 +241,7 @@ public class BattleModeExclusionTests : MapEventTestBase
             }, MapEventDisabledMethods);
             Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
 
-            client.Call(() =>
-            {
-                router.ResumeLink(Server.NetPeer, client.NetPeer);
-                router.DrainReady();
-            }, MapEventDisabledMethods);
-
+            // The accept is still on its way.
             Server.Call(() =>
             {
                 Assert.False(ServerBattleModeArbiter.IsClaimed(ctx.MapEventId));
@@ -254,8 +249,14 @@ public class BattleModeExclusionTests : MapEventTestBase
                 var attackerParty = Server.GetRegisteredObject<MobileParty>(ctx.AttackerPartyId);
                 Assert.Same(mapEvent, attackerParty.MapEvent);
                 Assert.True(Server.Resolve<IRetreatedMapEventPartyTracker>().IsRetreated(mapEvent, attackerParty.Party));
-                StartAcceptedSimulation(client, ctx);
             }, MapEventDisabledMethods);
+
+            client.Call(() =>
+            {
+                router.ResumeLink(Server.NetPeer, client.NetPeer);
+                router.DrainReady();
+            }, MapEventDisabledMethods);
+            Server.Call(() => StartAcceptedSimulation(client, ctx), MapEventDisabledMethods);
         }
         finally
         {

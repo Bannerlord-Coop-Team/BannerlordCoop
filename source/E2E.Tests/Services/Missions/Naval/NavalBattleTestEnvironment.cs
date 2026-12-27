@@ -514,6 +514,8 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
 
         public int Generation { get; private set; }
 
+        public Guid StartReservationId => Guid.Empty;
+
         public void Enter(string controllerId) => members.Add(controllerId);
 
         /// <summary>Takes a member out of this client's view without a departure, as before the server told a joiner of it.</summary>

@@ -11,7 +11,7 @@ public class BattleSimulationCancellationSerializationTest
     [Fact]
     public void NetworkCancelBattleSimulation_RoundTrips()
     {
-        var original = new NetworkCancelBattleSimulation("mapEvent_1", "request_1");
+        var original = new NetworkCancelBattleSimulation("mapEvent_1", startTimedOut: true);
 
         using var stream = new MemoryStream();
         Serializer.Serialize(stream, original);
@@ -20,7 +20,7 @@ public class BattleSimulationCancellationSerializationTest
         var copy = Serializer.Deserialize<NetworkCancelBattleSimulation>(stream);
 
         Assert.Equal(original.MapEventId, copy.MapEventId);
-        Assert.Equal(original.LateStartRequestId, copy.LateStartRequestId);
+        Assert.True(copy.StartTimedOut);
     }
 
     [Fact]

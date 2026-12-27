@@ -65,82 +65,55 @@ internal class BattleStartCoordinator : IHandler
     public bool RequestBlocking(BattleStartMode mode, string mapEventId, string attackerPartyId)
     {
         var requestId = Guid.NewGuid().ToString();
-        var pending = new PendingRequest(mode, mapEventId);
+        var pending = new PendingRequest();
         pendingRequests[requestId] = pending;
 
-        var deadline = DateTime.UtcNow + ReplyTimeout;
-
-        // On a client, SendAll targets the server (its only connected peer).
-        network.SendAll(new NetworkBattleStartRequest(requestId, (int)mode, mapEventId, attackerPartyId));
-
-        // A reply can also land right after the last look at it; that one counts.
-        if (!GameThread.WaitWhilePumping(() => pending.Completed.IsSet, deadline) && pending.TryGiveUp())
+        try
         {
-            // A simulation stays pending, so its late reply is still recognized. A mission needs nothing then, because the
-            // server's start message opens it and a naval raid has already told the server that it won't open.
-            if (mode != BattleStartMode.Simulation)
-                pendingRequests.TryRemove(requestId, out _);
+            var deadline = DateTime.UtcNow + ReplyTimeout;
+
+            // On a client, SendAll targets the server (its only connected peer).
+            network.SendAll(new NetworkBattleStartRequest(requestId, (int)mode, mapEventId, attackerPartyId));
+
+            if (GameThread.WaitWhilePumping(() => pending.Completed.IsSet, deadline))
+                return pending.Accepted;
+
+            // Whoever takes the request out decides: a reply that did so just now still counts.
+            if (!pendingRequests.TryRemove(requestId, out _))
+            {
+                pending.Completed.Wait();
+                return pending.Accepted;
+            }
 
             Logger.Error("Timed out waiting for the server to accept the {Mode} battle start. MapEventId={MapEventId}", mode, mapEventId);
+
+            // The server may still accept a simulation, which would wait for rounds from a window that never opens. Messages
+            // keep their order, so this ends that simulation and never the player's next one. A mission needs nothing here: the
+            // server's start message opens it, and a naval raid tells the server itself that it won't open.
+            if (mode == BattleStartMode.Simulation)
+                network.SendAll(new NetworkCancelBattleSimulation(mapEventId, startTimedOut: true));
+
             return false;
         }
-
-        return pending.Accepted;
+        finally
+        {
+            pendingRequests.TryRemove(requestId, out _);
+        }
     }
 
     /// <summary>[Server -&gt; Client] A mode handler answered; complete the matching blocking request.</summary>
     private void Handle_NetworkBattleStartReply(MessagePayload<NetworkBattleStartReply> payload)
     {
-        var accepted = payload.What.Accepted;
-        if (!pendingRequests.TryRemove(payload.What.RequestId, out var pending) || pending.TryAnswer(accepted))
-            return;
-
-        // Too late: the simulation waits for this client's rounds, but its window never opened.
-        if (accepted && pending.Mode == BattleStartMode.Simulation)
+        if (pendingRequests.TryRemove(payload.What.RequestId, out var pending))
         {
-            Logger.Warning("The server accepted the battle simulation after this client stopped waiting; cancelling it. MapEventId={MapEventId}",
-                pending.MapEventId);
-            network.SendAll(new NetworkCancelBattleSimulation(pending.MapEventId, payload.What.RequestId));
+            pending.Accepted = payload.What.Accepted;
+            pending.Completed.Set();
         }
     }
 
-    // The reply comes in on the network thread while the game thread waits or gives up, so exactly one of them wins.
     private sealed class PendingRequest
     {
-        private readonly object gate = new();
-        private bool gaveUp;
-
-        public BattleStartMode Mode { get; }
-        public string MapEventId { get; }
         public ManualResetEventSlim Completed { get; } = new(false);
-        public bool Accepted { get; private set; }
-
-        public PendingRequest(BattleStartMode mode, string mapEventId)
-        {
-            Mode = mode;
-            MapEventId = mapEventId;
-        }
-
-        public bool TryAnswer(bool accepted)
-        {
-            lock (gate)
-            {
-                if (gaveUp)
-                    return false;
-
-                Accepted = accepted;
-                Completed.Set();
-                return true;
-            }
-        }
-
-        public bool TryGiveUp()
-        {
-            lock (gate)
-            {
-                gaveUp = !Completed.IsSet;
-                return gaveUp;
-            }
-        }
+        public bool Accepted { get; set; }
     }
 }

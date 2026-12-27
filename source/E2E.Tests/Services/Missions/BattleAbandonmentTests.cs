@@ -20,6 +20,7 @@ using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
+using HarmonyLib;
 using LiteNetLib;
 using Missions.Messages;
 using Moq;
@@ -439,7 +440,8 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         ServerBattleModeArbiter.Release(mapEventId);
     }
 
-    /// <summary>#2987: a simulation start that fails after it took the battle hands it on like a stopped simulation does.</summary>
+    /// <summary>#2987: a simulation start that fails after it took the battle hands it on like a stopped simulation does, and
+    /// leaves no observer on it, which would send the next joiner into a simulation.</summary>
     [Theory]
     [InlineData(true, BattleStartMode.Mission)]
     [InlineData(false, BattleStartMode.Unclaimed)]
@@ -453,21 +455,31 @@ public class BattleAbandonmentTests : MissionTestEnvironment
             var playerManager = Server.Resolve<IPlayerManager>();
             playerManager.BindRegisteredPeer("ctrl-A", clients[0].NetPeer);
             playerManager.BindRegisteredPeer("ctrl-B", clients[1].NetPeer);
-            Assert.True(playerManager.TryGetPlayer("ctrl-A", out var player));
-            // The start looks up its hero after it claimed the battle.
-            Assert.True(Server.ObjectManager.Remove(Server.GetRegisteredObject<Hero>(player.HeroId)));
             // Set by hand, because a normal entry claims the battle in the same step and refuses the simulation.
             if (teammateIsInTheMission)
                 Assert.True(Server.Resolve<IMissionManager>().TryEnterMission(clients[1].NetPeer, "ctrl-B", mapEventId, out _));
         });
         Server.NetworkSentMessages.Clear();
 
-        Assert.False(RequestSimulation(clients[0], mapEventId, partyIds[0]));
+        var harmony = new Harmony($"{nameof(BattleAbandonmentTests)}.{Guid.NewGuid():N}");
+        var setup = AccessTools.Method(typeof(MapEvent), nameof(MapEvent.SimulateBattleSetup));
+        harmony.Patch(setup, prefix: new HarmonyMethod(typeof(BattleAbandonmentTests), nameof(FailSimulationSetup)));
+        try
+        {
+            Assert.False(RequestSimulation(clients[0], mapEventId, partyIds[0]));
+        }
+        finally
+        {
+            harmony.Unpatch(setup, HarmonyPatchType.Prefix, harmony.Id);
+        }
 
         Assert.Equal((int)expected, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>()).Mode);
         Assert.Equal(teammateIsInTheMission, ServerBattleModeArbiter.IsMissionClaimed(mapEventId));
+        Server.Call(() => Assert.Null(Server.GetRegisteredObject<MapEvent>(mapEventId).BattleObserver));
         ServerBattleModeArbiter.Release(mapEventId);
     }
+
+    private static void FailSimulationSetup() => throw new InvalidOperationException("no simulation");
 
     /// <summary>
     /// #2987: when none of the players the server sent into the mission can open it, nobody is left to leave it, so the

@@ -1,8 +1,8 @@
 ﻿using Common;
-using Common.Messaging;
 using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
+using Coop.Core.Server.Services.Instances;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Interfaces;
@@ -91,34 +91,34 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
     [Fact]
     public void AttackMissionStart_NewMissionReachingNobody_GivesItsClaimBack()
     {
-        using var broker = new MessageBroker();
-        using var handler = CreateStartReachingNobody(broker, out var mapEventId, out var partyIds);
+        using var handler = CreateStartReachingNobody(out var mapEventId, out var partyIds);
 
-        Assert.Empty(RequestAttack(broker, Clients.First().NetPeer, mapEventId, partyIds[0], accepted: false));
+        Assert.Empty(RequestAttack(Clients.First().NetPeer, mapEventId, partyIds[0], accepted: false));
 
         Assert.False(ServerBattleModeArbiter.IsClaimed(mapEventId));
         AssertModeSet(mapEventId, BattleStartMode.Unclaimed);
-        AssertNextStartNamesItsRequester(broker, mapEventId, partyIds[1]);
+        AssertNextStartNamesItsRequester(mapEventId, partyIds[1]);
     }
 
     // A mission that is already open keeps its claim when a later start reaches nobody.
     [Fact]
     public void AttackMissionStart_OpenMissionReachingNobody_KeepsItsClaim()
     {
-        using var broker = new MessageBroker();
-        using var handler = CreateStartReachingNobody(broker, out var mapEventId, out var partyIds);
+        using var handler = CreateStartReachingNobody(out var mapEventId, out var partyIds);
         Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId));
+        Server.Call(() => Assert.True(Server.Resolve<IMissionManager>().TryEnterMission(
+            Clients.Last().NetPeer, "SecondAttacker", mapEventId, out _)));
 
-        Assert.Empty(RequestAttack(broker, Clients.First().NetPeer, mapEventId, partyIds[0], accepted: true));
+        Assert.Empty(RequestAttack(Clients.First().NetPeer, mapEventId, partyIds[0]));
 
         Assert.True(ServerBattleModeArbiter.IsMissionClaimed(mapEventId));
         AssertModeSet(mapEventId, BattleStartMode.Mission);
-        AssertNextStartNamesItsRequester(broker, mapEventId, partyIds[1]);
+        AssertNextStartNamesItsRequester(mapEventId, partyIds[1]);
     }
 
-    // Two players and a start handler on a broker of its own. The first player's connection drops while their start is
+    // Two players and a start handler in place of the server's own. The first player's connection drops while their start is
     // prepared, so that start reaches nobody.
-    private BattleMissionStartHandler CreateStartReachingNobody(IMessageBroker broker, out string mapEventId, out string[] partyIds)
+    private BattleMissionStartHandler CreateStartReachingNobody(out string mapEventId, out string[] partyIds)
     {
         var firstClient = Clients.First();
         var (firstHeroId, firstPartyId) = CreatePlayerHeroParty("FirstAttacker");
@@ -138,8 +138,9 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 .Callback(() => playerManager.ClearPeer(firstClient.NetPeer));
         });
 
-        var handler = new BattleMissionStartHandler(broker, Server.ObjectManager, playerManager,
-            Server.Resolve<INetwork>(), Server.Resolve<IBattleMissionClaim>(), new BattleJoinReservations(broker),
+        Server.Resolve<BattleMissionStartHandler>().Dispose();
+        var handler = new BattleMissionStartHandler(Server.Resolve<IMessageBroker>(), Server.ObjectManager, playerManager,
+            Server.Resolve<INetwork>(), Server.Resolve<IBattleMissionClaim>(), Server.Resolve<IBattleJoinReservations>(),
             Server.Resolve<IMapEventLogger>(),
             Server.Resolve<IBattleMissionStartBuilder>(),
             reserveBuilder.Object, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
@@ -157,21 +158,11 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
     }
 
     // The first start that reaches a player names its requester.
-    private void AssertNextStartNamesItsRequester(IMessageBroker broker, string mapEventId, string partyId)
+    private void AssertNextStartNamesItsRequester(string mapEventId, string partyId)
     {
         JoinServerPartyToSide(mapEventId, partyId, BattleSideEnum.Attacker);
-        var start = Assert.Single(RequestAttack(broker, Clients.Last().NetPeer, mapEventId, partyId, accepted: true));
+        var start = Assert.Single(RequestAttack(Clients.Last().NetPeer, mapEventId, partyId));
         Assert.Equal(partyId, start.InitiatingPartyId);
-    }
-
-    private NetworkStartAttackMission[] RequestAttack(IMessageBroker broker, NetPeer peer, string mapEventId, string partyId,
-        bool accepted)
-    {
-        Server.NetworkSentMessages.Clear();
-        Server.Call(() => broker.Publish(peer, new NetworkBattleStartRequest(
-            Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, mapEventId, partyId)), MapEventDisabledMethods);
-        Assert.Equal(accepted, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
-        return Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().ToArray();
     }
 
     // A connection the player has replaced still resolves to them, but no longer speaks for them.
