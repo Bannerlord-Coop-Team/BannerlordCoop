@@ -4,6 +4,7 @@ using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.MapEventParties.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.ObjectManager;
 using Serilog;
 using System;
@@ -22,12 +23,15 @@ internal class MapEventPartyHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
+    private readonly IPracticeMissionTracker practiceMissionTracker;
 
-    public MapEventPartyHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager)
+    public MapEventPartyHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager,
+        IPracticeMissionTracker practiceMissionTracker)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
+        this.practiceMissionTracker = practiceMissionTracker;
 
         messageBroker.Subscribe<OnTroopKilledAttempted>(Handle_OnTroopKilledAttempted);
         messageBroker.Subscribe<NetworkTroopKilled>(Handle_NetworkTroopKilled);
@@ -228,6 +232,9 @@ internal class MapEventPartyHandler : IHandler
         var obj = payload.What;
 
         if (ModInformation.IsServer) return;
+
+        // A practice hit earns nothing, and the server can't tell once the attacker's party has left the battle.
+        if (practiceMissionTracker.IsInPracticeMission) return;
 
         if (!objectManager.TryGetIdWithLogging(obj.MapEventParty, out var mapEventPartyId))
             return;
