@@ -222,24 +222,6 @@ public partial class PracticeBattleTests : MapEventTestBase
         Assert.Equal(0, CommitsOf(practice));
     }
 
-    private MapEventContext CreateBattleOfConnectedPlayer(EnvironmentInstance client, string controllerId)
-    {
-        var (_, partyId) = CreatePlayerHeroParty(controllerId);
-        TestEnvironment.ConnectRegisteredPlayer(client, controllerId);
-        return CreateServerMapEvent(attackerId: partyId);
-    }
-
-    private static Agent SpawnTroop(MockMission mission, CharacterObject troop)
-    {
-        var agent = mission.SpawnAgent(new AgentBuildData(troop).Controller(AgentControllerType.AI));
-        // Patched code runs as Harmony's replacement, which can inline Agent getters past the fixture shims, so the agent's
-        // own fields carry its character and flags, and an empty component list stands for no owner party.
-        Assert.True(AgentMirror.TryGet(agent, out var mirror));
-        NativeAgentFields.Back(agent, mirror);
-        AccessTools.Field(typeof(Agent), "_components").SetValue(agent, new TaleWorlds.Library.MBList<AgentComponent>());
-        return agent;
-    }
-
     [Fact]
     public void SimulationRequest_FromPracticeBattleParticipant_IsRejectedBeforeAnyClaim()
     {
@@ -270,6 +252,24 @@ public partial class PracticeBattleTests : MapEventTestBase
         // The same request from a participant of an ordinary battle is accepted.
         Server.Call(() => StartAcceptedSimulation(ordinaryRequester, ordinary));
         Server.Call(() => ServerBattleModeArbiter.Release(ordinary.MapEventId));
+    }
+
+    private MapEventContext CreateBattleOfConnectedPlayer(EnvironmentInstance client, string controllerId)
+    {
+        var (_, partyId) = CreatePlayerHeroParty(controllerId);
+        TestEnvironment.ConnectRegisteredPlayer(client, controllerId);
+        return CreateServerMapEvent(attackerId: partyId);
+    }
+
+    private static Agent SpawnTroop(MockMission mission, CharacterObject troop)
+    {
+        var agent = mission.SpawnAgent(new AgentBuildData(troop).Controller(AgentControllerType.AI));
+        // Patched code runs as Harmony's replacement, which can inline Agent getters past the fixture shims, so the agent's
+        // own fields carry its character and flags, and an empty component list stands for no owner party.
+        Assert.True(AgentMirror.TryGet(agent, out var mirror));
+        NativeAgentFields.Back(agent, mirror);
+        AccessTools.Field(typeof(Agent), "_components").SetValue(agent, new TaleWorlds.Library.MBList<AgentComponent>());
+        return agent;
     }
 
     // An upgradeable troop on the server, so the party can keep the XP it gains.

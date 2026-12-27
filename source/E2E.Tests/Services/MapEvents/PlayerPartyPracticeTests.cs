@@ -1,7 +1,4 @@
-﻿using Common.Network;
-using Common.Util;
-using Coop.Api.Messaging;
-using Coop.Core.Server.Services.Stances.Messages;
+﻿using Coop.Core.Server.Services.Stances.Messages;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
@@ -11,7 +8,6 @@ using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
-using GameInterface.Services.MobilePartyAIs.Patches;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using System.Reflection;
@@ -20,7 +16,6 @@ using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Party.PartyComponents;
-using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using Xunit.Abstractions;
 
@@ -286,191 +281,6 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
             Server.GetRegisteredObject<Clan>(clans.InitiatorClanId), Server.GetRegisteredObject<Clan>(clans.ResponderClanId)));
 
     [Fact]
-    public void PracticeBattle_Eligibility_RefusesUnavailableParties()
-    {
-        var (_, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
-        AssignDistinctClans(initiatorPartyId, responderPartyId);
-        var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
-        PracticeBattleRefusal Refusal() => StartRefusal(initiatorPartyId, responderPartyId);
-        void AssertUnavailableWhile(string reason, Action begin, Action end)
-            => AssertRefusedWhile(PracticeBattleRefusal.Unavailable, Refusal, reason, begin, end);
-        Server.Call(() =>
-        {
-            Assert.Equal(PracticeBattleRefusal.None, Refusal());
-            Assert.Equal(PracticeBattleRefusal.Unavailable, StartRefusal(initiatorPartyId, initiatorPartyId));
-            WithModOptions(new ModOptionsData(), () => Assert.Equal(PracticeBattleRefusal.HostOff, Refusal()));
-
-            var initiator = Server.GetRegisteredObject<PartyBase>(initiatorPartyId).MobileParty;
-            var responder = Server.GetRegisteredObject<PartyBase>(responderPartyId).MobileParty;
-            AssertUnavailableWhile("the initiator is protected from attacks",
-                () => DefaultMobilePartyAIModelPatches.PreventAttacksUntil(initiator, responder,
-                    Campaign.Current.MapTimeTracker.Now + CampaignTime.Hours(32)),
-                () => DefaultMobilePartyAIModelPatches.RemoveAttackProtectionsForParty(initiator));
-            AssertUnavailableWhile("the responder is in a settlement",
-                () => responder.CurrentSettlement = Server.GetRegisteredObject<Settlement>(settlementId),
-                () => responder.CurrentSettlement = null);
-            AssertUnavailableWhile("the initiator is at sea",
-                () => { using (new AllowedThread()) initiator.IsCurrentlyAtSea = true; },
-                () => { using (new AllowedThread()) initiator.IsCurrentlyAtSea = false; });
-            foreach (var (party, name) in new[] { (initiator, "initiator"), (responder, "responder") })
-            {
-                WithoutItsHero(party, () => Assert.Equal(PracticeBattleRefusal.Unavailable, Refusal()));
-                AssertUnavailableWhile($"the {name} is wounded",
-                    () => party.LeaderHero.HitPoints = 1,
-                    () => party.LeaderHero.HitPoints = 100);
-            }
-        });
-    }
-
-    [Fact]
-    public void PracticeBattle_Eligibility_RefusesAPartyInASiegeCamp_UntilItLeavesIt()
-    {
-        var (_, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
-        AssignDistinctClans(initiatorPartyId, responderPartyId);
-
-        CreateSyncedSiege(GetMobilePartyId(Server, responderPartyId));
-
-        Server.Call(() =>
-        {
-            Assert.Equal(PracticeBattleRefusal.Unavailable, StartRefusal(initiatorPartyId, responderPartyId));
-            Assert.Equal(PracticeBattleRefusal.Unavailable, StartRefusal(responderPartyId, initiatorPartyId));
-            using (new AllowedThread()) Server.GetRegisteredObject<PartyBase>(responderPartyId).MobileParty._besiegerCamp = null;
-            Assert.Equal(PracticeBattleRefusal.None, StartRefusal(initiatorPartyId, responderPartyId));
-        });
-    }
-
-    [Fact]
-    public void PracticeBattle_Eligibility_RefusesAPartyInAnotherBattle()
-    {
-        var (_, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
-        AssignDistinctClans(initiatorPartyId, responderPartyId);
-        Server.Call(() => Assert.Equal(PracticeBattleRefusal.None, StartRefusal(initiatorPartyId, responderPartyId)));
-
-        CreateServerMapEvent(attackerId: GetMobilePartyId(Server, responderPartyId));
-
-        Server.Call(() => Assert.Equal(PracticeBattleRefusal.Unavailable, StartRefusal(initiatorPartyId, responderPartyId)));
-    }
-
-    // Attached parties fight on their leader's side: none of them may be at war with the other side, or start a battle itself.
-    [Fact]
-    public void PracticeBattle_Eligibility_ChecksTheAttachedPartiesToo()
-    {
-        var (_, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
-        AssignDistinctClans(initiatorPartyId, responderPartyId);
-        var aiMemberId = AttachAiFollower(GetMobilePartyId(Server, responderPartyId));
-        var (_, playerMemberId) = CreatePlayerHeroParty("PracticeArmyMember");
-        FollowLeader(GetMobilePartyId(Server, responderPartyId), playerMemberId);
-        var enemyClanId = TestEnvironment.CreateRegisteredObject<Clan>();
-        PracticeBattleRefusal Refusal() => StartRefusal(initiatorPartyId, responderPartyId);
-        Server.Call(() =>
-        {
-            Assert.Equal(PracticeBattleRefusal.None, Refusal());
-            var aiMember = Server.GetRegisteredObject<MobileParty>(aiMemberId);
-            var playerMember = Server.GetRegisteredObject<MobileParty>(playerMemberId);
-            // An army member starts none itself.
-            Assert.Equal(PracticeBattleRefusal.Unavailable, Server.Resolve<IPracticeBattleRules>()
-                .GetStartRefusal(playerMember.Party, Server.GetRegisteredObject<PartyBase>(initiatorPartyId)));
-
-            var enemyClan = Server.GetRegisteredObject<Clan>(enemyClanId);
-            VillageHostileFactionStanceHelper.ApplyWarStance(enemyClan, Server.GetRegisteredObject<PartyBase>(initiatorPartyId).MapFaction);
-            foreach (var (member, name) in new[] { (aiMember, "AI"), (playerMember, "player") })
-            {
-                var clan = member.ActualClan;
-                void JoinTheEnemy() => member.ActualClan = enemyClan;
-                void LeaveTheEnemy() => member.ActualClan = clan;
-                AssertRefusedWhile(PracticeBattleRefusal.AtWar, Refusal,
-                    $"the responder's {name} member is at war with the initiator", JoinTheEnemy, LeaveTheEnemy);
-                AssertRefusedWhile(PracticeBattleRefusal.AtWar, () => StartRefusal(responderPartyId, initiatorPartyId),
-                    $"the initiator's {name} member is at war with the responder", JoinTheEnemy, LeaveTheEnemy);
-            }
-        }, MapEventDisabledMethods);
-    }
-
-    // Call inside Server.Call.
-    private PracticeBattleRefusal StartRefusal(string initiatorPartyId, string responderPartyId) => Server.Resolve<IPracticeBattleRules>()
-        .GetStartRefusal(Server.GetRegisteredObject<PartyBase>(initiatorPartyId), Server.GetRegisteredObject<PartyBase>(responderPartyId));
-
-    private static void AssertRefusedWhile(PracticeBattleRefusal expected, Func<PracticeBattleRefusal> refusal, string reason,
-        Action begin, Action end)
-    {
-        begin();
-        try
-        {
-            var actual = refusal();
-            Assert.True(actual == expected, $"Expected {expected} while {reason}, but got {actual}.");
-        }
-        finally
-        {
-            end();
-        }
-        Assert.True(refusal() == PracticeBattleRefusal.None, $"Still refused once this is over: {reason}.");
-    }
-
-    [Fact]
-    public void PracticeBattle_IsAlreadyMarkedWhenItPublishesPlayerJoinedBattle()
-    {
-        var (_, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
-        AssignDistinctClans(initiatorPartyId, responderPartyId);
-        var markedWhenPublished = new List<bool>();
-        Server.Call(() =>
-        {
-            // Reinforcement starts from this, published as the battle starts, so the mark must already be on it.
-            var practiceBattleRegistry = Server.Resolve<IPracticeBattleRegistry>();
-            var broker = Server.Resolve<IMessageBroker>();
-            // The broker holds subscriptions weakly, so this reference keeps it alive until it is removed.
-            Action<MessagePayload<PlayerJoinedBattle>> recordMark = payload =>
-                markedWhenPublished.Add(practiceBattleRegistry.IsPractice(payload.Who as MapEvent));
-            broker.Subscribe(recordMark);
-            try
-            {
-                Assert.NotNull(Server.Resolve<IPracticeBattleService>().Start(
-                    Server.GetRegisteredObject<PartyBase>(initiatorPartyId), Server.GetRegisteredObject<PartyBase>(responderPartyId)));
-            }
-            finally
-            {
-                broker.Unsubscribe(recordMark);
-            }
-        }, MapEventDisabledMethods);
-
-        Assert.Equal(new[] { true }, markedWhenPublished);
-    }
-
-    // As while the player's hero is a prisoner: the party has no leader then.
-    private static void WithoutItsHero(MobileParty party, Action check)
-    {
-        var component = (LordPartyComponent)party.PartyComponent;
-        var hero = component._leader;
-        component._leader = null;
-        try
-        {
-            check();
-        }
-        finally
-        {
-            component._leader = hero;
-        }
-    }
-
-    // Each player hears Unavailable once for the session; no battle starts or holds either party, and no war goes out.
-    private void AssertPracticeBattleUnavailable(string sessionId, string initiatorPartyId, string responderPartyId,
-        params EnvironmentInstance[] players)
-    {
-        foreach (var player in players)
-        {
-            var ended = Assert.Single(player.InternalMessages.GetMessages<NetworkPlayerPartyInteractionEnded>(),
-                message => message.SessionId == sessionId);
-            Assert.Equal(PlayerPartyInteractionOutcomeType.PracticeBattleUnavailable, ended.OutcomeType);
-            Assert.Empty(player.InternalMessages.GetMessages<NetworkPlayerPartyBattleStarted>());
-        }
-        Server.Call(() =>
-        {
-            Assert.Null(Server.GetRegisteredObject<PartyBase>(initiatorPartyId).MapEvent);
-            Assert.Null(Server.GetRegisteredObject<PartyBase>(responderPartyId).MapEvent);
-        });
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkDeclareWar>());
-    }
-
-    [Fact]
     public void PracticeBattle_DeclinedByResponder_StartsNoBattle()
     {
         var (client1, client2, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
@@ -494,78 +304,6 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         // With no battle, each player's opened talk closes its encounter.
         Assert.Equal(1, talkCloses.CountFor(client1));
         Assert.Equal(1, talkCloses.CountFor(client2));
-    }
-
-    [Fact]
-    public void PracticeBattle_StartedOnAnUninvolvedClient_IsMarkedThereWithoutPullingItIn()
-    {
-        var (_, bystander, initiatorPartyId, bystanderPartyId) = CreateTwoPlayerParties();
-        // The responder's player has no client here, so the second client controls neither party in the battle.
-        var responderPartyId = GetPartyBaseId(Server, CreatePlayerHeroParty("PracticeResponder").partyId);
-        AssignDistinctClans(initiatorPartyId, responderPartyId);
-        SetMainParty(bystander, bystanderPartyId);
-
-        string mapEventId = null!;
-        Server.Call(() =>
-        {
-            mapEventId = Server.Resolve<IPracticeBattleService>().Start(
-                Server.GetRegisteredObject<PartyBase>(initiatorPartyId), Server.GetRegisteredObject<PartyBase>(responderPartyId));
-            Assert.NotNull(mapEventId);
-            Server.Resolve<INetwork>().SendAll(
-                new NetworkPlayerPartyBattleStarted("practice", initiatorPartyId, responderPartyId, mapEventId));
-        }, MapEventDisabledMethods);
-        bystander.PumpGameThread();
-
-        // Marked before this player ever asks to help, and neither side holds its party.
-        foreach (var instance in new[] { bystander, Server })
-        {
-            Assert.True(IsPracticeBattle(instance, mapEventId));
-            instance.Call(() => Assert.Null(instance.GetRegisteredObject<PartyBase>(bystanderPartyId).MapEventSide));
-        }
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void PracticeMissionOfOnePlayer_IsNotTouchedByTheOrdinaryMissionOfAnother(bool firstClientPractices)
-    {
-        var practiceId = StartPracticeBattle(CreateBattlePlayers("Practice"));
-        var ordinaryId = StartOrdinaryBattle(CreateBattlePlayers("Ordinary"));
-        var practicing = firstClientPractices ? Clients.First() : Clients.Last();
-        var other = firstClientPractices ? Clients.Last() : Clients.First();
-
-        EnterMission(practicing, practiceId);
-        EnterMission(other, ordinaryId);
-        Assert.True(IsInPracticeMission(practicing));
-        Assert.False(IsInPracticeMission(other));
-
-        LeaveMission(other, ordinaryId);
-        Assert.True(IsInPracticeMission(practicing));
-
-        LeaveMission(practicing, practiceId);
-        Assert.False(IsInPracticeMission(practicing));
-    }
-
-    [Fact]
-    public void PracticeMission_OutlastsTheEndOfAnotherBattle_ButNotTheNextMission()
-    {
-        var practiceId = StartPracticeBattle(CreateBattlePlayers("Practice"));
-        var ordinaryId = StartOrdinaryBattle(CreateBattlePlayers("Ordinary"));
-        var client = Clients.First();
-
-        EnterMission(client, practiceId);
-        LeaveMission(client, ordinaryId);
-        Assert.True(IsInPracticeMission(client));
-
-        EnterMission(client, ordinaryId);
-        Assert.False(IsInPracticeMission(client));
-    }
-
-    private static bool IsInPracticeMission(EnvironmentInstance client)
-    {
-        var isPractice = false;
-        client.Call(() => isPractice = client.Resolve<IPracticeMissionTracker>().IsInPracticeMission);
-        return isPractice;
     }
 
     // A headless client cannot show the map conversation, so this records the session as opened, as a shown talk is.
@@ -656,6 +394,41 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         Server.Call(() => Server.SimulateMessage(client.NetPeer, request), JoinDisabledMethods);
         TestEnvironment.PumpAndFlush();
         return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>()).Accepted;
+    }
+
+    // As while the player's hero is a prisoner: the party has no leader then.
+    private static void WithoutItsHero(MobileParty party, Action check)
+    {
+        var component = (LordPartyComponent)party.PartyComponent;
+        var hero = component._leader;
+        component._leader = null;
+        try
+        {
+            check();
+        }
+        finally
+        {
+            component._leader = hero;
+        }
+    }
+
+    // Each player hears Unavailable once for the session; no battle starts or holds either party, and no war goes out.
+    private void AssertPracticeBattleUnavailable(string sessionId, string initiatorPartyId, string responderPartyId,
+        params EnvironmentInstance[] players)
+    {
+        foreach (var player in players)
+        {
+            var ended = Assert.Single(player.InternalMessages.GetMessages<NetworkPlayerPartyInteractionEnded>(),
+                message => message.SessionId == sessionId);
+            Assert.Equal(PlayerPartyInteractionOutcomeType.PracticeBattleUnavailable, ended.OutcomeType);
+            Assert.Empty(player.InternalMessages.GetMessages<NetworkPlayerPartyBattleStarted>());
+        }
+        Server.Call(() =>
+        {
+            Assert.Null(Server.GetRegisteredObject<PartyBase>(initiatorPartyId).MapEvent);
+            Assert.Null(Server.GetRegisteredObject<PartyBase>(responderPartyId).MapEvent);
+        });
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkDeclareWar>());
     }
 
     // Runs the action with the party as the client's main party in the mocked encounter, and removes both after it. Call it inside
