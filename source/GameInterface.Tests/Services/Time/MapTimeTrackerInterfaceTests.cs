@@ -501,21 +501,22 @@ public class MapTimeTrackerInterfaceTests
     [Fact]
     public void CompleteCampaignJoinBaseline_LatencyWidensRefreshLimit()
     {
-        // In 0.2 s the server moves on by 40 ticks, so the client is 430 behind. The limit grows by the same 40 to 440.
+        // In 0.2 s the server moves on by 40 ticks, so the client is 410 ahead of it and not 450. The limit of 400 grows
+        // by the same 40.
         var tracker = CreateJoinTracker(StartTicks);
         RunHeartbeat(tracker, StartTicks, NormalSpeedServerTicks, NormalSpeedFrameTicks);
 
         tracker.BeginCorrection(NormalSpeedServerTicks, MaxServerProgressTicks, 0.2f);
-        AssertJoinStatus(tracker, NormalSpeedServerTicks - 390L, NormalSpeedFrameTicks, false, false);
+        AssertJoinStatus(tracker, NormalSpeedServerTicks + 450L, NormalSpeedFrameTicks, false, false);
     }
 
     [Theory]
-    [InlineData(-NormalSpeedLeadBandTicks - 1L, false)]
-    [InlineData(-NormalSpeedLeadBandTicks, true)]
+    [InlineData(-NormalSpeedLeadBandTicks - NormalSpeedFrameTicks - 1L, false)]
+    [InlineData(-NormalSpeedLeadBandTicks - NormalSpeedFrameTicks, true)]
     [InlineData(NormalSpeedPauseLeadTicks - 1L, true)]
     [InlineData(NormalSpeedPauseLeadTicks, true)]
     [InlineData(NormalSpeedPauseLeadTicks + 1L, false)]
-    public void CompleteCampaignJoinBaseline_CompletesFromLeadBandBehindToPauseLeadAhead(
+    public void CompleteCampaignJoinBaseline_CompletesFromLeadBandAndOneFrameBehindToPauseLeadAhead(
         long clientLeadTicks,
         bool completes)
     {
@@ -553,17 +554,66 @@ public class MapTimeTrackerInterfaceTests
         AssertJoinStatus(tracker, localTicks, 240L, expectedComplete: true, expectedRefresh: false);
     }
 
-    [Fact]
-    public void CompleteCampaignJoinBaseline_LagWithinOneVeryLongFrameCompletes()
+    // The limit behind is the 70 of the client's speed plus the last frame's 240, so a very long frame counts once.
+    [Theory]
+    [InlineData(300L, true)]
+    [InlineData(320L, false)]
+    public void CompleteCampaignJoinBaseline_VeryLongFrameWidensLimitBehindOnce(long clientLagTicks, bool completes)
     {
-        // The client is 150 ticks behind. That is past the 70 of its speed, but less than its last frame.
         const long localTicks = StartTicks + 240L;
-        const long serverTicks = localTicks + 150L;
         var tracker = CreateJoinTracker(StartTicks);
         Assert.Equal(0L, tracker.PaceFrame(localTicks, 240L, 1.2f));
 
+        tracker.BeginCorrection(localTicks + clientLagTicks, MaxServerProgressTicks);
+        AssertJoinStatus(tracker, localTicks, 240L, completes, expectedRefresh: false);
+    }
+
+    // On even frames only the pacing changes the lag, and it stops speeding the client up 80 ticks behind, a frame past
+    // the lead band. That has to be close enough to join.
+    [Theory]
+    [InlineData(75L, 1)]
+    [InlineData(100L, 23)]
+    public void CompleteCampaignJoinBaseline_ClientBehindCompletesOnEvenFrames(long clientLagTicks, int heartbeats)
+    {
+        var tracker = CreateJoinTracker(StartTicks);
+        long localTicks = StartTicks;
+        long serverTicks = StartTicks + clientLagTicks;
+
+        for (int heartbeat = 1; heartbeat <= heartbeats; heartbeat++)
+        {
+            serverTicks += NormalSpeedHeartbeatTicks;
+            localTicks = RunHeartbeat(tracker, localTicks, serverTicks, NormalSpeedFrameTicks);
+            AssertJoinStatus(
+                tracker, localTicks, NormalSpeedFrameTicks, heartbeat == heartbeats, expectedRefresh: false);
+        }
+    }
+
+    [Fact]
+    public void CompleteCampaignJoinBaseline_ClientStoppedByLongFrameCompletesOnceItMovesAgain()
+    {
+        // The first heartbeat comes late and shows a lead of 220, just past the pause lead of 210.
+        var tracker = CreateJoinTracker(StartTicks);
+        long localTicks = StartTicks;
+        for (int frame = 0; frame < 22; frame++)
+        {
+            localTicks += NormalSpeedFrameTicks;
+            Assert.Equal(0L, tracker.PaceFrame(localTicks, NormalSpeedFrameTicks, FrameSeconds));
+        }
+
+        tracker.BeginCorrection(StartTicks, MaxServerProgressTicks);
+        AssertJoinStatus(tracker, localTicks, NormalSpeedFrameTicks, expectedComplete: false, expectedRefresh: false);
+
+        // The slowdown takes a whole frame of 1.25 s off. Meanwhile the server passes the client and is 75 ahead.
+        Assert.Equal(-250L, tracker.PaceFrame(localTicks + 250L, 250L, 1.25f));
+        long serverTicks = localTicks + 75L;
         tracker.BeginCorrection(serverTicks, MaxServerProgressTicks);
-        AssertJoinStatus(tracker, localTicks, 240L, expectedComplete: true, expectedRefresh: false);
+        AssertJoinStatus(tracker, localTicks, 0L, expectedComplete: false, expectedRefresh: false);
+
+        // The client moves with the server again, still 75 behind.
+        serverTicks += NormalSpeedHeartbeatTicks;
+        localTicks = RunHeartbeat(tracker, localTicks, serverTicks, NormalSpeedFrameTicks);
+        Assert.Equal(75L, serverTicks - localTicks);
+        AssertJoinStatus(tracker, localTicks, NormalSpeedFrameTicks, expectedComplete: true, expectedRefresh: false);
     }
 
     [Fact]
@@ -648,13 +698,15 @@ public class MapTimeTrackerInterfaceTests
             NormalSpeedServerTicks + NormalSpeedFrameTicks, NormalSpeedFrameTicks, FrameSeconds));
     }
 
-    [Fact]
-    public void PaceFrame_LongFrameAloneDoesNotSlowClient()
+    [Theory]
+    [InlineData(100L)]
+    [InlineData(-100L)]
+    public void PaceFrame_LeadOrLagOfOneLongFrameNeedsNoCorrection(long clientLeadTicks)
     {
-        // The whole lead of 100 ticks is this one frame.
+        // Past the 70 of the client's speed, but no more than this one frame.
         var tracker = CreateTrackerWithKnownRates(NormalSpeedServerTicks, NormalSpeedFrameTicks);
 
-        Assert.Equal(0L, tracker.PaceFrame(NormalSpeedServerTicks + 100L, 100L, 1f));
+        Assert.Equal(0L, tracker.PaceFrame(NormalSpeedServerTicks + clientLeadTicks, 100L, 1f));
     }
 
     // Runs the frames between two heartbeats, then delivers the next one. Fails if a frame moves the client by less than
