@@ -10,13 +10,19 @@ public readonly struct NetworkCaptureEnemyDenied : ICommand
     [ProtoMember(1)]
     public readonly string MapEventId;
 
-    /// <summary>Whether the enemy can still fight; otherwise a mission or simulation owns the battle.</summary>
     [ProtoMember(2)]
-    public readonly bool EnemyCanFight;
+    public readonly CaptureEnemyDeniedReason Reason;
 
-    public NetworkCaptureEnemyDenied(string mapEventId, bool enemyCanFight)
+    public NetworkCaptureEnemyDenied(string mapEventId, CaptureEnemyDeniedReason reason)
     {
         MapEventId = mapEventId;
-        EnemyCanFight = enemyCanFight;
+        Reason = reason;
     }
+}
+
+public enum CaptureEnemyDeniedReason
+{
+    EnemyCanFight,
+    MissionUnderway,
+    SimulationUnderway,
 }

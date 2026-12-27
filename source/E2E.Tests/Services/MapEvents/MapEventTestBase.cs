@@ -307,8 +307,14 @@ public abstract class MapEventTestBase : IDisposable
     {
         if (Campaign.Current.Models?.EncounterModel != null) return;
 
+        AddGameModel(new DefaultEncounterModel());
+    }
+
+    /// <summary>Adds a vanilla model to the current campaign, which has none in the harness.</summary>
+    protected static void AddGameModel(GameModel model)
+    {
         var models = Campaign.Current.Models?.GetGameModels().ToList() ?? new List<GameModel>();
-        models.Add(new DefaultEncounterModel());
+        models.Add(model);
         Campaign.Current._gameModels = new GameModels(models);
     }
 
@@ -1237,6 +1243,8 @@ public abstract class MapEventTestBase : IDisposable
         instance.Call(() =>
         {
             encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+            // Vanilla sets this list in a field initializer, which skipping the constructor leaves out.
+            encounter._alternativeReceivedLootShips = new List<Ship>();
 
             if (encounteredPartyId != null)
             {

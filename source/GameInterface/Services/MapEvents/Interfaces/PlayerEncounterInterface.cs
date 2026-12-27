@@ -31,6 +31,9 @@ public interface IPlayerEncounterInterface : IGameAbstraction
 
     /// <summary>[Game thread] Opens the owner's encounter meeting for a replicated map event.</summary>
     public void OpenEncounterMeeting(MapEvent battle, PartyBase otherParty);
+
+    /// <summary>[Game thread] Whether this client's open encounter is about that battle.</summary>
+    public bool IsCurrentBattle(MapEvent battle);
 }
 
 /// <summary>Runs vanilla <see cref="PlayerEncounter"/> steps on this machine for the co-op encounter flow.</summary>
@@ -170,6 +173,8 @@ public class PlayerEncounterInterface : IPlayerEncounterInterface
             CampaignMapConversation.OpenConversation(player, other);
         }
     }
+
+    public bool IsCurrentBattle(MapEvent battle) => PlayerEncounter.Battle == battle;
 
     internal static bool ShouldReleaseWithoutConversation(Hero hero, Clan localPlayerClan)
     {

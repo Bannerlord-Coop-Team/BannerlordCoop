@@ -4,15 +4,14 @@ using Common.Network;
 using Coop.Api.Messaging;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.MapEvents.Extensions;
+using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Participation;
-using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using LiteNetLib;
 using Serilog;
 using System.Linq;
-using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
@@ -35,6 +34,8 @@ internal class CaptureEnemyHandler : IHandler
     private readonly IPlayerManager playerManager;
     private readonly IBattleHostRegistry hostRegistry;
     private readonly IRetreatedMapEventPartyTracker retreatedPartyTracker;
+    private readonly ICapturedBattleTracker capturedBattleTracker;
+    private readonly IPlayerEncounterInterface playerEncounterInterface;
 
     public CaptureEnemyHandler(
         IMessageBroker messageBroker,
@@ -42,7 +43,9 @@ internal class CaptureEnemyHandler : IHandler
         IObjectManager objectManager,
         IPlayerManager playerManager,
         IBattleHostRegistry hostRegistry,
-        IRetreatedMapEventPartyTracker retreatedPartyTracker)
+        IRetreatedMapEventPartyTracker retreatedPartyTracker,
+        ICapturedBattleTracker capturedBattleTracker,
+        IPlayerEncounterInterface playerEncounterInterface)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -50,6 +53,8 @@ internal class CaptureEnemyHandler : IHandler
         this.playerManager = playerManager;
         this.hostRegistry = hostRegistry;
         this.retreatedPartyTracker = retreatedPartyTracker;
+        this.capturedBattleTracker = capturedBattleTracker;
+        this.playerEncounterInterface = playerEncounterInterface;
 
         messageBroker.Subscribe<CaptureEnemyAttempted>(Handle_CaptureEnemyAttempted);
         messageBroker.Subscribe<NetworkRequestCaptureEnemy>(Handle_NetworkRequestCaptureEnemy);
@@ -90,19 +95,19 @@ internal class CaptureEnemyHandler : IHandler
 
         if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party)) return;
 
-        // A second click, or a battle that ended while the request travelled, needs no answer: the encounter closes with it.
+        // A second click, or a battle that ended or was left while the request travelled, needs no answer: that already
+        // updates the player's menu.
         if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent) || !mapEvent.IsOpen() || party.MapEvent != mapEvent)
         {
             Logger.Debug("Ignoring capture the enemy from {PartyId}: not in open battle {MapEventId}", player.MobilePartyId, mapEventId);
             return;
         }
 
-        bool enemyCanFight = party.Party.MapEventSide.OtherSide.Parties.Any(enemy => CanFight(enemy.Party));
-        if (enemyCanFight || ServerBattleModeArbiter.IsClaimed(mapEventId))
+        if (IsDenied(mapEventId, party.Party.MapEventSide.OtherSide, out var reason))
         {
-            Logger.Information("Denied capture the enemy in {MapEventId} to {PartyId}: enemy can fight = {EnemyCanFight}",
-                mapEventId, player.MobilePartyId, enemyCanFight);
-            network.Send(peer, new NetworkCaptureEnemyDenied(mapEventId, enemyCanFight));
+            Logger.Information("Denied capture the enemy in {MapEventId} to {PartyId}: {Reason}",
+                mapEventId, player.MobilePartyId, reason);
+            network.Send(peer, new NetworkCaptureEnemyDenied(mapEventId, reason));
             return;
         }
 
@@ -114,7 +119,20 @@ internal class CaptureEnemyHandler : IHandler
             mapEventId, victory, hostRegistry.CurrentEpochOrZero(mapEventId)));
     }
 
-    // The opposite of what vanilla's EncounterCaptureEnemyCondition asks of every enemy party.
+    private static bool IsDenied(string mapEventId, MapEventSide enemySide, out CaptureEnemyDeniedReason reason)
+    {
+        reason = CaptureEnemyDeniedReason.EnemyCanFight;
+        if (enemySide.Parties.Any(enemy => CanFight(enemy.Party))) return true;
+        if (!ServerBattleModeArbiter.TryGetMode(mapEventId, out var mode)) return false;
+
+        reason = mode == BattleStartMode.Mission
+            ? CaptureEnemyDeniedReason.MissionUnderway
+            : CaptureEnemyDeniedReason.SimulationUnderway;
+        return true;
+    }
+
+    // Matches vanilla's EncounterCaptureEnemyCondition: a settlement can never be captured this way, and a party without
+    // healthy members or on a raft can't fight.
     private static bool CanFight(PartyBase party)
     {
         if (party.IsSettlement) return true;
@@ -128,7 +146,7 @@ internal class CaptureEnemyHandler : IHandler
         GameThread.RunSafe(() =>
         {
             if (objectManager.TryGetObjectWithLogging<MapEvent>(mapEventId, out var mapEvent))
-                StagedBattleResultUpdatePatch.HoldCapturedBattle(mapEvent);
+                capturedBattleTracker.MarkCaptured(mapEvent);
         }, context: nameof(Handle_NetworkEnemyCaptured));
     }
 
@@ -138,14 +156,21 @@ internal class CaptureEnemyHandler : IHandler
         GameThread.RunSafe(() =>
         {
             // The player can leave the battle before the answer arrives.
-            if (!objectManager.TryGetObject<MapEvent>(denied.MapEventId, out var mapEvent) || PlayerEncounter.Battle != mapEvent)
+            if (!objectManager.TryGetObject<MapEvent>(denied.MapEventId, out var mapEvent) ||
+                !playerEncounterInterface.IsCurrentBattle(mapEvent))
             {
                 Logger.Debug("Ignoring the denied capture in {MapEventId}: the player is no longer in that battle", denied.MapEventId);
                 return;
             }
 
-            messageBroker.Publish(this, new ShowLocalizedInformation(
-                denied.EnemyCanFight ? EnemyCanFightText : BattleModeEncounterOptionsPatch.MissionUnderwayTooltip));
+            messageBroker.Publish(this, new ShowLocalizedInformation(GetText(denied.Reason)));
         }, context: nameof(Handle_NetworkCaptureEnemyDenied));
     }
+
+    private static TextObject GetText(CaptureEnemyDeniedReason reason) => reason switch
+    {
+        CaptureEnemyDeniedReason.MissionUnderway => BattleModeTexts.BattleUnderway,
+        CaptureEnemyDeniedReason.SimulationUnderway => BattleModeTexts.SimulationUnderway,
+        _ => EnemyCanFightText,
+    };
 }
