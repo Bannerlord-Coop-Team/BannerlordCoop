@@ -346,13 +346,13 @@ public class ServerBattleCompletionHandler : IHandler
             return pendingJoiners.TryGetValue(instanceId, out var joiners) && joiners.Count > 0;
     }
 
-    // Gives a mission's battle back once nobody of the battle is in it or loading into it. A player who only joined the battle
-    // stands in the encounter menu and doesn't count. Called only for a player who left the mission, dropped out on their way
-    // in or lost their place in the battle: a start that still takes wounded players out claims before it sends anybody in.
+    // Gives a mission's battle back once nobody is in it or loading into it. A player who only joined the battle stands in the
+    // encounter menu and doesn't count. Called only when a player left the mission or dropped out on their way in: a start
+    // that still takes wounded players out has the claim before it sends anybody in.
     private void ReleaseVacatedMission(string instanceId)
     {
-        if (missionManager.TryGetControllers(instanceId, out var members) &&
-            members.Any(member => IsInBattle(member, instanceId)))
+        // Whoever is in the mission may host it and still end the battle, also when a war or a peace took their party out.
+        if (missionManager.TryGetControllers(instanceId, out _))
             return;
 
         lock (pendingJoinersGate)
@@ -407,16 +407,13 @@ public class ServerBattleCompletionHandler : IHandler
                 cancellation.InstanceId,
                 cancellation.ControllerId,
                 cancellation.ReservationId);
-            // War or peace can also take out the party of a player who is in the mission already.
-            bool isInMission = missionManager.TryGetControllers(cancellation.InstanceId, out var members) &&
-                members.Contains(cancellation.ControllerId);
-            if (removedEntrant || isInMission)
+            if (removedEntrant)
                 ReleaseVacatedMission(cancellation.InstanceId);
             TryConcludeReportedBattle(cancellation.InstanceId);
         });
     }
 
-    // A client that refused to open the field battle will not enter it, so its join no longer holds the conclusion.
+    // A client that refused to open the field battle will not enter it, so its only start no longer holds the conclusion.
     private void Handle_NetworkFieldBattleOpenRefused(MessagePayload<NetworkFieldBattleOpenRefused> payload)
     {
         var mapEventId = payload.What.MapEventId;

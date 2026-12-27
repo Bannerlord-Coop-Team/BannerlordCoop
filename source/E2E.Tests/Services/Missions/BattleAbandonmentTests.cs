@@ -399,57 +399,43 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         AssertMapEventPersistsUnresolved(mapEventId);
     }
 
-    /// <summary>#2987: a peace takes the last player out of the battle, which frees it. They may be in the mission already or
-    /// still get in.</summary>
-    [Theory]
+    /// <summary>#2987: a peace takes the last loading player out of the battle, which frees it. They don't lock it again when
+    /// they still get in.</summary>
+    [Fact]
     [Trait("Requirement", "BR-003")]
     [Trait("Requirement", "BR-017")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void PeaceTakesTheLastPlayerOut_FreesTheBattle(bool entersFirst)
+    public void PeaceTakesTheLastLoadingPlayerOut_FreesTheBattle()
     {
         var mapEventId = AbandonWhileTwoPlayersLoad(out var thirdPartyId);
         Disconnect(Clients.ElementAt(1));
-        if (entersFirst)
-            Server.SimulateMessage(Clients.Last().NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
         AssertMissionKeepsTheBattle(mapEventId);
 
         TakeOutByPeace(thirdPartyId);
         AssertBattleInstanceDestroyed(mapEventId);
 
-        if (!entersFirst)
-            Server.SimulateMessage(Clients.Last().NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
+        Server.SimulateMessage(Clients.Last().NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
         AssertInMission("ctrl-C", mapEventId);
         AssertBattleInstanceDestroyed(mapEventId);
     }
 
-    /// <summary>#2987: a player whom a peace took out of the battle gets into the mission beside a teammate. They don't keep the
-    /// battle once the teammate is gone, whether that one dropped out or got in and left.</summary>
-    [Theory]
+    /// <summary>#2987: a peace takes the mission's host out of the battle. Their mission can still end it, so it stays locked
+    /// until they leave.</summary>
+    [Fact]
     [Trait("Requirement", "BR-003")]
     [Trait("Requirement", "BR-017")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void PlayerTakenOutByAPeaceGetsIn_DoesNotKeepTheBattle(bool teammateGetsIn)
+    public void PeaceTakesTheHostOut_KeepsTheBattleUntilTheyLeave()
     {
         var mapEventId = AbandonWhileTwoPlayersLoad(out var thirdPartyId);
-        var teammate = Clients.ElementAt(1);
+        var host = Clients.Last();
+        Disconnect(Clients.ElementAt(1));
+        Server.SimulateMessage(host.NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
+        MakeMissionReady(host, mapEventId);
+
         TakeOutByPeace(thirdPartyId);
-        Server.SimulateMessage(Clients.Last().NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
+        AssertHost(Server, mapEventId, "ctrl-C");
         AssertMissionKeepsTheBattle(mapEventId);
 
-        if (teammateGetsIn)
-        {
-            Server.SimulateMessage(teammate.NetPeer, new NetworkMissionEntered("ctrl-B", mapEventId, 0));
-            AssertMissionKeepsTheBattle(mapEventId);
-            Server.SimulateMessage(teammate.NetPeer, new NetworkMissionLeft("ctrl-B", mapEventId));
-        }
-        else
-        {
-            Disconnect(teammate);
-        }
-
-        AssertInMission("ctrl-C", mapEventId);
+        Server.SimulateMessage(host.NetPeer, new NetworkMissionLeft("ctrl-C", mapEventId));
         AssertBattleInstanceDestroyed(mapEventId);
     }
 
