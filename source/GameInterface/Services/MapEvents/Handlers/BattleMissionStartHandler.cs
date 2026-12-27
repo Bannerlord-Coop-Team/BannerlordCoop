@@ -51,6 +51,7 @@ internal class BattleMissionStartHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
     private readonly INetwork network;
+    private readonly IBattleMissionClaim missionClaim;
     private readonly IMapEventLogger mapEventLogger;
     private readonly IBattleMissionInitializerResolver missionInitializerResolver;
     private readonly IBattleTroopReserveBuilder reserveBuilder;
@@ -75,6 +76,7 @@ internal class BattleMissionStartHandler : IHandler
         IObjectManager objectManager,
         IPlayerManager playerManager,
         INetwork network,
+        IBattleMissionClaim missionClaim,
         IMapEventLogger mapEventLogger,
         IBattleMissionInitializerResolver missionInitializerResolver,
         IBattleTroopReserveBuilder reserveBuilder,
@@ -86,6 +88,7 @@ internal class BattleMissionStartHandler : IHandler
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.network = network;
+        this.missionClaim = missionClaim;
         this.mapEventLogger = mapEventLogger;
         this.missionInitializerResolver = missionInitializerResolver;
         this.reserveBuilder = reserveBuilder;
@@ -212,7 +215,7 @@ internal class BattleMissionStartHandler : IHandler
                 // owns this event. On reject, don't make the sides mission-ready. The requester gets the refusal reply below
                 // and stays at the encounter menu.
                 operation = "claim mission mode";
-                if (!ServerBattleModeArbiter.TryClaimMission(payload.What.MapEventId, out isNewMissionClaim))
+                if (!missionClaim.TryClaimMission(payload.What.MapEventId, out isNewMissionClaim))
                 {
                     mapEventLogger.DebugMapEvent(mapEvent, "Rejecting attack mission: an auto-resolve simulation is already underway for this event");
                     return;
@@ -237,7 +240,6 @@ internal class BattleMissionStartHandler : IHandler
                     startAccepted = true;
                     // The accepted reply alone opens this mission.
                     unsentStarts.Remove(requestingPlayer.ControllerId);
-                    network.SendAll(new NetworkBattleModeSet(payload.What.MapEventId, (int)BattleStartMode.Mission));
                     return;
                 }
 
@@ -316,12 +318,6 @@ internal class BattleMissionStartHandler : IHandler
 
                 operation = "send mission start";
                 SendMissionStart(participants, missionStartMessage, unsentStarts);
-
-                // Claim the event for the mission mode on every client, so one still sitting at the encounter menu
-                // greys out the auto-resolve option — a map event is fought as a live mission XOR an auto-resolve,
-                // never both (see BattleModeEncounterOptionsPatch / BattleModeRegistry).
-                operation = "send battle mode";
-                network.SendAll(new NetworkBattleModeSet(payload.What.MapEventId, (int)BattleStartMode.Mission));
             }
             catch (Exception e)
             {
@@ -329,9 +325,13 @@ internal class BattleMissionStartHandler : IHandler
             }
             finally
             {
-                // The claim goes first, so cancelling the joins doesn't tell clients about a mission they never heard of.
-                if (!startAccepted && isNewMissionClaim)
-                    ServerBattleModeArbiter.Release(payload.What.MapEventId);
+                // An accepted start claims the mission mode on every client, so one still sitting at the encounter menu
+                // greys out the auto-resolve option (see BattleModeEncounterOptionsPatch / BattleModeRegistry). It goes out
+                // before the joins are cancelled, because a mission nobody loads into is given back there.
+                if (startAccepted)
+                    missionClaim.Announce(payload.What.MapEventId, BattleStartMode.Mission);
+                else if (isNewMissionClaim)
+                    missionClaim.Release(payload.What.MapEventId);
 
                 foreach (var unsentStart in unsentStarts)
                 {

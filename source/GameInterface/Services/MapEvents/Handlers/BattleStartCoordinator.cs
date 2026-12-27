@@ -12,7 +12,7 @@ using System.Threading;
 namespace GameInterface.Services.MapEvents.Handlers;
 
 /// <summary>The way a battle is being resolved, claimed per map event so the two modes stay mutually exclusive.</summary>
-internal enum BattleStartMode
+public enum BattleStartMode
 {
     Mission = 0,
     Simulation = 1,

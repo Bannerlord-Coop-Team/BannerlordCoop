@@ -4874,13 +4874,19 @@ public class VillageHostileActionTests : MapEventTestBase
         var raid = CreateHostileActionWithTwoPlayerParties(VillageHostileAction.Raid);
         int startsSent = 0;
         using var handler = ReplaceMissionStartHandler(Server.Resolve<IPlayerManager>(),
-            CreateFailingNetwork(message => message is NetworkStartAttackMission && ++startsSent == 2));
+            CreateFailingNetwork(message =>
+            {
+                if (message is not NetworkStartAttackMission)
+                    return false;
+                startsSent++;
+                return startsSent == 2;
+            }));
         Server.InternalMessages.Clear();
 
         RequestRaidMission(raid);
 
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>());
-        Assert.True(ServerBattleModeArbiter.IsMissionClaimed(raid.MapEventId));
+        AssertRaidBelongsToTheMission(raid);
         var told = Assert.Single(Clients, client => client.InternalMessages.GetMessages<NetworkStartAttackMission>().Any());
         var untold = told == Clients.First() ? "PlayerTwo" : "PlayerOne";
         Assert.Equal(untold, Assert.Single(Server.InternalMessages.GetMessages<BattleJoinCancelled>()).ControllerId);
@@ -4888,6 +4894,23 @@ public class VillageHostileActionTests : MapEventTestBase
         told.Call(() => told.Resolve<INetwork>().SendAll(new NetworkFieldBattleOpenRefused(raid.MapEventId)), MapEventDisabledMethods);
 
         Assert.False(ServerBattleModeArbiter.IsClaimed(raid.MapEventId));
+    }
+
+    // #2987: an accepted start that reaches nobody is announced like any other, and then the battle is free again.
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void MultiPlayerRaid_EveryMissionStartFails_GivesTheBattleBackAfterAnnouncingTheMission()
+    {
+        var raid = CreateHostileActionWithTwoPlayerParties(VillageHostileAction.Raid);
+        using var handler = ReplaceMissionStartHandler(Server.Resolve<IPlayerManager>(),
+            CreateFailingNetwork(message => message is NetworkStartAttackMission));
+
+        RequestRaidMission(raid);
+
+        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
+        Assert.False(ServerBattleModeArbiter.IsClaimed(raid.MapEventId));
+        Assert.Equal(new[] { (int)BattleStartMode.Mission, (int)BattleStartMode.Unclaimed },
+            Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>().Select(change => change.Mode));
     }
 
     [Fact]
@@ -6561,7 +6584,7 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         Server.Resolve<BattleMissionStartHandler>().Dispose();
         return new BattleMissionStartHandler(Server.Resolve<IMessageBroker>(), Server.ObjectManager, playerManager, network,
-            Server.Resolve<IMapEventLogger>(), Server.Resolve<IBattleMissionInitializerResolver>(),
+            new BattleMissionClaim(network), Server.Resolve<IMapEventLogger>(), Server.Resolve<IBattleMissionInitializerResolver>(),
             Server.Resolve<IBattleTroopReserveBuilder>(), Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
     }
 

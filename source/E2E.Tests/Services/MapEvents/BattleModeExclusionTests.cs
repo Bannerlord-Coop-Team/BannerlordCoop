@@ -151,6 +151,8 @@ public class BattleModeExclusionTests : MapEventTestBase
     {
         var ctx = CreateServerMapEvent();
         var client = Clients.First();
+        RegisterAsPlayerParty("attacker", TestEnvironment.CreateRegisteredObject<Hero>(), ctx.AttackerPartyId);
+        TestEnvironment.ConnectRegisteredPlayer(client, "attacker");
 
         try
         {
@@ -173,6 +175,35 @@ public class BattleModeExclusionTests : MapEventTestBase
 
             // The mission still owns the event afterwards — the failed simulation claim did not disturb it.
             Server.Call(() => Assert.False(ServerBattleModeArbiter.TryClaimSimulation(ctx.MapEventId)));
+        }
+        finally
+        {
+            Server.Call(() => ServerBattleModeArbiter.Release(ctx.MapEventId));
+        }
+    }
+
+    /// <summary>BR-003: a second "Send Troops" while the simulation runs is refused and leaves the first one its battle.</summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    public void SimulationRunning_SecondSimulationStartRequest_IsRefusedAndChangesNoMode()
+    {
+        var ctx = CreateServerMapEvent();
+        var client = Clients.First();
+        RegisterAsPlayerParty("attacker", TestEnvironment.CreateRegisteredObject<Hero>(), ctx.AttackerPartyId);
+        TestEnvironment.ConnectRegisteredPlayer(client, "attacker");
+
+        try
+        {
+            Server.Call(() => StartAcceptedSimulation(client, ctx), MapEventDisabledMethods);
+            Server.NetworkSentMessages.Clear();
+
+            client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
+                Guid.NewGuid().ToString(), (int)BattleStartMode.Simulation, ctx.MapEventId, ctx.AttackerPartyId)),
+                MapEventDisabledMethods);
+
+            Assert.False(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
+            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>());
+            Server.Call(() => Assert.False(ServerBattleModeArbiter.TryClaimMission(ctx.MapEventId)));
         }
         finally
         {

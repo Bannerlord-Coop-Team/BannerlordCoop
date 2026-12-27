@@ -407,7 +407,7 @@ public class ServerBattleCompletionHandler : IHandler
     {
         var entry = payload.What;
         // In a call of its own, so an error in either doesn't stop the other.
-        RunSerialized(() => RetakeMissionClaim(entry));
+        RunSerialized(() => ClaimMissionForEntrant(entry));
         RunSerialized(() =>
         {
             // Only battles get a refused finalize; nothing would clear a non-battle instance's start once it ends.
@@ -424,13 +424,13 @@ public class ServerBattleCompletionHandler : IHandler
     }
 
     // A player who gets in after their join ran out finds the battle given back (BR-003).
-    private void RetakeMissionClaim(MissionMemberEntered entry)
+    private void ClaimMissionForEntrant(MissionMemberEntered entry)
     {
         // Towns and tournaments are instances too, but have no battle to claim.
         if (!objectManager.TryGetObject<MapEvent>(entry.InstanceId, out _))
             return;
 
-        if (!missionClaim.TryRetake(entry.InstanceId))
+        if (!missionClaim.TryClaimForEntrant(entry.InstanceId))
         {
             Logger.Warning("[BattleHost] {Controller} entered the mission of battle {MapEventId} while a player simulation resolves it",
                 entry.ControllerId, entry.InstanceId);

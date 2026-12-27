@@ -980,6 +980,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
                 Server.ObjectManager,
                 Server.Resolve<IPlayerManager>(),
                 Server.Resolve<INetwork>(),
+                Server.Resolve<IBattleMissionClaim>(),
                 Server.Resolve<IMapEventLogger>(),
                 Server.Resolve<IBattleMissionInitializerResolver>(),
                 null!, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
@@ -1041,6 +1042,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
                 Server.ObjectManager,
                 Server.Resolve<IPlayerManager>(),
                 Server.Resolve<INetwork>(),
+                Server.Resolve<IBattleMissionClaim>(),
                 Server.Resolve<IMapEventLogger>(),
                 Server.Resolve<IBattleMissionInitializerResolver>(),
                 null!, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
