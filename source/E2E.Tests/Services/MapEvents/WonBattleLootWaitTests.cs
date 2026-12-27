@@ -1,5 +1,7 @@
-﻿using Common.Util;
+﻿using Common.Network;
+using Common.Util;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Util;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
@@ -8,6 +10,8 @@ using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.TroopRosters.Data;
 using GameInterface.Tests.Utils;
 using HarmonyLib;
+using Missions.Messages;
+using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
@@ -39,10 +43,7 @@ public class WonBattleLootWaitTests : MapEventTestBase
     [InlineData(BattleSideEnum.Defender, MapEvent.BattleTypes.Siege)]
     public void WinnerBackOnTheMapEarly_GetsTheServersLootOnce(BattleSideEnum side, MapEvent.BattleTypes battleType)
     {
-        var context = CreateServerMapEvent();
-        var client = Clients.First();
-        SeatPlayer(client, "1", side == BattleSideEnum.Attacker ? context.AttackerPartyId : context.DefenderPartyId,
-            context.MapEventId, side);
+        var (client, context) = SeatPlayerOn(side);
         AddMap(client);
         client.Call(() => client.GetRegisteredObject<MapEvent>(context.MapEventId).SetBattleType(battleType), MapEventDisabledMethods);
         WinMissionAndWaitForServer(client, context.MapEventId, side);
@@ -72,6 +73,25 @@ public class WonBattleLootWaitTests : MapEventTestBase
 
         Assert.Equal(PlayerEncounterState.PlayerVictory,
             ApplyOwnWin(client, context.MapEventId, BattleSideEnum.Attacker, wonMission: false));
+    }
+
+    /// <summary>A raider goes on with the village's own result flow. A player who defended the village waits like any other winner.</summary>
+    [Theory]
+    [InlineData(BattleSideEnum.Attacker, PlayerEncounterState.PlayerVictory)]
+    [InlineData(BattleSideEnum.Defender, PlayerEncounterState.ApplyResults)]
+    public void WonRaidMission_OnlyTheDefenderWaitsForTheServer(BattleSideEnum winner, PlayerEncounterState expectedState)
+    {
+        var (client, context) = SeatPlayerOn(winner);
+        client.Call(() =>
+        {
+            var raid = client.GetRegisteredObject<MapEvent>(context.MapEventId);
+            using (new AllowedThread())
+            {
+                raid.Component = new RaidEventComponent(raid);
+            }
+        }, MapEventDisabledMethods);
+
+        Assert.Equal(expectedState, ApplyOwnWin(client, context.MapEventId, winner, wonMission: true));
     }
 
     [Fact]
@@ -132,37 +152,39 @@ public class WonBattleLootWaitTests : MapEventTestBase
 
     /// <summary>
     /// A cancelled simulation has no result. The old win must not stand in for it, or this player's game would end a battle
-    /// that the server still has open.
+    /// that the server still has open. A side leader who cancels their own simulation stays in the battle only because a
+    /// teammate got into its mission meanwhile.
     /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void CancelledSimulation_LeavesAWaitingWinnerInTheBattle(bool watchesTeammate)
     {
-        var (client, context) = SeatAttacker();
+        var context = CreateServerMapEvent();
+        // Joins before the player is seated. Later the server keeps AI parties out of the player's battle.
+        var teammatePartyId = JoinNewServerPartyToSide(context.MapEventId, BattleSideEnum.Attacker);
+        var client = Clients.First();
+        SeatPlayer(client, "1", context.AttackerPartyId, context.MapEventId, BattleSideEnum.Attacker);
         AddMap(client);
         WinMissionAndWaitForServer(client, context.MapEventId, BattleSideEnum.Attacker);
+        if (!watchesTeammate)
+            StartOnServerWhileTeammateEnters(client, context, teammatePartyId);
+        var disabledMethods = MapEventDisabledMethods
+            // The client's local troop setup reads the engine config the harness lacks; the server owns the simulation.
+            .Append(AccessTools.Method(typeof(BattleSimulation), nameof(BattleSimulation.ResetSimulation)))
+            .Append(AccessTools.Method(typeof(PlayerEncounter), nameof(PlayerEncounter.SetEncounterMenuTexts)))
+            .ToList();
+        client.Call(() => StartSimulation(client, context.MapEventId, watchesTeammate), disabledMethods);
+
+        CancelSimulation(client, context.MapEventId, watchesTeammate, disabledMethods);
 
         client.Call(() =>
         {
             var encounter = PlayerEncounter.Current;
+            Assert.NotNull(encounter);
+            Assert.Null(encounter.BattleSimulation);
             // The game's own check for Leave reads the encountered party.
             encounter._encounteredParty = client.GetRegisteredObject<MobileParty>(context.DefenderPartyId).Party;
-            if (watchesTeammate)
-            {
-                client.SimulateMessage(Server.NetPeer, new NetworkOpenBattleSimulation(context.MapEventId));
-            }
-            else
-            {
-                BattleSimulationReplay.Begin(context.MapEventId, spectator: false);
-                PlayerEncounter.InitSimulation(null, null);
-            }
-            Assert.NotNull(encounter.BattleSimulation);
-            // The game's troop setup, disabled below, ends by clearing the winner.
-            encounter._mapEvent._battleState = BattleState.None;
-
-            client.SimulateMessage(Server.NetPeer, new NetworkBattleSimulationCancelled(context.MapEventId));
-            Assert.Null(encounter.BattleSimulation);
             PlayerEncounter.Update();
 
             Assert.Same(encounter, PlayerEncounter.Current);
@@ -170,13 +192,52 @@ public class WonBattleLootWaitTests : MapEventTestBase
             var (leaveShown, leave) = InvokeEncounterCondition(nameof(EncounterGameMenuBehavior.game_menu_encounter_leave_on_condition));
             Assert.True(leaveShown);
             Assert.True(leave.IsEnabled);
-        }, MapEventDisabledMethods
-            // The client's local troop setup reads the engine config the harness lacks; the server owns the simulation.
-            .Append(AccessTools.Method(typeof(BattleSimulation), nameof(BattleSimulation.ResetSimulation)))
-            .Append(AccessTools.Method(typeof(PlayerEncounter), nameof(PlayerEncounter.SetEncounterMenuTexts))));
+        }, disabledMethods);
+        Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _)));
 
         ReceiveWinWithLoot(client, context, BattleSideEnum.Attacker);
         AssertServerLootIsShownOnce(client);
+    }
+
+    /// <summary>The server accepts the player's simulation, and then the teammate gets into the battle's mission.</summary>
+    private void StartOnServerWhileTeammateEnters(EnvironmentInstance client, MapEventContext context, string teammatePartyId)
+    {
+        var teammate = Clients.Last();
+        RegisterAsPlayerParty("2", TestEnvironment.CreateRegisteredObject<Hero>(), teammatePartyId);
+        TestEnvironment.ConnectRegisteredPlayer(teammate, "2");
+        Server.Call(() => StartAcceptedSimulation(client, context), MapEventDisabledMethods);
+        Server.SimulateMessage(teammate.NetPeer, new NetworkMissionEntered("2", context.MapEventId, 0));
+    }
+
+    /// <summary>Opens the player's own simulation or the one of a teammate, in the client's scope.</summary>
+    private void StartSimulation(EnvironmentInstance client, string mapEventId, bool watchesTeammate)
+    {
+        if (watchesTeammate)
+        {
+            client.SimulateMessage(Server.NetPeer, new NetworkOpenBattleSimulation(mapEventId));
+        }
+        else
+        {
+            BattleSimulationReplay.Begin(mapEventId, spectator: false);
+            PlayerEncounter.InitSimulation(null, null);
+        }
+
+        Assert.NotNull(PlayerEncounter.Current.BattleSimulation);
+        // The game's troop setup, which the caller disables, ends by clearing the winner.
+        PlayerEncounter.Current._mapEvent._battleState = BattleState.None;
+    }
+
+    /// <summary>The teammate cancels the simulation the player watches, or the player asks the server to cancel their own.</summary>
+    private void CancelSimulation(
+        EnvironmentInstance client, string mapEventId, bool watchesTeammate, IReadOnlyList<MethodBase> disabledMethods)
+    {
+        client.Call(() =>
+        {
+            if (watchesTeammate)
+                client.SimulateMessage(Server.NetPeer, new NetworkBattleSimulationCancelled(mapEventId));
+            else
+                client.Resolve<INetwork>().SendAll(new NetworkCancelBattleSimulation(mapEventId));
+        }, disabledMethods);
     }
 
     /// <summary>Asserts that a way out of the battle stays on offer, but can't be clicked while teammates still fight.</summary>
@@ -184,18 +245,13 @@ public class WonBattleLootWaitTests : MapEventTestBase
     {
         client.Call(() =>
         {
-            BattleModeRegistry.Begin(mapEventId, BattleStartMode.Mission);
-            try
-            {
-                var (shown, args) = InvokeEncounterCondition(conditionName);
-                Assert.True(shown);
-                Assert.False(args.IsEnabled);
-            }
-            finally
-            {
-                BattleModeRegistry.End();
-            }
+            var battleModes = client.Resolve<IBattleModeRegistry>();
+            battleModes.Begin(mapEventId, BattleStartMode.Mission);
+            var (shown, args) = InvokeEncounterCondition(conditionName);
+            Assert.True(shown);
+            Assert.False(args.IsEnabled);
 
+            battleModes.End();
             var (shownAfter, argsAfter) = InvokeEncounterCondition(conditionName);
             Assert.True(shownAfter);
             Assert.True(argsAfter.IsEnabled);
@@ -215,7 +271,7 @@ public class WonBattleLootWaitTests : MapEventTestBase
     /// <summary>Only the server's loot waits. The prisoner screen opens first, then the item screen, and then the encounter closes.</summary>
     private void AssertServerLootIsShownOnce(EnvironmentInstance client)
     {
-        WithLootScreenStandIns(() => client.Call(() =>
+        BattleLootStaging.WithLootScreenStandIns(() => client.Call(() =>
         {
             var encounter = PlayerEncounter.Current;
             Assert.NotNull(encounter);
@@ -228,20 +284,22 @@ public class WonBattleLootWaitTests : MapEventTestBase
             mapState.OnMapModeTick(0.1f);
             Assert.IsType<PartyState>(states.ActiveState);
 
-            states._gameStates.RemoveAt(states._gameStates.Count - 1);
+            CloseTopScreen();
             mapState.OnMapModeTick(0.1f);
             Assert.IsType<InventoryState>(states.ActiveState);
 
-            states._gameStates.RemoveAt(states._gameStates.Count - 1);
+            CloseTopScreen();
             mapState.OnMapModeTick(0.1f);
             Assert.Null(PlayerEncounter.Current);
+
+            void CloseTopScreen() => states._gameStates.RemoveAt(states._gameStates.Count - 1);
         }, MapTickDisabledMethods));
     }
 
     /// <summary>Delivers the server's win with items, freed troops and one prisoner for the winner, then the removal of the battle.</summary>
     private void ReceiveWinWithLoot(EnvironmentInstance client, MapEventContext context, BattleSideEnum side)
     {
-        var itemId = CreateLootItem();
+        var itemId = BattleLootStaging.CreateLootItem(TestEnvironment);
         var freedTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var prisonerId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         string? mapEventPartyId = null;
@@ -250,10 +308,11 @@ public class WonBattleLootWaitTests : MapEventTestBase
         {
             item = client.GetRegisteredObject<ItemObject>(itemId);
             var mapEvent = client.GetRegisteredObject<MapEvent>(context.MapEventId);
-            Assert.True(client.ObjectManager.TryGetId(mapEvent.GetMapEventSide(side).Parties.Single(), out mapEventPartyId));
+            var winner = mapEvent.GetMapEventSide(side).Parties.Single(party => party.Party == PartyBase.MainParty);
+            Assert.True(client.ObjectManager.TryGetId(winner, out mapEventPartyId));
         }, MapEventDisabledMethods);
 
-        client.SimulateMessage(Server.NetPeer, CreateWinnerResult(
+        client.SimulateMessage(Server.NetPeer, BattleLootStaging.CreateWinnerResult(
             context.MapEventId, mapEventPartyId!, side,
             item: new ItemRosterElement(item!, ServerItems),
             freedTroops: new TroopRosterElementData(client.GetHandle<CharacterObject>(freedTroopId), ServerFreedTroops, 0, 0),
@@ -262,11 +321,14 @@ public class WonBattleLootWaitTests : MapEventTestBase
             client.GetHandle<MapEvent>(context.MapEventId))), MapEventDisabledMethods);
     }
 
-    private (EnvironmentInstance Client, MapEventContext Context) SeatAttacker()
+    private (EnvironmentInstance Client, MapEventContext Context) SeatAttacker() => SeatPlayerOn(BattleSideEnum.Attacker);
+
+    private (EnvironmentInstance Client, MapEventContext Context) SeatPlayerOn(BattleSideEnum side)
     {
         var context = CreateServerMapEvent();
         var client = Clients.First();
-        SeatPlayer(client, "1", context.AttackerPartyId, context.MapEventId, BattleSideEnum.Attacker);
+        SeatPlayer(client, "1", side == BattleSideEnum.Attacker ? context.AttackerPartyId : context.DefenderPartyId,
+            context.MapEventId, side);
         return (client, context);
     }
 }

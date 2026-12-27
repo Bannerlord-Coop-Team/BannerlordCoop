@@ -3,6 +3,7 @@ using Common.Util;
 using Coop.Core.Client.Services.MobileParties.Messages;
 using Coop.Core.Server.Services.MobileParties.Messages;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Util;
 using GameInterface.Tests.Utils;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.Entity;
@@ -381,7 +382,7 @@ public class SiegeDefenderVictoryLootTests : MapEventTestBase
         var ctx = CreateServerMapEvent();
         var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
         var prisonerId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
-        var lootItemId = CreateLootItem();
+        var lootItemId = BattleLootStaging.CreateLootItem(TestEnvironment);
         var client = Clients.First();
         string? defenderMapEventPartyId = null;
         string? defenderPartyBaseId = null;
@@ -412,7 +413,7 @@ public class SiegeDefenderVictoryLootTests : MapEventTestBase
             PushMapState();
         }, MapEventDisabledMethods);
 
-        client.SimulateMessage(Server.NetPeer, CreateWinnerResult(
+        client.SimulateMessage(Server.NetPeer, BattleLootStaging.CreateWinnerResult(
             ctx.MapEventId, defenderMapEventPartyId!, BattleSideEnum.Defender,
             item: new ItemRosterElement(GetItem(client, lootItemId), 3),
             prisoners: new TroopRosterElementData(client.GetHandle<CharacterObject>(prisonerId), 1, 0, 0)));

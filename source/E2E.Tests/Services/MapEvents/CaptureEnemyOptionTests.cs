@@ -130,9 +130,12 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         }, MapEventDisabledMethods);
     }
 
-    /// <summary>The server could not write the win, so the player who retreated still has no share in a teammate's later win.</summary>
+    /// <summary>
+    /// The server could not write the win, so the player is told, and one who retreated still has no share in a teammate's
+    /// later win.
+    /// </summary>
     [Fact]
-    public void Click_WhenTheServerCannotWriteTheWin_KeepsTheRetreat()
+    public void Click_WhenTheServerCannotWriteTheWin_SaysWhyAndKeepsTheRetreat()
     {
         var context = CreateServerMapEvent();
         WoundWholeParty(context.DefenderPartyId, WoundedEnemies);
@@ -146,7 +149,9 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         ClickCapture(client, BattleResultDisabledMethods
             .Append(AccessTools.PropertySetter(typeof(MapEvent), nameof(MapEvent.BattleState))).ToList());
 
-        Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
+        var conclusion = Assert.Single(Server.InternalMessages.GetMessages<BattleStateChangeProcessed>());
+        Assert.False(conclusion.Applied);
+        AssertDenialIsShown(client, BattleConclusionDeniedReason.WinNotWritten, "str_coop_encounter_capture_failed");
         Server.Call(() => Assert.True(Server.Resolve<IRetreatedMapEventPartyTracker>().IsRetreated(
             Server.GetRegisteredObject<MapEvent>(context.MapEventId),
             Server.GetRegisteredObject<MobileParty>(context.AttackerPartyId).Party)));
@@ -168,7 +173,7 @@ public class CaptureEnemyOptionTests : MapEventTestBase
 
         ClickCapture(client);
 
-        AssertDenied(client, context.MapEventId, CaptureEnemyDeniedReason.EnemyCanFight, "str_coop_encounter_enemy_can_fight");
+        AssertDenied(client, context.MapEventId, BattleConclusionDeniedReason.EnemyCanFight, "str_coop_encounter_enemy_can_fight");
     }
 
     /// <summary>The refused option was on offer from old information, so the open menu has to check its options again.</summary>
@@ -207,7 +212,7 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         {
             ClickCapture(client);
 
-            AssertDenied(client, context.MapEventId, CaptureEnemyDeniedReason.BattleUnderway, "str_coop_encounter_battle_underway");
+            AssertDenied(client, context.MapEventId, BattleConclusionDeniedReason.BattleUnderway, "str_coop_encounter_battle_underway");
         }
         finally
         {
@@ -224,17 +229,11 @@ public class CaptureEnemyOptionTests : MapEventTestBase
 
         client.Call(() =>
         {
-            BattleModeRegistry.Begin(context.MapEventId, isMission ? BattleStartMode.Mission : BattleStartMode.Simulation);
-            try
-            {
-                var (option, args) = GetCaptureOption();
-                Assert.True(option.OnCondition(args));
-                Assert.False(args.IsEnabled);
-            }
-            finally
-            {
-                BattleModeRegistry.End();
-            }
+            client.Resolve<IBattleModeRegistry>().Begin(
+                context.MapEventId, isMission ? BattleStartMode.Mission : BattleStartMode.Simulation);
+            var (option, args) = GetCaptureOption();
+            Assert.True(option.OnCondition(args));
+            Assert.False(args.IsEnabled);
         }, MapEventDisabledMethods);
     }
 
@@ -261,7 +260,10 @@ public class CaptureEnemyOptionTests : MapEventTestBase
                 player.NetPeer, new NetworkRequestCaptureEnemy(context.MapEventId)), BattleResultDisabledMethods);
         }
 
-        Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
+        // The second click finds the battle ended and writes nothing.
+        var conclusion = Assert.Single(Server.InternalMessages.GetMessages<BattleStateChangeProcessed>());
+        Assert.Equal(BattleState.AttackerVictory, conclusion.BattleState);
+        Assert.True(conclusion.Applied);
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkCaptureEnemyDenied>());
 
         Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new AuthoritativeBattleConclusionRequested(
@@ -307,15 +309,7 @@ public class CaptureEnemyOptionTests : MapEventTestBase
     }
 
     /// <summary>The harness has no battle reward model, so without this nobody gets the prisoners.</summary>
-    private void UseRealBattleRewardModel()
-    {
-        Server.Call(() =>
-        {
-            var models = Campaign.Current.Models?.GetGameModels().ToList() ?? new List<GameModel>();
-            models.Add(new DefaultBattleRewardModel());
-            Campaign.Current._gameModels = new GameModels(models);
-        });
-    }
+    private void UseRealBattleRewardModel() => Server.Call(() => AddGameModel(new DefaultBattleRewardModel()));
 
     /// <summary>Lets the game share out the prisoners. The other loot stays off, because the headless parties have none to roll.</summary>
     private IReadOnlyList<MethodBase> RealCaptureDisabledMethods => BattleResultDisabledMethods
@@ -359,16 +353,21 @@ public class CaptureEnemyOptionTests : MapEventTestBase
         return (option, new MenuCallbackArgs((MenuContext)null!, option.Text));
     }
 
-    private void AssertDenied(EnvironmentInstance client, string mapEventId, CaptureEnemyDeniedReason reason, string textId)
+    private void AssertDenied(EnvironmentInstance client, string mapEventId, BattleConclusionDeniedReason reason, string textId)
+    {
+        AssertDenialIsShown(client, reason, textId);
+
+        Assert.Empty(Server.InternalMessages.GetMessages<BattleStateChangeProcessed>());
+        Server.Call(() => Assert.Equal(
+            BattleState.None, Server.GetRegisteredObject<MapEvent>(mapEventId).BattleState), MapEventDisabledMethods);
+    }
+
+    private void AssertDenialIsShown(EnvironmentInstance client, BattleConclusionDeniedReason reason, string textId)
     {
         var denied = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkCaptureEnemyDenied>());
         Assert.Equal(reason, denied.Reason);
         var shown = Assert.Single(client.InternalMessages.GetMessages<ShowLocalizedInformation>());
         Assert.Contains($"{{={textId}}}", shown.Text.Value);
-
-        Assert.Empty(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
-        Server.Call(() => Assert.Equal(
-            BattleState.None, Server.GetRegisteredObject<MapEvent>(mapEventId).BattleState), MapEventDisabledMethods);
     }
 
     /// <summary>The won battle is gone, but the encounter waits so the player still gets the prisoners and loot.</summary>

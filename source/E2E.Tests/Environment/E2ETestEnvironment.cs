@@ -108,7 +108,6 @@ public class E2ETestEnvironment : IDisposable
     private static void ResetBattleModeState()
     {
         ServerBattleModeArbiter.Reset();
-        BattleModeRegistry.End();
         BattleConclusionGate.IsInCoopBattleMission = false;
         BattleSpawnGate.EndBattle();
         BattleSimulationReplay.Reset();

@@ -6,10 +6,8 @@ using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEventParties;
-using GameInterface.Services.MapEvents.Data;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Handlers;
-using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.Party.Data;
 using GameInterface.Services.Party.Messages;
@@ -42,7 +40,6 @@ using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
 using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade;
-using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MapEvents;
@@ -311,8 +308,14 @@ public abstract class MapEventTestBase : IDisposable
     {
         if (Campaign.Current.Models?.EncounterModel != null) return;
 
+        AddGameModel(new DefaultEncounterModel());
+    }
+
+    /// <summary>Adds a game model that the harness campaign lacks, in the calling instance's scope.</summary>
+    protected static void AddGameModel(GameModel model)
+    {
         var models = Campaign.Current.Models?.GetGameModels().ToList() ?? new List<GameModel>();
-        models.Add(new DefaultEncounterModel());
+        models.Add(model);
         Campaign.Current._gameModels = new GameModels(models);
     }
 
@@ -1302,8 +1305,7 @@ public abstract class MapEventTestBase : IDisposable
     {
         using (new AllowedThread())
         {
-            party.MemberRoster.Clear();
-            party.MemberRoster.AddToCounts(troop, count, woundedCount: count);
+            PartyRosterStaging.SetTroops(party, troop, count, wounded: count);
         }
 
         Assert.Equal(count, party.MemberRoster.TotalManCount);
@@ -1346,7 +1348,7 @@ public abstract class MapEventTestBase : IDisposable
     /// <summary>Collects a client's staged hideout results through the loot screens from the campaign map.</summary>
     protected void CollectHideoutResultsFromMap(EnvironmentInstance client, bool hasWaitingMenu, bool hasLoot)
     {
-        WithLootScreenStandIns(() =>
+        BattleLootStaging.WithLootScreenStandIns(() =>
         {
             client.Call(() =>
             {
@@ -1405,80 +1407,6 @@ public abstract class MapEventTestBase : IDisposable
                 Assert.Null(Campaign.Current.CurrentMenuContext);
             }, MapTickDisabledMethods);
         });
-    }
-
-    /// <summary>
-    /// Creates an item on every instance that a loot message can carry. The packets resolve authored items through the
-    /// native catalog, as a loaded campaign does.
-    /// </summary>
-    protected string CreateLootItem()
-    {
-        var itemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
-        foreach (var instance in Clients.Prepend(Server))
-        {
-            instance.Call(() =>
-            {
-                var item = instance.GetRegisteredObject<ItemObject>(itemId);
-                item.StringId = "battle_result_loot";
-                MBObjectManager.Instance.RegisterObject(item);
-            });
-        }
-
-        return itemId;
-    }
-
-    /// <summary>Builds the server's result message for one winner, with loot only for that winner's own party.</summary>
-    private protected static NetworkCommitMapEventResults CreateWinnerResult(
-        string mapEventId, string mapEventPartyId, BattleSideEnum side,
-        ItemRosterElement? item = null, TroopRosterElementData? freedTroops = null, TroopRosterElementData? prisoners = null)
-    {
-        var items = new Dictionary<string, ItemRosterElement[]>();
-        if (item != null)
-            items[mapEventPartyId] = new[] { item.Value };
-
-        return new NetworkCommitMapEventResults(mapEventId, winningSide: side, playerSide: side, mapEventPartyId,
-            new NetworkPlayerLootData(items, lootedMembers: ToLoot(freedTroops), lootedPrisoners: ToLoot(prisoners)));
-
-        Dictionary<string, TroopRosterData> ToLoot(TroopRosterElementData? troops)
-        {
-            var loot = new Dictionary<string, TroopRosterData>();
-            if (troops != null)
-                loot[mapEventPartyId] = new TroopRosterData(new[] { troops.Value });
-            return loot;
-        }
-    }
-
-    /// <summary>Runs <paramref name="test"/> with stand-ins for the prisoner and item screens.</summary>
-    protected static void WithLootScreenStandIns(Action test)
-    {
-        var harmony = new Harmony($"loot-screens.{Guid.NewGuid()}");
-        try
-        {
-            harmony.Patch(AccessTools.Method(typeof(PartyScreenHelper), nameof(PartyScreenHelper.OpenScreenAsLoot)),
-                prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootPartyScreen)));
-            harmony.Patch(AccessTools.Method(typeof(InventoryScreenHelper), nameof(InventoryScreenHelper.OpenScreenAsLoot)),
-                prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootInventoryScreen)));
-            test();
-        }
-        finally
-        {
-            harmony.UnpatchAll(harmony.Id);
-        }
-    }
-
-    protected static bool OpenLootPartyScreen()
-    {
-        var states = Game.Current.GameStateManager;
-        states._gameStates.Add(states.CreateState<PartyState>());
-        return false;
-    }
-
-    protected static bool OpenLootInventoryScreen(Dictionary<PartyBase, ItemRoster> itemRostersToLoot)
-    {
-        Assert.True(itemRostersToLoot[PartyBase.MainParty].Sum(item => item.Amount) > 0);
-        var states = Game.Current.GameStateManager;
-        states._gameStates.Add(states.CreateState<InventoryState>());
-        return false;
     }
 
     /// <summary>Puts the campaign map on top, with an already added menu open if one is named. Runs in the calling instance's scope.</summary>

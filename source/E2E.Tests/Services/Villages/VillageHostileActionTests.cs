@@ -1544,9 +1544,9 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         lootScreens = new Harmony($"raid-result-ui.{Guid.NewGuid()}");
         lootScreens.Patch(AccessTools.Method(typeof(PartyScreenHelper), nameof(PartyScreenHelper.OpenScreenAsLoot)),
-            prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootPartyScreen)));
+            prefix: new HarmonyMethod(typeof(BattleLootStaging), nameof(BattleLootStaging.OpenLootPartyScreen)));
         lootScreens.Patch(AccessTools.Method(typeof(InventoryScreenHelper), nameof(InventoryScreenHelper.OpenScreenAsLoot)),
-            prefix: new HarmonyMethod(typeof(MapEventTestBase), nameof(OpenLootInventoryScreen)));
+            prefix: new HarmonyMethod(typeof(BattleLootStaging), nameof(BattleLootStaging.OpenLootInventoryScreen)));
         menus = RecordMenuSwitches();
     }
 
@@ -2001,13 +2001,13 @@ public class VillageHostileActionTests : MapEventTestBase
     }
 
     [Fact]
-    public void ForceSuppliesContinue_FromJoinedNonLeaderAttacker_ServerConcludesAtCurrentHostEpoch()
+    public void ForceSuppliesContinue_FromJoinedNonLeaderAttacker_ServerConcludesWithoutAHostEpoch()
     {
         var requester = Clients.Last();
         var context = CreateHostileActionWithTwoPlayerParties(VillageHostileAction.ForceSupplies);
 
         const int HostEpoch = 7;
-        // A host assignment can remain after the battle mode claim has cleared.
+        // A host assignment can remain after the battle mode claim has cleared. It must not make the server's own conclusion stale.
         Server.Call(() => Server.Resolve<IBattleHostRegistry>().Set(
             context.MapEventId, new BattleHostAssignment("PlayerOne", Array.Empty<string>(), HostEpoch)));
 
@@ -2019,7 +2019,7 @@ public class VillageHostileActionTests : MapEventTestBase
         AssertServerForceActionConcluded(context);
         var conclusion = Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
         Assert.Equal(context.MapEventId, conclusion.MapEventId);
-        Assert.Equal(HostEpoch, conclusion.HostEpoch);
+        Assert.Null(conclusion.HostEpoch);
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionDenied>());
     }
 
@@ -2977,33 +2977,26 @@ public class VillageHostileActionTests : MapEventTestBase
                 battle.State = MapEventState.WaitingRemoval;
             }
             Campaign.Current.MapStateData.GameMenuId = "encounter";
-            BattleModeRegistry.Begin(mapEventId, BattleStartMode.Mission);
+            client.Resolve<IBattleModeRegistry>().Begin(mapEventId, BattleStartMode.Mission);
         }, disabledMethods);
 
-        try
+        client.Call(() =>
         {
-            client.Call(() =>
+            client.SimulateMessage(Server.NetPeer, new NetworkMapEventFinalized(
+                matchingReply ? mapEventId : "previous-battle"));
+            if (matchingReply)
             {
-                client.SimulateMessage(Server.NetPeer, new NetworkMapEventFinalized(
-                    matchingReply ? mapEventId : "previous-battle"));
-                if (matchingReply)
-                {
-                    Assert.Null(PlayerEncounter.Current);
-                    Assert.Null(Campaign.Current.MapStateData.GameMenuId);
-                    Assert.False(BattleModeRegistry.IsMission(mapEventId));
-                }
-                else
-                {
-                    Assert.Same(encounter, PlayerEncounter.Current);
-                    Assert.Equal("encounter", Campaign.Current.MapStateData.GameMenuId);
-                    Assert.True(BattleModeRegistry.IsMission(mapEventId));
-                }
-            }, disabledMethods);
-        }
-        finally
-        {
-            client.Call(BattleModeRegistry.End);
-        }
+                Assert.Null(PlayerEncounter.Current);
+                Assert.Null(Campaign.Current.MapStateData.GameMenuId);
+                Assert.False(client.Resolve<IBattleModeRegistry>().IsMission(mapEventId));
+            }
+            else
+            {
+                Assert.Same(encounter, PlayerEncounter.Current);
+                Assert.Equal("encounter", Campaign.Current.MapStateData.GameMenuId);
+                Assert.True(client.Resolve<IBattleModeRegistry>().IsMission(mapEventId));
+            }
+        }, disabledMethods);
     }
 
     [Fact]
@@ -4103,7 +4096,7 @@ public class VillageHostileActionTests : MapEventTestBase
                 Game.Current.PlayerTroop = joinerHero.CharacterObject;
             }
 
-            Assert.False(BattleModeRegistry.IsMission(raidMapEventId!));
+            Assert.False(client.Resolve<IBattleModeRegistry>().IsMission(raidMapEventId!));
         });
 
         Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimMission(raidMapEventId!)));
@@ -4122,7 +4115,7 @@ public class VillageHostileActionTests : MapEventTestBase
             Assert.Equal(raidMapEventId, replayedMode.MapEventId);
             Assert.Equal((int)BattleStartMode.Mission, replayedMode.Mode);
 
-            client.Call(() => Assert.True(BattleModeRegistry.IsMission(raidMapEventId!)));
+            client.Call(() => Assert.True(client.Resolve<IBattleModeRegistry>().IsMission(raidMapEventId!)));
             AssertHostileActionJoinerPresent(Server, raidMapEventId!, joinerPartyId);
             foreach (var instance in Clients)
             {
@@ -4146,7 +4139,6 @@ public class VillageHostileActionTests : MapEventTestBase
         finally
         {
             Server.Call(() => ServerBattleModeArbiter.Release(raidMapEventId!));
-            client.Call(BattleModeRegistry.End);
         }
     }
 
@@ -4382,7 +4374,6 @@ public class VillageHostileActionTests : MapEventTestBase
         finally
         {
             Server.Call(() => ServerBattleModeArbiter.Release(raidMapEventId!));
-            client.Call(BattleModeRegistry.End);
         }
     }
 

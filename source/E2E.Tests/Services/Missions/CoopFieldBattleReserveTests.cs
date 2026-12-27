@@ -6,6 +6,7 @@ using Common.Network;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
+using E2E.Tests.Util;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.TroopSupply;
@@ -56,7 +57,7 @@ public class CoopFieldBattleReserveTests : MissionTestEnvironment
                         Assert.Null(Server.GetRegisteredObject<MobileParty>(id).MapEvent);
                 });
                 // The defenders were wounded before the battle, so nobody beat them and nobody wins.
-                Assert.Empty(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
+                Assert.Empty(Server.InternalMessages.GetMessages<BattleStateChangeProcessed>());
                 Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkEndBattleMission>().Count());
                 Assert.True(hostMission.EndMissionCalled);
                 Assert.True(peerMission.EndMissionCalled);
@@ -175,11 +176,9 @@ public class CoopFieldBattleReserveTests : MissionTestEnvironment
         var troopId = CreateRegisteredObject<CharacterObject>();
         Server.Call(() =>
         {
-            var party = Server.GetRegisteredObject<MapEvent>(battleId).DefenderSide.Parties.Single();
+            var party = Server.GetRegisteredObject<MapEvent>(battleId).DefenderSide.Parties.Single().Party;
             var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
-            party.Party.MemberRoster.Clear();
-            party.Party.MemberRoster.AddToCounts(troop, DefenderRosterSize, woundedCount: DefenderRosterSize - fitTroops);
-            party.Update();
+            PartyRosterStaging.SetTroops(party, troop, DefenderRosterSize, wounded: DefenderRosterSize - fitTroops);
         });
     }
 

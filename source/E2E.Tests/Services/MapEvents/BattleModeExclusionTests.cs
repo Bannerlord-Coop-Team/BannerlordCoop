@@ -111,7 +111,7 @@ public class BattleModeExclusionTests : MapEventTestBase
             starter.AddGameMenuOption("encounter", "test_mode", "Attack", args =>
             {
                 conditions++;
-                optionEnabled = !BattleModeRegistry.IsMission(battle.MapEventId);
+                optionEnabled = !client.Resolve<IBattleModeRegistry>().IsMission(battle.MapEventId);
                 args.IsEnabled = optionEnabled.Value;
                 return true;
             }, _ => { });
@@ -119,23 +119,16 @@ public class BattleModeExclusionTests : MapEventTestBase
             state._menuContext = ObjectHelper.SkipConstructor<MenuContext>();
             state._menuContext.GameMenu = Campaign.Current.GameMenuManager.GetGameMenu("encounter");
             Game.Current.GameStateManager._gameStates.Add(state);
-            if (clearMode) BattleModeRegistry.Begin(battle.MapEventId, BattleStartMode.Mission);
+            if (clearMode) client.Resolve<IBattleModeRegistry>().Begin(battle.MapEventId, BattleStartMode.Mission);
         });
-        try
+        client.SimulateMessage(Server.NetPeer, new NetworkBattleModeSet(battle.MapEventId,
+            (int)(clearMode ? BattleStartMode.Unclaimed : BattleStartMode.Mission)));
+        client.Call(() =>
         {
-            client.SimulateMessage(Server.NetPeer, new NetworkBattleModeSet(battle.MapEventId,
-                (int)(clearMode ? BattleStartMode.Unclaimed : BattleStartMode.Mission)));
-            client.Call(() =>
-            {
-                Assert.Equal(0, initializations);
-                Assert.True(conditions > 0);
-                Assert.Equal(clearMode, optionEnabled);
-            });
-        }
-        finally
-        {
-            client.Call(() => BattleModeRegistry.End());
-        }
+            Assert.Equal(0, initializations);
+            Assert.True(conditions > 0);
+            Assert.Equal(clearMode, optionEnabled);
+        });
     }
 
     /// <summary>

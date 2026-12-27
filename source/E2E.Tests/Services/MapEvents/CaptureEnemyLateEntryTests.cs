@@ -1,4 +1,5 @@
 ﻿using Common.Network;
+using E2E.Tests.Environment.Instance;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
@@ -27,29 +28,32 @@ public class CaptureEnemyLateEntryTests : MapEventTestBase
         var latePartyId = JoinNewServerPartyToSide(context.MapEventId, BattleSideEnum.Attacker);
         var simulatingPartyId = JoinNewServerPartyToSide(context.MapEventId, BattleSideEnum.Attacker);
         var clients = Clients.ToArray();
-        var partyIds = new[] { context.AttackerPartyId, latePartyId, simulatingPartyId };
-        var controllerIds = new[] { "clicker", "late", "simulating" };
-        for (int i = 0; i < clients.Length; i++)
-        {
-            RegisterAsPlayerParty(controllerIds[i], TestEnvironment.CreateRegisteredObject<Hero>(), partyIds[i]);
-            Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerIds[i], clients[i].NetPeer);
-        }
+        var (clicker, late, simulating) = (clients[0], clients[1], clients[2]);
+        Register(clicker, "clicker", context.AttackerPartyId);
+        Register(late, "late", latePartyId);
+        Register(simulating, "simulating", simulatingPartyId);
 
-        Server.Call(() => StartAcceptedSimulation(clients[2], context, simulatingPartyId), MapEventDisabledMethods);
-        Server.SimulateMessage(clients[1].NetPeer, new NetworkMissionEntered("late", context.MapEventId, 0));
-        clients[2].Call(() => clients[2].Resolve<INetwork>().SendAll(new NetworkCancelBattleSimulation(context.MapEventId)),
+        Server.Call(() => StartAcceptedSimulation(simulating, context, simulatingPartyId), MapEventDisabledMethods);
+        Server.SimulateMessage(late.NetPeer, new NetworkMissionEntered("late", context.MapEventId, 0));
+        simulating.Call(() => simulating.Resolve<INetwork>().SendAll(new NetworkCancelBattleSimulation(context.MapEventId)),
             MapEventDisabledMethods);
         WoundWholeParty(context.DefenderPartyId, 5);
         Assert.True(ServerBattleModeArbiter.IsMissionClaimed(context.MapEventId));
         Server.NetworkSentMessages.Clear();
 
-        clients[0].Call(() => clients[0].Resolve<INetwork>().SendAll(new NetworkRequestCaptureEnemy(context.MapEventId)),
+        clicker.Call(() => clicker.Resolve<INetwork>().SendAll(new NetworkRequestCaptureEnemy(context.MapEventId)),
             BattleResultDisabledMethods);
 
         var denied = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkCaptureEnemyDenied>());
-        Assert.Equal(CaptureEnemyDeniedReason.BattleUnderway, denied.Reason);
+        Assert.Equal(BattleConclusionDeniedReason.BattleUnderway, denied.Reason);
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkEndBattleMission>());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkCommitMapEventResults>());
         Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _)));
+
+        void Register(EnvironmentInstance client, string controllerId, string partyId)
+        {
+            RegisterAsPlayerParty(controllerId, TestEnvironment.CreateRegisteredObject<Hero>(), partyId);
+            Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, client.NetPeer);
+        }
     }
 }

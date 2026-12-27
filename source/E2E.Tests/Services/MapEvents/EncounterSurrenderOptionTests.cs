@@ -25,7 +25,7 @@ namespace E2E.Tests.Services.MapEvents;
 /// surrender, even while its side still counts healthy troops elsewhere (the client-side lag that natively hides
 /// the option and soft-locks the player: attack is blocked by the wound, send-troops by the mode claim, get-away
 /// by its troop cost, and a defender has no plain leave).</item>
-/// <item>While a live mission or an auto-resolve simulation owns the event (<see cref="BattleModeRegistry"/>),
+/// <item>While a live mission or an auto-resolve simulation owns the event (<see cref="IBattleModeRegistry"/>),
 /// the option is shown but refused, and the claim's release restores it — one player's surrender must not
 /// conclude a battle other players are resolving (BR-001's exclusivity extended to surrender; the authoritative
 /// server backstop is covered by <c>BattleSurrenderTests</c>).</item>
@@ -95,18 +95,11 @@ public class EncounterSurrenderOptionTests : MapEventTestBase
                 PartyBase.MainParty.NumberOfHealthyMembers,
                 MobileParty.MainParty.MapEvent.DefenderSide.TroopCount);
 
-            BattleModeRegistry.Begin(ctx.MapEventId, BattleStartMode.Mission);
-            try
-            {
-                var (shown, args) = InvokeSurrenderCondition();
+            client.Resolve<IBattleModeRegistry>().Begin(ctx.MapEventId, BattleStartMode.Mission);
+            var (shown, args) = InvokeSurrenderCondition();
 
-                Assert.True(shown);
-                Assert.False(args.IsEnabled, "surrender must be refused while a mission resolves the event");
-            }
-            finally
-            {
-                BattleModeRegistry.End();
-            }
+            Assert.True(shown);
+            Assert.False(args.IsEnabled, "surrender must be refused while a mission resolves the event");
         }, MapEventDisabledMethods);
     }
 
@@ -293,18 +286,11 @@ public class EncounterSurrenderOptionTests : MapEventTestBase
 
         client.Call(() =>
         {
-            BattleModeRegistry.Begin(ctx.MapEventId, BattleStartMode.Mission);
-            try
-            {
-                var (shown, args) = InvokeOrderAttackCondition();
+            client.Resolve<IBattleModeRegistry>().Begin(ctx.MapEventId, BattleStartMode.Mission);
+            var (shown, args) = InvokeOrderAttackCondition();
 
-                Assert.True(shown);
-                Assert.False(args.IsEnabled);
-            }
-            finally
-            {
-                BattleModeRegistry.End();
-            }
+            Assert.True(shown);
+            Assert.False(args.IsEnabled);
         }, MapEventDisabledMethods);
     }
 
@@ -318,20 +304,15 @@ public class EncounterSurrenderOptionTests : MapEventTestBase
 
         client.Call(() =>
         {
-            BattleModeRegistry.Begin(ctx.MapEventId, mode);
-            try
-            {
-                var (shown, args) = InvokeSurrenderCondition();
+            var battleModes = client.Resolve<IBattleModeRegistry>();
+            battleModes.Begin(ctx.MapEventId, mode);
+            var (shown, args) = InvokeSurrenderCondition();
 
-                Assert.True(shown);
-                Assert.False(args.IsEnabled, $"surrender must be refused while a {mode} resolves the event");
-                Assert.NotNull(args.Tooltip);
-            }
-            finally
-            {
-                BattleModeRegistry.End();
-            }
+            Assert.True(shown);
+            Assert.False(args.IsEnabled, $"surrender must be refused while a {mode} resolves the event");
+            Assert.NotNull(args.Tooltip);
 
+            battleModes.End();
             // The released claim restores the option — the live path is NetworkBattleModeSet → Unclaimed.
             var (shownAfter, argsAfter) = InvokeSurrenderCondition();
 

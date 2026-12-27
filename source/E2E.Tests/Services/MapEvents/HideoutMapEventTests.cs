@@ -1025,7 +1025,7 @@ public class HideoutMapEventTests : MapEventTestBase
         var partyIds = new[] { raid.LeaderPartyId, raid.JoinerPartyId };
         for (var index = 0; index < clients.Length; index++)
             EnterHideoutBattleEncounter(clients[index], partyIds[index], raid.SettlementId, startState);
-        var lootItemId = CreateLootItem();
+        var lootItemId = BattleLootStaging.CreateLootItem(TestEnvironment);
         var prisonerId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
 
         Server.Call(() =>
@@ -1174,7 +1174,7 @@ public class HideoutMapEventTests : MapEventTestBase
         }
 
         // The mission has ended, and the server clears the hideout for a party it already took out of it.
-        var lootItemId = CreateLootItem();
+        var lootItemId = BattleLootStaging.CreateLootItem(TestEnvironment);
         var prisonerId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         Server.Call(() =>
         {
@@ -1374,12 +1374,15 @@ public class HideoutMapEventTests : MapEventTestBase
         Assert.True(Server.ObjectManager.TryGetId(mapEvent, out var mapEventId));
         Assert.True(Server.ObjectManager.TryGetId(mapEventParty, out var mapEventPartyId));
 
-        Server.Resolve<INetwork>().Send(client.NetPeer, CreateWinnerResult(
-            mapEventId, mapEventPartyId, BattleSideEnum.Attacker,
-            item: lootItem == null ? null : new ItemRosterElement(lootItem, amount),
-            prisoners: prisonerId == null
-                ? null
-                : new TroopRosterElementData(Server.GetHandle<CharacterObject>(prisonerId), 1, 0, 0)));
+        ItemRosterElement? item = null;
+        if (lootItem != null)
+            item = new ItemRosterElement(lootItem, amount);
+        TroopRosterElementData? prisoners = null;
+        if (prisonerId != null)
+            prisoners = new TroopRosterElementData(Server.GetHandle<CharacterObject>(prisonerId), 1, 0, 0);
+
+        Server.Resolve<INetwork>().Send(client.NetPeer, BattleLootStaging.CreateWinnerResult(
+            mapEventId, mapEventPartyId, BattleSideEnum.Attacker, item: item, prisoners: prisoners));
     }
 
     private static void SetHideoutPreparationTimeout(EnvironmentInstance instance, TimeSpan timeout)
