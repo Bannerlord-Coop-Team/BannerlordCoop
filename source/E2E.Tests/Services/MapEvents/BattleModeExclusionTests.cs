@@ -1,14 +1,18 @@
-﻿using Common.Network;
+﻿using Common;
+using Common.Network;
 using Common.Util;
+using Coop.Api.Messaging;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
 using E2E.Tests.Environment;
+using E2E.Tests.Environment.Instance;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.Participation;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using Xunit.Abstractions;
@@ -205,17 +209,26 @@ public class BattleModeExclusionTests : MapEventTestBase
         }
     }
 
-    /// <summary>BR-003: a simulation accepted after its player stopped waiting has nobody to drive it, so it is given up. The
-    /// player leads the side and stays in the battle, and "Send Troops" works again.</summary>
-    [Fact]
+    /// <summary>BR-003: a simulation whose player stopped waiting for its accept has nobody to drive it, so it is given up at
+    /// once, however late that accept is. The player leads the side and stays in the battle, and "Send Troops" works again. No
+    /// round was played, so an earlier retreat still counts, and nobody counts as retreated who didn't.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait("Requirement", "BR-003")]
-    public void SimulationAcceptedAfterItsPlayerStoppedWaiting_IsCancelledAndTheBattleGoesOn()
+    public void SimulationAcceptedAfterItsPlayerStoppedWaiting_IsCancelledAndTheBattleGoesOn(bool hadRetreated)
     {
         var ctx = CreateServerMapEvent();
         var client = Clients.First();
         RegisterAsPlayerParty("attacker", TestEnvironment.CreateRegisteredObject<Hero>(), ctx.AttackerPartyId);
         TestEnvironment.ConnectRegisteredPlayer(client, "attacker");
         var router = Server.Resolve<TestNetworkRouter>();
+        if (hadRetreated)
+        {
+            Server.Call(() => Server.Resolve<IRetreatedMapEventPartyTracker>().MarkRetreated(
+                Server.GetRegisteredObject<MapEvent>(ctx.MapEventId),
+                Server.GetRegisteredObject<MobileParty>(ctx.AttackerPartyId).Party));
+        }
         Server.NetworkSentMessages.Clear();
 
         try
@@ -229,24 +242,100 @@ public class BattleModeExclusionTests : MapEventTestBase
             }, MapEventDisabledMethods);
             Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
 
+            // The accept is still on its way.
+            Server.Call(() =>
+            {
+                Assert.False(ServerBattleModeArbiter.IsClaimed(ctx.MapEventId));
+                Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(ctx.MapEventId, out var mapEvent));
+                var attackerParty = Server.GetRegisteredObject<MobileParty>(ctx.AttackerPartyId);
+                Assert.Same(mapEvent, attackerParty.MapEvent);
+                Assert.Equal(hadRetreated, Server.Resolve<IRetreatedMapEventPartyTracker>().IsRetreated(mapEvent, attackerParty.Party));
+            }, MapEventDisabledMethods);
+
             client.Call(() =>
             {
                 router.ResumeLink(Server.NetPeer, client.NetPeer);
                 router.DrainReady();
             }, MapEventDisabledMethods);
-
-            Server.Call(() =>
-            {
-                Assert.False(ServerBattleModeArbiter.IsClaimed(ctx.MapEventId));
-                Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(ctx.MapEventId, out var mapEvent));
-                Assert.Same(mapEvent, Server.GetRegisteredObject<MobileParty>(ctx.AttackerPartyId).MapEvent);
-                StartAcceptedSimulation(client, ctx);
-            }, MapEventDisabledMethods);
+            // Only the others hear of the end, because it could close the window of this player's next try.
+            Assert.Empty(client.InternalMessages.GetMessages<NetworkBattleSimulationCancelled>());
+            Assert.Single(Clients.Last().InternalMessages.GetMessages<NetworkBattleSimulationCancelled>());
+            Server.Call(() => StartAcceptedSimulation(client, ctx), MapEventDisabledMethods);
         }
         finally
         {
             Server.Call(() => ServerBattleModeArbiter.Release(ctx.MapEventId));
         }
+    }
+
+    /// <summary>BR-003: a teammate's simulation was given up just before this player's own one is accepted. Its end can still be
+    /// queued when the accept is in, and must not close the new window, because the server would wait for its rounds.</summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    public void SimulationAcceptedWhileTheEndOfATeammatesOneIsQueued_KeepsItsWindow()
+    {
+        const string mapEventId = "battle";
+        var client = Clients.First();
+        var broker = client.Resolve<IMessageBroker>();
+
+        client.Call(() =>
+        {
+            BattleSimulationReplay.Begin(mapEventId, spectator: true);
+
+            Assert.True(RequestSimulation(client, mapEventId, requestId =>
+            {
+                broker.Publish(Server.NetPeer, new NetworkBattleSimulationCancelled(mapEventId));
+                broker.Publish(Server.NetPeer, new NetworkBattleStartReply(requestId, true));
+            }));
+            BattleSimulationReplay.Begin(mapEventId);
+            GameThread.WaitWhilePumping(() => true, DateTime.UtcNow);
+
+            Assert.True(BattleSimulationReplay.IsActiveFor(mapEventId));
+        });
+    }
+
+    /// <summary>BR-003: the other order. An end that comes in right behind the accept is the accepted simulation's own, so its
+    /// window must not open, because the server has nothing left to show in it. The player's next try opens again.</summary>
+    [Theory]
+    [InlineData("battle", false, false)]
+    [InlineData("battle", true, false)]
+    [InlineData("another battle", false, true)]
+    [Trait("Requirement", "BR-003")]
+    public void SimulationThatEndsRightBehindItsAccept_OpensNoWindow(string endedBattle, bool finished, bool opens)
+    {
+        const string mapEventId = "battle";
+        var client = Clients.First();
+        var broker = client.Resolve<IMessageBroker>();
+
+        client.Call(() =>
+        {
+            Assert.Equal(opens, RequestSimulation(client, mapEventId, requestId =>
+            {
+                broker.Publish(Server.NetPeer, new NetworkBattleStartReply(requestId, true));
+                if (finished)
+                    broker.Publish(Server.NetPeer, new NetworkBattleSimulationFinished(endedBattle));
+                else
+                    broker.Publish(Server.NetPeer, new NetworkBattleSimulationCancelled(endedBattle));
+            }));
+
+            Assert.True(RequestSimulation(client, mapEventId, requestId =>
+                broker.Publish(Server.NetPeer, new NetworkBattleStartReply(requestId, true))));
+        });
+    }
+
+    // The real server doesn't hear the request. The network thread hands the test's answer over while the game thread is busy,
+    // as it is when it opens a window.
+    private bool RequestSimulation(EnvironmentInstance client, string mapEventId, Action<string> answer)
+    {
+        Server.Resolve<TestNetworkRouter>().PauseLink(client.NetPeer, Server.NetPeer);
+        GameThread.EnqueueSafe(() =>
+        {
+            var request = client.NetworkSentMessages.GetMessages<NetworkBattleStartRequest>().Last();
+            var networkThread = new Thread(() => answer(request.RequestId));
+            networkThread.Start();
+            networkThread.Join();
+        });
+        return client.Resolve<BattleStartCoordinator>().RequestBlocking(BattleStartMode.Simulation, mapEventId, "party");
     }
 
     // A connection the player has replaced no longer speaks for them, as for a mission start.

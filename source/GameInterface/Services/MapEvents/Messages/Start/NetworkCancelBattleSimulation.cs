@@ -13,7 +13,8 @@ internal readonly struct NetworkCancelBattleSimulation : ICommand
     [ProtoMember(1)]
     public readonly string MapEventId;
 
-    /// <summary>The server's accept came after the client stopped waiting, so its player stays in the battle.</summary>
+    /// <summary>The client stopped waiting for its start to be accepted. Only the simulation ends then, and the player stays
+    /// in the battle. False when the player stops the simulation they watch.</summary>
     [ProtoMember(2)]
     public readonly bool StartTimedOut;
 

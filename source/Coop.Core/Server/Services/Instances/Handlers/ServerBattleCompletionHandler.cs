@@ -173,7 +173,7 @@ public class ServerBattleCompletionHandler : IHandler
             && mapEvent.ConcludesPullBackOnServer();
     }
 
-    // The join handler sends this after it took back the player's joins, so nothing here still waits for them.
+    // A member left the mission, or a join ended without an entry. The battle may have waited for either.
     private void Handle_BattleJoinsEnded(MessagePayload<BattleJoinsEnded> payload)
     {
         var ended = payload.What;

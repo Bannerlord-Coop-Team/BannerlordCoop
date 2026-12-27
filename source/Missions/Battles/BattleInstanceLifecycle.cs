@@ -121,7 +121,8 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
         network.ConnectToInstance(mapEventId);
         coopMissionComponent.AgentRegistry.Clear();
 
-        relayNetwork.SendAll(new NetworkMissionEntered(session.OwnControllerId, mapEventId, missionContext.Generation));
+        relayNetwork.SendAll(new NetworkMissionEntered(
+            session.OwnControllerId, mapEventId, missionContext.Generation, missionContext.StartReservationId));
         Logger.Information("[Relay] Announced MissionEntered for battle instance {Instance}", mapEventId);
     }
 

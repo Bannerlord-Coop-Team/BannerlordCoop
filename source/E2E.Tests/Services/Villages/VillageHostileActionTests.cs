@@ -4797,8 +4797,10 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         var raid = CreateNavalRaid();
         var client = Clients.First();
-        var openRaid = AccessTools.Method("Missions.Naval.NavalRaidMissionPatches:OpenNavalRaidMissionPrefix");
-        var raidOpened = AccessTools.Method("Missions.Naval.NavalRaidMissionPatches:OpenNavalRaidMissionFinalizer");
+        // Through a public type of the same assembly, which may not be loaded yet.
+        var patches = typeof(global::Missions.Naval.NavalShipEngine).Assembly.GetType("Missions.Naval.NavalRaidMissionPatches", throwOnError: true);
+        var harmony = new Harmony($"{nameof(VillageHostileActionTests)}.{Guid.NewGuid():N}");
+        var vanilla = new Mock<CampaignMission.ICampaignMissionManager>();
         Server.NetworkSentMessages.Clear();
         if (replyIsLate)
             Server.Resolve<TestNetworkRouter>().PauseLink(Server.NetPeer, client.NetPeer);
@@ -4809,24 +4811,28 @@ public class VillageHostileActionTests : MapEventTestBase
             if (replyIsLate)
                 coordinator.ReplyTimeout = TimeSpan.Zero;
             var previousParty = Campaign.Current.MainParty;
+            var previousManager = Campaign.Current.CampaignMissionManager;
             try
             {
+                harmony.CreateClassProcessor(patches).Patch();
+                Campaign.Current.CampaignMissionManager = vanilla.Object;
                 Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(raid.AttackerMobilePartyId);
                 PlayerEncounter.Start();
                 PlayerEncounter.Current._mapEvent = client.GetRegisteredObject<MapEvent>(raid.MapEventId);
 
-                var arguments = new object?[] { null, null };
-                bool vanillaOpens = (bool)openRaid.Invoke(null, arguments)!;
-                Assert.Equal(!replyIsLate, vanillaOpens);
-                raidOpened.Invoke(null, new[] { null, arguments[1] });
+                Assert.Null(CampaignMission.OpenNavalRaidMission(null, BattleSideEnum.Attacker, null));
             }
             finally
             {
+                harmony.UnpatchAll(harmony.Id);
+                Campaign.Current.CampaignMissionManager = previousManager;
                 Campaign.Current.MainParty = previousParty;
                 Campaign.Current.PlayerEncounter = null;
             }
         }, MapEventDisabledMethods);
 
+        vanilla.Verify(manager => manager.OpenNavalRaidMission(null, BattleSideEnum.Attacker, null),
+            replyIsLate ? Times.Never() : Times.Once());
         Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
         Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBattleOpenRefused>());
         Assert.False(ServerBattleModeArbiter.IsClaimed(raid.MapEventId));
@@ -4896,10 +4902,12 @@ public class VillageHostileActionTests : MapEventTestBase
         ServerBattleModeArbiter.Release(raid.MapEventId);
     }
 
-    // #2987: only the player who was told to open the mission counts as loading when a later send fails.
-    [Fact]
+    // #2987: a send that fails doesn't keep the start from the other player, and only that player counts as loading.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
     [Trait("Requirement", "BR-017")]
-    public void MultiPlayerRaid_SecondMissionStartFails_WaitsOnlyForThePlayerWhoWasTold()
+    public void MultiPlayerRaid_OneMissionStartFails_WaitsOnlyForThePlayerWhoWasTold(int failingStart)
     {
         var raid = CreateHostileActionWithTwoPlayerParties(VillageHostileAction.Raid);
         int startsSent = 0;
@@ -4909,7 +4917,7 @@ public class VillageHostileActionTests : MapEventTestBase
                 if (message is not NetworkStartAttackMission)
                     return false;
                 startsSent++;
-                return startsSent == 2;
+                return startsSent == failingStart;
             }));
         Server.InternalMessages.Clear();
 
@@ -5197,6 +5205,43 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>()).Accepted);
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleSimulationCancelled>());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkBattleSimulationFinished>());
+        Server.Call(() => Assert.False(ServerBattleModeArbiter.IsClaimed(hostileAction.MapEventId)));
+    }
+
+    // #2987: the teammate joins so soon that the end of the simulation reaches its player right behind the accept.
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    public void MultiPlayerNonRaidHostileAction_JoinerRightBehindTheAccept_OpensNoWindowAndFreesTheBattle()
+    {
+        var pacer = Clients.First();
+        var joiner = Clients.Skip(1).First();
+        var hostileAction = CreateHostileActionWithOnePlayerParty(VillageHostileAction.ForceSupplies);
+        var (_, joinerMobilePartyId) = CreatePlayerHeroParty("PlayerTwo");
+        var joinerPartyId = GetPartyBaseId(joinerMobilePartyId);
+        TestEnvironment.ConnectRegisteredPlayer(pacer, "PlayerOne");
+        TestEnvironment.ConnectRegisteredPlayer(joiner, "PlayerTwo");
+        var router = Server.Resolve<TestNetworkRouter>();
+        Server.NetworkSentMessages.Clear();
+        router.PauseLink(Server.NetPeer, pacer.NetPeer);
+
+        bool opens = true;
+        pacer.Call(() =>
+        {
+            // Runs while the pacer waits for the accept, which is held back until the teammate is in.
+            GameThread.EnqueueSafe(() =>
+            {
+                joiner.Call(() => joiner.Resolve<INetwork>().SendAll(new NetworkRequestJoinBattle(
+                    Guid.NewGuid().ToString(), hostileAction.MapEventId, joinerPartyId, BattleSideEnum.Attacker)), MapEventDisabledMethods);
+                router.ResumeLink(Server.NetPeer, pacer.NetPeer);
+                router.DrainReady();
+            });
+            opens = pacer.Resolve<BattleStartCoordinator>().RequestBlocking(
+                BattleStartMode.Simulation, hostileAction.MapEventId, hostileAction.AttackerMobilePartyId);
+        }, MapEventDisabledMethods);
+
+        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
+        Assert.Single(pacer.InternalMessages.GetMessages<NetworkBattleSimulationCancelled>());
+        Assert.False(opens);
         Server.Call(() => Assert.False(ServerBattleModeArbiter.IsClaimed(hostileAction.MapEventId)));
     }
 
@@ -5547,6 +5592,8 @@ public class VillageHostileActionTests : MapEventTestBase
 
         var open = Server.NetworkSentMessages.GetMessages<NetworkOpenBattleSimulation>().Single();
         Assert.Equal(mapEventId, open.MapEventId);
+        Assert.Single(client.InternalMessages.GetMessages<NetworkOpenBattleSimulation>());
+        Assert.Empty(Clients.Last().InternalMessages.GetMessages<NetworkOpenBattleSimulation>());
 
         var warDeclared = Server.NetworkSentMessages.GetMessages<NetworkDeclareWar>().Single();
         Assert.Equal(GetMobilePartyMapFactionId(Server, joinerMobilePartyId), warDeclared.Faction1Id);

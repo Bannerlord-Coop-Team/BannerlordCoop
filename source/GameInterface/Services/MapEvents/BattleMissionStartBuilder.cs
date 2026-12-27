@@ -22,8 +22,8 @@ internal interface IBattleMissionStartBuilder
     /// <summary>Creates the hideout, siege or attack start for an accepted request.</summary>
     IMessage Create(BattleMissionStartRequest request, bool isNewMissionClaim);
 
-    /// <summary>Lets later attack starts name the same initiator, until a new mission is claimed. Call it once
-    /// <paramref name="missionStart"/> goes out to a player.</summary>
+    /// <summary>Lets later attack starts name the same initiator, until a new mission is claimed. Call it only for a
+    /// <paramref name="missionStart"/> that has a player to go to.</summary>
     void KeepInitiator(IMessage missionStart);
 
     /// <summary>Drops everything that is kept for a battle that ended.</summary>
@@ -107,9 +107,12 @@ internal class BattleMissionStartBuilder : IBattleMissionStartBuilder
 
     // Vanilla flips Siege and SiegeOutside as defenders outside the walls join or leave, so a late
     // joiner gets the mission kind the battle opened with instead of re-reading the live type.
-    private bool StartsSiegeMission(string mapEventId, MapEvent mapEvent) =>
-        siegeMissionSnapshots.ContainsKey(mapEventId) ||
-        (!mapEventMissionInitializers.ContainsKey(mapEventId) && (mapEvent.IsSiegeAssault || mapEvent.IsSiegeAmbush));
+    private bool StartsSiegeMission(string mapEventId, MapEvent mapEvent)
+    {
+        if (siegeMissionSnapshots.ContainsKey(mapEventId)) return true;
+        if (mapEventMissionInitializers.ContainsKey(mapEventId)) return false;
+        return mapEvent.IsSiegeAssault || mapEvent.IsSiegeAmbush;
+    }
 
     private NetworkStartSiegeMission CreateSiegeStart(BattleMissionStartRequest request, bool isNewMissionClaim)
     {

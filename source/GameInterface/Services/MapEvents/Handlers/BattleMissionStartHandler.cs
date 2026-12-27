@@ -26,13 +26,8 @@ using TaleWorlds.Core;
 
 namespace GameInterface.Services.MapEvents.Handlers;
 
-/// <summary>
-/// [Server] Owns the live battle-mission start flow (split out of <see cref="BattleHandler"/>). It answers the
-/// mission-mode <see cref="NetworkBattleStartRequest"/>: gate it against <see cref="ServerBattleModeArbiter"/>, apply
-/// the attack's hostile consequences, make the sides mission-ready, reply, send the mission start to participants
-/// (<see cref="NetworkStartAttackMission"/>), and claim the mission mode on every client
-/// (<see cref="NetworkBattleModeSet"/>). <see cref="BattleMissionOpenHandler"/> opens the mission on each client.
-/// </summary>
+/// <summary>[Server] Accepts or refuses a mission-mode <see cref="NetworkBattleStartRequest"/> and sends an accepted start to
+/// the players of the battle. <see cref="BattleMissionOpenHandler"/> opens the mission on each client.</summary>
 internal class BattleMissionStartHandler : IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<BattleMissionStartHandler>();
@@ -161,6 +156,11 @@ internal class BattleMissionStartHandler : IHandler
             // vanilla EncounterAttackConsequence that neither the client nor the server runs.
             operation = "apply attack hostile-action consequences";
             ApplyClientAttackHostileConsequences(mapEvent, start.Party.Party);
+            if (mapEvent.IsFinalized)
+            {
+                Logger.Information("Rejecting attack mission start for map event {MapEventId}: declaring war ended the battle", start.MapEventId);
+                return;
+            }
 
             // Wounded players were never seated in the keep, and they stay in the siege to see its result.
             operation = "remove wounded non-initiating players";
@@ -375,14 +375,22 @@ internal class BattleMissionStartHandler : IHandler
 
         foreach (var participant in participants)
         {
-            // Replay the recipient's authoritative membership first. The ordered channel and
-            // idempotent client attachment make it present before the mission-start guard runs.
-            network.Send(participant.Peer, new NetworkAddBattleParty(
-                participant.MapEventSideId,
-                participant.MapEventPartyId,
-                participant.PartyId));
-            joins.Tell(participant.ControllerId,
-                reservationId => network.Send(participant.Peer, ForReservation(message, reservationId)));
+            try
+            {
+                // Replay the recipient's authoritative membership first. The ordered channel and
+                // idempotent client attachment make it present before the mission-start guard runs.
+                network.Send(participant.Peer, new NetworkAddBattleParty(
+                    participant.MapEventSideId,
+                    participant.MapEventPartyId,
+                    participant.PartyId));
+                joins.Tell(participant.ControllerId,
+                    reservationId => network.Send(participant.Peer, ForReservation(message, reservationId)));
+            }
+            catch (Exception e)
+            {
+                // The others still have to hear of the start.
+                Logger.Error(e, "Failed to send the mission start to {ControllerId}", participant.ControllerId);
+            }
         }
     }
 
@@ -391,7 +399,7 @@ internal class BattleMissionStartHandler : IHandler
     {
         NetworkStartSiegeMission siege => siege with { ReservationId = reservationId },
         NetworkStartAttackMission attack => attack with { ReservationId = reservationId },
-        _ => start,
+        _ => throw new ArgumentOutOfRangeException(nameof(start), start, "This start can't name a join"),
     };
 
     private sealed class MissionParticipant

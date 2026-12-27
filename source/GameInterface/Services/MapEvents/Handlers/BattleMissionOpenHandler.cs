@@ -24,10 +24,9 @@ using TaleWorlds.MountAndBlade;
 namespace GameInterface.Services.MapEvents.Handlers;
 
 /// <summary>
-/// [Client] Opens the coop mission of the battle this player is in when the server sends its start
-/// (<see cref="NetworkStartAttackMission"/>, <see cref="NetworkStartSiegeMission"/>). <see cref="BattleMissionStartHandler"/>
-/// is the server half. The server counts the player as loading from the start until they enter the mission, so every
-/// start that opens none is answered with <see cref="NetworkBattleOpenRefused"/>.
+/// [Client] Opens the coop mission of this player's battle when <see cref="BattleMissionStartHandler"/> sends its start.
+/// The server counts the player as loading until they enter it, so a start that opens no mission is answered with
+/// <see cref="NetworkBattleOpenRefused"/>.
 /// </summary>
 internal class BattleMissionOpenHandler : IHandler
 {
@@ -164,7 +163,7 @@ internal class BattleMissionOpenHandler : IHandler
         }
 
         LogAttackMissionLifecycle("opening", sequence, message.MapEventId);
-        var mission = OpenMission(nameof(NetworkStartAttackMission), message.MapEventId, battle,
+        var mission = OpenMission(nameof(NetworkStartAttackMission), message.MapEventId, message.ReservationId, battle,
             () => LaunchAttackMission(message, battle, navalLauncher));
         if (mission == null)
             return false;
@@ -232,7 +231,7 @@ internal class BattleMissionOpenHandler : IHandler
                 battle.Component.MapEventSettlement = settlement;
         }
 
-        return OpenMission(nameof(NetworkStartSiegeMission), message.MapEventId, battle,
+        return OpenMission(nameof(NetworkStartSiegeMission), message.MapEventId, message.ReservationId, battle,
             () => LaunchSiegeMission(message, settlement)) != null;
     }
 
@@ -281,7 +280,7 @@ internal class BattleMissionOpenHandler : IHandler
 
     /// <summary>The part every battle kind shares: the player's encounter, a win they still wait with, the spawn gate and the
     /// launch. Null when the launch opened no mission.</summary>
-    private Mission OpenMission(string messageName, string mapEventId, MapEvent battle, Func<Mission> launch)
+    private Mission OpenMission(string messageName, string mapEventId, Guid reservationId, MapEvent battle, Func<Mission> launch)
     {
         playerEncounterInterface.InitializePlayerEncounter(battle);
 
@@ -290,19 +289,19 @@ internal class BattleMissionOpenHandler : IHandler
         Mission mission = null;
         try
         {
-            // Engage the spawn gate BEFORE the launcher builds the mission — the deployment controller
-            // spawns the initial wave during mission setup, earlier than the
-            // CoopBattleController attach. The gate only marks "a coop battle is active" for the spawn patches;
-            // who fields which troops is decided by the server-fed reserves (CoopTroopSupplier).
+            // Engaged before the launch, because the deployment controller spawns the first wave while the mission is built,
+            // earlier than CoopBattleController is attached.
             if (BattleSpawnConfig.Enabled)
             {
                 BattleSpawnGate.BeginBattle(mapEventId);
                 Logger.Information("[BattleSync] Engaged spawn gate for {Message}: mapEvent={MapEventId}", messageName, mapEventId);
             }
 
+            // The launch announces the entry, so what it names has to be known before.
+            messageBroker.Publish(this, new BattleMissionOpening(reservationId));
             mission = launch();
             if (mission == null)
-                Logger.Error("[BattleSync] {Message} opened no mission for map event {MapEventId}: its launcher is missing or refused", messageName, mapEventId);
+                Logger.Warning("[BattleSync] {Message} opened no mission for map event {MapEventId}: its launcher is missing or refused, or the raid is over", messageName, mapEventId);
             return mission;
         }
         finally
@@ -312,6 +311,7 @@ internal class BattleMissionOpenHandler : IHandler
             {
                 giveWinBack?.Invoke();
                 UnwindSpawnGateAfterFailedOpen(BattleSpawnConfig.Enabled);
+                messageBroker.Publish(this, new BattleMissionOpening(Guid.Empty));
             }
         }
     }

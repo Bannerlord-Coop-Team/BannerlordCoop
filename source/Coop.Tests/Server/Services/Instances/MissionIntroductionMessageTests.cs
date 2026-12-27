@@ -35,15 +35,16 @@ public class MissionIntroductionMessageTests
     }
 
     [Fact]
-    public void EntryRoundTripsTheGenerationTheRelayBarrierEchoes()
+    public void EntryRoundTripsTheGenerationAndTheStartItCameFrom()
     {
         var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
-        var entry = new NetworkMissionEntered("76561198000000042", "town_ES1|tavern", 3);
+        var entry = new NetworkMissionEntered("76561198000000042", "town_ES1|tavern", 3, Guid.NewGuid());
 
         var received = serializer.Deserialize<NetworkMissionEntered>(serializer.Serialize(entry));
 
         Assert.Equal(entry.ControllerId, received.ControllerId);
         Assert.Equal(entry.InstanceId, received.InstanceId);
         Assert.Equal(3, received.Generation);
+        Assert.Equal(entry.StartReservationId, received.StartReservationId);
     }
 }

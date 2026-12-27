@@ -53,11 +53,11 @@ public class SiegeKeepSerializationTests
     }
 
     [Fact]
-    public void StartSiegeMission_RoundTripPreservesKeepFlagAndWoundedEntryParty()
+    public void StartSiegeMission_RoundTripPreservesKeepFlagWoundedEntryPartyAndReservation()
     {
         var original = new NetworkStartSiegeMission("map-event-1", 2, new[] { 1f },
             Array.Empty<SiegeEngineState>(), Array.Empty<SiegeEngineState>(), "town_ES1",
-            woundedEntryPartyId: "party-2", isLordsHall: true);
+            woundedEntryPartyId: "party-2", isLordsHall: true) with { ReservationId = Guid.NewGuid() };
 
         var result = RoundTrip(original);
 
@@ -65,6 +65,7 @@ public class SiegeKeepSerializationTests
         Assert.False(result.IsSallyOut);
         Assert.Equal(original.SettlementId, result.SettlementId);
         Assert.Equal(original.WoundedEntryPartyId, result.WoundedEntryPartyId);
+        Assert.Equal(original.ReservationId, result.ReservationId);
     }
 
     private static T RoundTrip<T>(T original)

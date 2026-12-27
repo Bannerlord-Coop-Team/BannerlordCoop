@@ -88,6 +88,7 @@ internal class BattleJoinLeaveHandler : IHandler
         messageBroker.Subscribe<NetworkJoinBattleReply>(Handle_NetworkJoinBattleReply);
         messageBroker.Subscribe<PlayerLeaveBattleAttempted>(Handle_PlayerLeaveBattleAttempted);
         messageBroker.Subscribe<NetworkRequestLeaveBattle>(Handle_NetworkRequestLeaveBattle);
+        messageBroker.Subscribe<PartyLeftBattleByDiplomacy>(Handle_PartyLeftBattleByDiplomacy);
         messageBroker.Subscribe<NetworkPartyLeftBattle>(Handle_NetworkPartyLeftBattle);
     }
 
@@ -99,6 +100,7 @@ internal class BattleJoinLeaveHandler : IHandler
         messageBroker.Unsubscribe<NetworkJoinBattleReply>(Handle_NetworkJoinBattleReply);
         messageBroker.Unsubscribe<PlayerLeaveBattleAttempted>(Handle_PlayerLeaveBattleAttempted);
         messageBroker.Unsubscribe<NetworkRequestLeaveBattle>(Handle_NetworkRequestLeaveBattle);
+        messageBroker.Unsubscribe<PartyLeftBattleByDiplomacy>(Handle_PartyLeftBattleByDiplomacy);
         messageBroker.Unsubscribe<NetworkPartyLeftBattle>(Handle_NetworkPartyLeftBattle);
         joinRequests.Clear();
         siegeJoinMenuDeferralTracker.Clear();
@@ -404,9 +406,10 @@ internal class BattleJoinLeaveHandler : IHandler
         if (ServerBattleModeArbiter.TryGetMode(data.MapEventId, out var mode))
             network.Send(requestingPeer, new NetworkBattleModeSet(data.MapEventId, (int)mode));
 
-        // Send the simulation after the membership so the joiner's party is in the scoreboard.
+        // Send the simulation after the membership so the joiner's party is in the scoreboard. Only to the joiner: the others
+        // heard of it when it started, and a player who gave up waiting for it must not get its window.
         if (mapEvent.BattleObserver is ForwardingBattleObserver && !mapEvent.IsUnsupportedMultiPlayerHostileAction())
-            network.SendAll(new NetworkOpenBattleSimulation(data.MapEventId));
+            network.Send(requestingPeer, new NetworkOpenBattleSimulation(data.MapEventId));
     }
 
     /// <summary>[Client] Bridge a joiner's leave to a server request; [Server] perform it directly.</summary>
@@ -466,6 +469,17 @@ internal class BattleJoinLeaveHandler : IHandler
                 }
             },
             context: nameof(RemovePartyFromBattleAndBroadcast));
+    }
+
+    private void Handle_PartyLeftBattleByDiplomacy(MessagePayload<PartyLeftBattleByDiplomacy> payload)
+    {
+        var party = payload.What.Party;
+        if (!objectManager.TryGetIdWithLogging(party, out var partyId)) return;
+
+        network.SendAll(new NetworkPartyLeftBattle(partyId));
+        if (objectManager.TryGetIdWithLogging(payload.What.Battle, out var mapEventId) &&
+            playerManager.TryGetPlayer(party.MobileParty, out var player))
+            joinReservations.Cancel(mapEventId, player.ControllerId);
     }
 
     /// <summary>[Client] Apply a joiner's removal from its map event side.</summary>

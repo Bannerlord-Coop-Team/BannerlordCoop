@@ -878,7 +878,7 @@ internal class BattleHostHandler : IHandler
             if (player.ControllerId == assignment.HostControllerId)
                 network.Send(peer, new NetworkBattleReserveOwnershipExpanded(mapEventId));
 
-            // The host and its successors are the players whose mission reported ready.
+            // The host and its successors reported their mission ready. Anyone else hears of an empty side when they ask.
             bool isMissionReady = player.ControllerId == assignment.HostControllerId
                 || assignment.SuccessorControllerIds.Contains(player.ControllerId);
             // A returning player waits for the host's last troop count, or troops the host already fielded come twice.
