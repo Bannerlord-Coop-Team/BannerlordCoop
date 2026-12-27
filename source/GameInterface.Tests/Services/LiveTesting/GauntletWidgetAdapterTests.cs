@@ -796,6 +796,8 @@ public class GauntletWidgetAdapterTests
         var row = new ArchivedQuestRow(context) { ButtonType = ButtonType.Radio, Size = size };
         archive.AddChild(row);
         var header = new PartyHeaderToggleWidget(context) { WidgetToClose = archive, ListPanel = archive, Size = size, Top = 50 };
+        var smoke = new Widget(context) { Id = "SmokeWidget1", Size = size, DoNotAcceptEvents = true };
+        context.Root.AddChild(smoke);
         context.Root.AddChild(navigation);
         context.Root.AddChild(header);
         context.Root.AddChild(archive);
@@ -808,6 +810,8 @@ public class GauntletWidgetAdapterTests
             var snapshot = ui.Inspect(null, 0, ui.Discover().Layers.Single().Layer);
             var element = snapshot.Elements.Single(e => e.Widget.Native == button);
             Assert.Equal("click", Assert.Single(element.Widget.Actions));
+            smoke.Left += 40;
+            context.Root.UpdatePosition();
             ui.Act(snapshot.Snapshot, element.Reference, "click", null, null);
         }
 
