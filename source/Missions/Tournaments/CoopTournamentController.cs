@@ -1343,10 +1343,10 @@ public class CoopTournamentController : CoopMissionController
     {
         if (startedMatchId != snapshot.CurrentMatchId) return;
         if (submittedManifestMatchId == snapshot.CurrentMatchId) return;
-        if (TournamentManifestAuthority.CanResume(latestManifest, snapshot))
+        // A spectator can advance the revision before the server accepts our first manifest.
+        if (pendingManifest == null && TournamentManifestAuthority.CanResume(latestManifest, snapshot))
         {
             submittedManifestMatchId = snapshot.CurrentMatchId;
-            pendingManifest = null;
             return;
         }
 
