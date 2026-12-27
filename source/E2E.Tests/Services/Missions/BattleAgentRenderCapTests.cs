@@ -506,7 +506,7 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
     [InlineData(false)]
     [InlineData(true)]
     [Trait("Requirement", "BR-110")]
-    public void PendingDeath_ConsumesRenderDeferredRecordAndSuppressesRetransmit(bool mounted)
+    public void BufferedRecordAndItsPendingDeath_TakeNoRenderSlotAndStayOutOfRecovery(bool mounted)
     {
         using var fixture = new MissionEngineFixture();
         var (mapEventId, partyIds) = SetupCoopBattle("host", "peer");

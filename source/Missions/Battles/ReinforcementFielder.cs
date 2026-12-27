@@ -56,7 +56,7 @@ public class ReinforcementFielder : IReinforcementFielder
     private readonly ICasualtyAttributionMap casualties;
     private readonly IBattleAgentBudget agentBudget;
     private readonly IBattleTeamResolver teamResolver;
-    private readonly Func<IEnumerable<(BattleAgentSpawnData Spawn, bool Dead)>> pendingTroops;
+    private readonly Func<IEnumerable<(BattleAgentSpawnData Spawn, bool Dead)>> pendingPuppets;
 
     /// <summary>Reserve state captured before the promoted host requests its expanded ownership.</summary>
     private sealed class MigrationReserveSnapshot
@@ -88,7 +88,7 @@ public class ReinforcementFielder : IReinforcementFielder
         ICasualtyAttributionMap casualties,
         IBattleAgentBudget agentBudget,
         IBattleTeamResolver teamResolver,
-        Func<IEnumerable<(BattleAgentSpawnData Spawn, bool Dead)>> pendingTroops)
+        Func<IEnumerable<(BattleAgentSpawnData Spawn, bool Dead)>> pendingPuppets)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
@@ -99,7 +99,7 @@ public class ReinforcementFielder : IReinforcementFielder
         this.casualties = casualties;
         this.agentBudget = agentBudget;
         this.teamResolver = teamResolver;
-        this.pendingTroops = pendingTroops;
+        this.pendingPuppets = pendingPuppets;
 
         messageBroker.Subscribe<BattleHostMigrated>(Handle_BattleHostMigrated);
         messageBroker.Subscribe<NetworkBattleReserveOwnershipExpanded>(Handle_ReserveOwnershipExpanded);
@@ -357,7 +357,7 @@ public class ReinforcementFielder : IReinforcementFielder
         int attackerOwnedTarget = attackerSupplier.OwnedShareOf(targets.Attackers);
 
         var (activeDefenders, activeAttackers, activeOwnedDefenders, activeOwnedAttackers, buffered) =
-            CountFieldedHumans(ActiveHumans(), pendingTroops(),
+            CountFieldedHumans(ActiveHumans(), pendingPuppets(),
                 id => coopMissionComponent.AgentRegistry.TryGetAgentInfo(id, out _),
                 (side, partyId) => (side == BattleSideEnum.Defender ? defenderSupplier : attackerSupplier).ContainsParty(partyId));
         // One room serves both sides: the side targets sum to at most battleSize, so it only limits a side whose opponent is over target.
@@ -459,6 +459,7 @@ public class ReinforcementFielder : IReinforcementFielder
 
         // Follow the next party across refreshes. Fall back to its slot if that party left.
         var parties = supplier.GetRecoveryPartyIds();
+        HashSet<(string PartyId, int TroopSeed)> fielded = null;
         var cursor = recoveryCursors[(int)side];
         int index = parties.IndexOf(cursor.PartyId);
         if (index < 0) index = cursor.Index;
@@ -476,7 +477,8 @@ public class ReinforcementFielder : IReinforcementFielder
             supplier.CompleteRecovery(origin);
             index++;
 
-            if (WasAlreadyFielded(partyId, origin.UniqueSeed))
+            fielded ??= FieldedSeeds();
+            if (WasAlreadyFielded(partyId, origin.UniqueSeed, fielded))
             {
                 Logger.Information("[BattleSync] Skipped recovery seed {Seed} for party {Party}, already fielded",
                     origin.UniqueSeed, partyId);
@@ -505,7 +507,7 @@ public class ReinforcementFielder : IReinforcementFielder
         return spawned;
     }
 
-    private static bool TryNextRecovery(CoopTroopSupplier supplier, IList<string> parties, ref int index,
+    private static bool TryNextRecovery(CoopTroopSupplier supplier, List<string> parties, ref int index,
         out string partyId, out CoopAgentOrigin origin)
     {
         while (parties.Count > 0)
@@ -526,11 +528,7 @@ public class ReinforcementFielder : IReinforcementFielder
     public List<CoopAgentOrigin> GetRecoveryReserve(BattleSideEnum side)
     {
         var supplier = CoopTroopSupplierRegistry.GetSupplier(session.InstanceId, side);
-        var origins = new List<CoopAgentOrigin>();
-        if (supplier == null) return origins;
-
-        foreach (var partyId in supplier.GetRecoveryPartyIds())
-            origins.AddRange(supplier.GetPendingRecovery(partyId));
+        var origins = supplier?.GetPendingRecovery() ?? new List<CoopAgentOrigin>();
         RemoveLateReplayed(origins);
         return origins;
     }
@@ -542,9 +540,7 @@ public class ReinforcementFielder : IReinforcementFielder
     {
         if (origins.Count == 0) return;
 
-        var fielded = new HashSet<(string PartyId, int TroopSeed)>();
-        foreach (var troop in FieldedTroops())
-            fielded.Add((troop.MapEventPartyId, troop.TroopSeed));
+        var fielded = FieldedSeeds();
         origins.RemoveAll(origin =>
         {
             if (!WasAlreadyFielded(origin.MapEventPartyId, origin.UniqueSeed, fielded)) return false;
@@ -562,17 +558,17 @@ public class ReinforcementFielder : IReinforcementFielder
             joinedFormations.Add(formation, countAfterAdd <= 1);
     }
 
-    // A late replay can also have died or routed while the recovery queue waited for space.
-    private bool WasAlreadyFielded(string partyId, int troopSeed, HashSet<(string PartyId, int TroopSeed)> fielded = null)
+    private HashSet<(string PartyId, int TroopSeed)> FieldedSeeds()
     {
-        if (casualties.WasRemoved(partyId, troopSeed)) return true;
-        if (fielded != null) return fielded.Contains((partyId, troopSeed));
+        var fielded = new HashSet<(string PartyId, int TroopSeed)>();
         foreach (var troop in FieldedTroops())
-        {
-            if (troop.MapEventPartyId == partyId && troop.TroopSeed == troopSeed) return true;
-        }
-        return false;
+            fielded.Add((troop.MapEventPartyId, troop.TroopSeed));
+        return fielded;
     }
+
+    // A late replay can also have died or routed while the recovery queue waited for space.
+    private bool WasAlreadyFielded(string partyId, int troopSeed, HashSet<(string PartyId, int TroopSeed)> fielded)
+        => casualties.WasRemoved(partyId, troopSeed) || fielded.Contains((partyId, troopSeed));
 
     // A peer already fielded the troop even if our per-tick drain or render limit delayed its puppet.
     private IEnumerable<CasualtyAttribution> FieldedTroops()
@@ -587,7 +583,7 @@ public class ReinforcementFielder : IReinforcementFielder
         }
 
         // A pending death still rules out its seed but must not count against the living roster.
-        foreach (var (spawn, dead) in pendingTroops())
+        foreach (var (spawn, dead) in pendingPuppets())
             yield return new CasualtyAttribution(spawn.MapEventPartyId, spawn.TroopSeed, dead ? null : spawn.CharacterId);
     }
 

@@ -355,7 +355,7 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             var ledger = new HideoutStateLedger();
             var staged = new HideoutTroopSupplier(source, ledger);
             staged.Refresh(false);
-            Assert.Equal(5, source.GetSuppliedByParty().Single().supplied);
+            Assert.Equal(5, source.GetCommittedSupplyByParty().Single().committed);
             var camp = staged.SupplyTroops(3).ToArray();
             Assert.Equal(new[] { 1, 2, 3 }, camp.Select(origin => origin.UniqueSeed));
             foreach (var origin in camp) ledger.RecordSpawn(origin.UniqueSeed);
@@ -367,7 +367,7 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             Assert.Equal(new[] { 4, 5 }, successor.SupplyTroops(20).Select(origin => origin.UniqueSeed));
             successor.Refresh(false);
             Assert.Empty(successor.SupplyTroops(20));
-            Assert.Equal(5, successorSource.GetSuppliedByParty().Single().supplied);
+            Assert.Equal(5, successorSource.GetCommittedSupplyByParty().Single().committed);
         });
     }
 
@@ -393,7 +393,7 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             Assert.Equal(1, supplied.TakeHero(hero, returningHero: true).UniqueSeed);
             Assert.True(ledger.WasSpawned(1));
             Assert.Empty(supplied.SupplyTroops(14));
-            Assert.Equal(1, source.GetSuppliedByParty().Single().supplied);
+            Assert.Equal(1, source.GetCommittedSupplyByParty().Single().committed);
         }));
     }
 
@@ -423,7 +423,7 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             var original = new HideoutTroopSupplier(originalSource, originalLedger);
             original.Refresh(false);
             foreach (var origin in original.SupplyTroops(previouslySpawned)) originalLedger.RecordSpawn(origin.UniqueSeed);
-            Assert.Equal(5, originalSource.GetSuppliedByParty().Single().supplied);
+            Assert.Equal(5, originalSource.GetCommittedSupplyByParty().Single().committed);
 
             // The campaign restores the consumed pointer; the old mission's pending list is gone.
             var returning = new CoopTroopSupplier(mapEventId, BattleSideEnum.Attacker, Server.ObjectManager, null);
@@ -455,7 +455,7 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
                 logic.OnMissionTick(0.1f);
                 Assert.Equal(5 - previouslySpawned, mission.Agents.Count);
                 Assert.Empty(logic.Attacker.SupplyTroops(20));
-                Assert.Equal(5, returning.GetSuppliedByParty().Single().supplied);
+                Assert.Equal(5, returning.GetCommittedSupplyByParty().Single().committed);
             }
             finally { logic.OnRemoveBehavior(); }
         }, new[]

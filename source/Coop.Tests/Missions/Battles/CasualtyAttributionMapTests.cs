@@ -52,8 +52,6 @@ public class CasualtyAttributionMapTests
         map.RecordRemoval(agentId);
 
         Assert.Null(map.GetOrDefault(agentId).MapEventPartyId);
-
         Assert.True(map.WasRemoved("party1", 1));
-        map.RecordRemoval(agentId);
     }
 }

@@ -171,7 +171,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     /// Set by CoopBattleMissionSpawnHandler before Init reserves troops.
     /// Null in missions without that handler, such as hideouts and naval battles.
     /// </summary>
-    internal MissionBattleSideSpawnContext SpawnContext { private get; set; }
+    internal NativeTroopReservations NativeReservations { private get; set; }
 
     public CoopTroopSupplier(string mapEventId, BattleSideEnum side, IObjectManager objectManager,
         IBattleAgentBudget agentBudget)
@@ -270,8 +270,8 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             // The returner resumes at its first unspawned troop. Read that position before pruning the queue.
             foreach (var prior in priorParties.Values)
                 dropped.Add((prior.PartyId, GetCommittedSupply(prior)));
-            if (priorParties.Count > 0 && SpawnContext != null)
-                RemoveDroppedReservations(priorParties);
+            if (priorParties.Count > 0)
+                NativeReservations?.RemoveDroppedParties(priorParties.ContainsKey, seed => nativeSeeds.Remove(seed));
         }
 
         Logger.Information("[TroopSupply] Supplier {MapEvent} side {Side}: SetReserve {Parties} parties / {Entries} troops ({Dropped} parties dropped), receiver party {PlayerParty}",
@@ -279,61 +279,28 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         return dropped;
     }
 
-    private void RemoveDroppedReservations(Dictionary<string, PartyState> dropped)
-    {
-        var context = SpawnContext;
-        int removed = context._reservedTroops.RemoveAll(origin =>
-        {
-            if (origin is not CoopAgentOrigin troop || !dropped.ContainsKey(troop.MapEventPartyId)) return false;
-
-            nativeSeeds.Remove(troop.UniqueSeed);
-            if (context._reinforcementTroopFormationAssignments.TryGetValue(origin, out int formation))
-            {
-                context._reinforcementTroopFormationAssignments.Remove(origin);
-                context._reinforcementSpawnedUnitCountPerFormation[formation].troopCount--;
-            }
-            return true;
-        });
-        if (removed == 0) return;
-
-        // Vanilla charges the front of the batch, including horses. A different troop can now occupy each slot.
-        context._reinforcementQuotaRequirement = 0;
-        context.UpdateReinforcementQuotaRequirement(0);
-        if (!context.HasReservedTroops)
-        {
-            context.ReinforcementSpawnActive = false;
-            context._reinforcementBatchPriority = 0;
-        }
-    }
+    private int GetCommittedSupply(PartyState party)
+        => CalculateCommittedSupply(party.Entries, party.Supplied, party.ServerSupplied,
+            party.PendingRecovery?.First?.Value?.UniqueSeed, NativeReservations?.FirstReserved(party.PartyId)?.UniqueSeed);
 
     // The server ledger never rewinds. Even periodic reports must stop at the first queued seed.
-    private int GetCommittedSupply(PartyState party)
+    internal static int CalculateCommittedSupply(TroopReserveEntry[] entries, int supplied, int serverSupplied,
+        int? recoverySeed, int? nativeSeed)
     {
-        int recovery = QueuedIndex(party, party.PendingRecovery?.First?.Value);
-        int native = party.Supplied;
-        if (SpawnContext != null)
-        {
-            foreach (var origin in SpawnContext._reservedTroops)
-            {
-                if (origin is not CoopAgentOrigin troop || troop.MapEventPartyId != party.PartyId) continue;
-                native = QueuedIndex(party, troop);
-                break;
-            }
-        }
-        return Math.Max(party.ServerSupplied, Math.Min(recovery, native));
-    }
+        return Math.Max(serverSupplied, Math.Min(QueuedIndex(recoverySeed), QueuedIndex(nativeSeed)));
 
-    private static int QueuedIndex(PartyState party, CoopAgentOrigin troop)
-    {
-        if (troop == null) return party.Supplied;
-        for (int i = party.Supplied - 1; i >= 0; i--)
-            if (party.Entries[i].Seed == troop.UniqueSeed)
-                return i;
-        return party.Supplied;
+        int QueuedIndex(int? seed)
+        {
+            if (seed == null) return supplied;
+            for (int i = supplied - 1; i >= 0; i--)
+                if (entries[i].Seed == seed.Value)
+                    return i;
+            return supplied;
+        }
     }
 
     /// <summary>[Game thread] Each party's progress for the server ledger, excluding queued origins.</summary>
-    public IReadOnlyList<(string partyId, int supplied)> GetSuppliedByParty()
+    public IReadOnlyList<(string partyId, int committed)> GetCommittedSupplyByParty()
     {
         lock (gate)
         {
@@ -591,18 +558,15 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     }
 
     /// <summary>Snapshot of the parties still waiting to field troops, in reserve order.</summary>
-    internal IList<string> GetRecoveryPartyIds()
+    internal List<string> GetRecoveryPartyIds()
     {
         lock (gate)
         {
-            List<string> ids = null;
+            var ids = new List<string>();
             foreach (var party in parties)
-            {
-                if (party.PendingRecovery?.First == null) continue;
-                ids ??= new List<string>();
-                ids.Add(party.PartyId);
-            }
-            return ids == null ? Array.Empty<string>() : ids;
+                if (party.PendingRecovery?.First != null)
+                    ids.Add(party.PartyId);
+            return ids;
         }
     }
 
@@ -615,14 +579,16 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         }
     }
 
-    /// <summary>A snapshot for hull selection. Reading it does not advance the ledger.</summary>
-    public IReadOnlyList<CoopAgentOrigin> GetPendingRecovery(string partyId)
+    /// <summary>Snapshot of this side's queued troops in reserve order for hull selection.</summary>
+    public List<CoopAgentOrigin> GetPendingRecovery()
     {
         lock (gate)
         {
-            var pending = parties.Find(p => p.PartyId == partyId)?.PendingRecovery;
-            if (pending == null) return Array.Empty<CoopAgentOrigin>();
-            return new List<CoopAgentOrigin>(pending);
+            var origins = new List<CoopAgentOrigin>();
+            foreach (var party in parties)
+                if (party.PendingRecovery != null)
+                    origins.AddRange(party.PendingRecovery);
+            return origins;
         }
     }
 

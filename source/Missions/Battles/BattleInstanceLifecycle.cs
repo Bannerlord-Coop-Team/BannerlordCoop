@@ -242,13 +242,13 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
     {
         if (healthReported || !session.HasInstance) return;
         healthReported = true;
-        var suppliedByParty = new Dictionary<string, int>();
+        var committedByParty = new Dictionary<string, int>();
         foreach (var supplier in CoopTroopSupplierRegistry.GetSuppliers(session.InstanceId))
-            foreach (var (partyId, supplied) in supplier.GetSuppliedByParty())
+            foreach (var (partyId, committed) in supplier.GetCommittedSupplyByParty())
             {
                 if (!healthByParty.ContainsKey(partyId))
                     healthByParty[partyId] = new Dictionary<int, float>();
-                suppliedByParty[partyId] = supplied;
+                committedByParty[partyId] = committed;
             }
 
         if (session.IsLocalHost)
@@ -279,7 +279,7 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
 
         foreach (var party in healthByParty)
             relayNetwork.SendAll(new NetworkBattleTroopHealth(session.InstanceId, party.Key, party.Value,
-                suppliedByParty.TryGetValue(party.Key, out var supplied) ? supplied : 0,
+                committedByParty.TryGetValue(party.Key, out var committed) ? committed : 0,
                 routedByParty.TryGetValue(party.Key, out var routed) ? routed : null));
     }
 

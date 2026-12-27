@@ -42,7 +42,7 @@ public interface IPuppetSpawner : IDisposable
     int StalledPuppetCount { get; }
 
     /// <summary>[Game thread] Replays waiting for registration and any deaths that arrived first.</summary>
-    IReadOnlyList<(BattleAgentSpawnData Spawn, bool Dead)> GetPendingTroops();
+    IReadOnlyList<(BattleAgentSpawnData Spawn, bool Dead)> GetPendingPuppets();
 }
 
 /// <inheritdoc cref="IPuppetSpawner"/>
@@ -305,7 +305,7 @@ public class PuppetSpawner : IPuppetSpawner
         }
     }
 
-    public IReadOnlyList<(BattleAgentSpawnData Spawn, bool Dead)> GetPendingTroops()
+    public IReadOnlyList<(BattleAgentSpawnData Spawn, bool Dead)> GetPendingPuppets()
     {
         lock (pendingPuppetLock)
         {

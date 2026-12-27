@@ -181,7 +181,7 @@ public class CoopBattleController : CoopMissionController
             casualties,
             puppetMountStateRepairer);
         reinforcementFielder = new ReinforcementFielder(messageBroker, objectManager, coopMissionComponent, session,
-            deployment, formationAssigner, casualties, agentBudget, teamResolver, () => puppetSpawner.GetPendingTroops());
+            deployment, formationAssigner, casualties, agentBudget, teamResolver, () => puppetSpawner.GetPendingPuppets());
         OwnedAgentReplicator ownedAgentReplicator = null;
         Action<IReadOnlyCollection<Guid>> authorityChanged = changedAgentIds => ownedAgentReplicator.BroadcastAuthorityRefresh(changedAgentIds);
         var troopWithdrawal = new BattleTroopWithdrawal(coopMissionComponent, lifecycle, casualties);
