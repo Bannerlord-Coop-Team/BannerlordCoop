@@ -242,7 +242,8 @@ public class ServerBattleCompletionHandler : IHandler
         PublishConclusion(instanceId, currentMembers.Count, concludedState, assignment.Epoch);
     }
 
-    // Concludes an emptied battle from its retained reports; false only when they hold no result to conclude from.
+    // Concludes an emptied battle from its retained reports, unless a simulation owns it by now; false only when they hold
+    // no result to conclude from.
     private bool TryConcludeAbandonedBattle(string instanceId)
     {
         if (!completionTracker.TryConcludeAbandoned(
@@ -253,6 +254,9 @@ public class ServerBattleCompletionHandler : IHandler
         {
             return false;
         }
+
+        if (objectManager.TryGetObject<MapEvent>(instanceId, out var mapEvent) && WaitsForSimulation(instanceId, mapEvent))
+            return true;
 
         if (missionManager.TryBeginEmptyInstanceConclusion(instanceId))
         {
@@ -272,13 +276,8 @@ public class ServerBattleCompletionHandler : IHandler
         if (!objectManager.TryGetObjectWithLogging<MapEvent>(instanceId, out var mapEvent))
             return;
 
-        // A simulation owning the battle holds the refusal back. A disconnect or hostile-action cancel leaves no one to
-        // check again, so the conclusion retry does.
-        if (stalledMapEventResolver.IsBattleModeBusy(mapEvent))
-        {
-            conclusionRetries[instanceId] = DateTime.UtcNow + ConclusionRetryDelay;
+        if (WaitsForSimulation(instanceId, mapEvent))
             return;
-        }
 
         // Only this fence keeps a stalled joiner from entering late. If another conclusion holds it, the refusal stays
         // recorded, and that conclusion's rollback queues the retry that applies it.
@@ -305,6 +304,17 @@ public class ServerBattleCompletionHandler : IHandler
             ScheduleRefusedFinalizeRetry(instanceId, attempts, level);
         }
         missionManager.CompleteInstanceConclusion(instanceId, succeeded: finalized);
+    }
+
+    // A simulation owning an emptied battle holds its end back. A disconnect or hostile-action cancel leaves no one to
+    // check again, so the conclusion retry does.
+    private bool WaitsForSimulation(string instanceId, MapEvent mapEvent)
+    {
+        if (!stalledMapEventResolver.IsBattleModeBusy(mapEvent))
+            return false;
+
+        conclusionRetries[instanceId] = DateTime.UtcNow + ConclusionRetryDelay;
+        return true;
     }
 
     private void Handle_SideLeaderFinalizeRefused(MessagePayload<SideLeaderFinalizeRefused> payload)

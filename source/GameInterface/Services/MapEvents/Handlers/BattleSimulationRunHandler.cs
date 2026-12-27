@@ -270,7 +270,7 @@ internal class BattleSimulationRunHandler : IHandler
 
     /// <summary>
     /// Cancels an unfinished simulation for the client pacing it and retreats: a joiner leaves the event, and a side leader
-    /// finalizes it unless a teammate is fighting in its mission.
+    /// finalizes it unless a teammate is fighting in its mission. A player whose simulation never opened doesn't retreat.
     /// </summary>
     private void Handle_NetworkCancelBattleSimulation(MessagePayload<NetworkCancelBattleSimulation> payload)
     {
@@ -300,7 +300,7 @@ internal class BattleSimulationRunHandler : IHandler
         {
             var outcome = CancelSimulationSession(mapEventId, simulation);
             // only the cancel that released the claim owns the retreat, so a repeated cancel does nothing
-            if (outcome != CancelOutcome.AlreadyEnded)
+            if (outcome != CancelOutcome.AlreadyEnded && !payload.What.StartTimedOut)
                 LeaveOrFinalizeCancelledSimulation(requestingPeer, simulation.MapEvent, outcome);
             mapEventLogger.DebugMapEvent(simulation.MapEvent, "Battle simulation cancelled by initiating client");
         }, context: nameof(Handle_NetworkCancelBattleSimulation));

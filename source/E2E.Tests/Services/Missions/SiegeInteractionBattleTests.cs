@@ -27,7 +27,6 @@ using Missions.Battles;
 using Missions.Messages;
 using SandBox;
 using SandBox.GauntletUI.Map;
-using System.Collections.Concurrent;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
@@ -263,7 +262,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             var snapshotsField = AccessTools.Field(typeof(BattleMissionStartBuilder),
                 "siegeMissionSnapshots");
             Assert.NotNull(snapshotsField);
-            var snapshots = Assert.IsType<ConcurrentDictionary<string, NetworkStartSiegeMission>>(
+            var snapshots = Assert.IsType<Dictionary<string, NetworkStartSiegeMission>>(
                 snapshotsField.GetValue(builder));
             snapshots[mapEventId] = new NetworkStartSiegeMission(
                 mapEventId,

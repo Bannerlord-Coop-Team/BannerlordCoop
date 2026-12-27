@@ -6,7 +6,7 @@ using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players.Data;
 using Serilog;
 using System;
-using System.Collections.Concurrent;
+using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -16,7 +16,7 @@ using TaleWorlds.Library;
 namespace GameInterface.Services.MapEvents;
 
 /// <summary>[Server] Builds the message that opens a battle's mission, and keeps what it is made of, so a player who enters
-/// later loads the same scene.</summary>
+/// later loads the same scene. Used on the game thread only.</summary>
 internal interface IBattleMissionStartBuilder
 {
     /// <summary>Creates the hideout, siege or attack start for an accepted request.</summary>
@@ -46,24 +46,22 @@ internal class BattleMissionStartBuilder : IBattleMissionStartBuilder
 {
     private static readonly ILogger Logger = LogManager.GetLogger<BattleMissionStartBuilder>();
 
-    // Exclusive upper bound for the terrain seed, preserving the range of the original
-    // client-side MBRandom.RandomInt(10000) roll this replaces.
+    // Exclusive upper bound for the terrain seed, the same as in vanilla's MenuHelper.EncounterAttackConsequence.
     private const int MaxTerrainSeed = 10000;
 
     private readonly IObjectManager objectManager;
     private readonly IBattleMissionInitializerResolver missionInitializerResolver;
 
     // The complete mission initializer chosen once per map event and reused for late entrants.
-    private readonly ConcurrentDictionary<string, MissionInitializerRecord> mapEventMissionInitializers =
-        new ConcurrentDictionary<string, MissionInitializerRecord>();
+    private readonly Dictionary<string, MissionInitializerRecord> mapEventMissionInitializers = new();
     private readonly Random terrainSeedRandom = new Random();
 
     // The siege mission inputs, rebuilt on each new mission claim and shared by everyone who enters under
     // that claim so they load the same scene.
-    private readonly ConcurrentDictionary<string, NetworkStartSiegeMission> siegeMissionSnapshots = new ConcurrentDictionary<string, NetworkStartSiegeMission>();
+    private readonly Dictionary<string, NetworkStartSiegeMission> siegeMissionSnapshots = new();
 
     // The initiator of the first attack start sent to participants, cleared on a new claim.
-    private readonly ConcurrentDictionary<string, string> missionInitiators = new ConcurrentDictionary<string, string>();
+    private readonly Dictionary<string, string> missionInitiators = new();
 
     public BattleMissionStartBuilder(IObjectManager objectManager, IBattleMissionInitializerResolver missionInitializerResolver)
     {
@@ -74,7 +72,7 @@ internal class BattleMissionStartBuilder : IBattleMissionStartBuilder
     public IMessage Create(BattleMissionStartRequest request, bool isNewMissionClaim)
     {
         if (isNewMissionClaim)
-            missionInitiators.TryRemove(request.MapEventId, out _);
+            missionInitiators.Remove(request.MapEventId);
 
         if (request.HideoutRaid != null)
             return CreateHideoutStart(request, request.HideoutRaid.InitiatingPartyId);
@@ -87,15 +85,15 @@ internal class BattleMissionStartBuilder : IBattleMissionStartBuilder
 
     public void KeepInitiator(IMessage missionStart)
     {
-        if (missionStart is NetworkStartAttackMission attackStart)
-            missionInitiators.TryAdd(attackStart.MapEventId, attackStart.InitiatingPartyId);
+        if (missionStart is NetworkStartAttackMission attackStart && !missionInitiators.ContainsKey(attackStart.MapEventId))
+            missionInitiators.Add(attackStart.MapEventId, attackStart.InitiatingPartyId);
     }
 
     public void Forget(string mapEventId)
     {
-        mapEventMissionInitializers.TryRemove(mapEventId, out _);
-        siegeMissionSnapshots.TryRemove(mapEventId, out _);
-        missionInitiators.TryRemove(mapEventId, out _);
+        mapEventMissionInitializers.Remove(mapEventId);
+        siegeMissionSnapshots.Remove(mapEventId);
+        missionInitiators.Remove(mapEventId);
     }
 
     private NetworkStartAttackMission CreateHideoutStart(BattleMissionStartRequest request, string initiatingPartyId)
@@ -122,7 +120,8 @@ internal class BattleMissionStartBuilder : IBattleMissionStartBuilder
             snapshot = BuildSiegeMissionSnapshot(request.MapEventId, request.MapEvent);
             siegeMissionSnapshots[request.MapEventId] = snapshot;
         }
-        // Wounded non-initiators were removed before; the client-side eligibility check remains a fallback.
+        // Only the requester may enter wounded. Each client checks that for its own party, because other wounded players
+        // can still be in the battle here: in the lord's hall, or when they were wounded after the claim.
         return snapshot with { WoundedEntryPartyId = request.Player.MobilePartyId, IsLordsHall = request.IsLordsHall };
     }
 
@@ -132,7 +131,7 @@ internal class BattleMissionStartBuilder : IBattleMissionStartBuilder
             request.MapEventId,
             () => missionInitializerResolver.Create(
                 request.MapEvent,
-                RollTerrainSeed(),
+                terrainSeedRandom.Next(MaxTerrainSeed),
                 GetAtmosphereOnCampaign(request.MapEvent)));
         return new NetworkStartAttackMission(
             request.MapEventId, missionInitializer,
@@ -143,7 +142,13 @@ internal class BattleMissionStartBuilder : IBattleMissionStartBuilder
         string mapEventId,
         Func<MissionInitializerRecord> create)
     {
-        return mapEventMissionInitializers.GetOrAdd(mapEventId, _ => create());
+        if (!mapEventMissionInitializers.TryGetValue(mapEventId, out var initializer))
+        {
+            initializer = create();
+            mapEventMissionInitializers.Add(mapEventId, initializer);
+        }
+
+        return initializer;
     }
 
     private static AtmosphereInfo GetAtmosphereOnCampaign(MapEvent mapEvent)
@@ -160,17 +165,6 @@ internal class BattleMissionStartBuilder : IBattleMissionStartBuilder
         {
             Logger.Warning(e, "Failed to read campaign atmosphere for map event; using default atmosphere");
             return default;
-        }
-    }
-
-    private int RollTerrainSeed()
-    {
-        // This runs on the network thread, so it avoids MBRandom, which mutates the
-        // game's shared main-thread RNG state. System.Random is not thread-safe, so
-        // the shared instance is guarded.
-        lock (terrainSeedRandom)
-        {
-            return terrainSeedRandom.Next(MaxTerrainSeed);
         }
     }
 
