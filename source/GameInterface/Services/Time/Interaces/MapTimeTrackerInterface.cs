@@ -100,7 +100,7 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
     private const float MaximumCompensatedOneWayLatencySeconds = 0.25f;
     private const float CatchUpSettleSeconds = 1.5f;
     private const double ServerRateSmoothingRatio = 0.25d;
-    private const double PacingLogDebounceSeconds = ClientLeadBandSeconds * 2d;
+    private const float PacingLogDebounceSeconds = 0.7f;
     private const float MapSecondsPerCampaignDelta = 4320f;
 
     private bool hasServerTime;
@@ -317,7 +317,9 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
 
         double clientLeadTicks = localTicks - GetProjectedServerTicks();
         double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
-        double pauseLeadTicks = leadBandTicks + (localTicksPerSecond * SlowdownLeadRangeSeconds);
+        // Not worked out from leadBandTicks: a long frame widens that, and the limit ahead would grow with it.
+        double pauseLeadTicks =
+            (localTicksPerSecond * ClientLeadBandSeconds) + (localTicksPerSecond * SlowdownLeadRangeSeconds);
         // Next to a slow server the client stays ahead, so a limit below the pause lead could keep it from joining.
         bool withinJoinRange = clientLeadTicks >= -leadBandTicks && clientLeadTicks <= pauseLeadTicks;
         if (withinJoinRange)
@@ -441,17 +443,20 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
     {
         if (hasServerTime == false || realDt <= 0f) return 0L;
 
+        // A paused frame has no ticks and keeps the speed from before the pause.
+        if (localDeltaTicks <= 0L)
+        {
+            AdvanceClocks(realDt);
+            return 0L;
+        }
+
         // Must be worked out before AdvanceClocks: localTicks and the lead band include this frame, the projected server
         // time doesn't yet. With the clocks first, a long frame could widen the band more than the lead, and a stopped
-        // client would jump.
+        // client would jump. The band also needs the speed measured on the frame before, which is overwritten below.
         double clientLeadTicks = localTicks - GetProjectedServerTicks();
         double leadBandTicks = GetLeadBandTicks(localDeltaTicks);
-        double correctionTicksPerSecond = GetCorrectionTicksPerSecond(clientLeadTicks, leadBandTicks);
 
         AdvanceClocks(realDt);
-        // A paused frame has no ticks and keeps the speed from before the pause.
-        if (localDeltaTicks <= 0L) return 0L;
-
         localTicksPerSecond = localDeltaTicks / realDt;
 
         if (secondsSinceHeartbeat > HeartbeatTimeoutSeconds)
@@ -459,14 +464,8 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
             return -localDeltaTicks;
         }
 
-        correctionAccumulator += correctionTicksPerSecond * realDt;
-        // Between a full stop and double speed. The excess is dropped, so a stopped client can move again at once.
-        correctionAccumulator = Math.Max(-localDeltaTicks, Math.Min(localDeltaTicks, correctionAccumulator));
-
-        long correctionTicks = (long)correctionAccumulator;
-        correctionAccumulator -= correctionTicks;
-
-        return correctionTicks;
+        double correctionTicksPerSecond = GetCorrectionTicksPerSecond(clientLeadTicks, leadBandTicks);
+        return TakeWholeCorrectionTicks(correctionTicksPerSecond * realDt, localDeltaTicks);
     }
 
     private void AdvanceClocks(float realDt)
@@ -499,6 +498,18 @@ internal class MapTimeTrackerInterface : IMapTimeTrackerInterface
         }
 
         return 0d;
+    }
+
+    private long TakeWholeCorrectionTicks(double requestedTicks, long localDeltaTicks)
+    {
+        correctionAccumulator += requestedTicks;
+        // Between a full stop and double speed. The excess is dropped, so a stopped client can move again at once.
+        correctionAccumulator = Math.Max(-localDeltaTicks, Math.Min(localDeltaTicks, correctionAccumulator));
+
+        long correctionTicks = (long)correctionAccumulator;
+        correctionAccumulator -= correctionTicks;
+
+        return correctionTicks;
     }
 
     private static CampaignTimePacingState DeterminePacingState(

@@ -1,7 +1,6 @@
 ﻿using Common.Util;
 using GameInterface.Services.GameDebug.Commands;
 using GameInterface.Tests.Bootstrap;
-using GameInterface.Tests.Services.SiegeEvents;
 using HarmonyLib;
 using System;
 using TaleWorlds.CampaignSystem;

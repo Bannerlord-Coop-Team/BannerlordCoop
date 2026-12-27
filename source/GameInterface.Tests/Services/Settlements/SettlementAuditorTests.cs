@@ -4,7 +4,6 @@ using Common.Network;
 using Common.Util;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Settlements.Audit;
-using GameInterface.Tests.Services.SiegeEvents;
 using Moq;
 using System;
 using System.Collections.Generic;

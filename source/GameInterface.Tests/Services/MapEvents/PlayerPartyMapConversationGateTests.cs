@@ -1,6 +1,5 @@
 using Common.Util;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
-using GameInterface.Tests.Services.SiegeEvents;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;

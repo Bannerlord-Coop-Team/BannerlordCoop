@@ -1,7 +1,6 @@
 ﻿using GameInterface.Services.Entity;
 using GameInterface.Services.Players;
 using GameInterface.Services.UI.Notifications;
-using GameInterface.Tests.Services.SiegeEvents;
 using Common.Util;
 using Moq;
 using System.Linq;

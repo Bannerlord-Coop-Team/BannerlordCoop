@@ -1,5 +1,4 @@
 ﻿using GameInterface.Tests.Services.Issues;
-using GameInterface.Tests.Services.SiegeEvents;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;

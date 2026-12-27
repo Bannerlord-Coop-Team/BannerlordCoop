@@ -7,7 +7,6 @@ using GameInterface.Services.Missions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
-using GameInterface.Tests.Services.SiegeEvents;
 using LiteNetLib;
 using Moq;
 using System.Collections.Generic;

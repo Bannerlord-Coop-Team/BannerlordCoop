@@ -2,7 +2,6 @@
 using GameInterface.CoopSessionData;
 using GameInterface.CoopSessionData.Save.Data;
 using GameInterface.Services.Incidents.Interfaces;
-using GameInterface.Tests.Services.SiegeEvents;
 using Moq;
 using ProtoBuf;
 using System;

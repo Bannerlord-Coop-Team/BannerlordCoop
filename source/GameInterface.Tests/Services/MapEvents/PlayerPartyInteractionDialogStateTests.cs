@@ -1,6 +1,5 @@
 ﻿using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
-using GameInterface.Tests.Services.SiegeEvents;
 using System;
 using System.IO;
 using System.Xml;

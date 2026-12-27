@@ -7,7 +7,6 @@ using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
 using GameInterface.Services.Players;
-using GameInterface.Tests.Services.SiegeEvents;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;

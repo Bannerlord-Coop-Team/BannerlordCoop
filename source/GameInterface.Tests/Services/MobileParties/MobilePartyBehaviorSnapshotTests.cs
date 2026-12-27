@@ -1,7 +1,6 @@
 ﻿using Common.Util;
 using GameInterface.Services.MobileParties.Data;
 using GameInterface.Services.ObjectManager;
-using GameInterface.Tests.Services.SiegeEvents;
 using HarmonyLib;
 using Moq;
 using System;

@@ -1,5 +1,4 @@
 ﻿using GameInterface.Services.AdvancedStart;
-using GameInterface.Tests.Services.SiegeEvents;
 using System;
 using Xunit;
 

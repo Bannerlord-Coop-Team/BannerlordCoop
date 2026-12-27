@@ -33,7 +33,6 @@ using GameInterface.Services.Ships.ShipSlots;
 using GameInterface.Services.Ships.ShipUpgradePieces;
 using GameInterface.Services.SiegeEvents.Handlers;
 using GameInterface.Services.SiegeEvents.Patches;
-using GameInterface.Tests.Services.SiegeEvents;
 using GameInterface.Utils;
 using Coop.Api.Commands;
 using Coop.Api.Messaging;

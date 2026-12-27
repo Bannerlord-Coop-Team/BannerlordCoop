@@ -3,7 +3,6 @@ using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.Heroes.Messages.LordConversations;
 using GameInterface.Services.Heroes.Patches;
-using GameInterface.Tests.Services.SiegeEvents;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;

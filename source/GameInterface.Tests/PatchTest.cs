@@ -1,7 +1,6 @@
 ﻿using Common.Util;
 using HarmonyLib;
 using GameInterface.Services.MobileParties.Patches;
-using GameInterface.Tests.Services.SiegeEvents;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Party;
