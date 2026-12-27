@@ -85,7 +85,7 @@ public class LeaveSoldiersBehindDesertionTests : MapEventTestBase
         SendLeftSoldiersBehind(MapEventDisabledMethods);
 
         Assert.True(GetPartyNonHeroManCount(Server, scenario.OwnerPartyId) < losses.TroopsBefore);
-        Server.Call(() => Assert.True(losses.Items() < StackedItems));
+        Assert.True(GetOwnerItemCount(losses.ItemId) < StackedItems);
     }
 
     [Fact]
@@ -102,8 +102,8 @@ public class LeaveSoldiersBehindDesertionTests : MapEventTestBase
         {
             Assert.Empty(quest.Desertions);
             Assert.NotNull(Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).MapEvent);
-            Assert.Equal(StackedItems, losses.Items());
         });
+        Assert.Equal(StackedItems, GetOwnerItemCount(losses.ItemId));
     }
 
     private void RetreatFromFieldBattle()
@@ -153,7 +153,7 @@ public class LeaveSoldiersBehindDesertionTests : MapEventTestBase
     }
 
     /// <summary>A field battle whose retreating party has seeded troops and a stack of merchandise big enough to lose one item.</summary>
-    private (MapEventContext Battle, int TroopsBefore, Func<int> Items) ArrangeRetreatLosses()
+    private (MapEventContext Battle, int TroopsBefore, string ItemId) ArrangeRetreatLosses()
     {
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var itemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
@@ -162,9 +162,15 @@ public class LeaveSoldiersBehindDesertionTests : MapEventTestBase
         Server.Call(() => Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).Party.ItemRoster
             .AddToCounts(Server.GetRegisteredObject<ItemObject>(itemId), StackedItems), MapEventDisabledMethods);
 
-        int Items() => Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).Party.ItemRoster
-            .GetItemNumber(Server.GetRegisteredObject<ItemObject>(itemId));
-        return (battle, GetPartyNonHeroManCount(Server, scenario.OwnerPartyId), Items);
+        return (battle, GetPartyNonHeroManCount(Server, scenario.OwnerPartyId), itemId);
+    }
+
+    private int GetOwnerItemCount(string itemId)
+    {
+        var count = 0;
+        Server.Call(() => count = Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).Party.ItemRoster
+            .GetItemNumber(Server.GetRegisteredObject<ItemObject>(itemId)));
+        return count;
     }
 
     // The sacrifice count needs live strength models, so it is fixed

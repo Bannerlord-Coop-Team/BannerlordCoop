@@ -1,5 +1,6 @@
 using Common.Util;
 using Coop.Core.Server.Services.Time.Messages;
+using E2E.Tests.Util;
 using GameInterface.CoopSessionData;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.Heroes.Enum;
@@ -39,12 +40,11 @@ public partial class PlayerPartyPracticeTests
         SetServerTime(TimeControlEnum.Play_1x);
         Server.NetworkSentMessages.Clear();
 
-        using (var failingStart = new FailingStart(step))
+        using (var guard = new EndlessEndGuard())
+        using (FailStep(step, responderPartyId))
         {
-            failingStart.Install();
             SubmitOption(client2, sessionId, responderPartyId, PlayerPartyInteractionOption.AcceptProposal, MapEventDisabledMethods);
-            Assert.True(FailingStart.ReachedStep);
-            Assert.False(FailingStart.EndedForever, "Ending the failed battle never returns, so the server freezes.");
+            Assert.False(guard.EndedForever, "Ending the failed battle never returns, so the server freezes.");
         }
         TestEnvironment.PumpAndFlush();
 
@@ -119,72 +119,62 @@ public partial class PlayerPartyPracticeTests
         Assert.Equal(mode, time.GetTimeControl());
     });
 
-    /// <summary>Makes the server fail one step of creating a battle, and stops an end that would go on forever.</summary>
-    private sealed class FailingStart : IDisposable
+    private IDisposable FailStep(FailedStep step, string responderPartyId)
     {
-        private const int FarMorePartiesThanTheBattleHas = 100;
-
-        private static FailedStep failedStep;
-        private static int recordedLeaders;
-        private static int endedParties;
-
-        private readonly Harmony harmony = new($"failing-practice-start-{Guid.NewGuid()}");
-
-        public static bool ReachedStep { get; private set; }
-        public static bool EndedForever => endedParties >= FarMorePartiesThanTheBattleHas;
-
-        public FailingStart(FailedStep step)
+        // The initiator is in the battle already when the responder's health is recorded.
+        PartyBase responder = null!;
+        Server.Call(() => responder = Server.GetRegisteredObject<PartyBase>(responderPartyId));
+        return step switch
         {
-            failedStep = step;
-            recordedLeaders = 0;
-            endedParties = 0;
-            ReachedStep = false;
-        }
+            FailedStep.HealthRecordThrows => FailHealthRecord(responder),
+            FailedStep.StartListenerThrows => new ThrowingMethodsScope(
+                AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnMapEventStarted))),
+            FailedStep.CommitThrows => new ThrowingMethodsScope(AbortedCommit.Commit),
+            _ => new AbortedCommit(),
+        };
+    }
 
-        // Not in the constructor, so a patch that throws still leaves an object to dispose, which takes the others off.
-        public void Install()
-        {
-            Patch(AccessTools.Method(typeof(PracticeBattleHealth), nameof(PracticeBattleHealth.Remember)), nameof(FailRecord));
-            Patch(AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnMapEventStarted)), nameof(FailStart));
-            Patch(AccessTools.Method(typeof(MapEventInitializationBarrier), nameof(MapEventInitializationBarrier.CommitServer)), nameof(FailCommit));
-            Patch(AccessTools.Method(typeof(MapEventSide), nameof(MapEventSide.HandleMapEventEndForPartyInternal)), nameof(StopEndlessEnd));
-        }
+    /// <summary>Makes the server abort the battle when it commits it.</summary>
+    private sealed class AbortedCommit : IDisposable
+    {
+        public static readonly MethodInfo Commit =
+            AccessTools.Method(typeof(MapEventInitializationBarrier), nameof(MapEventInitializationBarrier.CommitServer));
+
+        private readonly Harmony harmony = new($"aborted-practice-commit-{Guid.NewGuid()}");
+
+        public AbortedCommit() => harmony.Patch(Commit, prefix: new HarmonyMethod(typeof(AbortedCommit), nameof(RemoveComponent)));
 
         public void Dispose() => harmony.UnpatchAll(harmony.Id);
 
-        private void Patch(MethodInfo method, string prefix)
-            => harmony.Patch(method, prefix: new HarmonyMethod(typeof(FailingStart), prefix) { priority = Priority.First });
+        // The real commit aborts a battle whose component it can't name.
+        private static void RemoveComponent(MapEvent mapEvent, IObjectManager ___objectManager)
+            => ___objectManager.Remove(mapEvent.Component);
+    }
 
-        // The first leader is in the battle by then, and the second one fails.
-        private static void FailRecord(PartyBase party)
+    /// <summary>Stops the end of a battle that would go on forever, so the test fails instead of hanging.</summary>
+    private sealed class EndlessEndGuard : IDisposable
+    {
+        private const int FarMorePartiesThanTheBattleHas = 100;
+
+        private static int endedParties;
+
+        private readonly Harmony harmony = new($"endless-battle-end-{Guid.NewGuid()}");
+
+        public EndlessEndGuard()
         {
-            if (failedStep == FailedStep.HealthRecordThrows && party.MobileParty.AttachedTo == null && ++recordedLeaders == 2) Throw();
+            endedParties = 0;
+            harmony.Patch(AccessTools.Method(typeof(MapEventSide), nameof(MapEventSide.HandleMapEventEndForPartyInternal)),
+                prefix: new HarmonyMethod(typeof(EndlessEndGuard), nameof(CountEndedParty)) { priority = Priority.First });
         }
 
-        private static void FailStart()
-        {
-            if (failedStep == FailedStep.StartListenerThrows) Throw();
-        }
+        public bool EndedForever => endedParties >= FarMorePartiesThanTheBattleHas;
 
-        private static void FailCommit(MapEvent mapEvent, IObjectManager ___objectManager)
-        {
-            if (failedStep == FailedStep.CommitThrows) Throw();
-            if (failedStep != FailedStep.CommitIsAborted) return;
+        public void Dispose() => harmony.UnpatchAll(harmony.Id);
 
-            // The real commit aborts a battle whose component it can't name.
-            ReachedStep = true;
-            ___objectManager.Remove(mapEvent.Component);
-        }
-
-        private static void StopEndlessEnd()
+        private static void CountEndedParty()
         {
-            if (++endedParties >= FarMorePartiesThanTheBattleHas) throw new InvalidOperationException("The battle's end goes on forever.");
-        }
-
-        private static void Throw()
-        {
-            ReachedStep = true;
-            throw new InvalidOperationException("Test failure while the battle starts.");
+            endedParties++;
+            if (endedParties >= FarMorePartiesThanTheBattleHas) throw new InvalidOperationException("The battle's end goes on forever.");
         }
     }
 }

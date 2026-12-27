@@ -29,6 +29,9 @@ namespace E2E.Tests.Services.MapEvents;
 // Everyone leaves a practice battle with the health it joined with, whichever way it ends for them.
 public partial class PlayerPartyPracticeTests
 {
+    private const string HealthPlayers = "Health";
+    private const string HealthInitiator = HealthPlayers + "Initiator";
+
     private static readonly PartyHealth Before = new(HeroHitPoints: 80, WoundedTroops: 1);
     private static readonly PartyHealth Beaten = new(HeroHitPoints: 5, WoundedTroops: 4);
 
@@ -37,7 +40,7 @@ public partial class PlayerPartyPracticeTests
     [InlineData(false)]
     public void LeaderWhoEndsTheBattle_AndTheOpponent_GetTheirHealthBack_OnlyAfterPractice(bool practice)
     {
-        var players = CreateBattlePlayers("Health");
+        var players = CreateBattlePlayers(HealthPlayers);
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
         var mapEventId = practice ? StartPracticeBattle(players) : StartOrdinaryBattle(players);
         Wound(troopId, players.InitiatorId, players.ResponderId);
@@ -51,9 +54,9 @@ public partial class PlayerPartyPracticeTests
     [Fact]
     public void PlayerWhoLosesTheConnectionDuringPractice_GetsTheirHealthBack()
     {
-        var players = CreateBattlePlayers("Health");
+        var players = CreateBattlePlayers(HealthPlayers);
         var client = Clients.First();
-        TestEnvironment.ConnectRegisteredPlayer(client, "HealthInitiator");
+        TestEnvironment.ConnectRegisteredPlayer(client, HealthInitiator);
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
         var mapEventId = StartPracticeBattle(players);
         Wound(troopId, players.InitiatorId, players.ResponderId);
@@ -77,14 +80,18 @@ public partial class PlayerPartyPracticeTests
     [Fact]
     public void PlayerWhoJoinedLater_LeavesWithTheirHealthBack_WhileTheOthersFightOn()
     {
-        var players = CreateBattlePlayers("Health");
+        var players = CreateBattlePlayers(HealthPlayers);
         var joinerId = CreateConnectedJoiner();
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId, joinerId);
         var mapEventId = StartPracticeBattle(players);
-        Assert.True(RequestJoin(Clients.First(), mapEventId, joinerId, BattleSideEnum.Defender));
+        var client = Clients.First();
+        Assert.True(RequestJoin(client, mapEventId, joinerId, BattleSideEnum.Defender));
+        EnterMission(client, mapEventId);
         Wound(troopId, players.InitiatorId, players.ResponderId, joinerId);
 
         LeaveBattle(joinerId);
+        // The joiner's battle scene can still be open, and reports the health there as it closes.
+        ReportHitPoints(client, joinerId, Beaten.HeroHitPoints);
 
         AssertHealthEverywhere(Before, troopId, joinerId);
         AssertHealthEverywhere(Beaten, troopId, players.InitiatorId, players.ResponderId);
@@ -104,7 +111,7 @@ public partial class PlayerPartyPracticeTests
     [Fact]
     public void WarStartingDuringPractice_LetsItFinishAsPractice_ButNoNewOneStarts()
     {
-        var players = CreateBattlePlayers("Health");
+        var players = CreateBattlePlayers(HealthPlayers);
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
         var mapEventId = StartPracticeBattle(players);
 
@@ -128,7 +135,7 @@ public partial class PlayerPartyPracticeTests
     [InlineData(true)]
     public void HealthReportedByTheClosingPracticeMission_AfterTheBattleEnded_IsDropped(bool isInTheNextOne)
     {
-        var players = CreateBattlePlayers("Health");
+        var players = CreateBattlePlayers(HealthPlayers);
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
         var mapEventId = StartPracticeBattle(players);
         var client = Clients.First();
@@ -152,7 +159,7 @@ public partial class PlayerPartyPracticeTests
     [InlineData(true)]
     public void SaveMadeDuringPractice_GivesEveryoneTheirHealthBackAfterTheLoad(bool oneCountIsDamaged)
     {
-        var players = CreateBattlePlayers("Health");
+        var players = CreateBattlePlayers(HealthPlayers);
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
         // A loaded battle has no practice mark, so an ordinary battle whose parties were recorded stands in for it.
         var mapEventId = StartOrdinaryBattle(players);
@@ -194,7 +201,7 @@ public partial class PlayerPartyPracticeTests
     [Fact]
     public void SessionFileFromAnotherMoment_NeitherHealsNorEndsAnOrdinaryBattleAsPractice()
     {
-        var players = CreateBattlePlayers("Health");
+        var players = CreateBattlePlayers(HealthPlayers);
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
         var mapEventId = StartOrdinaryBattle(players);
         Server.Call(() =>
@@ -224,7 +231,7 @@ public partial class PlayerPartyPracticeTests
     [Fact]
     public void LoadedPartyThatLostTheLinkToItsPracticeBattle_GetsItsHealthBackToo()
     {
-        var players = CreateBattlePlayers("Health");
+        var players = CreateBattlePlayers(HealthPlayers);
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
         var mapEventId = StartOrdinaryBattle(players);
         Server.Call(() => RememberHealth(mapEventId, players.InitiatorId, players.ResponderId));
@@ -264,7 +271,7 @@ public partial class PlayerPartyPracticeTests
     [InlineData(true)]
     public void HealthGivenBackBeforeTheServerRuns_AlsoLowersTheWoundedTotal(bool failsAfterTheFirstTroop)
     {
-        var (partyId, _) = CreateBattlePlayers("Health");
+        var (partyId, _) = CreateBattlePlayers(HealthPlayers);
         var firstTroopId = SeedHealth(partyId);
         var secondTroopId = SeedHealth(partyId);
         Server.Call(() => Server.Resolve<IPracticeBattleHealth>().Remember(
@@ -300,7 +307,7 @@ public partial class PlayerPartyPracticeTests
     [Fact]
     public void HealthRecordThatCannotBeGivenBack_StopsNeitherTheLoadNorTheOthersHealth()
     {
-        var players = CreateBattlePlayers("Health");
+        var players = CreateBattlePlayers(HealthPlayers);
         var (brokenId, otherId) = players;
         var troopId = SeedHealth(brokenId, otherId);
         var mapEventId = StartOrdinaryBattle(players);
@@ -319,7 +326,7 @@ public partial class PlayerPartyPracticeTests
     [Fact]
     public void HealthThatCannotBeGivenBack_KeepsNobodyInAnEndingPracticeBattle()
     {
-        var players = CreateBattlePlayers("Health");
+        var players = CreateBattlePlayers(HealthPlayers);
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
         var mapEventId = StartPracticeBattle(players);
         Wound(troopId, players.InitiatorId, players.ResponderId);
@@ -342,7 +349,7 @@ public partial class PlayerPartyPracticeTests
     [Fact]
     public void PartyItsEndedPracticeBattleNoLongerLists_GetsItsHealthBackWhenReleased()
     {
-        var players = CreateBattlePlayers("Health");
+        var players = CreateBattlePlayers(HealthPlayers);
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
         var mapEventId = StartPracticeBattle(players);
         Wound(troopId, players.InitiatorId, players.ResponderId);
@@ -368,18 +375,18 @@ public partial class PlayerPartyPracticeTests
     public void JoinerWhoseHealthCannotBeRecorded_StaysOutside_AndCanJoinTheNextTime()
     {
         var mapEventId = StartPracticeBattle(CreateBattlePlayers("Practice"));
-        var (_, joinerId) = CreatePlayerHeroParty(JoinerId);
+        var joinerId = CreateConnectedJoiner();
+        PartyBase joiner = null!;
+        Server.Call(() => joiner = Server.GetRegisteredObject<MobileParty>(joinerId).Party);
 
-        Server.Call(() =>
-        {
-            var joiner = Server.GetRegisteredObject<MobileParty>(joinerId).Party;
-            using (FailHealthRecord(joiner))
-                Assert.Throws<InvalidOperationException>(() => JoinDefenders(mapEventId, joinerId));
-            Assert.Null(joiner.MapEventSide);
-            Assert.DoesNotContain(joiner, Server.GetRegisteredObject<MapEvent>(mapEventId).InvolvedParties);
+        using (FailHealthRecord(joiner))
+            Assert.False(RequestJoin(Clients.First(), mapEventId, joinerId, BattleSideEnum.Defender));
 
-            Assert.Equal((true, true), JoinDefenders(mapEventId, joinerId));
-        }, JoinDisabledMethods);
+        AssertJoinReservationReleased();
+        AssertOutsideBattle(mapEventId, joinerId);
+
+        Assert.True(RequestJoin(Clients.First(), mapEventId, joinerId, BattleSideEnum.Defender));
+        AssertOnSide(mapEventId, BattleSideEnum.Defender, joinerId);
     }
 
     [Fact]
@@ -481,11 +488,12 @@ public partial class PlayerPartyPracticeTests
                 Assert.Equal(expected, HealthOn(instance, partyId, troopId));
     }
 
-    // The attacking player's Leave asks the server to end the battle. That player is on the first client unless another is given.
+    // The Leave of the initiator of the health players asks the server to end the battle. That player is on the first client unless
+    // another is given.
     private void LeaveAsLeader(string mapEventId, EnvironmentInstance? client = null)
     {
         client ??= Clients.First();
-        TestEnvironment.ConnectRegisteredPlayer(client, "HealthInitiator");
+        TestEnvironment.ConnectRegisteredPlayer(client, HealthInitiator);
         Server.Call(() => Server.SimulateMessage(client.NetPeer, new NetworkMapEventFinalizeAttempted(mapEventId)), JoinDisabledMethods);
         TestEnvironment.PumpAndFlush();
     }

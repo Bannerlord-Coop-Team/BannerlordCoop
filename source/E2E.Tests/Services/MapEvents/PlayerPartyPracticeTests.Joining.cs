@@ -320,9 +320,7 @@ public partial class PlayerPartyPracticeTests
 
         AssertRejected(RequestBattleWith(joinerId, responderId, mapEventId));
         AssertJoinerStayedOut(joinerId, mapEventId);
-        // The join reservation made for the named battle is released again.
-        var accepted = Assert.Single(Server.InternalMessages.GetMessages<BattleJoinAccepted>());
-        Assert.Equal(accepted.ReservationId, Assert.Single(Server.InternalMessages.GetMessages<BattleJoinCancelled>()).ReservationId);
+        AssertJoinReservationReleased();
 
         AssertRejected(RequestBattleWith(joinerId, responderId, expectedMapEventId: null));
         AssertJoinerStayedOut(joinerId, mapEventId);
@@ -424,6 +422,13 @@ public partial class PlayerPartyPracticeTests
     {
         Assert.Equal(MapEventCreationOutcome.Rejected, reply.Outcome);
         Assert.Null(reply.MapEventId);
+    }
+
+    // The one join so far reserved a place in the named battle, and gave it back.
+    private void AssertJoinReservationReleased()
+    {
+        var accepted = Assert.Single(Server.InternalMessages.GetMessages<BattleJoinAccepted>());
+        Assert.Equal(accepted.ReservationId, Assert.Single(Server.InternalMessages.GetMessages<BattleJoinCancelled>()).ReservationId);
     }
 
     private void AssertJoinerStayedOut(string joinerId, string mapEventId)

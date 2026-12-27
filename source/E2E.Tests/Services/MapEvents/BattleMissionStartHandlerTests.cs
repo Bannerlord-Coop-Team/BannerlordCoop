@@ -200,6 +200,8 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         {
             Assert.Equal(expected, client.InternalMessages.Select(message => message.GetType())
                 .Where(type => type == typeof(NetworkPracticeBattleMarked) || type == typeof(NetworkStartAttackMission)));
+            Assert.All(client.InternalMessages.GetMessages<NetworkPracticeBattleMarked>(), mark => Assert.Equal(battle.MapEventId, mark.MapEventId));
+            Assert.All(client.InternalMessages.GetMessages<NetworkStartAttackMission>(), start => Assert.Equal(battle.MapEventId, start.MapEventId));
         }
     }
 
