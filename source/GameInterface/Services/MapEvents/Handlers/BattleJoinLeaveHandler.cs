@@ -85,6 +85,7 @@ internal class BattleJoinLeaveHandler : IHandler
         messageBroker.Subscribe<NetworkJoinBattleReply>(Handle_NetworkJoinBattleReply);
         messageBroker.Subscribe<PlayerLeaveBattleAttempted>(Handle_PlayerLeaveBattleAttempted);
         messageBroker.Subscribe<NetworkRequestLeaveBattle>(Handle_NetworkRequestLeaveBattle);
+        messageBroker.Subscribe<PartyLeftBattleByDiplomacy>(Handle_PartyLeftBattleByDiplomacy);
         messageBroker.Subscribe<NetworkPartyLeftBattle>(Handle_NetworkPartyLeftBattle);
     }
 
@@ -96,6 +97,7 @@ internal class BattleJoinLeaveHandler : IHandler
         messageBroker.Unsubscribe<NetworkJoinBattleReply>(Handle_NetworkJoinBattleReply);
         messageBroker.Unsubscribe<PlayerLeaveBattleAttempted>(Handle_PlayerLeaveBattleAttempted);
         messageBroker.Unsubscribe<NetworkRequestLeaveBattle>(Handle_NetworkRequestLeaveBattle);
+        messageBroker.Unsubscribe<PartyLeftBattleByDiplomacy>(Handle_PartyLeftBattleByDiplomacy);
         messageBroker.Unsubscribe<NetworkPartyLeftBattle>(Handle_NetworkPartyLeftBattle);
         joinRequests.Clear();
         siegeJoinMenuDeferralTracker.Clear();
@@ -458,6 +460,20 @@ internal class BattleJoinLeaveHandler : IHandler
                 }
             },
             context: nameof(RemovePartyFromBattleAndBroadcast));
+    }
+
+    /// <summary>[Server] Announce a player party that a diplomatic change removed from a running battle.</summary>
+    private void Handle_PartyLeftBattleByDiplomacy(MessagePayload<PartyLeftBattleByDiplomacy> payload)
+    {
+        var party = payload.What.Party;
+        if (!objectManager.TryGetIdWithLogging(party, out var partyId)) return;
+
+        network.SendAll(new NetworkPartyLeftBattle(partyId));
+
+        // The player's pending mission join must not hold up the battle's conclusion.
+        if (!objectManager.TryGetIdWithLogging(payload.What.Battle, out var mapEventId)) return;
+        if (!playerManager.TryGetPlayer(party.MobileParty, out var player)) return;
+        messageBroker.Publish(this, new BattleJoinCancelled(mapEventId, player.ControllerId));
     }
 
     /// <summary>[Client] Apply a joiner's removal from its map event side.</summary>

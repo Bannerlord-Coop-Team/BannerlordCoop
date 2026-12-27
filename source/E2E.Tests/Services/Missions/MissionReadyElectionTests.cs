@@ -212,7 +212,7 @@ public class MissionReadyElectionTests : MissionTestEnvironment
             // as an explicit empty — because the NPC grant is decided by the election, which has not run.
             AssertNoHost(Server, mapEventId);
             Assert.True(hostAttacker.IsPopulated, "own-side reserve should arrive at entry");
-            Assert.Equal(hostMepId, Assert.Single(hostAttacker.GetSuppliedByParty()).partyId);
+            Assert.Equal(hostMepId, Assert.Single(hostAttacker.GetCommittedSupplyByParty()).partyId);
             Assert.False(hostDefender.IsPopulated,
                 "the unowned enemy side must not be delivered (not even empty) before the election");
 
@@ -221,7 +221,7 @@ public class MissionReadyElectionTests : MissionTestEnvironment
             // The election issues the NPC reserves to the elected host together with the assignment.
             AssertHost(Server, mapEventId, "host-ctrl");
             Assert.True(hostDefender.IsPopulated, "the NPC-side grant should arrive with the election");
-            var granted = hostDefender.GetSuppliedByParty();
+            var granted = hostDefender.GetCommittedSupplyByParty();
             Assert.Contains(granted, party => party.partyId == aiMepId);        // the unowned NPC party
             Assert.DoesNotContain(granted, party => party.partyId == otherMepId); // never another player's party
         }
@@ -241,7 +241,7 @@ public class MissionReadyElectionTests : MissionTestEnvironment
 
             // Entry: its own (defender) party only — no NPC party, and no empty enemy side yet.
             Assert.True(otherDefender.IsPopulated, "own-side reserve should arrive at entry");
-            Assert.Equal(otherMepId, Assert.Single(otherDefender.GetSuppliedByParty()).partyId);
+            Assert.Equal(otherMepId, Assert.Single(otherDefender.GetCommittedSupplyByParty()).partyId);
             Assert.False(otherAttacker.IsPopulated,
                 "the enemy side must not be delivered before this client is mission-ready");
 
@@ -253,7 +253,7 @@ public class MissionReadyElectionTests : MissionTestEnvironment
             // are populated and its joint spawn sizing can proceed (CoopBattleMissionSpawnHandler.SideSizing).
             Assert.True(otherAttacker.IsPopulated, "the explicit empty enemy side should arrive with the election reply");
             Assert.Equal(0, otherAttacker.TotalTroops); // it owns nothing there — explicitly empty, not missing
-            Assert.Equal(otherMepId, Assert.Single(otherDefender.GetSuppliedByParty()).partyId);
+            Assert.Equal(otherMepId, Assert.Single(otherDefender.GetCommittedSupplyByParty()).partyId);
 
             var sizing = new CoopBattleMissionSpawnHandler.SideSizing(
                 otherDefender.IsPopulated, otherAttacker.IsPopulated,

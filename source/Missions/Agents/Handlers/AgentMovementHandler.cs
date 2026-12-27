@@ -2253,9 +2253,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         });
     }
 
-    // Despawn and deregister every agent of the controller's party/parties, then drop the parties. A
-    // self id is ignored (our own party is managed locally). No-ops when nothing is registered, and is
-    // idempotent — so the mesh NetworkLeaveMission path and this server-mediated path can both fire.
+    // A fresh join can also trigger cleanup if the previous departure was missed.
     private void RemoveControllerParty(string controllerId, string reason)
     {
         if (string.IsNullOrEmpty(controllerId)) return;
