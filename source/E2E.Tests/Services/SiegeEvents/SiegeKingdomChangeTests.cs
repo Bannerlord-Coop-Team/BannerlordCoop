@@ -137,7 +137,7 @@ public class SiegeKingdomChangeTests : SiegeTestBase
     }
 
     /// <summary>
-    /// When a clan joins a kingdom in the battle, the server and every client check again whether each attacker may stay.
+    /// When a clan joins a kingdom in the battle, the server checks again whether each attacker may stay. Clients wait for its removals.
     /// Once the AI join window had closed, the server's check removed every AI attacker from a siege a player defended (#5405).
     /// </summary>
     [Fact]
@@ -191,7 +191,8 @@ public class SiegeKingdomChangeTests : SiegeTestBase
                 Assert.False(mapEvent.IsFinalized);
             }, MapEventDisabledMethods);
 
-            Assert.All(Clients.Append(Server), instance => Assert.NotEqual(0, checks.CountFor(instance)));
+            Assert.NotEqual(0, checks.CountFor(Server));
+            Assert.All(Clients, client => Assert.Equal(0, checks.CountFor(client)));
         }
 
         Server.Call(() => Assert.False(mapEvent.CanPartyJoinBattle(latecomer.Party, BattleSideEnum.Attacker)));
