@@ -18,7 +18,11 @@ public interface IBattleJoinLedger
     List<NetPeer> GetJoiningPeers(string instanceId);
 
     /// <summary>Removes one of the player's joins for the battle, or all of them without a reservation id.</summary>
-    void RemoveJoins(string instanceId, string controllerId, Guid reservationId = default);
+    void RemoveJoins(string instanceId, string controllerId, Guid reservationId);
+
+    /// <summary>Removes the joins that the player's entry ends. It comes from the oldest start they haven't answered, and they
+    /// still answer a newer one.</summary>
+    void RemoveEnteredJoins(string instanceId, string controllerId);
 
     /// <summary>Removes the joins that a refused open of this peer ends and returns how many those were. An empty
     /// reservation id, which a naval raid sends, stands for the oldest start.</summary>
@@ -50,25 +54,29 @@ public class BattleJoinLedger : IBattleJoinLedger
     public List<NetPeer> GetJoiningPeers(string instanceId) =>
         pendingJoins.Where(join => join.InstanceId == instanceId).Select(join => join.Peer).ToList();
 
-    public void RemoveJoins(string instanceId, string controllerId, Guid reservationId = default) =>
+    public void RemoveJoins(string instanceId, string controllerId, Guid reservationId) =>
         RemoveWhere(join => join.InstanceId == instanceId && join.ControllerId == controllerId &&
             (reservationId == Guid.Empty || join.ReservationId == reservationId));
 
+    public void RemoveEnteredJoins(string instanceId, string controllerId) => RemoveAnsweredJoins(
+        pendingJoins.FindAll(join => join.InstanceId == instanceId && join.ControllerId == controllerId), Guid.Empty);
+
     // Only joins made through the sending peer, so a refusal never releases a join another connection holds.
-    // A refusal answers one start, so of the joins that load it ends only that start's: a newer start may still load.
-    public int RemoveRefusedJoins(string instanceId, string controllerId, NetPeer peer, Guid reservationId)
+    public int RemoveRefusedJoins(string instanceId, string controllerId, NetPeer peer, Guid reservationId) => RemoveAnsweredJoins(
+        pendingJoins.FindAll(join => join.InstanceId == instanceId && join.ControllerId == controllerId &&
+            ReferenceEquals(join.Peer, peer)), reservationId);
+
+    // An answer is for one start, so of the joins that load it ends only that start's: a newer start may still load.
+    private int RemoveAnsweredJoins(List<PendingJoin> ownJoins, Guid reservationId)
     {
-        var ownJoins = pendingJoins
-            .Where(join => join.InstanceId == instanceId && join.ControllerId == controllerId && ReferenceEquals(join.Peer, peer))
-            .ToList();
-        var refused = ownJoins.Where(join => !join.EntersMission)
+        var answered = ownJoins.Where(join => !join.EntersMission)
             .Concat(ownJoins.Where(join => join.EntersMission &&
                 (reservationId == Guid.Empty || join.ReservationId == reservationId)).Take(1))
             .ToList();
-        foreach (var join in refused)
+        foreach (var join in answered)
             pendingJoins.Remove(join);
 
-        return refused.Count;
+        return answered.Count;
     }
 
     public List<PendingJoin> RemoveJoinsOf(NetPeer peer) => RemoveWhere(join => ReferenceEquals(join.Peer, peer));

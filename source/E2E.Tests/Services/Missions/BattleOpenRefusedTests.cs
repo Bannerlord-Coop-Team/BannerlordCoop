@@ -58,6 +58,7 @@ public class BattleOpenRefusedTests : MissionTestEnvironment
         SendResult(host, mapEventId, BattleState.AttackerVictory);
         AssertMapEventPresent(mapEventId);
 
+        bool launcherAsked = false;
         refusing.Call(() =>
         {
             Assert.True(refusing.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var battle));
@@ -70,7 +71,11 @@ public class BattleOpenRefusedTests : MissionTestEnvironment
                 using var broker = new MessageBroker();
                 using var handler = new BattleMissionOpenHandler(broker, refusing.ObjectManager,
                     refusing.Resolve<INetwork>(), refusing.Resolve<IPlayerEncounterInterface>(),
-                    getFieldLauncher: () => CreateLauncher(refusing));
+                    getFieldLauncher: () =>
+                    {
+                        launcherAsked = true;
+                        return CreateLauncher(refusing);
+                    });
                 broker.Publish(this, new NetworkStartAttackMission(mapEventId,
                     new MissionInitializerRecord("battle_terrain_biome_012"), partyIds[0], partyIds[0])
                 {
@@ -80,6 +85,7 @@ public class BattleOpenRefusedTests : MissionTestEnvironment
             });
         }, VictoryConclusionDisabledMethods());
 
+        Assert.True(launcherAsked, "the launcher refuses, not a check before it");
         var refused = Assert.Single(refusing.NetworkSentMessages.GetMessages<NetworkBattleOpenRefused>());
         Assert.Equal(reservationId, refused.ReservationId);
 

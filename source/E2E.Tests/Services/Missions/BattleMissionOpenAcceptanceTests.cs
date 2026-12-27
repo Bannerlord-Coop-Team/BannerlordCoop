@@ -124,7 +124,13 @@ public class BattleMissionOpenAcceptanceTests : MissionTestEnvironment
         Attack(First);
         ReceiveStart(First);
         ReceiveStart(Enemy);
-        ReceiveStart(Third, _ => fault == LauncherFault.Throws ? throw new InvalidOperationException("no scene") : (Mission?)null);
+        bool launcherAsked = false;
+        ReceiveStart(Third, _ =>
+        {
+            launcherAsked = true;
+            return fault == LauncherFault.Throws ? throw new InvalidOperationException("no scene") : (Mission?)null;
+        });
+        Assert.Equal(fault != LauncherFault.Missing, launcherAsked);
         Assert.Null(openMissions[Third]);
         Enter(First);
         Enter(Enemy);

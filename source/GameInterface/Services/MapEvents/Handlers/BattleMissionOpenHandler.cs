@@ -23,10 +23,9 @@ using TaleWorlds.MountAndBlade;
 namespace GameInterface.Services.MapEvents.Handlers;
 
 /// <summary>
-/// [Client] Opens the coop mission of the battle this player is in when the server sends its start
-/// (<see cref="NetworkStartAttackMission"/>, <see cref="NetworkStartSiegeMission"/>). <see cref="BattleMissionStartHandler"/>
-/// is the server half. The server counts the player as loading from the start until they enter the mission, so every
-/// start that opens none is answered with <see cref="NetworkBattleOpenRefused"/>.
+/// [Client] Opens the coop mission of this player's battle when <see cref="BattleMissionStartHandler"/> sends its start.
+/// The server counts the player as loading until they enter it, so a start that opens no mission is answered with
+/// <see cref="NetworkBattleOpenRefused"/>.
 /// </summary>
 internal class BattleMissionOpenHandler : IHandler
 {
@@ -287,10 +286,8 @@ internal class BattleMissionOpenHandler : IHandler
         Mission mission = null;
         try
         {
-            // Engage the spawn gate BEFORE the launcher builds the mission — the deployment controller
-            // spawns the initial wave during mission setup, earlier than the
-            // CoopBattleController attach. The gate only marks "a coop battle is active" for the spawn patches;
-            // who fields which troops is decided by the server-fed reserves (CoopTroopSupplier).
+            // Engaged before the launch, because the deployment controller spawns the first wave while the mission is built,
+            // earlier than CoopBattleController is attached.
             if (BattleSpawnConfig.Enabled)
             {
                 BattleSpawnGate.BeginBattle(mapEventId);

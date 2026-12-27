@@ -9,6 +9,7 @@ using E2E.Tests.Environment;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.Participation;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using Xunit.Abstractions;
@@ -213,7 +214,8 @@ public class BattleModeExclusionTests : MapEventTestBase
     }
 
     /// <summary>BR-003: a simulation accepted after its player stopped waiting has nobody to drive it, so it is given up. The
-    /// player leads the side and stays in the battle, and "Send Troops" works again.</summary>
+    /// player leads the side and stays in the battle, and "Send Troops" works again. No round was played, so an earlier
+    /// retreat still counts.</summary>
     [Fact]
     [Trait("Requirement", "BR-003")]
     public void SimulationAcceptedAfterItsPlayerStoppedWaiting_IsCancelledAndTheBattleGoesOn()
@@ -223,6 +225,9 @@ public class BattleModeExclusionTests : MapEventTestBase
         RegisterAsPlayerParty("attacker", TestEnvironment.CreateRegisteredObject<Hero>(), ctx.AttackerPartyId);
         TestEnvironment.ConnectRegisteredPlayer(client, "attacker");
         var router = Server.Resolve<TestNetworkRouter>();
+        Server.Call(() => Server.Resolve<IRetreatedMapEventPartyTracker>().MarkRetreated(
+            Server.GetRegisteredObject<MapEvent>(ctx.MapEventId),
+            Server.GetRegisteredObject<MobileParty>(ctx.AttackerPartyId).Party));
         Server.NetworkSentMessages.Clear();
 
         try
@@ -246,7 +251,9 @@ public class BattleModeExclusionTests : MapEventTestBase
             {
                 Assert.False(ServerBattleModeArbiter.IsClaimed(ctx.MapEventId));
                 Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(ctx.MapEventId, out var mapEvent));
-                Assert.Same(mapEvent, Server.GetRegisteredObject<MobileParty>(ctx.AttackerPartyId).MapEvent);
+                var attackerParty = Server.GetRegisteredObject<MobileParty>(ctx.AttackerPartyId);
+                Assert.Same(mapEvent, attackerParty.MapEvent);
+                Assert.True(Server.Resolve<IRetreatedMapEventPartyTracker>().IsRetreated(mapEvent, attackerParty.Party));
                 StartAcceptedSimulation(client, ctx);
             }, MapEventDisabledMethods);
         }

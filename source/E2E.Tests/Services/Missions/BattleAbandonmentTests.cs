@@ -456,7 +456,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
             Assert.True(playerManager.TryGetPlayer("ctrl-A", out var player));
             // The start looks up its hero after it claimed the battle.
             Assert.True(Server.ObjectManager.Remove(Server.GetRegisteredObject<Hero>(player.HeroId)));
-            // The server counts a member before the game thread hears of the entry, so the start can still get in between.
+            // Set by hand, because a normal entry claims the battle in the same step and refuses the simulation.
             if (teammateIsInTheMission)
                 Assert.True(Server.Resolve<IMissionManager>().TryEnterMission(clients[1].NetPeer, "ctrl-B", mapEventId, out _));
         });
@@ -524,10 +524,44 @@ public class BattleAbandonmentTests : MissionTestEnvironment
 
         RefuseToOpen(clients[1], mapEventId);
         Server.SimulateMessage(clients[0].NetPeer, new NetworkMissionEntered("ctrl-A", mapEventId, 0));
+        // Their game already has the first start's mission open.
+        RefuseToOpen(clients[0], mapEventId, start: 1);
         Server.SimulateMessage(clients[0].NetPeer, new NetworkMissionLeft("ctrl-A", mapEventId));
         AssertMissionKeepsTheBattle(mapEventId);
 
         RefuseToOpen(clients[1], mapEventId);
+        AssertBattleInstanceDestroyed(mapEventId);
+        AssertMapEventPersistsUnresolved(mapEventId);
+    }
+
+    /// <summary>
+    /// #2987: a teammate attacks while a player is on their way into the mission or in it, so a second start goes out to that
+    /// player. It can reach them right after they left and send them back in, so it keeps the battle until they answer it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Requirement", "BR-003")]
+    [Trait("Requirement", "BR-017")]
+    public void PlayerLeaves_WhileASecondStartIsOnItsWayToThem_KeepsTheBattleUntilTheyAnswerIt(bool attacksBeforeTheEntry)
+    {
+        var (mapEventId, partyIds) = SetupCoopBattle("ctrl-A", "ctrl-B");
+        var clients = Clients.ToArray();
+        PreparePlayersForMissionStart(new[] { "ctrl-A", "ctrl-B" }, partyIds);
+        RequestMissionStart(clients[0], mapEventId, partyIds[0]);
+        if (attacksBeforeTheEntry)
+            RequestMissionStart(clients[1], mapEventId, partyIds[1]);
+        Server.SimulateMessage(clients[0].NetPeer, new NetworkMissionEntered("ctrl-A", mapEventId, 0));
+        if (!attacksBeforeTheEntry)
+            RequestMissionStart(clients[1], mapEventId, partyIds[1]);
+        Server.NetworkSentMessages.Clear();
+
+        Server.SimulateMessage(clients[0].NetPeer, new NetworkMissionLeft("ctrl-A", mapEventId));
+        RefuseToOpen(clients[1], mapEventId);
+        RefuseToOpen(clients[1], mapEventId);
+        AssertMissionKeepsTheBattle(mapEventId);
+
+        RefuseToOpen(clients[0], mapEventId, start: 1);
         AssertBattleInstanceDestroyed(mapEventId);
         AssertMapEventPersistsUnresolved(mapEventId);
     }
@@ -909,12 +943,12 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     private void StopSimulation(EnvironmentInstance client, string mapEventId) =>
         client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkCancelBattleSimulation(mapEventId)), MapEventDisabledMethods);
 
-    // Answers the oldest start this client hasn't answered yet.
-    private static void RefuseToOpen(EnvironmentInstance client, string mapEventId)
+    // Refuses the client's start with this number, or the oldest one it hasn't refused yet.
+    private static void RefuseToOpen(EnvironmentInstance client, string mapEventId, int? start = null)
     {
-        int answered = client.NetworkSentMessages.GetMessages<NetworkBattleOpenRefused>().Count();
-        var start = client.InternalMessages.GetMessages<NetworkStartAttackMission>().ElementAt(answered);
-        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkBattleOpenRefused(mapEventId, start.ReservationId)));
+        int refused = client.NetworkSentMessages.GetMessages<NetworkBattleOpenRefused>().Count();
+        var reservationId = client.InternalMessages.GetMessages<NetworkStartAttackMission>().ElementAt(start ?? refused).ReservationId;
+        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkBattleOpenRefused(mapEventId, reservationId)));
     }
 
     private void AssertMissionKeepsTheBattle(string mapEventId)

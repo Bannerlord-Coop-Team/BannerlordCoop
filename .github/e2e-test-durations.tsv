@@ -169,7 +169,6 @@ E2E.Tests.Services.MapEventSides.MapEventSideSyncTests	0.57
 E2E.Tests.Services.MapEvents.BattleInstanceCreationTests	0.94
 E2E.Tests.Services.MapEvents.BattleMissionIdentityTests	1.50
 E2E.Tests.Services.MapEvents.BattleMissionStartHandlerTests	1.06
-E2E.Tests.Services.MapEvents.BattleMissionStartRoutingTests	0.00
 E2E.Tests.Services.MapEvents.BattleModeExclusionTests	1.07
 E2E.Tests.Services.MapEvents.BattleResultDistributionTests	1.03
 E2E.Tests.Services.MapEvents.BattleSurrenderTests	1.01
@@ -241,6 +240,7 @@ E2E.Tests.Services.Missions.BattleMigrationContinuityTests	1.18
 E2E.Tests.Services.Missions.BattleMigrationMirrorTests	1.35
 E2E.Tests.Services.Missions.BattleMountIdentityTests	1.37
 E2E.Tests.Services.Missions.BattleNonHostRetreatDespawnTests	1.73
+E2E.Tests.Services.Missions.BattleOpenRefusedTests	1.28
 E2E.Tests.Services.Missions.BattlePuppetTeamOwnershipTests	1.54
 E2E.Tests.Services.Missions.BattleReinforcementCasualtyQuotaTests	0.98
 E2E.Tests.Services.Missions.BattleReserveReconnectScopeTests	1.41
@@ -268,7 +268,6 @@ E2E.Tests.Services.Missions.CoopMissionControllerTeardownTests	0.03
 E2E.Tests.Services.Missions.CoopTroopSupplierControllableCountTests	0.17
 E2E.Tests.Services.Missions.CoopTroopSupplierTests	0.04
 E2E.Tests.Services.Missions.CrossOwnerMountCatchUpTests	1.84
-E2E.Tests.Services.Missions.FieldBattleOpenRefusedTests	1.28
 E2E.Tests.Services.Missions.HideoutMissionLogicTests	0.12
 E2E.Tests.Services.Missions.HideoutMissionRuntimeTests	1.30
 E2E.Tests.Services.Missions.HideoutTroopSelectionTests	1.03

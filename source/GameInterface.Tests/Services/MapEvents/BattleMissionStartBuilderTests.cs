@@ -4,6 +4,7 @@ using Xunit;
 
 namespace GameInterface.Tests.Services.MapEvents;
 
+/// <summary>Players who enter a battle's mission later load the same scene as the first one.</summary>
 public class BattleMissionStartBuilderTests
 {
     [Fact]

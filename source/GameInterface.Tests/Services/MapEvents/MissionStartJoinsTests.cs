@@ -6,6 +6,7 @@ using Xunit;
 
 namespace GameInterface.Tests.Services.MapEvents;
 
+/// <summary>The joins of one mission start: a player who isn't told about the start doesn't keep the battle waiting.</summary>
 public class MissionStartJoinsTests
 {
     private const string Battle = "battle";

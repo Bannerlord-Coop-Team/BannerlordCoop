@@ -73,7 +73,9 @@ public class ServerBattleJoinHandler : IHandler
         var reservation = payload.What;
         RunSerialized(() =>
         {
-            if (missionManager.TryGetControllers(reservation.InstanceId, out var members) &&
+            // A start counts for a player in the mission too: it can reach them right after they left and send them back in.
+            if (!reservation.EntersMission &&
+                missionManager.TryGetControllers(reservation.InstanceId, out var members) &&
                 members.Contains(reservation.ControllerId))
             {
                 return;
@@ -133,7 +135,7 @@ public class ServerBattleJoinHandler : IHandler
     {
         var entry = payload.What;
         // In calls of their own, so an error in either doesn't stop the other.
-        RunSerialized(() => joinLedger.RemoveJoins(entry.InstanceId, entry.ControllerId));
+        RunSerialized(() => joinLedger.RemoveEnteredJoins(entry.InstanceId, entry.ControllerId));
         RunSerialized(() => ClaimMissionForEntrant(entry));
     }
 
@@ -154,11 +156,8 @@ public class ServerBattleJoinHandler : IHandler
     private void Handle_MissionMemberDeparted(MessagePayload<MissionMemberDeparted> payload)
     {
         var departure = payload.What;
-        RunSerialized(() =>
-        {
-            joinLedger.RemoveJoins(departure.InstanceId, departure.ControllerId);
-            EndJoins(departure.InstanceId, departure.ControllerId);
-        });
+        // Leaving answers no start that is still on its way to the player.
+        RunSerialized(() => EndJoins(departure.InstanceId, departure.ControllerId));
     }
 
     private void Handle_PlayerDisconnected(MessagePayload<PlayerDisconnected> payload)

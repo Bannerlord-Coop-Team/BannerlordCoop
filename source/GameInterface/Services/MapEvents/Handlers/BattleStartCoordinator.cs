@@ -23,7 +23,7 @@ public enum BattleStartMode
 /// Client-side blocking gate for starting a battle. The attack / send-troops consequence prefixes call
 /// <see cref="RequestBlocking"/>, which asks the server to start the battle in the given mode and blocks the game
 /// thread (pumping) until the server accepts or rejects. The server-side gate + setup lives in the mode handlers
-/// (<see cref="BattleHandler"/> for a live mission, <see cref="BattleSimulationRunHandler"/> for an auto-resolve);
+/// (<see cref="BattleMissionStartHandler"/> for a live mission, <see cref="BattleSimulationRunHandler"/> for an auto-resolve);
 /// each subscribes the shared <see cref="NetworkBattleStartRequest"/>, handles its own mode, and answers with
 /// <see cref="NetworkBattleStartReply"/>. Mirrors <see cref="MapEventCreationCoordinator"/>'s blocking round trip.
 /// </summary>
@@ -73,10 +73,14 @@ internal class BattleStartCoordinator : IHandler
         // On a client, SendAll targets the server (its only connected peer).
         network.SendAll(new NetworkBattleStartRequest(requestId, (int)mode, mapEventId, attackerPartyId));
 
-        // A request that timed out stays pending, so its late reply is still recognized; one that never gets a reply stays
-        // until the session ends. A reply can also land right after the last look at it; that one counts.
+        // A reply can also land right after the last look at it; that one counts.
         if (!GameThread.WaitWhilePumping(() => pending.Completed.IsSet, deadline) && pending.TryGiveUp())
         {
+            // A simulation stays pending, so its late reply is still recognized. A mission needs nothing then, because the
+            // server's start message opens it and a naval raid has already told the server that it won't open.
+            if (mode != BattleStartMode.Simulation)
+                pendingRequests.TryRemove(requestId, out _);
+
             Logger.Error("Timed out waiting for the server to accept the {Mode} battle start. MapEventId={MapEventId}", mode, mapEventId);
             return false;
         }
@@ -91,13 +95,12 @@ internal class BattleStartCoordinator : IHandler
         if (!pendingRequests.TryRemove(payload.What.RequestId, out var pending) || pending.TryAnswer(accepted))
             return;
 
-        // Too late: the simulation waits for this client's rounds, but its window never opened. A mission needs nothing here,
-        // because the server's start message opens it and a naval raid has already told the server that it won't open.
+        // Too late: the simulation waits for this client's rounds, but its window never opened.
         if (accepted && pending.Mode == BattleStartMode.Simulation)
         {
             Logger.Warning("The server accepted the battle simulation after this client stopped waiting; cancelling it. MapEventId={MapEventId}",
                 pending.MapEventId);
-            network.SendAll(new NetworkCancelBattleSimulation(pending.MapEventId, startTimedOut: true));
+            network.SendAll(new NetworkCancelBattleSimulation(pending.MapEventId, payload.What.RequestId));
         }
     }
 

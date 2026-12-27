@@ -336,6 +336,10 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
 
         var startsWhileLoading = RequestSiegeMission(battle);
         Assert.All(startsWhileLoading, start => Assert.Equal(100f, Assert.Single(start.AttackerEngines).Health));
+        // The defender's game already opens the first start's mission.
+        var secondStart = Assert.Single(clients[1].InternalMessages.GetMessages<NetworkStartSiegeMission>());
+        clients[1].Call(() => clients[1].Resolve<INetwork>().SendAll(
+            new NetworkBattleOpenRefused(battle.MapEventId, secondStart.ReservationId)));
 
         EnterAndLeaveMission(clients[0], "attacker", battle.MapEventId);
         EnterAndLeaveMission(clients[1], "defender", battle.MapEventId);

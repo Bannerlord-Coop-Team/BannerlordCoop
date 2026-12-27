@@ -22,8 +22,8 @@ internal interface IBattleMissionStartBuilder
     /// <summary>Creates the hideout, siege or attack start for an accepted request.</summary>
     IMessage Create(BattleMissionStartRequest request, bool isNewMissionClaim);
 
-    /// <summary>Lets later attack starts name the same initiator, until a new mission is claimed. Call it once
-    /// <paramref name="missionStart"/> goes out to a player.</summary>
+    /// <summary>Lets later attack starts name the same initiator, until a new mission is claimed. Call it only for a
+    /// <paramref name="missionStart"/> that has a player to go to.</summary>
     void KeepInitiator(IMessage missionStart);
 
     /// <summary>Drops everything that is kept for a battle that ended.</summary>
