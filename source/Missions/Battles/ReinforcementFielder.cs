@@ -40,12 +40,6 @@ public interface IReinforcementFielder : IDisposable
 
     /// <summary>[Game thread] Commit a recovered troop once its hull accepts it or a replay accounts for it.</summary>
     void CompleteRecovery(CoopAgentOrigin origin);
-
-    /// <summary>
-    /// [Game thread] Check the whole batch in one registry pass. Complete replayed troops in the supplier
-    /// and return the number removed from the snapshot.
-    /// </summary>
-    int RemoveLateReplayed(List<CoopAgentOrigin> origins);
 }
 
 /// <inheritdoc cref="IReinforcementFielder"/>
@@ -82,13 +76,7 @@ public class ReinforcementFielder : IReinforcementFielder
     private MigrationReserveSnapshot pendingMigration;
     private readonly HashSet<string> replayedControllers = new();
     private bool checkedReturningReserve;
-    private readonly List<string>[] recoveryParties =
-    {
-        new List<string>(),
-        new List<string>(),
-    };
-    private readonly int[] recoveryCursors = new int[2];
-    private readonly Dictionary<string, CoopTroopSupplier> recoverySuppliers = new();
+    private readonly (string PartyId, int Index)[] recoveryCursors = new (string, int)[2];
 
     public ReinforcementFielder(
         IMessageBroker messageBroker,
@@ -136,8 +124,6 @@ public class ReinforcementFielder : IReinforcementFielder
         {
             if (!deployment.IsCommitted) return;
 
-            ReleaseFinishedRecoveries();
-
             if (!checkedReturningReserve && (session.IsLocalHost || replayedControllers.Contains(session.HostControllerId)))
             {
                 checkedReturningReserve = true;
@@ -153,26 +139,6 @@ public class ReinforcementFielder : IReinforcementFielder
         }
     }
 
-    // A party can leave and be granted back between ticks, even while the battle is full.
-    private void ReleaseFinishedRecoveries()
-    {
-        foreach (var parties in recoveryParties)
-        {
-            for (int i = parties.Count - 1; i >= 0; i--)
-            {
-                var partyId = parties[i];
-                if (!recoverySuppliers[partyId].TryPeekRecovery(partyId, out _))
-                    ReleaseRecovery(parties, i);
-            }
-        }
-    }
-
-    private void ReleaseRecovery(List<string> parties, int index)
-    {
-        recoverySuppliers.Remove(parties[index]);
-        parties.RemoveAt(index);
-    }
-
     // A retained hero can leave the returner with no local initial spawn. With no native casualties
     // possible, its first wave can never open. Use the same live capacity limits as migration recovery.
     private void QueueReturningReserve()
@@ -181,29 +147,24 @@ public class ReinforcementFielder : IReinforcementFielder
         var logic = Mission.Current.GetMissionBehavior<DefaultBattleMissionAgentSpawnLogic>();
         if (handler == null || logic == null || logic.PlayerSide == BattleSideEnum.None) return;
         var side = logic.PlayerSide;
-        var context = logic._battleSideSpawnContexts[(int)side];
-        if (context._troopSupplier is not CoopTroopSupplier supplier || supplier.PlayerPartyId == null) return;
+        if (!TryGetSuppliers(out var defenderSupplier, out var attackerSupplier)) return;
+        var supplier = side == BattleSideEnum.Attacker ? attackerSupplier : defenderSupplier;
+        if (supplier.PlayerPartyId == null) return;
         var phase = logic.GetActivePhaseForSide(side);
         if (!NeedsReturningReserve(logic.SpawnSettings.ReinforcementTroopsSpawnMethod, phase,
             supplier.WasPlayerHeroSupplied())) return;
 
         handler.PrepareReturningReserve(side);
-        var needed = new Dictionary<string, int>();
-        var activeSeeds = new HashSet<int>();
+        // Only the unsupplied tail is claimed, with no per-character limit.
+        var noCharacterLimits = new Dictionary<string, int>();
+        var noFieldedSeeds = new HashSet<int>();
         foreach (var (partyId, remaining) in supplier.GetRemainingByParty())
         {
-            if (remaining == 0 || recoverySuppliers.ContainsKey(partyId)) continue;
-            int queued = supplier.ClaimRecoveryTroops(partyId, needed,
-                seed => casualties.WasRemoved(partyId, seed), activeSeeds);
-            if (queued > 0) QueueRecovery(supplier, partyId);
+            if (remaining == 0 || supplier.TryPeekRecovery(partyId, out _)) continue;
+            supplier.ClaimRecoveryTroops(partyId, noCharacterLimits,
+                seed => casualties.WasRemoved(partyId, seed), noFieldedSeeds);
         }
-        handler.ReconcileReturningReserve(side, supplier);
-    }
-
-    internal void QueueRecovery(CoopTroopSupplier supplier, string partyId)
-    {
-        recoverySuppliers.Add(partyId, supplier);
-        recoveryParties[(int)supplier.Side].Add(partyId);
+        handler.ReconcileReturningReserve(side);
     }
 
     // The promotion message precedes the request for the successor's expanded reserve. Snapshot the two
@@ -274,12 +235,11 @@ public class ReinforcementFielder : IReinforcementFielder
         foreach (var (partyId, serverRemaining) in supplier.GetRemainingByParty())
         {
             if (knownPartyIds.Contains(partyId)) continue;
-            if (recoverySuppliers.ContainsKey(partyId)) continue;
+            if (supplier.TryPeekRecovery(partyId, out _)) continue;
 
             int count = ClaimMissingTroops(supplier, partyId, out var activeRoster, out var liveAgents);
             if (count == 0) continue;
 
-            QueueRecovery(supplier, partyId);
             queued++;
             Logger.Information("[BattleSync] Migration reserve party {Party}: roster active={Roster}, locally present={Live}, queued={Queued}, server remaining={Remaining}",
                 partyId, activeRoster, liveAgents, count, serverRemaining);
@@ -297,42 +257,66 @@ public class ReinforcementFielder : IReinforcementFielder
         liveAgents = 0;
         if (!objectManager.TryGetObjectWithLogging<MapEventParty>(partyId, out var mapEventParty)) return 0;
 
+        var (neededByCharacter, unavailableSeeds, activeRosterSeeds) = CountMissingTroops(
+            partyId, FieldedTroops(), ReadRoster(), out activeRoster, out liveAgents);
+        return supplier.ClaimRecoveryTroops(partyId, neededByCharacter,
+            seed => unavailableSeeds.Contains(seed) || casualties.WasRemoved(partyId, seed), activeRosterSeeds);
+
+        IEnumerable<(int Seed, string CharacterId, bool Active)> ReadRoster()
+        {
+            if (mapEventParty._roster == null)
+            {
+                Logger.Warning("[BattleSync] Migration reserve party {Party} has no flattened roster. Only its waiting troops can be recovered", partyId);
+                yield break;
+            }
+
+            foreach (var element in mapEventParty._roster)
+            {
+                if (element.Troop == null || !objectManager.TryGetId(element.Troop, out var characterId)) continue;
+                yield return (element.Descriptor.UniqueSeed, characterId,
+                    !element.IsKilled && !element.IsWounded && !element.IsRouted);
+            }
+        }
+    }
+
+    internal static (Dictionary<string, int> NeededByCharacter, HashSet<int> UnavailableSeeds, HashSet<int> ActiveRosterSeeds)
+        CountMissingTroops(string partyId, IEnumerable<CasualtyAttribution> fielded,
+            IEnumerable<(int Seed, string CharacterId, bool Active)> roster, out int activeRoster, out int liveAgents)
+    {
+        liveAgents = 0;
         var unavailableSeeds = new HashSet<int>();
         var liveByCharacter = new Dictionary<string, int>();
-        foreach (var troop in FieldedTroops())
+        foreach (var troop in fielded)
         {
             // A buffered replay and a newer snapshot can both describe the same troop.
             if (troop.MapEventPartyId != partyId || !unavailableSeeds.Add(troop.TroopSeed)) continue;
+            // A pending death has no character id. Its seed is taken but it is no longer alive.
             if (troop.TroopCharacterId == null) continue;
             Increment(liveByCharacter, troop.TroopCharacterId);
             liveAgents++;
         }
 
+        activeRoster = 0;
         var activeByCharacter = new Dictionary<string, int>();
         var activeRosterSeeds = new HashSet<int>();
-        if (mapEventParty._roster != null)
+        foreach (var (seed, characterId, active) in roster)
         {
-            foreach (var element in mapEventParty._roster)
+            if (!active)
             {
-                if (element.Troop == null || !objectManager.TryGetId(element.Troop, out var characterId)) continue;
-                if (element.IsKilled || element.IsWounded || element.IsRouted)
-                {
-                    unavailableSeeds.Add(element.Descriptor.UniqueSeed);
-                    if (!activeByCharacter.ContainsKey(characterId)) activeByCharacter[characterId] = 0;
-                    continue;
-                }
-
-                activeRosterSeeds.Add(element.Descriptor.UniqueSeed);
-                Increment(activeByCharacter, characterId);
-                activeRoster++;
+                unavailableSeeds.Add(seed);
+                // Zero excludes a known character with no survivors. An absent character has no limit.
+                if (!activeByCharacter.ContainsKey(characterId)) activeByCharacter[characterId] = 0;
+                continue;
             }
+
+            activeRosterSeeds.Add(seed);
+            Increment(activeByCharacter, characterId);
+            activeRoster++;
         }
 
         // Mission setup can replace every roster seed after the reserve was built. Character counts
         // still limit how many waiting troops can join the field.
-        var neededByCharacter = CalculateMissingByCharacter(activeByCharacter, liveByCharacter);
-        return supplier.ClaimRecoveryTroops(partyId, neededByCharacter,
-            seed => unavailableSeeds.Contains(seed) || casualties.WasRemoved(partyId, seed), activeRosterSeeds);
+        return (CalculateMissingByCharacter(activeByCharacter, liveByCharacter), unavailableSeeds, activeRosterSeeds);
     }
 
     private static void Increment(Dictionary<string, int> counts, string key)
@@ -347,7 +331,6 @@ public class ReinforcementFielder : IReinforcementFielder
         foreach (var pair in activeRoster)
         {
             liveAgents.TryGetValue(pair.Key, out var live);
-            // A known zero rules out recovery. An absent character may still be waiting on its roster.
             missing[pair.Key] = Math.Max(0, pair.Value - live);
         }
         return missing;
@@ -355,13 +338,8 @@ public class ReinforcementFielder : IReinforcementFielder
 
     private bool TryGetSuppliers(out CoopTroopSupplier defenderSupplier, out CoopTroopSupplier attackerSupplier)
     {
-        defenderSupplier = null;
-        attackerSupplier = null;
-        foreach (var supplier in CoopTroopSupplierRegistry.GetSuppliers(session.InstanceId))
-        {
-            if (supplier.Side == BattleSideEnum.Defender) defenderSupplier = supplier;
-            else if (supplier.Side == BattleSideEnum.Attacker) attackerSupplier = supplier;
-        }
+        defenderSupplier = CoopTroopSupplierRegistry.GetSupplier(session.InstanceId, BattleSideEnum.Defender);
+        attackerSupplier = CoopTroopSupplierRegistry.GetSupplier(session.InstanceId, BattleSideEnum.Attacker);
         return defenderSupplier != null && attackerSupplier != null;
     }
 
@@ -471,34 +449,36 @@ public class ReinforcementFielder : IReinforcementFielder
     {
         if (available <= 0) return 0;
 
+        var supplier = CoopTroopSupplierRegistry.GetSupplier(session.InstanceId, side);
+        if (supplier == null) return 0;
         var mainTeam = BattleTeams.Resolve(side);
         if (mainTeam == null) return 0;
 
-        int sideIndex = (int)side;
-        var parties = recoveryParties[sideIndex];
+        // Follow the next party across refreshes. Fall back to its slot if that party left.
+        var parties = supplier.GetRecoveryPartyIds();
+        var cursor = recoveryCursors[(int)side];
+        int index = parties.IndexOf(cursor.PartyId);
+        if (index < 0) index = cursor.Index;
         int spawned = 0;
-        while (available > 0 && parties.Count > 0)
+        while (parties.Count > 0)
         {
-            if (recoveryCursors[sideIndex] >= parties.Count)
-                recoveryCursors[sideIndex] = 0;
-
-            int index = recoveryCursors[sideIndex];
+            if (index >= parties.Count) index = 0;
             var partyId = parties[index];
-            var supplier = recoverySuppliers[partyId];
-
             if (!supplier.TryPeekRecovery(partyId, out var origin))
             {
-                ReleaseRecovery(parties, index);
+                parties.RemoveAt(index);
                 continue;
             }
-            if (!agentBudget.HasCapacityFor(Mission.Current, SlotsForOrigin(origin, sideSpawnsHorses))) break;
+            // Keep the cursor on the next non-empty party, even after the last slot was filled.
+            if (available <= 0 || !agentBudget.HasCapacityFor(Mission.Current, SlotsForOrigin(origin, sideSpawnsHorses)))
+            {
+                recoveryCursors[(int)side] = (partyId, index);
+                return spawned;
+            }
 
             // A failed spawn loses this troop, but cannot block the side on the next tick.
             supplier.CompleteRecovery(origin);
-            if (supplier.TryPeekRecovery(partyId, out _))
-                recoveryCursors[sideIndex]++;
-            else
-                ReleaseRecovery(parties, index);
+            index++;
 
             if (WasAlreadyFielded(partyId, origin.UniqueSeed))
             {
@@ -521,44 +501,41 @@ public class ReinforcementFielder : IReinforcementFielder
             {
                 Logger.Error(e, "[BattleSync] Failed to spawn recovery seed {Seed} for party {Party}",
                     origin.UniqueSeed, partyId);
-                break;
+                available = 0;
             }
         }
+        recoveryCursors[(int)side] = default;
         return spawned;
     }
 
-    public bool HasRecoveryReserve(BattleSideEnum side) =>
-        (side == BattleSideEnum.Attacker || side == BattleSideEnum.Defender) && recoveryParties[(int)side].Count > 0;
+    public bool HasRecoveryReserve(BattleSideEnum side)
+        => CoopTroopSupplierRegistry.GetSupplier(session.InstanceId, side)?.GetRecoveryPartyIds().Count > 0;
 
     public IReadOnlyList<CoopAgentOrigin> GetRecoveryReserve(BattleSideEnum side)
     {
-        if (!HasRecoveryReserve(side)) return Array.Empty<CoopAgentOrigin>();
+        var supplier = CoopTroopSupplierRegistry.GetSupplier(session.InstanceId, side);
+        if (supplier == null) return Array.Empty<CoopAgentOrigin>();
 
         var origins = new List<CoopAgentOrigin>();
-        foreach (var partyId in recoveryParties[(int)side])
-            origins.AddRange(recoverySuppliers[partyId].GetPendingRecovery(partyId));
+        foreach (var partyId in supplier.GetRecoveryPartyIds())
+            origins.AddRange(supplier.GetPendingRecovery(partyId));
         RemoveLateReplayed(origins);
         return origins;
     }
 
-    public void CompleteRecovery(CoopAgentOrigin origin)
-    {
-        if (recoverySuppliers.TryGetValue(origin.MapEventPartyId, out var supplier))
-            supplier.CompleteRecovery(origin);
-    }
+    public void CompleteRecovery(CoopAgentOrigin origin) => origin.Supplier?.CompleteRecovery(origin);
 
-    /// <inheritdoc/>
-    public int RemoveLateReplayed(List<CoopAgentOrigin> origins)
+    // Check the whole batch in one registry pass and commit late replays before offering the rest to hulls.
+    internal void RemoveLateReplayed(List<CoopAgentOrigin> origins)
     {
-        if (origins.Count == 0) return 0;
+        if (origins.Count == 0) return;
 
         var fielded = new HashSet<(string PartyId, int TroopSeed)>();
         foreach (var troop in FieldedTroops())
             fielded.Add((troop.MapEventPartyId, troop.TroopSeed));
-        return origins.RemoveAll(origin =>
+        origins.RemoveAll(origin =>
         {
-            if (!fielded.Contains((origin.MapEventPartyId, origin.UniqueSeed))
-                && !casualties.WasRemoved(origin.MapEventPartyId, origin.UniqueSeed)) return false;
+            if (!WasAlreadyFielded(origin.MapEventPartyId, origin.UniqueSeed, fielded)) return false;
             CompleteRecovery(origin);
             return true;
         });
@@ -574,9 +551,10 @@ public class ReinforcementFielder : IReinforcementFielder
     }
 
     // A late replay can also have died or routed while the recovery queue waited for space.
-    private bool WasAlreadyFielded(string partyId, int troopSeed)
+    private bool WasAlreadyFielded(string partyId, int troopSeed, HashSet<(string PartyId, int TroopSeed)> fielded = null)
     {
         if (casualties.WasRemoved(partyId, troopSeed)) return true;
+        if (fielded != null) return fielded.Contains((partyId, troopSeed));
         foreach (var troop in FieldedTroops())
         {
             if (troop.MapEventPartyId == partyId && troop.TroopSeed == troopSeed) return true;

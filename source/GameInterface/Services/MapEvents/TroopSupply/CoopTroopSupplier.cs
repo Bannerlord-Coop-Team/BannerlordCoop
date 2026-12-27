@@ -128,8 +128,9 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         public string PartyId;
         public TroopReserveEntry[] Entries = Array.Empty<TroopReserveEntry>();
         public int Supplied;
-        // Migration can recover missing agents even before the server's monotonic pointer.
+        // The highest pointer the server confirmed. Recovered troops can sit before it, so reports never go below it.
         public int ServerSupplied;
+        // Troops claimed for recovery but not yet fielded, in ledger order.
         public LinkedList<CoopAgentOrigin> PendingRecovery;
         /// <summary>Where this party starts within its side; see <see cref="PartyReserve.SideOffset"/>.</summary>
         public int SideOffset;
@@ -164,6 +165,11 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     private readonly IBattleAgentBudget agentBudget;
     public string MapEventId { get; }
     public BattleSideEnum Side { get; }
+
+    /// <summary>
+    /// Set by CoopBattleMissionSpawnHandler before Init reserves troops.
+    /// Null in missions without that handler, such as hideouts and naval battles.
+    /// </summary>
     internal MissionBattleSideSpawnContext SpawnContext { private get; set; }
 
     public CoopTroopSupplier(string mapEventId, BattleSideEnum side, IObjectManager objectManager,
@@ -512,8 +518,9 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     }
 
     /// <summary>
-    /// An absent character has no limit, zero excludes it. Only active roster seeds can be recovered
-    /// before the waiting tail. Prefer the tail when the roster was rebuilt with new seeds.
+    /// Marks which entries recovery may field. A character absent from <paramref name="neededByCharacter"/>
+    /// has no limit, while zero excludes it. Only active roster seeds can be recovered before the waiting
+    /// tail. Prefer the tail when the roster was rebuilt with new seeds.
     /// </summary>
     internal static bool[] SelectRecoverable(TroopReserveEntry[] entries, int supplied,
         IReadOnlyDictionary<string, int> neededByCharacter, Func<int, bool> isUnavailable,
@@ -535,7 +542,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                 remainingNeeded[entry.CharacterId] = needed - 1;
             }
 
-            // Native reinforcement selection can run between a refresh and the recovery tick.
+            // A troop native spawning already took still uses up a needed slot, but recovery must not field it again.
             selected[i] = !nativeSeeds.Contains(entry.Seed);
         }
         return selected;
@@ -547,28 +554,41 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     {
         lock (gate)
         {
+            var party = parties.Find(p => p.PartyId == partyId);
+            if (party == null) return 0;
+
+            var selected = SelectRecoverable(party.Entries, party.Supplied, neededByCharacter,
+                isUnavailable, activeRosterSeeds, nativeSeeds);
+            var origins = new LinkedList<CoopAgentOrigin>();
+            // Keep the queue in ledger order. A failed lookup leaves that entry and its tail unclaimed.
+            for (int i = 0; i < party.Entries.Length; i++)
+            {
+                if (selected[i])
+                {
+                    var origin = CreateOrigin(party.Entries[i], partyId);
+                    if (origin == null) break;
+                    origins.AddLast(origin);
+                }
+                party.Supplied = Math.Max(party.Supplied, i + 1);
+            }
+            party.PendingRecovery = origins;
+            return origins.Count;
+        }
+    }
+
+    /// <summary>Snapshot of the parties still waiting to field troops, in reserve order.</summary>
+    internal IList<string> GetRecoveryPartyIds()
+    {
+        lock (gate)
+        {
+            List<string> ids = null;
             foreach (var party in parties)
             {
-                if (party.PartyId != partyId) continue;
-
-                var selected = SelectRecoverable(party.Entries, party.Supplied, neededByCharacter,
-                    isUnavailable, activeRosterSeeds, nativeSeeds);
-                var origins = new LinkedList<CoopAgentOrigin>();
-                // Keep the queue in ledger order. A failed lookup leaves that entry and its tail unclaimed.
-                for (int i = 0; i < party.Entries.Length; i++)
-                {
-                    if (selected[i])
-                    {
-                        var origin = CreateOrigin(party.Entries[i], partyId);
-                        if (origin == null) break;
-                        origins.AddLast(origin);
-                    }
-                    if (i == party.Supplied) party.Supplied++;
-                }
-                party.PendingRecovery = origins;
-                return origins.Count;
+                if (party.PendingRecovery?.First == null) continue;
+                ids ??= new List<string>();
+                ids.Add(party.PartyId);
             }
-            return 0;
+            return ids == null ? Array.Empty<string>() : ids;
         }
     }
 

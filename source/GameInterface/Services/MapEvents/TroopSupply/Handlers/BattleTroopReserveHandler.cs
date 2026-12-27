@@ -3,6 +3,7 @@ using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using System;
+using System.Collections.Generic;
 
 namespace GameInterface.Services.MapEvents.TroopSupply.Handlers;
 
@@ -44,19 +45,23 @@ internal class BattleTroopReserveHandler : IHandler
 
         var message = payload.What;
         var supplier = CoopTroopSupplierRegistry.GetOrBuffer(message);
+        if (supplier == null)
+        {
+            SendFlushAck(message, Array.Empty<(string PartyId, int Supplied)>());
+            return;
+        }
+
         // Keep both election replies on the same queue. The first defender grant can follow an attacker replacement.
-        if (supplier != null)
-            GameThread.RunSafe(() => ApplyReserve(message, supplier));
-        else
-            ApplyReserve(message, supplier);
+        GameThread.RunSafe(() =>
+        {
+            var dropped = supplier.SetReserve(message.Parties, message.SideTotalTroops,
+                message.PlayerOwnedPartyCount, message.BattleSize, message.AllocationRevision);
+            SendFlushAck(message, dropped);
+        });
     }
 
-    private void ApplyReserve(NetworkBattleTroopReserve message, CoopTroopSupplier supplier)
+    private void SendFlushAck(NetworkBattleTroopReserve message, IReadOnlyList<(string PartyId, int Supplied)> dropped)
     {
-        var dropped = supplier?.SetReserve(message.Parties, message.SideTotalTroops,
-            message.PlayerOwnedPartyCount, message.BattleSize, message.AllocationRevision)
-            ?? Array.Empty<(string PartyId, int Supplied)>();
-
         if (!message.FlushRequested)
             return; // legacy shrink — REPLACE only, no ack (today's behavior)
 

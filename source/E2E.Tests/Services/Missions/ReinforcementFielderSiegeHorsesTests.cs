@@ -36,23 +36,32 @@ public class ReinforcementFielderSiegeHorsesTests : MissionTestEnvironment
             var registry = client.Resolve<INetworkAgentRegistry>();
             var component = new Mock<ICoopMissionComponent>();
             component.SetupGet(value => value.AgentRegistry).Returns(registry);
+            var instanceId = "recovery-" + Guid.NewGuid();
             using var fielder = new ReinforcementFielder(client.Resolve<Coop.Api.Messaging.IMessageBroker>(), client.ObjectManager,
-                component.Object, Mock.Of<IBattleSession>(), Mock.Of<IBattleDeploymentCoordinator>(),
+                component.Object, Mock.Of<IBattleSession>(value => value.InstanceId == instanceId), Mock.Of<IBattleDeploymentCoordinator>(),
                 Mock.Of<IAgentFormationAssigner>(), new CasualtyAttributionMap(), new BattleAgentBudget(),
                 client.Resolve<IBattleTeamResolver>(), () => Array.Empty<(BattleAgentSpawnData, bool)>());
             var character = (CharacterObject)Game.Current.PlayerTroop;
             Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyIds[0], out var party));
-            var supplier = new CoopTroopSupplier("M1", BattleSideEnum.Attacker, client.ObjectManager, new BattleAgentBudget());
+            var supplier = new CoopTroopSupplier(instanceId, BattleSideEnum.Attacker, client.ObjectManager, new BattleAgentBudget());
             supplier.SetReserve(new[] { new PartyReserve("besiegers", 1, new[] { new TroopReserveEntry(1, "troop", 0) }) },
                 sideTotal: 1, playerOwnedParties: 0, authoritativeBattleSize: 1000);
-            ReinforcementFielderMigrationReserveTests.QueueRecovery(fielder, supplier,
+            ReinforcementFielderMigrationReserveTests.QueueRecovery(supplier,
                 new CoopAgentOrigin(character, party.Party, 0, null, new UniqueTroopDescriptor(1), "besiegers"));
             mock.SpawnMounted = true; // the troop's equipment would mount a horse
 
-            int spawned = fielder.FieldRecoverySide(BattleSideEnum.Attacker, 1, new Dictionary<Formation, bool>(), sideSpawnsHorses);
+            CoopTroopSupplierRegistry.Register(supplier);
+            try
+            {
+                int spawned = fielder.FieldRecoverySide(BattleSideEnum.Attacker, 1, new Dictionary<Formation, bool>(), sideSpawnsHorses);
 
-            Assert.Equal(1, spawned);
-            Assert.Equal(expectedMounts, Mission.Current.Agents.Count(agent => agent.IsMount));
+                Assert.Equal(1, spawned);
+                Assert.Equal(expectedMounts, Mission.Current.Agents.Count(agent => agent.IsMount));
+            }
+            finally
+            {
+                CoopTroopSupplierRegistry.ClearBattle(instanceId);
+            }
         });
     }
 }

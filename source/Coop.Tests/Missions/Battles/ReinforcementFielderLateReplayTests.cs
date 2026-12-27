@@ -13,9 +13,26 @@ using Xunit;
 
 namespace Coop.Tests.Missions.Battles;
 
-/// <summary>M7: the naval pending queue rechecks its waiting troops every tick, so the recheck must stay one registry pass.</summary>
+/// <summary>Late replays affect both the initial recovery count and the waiting crew checked each tick.</summary>
 public class ReinforcementFielderLateReplayTests
 {
+    [Fact]
+    public void CountMissingTroops_CountsAReplayOnceAndExcludesPendingDeathsAndCharactersWithNoSurvivors()
+    {
+        var replay = new CasualtyAttribution("party", 1, "recruit");
+        var pendingDeath = new CasualtyAttribution("party", 2, null);
+        // The rebuilt roster has new seeds for every troop.
+        var roster = new[] { (3, "recruit", true), (4, "recruit", true), (5, "archer", false) };
+
+        var (needed, unavailable, active) = ReinforcementFielder.CountMissingTroops(
+            "party", new[] { replay, replay, pendingDeath }, roster, out _, out _);
+
+        Assert.Equal(1, needed["recruit"]);
+        Assert.Equal(0, needed["archer"]);
+        Assert.True(unavailable.SetEquals(new[] { 1, 2, 5 }));
+        Assert.True(active.SetEquals(new[] { 3, 4 }));
+    }
+
     // A waiting batch reads the agent registry once, not once per troop, so a large recovery doesn't scale with agents per troop.
     [Fact]
     public void RemoveLateReplayed_EnumeratesTheRegistryOncePerBatch()
@@ -31,7 +48,7 @@ public class ReinforcementFielderLateReplayTests
             () => Array.Empty<(BattleAgentSpawnData, bool)>());
         var waiting = new List<CoopAgentOrigin> { Origin(), Origin(), Origin() };
 
-        Assert.Equal(0, fielder.RemoveLateReplayed(waiting));
+        fielder.RemoveLateReplayed(waiting);
 
         Assert.Equal(3, waiting.Count);
         registry.Verify(r => r.GetControllerIds(), Times.Once);

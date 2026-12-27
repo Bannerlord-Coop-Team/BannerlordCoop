@@ -50,6 +50,15 @@ public static class CoopTroopSupplierRegistry
         }
     }
 
+    internal static CoopTroopSupplier GetSupplier(string mapEventId, BattleSideEnum side)
+    {
+        lock (Gate)
+        {
+            Suppliers.TryGetValue(Key(mapEventId, side), out var supplier);
+            return supplier;
+        }
+    }
+
     /// <summary>The suppliers installed for a battle (used to read supplied pointers for progress reporting).</summary>
     public static IReadOnlyList<CoopTroopSupplier> GetSuppliers(string mapEventId)
     {

@@ -36,6 +36,7 @@ public class CoopAgentOrigin : IAgentOriginBase
     public float? InitialHealth { get; }
     private readonly bool _hasThrownWeapon, _hasSpear, _hasShield, _hasHeavyArmor;
 
+    internal CoopTroopSupplier Supplier => _supplier;
     public BasicCharacterObject Troop => _troop;
     public PartyBase Party => _party;
     public IBattleCombatant BattleCombatant => _party;

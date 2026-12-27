@@ -391,8 +391,9 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
             _missionAgentSpawnLogic.MakeTeamPlans(team, Array.Empty<MissionFormationSpawnData>());
     }
 
-    internal void ReconcileReturningReserve(BattleSideEnum side, CoopTroopSupplier supplier)
+    internal void ReconcileReturningReserve(BattleSideEnum side)
     {
+        var supplier = side == BattleSideEnum.Attacker ? _attackerSupplier : _defenderSupplier;
         // Claimed origins now belong to recovery. Leave only unclaimed troops for native waves.
         _missionAgentSpawnLogic.GetActivePhaseForSide(side).RemainingSpawnNumber = supplier.NumTroopsNotSupplied;
     }

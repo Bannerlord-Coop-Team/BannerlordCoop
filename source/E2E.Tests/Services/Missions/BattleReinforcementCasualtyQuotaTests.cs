@@ -377,6 +377,11 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
                 context._numSpawnedTroops = 1;
                 context.SetSpawnWithHorses(false);
                 context.ReserveTroops(3);
+                foreach (var origin in context._reservedTroops)
+                    context._reinforcementTroopFormationAssignments.Add(origin, 0);
+                context._reinforcementSpawnedUnitCountPerFormation[0].troopCount = 3;
+                context.ReinforcementSpawnActive = true;
+                context._reinforcementBatchPriority = 3f;
                 context._reinforcementBatchSize = 3;
                 context.UpdateReinforcementQuotaRequirement(0);
                 Assert.Equal(3, context.ReinforcementQuotaRequirement);
@@ -393,7 +398,14 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             var entry = Assert.Single(ack.Entries);
             Assert.Equal("returning", entry.PartyId);
             Assert.Equal(1, entry.SuppliedCount);
-            Assert.Equal(200, Assert.IsType<CoopAgentOrigin>(Assert.Single(context._reservedTroops)).UniqueSeed);
+            var remaining = Assert.IsType<CoopAgentOrigin>(Assert.Single(context._reservedTroops));
+            Assert.Equal(200, remaining.UniqueSeed);
+            var assignment = Assert.Single(context._reinforcementTroopFormationAssignments);
+            Assert.Same(remaining, assignment.Key);
+            Assert.Equal(0, assignment.Value);
+            Assert.Equal(1, context._reinforcementSpawnedUnitCountPerFormation[0].troopCount);
+            Assert.True(context.ReinforcementSpawnActive);
+            Assert.True(context.ReinforcementBatchPriority > 0f);
             Assert.Equal(1, context.ReinforcementQuotaRequirement);
             Assert.Equal(1, supplier.NumTroopsNotSupplied);
 
@@ -404,6 +416,13 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             Assert.Equal(2, phase.RemainingSpawnNumber);
             fielded.SetKilled();
             Assert.Equal(0, context.NumberOfActiveTroops);
+
+            client.Call(() => supplier.SetReserve(Array.Empty<PartyReserve>(), 5, 0, 1000));
+            Assert.Empty(context._reservedTroops);
+            Assert.Empty(context._reinforcementTroopFormationAssignments);
+            Assert.Equal(0, context._reinforcementSpawnedUnitCountPerFormation[0].troopCount);
+            Assert.False(context.ReinforcementSpawnActive);
+            Assert.Equal(0f, context.ReinforcementBatchPriority);
         }
         finally
         {
