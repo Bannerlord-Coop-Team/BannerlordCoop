@@ -50,7 +50,13 @@ internal sealed class PracticeBattleService : IPracticeBattleService
     {
         try
         {
-            if (practiceBattleRules.GetStartRefusal(initiatorParty, responderParty) != PracticeBattleRefusal.None) return null;
+            var refusal = practiceBattleRules.GetStartRefusal(initiatorParty, responderParty);
+            if (refusal != PracticeBattleRefusal.None)
+            {
+                Logger.Information("No practice battle between {Initiator} and {Responder}: {Refusal}",
+                    initiatorParty.MobileParty.StringId, responderParty.MobileParty.StringId, refusal);
+                return null;
+            }
 
             var battle = battleFactory.Create(initiatorParty, responderParty, MarkRegistered);
             if (battle == null) return null;

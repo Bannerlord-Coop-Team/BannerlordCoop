@@ -32,21 +32,23 @@ public partial class PlayerPartyPracticeTests
 {
     private const string HealthPlayers = "Health";
     private const string HealthInitiator = HealthPlayers + "Initiator";
+    private const string HealthResponder = HealthPlayers + "Responder";
 
     private static readonly PartyHealth Before = new(HeroHitPoints: 80, WoundedTroops: 1);
     private static readonly PartyHealth Beaten = new(HeroHitPoints: 5, WoundedTroops: 4);
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void LeaderWhoEndsTheBattle_AndTheOpponent_GetTheirHealthBack_OnlyAfterPractice(bool practice)
+    [InlineData(true, HealthInitiator)]
+    [InlineData(true, HealthResponder)]
+    [InlineData(false, HealthInitiator)]
+    public void LeaderWhoEndsTheBattle_AndTheOpponent_GetTheirHealthBack_OnlyAfterPractice(bool practice, string leader)
     {
         var players = CreateBattlePlayers(HealthPlayers);
         var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
         var mapEventId = practice ? StartPracticeBattle(players) : StartOrdinaryBattle(players);
         Wound(troopId, players.InitiatorId, players.ResponderId);
 
-        LeaveAsLeader(mapEventId);
+        LeaveAsLeader(mapEventId, player: leader);
 
         AssertBattleEnded(mapEventId);
         AssertHealthEverywhere(practice ? Before : Beaten, troopId, players.InitiatorId, players.ResponderId);
@@ -87,6 +89,10 @@ public partial class PlayerPartyPracticeTests
         var mapEventId = StartPracticeBattle(players);
         var client = Clients.First();
         Assert.True(RequestJoin(client, mapEventId, joinerId, BattleSideEnum.Defender));
+        // The load tests record the health themselves, so this shows that a real record fits its battle as well.
+        Server.Call(() => Assert.All(new[] { players.InitiatorId, players.ResponderId, joinerId }, partyId =>
+            Assert.True(Server.Resolve<IPracticeBattleHealth>().HasRecordFrom(
+                Server.GetRegisteredObject<MobileParty>(partyId).Party, Server.GetRegisteredObject<MapEvent>(mapEventId)))));
         EnterMission(client, mapEventId);
         Wound(troopId, players.InitiatorId, players.ResponderId, joinerId);
 
@@ -666,12 +672,12 @@ public partial class PlayerPartyPracticeTests
             Assert.Equal(expected, HealthOn(Server, partyId, troopId));
     }
 
-    // The Leave of the initiator of the health players asks the server to end the battle. That player is on the first client unless
-    // another is given.
-    private void LeaveAsLeader(string mapEventId, EnvironmentInstance? client = null)
+    // A leader's Leave asks the server to end the battle. It is the initiator of the health players, on the first client, unless
+    // others are given.
+    private void LeaveAsLeader(string mapEventId, EnvironmentInstance? client = null, string player = HealthInitiator)
     {
         client ??= Clients.First();
-        TestEnvironment.ConnectRegisteredPlayer(client, HealthInitiator);
+        TestEnvironment.ConnectRegisteredPlayer(client, player);
         Server.Call(() => Server.SimulateMessage(client.NetPeer, new NetworkMapEventFinalizeAttempted(mapEventId)), JoinDisabledMethods);
         TestEnvironment.PumpAndFlush();
     }
