@@ -28,15 +28,13 @@ public partial class PracticeBattleTests
     [Fact]
     public void PracticeBattle_CountsAsNoWinOrLossInPlayerStatistics()
     {
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        MarkPracticeBattle(Server, practice.MapEventId);
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(Server);
 
         Server.Call(() =>
         {
             var players = Server.Resolve<IPlayerManager>();
             var playerStatistics = Server.Resolve<ICoopSessionProvider>().CoopSession.StatisticsPlayerData.PlayerStatistics;
-            StatisticsData PlayerLeading(PartyBase party)
+            StatisticsData RegisterLeaderWithStatistics(PartyBase party)
             {
                 Assert.True(Server.ObjectManager.TryGetId(party.LeaderHero, out var heroId));
                 Assert.True(players.AddPlayer(new Player(heroId, heroId, string.Empty, string.Empty, string.Empty)));
@@ -45,10 +43,11 @@ public partial class PracticeBattleTests
             (StatisticsData Winner, StatisticsData Loser) EndBattle(string mapEventId)
             {
                 var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
-                var statistics = (PlayerLeading(mapEvent.AttackerSide.LeaderParty), PlayerLeading(mapEvent.DefenderSide.LeaderParty));
+                var winner = RegisterLeaderWithStatistics(mapEvent.AttackerSide.LeaderParty);
+                var loser = RegisterLeaderWithStatistics(mapEvent.DefenderSide.LeaderParty);
                 mapEvent._battleState = BattleState.AttackerVictory;
                 ObjectHelper.SkipConstructor<StatisticsCampaignBehavior>().OnMapEventEnd(mapEvent);
-                return statistics;
+                return (winner, loser);
             }
 
             var (ordinaryWinner, ordinaryLoser) = EndBattle(ordinary.MapEventId);
@@ -64,12 +63,10 @@ public partial class PracticeBattleTests
     [Fact]
     public void KnockoutsInPracticeMission_AreNotSentToThePlayerStatistics()
     {
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
+        var client = Clients.First();
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(client);
         var heroId = TestEnvironment.CreateRegisteredObject<Hero>();
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
-        var client = Clients.First();
-        MarkPracticeBattle(client, practice.MapEventId);
         using var fixture = new MissionEngineFixture();
 
         // The player knocks out one troop in the battle's mission, which then ends and sends its counts.

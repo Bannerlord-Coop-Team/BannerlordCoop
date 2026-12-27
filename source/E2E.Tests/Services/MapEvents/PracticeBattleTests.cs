@@ -119,9 +119,7 @@ public partial class PracticeBattleTests : MapEventTestBase
     [Fact]
     public void DefeatedSideOfPracticeBattle_LosesNoMorale()
     {
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        MarkPracticeBattle(Server, practice.MapEventId);
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(Server);
 
         Server.Call(() =>
         {
@@ -144,9 +142,7 @@ public partial class PracticeBattleTests : MapEventTestBase
     [Fact]
     public void PracticeBattle_LeavesNeitherSideDisorganized_WhileAnOrdinaryBattleDoes()
     {
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        MarkPracticeBattle(Server, practice.MapEventId);
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(Server);
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         // Only a party of ten or more is slowed, and only when a side's healthy count differs from its count at the start.
         foreach (var partyId in new[] { ordinary.AttackerPartyId, ordinary.DefenderPartyId, practice.AttackerPartyId, practice.DefenderPartyId })
@@ -171,10 +167,8 @@ public partial class PracticeBattleTests : MapEventTestBase
     [Fact]
     public void DefeatedAiPartyWithWoundedTroops_InPracticeBattle_IsKept()
     {
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(Server);
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
-        MarkPracticeBattle(Server, practice.MapEventId);
 
         // Records the party's destruction without running it; vanilla turns a leader fugitive only in that same branch.
         using var destruction = new MethodCallRecorder(Priority.Last,
@@ -210,9 +204,7 @@ public partial class PracticeBattleTests : MapEventTestBase
     [Fact]
     public void ResultsOfPracticeBattle_CommitNothing_WhileAnOrdinaryBattleCommitsAll()
     {
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        MarkPracticeBattle(Server, practice.MapEventId);
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(Server);
         // Records the commit without running it; it needs a live campaign world.
         using var commits = new MethodCallRecorder(Priority.Last,
             AccessTools.Method(typeof(MapEventResultsInterface), nameof(MapEventResultsInterface.CalculateAndCommitMapEventResults)));
@@ -253,14 +245,12 @@ public partial class PracticeBattleTests : MapEventTestBase
     {
         var practiceRequester = Clients.First();
         var ordinaryRequester = Clients.Last();
-        var practice = CreateServerMapEvent();
-        var ordinary = CreateServerMapEvent();
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(Server);
         foreach (var (client, controllerId, battle) in new[] { (practiceRequester, "1", practice), (ordinaryRequester, "2", ordinary) })
         {
             RegisterAsPlayerParty(controllerId, TestEnvironment.CreateRegisteredObject<Hero>(), battle.AttackerPartyId);
             Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, client.NetPeer);
         }
-        MarkPracticeBattle(Server, practice.MapEventId);
         Server.NetworkSentMessages.Clear();
 
         var requestId = Guid.NewGuid().ToString();

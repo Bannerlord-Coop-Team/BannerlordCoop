@@ -21,11 +21,9 @@ public partial class PracticeBattleTests
     [Fact]
     public void HitInPracticeMission_IsNotReportedToTheServer_WhileInAnOrdinaryMissionItIs()
     {
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var client = Clients.First();
-        MarkPracticeBattle(client, practice.MapEventId);
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(client);
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
 
         int HitsReportedFrom(MapEventContext battle)
         {
@@ -48,9 +46,7 @@ public partial class PracticeBattleTests
     [Fact]
     public void HitInPracticeBattle_EarnsNoTroopXpOrContribution_WhileInAnOrdinaryBattleItDoes()
     {
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        MarkPracticeBattle(Server, practice.MapEventId);
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(Server);
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
 
         (int TroopXp, int Contribution) EarnedBy(MapEventContext battle)
@@ -81,9 +77,7 @@ public partial class PracticeBattleTests
     [Fact]
     public void HitsAndSurgeryInPracticeBattle_TeachNothing_WhileInAnOrdinaryBattleTheyDo()
     {
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        MarkPracticeBattle(Server, practice.MapEventId);
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(Server);
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         using var lessons = new MethodCallRecorder(
             AccessTools.Method(typeof(SkillLevelingManager), nameof(SkillLevelingManager.OnCombatHit)),
@@ -113,9 +107,7 @@ public partial class PracticeBattleTests
     [Fact]
     public void EndOfPracticeBattle_GivesNoPerkXpOrHealingAndUpgradesNobody()
     {
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        MarkPracticeBattle(Server, practice.MapEventId);
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(Server);
         var recovery = AccessTools.Method(typeof(CampaignBattleRecoveryBehavior), nameof(CampaignBattleRecoveryBehavior.CheckRecoveryForMapEventSide));
         var upgrade = AccessTools.Method(typeof(PartyUpgraderCampaignBehavior), nameof(PartyUpgraderCampaignBehavior.UpgradeReadyTroops));
         using var calls = new MethodCallRecorder(Priority.First, recovery, upgrade);

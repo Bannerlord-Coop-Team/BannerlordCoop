@@ -8,6 +8,7 @@ using GameInterface.Services.Entity;
 using GameInterface.Services.MapEventParties;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.Party.Data;
@@ -470,18 +471,83 @@ public abstract class MapEventTestBase : IDisposable
         Assert.Contains(mapEventParty, side.Parties);
     }
 
+    /// <summary>The parties are on that side of the battle, each once and with a registered entry, on the server and every client.</summary>
+    protected void AssertOnSide(string mapEventId, BattleSideEnum side, params string[] partyIds)
+    {
+        foreach (var instance in Clients.Append(Server))
+        {
+            instance.Call(() =>
+            {
+                var battleSide = instance.GetRegisteredObject<MapEvent>(mapEventId).GetMapEventSide(side);
+                foreach (var partyId in partyIds)
+                {
+                    var party = instance.GetRegisteredObject<MobileParty>(partyId).Party;
+                    Assert.Same(battleSide, party.MapEventSide);
+                    var battleParty = Assert.Single(battleSide.Parties, entry => entry.Party == party);
+                    Assert.True(instance.ObjectManager.TryGetId(battleParty, out _));
+                }
+            });
+        }
+    }
+
+    /// <summary>The parties are in no battle, on no roster of this one and not on their way in, on the server and every client.</summary>
+    protected void AssertOutsideBattle(string mapEventId, params string[] partyIds)
+    {
+        foreach (var instance in Clients.Append(Server))
+        {
+            instance.Call(() =>
+            {
+                var mapEvent = instance.GetRegisteredObject<MapEvent>(mapEventId);
+                var barrier = instance.Resolve<IMapEventInitializationBarrier>();
+                foreach (var partyId in partyIds)
+                {
+                    var party = instance.GetRegisteredObject<MobileParty>(partyId).Party;
+                    Assert.Null(party.MapEventSide);
+                    Assert.DoesNotContain(party, mapEvent.InvolvedParties);
+                    Assert.False(barrier.IsPartyPending(party));
+                }
+            });
+        }
+    }
+
+    /// <summary>Creates an army led by the party and returns its id.</summary>
+    protected string CreateArmy(string leaderId)
+    {
+        string? armyId = null;
+        Server.Call(() =>
+        {
+            var army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), Server.GetRegisteredObject<MobileParty>(leaderId),
+                Army.ArmyTypes.Patrolling);
+            Assert.True(Server.ObjectManager.TryGetId(army, out armyId));
+        }, MapEventDisabledMethods);
+        TestEnvironment.PumpAndFlush();
+        return armyId!;
+    }
+
     /// <summary>Attaches the party to the leader in the leader's army, a new one if there is none yet, which puts it on the leader's
     /// battle side after it.</summary>
     protected void FollowLeader(string leaderId, string partyId)
     {
+        var hasArmy = false;
+        Server.Call(() => hasArmy = Server.GetRegisteredObject<MobileParty>(leaderId).Army != null);
+        if (!hasArmy) CreateArmy(leaderId);
+
         Server.Call(() =>
         {
             var leader = Server.GetRegisteredObject<MobileParty>(leaderId);
             var party = Server.GetRegisteredObject<MobileParty>(partyId);
-            party.Army = leader.Army ??
-                new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leader, Army.ArmyTypes.Patrolling);
+            party.Army = leader.Army;
             party.AttachedTo = leader;
         }, MapEventDisabledMethods);
+    }
+
+    /// <summary>Creates two battles, and marks the second as practice on that instance only.</summary>
+    protected (MapEventContext Ordinary, MapEventContext Practice) CreateOrdinaryAndPracticeBattle(EnvironmentInstance markedOn)
+    {
+        var ordinary = CreateServerMapEvent();
+        var practice = CreateServerMapEvent();
+        MarkPracticeBattle(markedOn, practice.MapEventId);
+        return (ordinary, practice);
     }
 
     protected static void MarkPracticeBattle(EnvironmentInstance instance, string mapEventId)

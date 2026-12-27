@@ -5,7 +5,6 @@ using E2E.Tests.Util;
 using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.Armies.Patches;
 using GameInterface.Services.MapEvents.Handlers;
-using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Messages.Start;
 using HarmonyLib;
 using Serilog.Events;
@@ -35,27 +34,15 @@ public partial class PlayerPartyPracticeTests
             instance.Call(() =>
             {
                 var joiner = instance.GetRegisteredObject<MobileParty>(joinerId);
-                var mapEvent = instance.GetRegisteredObject<MapEvent>(mapEventId);
                 Assert.Null(joiner.Army);
                 Assert.Null(joiner.AttachedTo);
-                Assert.Null(joiner.Party.MapEventSide);
                 Assert.DoesNotContain(joiner, instance.GetRegisteredObject<Army>(armyId).Parties);
-                Assert.DoesNotContain(mapEvent.InvolvedParties, party => party == joiner.Party);
             });
         }
+        AssertOutsideBattle(mapEventId, joinerId);
 
         Assert.True(RequestJoin(Clients.First(), mapEventId, joinerId, BattleSideEnum.Attacker));
-        foreach (var instance in Clients.Append(Server))
-        {
-            instance.Call(() =>
-            {
-                var joiner = instance.GetRegisteredObject<MobileParty>(joinerId).Party;
-                var attackers = instance.GetRegisteredObject<MapEvent>(mapEventId).AttackerSide;
-                Assert.Same(attackers, joiner.MapEventSide);
-                var battleParty = Assert.Single(attackers.Parties, party => party.Party == joiner);
-                Assert.True(instance.ObjectManager.TryGetId(battleParty, out _));
-            });
-        }
+        AssertOnSide(mapEventId, BattleSideEnum.Attacker, joinerId);
     }
 
     [Fact]
@@ -65,6 +52,7 @@ public partial class PlayerPartyPracticeTests
         var (_, joinerId) = CreateArmyAndJoiner(players.InitiatorId);
         var mapEventId = StartPracticeBattle(players);
         var client = Clients.First();
+        SetMockPlayerEncounter(client, players.InitiatorId);
         client.NetworkSentMessages.Clear();
         using var encounterFinishes = new MethodCallRecorder(Priority.First,
             AccessTools.Method(typeof(PlayerEncounter), nameof(PlayerEncounter.Finish)));
@@ -77,7 +65,7 @@ public partial class PlayerPartyPracticeTests
             var joiner = client.GetRegisteredObject<MobileParty>(joinerId);
 
             // Only a client's own main party replaces the tracker when it enters a battle side.
-            WithEncounter(client, joinerId, players.InitiatorId,
+            WithMainPartyInEncounter(client, joinerId,
                 () => ObjectHelper.SkipConstructor<EncounterGameMenuBehavior>().game_menu_army_join_on_consequence(null));
 
             Assert.Null(joiner.Army);
@@ -166,16 +154,7 @@ public partial class PlayerPartyPracticeTests
     private (string ArmyId, string JoinerId) CreateArmyAndJoiner(string leaderId)
     {
         var joinerId = CreateConnectedJoiner();
-
-        string? armyId = null;
-        Server.Call(() =>
-        {
-            var army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), Server.GetRegisteredObject<MobileParty>(leaderId),
-                Army.ArmyTypes.Patrolling);
-            Assert.True(Server.ObjectManager.TryGetId(army, out armyId));
-        }, MapEventDisabledMethods);
-        TestEnvironment.PumpAndFlush();
-        return (armyId!, joinerId);
+        return (CreateArmy(leaderId), joinerId);
     }
 
     // The client joins the army at once and tells the server, as the encounter menu's join option does.
@@ -200,21 +179,19 @@ public partial class PlayerPartyPracticeTests
     private (string ArmyId, string MemberId) CreateGatheringAiMember(string leaderId)
     {
         var memberId = TestEnvironment.CreateRegisteredObject<MobileParty>();
-        string? armyId = null;
+        var armyId = CreateArmy(leaderId);
         Server.Call(() =>
         {
             var leader = Server.GetRegisteredObject<MobileParty>(leaderId);
             var member = Server.GetRegisteredObject<MobileParty>(memberId);
-            var army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leader, Army.ArmyTypes.Patrolling);
-            Assert.True(Server.ObjectManager.TryGetId(army, out armyId));
-            member.Army = army;
+            member.Army = leader.Army;
             member.Position = leader.Position;
             EscortLeader(memberId, leaderId);
             Assert.Same(leader, member.ShortTermTargetParty);
             Assert.Null(member.AttachedTo);
         }, MapEventDisabledMethods);
         TestEnvironment.PumpAndFlush();
-        return (armyId!, memberId);
+        return (armyId, memberId);
     }
 
     // Call inside Server.Call.
@@ -286,10 +263,8 @@ public partial class PlayerPartyPracticeTests
                 var member = instance.GetRegisteredObject<MobileParty>(memberId);
                 Assert.Same(instance.GetRegisteredObject<Army>(armyId), member.Army);
                 Assert.Null(member.AttachedTo);
-                Assert.Null(member.Party.MapEventSide);
-                Assert.DoesNotContain(instance.GetRegisteredObject<MapEvent>(mapEventId).InvolvedParties, party => party == member.Party);
-                Assert.False(instance.Resolve<IMapEventInitializationBarrier>().IsPartyPending(member.Party));
             });
         }
+        AssertOutsideBattle(mapEventId, memberId);
     }
 }

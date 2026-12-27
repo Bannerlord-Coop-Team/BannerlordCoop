@@ -41,9 +41,7 @@ public partial class PlayerPartyPracticeTests
     [Fact]
     public void PracticeBattleWithoutAPlayer_IsStillClosedToAiJoins_WhileAnAiBattleIsOpen()
     {
-        var practice = CreateServerMapEvent();
-        var ordinary = CreateServerMapEvent();
-        MarkPracticeBattle(Server, practice.MapEventId);
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(Server);
 
         Server.Call(() =>
         {
@@ -129,9 +127,7 @@ public partial class PlayerPartyPracticeTests
             WithModOptions(new ModOptionsData(), () => Assert.False(RequestJoin(client, mapEventId, partyId, side)));
             Assert.True(RequestJoin(client, mapEventId, partyId, side));
 
-            foreach (var instance in Clients.Append(Server))
-                instance.Call(() => Assert.Same(instance.GetRegisteredObject<MapEvent>(mapEventId).GetMapEventSide(side),
-                    instance.GetRegisteredObject<MobileParty>(partyId).Party.MapEventSide));
+            AssertOnSide(mapEventId, side, partyId);
         }
     }
 
@@ -194,23 +190,8 @@ public partial class PlayerPartyPracticeTests
 
         Assert.True(RequestJoin(Clients.First(), mapEventId, leaderId, BattleSideEnum.Defender));
 
-        foreach (var instance in Clients.Append(Server))
-        {
-            instance.Call(() =>
-            {
-                var defenders = instance.GetRegisteredObject<MapEvent>(mapEventId).DefenderSide;
-                foreach (var joinedId in new[] { leaderId, aiFollowerId, healthyId })
-                {
-                    var joined = instance.GetRegisteredObject<MobileParty>(joinedId).Party;
-                    Assert.Same(defenders, joined.MapEventSide);
-                    Assert.Single(defenders.Parties, party => party.Party == joined);
-                }
-
-                var wounded = instance.GetRegisteredObject<MobileParty>(woundedId).Party;
-                Assert.Null(wounded.MapEventSide);
-                Assert.DoesNotContain(defenders.Parties, party => party.Party == wounded);
-            });
-        }
+        AssertOnSide(mapEventId, BattleSideEnum.Defender, leaderId, aiFollowerId, healthyId);
+        AssertOutsideBattle(mapEventId, woundedId);
         Server.Call(() => Assert.Same(Server.GetRegisteredObject<MobileParty>(leaderId),
             Server.GetRegisteredObject<MobileParty>(woundedId).AttachedTo));
     }
@@ -228,21 +209,9 @@ public partial class PlayerPartyPracticeTests
 
         var mapEventId = StartPracticeBattle(players);
 
-        foreach (var instance in Clients.Append(Server))
-        {
-            instance.Call(() =>
-            {
-                var attackers = instance.GetRegisteredObject<MapEvent>(mapEventId).AttackerSide;
-                Assert.Same(attackers, instance.GetRegisteredObject<MobileParty>(players.InitiatorId).Party.MapEventSide);
-                var aiFollower = instance.GetRegisteredObject<MobileParty>(aiFollowerId).Party;
-                Assert.Same(attackers, aiFollower.MapEventSide);
-                Assert.Contains(attackers.Parties, party => party.Party == aiFollower);
-                var member = instance.GetRegisteredObject<MobileParty>(memberId).Party;
-                Assert.Same(isWounded ? null : attackers, member.MapEventSide);
-                Assert.Equal(isWounded ? 0 : 1, attackers.Parties.Count(party => party.Party == member));
-                Assert.Equal(isWounded ? 2 : 3, attackers.Parties.Count);
-            });
-        }
+        AssertOnSide(mapEventId, BattleSideEnum.Attacker, players.InitiatorId, aiFollowerId);
+        if (isWounded) AssertOutsideBattle(mapEventId, memberId);
+        else AssertOnSide(mapEventId, BattleSideEnum.Attacker, memberId);
     }
 
     [Theory]
@@ -322,7 +291,8 @@ public partial class PlayerPartyPracticeTests
         string? HelpRefusal()
         {
             string? refusal = null;
-            client.Call(() => WithEncounter(client, joinerId, players.InitiatorId, () => refusal = ReadHelpRefusal(helpCondition)),
+            SetMockPlayerEncounter(client, players.InitiatorId);
+            client.Call(() => WithMainPartyInEncounter(client, joinerId, () => refusal = ReadHelpRefusal(helpCondition)),
                 MapEventDisabledMethods);
             return refusal;
         }
@@ -400,16 +370,7 @@ public partial class PlayerPartyPracticeTests
         var mark = Assert.Single(client.InternalMessages.GetMessages<NetworkPracticeBattleMarked>());
         Assert.Equal(mapEventId, mark.MapEventId);
 
-        foreach (var instance in new[] { Server, client })
-        {
-            instance.Call(() =>
-            {
-                var side = instance.GetRegisteredObject<MapEvent>(mapEventId).AttackerSide;
-                var initiator = instance.GetRegisteredObject<MobileParty>(initiatorId).Party;
-                Assert.Same(side, initiator.MapEventSide);
-                Assert.Single(side.Parties, party => party.Party == initiator);
-            });
-        }
+        AssertOnSide(mapEventId, BattleSideEnum.Attacker, initiatorId);
     }
 
     private static bool PassesAttackerCheck(EnvironmentInstance instance, string mapEventId, string partyId)
@@ -468,11 +429,6 @@ public partial class PlayerPartyPracticeTests
     private void AssertJoinerStayedOut(string joinerId, string mapEventId)
     {
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkMapEventPartyPending>());
-        Server.Call(() =>
-        {
-            var joiner = Server.GetRegisteredObject<MobileParty>(joinerId).Party;
-            Assert.Null(joiner.MapEventSide);
-            Assert.DoesNotContain(Server.GetRegisteredObject<MapEvent>(mapEventId).InvolvedParties, party => party == joiner);
-        });
+        AssertOutsideBattle(mapEventId, joinerId);
     }
 }

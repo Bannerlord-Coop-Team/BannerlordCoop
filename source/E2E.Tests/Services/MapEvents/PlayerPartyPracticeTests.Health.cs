@@ -402,23 +402,8 @@ public partial class PlayerPartyPracticeTests
         using (FailHealthRecord(failing))
             Assert.True(RequestJoin(Clients.First(), mapEventId, leaderId, BattleSideEnum.Defender));
 
-        foreach (var instance in Clients.Append(Server))
-        {
-            instance.Call(() =>
-            {
-                var defenders = instance.GetRegisteredObject<MapEvent>(mapEventId).DefenderSide;
-                foreach (var joinedId in new[] { leaderId, otherId })
-                {
-                    var joined = instance.GetRegisteredObject<MobileParty>(joinedId).Party;
-                    Assert.Same(defenders, joined.MapEventSide);
-                    Assert.Single(defenders.Parties, party => party.Party == joined);
-                }
-
-                var left = instance.GetRegisteredObject<MobileParty>(failingId).Party;
-                Assert.Null(left.MapEventSide);
-                Assert.DoesNotContain(defenders.Parties, party => party.Party == left);
-            });
-        }
+        AssertOnSide(mapEventId, BattleSideEnum.Defender, leaderId, otherId);
+        AssertOutsideBattle(mapEventId, failingId);
     }
 
     // A party's leader comes first in its roster, so only its troops stay wounded.

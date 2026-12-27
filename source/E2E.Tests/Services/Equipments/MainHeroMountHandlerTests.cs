@@ -95,9 +95,7 @@ public class MainHeroMountHandlerTests : MapEventTestBase
     public void HorseKilledInAPracticeMission_IsNotReportedLost_EvenOnceTheServerEndedTheBattle()
     {
         var client = TestEnvironment.Clients.First();
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        MarkPracticeBattle(client, practice.MapEventId);
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(client);
         var heroId = TestEnvironment.CreateRegisteredObject<Hero>();
         var horseId = TestEnvironment.CreateRegisteredObject<ItemObject>();
         using var fixture = new MissionEngineFixture();

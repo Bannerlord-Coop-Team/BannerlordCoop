@@ -658,14 +658,12 @@ public partial class PlayerPartyPracticeTests : PlayerPartyInteractionTestBase
         return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>()).Accepted;
     }
 
-    // Runs the action while the client's player, in the main party, stands before the encountered party. Call it inside client.Call.
-    private static void WithEncounter(EnvironmentInstance client, string mainPartyId, string encounteredPartyId, Action action)
+    // Runs the action with the party as the client's main party in the mocked encounter, and removes both after it. Call it inside
+    // client.Call.
+    private static void WithMainPartyInEncounter(EnvironmentInstance client, string mainPartyId, Action action)
     {
         var previousMainParty = Campaign.Current.MainParty;
-        var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
-        encounter._encounteredParty = client.GetRegisteredObject<MobileParty>(encounteredPartyId).Party;
         Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(mainPartyId);
-        Campaign.Current.PlayerEncounter = encounter;
         try
         {
             action();

@@ -13,9 +13,7 @@ public partial class PracticeBattleTests
     [Fact]
     public void KnockoutsInPracticeBattle_AreNoCasualtiesOfAWarThatStartedMeanwhile()
     {
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        MarkPracticeBattle(Server, practice.MapEventId);
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(Server);
 
         int WarCasualtiesAfter(MapEventContext battle)
         {
@@ -43,9 +41,7 @@ public partial class PracticeBattleTests
     [Fact]
     public void AttackInPracticeBattle_StartsNoWar()
     {
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        MarkPracticeBattle(Server, practice.MapEventId);
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(Server);
 
         Server.Call(() =>
         {
@@ -73,9 +69,7 @@ public partial class PracticeBattleTests
     [Fact]
     public void PartiesInOrJoiningThePracticeBattle_AreExemptFromHostileActions()
     {
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        MarkPracticeBattle(Server, practice.MapEventId);
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(Server);
         var joinerId = TestEnvironment.CreateRegisteredObject<MobileParty>();
 
         Server.Call(() =>

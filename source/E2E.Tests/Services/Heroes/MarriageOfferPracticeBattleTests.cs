@@ -19,9 +19,7 @@ public class MarriageOfferPracticeBattleTests : MapEventTestBase
     [Fact]
     public void OpenMarriageOffer_StaysThroughAPracticeBattle_WhileAnOrdinaryBattleCancelsIt()
     {
-        var ordinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        MarkPracticeBattle(Server, practice.MapEventId);
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(Server);
         var playerHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
         var otherSpouseId = TestEnvironment.CreateRegisteredObject<Hero>();
 
@@ -53,10 +51,8 @@ public class MarriageOfferPracticeBattleTests : MapEventTestBase
     [InlineData(false)]
     public void OpenMarriageOffer_DuringAPracticeBattle_IsCancelledByAWarOnlyForAnotherReason(bool playerClanSpouseFights)
     {
-        var ordinary = CreateServerMapEvent();
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(Server);
         var otherOrdinary = CreateServerMapEvent();
-        var practice = CreateServerMapEvent();
-        MarkPracticeBattle(Server, practice.MapEventId);
         var playerHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
         var otherSpouseId = TestEnvironment.CreateRegisteredObject<Hero>();
         var unrelatedClanId = TestEnvironment.CreateRegisteredObject<Clan>();
