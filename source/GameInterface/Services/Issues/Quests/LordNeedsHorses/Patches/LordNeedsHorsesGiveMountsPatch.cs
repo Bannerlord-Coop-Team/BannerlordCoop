@@ -9,7 +9,7 @@ namespace GameInterface.Services.Issues.Quests.LordNeedsHorses.Patches;
 [HarmonyPatch(typeof(Quest), nameof(Quest.GiveMounts))]
 internal class LordNeedsHorsesGiveMountsPatch
 {
-    // The owner's client replays the success after the server moved the mounts, which would remove them a second time
+    // LordNeedsHorsesSuccessPatch skips the only caller on clients. This keeps GiveMounts itself server-only.
     [HarmonyPrefix]
     private static bool Prefix()
     {
