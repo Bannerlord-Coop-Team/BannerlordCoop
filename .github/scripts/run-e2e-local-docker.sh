@@ -47,7 +47,8 @@ docker start "$seed_container" >/dev/null
 docker exec "$seed_container" /bin/sh -c 'mkdir -p /workspace'
 docker cp "$repo_root/source" "$seed_container:/workspace/source"
 docker cp "$repo_root/deploy" "$seed_container:/workspace/deploy"
-docker cp "$repo_root/.github/scripts/run-e2e-shard.sh" "$seed_container:/workspace/run-e2e-shard.sh"
+# run-e2e-shard.sh resolves the build output, run settings and duration table relative to its own path.
+docker cp "$repo_root/.github" "$seed_container:/workspace/.github"
 docker exec --env BANNERLORD_DIR="$image_bannerlord_dir" "$seed_container" /bin/sh -eu -c '
     find /workspace/source -type d \( -name bin -o -name obj \) -prune -exec rm -rf {} +
     if [ ! -d "$BANNERLORD_DIR/bin/Win64_Shipping_Client" ]; then
@@ -64,7 +65,7 @@ for ((shard_index = 0; shard_index < shard_count; shard_index++)); do
     container_name="${run_id}-${shard_index}"
     container_names+=("$container_name")
     docker run --rm --name "$container_name" --env BANNERLORD_DIR="$image_bannerlord_dir" "$local_image" /bin/sh -eu -c \
-        "cd /workspace/source && sh /workspace/run-e2e-shard.sh $shard_index $shard_count" \
+        "cd /workspace/source && sh /workspace/.github/scripts/run-e2e-shard.sh $shard_index $shard_count" \
         >"$status_dir/$shard_index.log" 2>&1 &
     echo "$!" > "$status_dir/$shard_index.pid"
 done
