@@ -10,6 +10,7 @@ internal sealed class ThrowingMethodsScope : IDisposable
 {
     private static object? throwingTarget;
 
+    private bool ownsThrowingTarget;
     private readonly Harmony harmony = new($"throwing-methods.{Guid.NewGuid():N}");
 
     public ThrowingMethodsScope(params MethodBase[] methods)
@@ -32,7 +33,7 @@ internal sealed class ThrowingMethodsScope : IDisposable
     public static ThrowingMethodsScope OnlyFor(object target, MethodBase method)
     {
         throwingTarget = target;
-        var scope = new ThrowingMethodsScope();
+        var scope = new ThrowingMethodsScope { ownsThrowingTarget = true };
         scope.harmony.Patch(method,
             prefix: new HarmonyMethod(typeof(ThrowingMethodsScope), nameof(ThrowForTarget)) { priority = Priority.First });
         return scope;
@@ -41,7 +42,7 @@ internal sealed class ThrowingMethodsScope : IDisposable
     public void Dispose()
     {
         harmony.UnpatchAll(harmony.Id);
-        throwingTarget = null;
+        if (ownsThrowingTarget) throwingTarget = null;
     }
 
     private static void ThrowAfterCall() => Throw();

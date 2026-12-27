@@ -14,6 +14,7 @@ using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Patches;
+using GameInterface.Services.Players;
 using GameInterface.Services.Players.Messages;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
@@ -178,22 +179,32 @@ public partial class PlayerPartyPracticeTests
         });
         Wound(troopId, players.InitiatorId, players.ResponderId);
 
+        LoadSave(mapEventId);
+
+        AssertEndedByTheLoad(mapEventId, players.InitiatorId, players.ResponderId);
+        AssertHealthOnServer(oneCountIsDamaged ? Before with { WoundedTroops = Beaten.WoundedTroops } : Before, troopId, players.InitiatorId);
+        AssertHealthOnServer(Before, troopId, players.ResponderId);
+    }
+
+    [Fact]
+    public void LoadedPracticeBattleThatCannotBeFinalized_StillEndsForEveryone()
+    {
+        var players = CreateBattlePlayers(HealthPlayers);
+        var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
+        var mapEventId = StartOrdinaryBattle(players);
+        MapEvent mapEvent = null!;
         Server.Call(() =>
         {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
-            Server.Resolve<IMessageBroker>().Publish(this, new SavedPlayerRegistrationsRestored());
+            mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
+            RememberHealth(mapEventId, players.InitiatorId, players.ResponderId);
+        });
+        Wound(troopId, players.InitiatorId, players.ResponderId);
 
-            Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents();
+        using (ThrowingMethodsScope.OnlyFor(mapEvent, AccessTools.Method(typeof(MapEvent), nameof(MapEvent.FinalizeEventAux))))
+            LoadSave(mapEventId);
 
-            // The mark is back before the load ends the battle, so the end follows the practice rules.
-            Assert.True(PracticeBattles.IsPractice(mapEvent));
-            Assert.Empty(Server.Resolve<ICoopSessionProvider>().CoopSession.PracticeBattleData.PartyHealth);
-        }, JoinDisabledMethods);
-        TestEnvironment.PumpAndFlush();
-
-        AssertBattleEnded(mapEventId);
-        AssertHealthEverywhere(oneCountIsDamaged ? Before with { WoundedTroops = Beaten.WoundedTroops } : Before, troopId, players.InitiatorId);
-        AssertHealthEverywhere(Before, troopId, players.ResponderId);
+        AssertEndedByTheLoad(mapEventId, players.InitiatorId, players.ResponderId);
+        AssertHealthOnServer(Before, troopId, players.InitiatorId, players.ResponderId);
     }
 
     public enum RecordMismatch
@@ -205,7 +216,8 @@ public partial class PlayerPartyPracticeTests
 
     // When only one of the two files of a save was written, a load can find records from another moment: of another battle, of
     // an earlier battle with the same id, or of a party that left this battle and joined it again after the campaign was saved.
-    // Then only the parties whose record fits the campaign are healed.
+    // Then only the parties whose record fits the campaign are healed, and without one that fits, the load treats the battle like any
+    // other.
     [Theory]
     [InlineData(false, RecordMismatch.AnotherBattle)]
     [InlineData(false, RecordMismatch.BeforeTheBattle)]
@@ -241,16 +253,10 @@ public partial class PlayerPartyPracticeTests
         });
         Wound(troopId, players.InitiatorId, players.ResponderId);
 
-        Server.Call(() =>
-        {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
-            Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents();
-            Assert.Equal(doesTheInitiatorsRecordFit, PracticeBattles.IsPractice(mapEvent));
-        }, JoinDisabledMethods);
-        TestEnvironment.PumpAndFlush();
+        LoadSave(mapEventId, isPractice: doesTheInitiatorsRecordFit);
 
-        AssertHealthEverywhere(doesTheInitiatorsRecordFit ? Before : Beaten, troopId, players.InitiatorId);
-        AssertHealthEverywhere(Beaten, troopId, players.ResponderId);
+        AssertHealthOnServer(doesTheInitiatorsRecordFit ? Before : Beaten, troopId, players.InitiatorId);
+        AssertHealthOnServer(Beaten, troopId, players.ResponderId);
         AssertHealthRecords();
     }
 
@@ -271,16 +277,10 @@ public partial class PlayerPartyPracticeTests
         });
         Wound(troopId, players.InitiatorId, players.ResponderId, outsiderId);
 
-        Server.Call(() =>
-        {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
-            Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents();
-            Assert.Equal(isLoadedBattlePractice, PracticeBattles.IsPractice(mapEvent));
-        }, JoinDisabledMethods);
-        TestEnvironment.PumpAndFlush();
+        LoadSave(mapEventId, isPractice: isLoadedBattlePractice);
 
-        AssertHealthEverywhere(Beaten, troopId, outsiderId);
-        AssertHealthEverywhere(isLoadedBattlePractice ? Before : Beaten, troopId, players.InitiatorId, players.ResponderId);
+        AssertHealthOnServer(Beaten, troopId, outsiderId);
+        AssertHealthOnServer(isLoadedBattlePractice ? Before : Beaten, troopId, players.InitiatorId, players.ResponderId);
         AssertHealthRecords();
     }
 
@@ -319,16 +319,61 @@ public partial class PlayerPartyPracticeTests
             if (damage is LoadDamage.OnePartyLostItsLink or LoadDamage.EveryPartyLostItsLink) responder._mapEventSide = null;
             if (damage == LoadDamage.EveryPartyLostItsLink) initiator._mapEventSide = null;
             if (!isListedByTheManager) Assert.True(Campaign.Current.MapEventManager._mapEvents.Remove(mapEvent));
+        });
 
-            Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents();
+        LoadSave(mapEventId);
 
-            Assert.True(PracticeBattles.IsPractice(mapEvent));
+        AssertEndedByTheLoad(mapEventId, players.InitiatorId, players.ResponderId);
+        AssertHealthOnServer(Before, troopId, players.InitiatorId, players.ResponderId);
+    }
+
+    // What the server does with a loaded campaign until it runs, in that order. The campaign's first two ticks update the battles even
+    // while time stands still, and only then come the saved players and the cleanup. Until the server runs, the policy lets every
+    // original through and the clients hear nothing.
+    private void LoadSave(string mapEventId, bool isPractice = true)
+    {
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
+            var playerManager = Server.Resolve<IPlayerManager>();
+            var savedPlayers = playerManager.Players.ToArray();
+            foreach (var player in savedPlayers) Assert.True(playerManager.RemovePlayer(player));
+
+            var policy = (TestPolicy)Server.Resolve<ISyncPolicy>();
+            var mainParty = Campaign.Current.MainParty;
+            Campaign.Current.MainParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            policy.AllowOriginals = true;
+            try
+            {
+                for (var tick = 0; tick < 2; tick++) Campaign.Current.MapEventManager.Tick();
+                // The game ends a battle whose sides aren't at war.
+                Assert.Equal(!isPractice, mapEvent.IsFinalized);
+
+                foreach (var player in savedPlayers) Assert.True(playerManager.AddPlayer(player));
+                Server.Resolve<IMessageBroker>().Publish(this, new SavedPlayerRegistrationsRestored());
+                Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents();
+                // The mark is back before the load ends the battle, so the end follows the practice rules.
+                Assert.Equal(isPractice, PracticeBattles.IsPractice(mapEvent));
+            }
+            finally
+            {
+                policy.AllowOriginals = false;
+                Campaign.Current.MainParty = mainParty;
+            }
         }, JoinDisabledMethods);
         TestEnvironment.PumpAndFlush();
+    }
 
+    // The players are still offline, so their parties wait off the map.
+    private void AssertEndedByTheLoad(string mapEventId, params string[] partyIds)
+    {
         AssertBattleEnded(mapEventId);
-        AssertHealthEverywhere(Before, troopId, players.InitiatorId, players.ResponderId);
         AssertHealthRecords();
+        Server.Call(() => Assert.All(partyIds.Select(partyId => Server.GetRegisteredObject<MobileParty>(partyId)), party =>
+        {
+            Assert.Null(party.MapEvent);
+            Assert.False(party.IsActive);
+        }));
     }
 
     // Records the parties' health as at the start of this battle. Call inside Server.Call.
@@ -398,12 +443,11 @@ public partial class PlayerPartyPracticeTests
         Wound(troopId, brokenId, otherId);
 
         using (FailTroopRecovery(brokenId))
-            Server.Call(() => Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents(), JoinDisabledMethods);
-        TestEnvironment.PumpAndFlush();
+            LoadSave(mapEventId);
 
-        AssertHealthEverywhere(OnlyLeaderRecovered, troopId, brokenId);
-        AssertHealthEverywhere(Before, troopId, otherId);
-        AssertHealthRecords();
+        AssertEndedByTheLoad(mapEventId, brokenId, otherId);
+        AssertHealthOnServer(OnlyLeaderRecovered, troopId, brokenId);
+        AssertHealthOnServer(Before, troopId, otherId);
     }
 
     [Fact]
@@ -566,9 +610,16 @@ public partial class PlayerPartyPracticeTests
 
     private void AssertHealthEverywhere(PartyHealth expected, string troopId, params string[] partyIds)
     {
-        foreach (var instance in Clients.Prepend(Server))
+        AssertHealthOnServer(expected, troopId, partyIds);
+        foreach (var client in Clients)
             foreach (var partyId in partyIds)
-                Assert.Equal(expected, HealthOn(instance, partyId, troopId));
+                Assert.Equal(expected, HealthOn(client, partyId, troopId));
+    }
+
+    private void AssertHealthOnServer(PartyHealth expected, string troopId, params string[] partyIds)
+    {
+        foreach (var partyId in partyIds)
+            Assert.Equal(expected, HealthOn(Server, partyId, troopId));
     }
 
     // The Leave of the initiator of the health players asks the server to end the battle. That player is on the first client unless

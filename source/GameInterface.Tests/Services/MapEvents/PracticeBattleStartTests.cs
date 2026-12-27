@@ -146,6 +146,7 @@ public class PracticeBattleStartTests
         return party;
     }
 
+    /// <summary>A host who turned practice battles on or off.</summary>
     private sealed class StubModOptions : ILiveModOptions
     {
         public bool IsEnabled { get; init; }

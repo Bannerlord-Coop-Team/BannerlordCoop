@@ -6,6 +6,7 @@ using GameInterface.Services.Villages.Interfaces;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Library;
 
 namespace E2E.Tests.Services.MapEvents;
 
@@ -111,6 +112,27 @@ public partial class PlayerPartyPracticeTests
                     $"the initiator's {name} member is at war with the responder", JoinTheEnemy, LeaveTheEnemy);
             }
         }, MapEventDisabledMethods);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PracticeBattle_Eligibility_RefusesAWarThatOnlyOneSideLists(bool doesTheInitiatorListIt)
+    {
+        var (_, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
+        var (initiatorClanId, responderClanId) = AssignDistinctClans(initiatorPartyId, responderPartyId);
+        Server.Call(() =>
+        {
+            Assert.Equal(PracticeBattleRefusal.None, StartRefusal(initiatorPartyId, responderPartyId));
+            var initiatorClan = Server.GetRegisteredObject<Clan>(initiatorClanId);
+            var responderClan = Server.GetRegisteredObject<Clan>(responderClanId);
+            var (listingClan, otherClan) = doesTheInitiatorListIt ? (initiatorClan, responderClan) : (responderClan, initiatorClan);
+            listingClan._factionsAtWarWith ??= new MBList<IFaction>();
+            listingClan._factionsAtWarWith.Add(otherClan);
+            Assert.False(FactionManager.IsAtWarAgainstFaction(initiatorClan, responderClan));
+
+            Assert.Equal(PracticeBattleRefusal.AtWar, StartRefusal(initiatorPartyId, responderPartyId));
+        });
     }
 
     // Call inside Server.Call.
