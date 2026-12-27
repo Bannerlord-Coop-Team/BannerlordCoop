@@ -4,10 +4,7 @@ using ProtoBuf;
 namespace Missions.Messages;
 
 /// <summary>
-/// Server → remaining instance members: a controller has <em>gracefully</em> left the mission instance
-/// (driven by its <c>MissionLeft</c>). The counterpart to <see cref="NetworkMissionPeerEntered"/> — on receiving
-/// it a member despawns and deregisters the departed controller's party. This is the reliable,
-/// server-mediated leave signal that complements the best-effort mesh <c>NetworkLeaveMission</c>.
+/// The server tells the remaining members which controller left the mission. A naval disconnect also counts as a leave.
 /// </summary>
 [ProtoContract]
 public readonly struct MissionPeerLeft : IEvent

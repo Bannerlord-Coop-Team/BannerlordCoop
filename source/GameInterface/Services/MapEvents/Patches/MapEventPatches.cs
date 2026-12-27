@@ -852,6 +852,11 @@ internal class InteractionPatches
         if (!__result)
             return;
 
+        // After a war, peace or clan change the game asks again for every attacker already in the battle and removes the
+        // refused ones. The rules below only keep new AI parties out.
+        if (party?.MapEvent == __instance)
+            return;
+
         if (__instance.IsRaidAiInterventionSuppressed())
         {
             __result = false;
