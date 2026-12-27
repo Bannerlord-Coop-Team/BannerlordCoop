@@ -57,6 +57,29 @@ public class MapTimeTrackerInterfaceTests
     }
 
     [Fact]
+    public void PaceFrame_SecondFrameAfterSpeedChangeUsesNewLeadBand()
+    {
+        // The client goes from fast forward back to normal speed.
+        var tracker = CreateTrackerWithKnownRates(FastForwardServerTicks, FastForwardFrameTicks);
+        Assert.Equal(0L, tracker.PaceFrame(FastForwardServerTicks + 140L, NormalSpeedFrameTicks, FrameSeconds));
+
+        // The server moved on by 40 ticks, so the lead is 110. That is past the new lead band of 70, but inside the old
+        // one of 280.
+        Assert.Equal(-2L, tracker.PaceFrame(FastForwardServerTicks + 150L, NormalSpeedFrameTicks, FrameSeconds));
+    }
+
+    [Fact]
+    public void PaceFrame_SpeedChangeBeforeServerSpeedIsKnownKeepsProjection()
+    {
+        // Without a second heartbeat the server is taken to be as fast as the client was, 200 ticks per second. It is
+        // at 110 here, so the lead is 150. At the new speed it would be at 140.
+        var tracker = CreateJoinTracker(StartTicks);
+        Assert.Equal(0L, tracker.PaceFrame(StartTicks + 10L, NormalSpeedFrameTicks, FrameSeconds));
+
+        Assert.Equal(-5L, tracker.PaceFrame(StartTicks + 160L, FastForwardFrameTicks, FrameSeconds));
+    }
+
+    [Fact]
     public void PaceFrame_SlowerServerDoesNotShrinkClientLeadBand()
     {
         // The server runs at half the client's speed. A band of its speed would be 35 ticks, less than this lead.
@@ -170,6 +193,29 @@ public class MapTimeTrackerInterfaceTests
             FastForwardServerTicks + clientLeadTicks, FastForwardFrameTicks, FrameSeconds));
     }
 
+    // One tick past the lead band is less than a tenth of a tick per frame. The last row is 31 ticks past it.
+    [Theory]
+    [InlineData(NormalSpeedLeadBandTicks + 1L, -2L)]
+    [InlineData(-NormalSpeedLeadBandTicks - 1L, 1L)]
+    [InlineData(-NormalSpeedLeadBandTicks - 31L, 33L)]
+    public void PaceFrame_CorrectionsSmallerThanOneTickAddUp(long clientLeadTicks, long expectedCorrection)
+    {
+        var tracker = CreateTrackerWithKnownRates(NormalSpeedServerTicks, NormalSpeedFrameTicks);
+        long serverTicks = NormalSpeedServerTicks;
+        long totalCorrection = 0L;
+
+        for (int frame = 0; frame < 32; frame++)
+        {
+            // Keeps the heartbeat from getting too old.
+            if (frame == 16) tracker.BeginCorrection(serverTicks, MaxServerProgressTicks);
+
+            totalCorrection += tracker.PaceFrame(serverTicks + clientLeadTicks, NormalSpeedFrameTicks, FrameSeconds);
+            serverTicks += NormalSpeedFrameTicks;
+        }
+
+        Assert.Equal(expectedCorrection, totalCorrection);
+    }
+
     [Fact]
     public void PaceFrame_StoppedClientMovesAgainAsSoonAsLeadShrinks()
     {
@@ -263,6 +309,33 @@ public class MapTimeTrackerInterfaceTests
         Assert.Equal(0L, tracker.PaceFrame(NormalSpeedServerTicks + 160L, 160L, 0.8f));
         Assert.Equal(0L, tracker.PaceFrame(NormalSpeedServerTicks + 320L, 160L, 0.8f));
         Assert.Equal(-160L, tracker.PaceFrame(NormalSpeedServerTicks + 480L, 160L, 0.8f));
+    }
+
+    [Fact]
+    public void PaceFrame_SpeedIsMeasuredWhileHeartbeatIsStale()
+    {
+        // The heartbeat is 1.5 s old when the client starts to fast forward.
+        var tracker = CreateTrackerWithKnownRates(NormalSpeedServerTicks, NormalSpeedFrameTicks);
+        tracker.PaceFrame(NormalSpeedServerTicks, 0L, 1f);
+        tracker.PaceFrame(NormalSpeedServerTicks, 0L, 1.5f);
+        Assert.Equal(-FastForwardFrameTicks, tracker.PaceFrame(
+            NormalSpeedServerTicks + FastForwardFrameTicks, FastForwardFrameTicks, FrameSeconds));
+
+        // The next heartbeat brings no server progress. A lead of 110 is inside the lead band of fast forward.
+        tracker.BeginCorrection(NormalSpeedServerTicks, MaxServerProgressTicks);
+        Assert.Equal(0L, tracker.PaceFrame(NormalSpeedServerTicks + 110L, FastForwardFrameTicks, FrameSeconds));
+    }
+
+    [Fact]
+    public void PaceFrame_FrameWithoutTimeDoesNotAgeHeartbeat()
+    {
+        // The first frame after a heartbeat doesn't count toward its age. A frame without time isn't that frame yet, or
+        // the last one here would find the heartbeat 1.6 s old.
+        var tracker = CreateTrackerWithKnownRates(NormalSpeedServerTicks, NormalSpeedFrameTicks);
+
+        Assert.Equal(0L, tracker.PaceFrame(NormalSpeedServerTicks, 0L, 0f));
+        Assert.Equal(0L, tracker.PaceFrame(NormalSpeedServerTicks + 160L, 160L, 0.8f));
+        Assert.Equal(0L, tracker.PaceFrame(NormalSpeedServerTicks + 320L, 160L, 0.8f));
     }
 
     [Fact]
@@ -408,6 +481,34 @@ public class MapTimeTrackerInterfaceTests
         AssertJoinStatus(tracker, 100L, 10L, true, true);
     }
 
+    // Two seconds are 400 ticks. Up to there the join waits, on both sides of the server.
+    [Theory]
+    [InlineData(-401L, true)]
+    [InlineData(-400L, false)]
+    [InlineData(400L, false)]
+    [InlineData(401L, true)]
+    public void CompleteCampaignJoinBaseline_RequestsRefreshMoreThanTwoSecondsFromServer(
+        long clientLeadTicks,
+        bool requestsRefresh)
+    {
+        var tracker = CreateJoinTracker(StartTicks);
+        RunHeartbeat(tracker, StartTicks, NormalSpeedServerTicks, NormalSpeedFrameTicks);
+
+        long localTicks = NormalSpeedServerTicks + clientLeadTicks;
+        AssertJoinStatus(tracker, localTicks, NormalSpeedFrameTicks, requestsRefresh, requestsRefresh);
+    }
+
+    [Fact]
+    public void CompleteCampaignJoinBaseline_LatencyWidensRefreshLimit()
+    {
+        // In 0.2 s the server moves on by 40 ticks, so the client is 430 behind. The limit grows by the same 40 to 440.
+        var tracker = CreateJoinTracker(StartTicks);
+        RunHeartbeat(tracker, StartTicks, NormalSpeedServerTicks, NormalSpeedFrameTicks);
+
+        tracker.BeginCorrection(NormalSpeedServerTicks, MaxServerProgressTicks, 0.2f);
+        AssertJoinStatus(tracker, NormalSpeedServerTicks - 390L, NormalSpeedFrameTicks, false, false);
+    }
+
     [Theory]
     [InlineData(-NormalSpeedLeadBandTicks - 1L, false)]
     [InlineData(-NormalSpeedLeadBandTicks, true)]
@@ -449,6 +550,19 @@ public class MapTimeTrackerInterfaceTests
         Assert.Equal(0L, tracker.PaceFrame(localTicks, 240L, 1.2f));
 
         tracker.BeginCorrection(StartTicks, MaxServerProgressTicks);
+        AssertJoinStatus(tracker, localTicks, 240L, expectedComplete: true, expectedRefresh: false);
+    }
+
+    [Fact]
+    public void CompleteCampaignJoinBaseline_LagWithinOneVeryLongFrameCompletes()
+    {
+        // The client is 150 ticks behind. That is past the 70 of its speed, but less than its last frame.
+        const long localTicks = StartTicks + 240L;
+        const long serverTicks = localTicks + 150L;
+        var tracker = CreateJoinTracker(StartTicks);
+        Assert.Equal(0L, tracker.PaceFrame(localTicks, 240L, 1.2f));
+
+        tracker.BeginCorrection(serverTicks, MaxServerProgressTicks);
         AssertJoinStatus(tracker, localTicks, 240L, expectedComplete: true, expectedRefresh: false);
     }
 
@@ -519,6 +633,19 @@ public class MapTimeTrackerInterfaceTests
 
         Assert.Equal(-NormalSpeedFrameTicks, tracker.PaceFrame(
             StartTicks + 60L, NormalSpeedFrameTicks, FrameSeconds));
+    }
+
+    [Fact]
+    public void PaceFrame_ServerMovesOnWhileClientIsPaused()
+    {
+        // In a pause of 1.25 s the server moves on by 250 ticks. That pause is the first frame after the heartbeat, so
+        // it doesn't count toward its age.
+        var tracker = CreateTrackerWithKnownRates(NormalSpeedServerTicks, NormalSpeedFrameTicks);
+        Assert.Equal(0L, tracker.PaceFrame(NormalSpeedServerTicks, 0L, 1.25f));
+
+        // The client is 240 behind now, 170 past the lead band, and gets 170 / 1.5 * 0.05, rounded down to 5.
+        Assert.Equal(5L, tracker.PaceFrame(
+            NormalSpeedServerTicks + NormalSpeedFrameTicks, NormalSpeedFrameTicks, FrameSeconds));
     }
 
     [Fact]
