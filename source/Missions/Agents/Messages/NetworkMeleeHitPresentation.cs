@@ -67,4 +67,20 @@ public readonly struct NetworkMeleeHitPresentation : IEvent
         SoundIndexWire = soundIndex + 1;
         ArmorType = armorType;
     }
+
+    /// <summary>Blood plays on the bone, so the shield sound fields keep the values that cost the least on the wire.</summary>
+    public static NetworkMeleeHitPresentation Blood(
+        Guid victimAgentId,
+        bool isMount,
+        int collisionBoneIndex,
+        float strength) =>
+        new NetworkMeleeHitPresentation(
+            victimAgentId,
+            isMount,
+            MeleeHitPresentationKind.Blood,
+            collisionBoneIndex,
+            collisionPosition: Vec3.Zero,
+            attackerWeaponClass: WeaponClass.Undefined,
+            physicsMaterialIndex: -1,
+            strength);
 }

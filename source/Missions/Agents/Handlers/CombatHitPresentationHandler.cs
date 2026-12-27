@@ -175,6 +175,13 @@ public class CombatHitPresentationHandler : ICombatHitPresentationHandler
         if (!TryResolveIdentity(presentation.Victim, out Guid victimId, out bool isMount))
             return false;
 
+        if (presentation.Kind == MeleeHitPresentationKind.Blood)
+        {
+            message = NetworkMeleeHitPresentation.Blood(
+                victimId, isMount, presentation.CollisionBoneIndex, presentation.Strength);
+            return true;
+        }
+
         message = new NetworkMeleeHitPresentation(
             victimId,
             isMount,
