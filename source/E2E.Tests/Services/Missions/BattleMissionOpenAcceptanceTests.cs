@@ -327,7 +327,7 @@ public class BattleMissionOpenAcceptanceTests : MissionTestEnvironment
     }
 
     private void SetLoadingTimeout(TimeSpan timeout) =>
-        Server.Call(() => Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = timeout);
+        Server.Call(() => Server.Resolve<ServerBattleJoinHandler>().JoinReservationTimeout = timeout);
 
     // Gives the client's game its player, that player's open mission and the campaign parts the headless game lacks.
     private void AsPlayer(int player, Action play)
