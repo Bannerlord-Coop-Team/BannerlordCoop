@@ -50,7 +50,7 @@ public partial class PracticeBattleTests : MapEventTestBase
         Server.Call(() =>
         {
             // The victory path asks the encounter model which parties to move; an XP commit would read the others.
-            Server.UseModels(new DefaultEncounterModel(), new FixedHitPointsModel(), new FixedHitXpModel(),
+            UseModels(new DefaultEncounterModel(), new FixedHitPointsModel(), new FixedHitXpModel(),
                 new DefaultPartyTroopUpgradeModel(), new PassThroughTrainingModel());
             var mapEvent = Server.GetRegisteredObject<MapEvent>(ctx.MapEventId);
             var attacker = mapEvent.AttackerSide.Parties[0];
@@ -125,7 +125,7 @@ public partial class PracticeBattleTests : MapEventTestBase
 
         Server.Call(() =>
         {
-            Server.UseModels(new DefaultPartyMoraleModel());
+            UseModels(new DefaultPartyMoraleModel());
             float DefeatMoraleChange(string mapEventId)
             {
                 var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
@@ -154,7 +154,7 @@ public partial class PracticeBattleTests : MapEventTestBase
 
         Server.Call(() =>
         {
-            Server.UseModels(new DefaultPartyImpairmentModel());
+            UseModels(new DefaultPartyImpairmentModel());
             var disorganizing = ObjectHelper.SkipConstructor<DisorganizedStateCampaignBehavior>();
             (bool Attacker, bool Defender) DisorganizedAfter(MapEventContext battle)
             {

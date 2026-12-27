@@ -628,7 +628,7 @@ public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
         var map = new Mock<IMapScene>();
         map.Setup(scene => scene.GetFaceTerrainType(It.IsAny<PathFaceRecord>())).Returns(TerrainType.Water);
         Campaign.Current._mapSceneWrapper = map.Object;
-        Server.UseModels(new DefaultEncounterModel(), new NavalPartyNavigationModel());
+        UseModels(new DefaultEncounterModel(), new NavalPartyNavigationModel());
     }
 
     private sealed class NavalPartyNavigationModel : DefaultPartyNavigationModel

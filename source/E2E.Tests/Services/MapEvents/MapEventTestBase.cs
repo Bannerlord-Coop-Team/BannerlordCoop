@@ -307,11 +307,27 @@ public abstract class MapEventTestBase : IDisposable
     // The harness campaign has no encounter model, which distance checks and party searches read.
     protected static void EnsureEncounterModel()
     {
-        if (Campaign.Current.Models?.EncounterModel != null) return;
+        if (Campaign.Current.Models?.EncounterModel == null) UseModels(new DefaultEncounterModel());
+    }
 
-        var models = Campaign.Current.Models?.GetGameModels().ToList() ?? new List<GameModel>();
-        models.Add(new DefaultEncounterModel());
-        Campaign.Current._gameModels = new GameModels(models);
+    /// <summary>Puts each model in place of any installed model of the same kind. Call it inside an instance's <c>Call</c>.</summary>
+    protected static void UseModels(params GameModel[] added)
+    {
+        // The game looks a model up by its abstract type, so that type decides which one is replaced.
+        static Type Kind(GameModel model)
+        {
+            var type = model.GetType();
+            while (!type.IsAbstract) type = type.BaseType!;
+            return type;
+        }
+
+        var models = (Campaign.Current.Models?.GetGameModels() ?? Enumerable.Empty<GameModel>())
+            .Where(model => !added.Any(newModel => Kind(newModel).IsInstanceOfType(model)))
+            .Concat(added)
+            .ToList();
+        var gameModels = new GameModels(models);
+        Game.Current._gameModelManagers[typeof(GameModels)] = gameModels;
+        Campaign.Current._gameModels = gameModels;
     }
 
     // ------------------------------------------------------------------

@@ -58,7 +58,7 @@ public partial class PracticeBattleTests
             (int, int) earned = default;
             Server.Call(() =>
             {
-                Server.UseModels(new FixedHitXpModel());
+                UseModels(new FixedHitXpModel());
                 var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
                 var attacker = Server.GetRegisteredObject<MapEvent>(battle.MapEventId).AttackerSide.Parties[0];
                 attacker.Party.MemberRoster.AddToCounts(troop, 1);

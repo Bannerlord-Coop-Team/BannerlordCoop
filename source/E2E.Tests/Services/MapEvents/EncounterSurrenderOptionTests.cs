@@ -351,7 +351,7 @@ public class EncounterSurrenderOptionTests : MapEventTestBase
 
         client.Call(() =>
         {
-            client.UseModels(new GetAwayAllowedModel());
+            UseModels(new GetAwayAllowedModel());
             var (shown, args) = InvokeGetAwayCondition();
             Assert.True(shown && args.IsEnabled);
             Assert.False(InvokeEncounterCondition("game_menu_encounter_leave_on_condition"));

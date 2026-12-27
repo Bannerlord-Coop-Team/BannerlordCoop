@@ -60,26 +60,6 @@ public abstract class EnvironmentInstance : IDisposable
         gameThreadQueue.WaitPump = mockNetwork.FlushNetworkTick;
     }
 
-    /// <summary>Puts each model in place of any installed model of the same kind. Call it inside <c>Call</c>.</summary>
-    public void UseModels(params GameModel[] added)
-    {
-        // The game looks a model up by its abstract type, so that type decides which one is replaced.
-        static Type Kind(GameModel model)
-        {
-            var type = model.GetType();
-            while (!type.IsAbstract) type = type.BaseType!;
-            return type;
-        }
-
-        var models = (Campaign.Current.Models?.GetGameModels() ?? Enumerable.Empty<GameModel>())
-            .Where(model => !added.Any(newModel => Kind(newModel).IsInstanceOfType(model)))
-            .Concat(added)
-            .ToList();
-        var gameModels = new GameModels(models);
-        GameInstance.Game._gameModelManagers[typeof(GameModels)] = gameModels;
-        Campaign.Current._gameModels = gameModels;
-    }
-
     /// <summary>
     /// Simulate receiving a message from the message broker
     /// </summary>

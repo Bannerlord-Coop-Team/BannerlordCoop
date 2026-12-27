@@ -148,7 +148,7 @@ public partial class PracticeBattleTests
         Server.Call(() =>
         {
             var incidentModel = new AlwaysRollIncidentModel();
-            Server.UseModels(incidentModel);
+            UseModels(incidentModel);
             var relations = ObjectHelper.SkipConstructor<CharacterRelationCampaignBehavior>();
             var incidents = Server.Resolve<IIncidentsCampaignBehaviourInterface>();
             // The winner has Warlord and one more lord in its clan, and beats a lord party, so Warlord picks that lord.

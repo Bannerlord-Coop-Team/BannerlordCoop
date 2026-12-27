@@ -59,7 +59,7 @@ public partial class PracticeBattleTests
         client.Call(() =>
         {
             // The sandbox knockout model asks the party healing model for the survival chance.
-            client.UseModels(new DefaultPartyHealingModel());
+            UseModels(new DefaultPartyHealingModel());
             var victim = SpawnTroop(fixture.CreateMission(client), client.GetRegisteredObject<CharacterObject>(troopId));
             chance = new SandboxAgentDecideKilledOrUnconsciousModel().GetAgentStateProbability(null, victim, DamageTypes.Cut, default, out _);
         }, MapEventDisabledMethods);
