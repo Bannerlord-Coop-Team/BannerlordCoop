@@ -122,10 +122,26 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
     }
 
     [Fact]
-    public void RefusedOpenReleasesEveryJoinTheSenderHoldsForThatBattle()
+    public void RefusedOpenKeepsANewerStartOfTheSender()
+    {
+        var peer = RegisterPlayer(JoinerControllerId, port: 52210);
+        Reserve(peer, MapEventId, JoinerControllerId);
+        Reserve(peer, MapEventId, JoinerControllerId);
+
+        broker.Publish(peer, new NetworkFieldBattleOpenRefused(MapEventId));
+        Drain();
+        AssertHeld();
+
+        broker.Publish(peer, new NetworkFieldBattleOpenRefused(MapEventId));
+        Drain();
+        Assert.Single(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
+    }
+
+    [Fact]
+    public void RefusedOpenReleasesTheSendersMenuJoinToo()
     {
         var peer = RegisterPlayer(JoinerControllerId, port: 52202);
-        Reserve(peer, MapEventId, JoinerControllerId);
+        Reserve(peer, MapEventId, JoinerControllerId, entersMission: false);
         Reserve(peer, MapEventId, JoinerControllerId);
 
         broker.Publish(peer, new NetworkFieldBattleOpenRefused(MapEventId));
@@ -202,9 +218,9 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
         return peer;
     }
 
-    private void Reserve(NetPeer peer, string mapEventId, string controllerId)
+    private void Reserve(NetPeer peer, string mapEventId, string controllerId, bool entersMission = true)
     {
-        broker.Publish(peer, new BattleJoinAccepted(mapEventId, controllerId, Guid.NewGuid()));
+        broker.Publish(peer, new BattleJoinAccepted(mapEventId, controllerId, Guid.NewGuid(), entersMission));
         Drain();
     }
 

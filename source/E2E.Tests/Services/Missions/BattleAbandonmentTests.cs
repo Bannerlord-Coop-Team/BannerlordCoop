@@ -412,6 +412,8 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         Server.NetworkSentMessages.Clear();
 
         Server.SimulateMessage(teammate.NetPeer, new NetworkMissionEntered("ctrl-B", mapEventId, 0));
+        Assert.True(Server.Resolve<IMissionManager>().TryGetControllers(mapEventId, out var members));
+        Assert.Contains("ctrl-B", members);
         AssertSimulationKeepsTheBattle(mapEventId);
 
         Server.SimulateMessage(teammate.NetPeer, new NetworkMissionLeft("ctrl-B", mapEventId));
@@ -431,6 +433,31 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         var clients = Clients.ToArray();
 
         RefuseToOpen(clients[0], mapEventId);
+        AssertMissionKeepsTheBattle(mapEventId);
+
+        RefuseToOpen(clients[1], mapEventId);
+        AssertBattleInstanceDestroyed(mapEventId);
+        AssertMapEventPersistsUnresolved(mapEventId);
+    }
+
+    /// <summary>
+    /// #2987: the server can send a player into the same mission twice, and each start that can't open sends its own refusal.
+    /// The refusal of the first one doesn't free the battle while the player still loads the second.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    [Trait("Requirement", "BR-017")]
+    public void TeammateCannotOpenTheFirstOfTwoStarts_KeepsTheBattleForTheSecond()
+    {
+        var mapEventId = SendBothPlayersIntoTheMission();
+        var clients = Clients.ToArray();
+        var thirdPartyId = JoinBattleFromTheMenu(clients[2], "ctrl-C", mapEventId);
+        AssertPlayersSentIn(3, () => RequestMissionStart(clients[2], mapEventId, thirdPartyId));
+        RefuseToOpen(clients[0], mapEventId);
+        RefuseToOpen(clients[0], mapEventId);
+        RefuseToOpen(clients[2], mapEventId);
+
+        RefuseToOpen(clients[1], mapEventId);
         AssertMissionKeepsTheBattle(mapEventId);
 
         RefuseToOpen(clients[1], mapEventId);
