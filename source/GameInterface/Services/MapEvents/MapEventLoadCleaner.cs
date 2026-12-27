@@ -501,7 +501,7 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
                 mapEvent.InvolvedParties.Count());
             mapEvent.FinalizeEvent();
 
-            // The finalize patches stand down until the server runs, so without this nobody parks the offline players' parties.
+            // The finalize patches don't announce the end until the server runs, so without this nobody parks the offline players' parties.
             if (practiceBattleRegistry.IsPractice(mapEvent))
                 DetachFromFinalizedEvent(mapEvent);
             return;

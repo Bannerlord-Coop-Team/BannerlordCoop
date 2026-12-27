@@ -17,7 +17,9 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Villages.Interfaces;
 using Moq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
+using TaleWorlds.CampaignSystem.CampaignBehaviors.AiBehaviors;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -125,6 +127,31 @@ public partial class PlayerPartyPracticeTests
         Assert.True(IsPracticeBattle(Server, practiceId));
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>());
         AssertOutsideBattle(ordinaryId, ordinaryFollowerId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PeaceBetweenTheSidesAfterAWar_LeavesTheirPracticeBattleAlone_ButFinishesAnOrdinaryBattle(bool practice)
+    {
+        var players = CreateBattlePlayers("Peace");
+        var mapEventId = practice ? StartPracticeBattle(players) : StartOrdinaryBattle(players);
+
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
+            var attacker = Server.GetRegisteredObject<MobileParty>(players.InitiatorId);
+            var defenders = Server.GetRegisteredObject<MobileParty>(players.ResponderId).MapFaction;
+            // The game goes through the lords of both clans and the parties they are in, which the test's heroes don't have yet.
+            using (new AllowedThread()) attacker.LeaderHero.PartyBelongedTo = attacker;
+            if (!attacker.ActualClan.AliveLords.Contains(attacker.LeaderHero)) attacker.ActualClan._aliveLordsCache.Add(attacker.LeaderHero);
+            new AiPartyThinkBehavior().RegisterEvents();
+
+            VillageHostileFactionStanceHelper.ApplyWarStance(attacker.MapFaction, defenders);
+            MakePeaceAction.Apply(attacker.MapFaction, defenders);
+
+            Assert.Equal(!practice, mapEvent.DiplomaticallyFinished);
+        }, JoinDisabledMethods);
     }
 
     // The feature sets no player limit of its own.

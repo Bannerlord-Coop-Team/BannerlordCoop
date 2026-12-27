@@ -1,7 +1,9 @@
 ﻿using HarmonyLib;
+using Helpers;
 using SandBox.GameComponents;
 using System.Collections.Generic;
 using System.Reflection;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -37,6 +39,16 @@ internal static class PracticeBattleNoHostileActionPatch
         if (PracticeBattles.IsPractice(battle1 ?? battle2))
             __result = true;
     }
+}
+
+/// <summary>
+/// The sides can go to war and make peace again while they practise. The game would then mark their battle as over and hold
+/// its attackers. A party in a practice battle has no siege or raid that the same method would have to end.
+/// </summary>
+[HarmonyPatch(typeof(FactionHelper), nameof(FactionHelper.FinishAllRelatedHostileActionsOfNobleToFaction))]
+internal static class PracticeBattlePeacePatch
+{
+    private static bool Prefix(Hero noble) => !PracticeBattles.IsPractice(noble.PartyBelongedTo?.MapEvent);
 }
 
 /// <summary>Skips every campaign listener that would reward, heal or count a battle, when a practice battle ends.</summary>
