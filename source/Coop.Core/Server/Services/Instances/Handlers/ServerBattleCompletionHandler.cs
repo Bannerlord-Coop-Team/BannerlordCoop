@@ -714,7 +714,8 @@ public class ServerBattleCompletionHandler : IHandler
     }
 
     // Only reservations made through the sending peer, so a refusal never releases a join another connection holds.
-    // Each start the client can't open sends its own refusal, so only the oldest one goes: a newer start may still load.
+    // A refusal answers one start, so only the oldest one goes: a newer start may still load. Once a start ran out in this
+    // battle, the refusal may be a late answer to that one, so the newer start keeps its own time.
     private int RemovePeerReservations(string instanceId, string controllerId, NetPeer peer, out bool removedEntrant)
     {
         removedEntrant = false;
@@ -727,9 +728,9 @@ public class ServerBattleCompletionHandler : IHandler
                 .Where(entry => entry.Value.ControllerId == controllerId && ReferenceEquals(entry.Value.Peer, peer))
                 .OrderBy(entry => entry.Value.ExpiresUtc)
                 .ToList();
-            var refused = ownJoins.Where(entry => !entry.Value.EntersMission)
-                .Concat(ownJoins.Where(entry => entry.Value.EntersMission).Take(1))
-                .ToList();
+            var refused = ownJoins.Where(entry => !entry.Value.EntersMission).ToList();
+            if (!overdueJoins.Contains(instanceId))
+                refused.AddRange(ownJoins.Where(entry => entry.Value.EntersMission).Take(1));
             foreach (var entry in refused)
                 joiners.Remove(entry.Key);
             removedEntrant = refused.Any(entry => entry.Value.EntersMission);

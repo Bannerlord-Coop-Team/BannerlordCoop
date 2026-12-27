@@ -326,7 +326,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
 
     /// <summary>
     /// #2987: the server can send a player into the same mission twice. When the first join runs out while the second still
-    /// counts, the player may be loading, so the battle waits for the second.
+    /// counts, the player may be loading, so the battle waits for the second. A late refusal of the first changes nothing.
     /// </summary>
     [Fact]
     [Trait("Requirement", "BR-003")]
@@ -347,6 +347,9 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         AssertMissionKeepsTheBattle(mapEventId);
 
         PassTime(JoinTimeout / 2);
+        AssertMissionKeepsTheBattle(mapEventId);
+
+        RefuseToOpen(Clients.ElementAt(1), mapEventId);
         AssertMissionKeepsTheBattle(mapEventId);
 
         PassTime(JoinTimeout / 2);
@@ -451,6 +454,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     {
         var mapEventId = SendBothPlayersIntoTheMission();
         var clients = Clients.ToArray();
+        PassTime(JoinTimeout / 2);
         var thirdPartyId = JoinBattleFromTheMenu(clients[2], "ctrl-C", mapEventId);
         AssertPlayersSentIn(3, () => RequestMissionStart(clients[2], mapEventId, thirdPartyId));
         RefuseToOpen(clients[0], mapEventId);
@@ -458,6 +462,9 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         RefuseToOpen(clients[2], mapEventId);
 
         RefuseToOpen(clients[1], mapEventId);
+        AssertMissionKeepsTheBattle(mapEventId);
+
+        PassTime(JoinTimeout / 2);
         AssertMissionKeepsTheBattle(mapEventId);
 
         RefuseToOpen(clients[1], mapEventId);
