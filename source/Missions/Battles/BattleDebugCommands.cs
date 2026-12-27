@@ -58,7 +58,7 @@ internal static class BattleDebugCommands
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
             var battle = Mission.Current?.GetMissionBehavior<CoopBattleController>();
-            if (battle?.Context?.ReinforcementFielder is not ReinforcementFielder fielder)
+            if (battle?.Context == null)
                 return Failed("No active co-op battle.");
 
             var session = battle.Session;
@@ -70,14 +70,19 @@ internal static class BattleDebugCommands
                     var origin = (CoopAgentOrigin)info.Agent.Origin;
                     return (origin.MapEventPartyId, origin.UniqueSeed, info.CurrentAuthority);
                 });
-            var supply = CoopTroopSupplierRegistry.GetSuppliers(session.InstanceId)
-                .SelectMany(supplier => supplier.GetSuppliedByParty().Select(row => (
+            var suppliers = CoopTroopSupplierRegistry.GetSuppliers(session.InstanceId);
+            var supply = suppliers
+                .SelectMany(supplier => supplier.GetCommittedSupplyByParty().Select(row => (
                     row.partyId,
-                    row.supplied,
+                    row.committed,
                     remaining: supplier.GetRemainingForParty(row.partyId),
                     ownParty: supplier.PlayerPartyId == row.partyId)));
 
-            var parties = SummarizeParties(session.OwnControllerId, supply, fielder.QueuedByParty(), live);
+            var queued = suppliers.SelectMany(supplier => supplier.GetPendingRecovery())
+                .GroupBy(origin => origin.MapEventPartyId)
+                .Select(party => (party.Key, party.Count()));
+
+            var parties = SummarizeParties(session.OwnControllerId, supply, queued, live);
             return Succeeded("LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new
             {
                 session.InstanceId,
@@ -89,7 +94,7 @@ internal static class BattleDebugCommands
 
         internal static IEnumerable<object> SummarizeParties(
             string supplierControllerId,
-            IEnumerable<(string partyId, int supplied, int remaining, bool ownParty)> supply,
+            IEnumerable<(string partyId, int committed, int remaining, bool ownParty)> supply,
             IEnumerable<(string PartyId, int Count)> queued,
             IEnumerable<(string partyId, int seed, string authority)> live)
         {
@@ -111,7 +116,7 @@ internal static class BattleDebugCommands
                     partyId,
                     supplierControllerId = hasSupply ? supplierControllerId : null,
                     ownParty = hasSupply ? local.ownParty : (bool?)null,
-                    supplied = hasSupply ? local.supplied : (int?)null,
+                    committed = hasSupply ? local.committed : (int?)null,
                     remaining = hasSupply ? local.remaining : (int?)null,
                     queued = queuedByParty[partyId].Sum(row => row.Count),
                     live = liveCount,

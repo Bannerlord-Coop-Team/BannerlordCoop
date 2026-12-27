@@ -78,16 +78,6 @@ public class ReinforcementFielder : IReinforcementFielder
     private bool checkedReturningReserve;
     private readonly (string PartyId, int Index)[] recoveryCursors = new (string, int)[2];
 
-#if DEBUG
-    // Inspect the actual queue, including a party that just left the supplier. Taking the reserve would drain it.
-    internal IEnumerable<(string PartyId, int Count)> QueuedByParty()
-    {
-        foreach (var side in recoveryParties)
-            foreach (var party in side)
-                yield return (party.PartyId, party.Origins.Count);
-    }
-#endif
-
     public ReinforcementFielder(
         IMessageBroker messageBroker,
         IObjectManager objectManager,
