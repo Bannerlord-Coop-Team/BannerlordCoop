@@ -300,6 +300,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<SiegeDefenderCommandAuthority>().As<ISiegeDefenderCommandAuthority>().InstancePerDependency();
         builder.RegisterType<AiSiegeTerminalPolicy>().As<IAiSiegeTerminalPolicy>().SingleInstance();
         builder.RegisterType<SiegeFinalizeTracker>().As<ISiegeFinalizeTracker>().InstancePerLifetimeScope();
+        builder.RegisterType<PlayerBattleOpener>().As<IPlayerBattleOpener>().InstancePerLifetimeScope();
         builder.RegisterType<PracticeBattleRegistry>().As<IPracticeBattleRegistry>().InstancePerLifetimeScope();
         builder.RegisterType<LiveModOptions>().As<ILiveModOptions>().InstancePerDependency();
         builder.RegisterType<FactionHostility>().As<IFactionHostility>().InstancePerDependency();
