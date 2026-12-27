@@ -4794,12 +4794,14 @@ public class VillageHostileActionTests : MapEventTestBase
     public void NavalRaid_PlayerNeverGetsIntoTheMission_GivesTheBattleBack()
     {
         var raid = CreateNavalRaid();
+        Server.Resolve<ServerBattleJoinHandler>().JoinReservationTimeout = TimeSpan.Zero;
 
         RequestRaidMission(raid);
         Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
         Assert.True(ServerBattleModeArbiter.IsMissionClaimed(raid.MapEventId));
         Server.NetworkSentMessages.Clear();
 
+        // The next tick drops the expired join.
         Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()), MapEventDisabledMethods);
 
         Assert.False(ServerBattleModeArbiter.IsClaimed(raid.MapEventId));
@@ -4817,6 +4819,7 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         var peer = Clients.First().NetPeer;
         var raid = CreateNavalRaid();
+        Server.Resolve<ServerBattleJoinHandler>().JoinReservationTimeout = TimeSpan.Zero;
         var playerManager = Server.Resolve<IPlayerManager>();
         var droppingPlayerManager = new Mock<IPlayerManager>();
         droppingPlayerManager.Setup(manager => manager.TryGetCurrentPlayer(peer, out It.Ref<Player>.IsAny))
@@ -4832,6 +4835,7 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
         Assert.False(playerManager.TryGetPlayer(peer, out _));
 
+        // The next tick drops the expired join.
         Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()), MapEventDisabledMethods);
 
         Assert.False(ServerBattleModeArbiter.IsClaimed(raid.MapEventId));
@@ -4855,7 +4859,9 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>());
         var accepted = Server.InternalMessages.GetMessages<BattleJoinAccepted>().Select(join => join.ReservationId).ToArray();
         Assert.Equal(2, accepted.Length);
-        Assert.Equal(accepted, Server.InternalMessages.GetMessages<BattleJoinCancelled>().Select(join => join.ReservationId));
+        Assert.Equal(accepted.OrderBy(id => id),
+            Server.InternalMessages.GetMessages<BattleJoinCancelled>().Select(join => join.ReservationId).OrderBy(id => id));
+        Assert.False(Server.Resolve<IBattleJoinLedger>().HasJoins(raid.MapEventId));
 
         replyFails = false;
         WoundPlayer("PlayerTwo");
@@ -6543,7 +6549,6 @@ public class VillageHostileActionTests : MapEventTestBase
             foreach (var party in mapEvent.InvolvedParties.Where(party => party.IsMobile))
                 party.MobileParty._isCurrentlyAtSea = true;
             Assert.True(MapEventHelper.IsNavalRaid(mapEvent));
-            Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero;
         });
         return raid;
     }
@@ -6584,7 +6589,8 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         Server.Resolve<BattleMissionStartHandler>().Dispose();
         return new BattleMissionStartHandler(Server.Resolve<IMessageBroker>(), Server.ObjectManager, playerManager, network,
-            new BattleMissionClaim(network), Server.Resolve<IMapEventLogger>(), Server.Resolve<IBattleMissionInitializerResolver>(),
+            new BattleMissionClaim(network), Server.Resolve<IBattleJoinReservations>(),
+            Server.Resolve<IMapEventLogger>(), Server.Resolve<IBattleMissionInitializerResolver>(),
             Server.Resolve<IBattleTroopReserveBuilder>(), Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
     }
 

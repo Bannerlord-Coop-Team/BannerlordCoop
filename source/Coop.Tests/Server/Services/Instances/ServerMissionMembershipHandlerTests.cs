@@ -158,16 +158,59 @@ public class ServerMissionMembershipHandlerTests
             if (message is NetworkMissionCredentialIssued)
                 throw new InvalidOperationException("send failed");
         };
-        MissionMemberEntered? entered = null;
-        messageBroker.Subscribe<MissionMemberEntered>(payload => entered = payload.What);
         using var handler = new ServerMissionMembershipHandler(
             messageBroker, new MissionManager(playerManager.Object), network, playerManager.Object, LandPolicy);
 
         messageBroker.Publish(peer, new NetworkMissionEntered("first", InstanceId, 0));
         DrainGameThread();
 
-        Assert.Equal("first", entered?.ControllerId);
-        Assert.Equal(InstanceId, entered?.InstanceId);
+        Assert.Single(network.GetPeerMessagesFromType<NetworkMissionCredentialIssued>(peer));
+        var entered = Assert.Single(messageBroker.Messages.GetMessages<MissionMemberEntered>());
+        Assert.Equal("first", entered.ControllerId);
+        Assert.Equal(InstanceId, entered.InstanceId);
+    }
+
+    // The player moves on to another mission, and one of the two they left behind can't be told.
+    [Fact]
+    public void MissionEntered_DepartureSendFails_StillTellsTheOthers()
+    {
+        const string previousInstanceId = "battle-0";
+        var peer = CreatePeer(new IPEndPoint(IPAddress.Loopback, 51019), 19);
+        var unreachable = CreatePeer(new IPEndPoint(IPAddress.Loopback, 51020), 20);
+        var teammate = CreatePeer(new IPEndPoint(IPAddress.Loopback, 51021), 21);
+        var messageBroker = new TestMessageBroker();
+        var missionManager = new Mock<IMissionManager>();
+        var playerManager = CreatePlayerManager(peer, "current");
+        var entry = new MissionEntryResult(
+            "current",
+            InstanceId,
+            MissionEntryStatus.Entered,
+            Guid.NewGuid(),
+            Array.Empty<(string, NetPeer, Guid)>(),
+            new[]
+            {
+                new MissionDeparture("current", previousInstanceId, new[] { ("unreachable", unreachable), ("teammate", teammate) }),
+            },
+            isFirstMember: true);
+        missionManager
+            .Setup(manager => manager.TryEnterMission(peer, "current", InstanceId, out entry))
+            .Returns(true);
+        var network = new TestNetwork();
+        network.OnMessageSent = (receiver, _) =>
+        {
+            if (receiver == unreachable)
+                throw new InvalidOperationException("send failed");
+        };
+        using var handler = new ServerMissionMembershipHandler(
+            messageBroker, missionManager.Object, network, playerManager.Object, LandPolicy);
+
+        messageBroker.Publish(peer, new NetworkMissionEntered("current", InstanceId, 0));
+        DrainGameThread();
+
+        Assert.Single(network.GetPeerMessagesFromType<MissionPeerLeft>(unreachable));
+        Assert.Single(network.GetPeerMessagesFromType<MissionPeerLeft>(teammate));
+        Assert.Equal(previousInstanceId, Assert.Single(messageBroker.Messages.GetMessages<MissionMemberDeparted>()).InstanceId);
+        Assert.Equal(InstanceId, Assert.Single(messageBroker.Messages.GetMessages<MissionMemberEntered>()).InstanceId);
     }
 
     [Fact]

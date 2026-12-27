@@ -407,8 +407,7 @@ public class BattleResultReadyTests : MissionTestEnvironment
 
         Server.Call(() =>
         {
-            var handler = Server.Resolve<ServerBattleCompletionHandler>();
-            handler.JoinReservationTimeout = TimeSpan.Zero;
+            Server.Resolve<ServerBattleJoinHandler>().JoinReservationTimeout = TimeSpan.Zero;
             Server.Resolve<IMessageBroker>().Publish(
                 this,
                 new BattleJoinAccepted(mapEventId, "stalled-joiner", Guid.NewGuid(), host.NetPeer, entersMission: true));
@@ -732,7 +731,7 @@ public class BattleResultReadyTests : MissionTestEnvironment
         Server.Call(() =>
         {
             if (reservationTimeout.HasValue)
-                Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = reservationTimeout.Value;
+                Server.Resolve<ServerBattleJoinHandler>().JoinReservationTimeout = reservationTimeout.Value;
             Server.Resolve<IMessageBroker>().Publish(
                 this,
                 new BattleJoinAccepted(mapEventId, PendingJoiner, reservationId, joiner.NetPeer, entersMission: true));

@@ -315,8 +315,11 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         Server.Call(() => Assert.Equal(40f, engine!.Hitpoints));
 
         // The server sent both players into the mission, so it isn't over until the defender is out too.
-        DepartBattle("attacker", battle.MapEventId, wasRetreat: true, isInstanceEmpty: true);
-        DepartBattle("defender", battle.MapEventId, wasRetreat: true, isInstanceEmpty: true);
+        var clients = Clients.ToArray();
+        EnterAndLeaveMission(clients[0], "attacker", battle.MapEventId);
+        Assert.True(ServerBattleModeArbiter.IsMissionClaimed(battle.MapEventId));
+        EnterAndLeaveMission(clients[1], "defender", battle.MapEventId);
+        Assert.False(ServerBattleModeArbiter.IsClaimed(battle.MapEventId));
         if (flipsToSiegeOutside)
         {
             foreach (var instance in Clients.Append(Server))
@@ -335,7 +338,6 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             Assert.Equal(40f, Assert.Single(start.AttackerEngines).Health);
             Assert.False(start.IsSallyOut);
         });
-        var clients = Clients.ToArray();
         foreach (var client in clients.Take(2))
         {
             var start = Assert.Single(client.InternalMessages.GetMessages<NetworkStartSiegeMission>());
@@ -343,6 +345,12 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         }
         Assert.Empty(clients[2].InternalMessages.GetMessages<NetworkStartSiegeMission>());
         Assert.Empty(clients[2].InternalMessages.GetMessages<NetworkStartAttackMission>());
+    }
+
+    private void EnterAndLeaveMission(EnvironmentInstance client, string controllerId, string mapEventId)
+    {
+        Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(controllerId, mapEventId, 0));
+        Server.SimulateMessage(client.NetPeer, new NetworkMissionLeft(controllerId, mapEventId));
     }
 
     private NetworkStartSiegeMission[] RequestSiegeMission(InteractionContext battle)

@@ -1,14 +1,10 @@
 ﻿using Common;
-using Common.Network;
 using Common.Tests.Utils;
 using Coop.Core.Server.Services.Instances;
-using Coop.Core.Server.Services.Instances.Handlers;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Start;
-using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
@@ -29,7 +25,7 @@ namespace Coop.Tests.Server.Services.Instances;
 /// A client that refuses to open a field battle tells the server, which releases that player's pending join so the
 /// battle's conclusion does not wait for the reservation to expire.
 /// </summary>
-public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
+public class ServerBattleJoinHandlerOpenRefusedTests : IDisposable
 {
     private const string MapEventId = "map-event-1";
     private const string HostControllerId = "host";
@@ -46,9 +42,9 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
     private readonly Mock<IBattleCompletionTracker> completionTracker = new();
     private readonly PlayerManager playerManager;
     private readonly MissionManager missionManager;
-    private readonly ServerBattleCompletionHandler handler;
+    private readonly BattleCompletionHandlers handlers;
 
-    public ServerBattleCompletionHandlerOpenRefusedTests()
+    public ServerBattleJoinHandlerOpenRefusedTests()
     {
         playerManager = new PlayerManager(
             Mock.Of<ILogger>(),
@@ -85,25 +81,14 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
                 return canConclude;
             });
 
-        handler = new ServerBattleCompletionHandler(
-            broker,
-            Mock.Of<INetwork>(),
-            missionManager,
-            new BattleJoinLedger(),
-            Mock.Of<IBattleMissionClaim>(),
-            Mock.Of<IObjectManager>(),
-            playerManager,
-            hostRegistry.Object,
-            completionTracker.Object,
-            Mock.Of<IBattleTroopReserveBuilder>(),
-            Mock.Of<IStalledMapEventResolver>(),
-            Mock.Of<IServerMapEventFinalizer>());
+        handlers = new BattleCompletionHandlers(broker, missionManager, playerManager, hostRegistry.Object,
+            completionTracker.Object);
 
         var hostPeer = RegisterPlayer(HostControllerId, port: 52200);
         Assert.True(missionManager.TryEnterMission(hostPeer, HostControllerId, MapEventId, out _));
     }
 
-    public void Dispose() => handler.Dispose();
+    public void Dispose() => handlers.Dispose();
 
     // The handler marshals its work onto the game thread, which this assembly's pump runs. A blocking no-op queued
     // behind that work returns once the work itself has run.

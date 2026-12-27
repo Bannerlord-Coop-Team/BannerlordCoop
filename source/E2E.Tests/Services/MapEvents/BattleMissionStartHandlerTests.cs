@@ -151,7 +151,8 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         });
 
         var handler = new BattleMissionStartHandler(broker, Server.ObjectManager, playerManager,
-            Server.Resolve<INetwork>(), Server.Resolve<IBattleMissionClaim>(), Server.Resolve<IMapEventLogger>(),
+            Server.Resolve<INetwork>(), Server.Resolve<IBattleMissionClaim>(), new BattleJoinReservations(broker),
+            Server.Resolve<IMapEventLogger>(),
             Server.Resolve<IBattleMissionInitializerResolver>(),
             reserveBuilder.Object, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
         handler.GetOrCreateMissionInitializerSnapshot(battle.MapEventId, () => new MissionInitializerRecord("e2e_land_battle"));

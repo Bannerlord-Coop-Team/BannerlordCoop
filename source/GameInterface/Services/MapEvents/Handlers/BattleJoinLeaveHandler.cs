@@ -52,6 +52,7 @@ internal class BattleJoinLeaveHandler : IHandler
     private readonly ISiegeMapEventLeaderReconciler siegeMapEventLeaderReconciler;
     private readonly ISiegeJoinMenuDeferralTracker siegeJoinMenuDeferralTracker;
     private readonly IBattleJoinRequestTracker joinRequests;
+    private readonly IBattleJoinReservations joinReservations;
     private readonly IMenuOptionsRefresher menuOptionsRefresher;
 
     public BattleJoinLeaveHandler(
@@ -65,6 +66,7 @@ internal class BattleJoinLeaveHandler : IHandler
         ISiegeMapEventLeaderReconciler siegeMapEventLeaderReconciler,
         ISiegeJoinMenuDeferralTracker siegeJoinMenuDeferralTracker,
         IBattleJoinRequestTracker joinRequests,
+        IBattleJoinReservations joinReservations,
         IMenuOptionsRefresher menuOptionsRefresher)
     {
         this.messageBroker = messageBroker;
@@ -77,6 +79,7 @@ internal class BattleJoinLeaveHandler : IHandler
         this.siegeMapEventLeaderReconciler = siegeMapEventLeaderReconciler;
         this.siegeJoinMenuDeferralTracker = siegeJoinMenuDeferralTracker;
         this.joinRequests = joinRequests;
+        this.joinReservations = joinReservations;
         this.menuOptionsRefresher = menuOptionsRefresher;
 
         messageBroker.Subscribe<NetworkAddInvolvedParties>(Handle_NetworkAddInvolvedParties);
@@ -284,8 +287,15 @@ internal class BattleJoinLeaveHandler : IHandler
 
         void JoinOnGameThread()
         {
-            var reservationId = Guid.NewGuid();
-            var reservedControllerId = ReserveJoin(requestingPeer, data.MapEventId, reservationId);
+            string reservedControllerId = null;
+            Guid reservationId = default;
+            if (playerManager.TryGetPlayer(requestingPeer, out var player))
+            {
+                reservedControllerId = player.ControllerId;
+                reservationId = joinReservations.Reserve(
+                    data.MapEventId, reservedControllerId, requestingPeer, entersMission: false);
+            }
+
             bool committed = false;
             bool joined = false;
             try
@@ -304,7 +314,7 @@ internal class BattleJoinLeaveHandler : IHandler
             finally
             {
                 if (!joined && reservedControllerId != null)
-                    PublishJoinCancelled(requestingPeer, data.MapEventId, reservedControllerId, reservationId);
+                    joinReservations.Cancel(data.MapEventId, reservedControllerId, reservationId);
                 if (committed) Reply(joined);
             }
         }
@@ -452,9 +462,7 @@ internal class BattleJoinLeaveHandler : IHandler
                     objectManager.TryGetId(mapEvent, out var mapEventId) &&
                     TryGetRequestingPlayer(requestingPeer, party, out var controllerId))
                 {
-                    messageBroker.Publish(
-                        requestingPeer,
-                        new BattleJoinCancelled(mapEventId, controllerId));
+                    joinReservations.Cancel(mapEventId, controllerId);
                 }
             },
             context: nameof(RemovePartyFromBattleAndBroadcast));
@@ -498,27 +506,6 @@ internal class BattleJoinLeaveHandler : IHandler
         }
 
         messageBroker.Publish(mobileParty, new PartyBehaviorChangeAttempted(mobileParty));
-    }
-
-    private string ReserveJoin(NetPeer requestingPeer, string mapEventId, Guid reservationId)
-    {
-        if (!playerManager.TryGetPlayer(requestingPeer, out var player))
-            return null;
-
-        messageBroker.Publish(this,
-            new BattleJoinAccepted(mapEventId, player.ControllerId, reservationId, requestingPeer, entersMission: false));
-        return player.ControllerId;
-    }
-
-    private void PublishJoinCancelled(
-        NetPeer requestingPeer,
-        string mapEventId,
-        string controllerId,
-        Guid reservationId)
-    {
-        messageBroker.Publish(
-            requestingPeer,
-            new BattleJoinCancelled(mapEventId, controllerId, reservationId));
     }
 
     private bool TryGetRequestingPlayer(

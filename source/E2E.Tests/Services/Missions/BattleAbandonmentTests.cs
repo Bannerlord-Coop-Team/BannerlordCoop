@@ -301,10 +301,12 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         Server.Call(() =>
         {
             var broker = Server.Resolve<IMessageBroker>();
+            broker.Publish(this, new CampaignTick());
             if (joinExpires)
-                broker.Publish(this, new CampaignTick());
-            else
-                broker.Publish(this, new PlayerDisconnected(Clients.ElementAt(1).NetPeer, default));
+                return;
+
+            Assert.True(ServerBattleModeArbiter.IsMissionClaimed(mapEventId), "a teammate with time left keeps the battle");
+            broker.Publish(this, new PlayerDisconnected(Clients.ElementAt(1).NetPeer, default));
         });
         Server.PumpGameThread();
 
@@ -772,24 +774,16 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         Assert.Contains(hostPartyMep, grantedParties);
     }
 
-    // ctrl-A opens the mission, the server accepts ctrl-B into it, and ctrl-A retreats before ctrl-B has loaded.
+    // The server sends ctrl-A and ctrl-B into the mission, and ctrl-A fights and retreats before ctrl-B has loaded.
     private string AbandonWhileTeammateLoads(TimeSpan? reservationTimeout = null)
     {
-        var (mapEventId, _) = SetupCoopBattle("ctrl-A", "ctrl-B");
-        var clients = Clients.ToArray();
-        EnterBattle(clients[0], mapEventId);
-        Server.Call(() =>
-        {
-            Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId));
-            Server.Resolve<IPlayerManager>().BindRegisteredPeer("ctrl-B", clients[1].NetPeer);
-            if (reservationTimeout.HasValue)
-                Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = reservationTimeout.Value;
-            Server.Resolve<IMessageBroker>().Publish(
-                this, new BattleJoinAccepted(mapEventId, "ctrl-B", Guid.NewGuid(), clients[1].NetPeer, entersMission: true));
-        });
-        Server.NetworkSentMessages.Clear();
-
-        DepartBattle("ctrl-A", mapEventId, wasRetreat: true, isInstanceEmpty: true);
+        if (reservationTimeout.HasValue)
+            Server.Resolve<ServerBattleJoinHandler>().JoinReservationTimeout = reservationTimeout.Value;
+        var mapEventId = SendBothPlayersIntoTheMission();
+        var first = Clients.First();
+        EnterBattle(first, mapEventId);
+        Server.SimulateMessage(first.NetPeer, new NetworkMissionEntered("ctrl-A", mapEventId, 0));
+        Server.SimulateMessage(first.NetPeer, new NetworkMissionLeft("ctrl-A", mapEventId));
         return mapEventId;
     }
 

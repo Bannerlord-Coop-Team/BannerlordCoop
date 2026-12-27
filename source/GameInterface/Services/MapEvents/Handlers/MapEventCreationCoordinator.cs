@@ -61,6 +61,7 @@ internal class MapEventCreationCoordinator : IHandler
     private readonly IPlayerManager playerManager;
     private readonly INetworkConfig configuration;
     private readonly IVillageHostileActionInterface villageHostileActionInterface;
+    private readonly IBattleJoinReservations joinReservations;
     private readonly ConcurrentDictionary<string, PendingRequest> pendingRequests = new ConcurrentDictionary<string, PendingRequest>();
 
     public MapEventCreationCoordinator(
@@ -69,7 +70,8 @@ internal class MapEventCreationCoordinator : IHandler
         IObjectManager objectManager,
         IPlayerManager playerManager,
         INetworkConfig configuration,
-        IVillageHostileActionInterface villageHostileActionInterface)
+        IVillageHostileActionInterface villageHostileActionInterface,
+        IBattleJoinReservations joinReservations)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -77,6 +79,7 @@ internal class MapEventCreationCoordinator : IHandler
         this.playerManager = playerManager;
         this.configuration = configuration;
         this.villageHostileActionInterface = villageHostileActionInterface;
+        this.joinReservations = joinReservations;
 
         Instance = this;
 
@@ -193,20 +196,14 @@ internal class MapEventCreationCoordinator : IHandler
             {
                 bool joined = false;
                 string reservedControllerId = null;
-                var reservationId = Guid.NewGuid();
+                Guid reservationId = default;
                 if (!string.IsNullOrEmpty(request.ExpectedMapEventId) &&
                     requestingPeer != null &&
                     playerManager.TryGetPlayer(requestingPeer, out var player))
                 {
                     reservedControllerId = player.ControllerId;
-                    messageBroker.Publish(
-                        this,
-                        new BattleJoinAccepted(
-                            request.ExpectedMapEventId,
-                            reservedControllerId,
-                            reservationId,
-                            requestingPeer,
-                            entersMission: false));
+                    reservationId = joinReservations.Reserve(
+                        request.ExpectedMapEventId, reservedControllerId, requestingPeer, entersMission: false);
                 }
 
                 try
@@ -216,14 +213,7 @@ internal class MapEventCreationCoordinator : IHandler
                 finally
                 {
                     if (!joined && reservedControllerId != null)
-                    {
-                        messageBroker.Publish(
-                            requestingPeer,
-                            new BattleJoinCancelled(
-                                request.ExpectedMapEventId,
-                                reservedControllerId,
-                                reservationId));
-                    }
+                        joinReservations.Cancel(request.ExpectedMapEventId, reservedControllerId, reservationId);
                 }
             },
             blocking: true,

@@ -219,10 +219,14 @@ public class ServerMissionMembershipHandler : IHandler
         bool leaves = wasRetreat || retentionPolicy.DisconnectWithdraws(departure.InstanceId);
         foreach (var (_, otherPeer) in departure.RemainingMembers)
         {
-            if (leaves)
-                network.Send(otherPeer, new MissionPeerLeft(departure.ControllerId, departure.InstanceId));
-            else
-                network.Send(otherPeer, new MissionPeerDisconnected(departure.ControllerId, departure.InstanceId));
+            // Each on its own, so a failed send doesn't keep the other members or the server's own handlers from hearing it.
+            GameThread.RunSafe(() =>
+            {
+                if (leaves)
+                    network.Send(otherPeer, new MissionPeerLeft(departure.ControllerId, departure.InstanceId));
+                else
+                    network.Send(otherPeer, new MissionPeerDisconnected(departure.ControllerId, departure.InstanceId));
+            }, context: $"Tell a member of {departure.InstanceId} that {departure.ControllerId} left");
         }
 
         messageBroker.Publish(this, new MissionMemberDeparted(

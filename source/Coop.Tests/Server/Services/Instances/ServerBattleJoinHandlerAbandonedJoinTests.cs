@@ -1,15 +1,11 @@
 ﻿using Common;
 using Coop.Api.Messaging;
-using Common.Network;
 using Common.Tests.Utils;
 using Coop.Core.Server.Services.Instances;
-using Coop.Core.Server.Services.Instances.Handlers;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Start;
-using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
@@ -28,7 +24,7 @@ using Xunit;
 namespace Coop.Tests.Server.Services.Instances;
 
 /// <summary>An emptied battle with an accepted join still pending waits for that join to enter, cancel, refuse or expire.</summary>
-public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
+public class ServerBattleJoinHandlerAbandonedJoinTests : IDisposable
 {
     private const string MapEventId = "map-event-abandoned";
     private const string HostControllerId = "host";
@@ -43,13 +39,14 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
     private readonly TestMessageBroker broker = new();
     private readonly Mock<IBattleHostRegistry> hostRegistry = new();
     private readonly Mock<IBattleCompletionTracker> completionTracker = new();
+    private readonly Mock<IBattleMissionClaim> missionClaim = new();
     private readonly PlayerManager playerManager;
     private readonly MissionManager missionManager;
-    private readonly ServerBattleCompletionHandler handler;
+    private readonly BattleCompletionHandlers handlers;
     private readonly NetPeer hostPeer;
 
     /// <summary>Puts the host in the battle with its result already reported, so emptying it concludes it.</summary>
-    public ServerBattleCompletionHandlerAbandonedJoinTests()
+    public ServerBattleJoinHandlerAbandonedJoinTests()
     {
         playerManager = new PlayerManager(
             Mock.Of<ILogger>(),
@@ -74,32 +71,32 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
                 out abandonedMemberCount))
             .Returns(true);
 
-        handler = new ServerBattleCompletionHandler(
-            broker,
-            Mock.Of<INetwork>(),
-            missionManager,
-            new BattleJoinLedger(),
-            Mock.Of<IBattleMissionClaim>(),
-            Mock.Of<IObjectManager>(),
-            playerManager,
-            hostRegistry.Object,
-            completionTracker.Object,
-            Mock.Of<IBattleTroopReserveBuilder>(),
-            Mock.Of<IStalledMapEventResolver>(),
-            Mock.Of<IServerMapEventFinalizer>());
+        handlers = new BattleCompletionHandlers(broker, missionManager, playerManager, hostRegistry.Object,
+            completionTracker.Object, missionClaim: missionClaim.Object);
 
         hostPeer = RegisterPlayer(HostControllerId, port: 52300);
         Assert.True(missionManager.TryEnterMission(hostPeer, HostControllerId, MapEventId, out _));
     }
 
     /// <summary>Unsubscribes the handler under test.</summary>
-    public void Dispose() => handler.Dispose();
+    public void Dispose() => handlers.Dispose();
 
     [Fact]
     public void HostLeavingWithoutAPendingJoin_ConcludesTheBattle()
     {
         HostLeaves();
 
+        Assert.Single(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
+    }
+
+    [Fact]
+    public void ClaimThatCannotBeGivenBack_StillConcludesTheBattle()
+    {
+        missionClaim.Setup(claim => claim.Release(MapEventId)).Throws<InvalidOperationException>();
+
+        HostLeaves();
+
+        missionClaim.Verify(claim => claim.Release(MapEventId), Times.Once);
         Assert.Single(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
     }
 
@@ -141,7 +138,7 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
     [Fact]
     public void ExpiredJoin_ConcludesTheHeldBattle()
     {
-        handler.JoinReservationTimeout = TimeSpan.Zero;
+        handlers.Joins.JoinReservationTimeout = TimeSpan.Zero;
         Reserve(RegisterPlayer(JoinerControllerId, port: 52304), out _);
         HostLeaves();
         Assert.Empty(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());

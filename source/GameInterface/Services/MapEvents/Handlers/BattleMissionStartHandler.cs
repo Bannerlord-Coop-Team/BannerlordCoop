@@ -52,6 +52,7 @@ internal class BattleMissionStartHandler : IHandler
     private readonly IPlayerManager playerManager;
     private readonly INetwork network;
     private readonly IBattleMissionClaim missionClaim;
+    private readonly IBattleJoinReservations joinReservations;
     private readonly IMapEventLogger mapEventLogger;
     private readonly IBattleMissionInitializerResolver missionInitializerResolver;
     private readonly IBattleTroopReserveBuilder reserveBuilder;
@@ -77,6 +78,7 @@ internal class BattleMissionStartHandler : IHandler
         IPlayerManager playerManager,
         INetwork network,
         IBattleMissionClaim missionClaim,
+        IBattleJoinReservations joinReservations,
         IMapEventLogger mapEventLogger,
         IBattleMissionInitializerResolver missionInitializerResolver,
         IBattleTroopReserveBuilder reserveBuilder,
@@ -89,6 +91,7 @@ internal class BattleMissionStartHandler : IHandler
         this.playerManager = playerManager;
         this.network = network;
         this.missionClaim = missionClaim;
+        this.joinReservations = joinReservations;
         this.mapEventLogger = mapEventLogger;
         this.missionInitializerResolver = missionInitializerResolver;
         this.reserveBuilder = reserveBuilder;
@@ -334,10 +337,7 @@ internal class BattleMissionStartHandler : IHandler
                     missionClaim.Release(payload.What.MapEventId);
 
                 foreach (var unsentStart in unsentStarts)
-                {
-                    messageBroker.Publish(this,
-                        new BattleJoinCancelled(payload.What.MapEventId, unsentStart.Key, unsentStart.Value));
-                }
+                    joinReservations.Cancel(payload.What.MapEventId, unsentStart.Key, unsentStart.Value);
 
                 if (!startAccepted)
                     network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
@@ -452,12 +452,8 @@ internal class BattleMissionStartHandler : IHandler
 
     private void ReserveMissionEntry(string mapEventId, string controllerId, NetPeer peer, Dictionary<string, Guid> unsentStarts)
     {
-        if (unsentStarts.ContainsKey(controllerId))
-            return;
-
-        var reservationId = Guid.NewGuid();
-        unsentStarts.Add(controllerId, reservationId);
-        messageBroker.Publish(this, new BattleJoinAccepted(mapEventId, controllerId, reservationId, peer, entersMission: true));
+        if (!unsentStarts.ContainsKey(controllerId))
+            unsentStarts.Add(controllerId, joinReservations.Reserve(mapEventId, controllerId, peer, entersMission: true));
     }
 
     private void SendMissionStart(IReadOnlyList<MissionParticipant> participants, IMessage message,
@@ -561,7 +557,7 @@ internal class BattleMissionStartHandler : IHandler
 
             bool leaveSiege = mapEvent.IsSiegeAssault && mobileParty.Party.Side == BattleSideEnum.Attacker;
             mobileParty.Party.MapEventSide = null;
-            messageBroker.Publish(this, new BattleJoinCancelled(mapEventId, player.ControllerId));
+            joinReservations.Cancel(mapEventId, player.ControllerId);
 
             if (mapEvent.IsFinalized)
                 return false;

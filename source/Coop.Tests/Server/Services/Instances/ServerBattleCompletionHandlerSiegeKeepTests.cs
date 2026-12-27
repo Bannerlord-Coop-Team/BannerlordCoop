@@ -1,13 +1,9 @@
 ﻿using Common;
-using Common.Network;
 using Common.Tests.Utils;
 using Common.Util;
 using Coop.Core.Server.Services.Instances;
-using Coop.Core.Server.Services.Instances.Handlers;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
-using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
@@ -48,7 +44,7 @@ public class ServerBattleCompletionHandlerSiegeKeepTests : IDisposable
     private readonly Mock<IPlayerManager> playerManager = new();
     private readonly Mock<IBattleHostRegistry> hostRegistry = new();
     private readonly MissionManager missionManager;
-    private readonly ServerBattleCompletionHandler handler;
+    private readonly BattleCompletionHandlers handlers;
     private readonly NetPeer peer;
 
     public ServerBattleCompletionHandlerSiegeKeepTests()
@@ -63,22 +59,11 @@ public class ServerBattleCompletionHandlerSiegeKeepTests : IDisposable
         hostRegistry.Setup(registry => registry.TryGet(MapEventId, out assignment)).Returns(true);
 
         missionManager = new MissionManager(playerManager.Object);
-        handler = new ServerBattleCompletionHandler(
-            broker,
-            Mock.Of<INetwork>(),
-            missionManager,
-            new BattleJoinLedger(),
-            Mock.Of<IBattleMissionClaim>(),
-            objectManager.Object,
-            playerManager.Object,
-            hostRegistry.Object,
-            new BattleCompletionTracker(),
-            Mock.Of<IBattleTroopReserveBuilder>(),
-            Mock.Of<IStalledMapEventResolver>(),
-            Mock.Of<IServerMapEventFinalizer>());
+        handlers = new BattleCompletionHandlers(broker, missionManager, playerManager.Object, hostRegistry.Object,
+            new BattleCompletionTracker(), objectManager.Object);
     }
 
-    public void Dispose() => handler.Dispose();
+    public void Dispose() => handlers.Dispose();
 
     [Fact]
     public void WallsPullBack_OpensTheKeepAndTheKeepConcludesOnItsOwnResult()
@@ -142,7 +127,7 @@ public class ServerBattleCompletionHandlerSiegeKeepTests : IDisposable
     {
         var settlement = GiveTheMapEventSiegeAssaultWalls();
         Assert.True(missionManager.TryEnterMission(peer, HostControllerId, MapEventId, out _));
-        handler.ConclusionRetryDelay = TimeSpan.Zero;
+        handlers.Completion.ConclusionRetryDelay = TimeSpan.Zero;
 
         broker.Publish(peer, new NetworkBattleResultReady(MapEventId, BattleState.DefenderPullBack, 1));
         Drain();
