@@ -854,8 +854,8 @@ internal class InteractionPatches
             return;
         }
 
-        // After a war, peace or clan change the game runs this check for every attacker, on clients too. A practice
-        // battle's sides aren't at war, so its AI parties would fail it and be thrown out.
+        // After a war, peace or clan change the server runs this check for every attacker. A practice battle's sides
+        // aren't at war, so its AI parties would fail it and be thrown out.
         if (party?.MapEvent == __instance && PracticeBattles.IsPractice(__instance))
         {
             __result = true;

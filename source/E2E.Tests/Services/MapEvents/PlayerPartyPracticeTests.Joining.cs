@@ -80,9 +80,19 @@ public partial class PlayerPartyPracticeTests
         Assert.Equal(1, CountReinforcementScans(ordinaryId));
     }
 
-    // The game checks each battle again after a war, peace or clan change, and throws out attackers not at war with the defenders.
-    [Fact]
-    public void AttachedAiParty_StaysInPracticeBattleWhenTheGameChecksItAgain_ButLeavesOrdinaryBattleWithoutAWar()
+    public enum DiplomaticChange
+    {
+        WarWithAnOutsider,
+        PeaceWithAnOutsider,
+        WarBetweenTheSides,
+    }
+
+    // After a war or peace the server checks the battles again and throws out attackers not at war with the defenders.
+    [Theory]
+    [InlineData(DiplomaticChange.WarWithAnOutsider)]
+    [InlineData(DiplomaticChange.PeaceWithAnOutsider)]
+    [InlineData(DiplomaticChange.WarBetweenTheSides)]
+    public void DiplomaticChange_LeavesARunningPracticeBattleAlone_ButTakesAnAiPartyOutOfAnOrdinaryBattleWithoutAWar(DiplomaticChange change)
     {
         var practicePlayers = CreateBattlePlayers("Practice");
         var ordinaryPlayers = CreateBattlePlayers("Ordinary");
@@ -90,27 +100,29 @@ public partial class PlayerPartyPracticeTests
         var ordinaryFollowerId = AttachAiFollower(ordinaryPlayers.InitiatorId);
         var practiceId = StartPracticeBattle(practicePlayers);
         var ordinaryId = StartOrdinaryBattle(ordinaryPlayers);
-
-        foreach (var client in Clients)
-        {
-            client.Call(() =>
-            {
-                Assert.True(PassesAttackerCheck(client, practiceId, practiceFollowerId));
-                Assert.False(PassesAttackerCheck(client, ordinaryId, ordinaryFollowerId));
-            });
-        }
+        var outsiderClanId = TestEnvironment.CreateRegisteredObject<Clan>();
 
         Server.Call(() =>
         {
-            var practiceFollower = Server.GetRegisteredObject<MobileParty>(practiceFollowerId);
-            var ordinaryFollower = Server.GetRegisteredObject<MobileParty>(ordinaryFollowerId);
-            var diplomacy = new PartyDiplomaticHandlerCampaignBehavior();
-            diplomacy.CheckMapEvents(practiceFollower.MapFaction);
-            diplomacy.CheckMapEvents(ordinaryFollower.MapFaction);
+            var attackers = Server.GetRegisteredObject<MobileParty>(practicePlayers.InitiatorId).MapFaction;
+            var defenders = Server.GetRegisteredObject<MobileParty>(practicePlayers.ResponderId).MapFaction;
+            var outsiders = Server.GetRegisteredObject<Clan>(outsiderClanId);
+            if (change == DiplomaticChange.PeaceWithAnOutsider) VillageHostileFactionStanceHelper.ApplyWarStance(attackers, outsiders);
+            new PartyDiplomaticHandlerCampaignBehavior().RegisterEvents();
 
-            Assert.Same(Server.GetRegisteredObject<MapEvent>(practiceId), practiceFollower.MapEvent);
-            Assert.Null(ordinaryFollower.MapEvent);
+            if (change == DiplomaticChange.PeaceWithAnOutsider)
+                FactionManager.SetNeutral(attackers, outsiders);
+            else
+                VillageHostileFactionStanceHelper.ApplyWarStance(attackers, change == DiplomaticChange.WarBetweenTheSides ? defenders : outsiders);
+            VillageHostileFactionStanceHelper.ApplyWarStance(
+                Server.GetRegisteredObject<MobileParty>(ordinaryPlayers.InitiatorId).MapFaction, outsiders);
         }, JoinDisabledMethods);
+        TestEnvironment.PumpAndFlush();
+
+        AssertOnSide(practiceId, BattleSideEnum.Attacker, practicePlayers.InitiatorId, practiceFollowerId);
+        AssertOnSide(practiceId, BattleSideEnum.Defender, practicePlayers.ResponderId);
+        Assert.True(IsPracticeBattle(Server, practiceId));
+        AssertOutsideBattle(ordinaryId, ordinaryFollowerId);
     }
 
     // The feature sets no player limit of its own.
@@ -399,10 +411,6 @@ public partial class PlayerPartyPracticeTests
 
         AssertOnSide(mapEventId, BattleSideEnum.Attacker, initiatorId);
     }
-
-    private static bool PassesAttackerCheck(EnvironmentInstance instance, string mapEventId, string partyId)
-        => instance.GetRegisteredObject<MapEvent>(mapEventId)
-            .CanPartyJoinBattle(instance.GetRegisteredObject<MobileParty>(partyId).Party, BattleSideEnum.Attacker);
 
     private int CountReinforcementScans(string mapEventId)
     {
