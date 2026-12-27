@@ -401,6 +401,39 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         AssertMapEventPersistsUnresolved(mapEventId);
     }
 
+    /// <summary>#2987: a peace takes the teammate out of the battle while they load. When they still get into the mission, the
+    /// battle stays free for the others.</summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    [Trait("Requirement", "BR-017")]
+    public void TeammateEntersAfterAPeaceTookThemOut_LeavesTheBattleFree()
+    {
+        var mapEventId = SendBothPlayersIntoTheMission();
+        var clients = Clients.ToArray();
+        var thirdPartyId = JoinBattleFromTheMenu(clients[2], "ctrl-C", mapEventId);
+        AssertPlayersSentIn(3, () => RequestMissionStart(clients[2], mapEventId, thirdPartyId));
+        RefuseToOpen(clients[0], mapEventId);
+        RefuseToOpen(clients[0], mapEventId);
+        RefuseToOpen(clients[1], mapEventId);
+        RefuseToOpen(clients[1], mapEventId);
+        AssertMissionKeepsTheBattle(mapEventId);
+
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(thirdPartyId).Party;
+            var battle = party.MapEvent;
+            party.MapEventSide = null;
+            Server.Resolve<IMessageBroker>().Publish(this, new PartyLeftBattleByDiplomacy(battle, party));
+        }, MapEventDisabledMethods);
+        Server.PumpGameThread();
+        AssertBattleInstanceDestroyed(mapEventId);
+
+        Server.SimulateMessage(clients[2].NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
+        Assert.True(Server.Resolve<IMissionManager>().TryGetControllers(mapEventId, out var members));
+        Assert.Contains("ctrl-C", members);
+        AssertBattleInstanceDestroyed(mapEventId);
+    }
+
     /// <summary>#2987: a player simulation started after the join expired keeps the battle, also when the teammate still gets
     /// into the mission and leaves it again.</summary>
     [Fact]

@@ -24,6 +24,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 
 namespace Coop.Core.Server.Services.Instances.Handlers;
@@ -442,8 +443,8 @@ public class ServerBattleCompletionHandler : IHandler
         RunSerialized(() =>
         {
             // Towns and tournaments are instances too, but have no battle to claim or finalize.
-            bool isBattle = objectManager.TryGetObject<MapEvent>(entry.InstanceId, out _);
-            if (isBattle)
+            bool isBattle = objectManager.TryGetObject<MapEvent>(entry.InstanceId, out var mapEvent);
+            if (isBattle && IsInBattle(entry.ControllerId, mapEvent))
                 missionClaim.ClaimForEntrant(entry.InstanceId, entry.ControllerId);
             // Only battles get a refused finalize; nothing would clear a non-battle instance's start once it ends.
             long? missionStartedAt = entry.IsFirstMember && isBattle
@@ -457,6 +458,12 @@ public class ServerBattleCompletionHandler : IHandler
             // Keep campaign objects alive until the entrant's loaded mission reports its own result.
         });
     }
+
+    // War or peace can take a player's party out of the battle while they still load. Then the battle isn't theirs to lock.
+    private bool IsInBattle(string controllerId, MapEvent mapEvent) =>
+        playerManager.TryGetPlayer(controllerId, out var player) &&
+        objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party) &&
+        party.MapEvent == mapEvent;
 
     private void Handle_PlayerDisconnected(MessagePayload<PlayerDisconnected> payload)
     {
