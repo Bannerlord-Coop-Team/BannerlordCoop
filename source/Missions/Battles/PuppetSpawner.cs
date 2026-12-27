@@ -40,6 +40,9 @@ public interface IPuppetSpawner : IDisposable
     /// [Game thread] Buffered spawn records not waiting for a render slot; before the local commit this includes deployment setup.
     /// </summary>
     int StalledPuppetCount { get; }
+
+    /// <summary>[Game thread] Replays waiting for registration and any deaths that arrived first.</summary>
+    IReadOnlyList<(BattleAgentSpawnData Spawn, bool Dead)> GetPendingTroops();
 }
 
 /// <inheritdoc cref="IPuppetSpawner"/>
@@ -302,6 +305,15 @@ public class PuppetSpawner : IPuppetSpawner
         }
     }
 
+    public IReadOnlyList<(BattleAgentSpawnData Spawn, bool Dead)> GetPendingTroops()
+    {
+        lock (pendingPuppetLock)
+        {
+            if (pendingPuppets.Count == 0) return Array.Empty<(BattleAgentSpawnData, bool)>();
+            return pendingPuppets.Select(data => (data, puppetDeathApplier?.HasDeath(data.AgentId) == true)).ToList();
+        }
+    }
+
     public int StalledPuppetCount
     {
         get { lock (pendingPuppetLock) return pendingPuppets.Count(data => !waitingForRenderSlot.Contains(data.AgentId)); }
@@ -425,6 +437,7 @@ public class PuppetSpawner : IPuppetSpawner
         // A death already received for this agent drops its record here, before it can wait on a render slot.
         if (puppetDeathApplier?.TryConsumeUnregisteredDeath(data.AgentId) == true)
         {
+            casualties.RecordRemoval(data.MapEventPartyId, data.TroopSeed);
             DiscardPendingFormations(data.AgentId);
             return true;
         }

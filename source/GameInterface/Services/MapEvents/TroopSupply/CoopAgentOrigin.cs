@@ -23,8 +23,7 @@ public class CoopAgentOrigin : IAgentOriginBase
     private readonly CharacterObject _troop;
     private readonly PartyBase _party;
     private readonly UniqueTroopDescriptor _descriptor;
-    // The CoopTroopSupplier this origin was supplied from, or null for origins built outside a supplier
-    // (puppets — PuppetSpawner / ReinforcementFielder): those are counted on their owner's client, never here.
+    // Puppet origins have no local supplier. Their owner's client counts them.
     private readonly CoopTroopSupplier _supplier;
     // Crew of an AI hull: IsUnderPlayersCommand and IsInSameArmyAsPlayer read false, so Mission.GetAgentTeam keeps it off PlayerTeam.
     private bool forceIndependentTeam;
@@ -136,6 +135,8 @@ public class CoopAgentOrigin : IAgentOriginBase
             return result;
         }
     }
+
+    internal void CompleteRecovery() => _supplier?.CompleteRecovery(this);
 
     // [BR-073] Removal reports feed the supplier's NumRemovedTroops — the engine's ONLY casualty input for
     // reinforcements (NumberOfActiveTroops = _numSpawnedTroops - supplier.NumRemovedTroops, and

@@ -186,7 +186,7 @@ E2E.Tests.Services.MapEvents.MapEventEnvironmentTests	1.06
 E2E.Tests.Services.MapEvents.MapEventFixtureRecoveryTests	0.84
 E2E.Tests.Services.MapEvents.MapEventLifetimeTests	1.10
 E2E.Tests.Services.MapEvents.MapEventLoadCleanerTests	0.98
-E2E.Tests.Services.MapEvents.MapEventPeaceTests	1.01
+E2E.Tests.Services.MapEvents.MapEventDiplomacyTests	1.01
 E2E.Tests.Services.MapEvents.MapEventResultCaptureTests	1.14
 E2E.Tests.Services.MapEvents.MapEventResultCommitTests	0.56
 E2E.Tests.Services.MapEvents.MapEventRobustnessPatchesTests	0.91

@@ -42,6 +42,6 @@ public class BattleTroopWithdrawalTests
         Assert.False(second);
         Assert.Equal(new[] { "record", "deregister" }, steps);
         lifecycle.Verify(l => l.RecordWithdrawnHealth(It.IsAny<Agent>()), Times.Once);
-        casualties.Verify(c => c.Forget(agentId), Times.Once);
+        casualties.Verify(c => c.RecordRemoval(agentId), Times.Once);
     }
 }

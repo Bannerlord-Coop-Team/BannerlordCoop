@@ -1,4 +1,4 @@
-using Missions.Battles;
+﻿using Missions.Battles;
 using System;
 using Xunit;
 
@@ -44,16 +44,16 @@ public class CasualtyAttributionMapTests
     }
 
     [Fact]
-    public void Forget_RemovesTheAttribution()
+    public void RecordRemoval_ExcludesTheTroopAfterRemovingTheAttribution()
     {
         var agentId = Guid.NewGuid();
         map.Record(agentId, "party1", 1, "char1");
 
-        map.Forget(agentId);
+        map.RecordRemoval(agentId);
 
         Assert.Null(map.GetOrDefault(agentId).MapEventPartyId);
 
-        // Forgetting an unknown/already-forgotten agent is a no-op, not a throw (death + despawn can both forget).
-        map.Forget(agentId);
+        Assert.True(map.WasRemoved("party1", 1));
+        map.RecordRemoval(agentId);
     }
 }
