@@ -2,6 +2,7 @@
 using Common.Network;
 using Common.Util;
 using Coop.Api.Messaging;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Encounters;
@@ -323,9 +324,51 @@ public class BattleModeExclusionTests : MapEventTestBase
         });
     }
 
+    /// <summary>A winner who waits for the loot sends the troops after enemies who got away. No fight starts if that simulation
+    /// ends right behind its accept, so the win must stay.</summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    public void SendTroops_ThatEndsRightBehindItsAccept_KeepsAWaitingWinnersWin()
+    {
+        var context = CreateServerMapEvent();
+        var client = Clients.First();
+        var broker = client.Resolve<IMessageBroker>();
+        SeatPlayer(client, "1", context.AttackerPartyId, context.MapEventId, BattleSideEnum.Attacker);
+        WinMissionAndWaitForServer(client, context.MapEventId, BattleSideEnum.Attacker);
+
+        client.Call(() =>
+        {
+            var encounter = PlayerEncounter.Current;
+            var win = encounter._campaignBattleResult;
+            UseBattleStartCoordinatorOf(client);
+            bool answered = false;
+            AnswerNextRequest(client, requestId =>
+            {
+                answered = true;
+                broker.Publish(Server.NetPeer, new NetworkBattleStartReply(requestId, true));
+                broker.Publish(Server.NetPeer, new NetworkBattleSimulationCancelled(context.MapEventId));
+            });
+
+            new EncounterGameMenuBehavior().game_menu_encounter_order_attack_on_consequence(
+                new MenuCallbackArgs((MenuContext)null!, null));
+
+            Assert.True(answered);
+            Assert.Null(encounter.BattleSimulation);
+            Assert.Same(win, encounter._campaignBattleResult);
+            Assert.Equal(PlayerEncounterState.ApplyResults, encounter.EncounterState);
+            Assert.Equal(BattleState.AttackerVictory, encounter._mapEvent.BattleState);
+        }, MapEventDisabledMethods);
+    }
+
+    private bool RequestSimulation(EnvironmentInstance client, string mapEventId, Action<string> answer)
+    {
+        AnswerNextRequest(client, answer);
+        return client.Resolve<BattleStartCoordinator>().RequestBlocking(BattleStartMode.Simulation, mapEventId, "party");
+    }
+
     // The real server doesn't hear the request. The network thread hands the test's answer over while the game thread is busy,
     // as it is when it opens a window.
-    private bool RequestSimulation(EnvironmentInstance client, string mapEventId, Action<string> answer)
+    private void AnswerNextRequest(EnvironmentInstance client, Action<string> answer)
     {
         Server.Resolve<TestNetworkRouter>().PauseLink(client.NetPeer, Server.NetPeer);
         GameThread.EnqueueSafe(() =>
@@ -335,7 +378,6 @@ public class BattleModeExclusionTests : MapEventTestBase
             networkThread.Start();
             networkThread.Join();
         });
-        return client.Resolve<BattleStartCoordinator>().RequestBlocking(BattleStartMode.Simulation, mapEventId, "party");
     }
 
     // A connection the player has replaced no longer speaks for them, as for a mission start.

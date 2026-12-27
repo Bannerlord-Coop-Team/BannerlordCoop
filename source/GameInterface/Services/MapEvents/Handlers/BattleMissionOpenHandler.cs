@@ -155,6 +155,14 @@ internal class BattleMissionOpenHandler : IHandler
             return false;
         }
 
+        // Before the open, because that drops a win this player waits with, and the battle would look unfinished again.
+        if (message.IsHideout &&
+            (battle.EventType != MapEvent.BattleTypes.Hideout || battle.IsFinalized || battle.BattleState != BattleState.None))
+        {
+            Logger.Information("Not opening the hideout mission of {MapEventId}: the raid is over", message.MapEventId);
+            return false;
+        }
+
         var navalLauncher = battle.IsNavalMapEvent ? getNavalLauncher?.Invoke() : null;
         if (battle.IsNavalMapEvent && navalLauncher == null)
         {
@@ -164,7 +172,7 @@ internal class BattleMissionOpenHandler : IHandler
 
         LogAttackMissionLifecycle("opening", sequence, message.MapEventId);
         var mission = OpenMission(nameof(NetworkStartAttackMission), message.MapEventId, message.ReservationId, battle,
-            () => LaunchAttackMission(message, battle, navalLauncher));
+            () => LaunchAttackMission(message, navalLauncher));
         if (mission == null)
             return false;
 
@@ -183,18 +191,10 @@ internal class BattleMissionOpenHandler : IHandler
     // Coop opens a custom battle mission (per-client troop suppliers) instead of the native one. There is deliberately no
     // native fallback: BattleMissionEntryPatch couldn't attach the lifecycle that owns EndBattle, while the already-engaged
     // spawn patches could corrupt native setup.
-    private Mission LaunchAttackMission(NetworkStartAttackMission message, MapEvent battle, ICoopNavalBattleLauncher navalLauncher)
+    private Mission LaunchAttackMission(NetworkStartAttackMission message, ICoopNavalBattleLauncher navalLauncher)
     {
         if (message.IsHideout)
-        {
-            if (battle.EventType != MapEvent.BattleTypes.Hideout || battle.IsFinalized || battle.BattleState != BattleState.None)
-            {
-                Logger.Information("Not opening the hideout mission of {MapEventId}: the raid is over", message.MapEventId);
-                return null;
-            }
             return getHideoutLauncher?.Invoke()?.OpenCoopHideoutMission(message.MissionInitializer, message.IsDirectAssault);
-        }
-
         if (navalLauncher != null)
             return navalLauncher.OpenCoopNavalBattle(message.MissionInitializer);
         return getFieldLauncher?.Invoke()?.OpenCoopFieldBattle(message.MissionInitializer);
@@ -301,7 +301,7 @@ internal class BattleMissionOpenHandler : IHandler
             messageBroker.Publish(this, new BattleMissionOpening(reservationId));
             mission = launch();
             if (mission == null)
-                Logger.Warning("[BattleSync] {Message} opened no mission for map event {MapEventId}: its launcher is missing or refused, or the raid is over", messageName, mapEventId);
+                Logger.Warning("[BattleSync] {Message} opened no mission for map event {MapEventId}: its launcher is missing or refused", messageName, mapEventId);
             return mission;
         }
         finally

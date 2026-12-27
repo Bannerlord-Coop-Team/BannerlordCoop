@@ -459,6 +459,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         ledger.RemoveParty(mapEventId, previousPartyId);
         builtParties.Remove(previousPartyId);
         builtParties.Add(partyId);
+        if (incompleteParties.Remove(previousPartyId)) incompleteParties.Add(partyId);
         return true;
     }
 

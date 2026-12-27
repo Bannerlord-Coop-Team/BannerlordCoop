@@ -82,10 +82,21 @@ internal class MapEventHandler : IHandler
         var sender = payload.Who as NetPeer;
         GameThread.Run(() =>
         {
-            // Every report on a battle that already has its result gets the same answer, so the sender only counts before.
-            bool isUndecided = objectManager.TryGetObject<MapEvent>(report.MapEventId, out var mapEvent) &&
-                mapEvent.BattleState == BattleState.None;
-            if (isUndecided && !CanReport(report.MapEventId, report.BattleState, sender))
+            bool isRefused;
+            try
+            {
+                // Every report on a battle that already has its result gets the same answer, so the sender only counts before.
+                isRefused = objectManager.TryGetObject<MapEvent>(report.MapEventId, out var mapEvent) &&
+                    mapEvent.BattleState == BattleState.None &&
+                    !CanReport(report.MapEventId, report.BattleState, sender);
+            }
+            catch (Exception e)
+            {
+                Logger.Error(e, "Failed to check battle state {BattleState} for {MapEventId}", report.BattleState, report.MapEventId);
+                isRefused = true;
+            }
+
+            if (isRefused)
             {
                 messageBroker.Publish(this, new BattleStateChangeProcessed(report.MapEventId, report.BattleState, applied: false));
                 return;

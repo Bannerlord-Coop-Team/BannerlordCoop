@@ -155,9 +155,10 @@ public class BattleMissionOpenHandlerTests : MapEventTestBase
     /// <summary>Enemies who got away unhurt can be fought again. The new mission's result counts then, not the old win. If no
     /// mission opens, the player still waits with the win.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AttackMissionStart_ByAWinnerWaitingForLoot_DropsTheOldWinForANewMissionOnly(bool missionOpens)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void AttackMissionStart_ByAWinnerWaitingForLoot_DropsTheOldWinForANewMissionOnly(bool missionOpens, bool launcherThrows)
     {
         var context = CreateServerMapEvent();
         var client = Clients.First();
@@ -168,10 +169,12 @@ public class BattleMissionOpenHandlerTests : MapEventTestBase
         client.Call(() =>
         {
             var win = PlayerEncounter.Current._campaignBattleResult;
+            var resultAtLaunch = win;
             launcher.Setup(l => l.OpenCoopFieldBattle(It.IsAny<MissionInitializerRecord>()))
                 .Returns(() =>
                 {
-                    Assert.Null(PlayerEncounter.Current._campaignBattleResult);
+                    resultAtLaunch = PlayerEncounter.Current._campaignBattleResult;
+                    if (launcherThrows) throw new InvalidOperationException("The mission could not be built.");
                     return missionOpens ? ObjectHelper.SkipConstructor<Mission>() : null!;
                 });
             using var messageBroker = new MessageBroker();
@@ -185,10 +188,48 @@ public class BattleMissionOpenHandlerTests : MapEventTestBase
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
 
                 launcher.Verify(l => l.OpenCoopFieldBattle(It.IsAny<MissionInitializerRecord>()), Times.Once());
+                Assert.Null(resultAtLaunch);
                 Assert.Same(missionOpens ? null : win, PlayerEncounter.Current._campaignBattleResult);
                 Assert.Equal(missionOpens ? PlayerEncounterState.Wait : PlayerEncounterState.ApplyResults,
                     PlayerEncounter.Current.EncounterState);
                 Assert.Equal(missionOpens ? BattleState.None : BattleState.AttackerVictory, PlayerEncounter.Battle.BattleState);
+            }
+            finally
+            {
+                BattleSpawnGate.EndBattle();
+            }
+        }, MapEventDisabledMethods);
+    }
+
+    /// <summary>A start that comes in late must not open a raid this player has already won.</summary>
+    [Fact]
+    public void HideoutMissionStart_ByAWinnerWaitingForLoot_OpensNothingAndKeepsTheWin()
+    {
+        var context = CreateServerMapEvent();
+        var client = Clients.First();
+        SeatPlayer(client, "1", context.AttackerPartyId, context.MapEventId, BattleSideEnum.Attacker);
+        client.Call(() => client.GetRegisteredObject<MapEvent>(context.MapEventId).SetBattleType(MapEvent.BattleTypes.Hideout));
+        WinMissionAndWaitForServer(client, context.MapEventId, BattleSideEnum.Attacker);
+        var launcher = new Mock<ICoopHideoutMissionLauncher>();
+
+        client.Call(() =>
+        {
+            var win = PlayerEncounter.Current._campaignBattleResult;
+            using var messageBroker = new MessageBroker();
+            using var handler = new BattleMissionOpenHandler(messageBroker, client.ObjectManager,
+                client.Resolve<INetwork>(), client.Resolve<IPlayerEncounterInterface>(),
+                getHideoutLauncher: () => launcher.Object);
+            try
+            {
+                messageBroker.Publish(this, new NetworkStartAttackMission(context.MapEventId,
+                    new MissionInitializerRecord("battle_terrain_030"), context.AttackerPartyId, context.AttackerPartyId, isHideout: true));
+                GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
+
+                launcher.Verify(l => l.OpenCoopHideoutMission(It.IsAny<MissionInitializerRecord>(), It.IsAny<bool>()), Times.Never());
+                Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBattleOpenRefused>());
+                Assert.Same(win, PlayerEncounter.Current._campaignBattleResult);
+                Assert.Equal(PlayerEncounterState.ApplyResults, PlayerEncounter.Current.EncounterState);
+                Assert.Equal(BattleState.AttackerVictory, PlayerEncounter.Battle.BattleState);
             }
             finally
             {

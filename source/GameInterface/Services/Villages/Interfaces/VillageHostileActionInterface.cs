@@ -367,7 +367,8 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         }
         else if (decision == BattleConclusionDecision.Ignore)
         {
-            Logger.Debug("Ignoring force-action Continue for closed battle {MapEventId} ({BattleState})", mapEventId, mapEvent.BattleState);
+            Logger.Debug("Ignoring force-action Continue from {PartyId}: battle {MapEventId} ({BattleState}) is closed or the party left it",
+                requesterParty.Id, mapEventId, mapEvent.BattleState);
         }
 
         return decision;

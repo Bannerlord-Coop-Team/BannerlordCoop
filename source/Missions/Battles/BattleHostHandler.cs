@@ -1535,15 +1535,15 @@ internal class BattleHostHandler : IHandler
         if (!mapEvent.IsFieldBattle || !reserveBuilder.TryGetPartyStrengths(mapEvent, out var parties))
             return false;
 
-        switch (emptyFieldBattleRule.Evaluate(parties))
-        {
-            case EmptyFieldBattleOutcome.BothSidesHaveTroops:
-                return false;
-            // The winner can leave while a teammate still loads. The teammate finds nobody left to fight, but the win still counts.
-            case EmptyFieldBattleOutcome.AttackerWon when TryConcludeBeatenSide(mapEventId, BattleState.AttackerVictory):
-            case EmptyFieldBattleOutcome.DefenderWon when TryConcludeBeatenSide(mapEventId, BattleState.DefenderVictory):
-                return true;
-        }
+        var outcome = emptyFieldBattleRule.Evaluate(parties);
+        if (outcome == EmptyFieldBattleOutcome.BothSidesHaveTroops)
+            return false;
+
+        // The winner can leave while a teammate still loads. The teammate finds nobody left to fight, but the win still counts.
+        if (outcome == EmptyFieldBattleOutcome.AttackerWon && TryConcludeBeatenSide(mapEventId, BattleState.AttackerVictory))
+            return true;
+        if (outcome == EmptyFieldBattleOutcome.DefenderWon && TryConcludeBeatenSide(mapEventId, BattleState.DefenderVictory))
+            return true;
 
         // Also after a win that could not be written: the teammate has nobody to fight, so an open battle would never end.
         Logger.Warning("[BattleHost] Finalizing field battle {MapEventId}: the authoritative reserve has an empty side",

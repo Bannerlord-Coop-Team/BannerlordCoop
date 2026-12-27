@@ -11,6 +11,8 @@ public class EmptyFieldBattleRuleTests
     public static IEnumerable<object[]> Battles()
     {
         yield return Battle(EmptyFieldBattleOutcome.BothSidesHaveTroops, Attacker(5), Defender(3, lostMen: true));
+        // One beaten party doesn't end the battle while another one can still fight.
+        yield return Battle(EmptyFieldBattleOutcome.BothSidesHaveTroops, Attacker(5), Defender(0, lostMen: true), Defender(3));
         yield return Battle(EmptyFieldBattleOutcome.AttackerWon, Attacker(5), Defender(0, lostMen: true));
         yield return Battle(EmptyFieldBattleOutcome.DefenderWon, Attacker(0, lostMen: true), Defender(3));
         // Wounded before the battle, so nobody beat them.
