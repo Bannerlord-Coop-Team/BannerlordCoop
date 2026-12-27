@@ -3,6 +3,7 @@ using E2E.Tests.Environment;
 using E2E.Tests.Util;
 using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.MapEventParties.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using Missions.Messages;
 using System.Linq;
@@ -35,18 +36,7 @@ public class BattleCasualtyVerticalTests : MissionTestEnvironment
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
-            var party = mapEvent.DefenderSide.Parties[0];
-            Assert.True(Server.ObjectManager.TryGetId(party, out var partyId));
-
-            // A troop character known to the object manager — the coop identity the casualty is keyed on.
-            var troop = Server.CreateRegisteredObject<CharacterObject>("e2e_troop");
-            Assert.True(Server.ObjectManager.TryGetId(troop, out var troopId));
-
-            // Give the party two of that troop and let it build its flattened battle roster the way the engine
-            // does — OnTroopKilled decrements the member roster too, so the two must stay consistent.
-            party.Party.MemberRoster.AddToCounts(troop, 2);
-            party.Update();
-            Assert.Equal(2, CountLive(party.Troops, troop));
+            var (party, partyId, troop, troopId) = AddTwoDefenderTroops(mapEvent);
 
             int casualtiesBefore = mapEvent.DefenderSide.TroopCasualties;
 
@@ -59,6 +49,48 @@ public class BattleCasualtyVerticalTests : MissionTestEnvironment
 
             Assert.True(applied > 0, "BattleCasualtyHandler did not apply the casualty on the server");
             Assert.Equal(1, CountLive(party.Troops, troop)); // one killed in the authoritative roster
+            Assert.Equal(casualtiesBefore + 1, mapEvent.DefenderSide.TroopCasualties);
+        });
+    }
+
+    [Fact]
+    public void ReportedKill_InPracticeBattle_IsAppliedAsWound()
+    {
+        var (mapEventId, _) = SetupCoopBattle("attacker", "defender");
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            Server.Resolve<IPracticeBattleRegistry>().Mark(mapEvent);
+            var (party, partyId, troop, troopId) = AddTwoDefenderTroops(mapEvent);
+            int casualtiesBefore = mapEvent.DefenderSide.TroopCasualties;
+
+            int killed = 0;
+            int wounded = 0;
+            var broker = Server.Resolve<IMessageBroker>();
+            // The broker holds subscriptions weakly, so these references keep them alive until they are removed.
+            Action<MessagePayload<OnTroopKilledAttempted>> countKill = _ => killed++;
+            Action<MessagePayload<OnTroopWoundedAttempted>> countWound = _ => wounded++;
+            broker.Subscribe(countKill);
+            broker.Subscribe(countWound);
+            try
+            {
+                // The owner's model reported a death, but a practice battle never kills.
+                broker.Publish(this, new NetworkRequestBattleCasualty(partyId, troopId, wounded: false));
+            }
+            finally
+            {
+                broker.Unsubscribe(countKill);
+                broker.Unsubscribe(countWound);
+            }
+
+            Assert.Equal(0, killed);
+            Assert.Equal(1, wounded);
+            Assert.Single(party.Troops, e => e.Troop == troop && IsWounded(e));
+            Assert.Single(party.Troops, e => e.Troop == troop && !IsWounded(e) && !e.IsKilled);
+            var rosterEntry = party.Party.MemberRoster.GetTroopRoster().Single(e => e.Character == troop);
+            Assert.Equal(2, rosterEntry.Number);
+            Assert.Equal(1, rosterEntry.WoundedNumber);
             Assert.Equal(casualtiesBefore + 1, mapEvent.DefenderSide.TroopCasualties);
         });
     }
@@ -98,6 +130,24 @@ public class BattleCasualtyVerticalTests : MissionTestEnvironment
             Assert.Empty(instance.NetworkSentMessages.GetMessages<NetworkAddInvolvedParties>());
         }
     }
+
+    // Two of one registered troop in the defender's party, the coop identity an owner's casualty is keyed on. The
+    // flattened battle roster is built the way the engine does, since a casualty changes the member roster too.
+    private (MapEventParty Party, string PartyId, CharacterObject Troop, string TroopId) AddTwoDefenderTroops(MapEvent mapEvent)
+    {
+        var party = mapEvent.DefenderSide.Parties[0];
+        Assert.True(Server.ObjectManager.TryGetId(party, out var partyId));
+        var troop = Server.CreateRegisteredObject<CharacterObject>("e2e_troop");
+        Assert.True(Server.ObjectManager.TryGetId(troop, out var troopId));
+
+        party.Party.MemberRoster.AddToCounts(troop, 2);
+        party.Update();
+        Assert.Equal(2, CountLive(party.Troops, troop));
+        return (party, partyId, troop, troopId);
+    }
+
+    private static bool IsWounded(FlattenedTroopRosterElement element)
+        => element.State == RosterTroopState.Wounded || element.State == RosterTroopState.WoundedInThisBattle;
 
     private static int CountLive(FlattenedTroopRoster roster, CharacterObject troop)
     {

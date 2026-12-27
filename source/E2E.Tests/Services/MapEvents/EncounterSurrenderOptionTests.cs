@@ -3,6 +3,7 @@ using E2E.Tests.Environment.Instance;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Initialization;
+using GameInterface.Services.MapEvents.Patches;
 using HarmonyLib;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
@@ -15,6 +16,7 @@ using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
+using TaleWorlds.Localization;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MapEvents;
@@ -194,12 +196,7 @@ public class EncounterSurrenderOptionTests : MapEventTestBase
         });
     }
 
-    private static bool InvokeEncounterCondition(string conditionName)
-    {
-        var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), conditionName);
-        Assert.NotNull(method);
-        return (bool)method.Invoke(new EncounterGameMenuBehavior(), new object[] { new MenuCallbackArgs((MenuContext)null, null) });
-    }
+    private static bool InvokeEncounterCondition(string conditionName) => InvokeEncounterMenuCondition(conditionName).shown;
 
     /// <summary>
     /// A map event that reached the client but is still initializing (barrier pending) refuses surrender the
@@ -320,6 +317,57 @@ public class EncounterSurrenderOptionTests : MapEventTestBase
         }, MapEventDisabledMethods);
     }
 
+    [Fact]
+    public void IncapacitatedDefender_InPracticeBattle_CannotSurrenderOrSendTroops()
+    {
+        var (ctx, client) = SetupIncapacitatedDefenderInBattle(
+            withHealthyAllyOnSide: true,
+            effectiveMorale: 0f);
+        SetDefenderPlayerEncounter(client, ctx);
+
+        client.Call(() =>
+        {
+            var (surrenderShown, surrenderArgs) = InvokeSurrenderCondition();
+            var (sendTroopsShown, sendTroopsArgs) = InvokeOrderAttackCondition();
+            Assert.True(surrenderShown && surrenderArgs.IsEnabled);
+            Assert.True(sendTroopsShown && sendTroopsArgs.IsEnabled);
+
+            client.Resolve<IPracticeBattleRegistry>().Mark(client.GetRegisteredObject<MapEvent>(ctx.MapEventId));
+
+            (surrenderShown, surrenderArgs) = InvokeSurrenderCondition();
+            (sendTroopsShown, sendTroopsArgs) = InvokeOrderAttackCondition();
+            Assert.True(surrenderShown);
+            Assert.False(surrenderArgs.IsEnabled, "nobody is taken prisoner in a practice battle");
+            Assert.True(sendTroopsShown);
+            Assert.False(sendTroopsArgs.IsEnabled, "a practice battle is never simulated");
+        }, MapEventDisabledMethods);
+    }
+
+    [Fact]
+    public void DefendingLeader_InPracticeBattle_CanLeaveInsteadOfTryingToGetAway()
+    {
+        var (ctx, client) = SetupDefenderInBattle(withHealthyAllyOnSide: false);
+        SetDefenderPlayerEncounter(client, ctx);
+
+        client.Call(() =>
+        {
+            UseModels(new GetAwayAllowedModel());
+            var (shown, args) = InvokeGetAwayCondition();
+            Assert.True(shown && args.IsEnabled);
+            Assert.False(InvokeEncounterCondition("game_menu_encounter_leave_on_condition"));
+
+            client.Resolve<IPracticeBattleRegistry>().Mark(client.GetRegisteredObject<MapEvent>(ctx.MapEventId));
+
+            (shown, args) = InvokeGetAwayCondition();
+            Assert.True(shown);
+            Assert.False(args.IsEnabled, "getting away leaves soldiers behind as losses");
+            Assert.Equal(BattleModeEncounterOptionsPatch.PracticeBattleTooltip.ToString(), args.Tooltip?.ToString());
+
+            (shown, args) = InvokeEncounterMenuCondition("game_menu_encounter_leave_on_condition");
+            Assert.True(shown && args.IsEnabled);
+        }, MapEventDisabledMethods);
+    }
+
     // ------------------------------------------------------------------
     // Drivers
     // ------------------------------------------------------------------
@@ -354,29 +402,15 @@ public class EncounterSurrenderOptionTests : MapEventTestBase
 
     /// <summary>Runs the real (Harmony-patched) surrender menu condition in the calling instance's scope.</summary>
     private static (bool shown, MenuCallbackArgs args) InvokeSurrenderCondition()
-    {
-        var behavior = new EncounterGameMenuBehavior();
-        var args = new MenuCallbackArgs((MenuContext)null, null);
+        => InvokeEncounterMenuCondition("game_menu_encounter_surrender_on_condition");
 
-        var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), "game_menu_encounter_surrender_on_condition");
-        Assert.NotNull(method);
-
-        var shown = (bool)method.Invoke(behavior, new object[] { args });
-        return (shown, args);
-    }
+    /// <summary>Runs the real (Harmony-patched) Try to get away menu condition in the calling instance's scope.</summary>
+    private static (bool shown, MenuCallbackArgs args) InvokeGetAwayCondition()
+        => InvokeEncounterMenuCondition("game_menu_encounter_leave_your_soldiers_behind_on_condition");
 
     /// <summary>Runs the real (Harmony-patched) order-attack menu condition in the calling instance's scope.</summary>
     private static (bool shown, MenuCallbackArgs args) InvokeOrderAttackCondition()
-    {
-        var behavior = new EncounterGameMenuBehavior();
-        var args = new MenuCallbackArgs((MenuContext)null, null);
-
-        var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), "game_menu_encounter_order_attack_on_condition");
-        Assert.NotNull(method);
-
-        var shown = (bool)method.Invoke(behavior, new object[] { args });
-        return (shown, args);
-    }
+        => InvokeEncounterMenuCondition("game_menu_encounter_order_attack_on_condition");
 
     // ------------------------------------------------------------------
     // Setup
@@ -502,6 +536,16 @@ public class EncounterSurrenderOptionTests : MapEventTestBase
             var gameModels = client.GameInstance.Game.AddGameModelsManager<GameModels>(models);
             AccessTools.Field(typeof(Campaign), "_gameModels").SetValue(Campaign.Current, gameModels);
         });
+    }
+
+    /// <summary>The menu models leave out the sacrifice model, which the Try to get away option asks first.</summary>
+    private sealed class GetAwayAllowedModel : DefaultTroopSacrificeModel
+    {
+        public override bool CanPlayerGetAwayFromEncounter(out TextObject explanation)
+        {
+            explanation = null;
+            return true;
+        }
     }
 
     private sealed class FixedPartyMoraleModel : PartyMoraleModel

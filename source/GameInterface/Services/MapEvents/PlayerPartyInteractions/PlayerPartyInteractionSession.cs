@@ -24,6 +24,7 @@ internal sealed class PlayerPartyInteractionSession
     public ClanJoinUnavailableReason PatrilinealMarriageUnavailableReason { get; set; }
     public ClanJoinUnavailableReason MatrilinealMarriageUnavailableReason { get; set; }
     public PlayerPartyInteractionMercenaryUnavailableReason MercenaryUnavailableReason { get; set; }
+    public PracticeBattleRefusal PracticeBattleRefusal { get; set; }
     public int MercenaryAwardMultiplier { get; set; }
     public PlayerPartyInteractionProposal Proposal { get; set; }
     public bool HostileDemandConfirmed { get; set; }

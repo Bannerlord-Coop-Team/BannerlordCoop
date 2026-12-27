@@ -65,6 +65,7 @@ internal class PlayerCaptivityServerHandler : IHandler
     private readonly IPartyVisualInterface partyVisuals;
     private readonly IBloodFeudPlayerClanInterface playerClanInterface;
     private readonly IBloodFeudRules bloodFeudRules;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
     private readonly Dictionary<Hero, Hero> pendingExecutions = new();
 
     public PlayerCaptivityServerHandler(
@@ -75,7 +76,8 @@ internal class PlayerCaptivityServerHandler : IHandler
         ConversationPartyTracker conversationPartyTracker,
         IPartyVisualInterface partyVisuals,
         IBloodFeudPlayerClanInterface playerClanInterface,
-        IBloodFeudRules bloodFeudRules)
+        IBloodFeudRules bloodFeudRules,
+        IPracticeBattleRegistry practiceBattleRegistry)
     {
         this.objectManager = objectManager;
         this.network = network;
@@ -85,6 +87,7 @@ internal class PlayerCaptivityServerHandler : IHandler
         this.partyVisuals = partyVisuals;
         this.playerClanInterface = playerClanInterface;
         this.bloodFeudRules = bloodFeudRules;
+        this.practiceBattleRegistry = practiceBattleRegistry;
 
         // ModInformation is evaluated per call (tests flip it per instance), so each handler
         // guards itself instead of gating the subscriptions here.
@@ -329,6 +332,13 @@ internal class PlayerCaptivityServerHandler : IHandler
             {
                 Logger.Information("[PvPEncounterClose] Refused surrender of {PartyId} in {MapEventId}: the event is claimed by an active mission/simulation",
                     playerParty.StringId, payload.What.MapEventId ?? "<none>");
+                return;
+            }
+
+            // Before both capture branches below: nobody is taken prisoner in a practice battle.
+            if (practiceBattleRegistry.IsPractice(mapEvent))
+            {
+                Logger.Information("Refused surrender of {PartyId} in practice battle {MapEventId}", playerParty.StringId, payload.What.MapEventId);
                 return;
             }
 

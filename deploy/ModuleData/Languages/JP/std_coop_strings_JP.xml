@@ -644,6 +644,14 @@ Continue at your own risk. -->
     <string id="str_coop_player_trade_refused_last_ship_at_sea" text="取引中止：海上の部隊は最後の船を取引に出せません。" /> <!-- Trade cancelled: a party at sea cannot trade away its last ship. -->
     <string id="str_coop_player_trade_refused_marriage_unavailable" text="取引中止：提示された結婚はもう成立しません。" /> <!-- Trade cancelled: an offered marriage is no longer possible. -->
     <string id="str_coop_player_trade_refused_party_missing" text="取引中止：部隊の1つがもうマップ上にいません。" /> <!-- Trade cancelled: one of the parties is no longer on the map. -->
+    <string id="str_coop_practice_battle_accepted" text="練習試合が受け入れられました。兵士は気絶するだけで死なず、戦利品も捕虜も得られません。" /> <!-- Practice battle accepted. Troops are knocked out, never killed, and nobody gets loot or prisoners. -->
+    <string id="str_coop_practice_battle_at_war" text="この練習試合の参加者の中に、あなたまたはあなたの軍団と戦争中の相手がいます。" /> <!-- You or your army are at war with someone in this practice battle. -->
+    <string id="str_coop_practice_battle_declined" text="練習試合は断られました。" /> <!-- Practice battle declined. -->
+    <string id="str_coop_practice_battle_start_failed" text="練習試合を開始できませんでした。" /> <!-- The practice battle could not start. -->
+    <string id="str_coop_practice_battle_host_off" text="ホストが練習試合を有効にする必要があります。" /> <!-- The host needs to turn on practice battles. -->
+    <string id="str_coop_practice_battle_option_unavailable" text="練習試合中は利用できません。" /> <!-- Not available in a practice battle. -->
+    <string id="str_coop_practice_battle_request" text="練習試合をしないか？兵士は気絶するだけで、死ぬことはない。" /> <!-- Fancy a practice battle? Our troops get knocked out, never killed. -->
+    <string id="str_coop_practice_battle_unavailable" text="現在は使用できません（例：海上、拠点内、戦闘中、どちらかが負傷している場合）。" /> <!-- Not available right now, for example at sea, in a settlement, in a battle or while one of you is wounded. -->
     <string id="str_coop_prison_break_in_progress" text="別のプレイヤーがこの地下牢から囚人を脱獄させています。" /> <!-- Another player is breaking a prisoner out of this dungeon. -->
     <string id="str_coop_prison_break_not_enough_gold" text="看守に支払うゴールドが足りなくなりました。" /> <!-- You no longer have enough gold to pay the guard. -->
     <string id="str_coop_prison_break_player_prisoner" text="プレイヤーを監獄から脱獄させることはできません。" /> <!-- Players can't be broken out of prison. -->

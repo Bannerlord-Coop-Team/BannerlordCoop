@@ -42,6 +42,7 @@
     {"group":"modOptions","key":"enablePlayerClanMemberExecutions","type":"boolean","label":"Allow executions of player clan members","availableSince":"0.1.2","default":true},
     {"group":"modOptions","key":"enablePlayerExecutions","type":"boolean","label":"Allow player executions","availableSince":"0.1.6","default":false},
     {"group":"modOptions","key":"playerWoundedBattleEntry","type":"boolean","label":"Allow wounded players to join battles","availableSince":"0.1.4","default":true},
+    {"group":"modOptions","key":"practiceBattlesEnabled","type":"boolean","label":"Allow practice battles between players","availableSince":"0.1.10","default":false},
     {"group":"modOptions","key":"showPlayerNameplates","type":"boolean","label":"Show player nameplates","availableSince":"0.1.3","default":true},
     {"group":"modOptions","key":"kingdomDecisionVoteTimeoutSeconds","type":"integer","label":"Kingdom vote timeout (seconds)","availableSince":"0.1.7","min":-2147483648,"max":2147483647,"default":60},
     {"group":"modOptions","key":"clansAfterKingdomDestruction","type":"enum","label":"Clans after kingdom destruction","availableSince":"0.1.8","values":["Vanilla","KeepClans"],"default":"Vanilla"},

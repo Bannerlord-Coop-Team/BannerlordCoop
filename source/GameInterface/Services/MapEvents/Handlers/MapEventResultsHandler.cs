@@ -35,6 +35,7 @@ internal class MapEventResultsHandler : IHandler
     private readonly IMapEventInitializationBarrier initializationBarrier;
     private readonly IMapEventContributionBarrier contributionBarrier;
     private readonly IPlayerManager playerManager;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
     private readonly ConditionalWeakTable<MapEvent, HashSet<string>> receivedHideoutResults = new();
 
     public MapEventResultsHandler(
@@ -44,7 +45,8 @@ internal class MapEventResultsHandler : IHandler
         IMapEventResultsInterface mapEventResultsInterface,
         IMapEventInitializationBarrier initializationBarrier,
         IMapEventContributionBarrier contributionBarrier,
-        IPlayerManager playerManager)
+        IPlayerManager playerManager,
+        IPracticeBattleRegistry practiceBattleRegistry)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -53,6 +55,7 @@ internal class MapEventResultsHandler : IHandler
         this.initializationBarrier = initializationBarrier;
         this.contributionBarrier = contributionBarrier;
         this.playerManager = playerManager;
+        this.practiceBattleRegistry = practiceBattleRegistry;
 
         messageBroker.Subscribe<CommitMapEventResults>(Handle_CommitMapEventResults);
         messageBroker.Subscribe<NetworkCommitMapEventResults>(Handle_NetworkCommitMapEventResults);
@@ -91,7 +94,10 @@ internal class MapEventResultsHandler : IHandler
             if (mapEvent.IsSendTroopsHideout()) return;
 
             contributionBarrier.Flush(mapEvent);
-            mapEventResultsInterface.CalculateAndCommitMapEventResults(mapEvent, out NetworkPlayerLootData networkPlayerLootData);
+            // A practice battle commits nothing, and each player still gets its empty loot so the encounter ends.
+            var networkPlayerLootData = default(NetworkPlayerLootData);
+            if (!practiceBattleRegistry.IsPractice(mapEvent))
+                mapEventResultsInterface.CalculateAndCommitMapEventResults(mapEvent, out networkPlayerLootData);
 
             foreach (var player in playerManager.Players)
             {

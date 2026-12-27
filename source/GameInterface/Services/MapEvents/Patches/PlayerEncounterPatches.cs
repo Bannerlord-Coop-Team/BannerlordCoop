@@ -341,6 +341,12 @@ internal class PlayerEncounterPatches
     {
         var mapEvent = __instance._mapEvent;
         playerEarnedFigurehead = __instance.PlayerLootedFigurehead;
+        // A practice battle commits no renown, influence, morale or loot, so the scoreboard shows none.
+        if (PracticeBattles.IsPractice(mapEvent))
+        {
+            SetNoBattleRewards(out renownChange, out influenceChange, out moraleChange, out playerEarnedLootRate);
+            return false;
+        }
 
         var mapEventParty = mapEvent.FindMapEventParty(PartyBase.MainParty, out var mainPartySide);
 
@@ -359,12 +365,18 @@ internal class PlayerEncounterPatches
             return false;
         }
 
+        Logger.Warning("GetBattleRewards: MainParty not found on either side of {MapEvent} and no cached snapshot; defaulting rewards to zero", mapEvent);
+        SetNoBattleRewards(out renownChange, out influenceChange, out moraleChange, out playerEarnedLootRate);
+        return false;
+    }
+
+    private static void SetNoBattleRewards(out ExplainedNumber renownChange, out ExplainedNumber influenceChange,
+        out ExplainedNumber moraleChange, out float playerEarnedLootRate)
+    {
         renownChange = default;
         influenceChange = default;
         moraleChange = default;
         playerEarnedLootRate = 0f;
-        Logger.Warning("GetBattleRewards: MainParty not found on either side of {MapEvent} and no cached snapshot; defaulting rewards to zero", mapEvent);
-        return false;
     }
 
     [HarmonyPatch(nameof(PlayerEncounter.Finish))]
@@ -435,13 +447,14 @@ internal class PlayerEncounterPatches
     // Native blocks defender-side parties from leaving; allow a joiner (a non-leader of its side) to leave,
     // since it is neither the aggressor nor the attacked target. A party inside the settlement keeps native's answer,
     // because EncounterLeavePrefix hands a settlement Leave click to native, which only finishes the encounter locally.
+    // In a practice battle the defending leader may leave too: surrender and getting away are off, and leaving costs nothing.
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), "game_menu_encounter_leave_on_condition")]
     [HarmonyPostfix]
     private static void EncounterLeaveConditionPostfix(MenuCallbackArgs args, ref bool __result)
     {
         if (__result) return;
         if (MobileParty.MainParty.CurrentSettlement != null) return;
-        if (!IsBattleJoiner()) return;
+        if (!IsBattleJoiner() && !PracticeBattles.IsPractice(MobileParty.MainParty.MapEvent)) return;
 
         args.optionLeaveType = GameMenuOption.LeaveType.Leave;
         __result = true;

@@ -239,12 +239,12 @@ internal class PostBattleFreezeFixtureCommands
                 !objectManager.TryGetId(fixture.MapEvent, out string mapEventId))
                 return Failed("The fixture could not resolve the battle's network ids.");
 
-            network.SendAll(new NetworkPlayerPartyHostileEncounterStarted(
+            network.SendAll(new NetworkPlayerPartyBattleStarted(
                 $"debug-2218-first-{Guid.NewGuid():N}",
                 aiPartyId,
                 firstPlayerPartyId,
                 mapEventId));
-            network.SendAll(new NetworkPlayerPartyHostileEncounterStarted(
+            network.SendAll(new NetworkPlayerPartyBattleStarted(
                 $"debug-2218-second-{Guid.NewGuid():N}",
                 aiPartyId,
                 secondPlayerPartyId,

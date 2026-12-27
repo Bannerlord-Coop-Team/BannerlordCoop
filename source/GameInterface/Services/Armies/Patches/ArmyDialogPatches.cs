@@ -2,6 +2,7 @@
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Services.Armies.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.PlayerCaptivityService.Patches;
 using GameInterface.Services.SiegeEvents.Messages;
@@ -28,6 +29,13 @@ internal class ArmyDialogPatches
     [HarmonyPrefix]
     private static bool Prefix(EncounterGameMenuBehavior __instance, MenuCallbackArgs args)
     {
+        // The server refuses this. Merging here first would lose the battle's upgrade tracker on this client.
+        if (PracticeBattles.IsLeaderInPractice(PlayerEncounter.EncounteredMobileParty.Army))
+        {
+            PlayerEncounter.Finish(true);
+            return false;
+        }
+
         using (new AllowedThread())
         {
             ArmyPatches.AddMobilePartyInArmy(MobileParty.MainParty, PlayerEncounter.EncounteredMobileParty.Army);

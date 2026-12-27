@@ -644,6 +644,14 @@ Continue at your own risk. -->
     <string id="str_coop_player_trade_refused_last_ship_at_sea" text="交易已取消：海上的部队无法交易掉最后一艘船。" /> <!-- Trade cancelled: a party at sea cannot trade away its last ship. -->
     <string id="str_coop_player_trade_refused_marriage_unavailable" text="交易已取消：所提议的婚姻已无法实现。" /> <!-- Trade cancelled: an offered marriage is no longer possible. -->
     <string id="str_coop_player_trade_refused_party_missing" text="交易已取消：其中一支部队已不在地图上。" /> <!-- Trade cancelled: one of the parties is no longer on the map. -->
+    <string id="str_coop_practice_battle_accepted" text="已接受练习战。部队只会被击昏，绝不会阵亡，任何人都不会获得战利品或俘虏。" /> <!-- Practice battle accepted. Troops are knocked out, never killed, and nobody gets loot or prisoners. -->
+    <string id="str_coop_practice_battle_at_war" text="你或你的军团与这场练习战中的某一方处于战争状态。" /> <!-- You or your army are at war with someone in this practice battle. -->
+    <string id="str_coop_practice_battle_declined" text="练习战已被拒绝。" /> <!-- Practice battle declined. -->
+    <string id="str_coop_practice_battle_start_failed" text="练习战无法开始。" /> <!-- The practice battle could not start. -->
+    <string id="str_coop_practice_battle_host_off" text="主机需要开启练习战。" /> <!-- The host needs to turn on practice battles. -->
+    <string id="str_coop_practice_battle_option_unavailable" text="练习战中不可用。" /> <!-- Not available in a practice battle. -->
+    <string id="str_coop_practice_battle_request" text="来一场练习战如何？我们的部队只会被击昏，绝不会阵亡。" /> <!-- Fancy a practice battle? Our troops get knocked out, never killed. -->
+    <string id="str_coop_practice_battle_unavailable" text="目前不可用，例如在海上、定居点内、战斗中，或你们其中一方受伤时。" /> <!-- Not available right now, for example at sea, in a settlement, in a battle or while one of you is wounded. -->
     <string id="str_coop_prison_break_in_progress" text="另一名玩家正在从这座地牢中营救一名俘虏。" /> <!-- Another player is breaking a prisoner out of this dungeon. -->
     <string id="str_coop_prison_break_not_enough_gold" text="你已没有足够的金币贿赂守卫。" /> <!-- You no longer have enough gold to pay the guard. -->
     <string id="str_coop_prison_break_player_prisoner" text="无法将玩家从监狱中救出。" /> <!-- Players can't be broken out of prison. -->

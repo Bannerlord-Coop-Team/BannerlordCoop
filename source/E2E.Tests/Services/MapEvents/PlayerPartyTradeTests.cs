@@ -31,7 +31,6 @@ using TaleWorlds.Core.ImageIdentifiers;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
 using Xunit.Abstractions;
-using TaleWorlds.ObjectSystem;
 
 namespace E2E.Tests.Services.MapEvents;
 
@@ -331,7 +330,7 @@ public partial class PlayerPartyTradeTests : PlayerPartyInteractionTestBase
     {
         var (client1, client2, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
         var (initiatorClanId, responderClanId, responderFactionId) =
-            AssignPeaceTradeLeaders(initiatorPartyId, responderPartyId, responderRulesKingdom);
+            AssignClanLeaders(initiatorPartyId, responderPartyId, responderRulesKingdom);
 
         var pursuerId = JoinBattleAgainstPlayerClan(client1, initiatorPartyId, responderClanId);
         foreach (var instance in Clients.Prepend(Server))
@@ -393,7 +392,7 @@ public partial class PlayerPartyTradeTests : PlayerPartyInteractionTestBase
         var peaceMade = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMakePeace>());
         Assert.Equal(initiatorClanId, peaceMade.Faction1Id);
         Assert.Equal(responderFactionId, peaceMade.Faction2Id);
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyHostileEncounterStarted>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyBattleStarted>());
 
         Server.Call(() =>
         {
@@ -1229,31 +1228,6 @@ public partial class PlayerPartyTradeTests : PlayerPartyInteractionTestBase
                 if (item != null) yield return item;
             }
         }
-    }
-
-    private (string initiatorClanId, string responderClanId, string responderFactionId) AssignPeaceTradeLeaders(
-        string initiatorPartyId, string responderPartyId, bool responderRulesKingdom)
-    {
-        var (initiatorClanId, responderClanId) = AssignDistinctClans(initiatorPartyId, responderPartyId);
-        var responderFactionId = responderRulesKingdom ? TestEnvironment.CreateRegisteredObject<Kingdom>() : responderClanId;
-        Server.Call(() =>
-        {
-            var initiator = Server.GetRegisteredObject<PartyBase>(initiatorPartyId);
-            var responder = Server.GetRegisteredObject<PartyBase>(responderPartyId);
-
-            // Stance keys order the two factions by id. The fixture creates both with id zero.
-            initiator.LeaderHero.Clan.Id = new MBGUID(1);
-            initiator.LeaderHero.Clan.SetLeader(initiator.LeaderHero);
-            responder.LeaderHero.Clan.SetLeader(responder.LeaderHero);
-            if (responderRulesKingdom)
-            {
-                var kingdom = Server.GetRegisteredObject<Kingdom>(responderFactionId);
-                responder.LeaderHero.Clan.Kingdom = kingdom;
-                kingdom.RulingClan = responder.LeaderHero.Clan;
-            }
-        });
-
-        return (initiatorClanId, responderClanId, responderFactionId);
     }
 
     private string JoinBattleAgainstPlayerClan(EnvironmentInstance client, string partyId, string enemyClanId)

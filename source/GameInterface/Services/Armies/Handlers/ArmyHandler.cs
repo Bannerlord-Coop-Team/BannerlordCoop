@@ -5,8 +5,10 @@ using Common.Network;
 using Common.Util;
 using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.Armies.Patches;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -29,13 +31,16 @@ public class ArmyHandler : IHandler
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
 
-    public ArmyHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager, IPlayerManager playerManager)
+    public ArmyHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager, IPlayerManager playerManager,
+        IPracticeBattleRegistry practiceBattleRegistry)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
+        this.practiceBattleRegistry = practiceBattleRegistry;
 
         messageBroker.Subscribe<MobilePartyInArmyAdded>(HandleAddMobilePartyInArmy);
         messageBroker.Subscribe<NetworkAddMobilePartyInArmy>(HandleChangeAddMobilePartyInArmy);
@@ -94,6 +99,16 @@ public class ArmyHandler : IHandler
         {
             if (objectManager.TryGetObjectWithLogging(obj.MobilePartyId, out MobileParty mobileParty) == false) return;
             if (objectManager.TryGetObjectWithLogging<Army>(obj.ArmyId, out var army) == false) return;
+
+            // A player who picked "Join army" as its leader's practice battle started stays out of the army. Only the
+            // requesting client added the party, so only it is told to take it out again.
+            if (ModInformation.IsServer && playerManager.Contains(mobileParty) && practiceBattleRegistry.IsLeaderInPractice(army))
+            {
+                Logger.Warning("Refusing {PartyId} joining army {ArmyId}: its leader is in a practice battle", obj.MobilePartyId, obj.ArmyId);
+                if (payload.Who is NetPeer requestingPeer)
+                    network.Send(requestingPeer, new NetworkRemovePartyInArmy(obj.ArmyId, obj.MobilePartyId, string.Empty));
+                return;
+            }
 
             // Sent before the add because the add fires the joined army notification, and clients
             // need the party in the army when it arrives

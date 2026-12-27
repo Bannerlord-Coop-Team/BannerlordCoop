@@ -1,13 +1,18 @@
 ﻿using Coop.Api.Messaging;
 using Common.Util;
-using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Environment.MockEngine;
+using E2E.Tests.Services.MapEvents;
 using GameInterface.Services.Equipments.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using HarmonyLib;
+using SandBox.Missions.MissionLogics;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
 using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
 
@@ -16,20 +21,9 @@ namespace E2E.Tests.Services.Equipments;
 /// <summary>
 /// Covers a client's main hero losing or laming their horse in a mission, which the server applies for every machine.
 /// </summary>
-public class MainHeroMountHandlerTests : IDisposable
+public class MainHeroMountHandlerTests : MapEventTestBase
 {
-    private E2ETestEnvironment TestEnvironment { get; }
-    private EnvironmentInstance Server => TestEnvironment.Server;
-
-    public MainHeroMountHandlerTests(ITestOutputHelper output)
-    {
-        TestEnvironment = new E2ETestEnvironment(output);
-    }
-
-    public void Dispose()
-    {
-        TestEnvironment.Dispose();
-    }
+    public MainHeroMountHandlerTests(ITestOutputHelper output) : base(output) { }
 
     [Theory]
     [InlineData(MountLoss.Lost)]
@@ -95,5 +89,59 @@ public class MainHeroMountHandlerTests : IDisposable
                 }
             });
         }
+    }
+
+    [Fact]
+    public void HorseKilledInAPracticeMission_IsNotReportedLost_EvenOnceTheServerEndedTheBattle()
+    {
+        var client = TestEnvironment.Clients.First();
+        var (ordinary, practice) = CreateOrdinaryAndPracticeBattle(client);
+        var heroId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var horseId = TestEnvironment.CreateRegisteredObject<ItemObject>();
+        using var fixture = new MissionEngineFixture();
+
+        int LossesReportedAfter(MapEventContext battle)
+        {
+            EnterMission(client, battle.MapEventId);
+            DestroyServerMapEvent(battle.MapEventId);
+            client.InternalMessages.Clear();
+            client.Call(() =>
+            {
+                Assert.False(client.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out _));
+                var hero = client.GetRegisteredObject<Hero>(heroId);
+                Game.Current.PlayerTroop = hero.CharacterObject;
+                GiveLameHorse(hero, client.GetRegisteredObject<ItemObject>(horseId));
+                KillMainHeroMount(fixture, client);
+            }, MapEventDisabledMethods.Append(AccessTools.Method(typeof(MBInformationManager), nameof(MBInformationManager.AddQuickInformation))));
+            return client.InternalMessages.GetMessages<MainHeroMountKilled>().Count();
+        }
+
+        Assert.Equal(1, LossesReportedAfter(ordinary));
+        Assert.Equal(0, LossesReportedAfter(practice));
+    }
+
+    // A horse that is already lame is always lost, whatever the roll.
+    private static void GiveLameHorse(Hero hero, ItemObject horse)
+    {
+        var lame = ObjectHelper.SkipConstructor<ItemModifier>();
+        // Only an allowed thread may name an object.
+        using (new AllowedThread())
+        {
+            lame.StringId = MainHeroMountKilled.LameHorseModifierId;
+            hero.BattleEquipment[EquipmentIndex.Horse] = new EquipmentElement(horse, lame);
+        }
+        Assert.Equal(MainHeroMountKilled.LameHorseModifierId, hero.BattleEquipment[EquipmentIndex.Horse].ItemModifier.StringId);
+    }
+
+    // Runs the game's own mount logic for the main hero's horse, killed in a new mission.
+    private static void KillMainHeroMount(MissionEngineFixture fixture, EnvironmentInstance client)
+    {
+        var horse = fixture.CreateMission(client).SpawnMount();
+        Assert.True(AgentMirror.TryGet(horse, out var mirror));
+        NativeAgentFields.Back(horse, mirror);
+        var logic = ObjectHelper.SkipConstructor<MountAgentLogic>();
+        logic._mainHeroMountAgent = horse;
+
+        logic.OnAgentRemoved(horse, null, AgentState.Killed, default);
     }
 }

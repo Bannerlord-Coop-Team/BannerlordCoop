@@ -8,6 +8,7 @@ using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using GameInterface.Services.Stances;
 using GameInterface.Services.Villages.Interfaces;
 using Serilog;
 using System;
@@ -27,15 +28,18 @@ internal class PlayerPartyHostileEncounterService : IPlayerPartyHostileEncounter
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
     private readonly IPlayerManager playerManager;
+    private readonly IFactionHostility factionHostility;
 
     public PlayerPartyHostileEncounterService(
         IObjectManager objectManager,
         INetwork network,
-        IPlayerManager playerManager)
+        IPlayerManager playerManager,
+        IFactionHostility factionHostility)
     {
         this.objectManager = objectManager;
         this.network = network;
         this.playerManager = playerManager;
+        this.factionHostility = factionHostility;
     }
 
     public bool CanStartHostileEncounter(PartyBase initiatorParty, PartyBase responderParty)
@@ -109,7 +113,7 @@ internal class PlayerPartyHostileEncounterService : IPlayerPartyHostileEncounter
         if (!objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId))
             return false;
 
-        network.SendAll(new NetworkPlayerPartyHostileEncounterStarted(
+        network.SendAll(new NetworkPlayerPartyBattleStarted(
             sessionId,
             initiatorPartyId,
             responderPartyId,
@@ -183,7 +187,7 @@ internal class PlayerPartyHostileEncounterService : IPlayerPartyHostileEncounter
         }
     }
 
-    private static bool HasValidHostileEncounterParties(PartyBase initiatorParty, PartyBase responderParty)
+    private bool HasValidHostileEncounterParties(PartyBase initiatorParty, PartyBase responderParty)
     {
         if (initiatorParty?.MobileParty == null || responderParty?.MobileParty == null)
             return false;
@@ -191,57 +195,19 @@ internal class PlayerPartyHostileEncounterService : IPlayerPartyHostileEncounter
         if (initiatorParty.MapEvent != null || responderParty.MapEvent != null)
             return false;
 
-        var initiatorFaction = GetMapFaction(initiatorParty);
-        var responderFaction = GetMapFaction(responderParty);
+        var initiatorFaction = factionHostility.GetMapFaction(initiatorParty);
+        var responderFaction = factionHostility.GetMapFaction(responderParty);
         return initiatorFaction != null && responderFaction != null && initiatorFaction != responderFaction;
     }
 
-    private static bool AreHostile(PartyBase initiatorParty, PartyBase responderParty)
+    private void DeclareWar(PartyBase initiatorParty, PartyBase responderParty)
     {
-        var initiatorFaction = GetMapFaction(initiatorParty);
-        var responderFaction = GetMapFaction(responderParty);
-
-        if (initiatorFaction == null || responderFaction == null || initiatorFaction == responderFaction)
-            return false;
-
-        return VillageHostileFactionStanceHelper.HasWarStance(initiatorFaction, responderFaction) ||
-               IsAtWarAgainstFaction(initiatorFaction, responderFaction) ||
-               HasFactionWar(initiatorFaction, responderFaction) ||
-               HasFactionWar(responderFaction, initiatorFaction);
-    }
-
-    private static bool IsAtWarAgainstFaction(IFaction faction, IFaction otherFaction)
-    {
-        try
-        {
-            return FactionManager.IsAtWarAgainstFaction(faction, otherFaction);
-        }
-        catch (NullReferenceException)
-        {
-            return false;
-        }
-    }
-
-    private static bool HasFactionWar(IFaction faction, IFaction otherFaction)
-    {
-        try
-        {
-            return faction.FactionsAtWarWith?.Contains(otherFaction) == true;
-        }
-        catch (NullReferenceException)
-        {
-            return false;
-        }
-    }
-
-    private static void DeclareWar(PartyBase initiatorParty, PartyBase responderParty)
-    {
-        var initiatorFaction = GetMapFaction(initiatorParty);
-        var responderFaction = GetMapFaction(responderParty);
+        var initiatorFaction = factionHostility.GetMapFaction(initiatorParty);
+        var responderFaction = factionHostility.GetMapFaction(responderParty);
         if (initiatorFaction == null || responderFaction == null || initiatorFaction == responderFaction)
             return;
 
-        if (AreHostile(initiatorParty, responderParty))
+        if (factionHostility.AreHostile(initiatorFaction, responderFaction))
             return;
 
         Logger.Debug(
@@ -259,9 +225,6 @@ internal class PlayerPartyHostileEncounterService : IPlayerPartyHostileEncounter
             DeclareWarAction.ApplyByPlayerHostility(initiatorFaction, responderFaction);
         }
     }
-
-    private static IFaction GetMapFaction(PartyBase party)
-        => party?.MapFaction?.MapFaction ?? party?.MapFaction;
 
     private static BattleCreationFlags DefaultFieldBattleFlags()
         => new BattleCreationFlags(

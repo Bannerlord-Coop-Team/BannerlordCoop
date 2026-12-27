@@ -6,8 +6,10 @@ using Common.Network.Coalescing;
 using Common.Util;
 using GameInterface.Services.GuantletMapEventVisuals;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
+using GameInterface.Services.Players;
 using GameInterface.Services.SiegeEvents;
 using HarmonyLib;
 using SandBox.GauntletUI.Map;
@@ -58,6 +60,8 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
     private readonly IObjectManager objectManager;
     private readonly ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer;
     private readonly IPlayerEncounterCleanup playerEncounterCleanup;
+    private readonly IPlayerManager playerManager;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
     private readonly Dictionary<MapEvent, State> states = new Dictionary<MapEvent, State>();
     private HashSet<PartyBase> pendingParties = new HashSet<PartyBase>();
     private DeferredEncounterCleanup deferredEncounterCleanup;
@@ -69,6 +73,8 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         IObjectManager objectManager,
         ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer,
         IPlayerEncounterCleanup playerEncounterCleanup,
+        IPlayerManager playerManager,
+        IPracticeBattleRegistry practiceBattleRegistry,
         ISendCoalescer coalescer = null)
     {
         this.messageBroker = messageBroker;
@@ -77,6 +83,8 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         this.objectManager = objectManager;
         this.siegeEventGraphSynchronizer = siegeEventGraphSynchronizer;
         this.playerEncounterCleanup = playerEncounterCleanup;
+        this.playerManager = playerManager;
+        this.practiceBattleRegistry = practiceBattleRegistry;
         messageBroker.Subscribe<NetworkMapEventPartyPending>(HandlePendingParty);
         messageBroker.Subscribe<NetworkMapEventInitialized>(HandleCommit);
         messageBroker.Subscribe<CampaignTick>(Handle_CampaignTick);
@@ -167,7 +175,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         }
 
         network.SendAll(new NetworkMapEventInitialized(
-            mapEventHandle, false, trackerHandle, componentHandle, visualHandle, siegeGraph));
+            mapEventHandle, false, trackerHandle, componentHandle, visualHandle, siegeGraph, practiceBattleRegistry.IsPractice(mapEvent)));
         state.Committed = true;
         state.Announced.Clear();
         PublishPendingParties();
@@ -201,6 +209,12 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         Logger.Error("Aborting MapEvent {MapEventId}: destroying its graph on the server and every notified client",
             objectManager.TryGetId(mapEvent, out var id) ? id : "<unregistered>");
         DestroyGraph(mapEvent);
+        // An aborted battle never runs the normal removal of its parties, so the players' changed occupancy is announced here.
+        foreach (var mapEventParty in state.Owned.OfType<MapEventParty>())
+        {
+            var party = mapEventParty.Party?.MobileParty;
+            if (party != null && playerManager.Contains(party)) messageBroker.Publish(this, new PartyOccupancyChanged(party));
+        }
         if (notified) network.SendAll(new NetworkMapEventInitialized(handle, true));
     }
 
@@ -271,6 +285,8 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
             }
 
             using (new AllowedThread()) mapEvent.TroopUpgradeTracker = tracker;
+            // Before its parties are in it, so no client treats a practice battle as an ordinary one in between.
+            if (message.IsPractice) practiceBattleRegistry.Mark(mapEvent);
             FinishClient(mapEvent, abort: false);
         }, context: nameof(NetworkMapEventInitialized));
     }

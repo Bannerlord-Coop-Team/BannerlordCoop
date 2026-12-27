@@ -5,11 +5,14 @@ using Common.PacketHandlers;
 using Common.Serialization;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using GameInterface.Configuration;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
+using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using GameInterface.Services.Stances;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using LiteNetLib;
@@ -20,6 +23,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.Map;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Naval;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -27,6 +31,7 @@ using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
+using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MapEvents;
@@ -238,6 +243,31 @@ public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
         });
 
         return (initiatorClanId, responderClanId);
+    }
+
+    protected (string initiatorClanId, string responderClanId, string responderFactionId) AssignClanLeaders(
+        string initiatorPartyId, string responderPartyId, bool responderRulesKingdom)
+    {
+        var (initiatorClanId, responderClanId) = AssignDistinctClans(initiatorPartyId, responderPartyId);
+        var responderFactionId = responderRulesKingdom ? TestEnvironment.CreateRegisteredObject<Kingdom>() : responderClanId;
+        Server.Call(() =>
+        {
+            var initiator = Server.GetRegisteredObject<PartyBase>(initiatorPartyId);
+            var responder = Server.GetRegisteredObject<PartyBase>(responderPartyId);
+
+            // Stance keys order the two factions by id. The fixture creates both with id zero.
+            initiator.LeaderHero.Clan.Id = new MBGUID(1);
+            initiator.LeaderHero.Clan.SetLeader(initiator.LeaderHero);
+            responder.LeaderHero.Clan.SetLeader(responder.LeaderHero);
+            if (responderRulesKingdom)
+            {
+                var kingdom = Server.GetRegisteredObject<Kingdom>(responderFactionId);
+                responder.LeaderHero.Clan.Kingdom = kingdom;
+                kingdom.RulingClan = responder.LeaderHero.Clan;
+            }
+        });
+
+        return (initiatorClanId, responderClanId, responderFactionId);
     }
 
     private static string GetFactionDebugName(EnvironmentInstance instance, IFaction faction)
@@ -499,6 +529,21 @@ public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
         });
     }
 
+    /// <summary>Runs the test with the host's options set to these, and puts the old ones back.</summary>
+    protected static void WithModOptions(ModOptionsData options, Action test)
+    {
+        var previousOptions = ModConfigProvider.ModOptions;
+        ModConfigProvider.ModOptions = new ModOptions(options);
+        try
+        {
+            test();
+        }
+        finally
+        {
+            ModConfigProvider.ModOptions = previousOptions;
+        }
+    }
+
     protected void AssertPeaceMade(EnvironmentInstance instance, string initiatorFactionId, string responderFactionId)
     {
         instance.Call(() =>
@@ -510,9 +555,54 @@ public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
             Assert.NotNull(initiatorMapFaction);
             Assert.NotNull(responderMapFaction);
             Assert.False(
-                PlayerPartyPeaceBarterable.AreHostile(initiatorMapFaction, responderMapFaction),
+                FactionHostility.AreHostile(initiatorMapFaction, responderMapFaction),
                 $"Expected {GetFactionDebugName(instance, initiatorMapFaction)} to be at peace with {GetFactionDebugName(instance, responderMapFaction)}. InitiatorWarsContainsResponder={initiatorMapFaction.FactionsAtWarWith?.Contains(responderMapFaction) == true}, ResponderWarsContainsInitiator={responderMapFaction.FactionsAtWarWith?.Contains(initiatorMapFaction) == true}");
         });
+    }
+
+    protected void AssertPlayerBattleMapEvent(
+        EnvironmentInstance instance,
+        string mapEventId,
+        string initiatorPartyId,
+        string responderPartyId)
+    {
+        instance.Call(() =>
+        {
+            Assert.True(instance.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            Assert.True(instance.ObjectManager.TryGetObject<PartyBase>(initiatorPartyId, out var initiatorParty));
+            Assert.True(instance.ObjectManager.TryGetObject<PartyBase>(responderPartyId, out var responderParty));
+
+            Assert.Same(mapEvent, initiatorParty.MapEvent);
+            Assert.Same(mapEvent, responderParty.MapEvent);
+            Assert.Same(mapEvent.AttackerSide, initiatorParty.MapEventSide);
+            Assert.Same(mapEvent.DefenderSide, responderParty.MapEventSide);
+            Assert.Contains(mapEvent.AttackerSide.Parties, party => party.Party == initiatorParty);
+            Assert.Contains(mapEvent.DefenderSide.Parties, party => party.Party == responderParty);
+
+            if (initiatorParty.MobileParty?.IsControlledByThisInstance() == true ||
+                responderParty.MobileParty?.IsControlledByThisInstance() == true)
+            {
+                var expectedSide = initiatorParty.MobileParty?.IsControlledByThisInstance() == true
+                    ? BattleSideEnum.Attacker
+                    : BattleSideEnum.Defender;
+                var expectedOpponentSide = expectedSide == BattleSideEnum.Attacker
+                    ? BattleSideEnum.Defender
+                    : BattleSideEnum.Attacker;
+
+                var expectedEncounteredParty = expectedSide == BattleSideEnum.Attacker
+                    ? responderParty
+                    : initiatorParty;
+
+                Assert.NotNull(PlayerEncounter.Current);
+                Assert.Same(mapEvent, PlayerEncounter.Battle);
+                Assert.Same(initiatorParty, PlayerEncounter.Current._attackerParty);
+                Assert.Same(responderParty, PlayerEncounter.Current._defenderParty);
+                Assert.Same(expectedEncounteredParty, PlayerEncounter.EncounteredParty);
+                Assert.Equal(expectedSide, PlayerEncounter.Current.PlayerSide);
+                Assert.Equal(expectedOpponentSide, PlayerEncounter.Current.OpponentSide);
+                Assert.True(PlayerEncounter.Current.IsJoinedBattle);
+            }
+        }, MapEventDisabledMethods);
     }
 
     protected static void WithGlobalStrings(Action action)
@@ -538,12 +628,7 @@ public abstract class PlayerPartyInteractionTestBase : MapEventTestBase
         var map = new Mock<IMapScene>();
         map.Setup(scene => scene.GetFaceTerrainType(It.IsAny<PathFaceRecord>())).Returns(TerrainType.Water);
         Campaign.Current._mapSceneWrapper = map.Object;
-        var models = Campaign.Current.Models.GetGameModels().ToList();
-        models.Add(new DefaultEncounterModel());
-        models.Add(new NavalPartyNavigationModel());
-        var gameModels = new GameModels(models);
-        Server.GameInstance.Game._gameModelManagers[typeof(GameModels)] = gameModels;
-        Campaign.Current._gameModels = gameModels;
+        UseModels(new DefaultEncounterModel(), new NavalPartyNavigationModel());
     }
 
     private sealed class NavalPartyNavigationModel : DefaultPartyNavigationModel

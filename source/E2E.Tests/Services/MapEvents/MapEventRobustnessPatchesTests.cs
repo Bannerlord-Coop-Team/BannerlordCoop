@@ -100,7 +100,7 @@ public class MapEventRobustnessPatchesTests : MapEventTestBase
                 // What vanilla RemoveInvolvedPartyInternal does when the restart's LeaveBattle drops MainParty.
                 mapEvent.TroopUpgradeTracker = null;
                 if (finalized) mapEvent.State = MapEventState.WaitingRemoval;
-                PlayerPartyInteractionHandler.RestoreTroopUpgradeTracker(mapEvent, tracker);
+                PlayerBattleOpener.RestoreTroopUpgradeTracker(mapEvent, tracker);
             }
 
             if (expectRestored) Assert.Same(tracker, mapEvent.TroopUpgradeTracker);

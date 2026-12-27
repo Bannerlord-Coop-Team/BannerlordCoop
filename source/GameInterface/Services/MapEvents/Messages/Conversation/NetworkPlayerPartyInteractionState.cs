@@ -45,6 +45,8 @@ internal readonly struct NetworkPlayerPartyInteractionState : ICommand
     public readonly ClanJoinUnavailableReason PatrilinealMarriageUnavailableReason;
     [ProtoMember(20)]
     public readonly ClanJoinUnavailableReason MatrilinealMarriageUnavailableReason;
+    [ProtoMember(21)]
+    public readonly PracticeBattleRefusal PracticeBattleRefusal;
 
     public NetworkPlayerPartyInteractionState(
         string sessionId,
@@ -64,7 +66,8 @@ internal readonly struct NetworkPlayerPartyInteractionState : ICommand
         PlayerPartyInteractionMercenaryUnavailableReason mercenaryUnavailableReason = PlayerPartyInteractionMercenaryUnavailableReason.None,
         ClanJoinUnavailableReason clanJoinUnavailableReason = ClanJoinUnavailableReason.None,
         ClanJoinUnavailableReason patrilinealMarriageUnavailableReason = ClanJoinUnavailableReason.None,
-        ClanJoinUnavailableReason matrilinealMarriageUnavailableReason = ClanJoinUnavailableReason.None)
+        ClanJoinUnavailableReason matrilinealMarriageUnavailableReason = ClanJoinUnavailableReason.None,
+        PracticeBattleRefusal practiceBattleRefusal = PracticeBattleRefusal.None)
     {
         SessionId = sessionId;
         PartyId = partyId;
@@ -84,5 +87,6 @@ internal readonly struct NetworkPlayerPartyInteractionState : ICommand
         ClanJoinUnavailableReason = clanJoinUnavailableReason;
         PatrilinealMarriageUnavailableReason = patrilinealMarriageUnavailableReason;
         MatrilinealMarriageUnavailableReason = matrilinealMarriageUnavailableReason;
+        PracticeBattleRefusal = practiceBattleRefusal;
     }
 }

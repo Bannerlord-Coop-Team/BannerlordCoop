@@ -30,11 +30,12 @@ namespace GameInterface.Services.MapEvents.Patches;
 /// treatment: forced available for a defender that cannot fight (see <see cref="PostfixSurrenderCondition"/>) and
 /// refused while either mode owns the event. Abandon army is hidden while a destroyed battle waits for deferred
 /// encounter cleanup, and Attack greys out for a ship-less party in a naval battle; other options (join, regular
-/// leave, talk) are untouched.
+/// leave, talk) are untouched. In a practice battle every option that would cost troops, items or freedom greys out.
 /// </summary>
 /// <remarks>
 /// One shared postfix per option-condition in <see cref="MissionStartConditions"/> / <see cref="SimulationStartConditions"/> /
-/// <see cref="SurrenderCondition"/>; the patched method name selects the bucket.
+/// <see cref="SurrenderCondition"/> / <see cref="AbandonArmyCondition"/> / <see cref="GetAwayCondition"/>; the patched method
+/// name selects the bucket.
 /// </remarks>
 [HarmonyPatch]
 internal class BattleModeEncounterOptionsPatch
@@ -48,6 +49,7 @@ internal class BattleModeEncounterOptionsPatch
     private static readonly TextObject WoundedTooltip = new("{=UL8za0AO}You are wounded.");
     private static readonly TextObject RaftTooltip = new("{=x9ePfpw5}You are on a raft, in desperate circumstances, and cannot fight");
     private static readonly TextObject NoShipsTooltip = new("{=Yu10hbHI}You don't own any ships!");
+    internal static readonly TextObject PracticeBattleTooltip = new("{=str_coop_practice_battle_option_unavailable}Not available in a practice battle.");
     private const string AttackCondition = "game_menu_encounter_attack_on_condition";
     private const string OrderAttackCondition = "game_menu_encounter_order_attack_on_condition";
 
@@ -73,6 +75,9 @@ internal class BattleModeEncounterOptionsPatch
     // Handled inversely to the start buckets: forced available / refused rather than only greyed.
     private const string SurrenderCondition = "game_menu_encounter_surrender_on_condition"; // Surrender.
     private const string AbandonArmyCondition = "game_menu_encounter_abandon_army_on_condition"; // Abandon army.
+
+    // Only greyed, and only in a practice battle.
+    private const string GetAwayCondition = "game_menu_encounter_leave_your_soldiers_behind_on_condition"; // Try to get away.
 
     // Map events a greyed Surrender already waits on, so repeated menu refreshes queue one commit callback each.
     private static readonly ConditionalWeakTable<MapEvent, object> refreshQueued = new();
@@ -100,6 +105,10 @@ internal class BattleModeEncounterOptionsPatch
         var abandonArmy = AccessTools.Method(typeof(EncounterGameMenuBehavior), AbandonArmyCondition);
         if (abandonArmy != null)
             yield return abandonArmy;
+
+        var getAway = AccessTools.Method(typeof(EncounterGameMenuBehavior), GetAwayCondition);
+        if (getAway != null)
+            yield return getAway;
     }
 
     [HarmonyPrefix]
@@ -132,12 +141,16 @@ internal class BattleModeEncounterOptionsPatch
             return;
         }
 
+        if (name == GetAwayCondition)
+        {
+            if (__result) DisableInPracticeBattle(__0);
+            return;
+        }
+
         if (SimulationStartConditions.Contains(name))
         {
-            EnableAlliedSimulationForIncapacitatedPlayer(__0, __result);
-
-            if (name == OrderAttackCondition && !__result && ShouldShowClientSiegeAttackOption())
-                __result = TryApplyClientSiegeOrderAttackOptionState(__0);
+            PostfixSimulationCondition(__0, ref __result);
+            return;
         }
 
         if (name == AttackCondition && !__result && ShouldShowClientSiegeAttackOption())
@@ -159,19 +172,31 @@ internal class BattleModeEncounterOptionsPatch
 
         if (!TryGetCurrentMapEventId(out var mapEventId)) return;
 
-        // Live mission underway → block starting a simulation.
-        if (SimulationStartConditions.Contains(name) && BattleModeRegistry.IsMission(mapEventId))
-        {
-            __0.IsEnabled = false;
-            __0.Tooltip = MissionUnderwayTooltip;
-            return;
-        }
-
         // Simulation underway → block starting a live mission.
         if (MissionStartConditions.Contains(name) && BattleModeRegistry.IsSimulation(mapEventId))
         {
             __0.IsEnabled = false;
             __0.Tooltip = SimulationUnderwayTooltip;
+        }
+    }
+
+    private static void PostfixSimulationCondition(MenuCallbackArgs args, ref bool __result)
+    {
+        EnableAlliedSimulationForIncapacitatedPlayer(args, __result);
+
+        if (!__result && ShouldShowClientSiegeAttackOption())
+            __result = TryApplyClientSiegeOrderAttackOptionState(args);
+
+        if (!__result) return;
+
+        // After the allied fallback above, so a practice battle never simulates.
+        if (DisableInPracticeBattle(args)) return;
+
+        // Live mission underway → block starting a simulation.
+        if (TryGetCurrentMapEventId(out var mapEventId) && BattleModeRegistry.IsMission(mapEventId))
+        {
+            args.IsEnabled = false;
+            args.Tooltip = MissionUnderwayTooltip;
         }
     }
 
@@ -376,7 +401,7 @@ internal class BattleModeEncounterOptionsPatch
     /// the claim releases (<see cref="Messages.Start.NetworkBattleModeSet"/>); the server mirrors this refusal
     /// authoritatively via <see cref="ServerBattleModeArbiter"/> in <c>PlayerCaptivityServerHandler</c>.
     /// Until the encounter's own map event has reached this client the option is also refused, because the
-    /// request is built from it (<see cref="PlayerEncounterPatches.IsSurrenderRequestReady"/>).
+    /// request is built from it (<see cref="PlayerEncounterPatches.IsSurrenderRequestReady"/>). A practice battle always refuses it.
     /// </summary>
     private static void PostfixSurrenderCondition(MenuCallbackArgs args, ref bool __result)
     {
@@ -387,6 +412,7 @@ internal class BattleModeEncounterOptionsPatch
         }
 
         if (!__result) return;
+        if (DisableInPracticeBattle(args)) return;
 
         // The surrender request carries the encounter's map event; a click before it arrives would be dropped.
         var encounter = PlayerEncounter.Current;
@@ -410,6 +436,18 @@ internal class BattleModeEncounterOptionsPatch
             args.IsEnabled = false;
             args.Tooltip = SimulationUnderwayTooltip;
         }
+    }
+
+    // Troops are only knocked out in a practice battle, so options that lose troops, items or freedom stay off.
+    // True when it disabled the option.
+    private static bool DisableInPracticeBattle(MenuCallbackArgs args)
+    {
+        if (!PracticeBattles.IsPractice(GetCurrentBattle()))
+            return false;
+
+        args.IsEnabled = false;
+        args.Tooltip = PracticeBattleTooltip;
+        return true;
     }
 
     /// <summary>Re-evaluates the encounter menu once a still initializing map event commits on this client.</summary>

@@ -11,6 +11,7 @@ using GameInterface.Services.Kingdoms;
 using GameInterface.Services.MapEvents.Data;
 using GameInterface.Services.MapTracking;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Stances;
 using GameInterface.Services.TroopRosters.Data;
 using Serilog;
 using System;
@@ -105,6 +106,7 @@ internal class PlayerPartyInteractionOutcomeHandler
     private readonly IKingdomClanLimit kingdomClanLimit;
     private readonly IExecutionCampaignBehaviorInterface executionInterface;
     private readonly IAnchorPointInterface anchorPointInterface;
+    private readonly IFactionHostility factionHostility;
 
     public PlayerPartyInteractionOutcomeHandler(
         IObjectManager objectManager,
@@ -116,7 +118,8 @@ internal class PlayerPartyInteractionOutcomeHandler
         IPlayerMapTracking mapTracking,
         IKingdomClanLimit kingdomClanLimit,
         IExecutionCampaignBehaviorInterface executionInterface,
-        IAnchorPointInterface anchorPointInterface)
+        IAnchorPointInterface anchorPointInterface,
+        IFactionHostility factionHostility)
     {
         this.objectManager = objectManager;
         this.kingdomMembershipState = kingdomMembershipState;
@@ -128,6 +131,7 @@ internal class PlayerPartyInteractionOutcomeHandler
         this.kingdomClanLimit = kingdomClanLimit;
         this.executionInterface = executionInterface;
         this.anchorPointInterface = anchorPointInterface;
+        this.factionHostility = factionHostility;
     }
 
     public bool Handle(PlayerPartyInteractionOutcome outcome, out PlayerPartyTradeRefusedReason tradeRefusedReason)
@@ -658,12 +662,12 @@ internal class PlayerPartyInteractionOutcomeHandler
         return true;
     }
 
-    private static void ApplyPeace(PartyBase initiatorParty, PartyBase responderParty)
+    private void ApplyPeace(PartyBase initiatorParty, PartyBase responderParty)
     {
         if (!PlayerPartyPeaceBarterable.CanOfferPeace(initiatorParty, responderParty)) return;
 
-        var initiatorFaction = PlayerPartyPeaceBarterable.GetMapFaction(initiatorParty);
-        var responderFaction = PlayerPartyPeaceBarterable.GetMapFaction(responderParty);
+        var initiatorFaction = factionHostility.GetMapFaction(initiatorParty);
+        var responderFaction = factionHostility.GetMapFaction(responderParty);
         if (initiatorFaction == null || responderFaction == null || initiatorFaction == responderFaction) return;
 
         // Vanilla reads Hero.MainHero.MapFaction before dispatching the peace event.

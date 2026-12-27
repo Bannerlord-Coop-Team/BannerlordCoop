@@ -203,7 +203,7 @@ public class PostBattleScreensTests : MapEventTestBase, IDisposable
         AssertServerTime(TimeControlEnum.Pause);
     }
 
-    /// <summary>Starting a new PvP battle finishes the old encounter (OpenHostileEncounter).</summary>
+    /// <summary>Starting a new PvP battle finishes the old encounter (OpenPlayerBattle).</summary>
     [Fact]
     public void OldEncounterFinishDuringANewBattle_DoesNotSkipItsScreens()
     {

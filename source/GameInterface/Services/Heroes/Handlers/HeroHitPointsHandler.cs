@@ -3,10 +3,12 @@ using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Heroes.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.ObjectManager;
 using Serilog;
 using System;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.MapEvents;
 
 namespace GameInterface.Services.Heroes.Handlers;
 
@@ -22,12 +24,15 @@ public class HeroHitPointsHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
+    private readonly IPracticeMissionTracker practiceMissionTracker;
 
-    public HeroHitPointsHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager)
+    public HeroHitPointsHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager,
+        IPracticeMissionTracker practiceMissionTracker)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
+        this.practiceMissionTracker = practiceMissionTracker;
 
         // ModInformation is evaluated per call, so each side guards itself.
         messageBroker.Subscribe<HeroHitPointsChangeRequested>(Handle_HeroHitPointsChangeRequested);
@@ -47,7 +52,8 @@ public class HeroHitPointsHandler : IHandler
 
         if (!objectManager.TryGetIdWithLogging(payload.What.Hero, out var heroId)) return;
 
-        network.SendAll(new NetworkHeroHitPointsChangeRequest(heroId, payload.What.HitPoints));
+        network.SendAll(new NetworkHeroHitPointsChangeRequest(
+            heroId, payload.What.HitPoints, practiceMissionTracker.PracticeMissionMapEventId));
     }
 
     // Server: apply authoritatively. Setting Hero.HitPoints runs the server-side property-sync intercept,
@@ -63,6 +69,11 @@ public class HeroHitPointsHandler : IHandler
         GameThread.RunSafe(() =>
         {
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.HeroId, out var hero)) return;
+
+            // The mission reports the final health while it closes. By then the party can have left that practice battle with
+            // its health back, or even be in the next one. The lookup doesn't log, because an ended battle is expected to be gone.
+            if (data.PracticeMapEventId != null &&
+                (!objectManager.TryGetObject<MapEvent>(data.PracticeMapEventId, out var battle) || hero.PartyBelongedTo?.MapEvent != battle)) return;
 
             hero.HitPoints = data.HitPoints;
         });

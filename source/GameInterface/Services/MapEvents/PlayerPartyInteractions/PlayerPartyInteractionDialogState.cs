@@ -131,6 +131,12 @@ public static class PlayerPartyInteractionDialogState
             return false;
         }
 
+        if (option == PlayerPartyInteractionOption.PracticeBattle)
+        {
+            explanation = currentState.PracticeBattleRefusal.GetText();
+            return false;
+        }
+
         if (option == PlayerPartyInteractionOption.OfferServices && IsHostile)
         {
             explanation = new TextObject("{=coop_player_party_interaction_hostile_disabled}Not available while hostile");
@@ -430,7 +436,8 @@ public static class PlayerPartyInteractionDialogState
         if (Phase != PlayerPartyInteractionPhase.InitialOptions) return;
         if (!IsOptionEnabled(PlayerPartyInteractionOption.OfferServices)) return;
 
-        ShowLocalOptions(PlayerPartyInteractionPhase.OfferServices, GetLocalServiceOptions(), GetLocalServiceEnabledOptions());
+        ShowLocalOptions(PlayerPartyInteractionPhase.OfferServices, PlayerPartyInteractionProposal.None,
+            GetLocalServiceOptions(), GetLocalServiceEnabledOptions());
     }
 
     public static void ShowMarriageOptions()
@@ -441,7 +448,7 @@ public static class PlayerPartyInteractionDialogState
         var options = new[] { PlayerPartyInteractionOption.PatrilinealMarriage,
             PlayerPartyInteractionOption.MatrilinealMarriage, PlayerPartyInteractionOption.CancelMarriage };
         var enabledOptions = options.Where(option => option == PlayerPartyInteractionOption.CancelMarriage || IsOptionEnabled(option)).ToArray();
-        ShowLocalOptions(PlayerPartyInteractionPhase.MarriageOptions, options, enabledOptions);
+        ShowLocalOptions(PlayerPartyInteractionPhase.MarriageOptions, PlayerPartyInteractionProposal.None, options, enabledOptions);
     }
 
     public static void CancelMarriageOptions()
@@ -460,7 +467,7 @@ public static class PlayerPartyInteractionDialogState
             PlayerPartyInteractionOption.DivorceLeaveClan, PlayerPartyInteractionOption.CancelDivorce }
             .Where(option => option == PlayerPartyInteractionOption.CancelDivorce || HasOption(option)).ToArray();
         var enabledOptions = options.Where(option => option == PlayerPartyInteractionOption.CancelDivorce || IsOptionEnabled(option)).ToArray();
-        ShowLocalOptions(PlayerPartyInteractionPhase.DivorceOptions, options, enabledOptions);
+        ShowLocalOptions(PlayerPartyInteractionPhase.DivorceOptions, PlayerPartyInteractionProposal.None, options, enabledOptions);
     }
 
     public static void CancelDivorceOptions()
@@ -519,7 +526,7 @@ public static class PlayerPartyInteractionDialogState
         RefreshConversation();
     }
 
-    private static void ShowLocalOptions(PlayerPartyInteractionPhase phase,
+    private static void ShowLocalOptions(PlayerPartyInteractionPhase phase, PlayerPartyInteractionProposal proposal,
         PlayerPartyInteractionOption[] options, PlayerPartyInteractionOption[] enabledOptions)
     {
         currentState = new NetworkPlayerPartyInteractionState(
@@ -528,7 +535,7 @@ public static class PlayerPartyInteractionDialogState
             currentState.OtherPartyId,
             currentState.OtherPlayerName,
             phase,
-            PlayerPartyInteractionProposal.None,
+            proposal,
             options,
             currentState.IsInitiator,
             currentState.MercenaryAwardMultiplier,
@@ -540,10 +547,12 @@ public static class PlayerPartyInteractionDialogState
             currentState.MercenaryUnavailableReason,
             currentState.ClanJoinUnavailableReason,
             currentState.PatrilinealMarriageUnavailableReason,
-            currentState.MatrilinealMarriageUnavailableReason);
+            currentState.MatrilinealMarriageUnavailableReason,
+            currentState.PracticeBattleRefusal);
 
         RefreshConversation();
     }
+
     public static void SelectMercenary()
     {
         var enabled = HasActiveState &&
@@ -554,27 +563,8 @@ public static class PlayerPartyInteractionDialogState
 
         Submit(PlayerPartyInteractionOption.Mercenary);
 
-        currentState = new NetworkPlayerPartyInteractionState(
-            currentState.SessionId,
-            currentState.PartyId,
-            currentState.OtherPartyId,
-            currentState.OtherPlayerName,
-            PlayerPartyInteractionPhase.MercenaryConfirm,
-            PlayerPartyInteractionProposal.Mercenary,
-            new[] { PlayerPartyInteractionOption.ConfirmMercenary, PlayerPartyInteractionOption.CancelMercenary },
-            currentState.IsInitiator,
-            currentState.MercenaryAwardMultiplier,
-            currentState.InitiatorAcceptedTrade,
-            currentState.ResponderAcceptedTrade,
-            new[] { PlayerPartyInteractionOption.ConfirmMercenary, PlayerPartyInteractionOption.CancelMercenary },
-            currentState.IsHostile,
-            currentState.VassalUnavailableReason,
-            currentState.MercenaryUnavailableReason,
-            currentState.ClanJoinUnavailableReason,
-            currentState.PatrilinealMarriageUnavailableReason,
-            currentState.MatrilinealMarriageUnavailableReason);
-
-        RefreshConversation();
+        var options = new[] { PlayerPartyInteractionOption.ConfirmMercenary, PlayerPartyInteractionOption.CancelMercenary };
+        ShowLocalOptions(PlayerPartyInteractionPhase.MercenaryConfirm, PlayerPartyInteractionProposal.Mercenary, options, options);
     }
 
     public static void ConfirmMercenary()
@@ -587,27 +577,8 @@ public static class PlayerPartyInteractionDialogState
 
         Submit(PlayerPartyInteractionOption.ConfirmMercenary);
 
-        currentState = new NetworkPlayerPartyInteractionState(
-            currentState.SessionId,
-            currentState.PartyId,
-            currentState.OtherPartyId,
-            currentState.OtherPlayerName,
-            PlayerPartyInteractionPhase.WaitingForResponse,
-            currentState.Proposal,
-            Array.Empty<PlayerPartyInteractionOption>(),
-            currentState.IsInitiator,
-            currentState.MercenaryAwardMultiplier,
-            currentState.InitiatorAcceptedTrade,
-            currentState.ResponderAcceptedTrade,
-            Array.Empty<PlayerPartyInteractionOption>(),
-            currentState.IsHostile,
-            currentState.VassalUnavailableReason,
-            currentState.MercenaryUnavailableReason,
-            currentState.ClanJoinUnavailableReason,
-            currentState.PatrilinealMarriageUnavailableReason,
-            currentState.MatrilinealMarriageUnavailableReason);
-
-        RefreshConversation();
+        var noOptions = Array.Empty<PlayerPartyInteractionOption>();
+        ShowLocalOptions(PlayerPartyInteractionPhase.WaitingForResponse, currentState.Proposal, noOptions, noOptions);
     }
 
     private static string GetProposalText()
@@ -635,6 +606,8 @@ public static class PlayerPartyInteractionDialogState
                 return GameTexts.FindText("str_coop_marriage_matrilineal_request").ToString();
             case PlayerPartyInteractionProposal.MapTracking:
                 return GameTexts.FindText("str_coop_map_tracking_request").ToString();
+            case PlayerPartyInteractionProposal.PracticeBattle:
+                return GameTexts.FindText("str_coop_practice_battle_request").ToString();
             default:
                 return new TextObject("{=str_coop_interaction_proposal_made}{PLAYER_NAME} has made a proposal.")
                     .SetTextVariable("PLAYER_NAME", OtherPlayerNameText)

@@ -2,12 +2,24 @@
 using GameInterface.Services.MobilePartyAIs.Patches;
 using GameInterface.Services.Issues.Quests.ArmyOfPoachers;
 using Serilog;
+using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.MapEvents;
+
+/// <summary>[Server] Creates field battles between two parties.</summary>
+internal interface IFieldBattleFactory
+{
+    /// <summary>Whether the two parties can get a field battle now.</summary>
+    bool CanCreate(PartyBase attacker, PartyBase defender);
+
+    /// <summary>Creates the battle, running <paramref name="beforeInitialize"/> on it before its parties join. Returns null when
+    /// these parties would get no battle or another kind.</summary>
+    MapEvent Create(PartyBase attacker, PartyBase defender, Action<MapEvent> beforeInitialize);
+}
 
 /// <summary>
 /// Recreates the battle-type selection performed by
@@ -19,11 +31,9 @@ namespace GameInterface.Services.MapEvents;
 /// requesting client (<see cref="BattleCreationFlags"/>); the settlement/siege/blockade decisions are derived from
 /// the parties' own state, which is already synchronized on the server.
 /// </remarks>
-internal sealed class MapEventBattleFactory
+internal sealed class MapEventBattleFactory : IFieldBattleFactory
 {
     private static readonly ILogger Logger = LogManager.GetLogger<MapEventBattleFactory>();
-
-    private MapEventBattleFactory() { }
 
     /// <summary>
     /// Creates the <see cref="MapEvent"/> the supplied parties would produce in <c>StartBattleInternal</c>.
@@ -56,6 +66,17 @@ internal sealed class MapEventBattleFactory
             return mapEvent;
 
         return CreateFieldBattleEvent(attacker, defender, mapEventManager);
+    }
+
+    // Without flags, because nothing forces another kind of battle here.
+    public bool CanCreate(PartyBase attacker, PartyBase defender)
+        => CanCreateMapEvent(attacker, defender, flags: default) && WillCreateFieldBattle(attacker, defender, flags: default);
+
+    public MapEvent Create(PartyBase attacker, PartyBase defender, Action<MapEvent> beforeInitialize)
+    {
+        if (!CanCreate(attacker, defender)) return null;
+
+        return CreateFieldBattleEvent(attacker, defender, Campaign.Current.MapEventManager, beforeInitialize);
     }
 
     internal static bool CanCreateMapEvent(PartyBase attacker, PartyBase defender, BattleCreationFlags flags)
@@ -216,9 +237,11 @@ internal sealed class MapEventBattleFactory
         return false;
     }
 
-    private static MapEvent CreateFieldBattleEvent(PartyBase attacker, PartyBase defender, MapEventManager mapEventManager)
+    private static MapEvent CreateFieldBattleEvent(
+        PartyBase attacker, PartyBase defender, MapEventManager mapEventManager, Action<MapEvent> beforeInitialize = null)
     {
         var mapEvent = new MapEvent();
+        beforeInitialize?.Invoke(mapEvent);
         mapEvent.Initialize(
             attacker,
             defender,

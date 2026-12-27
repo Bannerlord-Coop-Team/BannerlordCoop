@@ -134,7 +134,8 @@ public class SettlementSneakInTests
                 conversationPartyTracker,
                 Mock.Of<IPartyVisualInterface>(),
                 Mock.Of<IBloodFeudPlayerClanInterface>(),
-                Mock.Of<IBloodFeudRules>());
+                Mock.Of<IBloodFeudRules>(),
+                new PracticeBattleRegistry());
 
             using (ContainerProvider.UseContainerThreadSafe(container))
             {

@@ -3,6 +3,7 @@ using Common.Network.Messages;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common.Services.Connection.Messages;
 using GameInterface.Services.GameState.Messages;
+using GameInterface.Services.MapEvents.Messages;
 using Missions.Messages;
 using System;
 using System.Globalization;

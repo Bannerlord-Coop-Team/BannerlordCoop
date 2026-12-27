@@ -300,6 +300,15 @@ public class GameInterfaceModule : Module
         builder.RegisterType<SiegeDefenderCommandAuthority>().As<ISiegeDefenderCommandAuthority>().InstancePerDependency();
         builder.RegisterType<AiSiegeTerminalPolicy>().As<IAiSiegeTerminalPolicy>().SingleInstance();
         builder.RegisterType<SiegeFinalizeTracker>().As<ISiegeFinalizeTracker>().InstancePerLifetimeScope();
+        builder.RegisterType<PlayerBattleOpener>().As<IPlayerBattleOpener>().InstancePerLifetimeScope();
+        builder.RegisterType<PracticeBattleRegistry>().As<IPracticeBattleRegistry>().InstancePerLifetimeScope();
+        builder.RegisterType<PracticeMissionTracker>().As<IPracticeMissionTracker>().InstancePerLifetimeScope();
+        builder.RegisterType<LiveModOptions>().As<ILiveModOptions>().InstancePerDependency();
+        builder.RegisterType<FactionHostility>().As<IFactionHostility>().InstancePerDependency();
+        builder.RegisterType<MapEventBattleFactory>().As<IFieldBattleFactory>().InstancePerDependency();
+        builder.RegisterType<PracticeBattleRules>().As<IPracticeBattleRules>().InstancePerDependency();
+        builder.RegisterType<PracticeBattleService>().As<IPracticeBattleService>().InstancePerDependency();
+        builder.RegisterType<PracticeBattleHealth>().As<IPracticeBattleHealth>().InstancePerLifetimeScope();
         builder.RegisterType<ClientForceActionDenialTracker>().As<IClientForceActionDenialTracker>().InstancePerLifetimeScope();
         builder.RegisterType<ClientDeferredForceTransferScreenTracker>().As<IClientDeferredForceTransferScreenTracker>().InstancePerLifetimeScope();
         builder.RegisterType<ClientVillageHostileActionTracker>().As<IClientVillageHostileActionTracker>().InstancePerLifetimeScope();

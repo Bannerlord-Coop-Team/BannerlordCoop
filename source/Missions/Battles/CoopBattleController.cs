@@ -4,6 +4,7 @@ using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Time.UI;
@@ -258,6 +259,7 @@ public class CoopBattleController : CoopMissionController
     protected override void DisposeMission()
     {
         Cleanup(
+            // Not before OnLeaving, whose last health reports still count as part of this battle.
             () => messageBroker.Publish(this, new BattleMissionEnded(Session.InstanceId)),
             lifecycle.Dispose,
             replicator.Dispose,

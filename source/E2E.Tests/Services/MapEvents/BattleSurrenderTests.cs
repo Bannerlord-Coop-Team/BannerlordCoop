@@ -408,14 +408,7 @@ public class BattleSurrenderTests : MapEventTestBase
     public void RecipientSurrender_WithHealthyAllyOnSide_CapturesOnlyTheSurrenderer()
     {
         var setup = SetupTwoOpposingPlayersInBattle();
-
-        // A healthy ally party fights on the recipient's (defender) side. The players registered after Initialize, so
-        // open the AI join window a live player battle would have, otherwise the server blocks the ally's join.
-        Server.Call(() => InteractionPatches.OpenAiJoinWindowAndPublish(
-            Server.GetRegisteredObject<MapEvent>(setup.ctx.MapEventId), () => { }));
-        var allyPartyId = JoinNewServerPartyToSide(setup.ctx.MapEventId, BattleSideEnum.Defender);
-        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
-        SeedPartyTroopOnAll(allyPartyId, troopId, 3);
+        var allyPartyId = AddHealthyAllyToDefenders(setup);
 
         Server.NetworkSentMessages.Clear();
 
@@ -558,6 +551,46 @@ public class BattleSurrenderTests : MapEventTestBase
 
         AssertCaptivity(Server, setup.recipientHeroId, setup.initiatorPartyId);
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkClosePvpEncounter>());
+    }
+
+    [Fact]
+    public void WholeSideSurrender_InPracticeBattle_IsRefused() => AssertSurrenderRefusedInPracticeBattle(SetupTwoOpposingPlayersInBattle());
+
+    [Fact]
+    public void PartialSurrender_InPracticeBattle_IsRefused()
+    {
+        var setup = SetupTwoOpposingPlayersInBattle();
+        AddHealthyAllyToDefenders(setup);
+        AssertSurrenderRefusedInPracticeBattle(setup);
+    }
+
+    // A healthy ally party fights on the recipient's (defender) side, which makes a surrender partial. The players registered
+    // after Initialize, so open the AI join window a live player battle would have, otherwise the server blocks the ally's join.
+    private string AddHealthyAllyToDefenders(SurrenderSetup setup)
+    {
+        Server.Call(() => InteractionPatches.OpenAiJoinWindowAndPublish(
+            Server.GetRegisteredObject<MapEvent>(setup.ctx.MapEventId), () => { }));
+        var allyPartyId = JoinNewServerPartyToSide(setup.ctx.MapEventId, BattleSideEnum.Defender);
+        SeedPartyTroopOnAll(allyPartyId, TestEnvironment.CreateRegisteredObject<CharacterObject>(), 3);
+        return allyPartyId;
+    }
+
+    private void AssertSurrenderRefusedInPracticeBattle(SurrenderSetup setup)
+    {
+        MarkPracticeBattle(Server, setup.ctx.MapEventId);
+        Server.NetworkSentMessages.Clear();
+
+        PublishRecipientSurrender(setup);
+        TestEnvironment.FlushCoalescer();
+
+        // Refused: nobody was captured, the surrenderer still fights on its side, and no encounter close was sent.
+        AssertCaptivity(Server, setup.recipientHeroId, null);
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(setup.ctx.MapEventId, out var mapEvent));
+            Assert.Same(mapEvent.DefenderSide, Server.GetRegisteredObject<MobileParty>(setup.recipientPartyId).Party.MapEventSide);
+        });
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkClosePvpEncounter>());
     }
 
     // ------------------------------------------------------------------

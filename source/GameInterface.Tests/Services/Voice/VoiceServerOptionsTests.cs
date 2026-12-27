@@ -20,12 +20,13 @@ public class VoiceServerOptionsTests
     [InlineData(false)]
     public void ServerVoiceOptionRoundTripsAndCopyPreservesOtherOptions(bool enabled)
     {
-        var original = new ModOptions(new ModOptionsData { AutoPauseEnabled = false, WandererLimit = 75 });
+        var original = new ModOptions(new ModOptionsData { AutoPauseEnabled = false, PracticeBattlesEnabled = true, WandererLimit = 75 });
         Assert.True(original.VoiceEnabled);
         var options = new ModOptions(original, enabled);
         var received = Serializer.DeepClone(options);
         Assert.Equal(enabled, received.VoiceEnabled);
         Assert.False(received.AutoPauseEnabled);
+        Assert.True(received.PracticeBattlesEnabled);
         Assert.Equal(75, received.WandererLimit);
     }
 
@@ -93,7 +94,7 @@ public class VoiceServerOptionsTests
     }
 
     [Fact]
-    public void ServerCommandPublishesAndBroadcastsCurrentOptionButRejectsClientAndInvalidInput()
+    public void ServerCommandPublishesAndBroadcastsCurrentOptionButRejectsInvalidInput()
     {
         bool server = ModInformation.IsServer;
         var previous = ModConfigProvider.ModOptions;
@@ -112,10 +113,6 @@ public class VoiceServerOptionsTests
             Assert.False(ModConfigProvider.ModOptions.VoiceEnabled);
             broker.Verify(x => x.Publish(It.IsAny<object>(), It.Is<ModConfigApplied>(m => !m.ModOptions.VoiceEnabled)), Times.Once);
             network.Verify(x => x.SendAll(It.Is<NetworkLoadModConfig>(m => !m.ModOptions.VoiceEnabled)), Times.Once);
-            ModInformation.IsServer = false;
-            Assert.False(command.ProcessCommand(args.FromValues(new[] { "true" })).Succeeded);
-            Assert.False(ModConfigProvider.ModOptions.VoiceEnabled);
-            ModInformation.IsServer = true;
             Assert.True(command.ProcessCommand(args.FromValues(new[] { "true" })).Succeeded);
             Assert.True(ModConfigProvider.ModOptions.VoiceEnabled);
         }

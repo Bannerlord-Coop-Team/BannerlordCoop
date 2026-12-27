@@ -42,8 +42,9 @@ public class SiegeEventGraphSerializationTest
         AssertGraph(snapshot, initialization.ToSnapshot());
 
         var mapCommit = RoundTrip(serializer, new NetworkMapEventInitialized(
-            201, false, 202, 203, 204, snapshot));
+            201, false, 202, 203, 204, snapshot, isPractice: true));
         AssertGraph(snapshot, mapCommit.SiegeGraph);
+        Assert.True(mapCommit.IsPractice);
     }
 
     // Serializes and deserializes a message with the production serializer.

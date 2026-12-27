@@ -9,6 +9,7 @@ using GameInterface.Services.Hideouts;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Logging;
+using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.TroopSupply;
@@ -326,11 +327,41 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         Assert.Equal(secondPartyId, restarted.InitiatingPartyId);
     }
 
+    // The start can reach a returning player during their catch-up, before the marks sent once that ends.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AttackMissionStart_BringsEveryParticipantThePracticeMarkFirst(bool isPractice)
+    {
+        var (firstHeroId, firstPartyId) = CreatePlayerHeroParty("FirstAttacker");
+        var (secondHeroId, secondPartyId) = CreatePlayerHeroParty("SecondAttacker");
+        var battle = CreateServerMapEvent(attackerId: firstPartyId);
+        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), "FirstAttacker");
+        TestEnvironment.ConnectRegisteredPlayer(Clients.Last(), "SecondAttacker");
+        JoinServerPartyToSide(battle.MapEventId, secondPartyId, BattleSideEnum.Attacker);
+        PrepareAttackMission(battle.MapEventId, firstHeroId);
+        Server.Call(() => Server.GetRegisteredObject<Hero>(secondHeroId).HitPoints = 100);
+        if (isPractice) MarkPracticeBattle(Server, battle.MapEventId);
+
+        RequestAttack(Clients.First().NetPeer, battle.MapEventId, firstPartyId);
+
+        var expected = isPractice
+            ? new[] { typeof(NetworkPracticeBattleMarked), typeof(NetworkStartAttackMission) }
+            : new[] { typeof(NetworkStartAttackMission) };
+        foreach (var client in new[] { Clients.First(), Clients.Last() })
+        {
+            Assert.Equal(expected, client.InternalMessages.Select(message => message.GetType())
+                .Where(type => type == typeof(NetworkPracticeBattleMarked) || type == typeof(NetworkStartAttackMission)));
+            Assert.All(client.InternalMessages.GetMessages<NetworkPracticeBattleMarked>(), mark => Assert.Equal(battle.MapEventId, mark.MapEventId));
+            Assert.All(client.InternalMessages.GetMessages<NetworkStartAttackMission>(), start => Assert.Equal(battle.MapEventId, start.MapEventId));
+        }
+    }
+
     private BattleMissionStartHandler CreateStartHandler(IMessageBroker broker, IBattleTroopReserveBuilder reserveBuilder)
     {
         return new BattleMissionStartHandler(broker, Server.ObjectManager, Server.Resolve<IPlayerManager>(),
             Server.Resolve<INetwork>(), Server.Resolve<IMapEventLogger>(), Server.Resolve<IBattleMissionInitializerResolver>(),
-            reserveBuilder, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
+            reserveBuilder, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>(), Server.Resolve<IPracticeBattleRegistry>());
     }
 
     private void PrepareAttackMission(string mapEventId, string heroId)
@@ -418,7 +449,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 client.Resolve<INetwork>(),
                 client.Resolve<IMapEventLogger>(),
                 missionInitializerResolver,
-                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
+                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>(), Mock.Of<IPracticeBattleRegistry>());
 
             try
             {
@@ -548,7 +579,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 using var messageBroker = new MessageBroker();
                 using var handler = new BattleMissionStartHandler(messageBroker, client.ObjectManager,
                     client.Resolve<IPlayerManager>(), client.Resolve<INetwork>(),
-                    client.Resolve<IMapEventLogger>(), new RecordingMissionInitializerResolver(), null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
+                    client.Resolve<IMapEventLogger>(), new RecordingMissionInitializerResolver(), null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>(), Mock.Of<IPracticeBattleRegistry>());
                 ContainerProvider.SetContainer(launcherScope);
                 messageBroker.Publish(this, new NetworkStartSiegeMission(mapEvent.MapEventId, 0,
                     new[] { 1f, 1f }, Array.Empty<SiegeEngineState>(), Array.Empty<SiegeEngineState>(),
@@ -631,7 +662,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                     client.Resolve<INetwork>(),
                     client.Resolve<IMapEventLogger>(),
                     missionInitializerResolver,
-                    null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
+                    null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>(), Mock.Of<IPracticeBattleRegistry>());
 
                 messageBroker.Publish(this, new NetworkStartAttackMission(
                     mapEvent.MapEventId,

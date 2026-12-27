@@ -172,6 +172,8 @@ internal abstract class TestComponentBase
         RegisterMock<IBattleHostRetentionPolicy>(builder);
         RegisterMock<IBattleTroopLedger>(builder);
         RegisterMock<IRetreatedMapEventPartyTracker>(builder);
+        // BattleCasualtyHandler (MissionModule, auto-activated) reads the practice battle marks.
+        RegisterMock<IPracticeBattleRegistry>(builder);
         // ServerBattleShipFateHandler (ServerModule, auto-activated) holds and applies naval ship fates through these, and
         // ServerNavalNpcFleetAttemptHandler records the AI fleet attempts in the tracker.
         RegisterMock<IBattleShipFateLedger>(builder);
@@ -189,6 +191,7 @@ internal abstract class TestComponentBase
         builder.RegisterType<CoopCommandArgsFactory>().As<ICoopCommandArgsFactory>().InstancePerDependency();
         RegisterMock<IRaidAiInterventionConfigInterface>(builder);
         RegisterMock<ITacticalUnitSymbolsConfigInterface>(builder);
+        RegisterMock<IPracticeBattleMarkInterface>(builder);
         RegisterMock<IVillageHostileActionInterface>(builder);
         RegisterMock<IClientVillageHostileActionTracker>(builder);
         RegisterMock<IClientForceActionDenialTracker>(builder);

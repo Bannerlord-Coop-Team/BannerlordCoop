@@ -56,9 +56,9 @@ public class SystemDeveloperDirectCommandTests
         Type[] commandTypes = GetCommandTypes();
 
 #if DEBUG
-        Assert.Equal(106, commandTypes.Length);
+        Assert.Equal(107, commandTypes.Length);
 #else
-        Assert.Equal(93, commandTypes.Length);
+        Assert.Equal(94, commandTypes.Length);
 #endif
         Assert.All(commandTypes, type =>
         {
@@ -102,9 +102,7 @@ public class SystemDeveloperDirectCommandTests
     [Fact]
     public void ProcessCommand_ReadsCountOnlyForOptionalOrConditionalArguments()
     {
-        // Voice is a new injected command; its defensive argument guard is covered separately.
         string[] countReaders = GetCommandTypes()
-            .Where(type => type != typeof(ModOptionsCommands.VoiceEnabledCoopCommand))
             .Where(type => CallsArgumentCount(type.GetMethod(nameof(ICoopCommand.ProcessCommand))))
             .Select(type => CreateCommand(type).Name)
             .OrderBy(name => name)

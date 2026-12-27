@@ -45,8 +45,19 @@ internal class MapEventSidePatches
     [HarmonyPrefix]
     private static bool Prefix_AddPartyInternal(MapEventSide __instance, PartyBase party)
     {
+        // Checked before the allowed-thread return, so a server add made under it is refused too.
+        if (ModInformation.IsServer &&
+            party?.MobileParty != null &&
+            ContainerProvider.TryResolve<IPracticeBattleRules>(out var practiceBattleRules) &&
+            !practiceBattleRules.MayBeAdded(__instance.MapEvent, party))
+        {
+            Logger.Warning("Refusing party {Party}: it may not join this practice battle", party.MobileParty.StringId);
+            BattleJoinRefusal.Release(__instance, party);
+            return false;
+        }
+
         // Server-approved replicated re-run: run the native add.
-        if (CallOriginalPolicy.IsOriginalAllowed()) return true;
+        if (CallOriginalPolicy.IsOriginalAllowed()) return TryRememberPracticeHealth(__instance, party);
 
         if (ModInformation.IsServer)
         {
@@ -58,11 +69,11 @@ internal class MapEventSidePatches
             if (mobileParty != null && !mobileParty.IsPlayerParty() && mobileParty.AttachedTo?.MapEventSide != __instance &&
                 InteractionPatches.IsClosedToAiJoins(__instance.MapEvent))
             {
-                RaidAiInterventionSuppression.BlockJoin(__instance, party);
+                BattleJoinRefusal.Release(__instance, party);
                 return false;
             }
 
-            return true;
+            return TryRememberPracticeHealth(__instance, party);
         }
 
         // Client: route a player's join through the server. Non-player client-side adds keep their existing behavior.
@@ -93,6 +104,34 @@ internal class MapEventSidePatches
         return true;
     }
 
+    // False when a party that came along with its army leader must stay out, because its health could not be recorded: its
+    // leader is already in, and everyone was told. Thrown on for any other party, because without its leader a side can't start
+    // or be joined.
+    private static bool TryRememberPracticeHealth(MapEventSide side, PartyBase party)
+    {
+        if (ModInformation.IsClient || !PracticeBattles.IsPractice(side.MapEvent) ||
+            !ContainerProvider.TryResolve<IPracticeBattleHealth>(out var health))
+        {
+            return true;
+        }
+
+        try
+        {
+            health.Remember(party, side.MapEvent);
+            return true;
+        }
+        catch (Exception e)
+        {
+            Logger.Error(e, "Keeping party {Party} out of a practice battle: its health could not be recorded", party.MobileParty.StringId);
+            // The setter has already put the party on this side, which doesn't list it yet, so nothing else would let it go.
+            BattleJoinRefusal.Release(side, party);
+
+            var cameWithItsLeader = party.MobileParty.AttachedTo?.MapEventSide == side;
+            if (cameWithItsLeader) return false;
+            throw;
+        }
+    }
+
     private static bool TryGetCanonicalSide(MapEvent mapEvent, MapEventSide mapEventSide, out BattleSideEnum side)
     {
         if (ReferenceEquals(mapEvent.DefenderSide, mapEventSide))
@@ -116,7 +155,7 @@ internal class MapEventSidePatches
         if (!RaidAiInterventionSuppression.ShouldSuppressParty(side, party))
             return false;
 
-        RaidAiInterventionSuppression.BlockJoin(side, party);
+        BattleJoinRefusal.Release(side, party);
         return true;
     }
 
@@ -165,21 +204,14 @@ internal class MapEventSidePatches
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         var getMainParty = AccessTools.PropertyGetter(typeof(PartyBase), nameof(PartyBase.MainParty));
-        var getMobileParty = AccessTools.PropertyGetter(typeof(PartyBase), nameof(PartyBase.MobileParty));
 
-        var isPlayerParty = AccessTools.Method(
-            typeof(MobilePartyExtensions),
-            nameof(MobilePartyExtensions.IsPlayerParty),
-            new[] { typeof(MobileParty) });
+        var keepsPartyAfterBattle = AccessTools.Method(typeof(MapEventSidePatches), nameof(KeepsPartyAfterBattle));
 
         if (getMainParty is null)
             throw new MissingMethodException("Failed to find PartyBase.MainParty getter");
 
-        if (getMobileParty is null)
-            throw new MissingMethodException("Failed to find PartyBase.MobileParty getter");
-
-        if (isPlayerParty is null)
-            throw new MissingMethodException("Failed to find MobilePartyExtensions.IsPlayerParty(MobileParty)");
+        if (keepsPartyAfterBattle is null)
+            throw new MissingMethodException("Failed to find MapEventSidePatches.KeepsPartyAfterBattle");
 
         var toTroopRosterElementArray = typeof(Enumerable)
             .GetMethods(BindingFlags.Public | BindingFlags.Static)
@@ -230,20 +262,8 @@ internal class MapEventSidePatches
 
             var window = matcher.ToArray();
 
-            /*
-             * Looking for:
-             *
-             * ldarg.1
-             * call PartyBase::get_MainParty
-             * beq IL_0160
-             *
-             * Then inserting:
-             *
-             * ldarg.1
-             * callvirt PartyBase::get_MobileParty
-             * call MobilePartyExtensions::IsPlayerParty
-             * brtrue IL_0160
-             */
+            // After vanilla's "party == PartyBase.MainParty" check, add "if (KeepsPartyAfterBattle(this, party))" to the same
+            // skip label, so a kept party still leaves its side and has its rosters cleaned, like the main party.
             if (window[0].opcode != OpCodes.Ldarg_1)
                 continue;
 
@@ -261,9 +281,9 @@ internal class MapEventSidePatches
                 yield return matcher.Dequeue();
             }
 
+            yield return new CodeInstruction(OpCodes.Ldarg_0);
             yield return new CodeInstruction(OpCodes.Ldarg_1);
-            yield return new CodeInstruction(OpCodes.Callvirt, getMobileParty);
-            yield return new CodeInstruction(OpCodes.Call, isPlayerParty);
+            yield return new CodeInstruction(OpCodes.Call, keepsPartyAfterBattle);
             yield return new CodeInstruction(OpCodes.Brtrue, skipDestroyLabel);
 
             patched = true;
@@ -281,4 +301,8 @@ internal class MapEventSidePatches
                 "could not find PartyBase.MainParty equality check.");
         }
     }
+
+    // A defeated player party is never destroyed, nor is any party that still has troops after a practice battle.
+    internal static bool KeepsPartyAfterBattle(MapEventSide side, PartyBase party)
+        => party.MobileParty.IsPlayerParty() || (party.NumberOfAllMembers > 0 && PracticeBattles.IsPractice(side.MapEvent));
 }

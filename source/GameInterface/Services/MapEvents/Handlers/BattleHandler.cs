@@ -17,6 +17,7 @@ using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MobileParties.Extensions;
+using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
@@ -78,6 +79,7 @@ internal class BattleHandler : IHandler
         messageBroker.Subscribe<NetworkBattleModeSet>(Handle_NetworkBattleModeSet);
 
         messageBroker.Subscribe<MapEventFinalized>(Handle_MapEventFinalized);
+        messageBroker.Subscribe<PartyOccupancyChanged>(Handle_PartyOccupancyChanged);
         messageBroker.Subscribe<TimeSpeedChangedAttempted>(Handle_TimeSpeedChangedAttempted);
         messageBroker.Subscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
 
@@ -94,6 +96,7 @@ internal class BattleHandler : IHandler
         messageBroker.Unsubscribe<NetworkBattleModeSet>(Handle_NetworkBattleModeSet);
 
         messageBroker.Unsubscribe<MapEventFinalized>(Handle_MapEventFinalized);
+        messageBroker.Unsubscribe<PartyOccupancyChanged>(Handle_PartyOccupancyChanged);
         messageBroker.Unsubscribe<TimeSpeedChangedAttempted>(Handle_TimeSpeedChangedAttempted);
         messageBroker.Unsubscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
 
@@ -232,6 +235,12 @@ internal class BattleHandler : IHandler
         // A map event ended; its parties have left it, so re-evaluate whether
         // fast-forward should become available again.
         RefreshFastForwardState(finalizedMapEvent: payload.What.MapEvent);
+    }
+
+    private void Handle_PartyOccupancyChanged(MessagePayload<PartyOccupancyChanged> payload)
+    {
+        // Any way out of a battle, because one that failed to start lets its parties go without a finalize.
+        if (payload.What.MobileParty?.MapEvent == null) RefreshFastForwardState();
     }
 
     private void Handle_TimeSpeedChangedAttempted(MessagePayload<TimeSpeedChangedAttempted> payload)

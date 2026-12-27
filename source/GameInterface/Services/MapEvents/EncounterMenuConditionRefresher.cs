@@ -16,6 +16,8 @@ public interface IEncounterMenuConditionRefresher
 {
     void RefreshForMapEvent(MapEvent mapEvent);
     void RefreshForRoster(TroopRoster roster);
+    /// <summary>Enters the battle menu again if it is open on the map for this battle, because its text is only set on entry.</summary>
+    void ReopenBattleMenu(MapEvent mapEvent);
 }
 
 internal class EncounterMenuConditionRefresher : IEncounterMenuConditionRefresher
@@ -114,4 +116,14 @@ internal class EncounterMenuConditionRefresher : IEncounterMenuConditionRefreshe
             mapEvent = militia.Settlement?.Party.MapEvent;
         RefreshForMapEvent(mapEvent);
     }
+
+    public void ReopenBattleMenu(MapEvent mapEvent)
+    {
+        var map = Game.Current?.GameStateManager?.ActiveState as MapState;
+        if (IsBattleMenuOpen(mapEvent, PlayerEncounter.Battle, map != null, map?.MenuContext?.GameMenu?.StringId))
+            GameMenu.SwitchToMenu("encounter");
+    }
+
+    internal static bool IsBattleMenuOpen(MapEvent mapEvent, MapEvent encounteredBattle, bool isMapActive, string menuId)
+        => isMapActive && encounteredBattle == mapEvent && menuId == "encounter";
 }

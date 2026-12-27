@@ -644,6 +644,14 @@ Continue at your own risk. -->
     <string id="str_coop_player_trade_refused_last_ship_at_sea" text="Scambio annullato: un gruppo in mare non può cedere la sua ultima nave." /> <!-- Trade cancelled: a party at sea cannot trade away its last ship. -->
     <string id="str_coop_player_trade_refused_marriage_unavailable" text="Scambio annullato: un matrimonio offerto non è più possibile." /> <!-- Trade cancelled: an offered marriage is no longer possible. -->
     <string id="str_coop_player_trade_refused_party_missing" text="Scambio annullato: uno dei gruppi non è più sulla mappa." /> <!-- Trade cancelled: one of the parties is no longer on the map. -->
+    <string id="str_coop_practice_battle_accepted" text="Battaglia di addestramento accettata. Le truppe vengono messe fuori combattimento, mai uccise, e nessuno ottiene bottino o prigionieri." /> <!-- Practice battle accepted. Troops are knocked out, never killed, and nobody gets loot or prisoners. -->
+    <string id="str_coop_practice_battle_at_war" text="Tu o la tua armata siete in guerra con qualcuno in questa battaglia di addestramento." /> <!-- You or your army are at war with someone in this practice battle. -->
+    <string id="str_coop_practice_battle_declined" text="Battaglia di addestramento rifiutata." /> <!-- Practice battle declined. -->
+    <string id="str_coop_practice_battle_start_failed" text="Non è stato possibile iniziare la battaglia di addestramento." /> <!-- The practice battle could not start. -->
+    <string id="str_coop_practice_battle_host_off" text="L'host deve attivare le battaglie di addestramento." /> <!-- The host needs to turn on practice battles. -->
+    <string id="str_coop_practice_battle_option_unavailable" text="Non disponibile in una battaglia di addestramento." /> <!-- Not available in a practice battle. -->
+    <string id="str_coop_practice_battle_request" text="Che ne dici di una battaglia di addestramento? Le nostre truppe verranno messe fuori combattimento, mai uccise." /> <!-- Fancy a practice battle? Our troops get knocked out, never killed. -->
+    <string id="str_coop_practice_battle_unavailable" text="Al momento non disponibile, ad esempio in mare, in un insediamento, in battaglia o se uno di voi è ferito." /> <!-- Not available right now, for example at sea, in a settlement, in a battle or while one of you is wounded. -->
     <string id="str_coop_prison_break_in_progress" text="Un altro giocatore sta facendo evadere un prigioniero da questa segreta." /> <!-- Another player is breaking a prisoner out of this dungeon. -->
     <string id="str_coop_prison_break_not_enough_gold" text="Non hai più abbastanza oro per pagare la guardia." /> <!-- You no longer have enough gold to pay the guard. -->
     <string id="str_coop_prison_break_player_prisoner" text="Non è possibile far evadere i giocatori di prigione." /> <!-- Players can't be broken out of prison. -->

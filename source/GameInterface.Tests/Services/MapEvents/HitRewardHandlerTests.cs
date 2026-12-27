@@ -1,6 +1,7 @@
 ﻿using Common;
 using Coop.Api.Messaging;
 using Common.Network;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.ObjectManager;
@@ -36,7 +37,8 @@ public class HitRewardHandlerTests
         using var handler = new HitRewardHandler(
             messageBroker.Object,
             objectManager.Object,
-            new Mock<INetwork>().Object);
+            new Mock<INetwork>().Object,
+            new Mock<IPracticeBattleRegistry>().Object);
 
         Assert.NotNull(subscriber);
         subscriber(new MessagePayload<NetworkUpdateScoreboardAfterUpgrades>(

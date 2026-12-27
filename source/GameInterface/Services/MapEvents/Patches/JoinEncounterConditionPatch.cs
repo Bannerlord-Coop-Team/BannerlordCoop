@@ -14,6 +14,7 @@ namespace GameInterface.Services.MapEvents.Patches;
 
 /// <summary>
 /// Gates client Help options while a battle is unready or a join reply is pending, and for hideouts and active slow raids.
+/// In a practice battle the practice join rule decides whether they can be picked.
 /// </summary>
 [HarmonyPatch]
 internal class JoinEncounterConditionPatch
@@ -45,12 +46,32 @@ internal class JoinEncounterConditionPatch
             return false;
         }
 
-        if (HasLeaderParties(battle)) return true;
+        if (!HasLeaderParties(battle))
+        {
+            __result = false;
+            args.IsEnabled = false;
+            args.Tooltip = BattleModeEncounterOptionsPatch.BattleNotReadyTooltip;
+            return false;
+        }
 
-        __result = false;
-        args.IsEnabled = false;
-        args.Tooltip = BattleModeEncounterOptionsPatch.BattleNotReadyTooltip;
+        if (!PracticeBattles.IsPractice(battle)) return true;
+
+        // Vanilla only offers Help against an enemy, and a practice battle is for players who are not at war.
+        __result = true;
+        SetPracticeHelp(args, battle);
         return false;
+    }
+
+    private static void SetPracticeHelp(MenuCallbackArgs args, MapEvent practiceBattle)
+    {
+        args.optionLeaveType = GameMenuOption.LeaveType.DefendAction;
+        if (!ContainerProvider.TryResolve<IPracticeBattleRules>(out var practiceBattleRules)) return;
+
+        var refusal = practiceBattleRules.GetJoinRefusal(practiceBattle, PartyBase.MainParty);
+        if (refusal == PracticeBattleRefusal.None) return;
+
+        args.IsEnabled = false;
+        args.Tooltip = refusal.GetText();
     }
 
     // Vanilla reads the leader of the side not being joined, and a client's sides and leaders arrive after the battle.

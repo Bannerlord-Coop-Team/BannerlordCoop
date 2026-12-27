@@ -6,7 +6,10 @@ using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEventParties;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Initialization;
+using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.Party.Data;
 using GameInterface.Services.Party.Messages;
@@ -97,7 +100,7 @@ public abstract class MapEventTestBase : IDisposable
             new[] { typeof(NetPeer), typeof(NetPeer), typeof(byte[]) }))
         .ToList();
 
-    public void Dispose() => TestEnvironment.Dispose();
+    public virtual void Dispose() => TestEnvironment.Dispose();
 
     /// <summary>
     /// Creates and registers a <see cref="MapEvent"/> on the server with two <see cref="MobileParty"/>
@@ -305,11 +308,27 @@ public abstract class MapEventTestBase : IDisposable
     // The harness campaign has no encounter model, which distance checks and party searches read.
     protected static void EnsureEncounterModel()
     {
-        if (Campaign.Current.Models?.EncounterModel != null) return;
+        if (Campaign.Current.Models?.EncounterModel == null) UseModels(new DefaultEncounterModel());
+    }
 
-        var models = Campaign.Current.Models?.GetGameModels().ToList() ?? new List<GameModel>();
-        models.Add(new DefaultEncounterModel());
-        Campaign.Current._gameModels = new GameModels(models);
+    /// <summary>Puts each model in place of any installed model of the same kind. Call it inside an instance's <c>Call</c>.</summary>
+    protected static void UseModels(params GameModel[] added)
+    {
+        // The game looks a model up by its abstract type, so that type decides which one is replaced.
+        static Type Kind(GameModel model)
+        {
+            var type = model.GetType();
+            while (!type.IsAbstract) type = type.BaseType!;
+            return type;
+        }
+
+        var models = (Campaign.Current.Models?.GetGameModels() ?? Enumerable.Empty<GameModel>())
+            .Where(model => !added.Any(newModel => Kind(newModel).IsInstanceOfType(model)))
+            .Concat(added)
+            .ToList();
+        var gameModels = new GameModels(models);
+        Game.Current._gameModelManagers[typeof(GameModels)] = gameModels;
+        Campaign.Current._gameModels = gameModels;
     }
 
     // ------------------------------------------------------------------
@@ -451,6 +470,104 @@ public abstract class MapEventTestBase : IDisposable
 
         Assert.Contains(mapEventParty, side.Parties);
     }
+
+    /// <summary>The parties are on that side of the battle, each once and with a registered entry, on the server and every client.</summary>
+    protected void AssertOnSide(string mapEventId, BattleSideEnum side, params string[] partyIds)
+    {
+        foreach (var instance in Clients.Append(Server))
+        {
+            instance.Call(() =>
+            {
+                var battleSide = instance.GetRegisteredObject<MapEvent>(mapEventId).GetMapEventSide(side);
+                foreach (var partyId in partyIds)
+                {
+                    var party = instance.GetRegisteredObject<MobileParty>(partyId).Party;
+                    Assert.Same(battleSide, party.MapEventSide);
+                    var battleParty = Assert.Single(battleSide.Parties, entry => entry.Party == party);
+                    Assert.True(instance.ObjectManager.TryGetId(battleParty, out _));
+                }
+            });
+        }
+    }
+
+    /// <summary>The parties are in no battle, on no roster of this one and not on their way in, on the server and every client.</summary>
+    protected void AssertOutsideBattle(string mapEventId, params string[] partyIds)
+    {
+        foreach (var instance in Clients.Append(Server))
+        {
+            instance.Call(() =>
+            {
+                var mapEvent = instance.GetRegisteredObject<MapEvent>(mapEventId);
+                var barrier = instance.Resolve<IMapEventInitializationBarrier>();
+                foreach (var partyId in partyIds)
+                {
+                    var party = instance.GetRegisteredObject<MobileParty>(partyId).Party;
+                    Assert.Null(party.MapEventSide);
+                    Assert.DoesNotContain(party, mapEvent.InvolvedParties);
+                    Assert.False(barrier.IsPartyPending(party));
+                }
+            });
+        }
+    }
+
+    /// <summary>Creates an army led by the party and returns its id.</summary>
+    protected string CreateArmy(string leaderId)
+    {
+        string? armyId = null;
+        Server.Call(() =>
+        {
+            var army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), Server.GetRegisteredObject<MobileParty>(leaderId),
+                Army.ArmyTypes.Patrolling);
+            Assert.True(Server.ObjectManager.TryGetId(army, out armyId));
+        }, MapEventDisabledMethods);
+        TestEnvironment.PumpAndFlush();
+        return armyId!;
+    }
+
+    /// <summary>Attaches the party to the leader in the leader's army, a new one if there is none yet, which puts it on the leader's
+    /// battle side after it.</summary>
+    protected void FollowLeader(string leaderId, string partyId)
+    {
+        var hasArmy = false;
+        Server.Call(() => hasArmy = Server.GetRegisteredObject<MobileParty>(leaderId).Army != null);
+        if (!hasArmy) CreateArmy(leaderId);
+
+        Server.Call(() =>
+        {
+            var leader = Server.GetRegisteredObject<MobileParty>(leaderId);
+            var party = Server.GetRegisteredObject<MobileParty>(partyId);
+            party.Army = leader.Army;
+            party.AttachedTo = leader;
+        }, MapEventDisabledMethods);
+    }
+
+    /// <summary>Creates two battles, and marks the second as practice on that instance only.</summary>
+    protected (MapEventContext Ordinary, MapEventContext Practice) CreateOrdinaryAndPracticeBattle(EnvironmentInstance markedOn)
+    {
+        var ordinary = CreateServerMapEvent();
+        var practice = CreateServerMapEvent();
+        MarkPracticeBattle(markedOn, practice.MapEventId);
+        return (ordinary, practice);
+    }
+
+    protected static void MarkPracticeBattle(EnvironmentInstance instance, string mapEventId)
+        => instance.Call(() => instance.Resolve<IPracticeBattleRegistry>().Mark(instance.GetRegisteredObject<MapEvent>(mapEventId)));
+
+    protected static bool IsPracticeBattle(EnvironmentInstance instance, string mapEventId)
+    {
+        var isPractice = false;
+        instance.Call(() => isPractice = instance.Resolve<IPracticeBattleRegistry>()
+            .IsPractice(instance.GetRegisteredObject<MapEvent>(mapEventId)));
+        return isPractice;
+    }
+
+    /// <summary>Tells the client that its player entered the battle's mission, without opening one.</summary>
+    protected static void EnterMission(EnvironmentInstance client, string mapEventId) => client.Call(() =>
+        client.Resolve<IMessageBroker>().Publish(client, new PlayerEnteredBattle(client.GetRegisteredObject<MapEvent>(mapEventId))));
+
+    /// <summary>Tells the client that the battle's mission closed.</summary>
+    protected static void LeaveMission(EnvironmentInstance client, string mapEventId) => client.Call(() =>
+        client.Resolve<IMessageBroker>().Publish(client, new BattleMissionEnded(mapEventId)));
 
     // ------------------------------------------------------------------
     // Player party / hero designation
@@ -1201,6 +1318,15 @@ public abstract class MapEventTestBase : IDisposable
     // ------------------------------------------------------------------
     // PlayerEncounter
     // ------------------------------------------------------------------
+
+    /// <summary>Runs the real (Harmony-patched) encounter menu condition in the calling instance's scope.</summary>
+    protected static (bool shown, MenuCallbackArgs args) InvokeEncounterMenuCondition(string conditionName)
+    {
+        var args = new MenuCallbackArgs((MenuContext)null, null);
+        var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), conditionName);
+        Assert.NotNull(method);
+        return ((bool)method.Invoke(new EncounterGameMenuBehavior(), new object[] { args }), args);
+    }
 
     /// <summary>Makes the first client play the first party and the other client the second, each in an encounter with the battle.</summary>
     protected void SetClientEncounters(string mapEventId, string firstPartyId, string secondPartyId)

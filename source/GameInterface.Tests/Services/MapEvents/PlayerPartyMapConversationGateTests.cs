@@ -35,6 +35,18 @@ public class PlayerPartyMapConversationGateTests
         Assert.False(PlayerPartyInteractionHandler.IsBenignConversationMenu(menuId));
     }
 
+    [Theory]
+    [InlineData(PlayerPartyInteractionOutcomeType.HostileDemandAccepted, true, false, true)]
+    [InlineData(PlayerPartyInteractionOutcomeType.PracticeBattleAccepted, true, false, true)]
+    [InlineData(PlayerPartyInteractionOutcomeType.PracticeBattleAccepted, false, true, true)]
+    [InlineData(PlayerPartyInteractionOutcomeType.PracticeBattleAccepted, false, false, false)]
+    [InlineData(PlayerPartyInteractionOutcomeType.TradeAccepted, true, true, false)]
+    public void BattleReplacesTalk_OnlyForABattleOutcomeWhoseBattleIsThere(
+        PlayerPartyInteractionOutcomeType outcomeType, bool battleOpened, bool partyInBattle, bool expected)
+    {
+        Assert.Equal(expected, PlayerPartyInteractionHandler.BattleReplacesTalk(outcomeType, battleOpened, partyInBattle));
+    }
+
     [Fact]
     public void CanOpenMapConversation_OnOpenMap_IsAllowed()
     {

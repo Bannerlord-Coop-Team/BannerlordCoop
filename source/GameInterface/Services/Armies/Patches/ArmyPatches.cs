@@ -4,6 +4,7 @@ using Common.Messaging;
 using Common.Util;
 using GameInterface.Policies;
 using GameInterface.Services.Armies.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Utils;
 using HarmonyLib;
@@ -50,6 +51,13 @@ public class ArmyPatches
 
         return true;
     }
+
+    // Merging puts a party on its leader's battle side without a join request, so it waits while the leader is in a practice
+    // battle. Army.Tick retries the merge every tick, so nothing is logged.
+    [HarmonyPatch(nameof(Army.AddPartyToMergedParties))]
+    [HarmonyPrefix]
+    private static bool AddPartyToMergedPartiesPrefix(Army __instance)
+        => ModInformation.IsClient || !PracticeBattles.IsLeaderInPractice(__instance);
 
     [HarmonyPatch(nameof(Army.OnRemovePartyInternal))]
     [HarmonyPrefix]

@@ -7,6 +7,7 @@ using GameInterface.Services.Heroes;
 using GameInterface.Services.Incidents;
 using GameInterface.Services.Inventory;
 using GameInterface.Services.Inventory.TradeSkills;
+using GameInterface.Services.MapEvents.Data;
 using GameInterface.Services.MobileParties;
 using GameInterface.Services.NavalDLC;
 using GameInterface.Services.OrderOfBattle;
@@ -18,6 +19,7 @@ using GameInterface.Services.Workshops;
 using ProtoBuf;
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace GameInterface.CoopSessionData.Save.Data;
 
@@ -46,6 +48,7 @@ public interface ICoopSession
     IncidentsPlayerData IncidentsPlayerData { get; }
     ViewDataPlayerData ViewDataPlayerData { get; }
     BloodFeudPlayerData BloodFeudPlayerData { get; }
+    PracticeBattleData PracticeBattleData { get; }
     // The campaign's own UniqueGameId; UniqueGameId above holds the save name.
     string CampaignId { get; }
 }
@@ -110,6 +113,9 @@ public class CoopSession : ICoopSession
     public BloodFeudPlayerData BloodFeudPlayerData { get; }
     [ProtoMember(20)]
     public string CampaignId { get; }
+    // Only the server reads this, so it goes into the session file and not to the clients.
+    [JsonConverter(typeof(PracticeBattleDataConverter))]
+    public PracticeBattleData PracticeBattleData { get; }
 
     public CoopSession(
         string uniqueGameId,
@@ -131,7 +137,8 @@ public class CoopSession : ICoopSession
         IncidentsPlayerData incidentsPlayerData = null,
         ViewDataPlayerData viewDataPlayerData = null,
         BloodFeudPlayerData bloodFeudPlayerData = null,
-        string campaignId = null)
+        string campaignId = null,
+        PracticeBattleData practiceBattleData = null)
     {
         UniqueGameId = uniqueGameId;
         Players = players;
@@ -153,5 +160,6 @@ public class CoopSession : ICoopSession
         ViewDataPlayerData = viewDataPlayerData ?? new ViewDataPlayerData(new());
         BloodFeudPlayerData = bloodFeudPlayerData ?? new BloodFeudPlayerData(new(), new(), new());
         CampaignId = campaignId;
+        PracticeBattleData = practiceBattleData ?? new PracticeBattleData(new());
     }
 }

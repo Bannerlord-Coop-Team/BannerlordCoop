@@ -231,7 +231,10 @@ internal sealed class NearbyPartyReinforcer : INearbyPartyReinforcer
                 quest.IsOngoing && quest._poachersParty?.MapEvent == mapEvent))
             return false;
 
-        return InteractionPatches.IsWithinAiJoinWindow(mapEvent) && mapEvent.ContainsPlayerParty();
+        // Closed to AI joins covers a practice battle, which takes none even within the window.
+        return InteractionPatches.IsWithinAiJoinWindow(mapEvent) &&
+               mapEvent.ContainsPlayerParty() &&
+               !InteractionPatches.IsClosedToAiJoins(mapEvent);
     }
 
     private static void SelectJoiners(

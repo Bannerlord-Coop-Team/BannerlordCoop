@@ -438,7 +438,7 @@ internal class MapEventPatches
         RestoreParties(state.RemovedParties);
     }
 
-    // Exclude retreated parties from defeat penalties
+    // Exclude retreated parties, and every party of a practice battle, from defeat penalties
     [HarmonyPatch("ApplyMoraleAndBehaviorUpdatesOfDefeatedParties")]
     [HarmonyPrefix]
     private static void Prefix_ApplyMoraleAndBehaviorUpdatesOfDefeatedParties(MapEvent __instance, out List<RemovedMapEventParty> __state)
@@ -449,7 +449,8 @@ internal class MapEventPatches
             return;
         }
 
-        __state = RemoveParties(__instance, party => tracker.IsRetreated(__instance, party.Party));
+        var isPractice = PracticeBattles.IsPractice(__instance);
+        __state = RemoveParties(__instance, party => isPractice || tracker.IsRetreated(__instance, party.Party));
     }
 
     // Restore the parties after applying defeat penalties
@@ -577,9 +578,11 @@ internal class MapEventPatches
         if (waitsForPlayers && !__instance.IsRaidHostileAction())
             return false;
 
-        // Receive path / setup: let the original run when patches are standing down.
+        // Receive path / setup: let the original run when patches are standing down. A load does that too, and the campaign's first two
+        // ticks update the battles before MapEventLoadCleaner marks the practice ones again. The game would end those there, because
+        // their sides aren't at war.
         if (CallOriginalPolicy.IsOriginalAllowed())
-            return true;
+            return !(ContainerProvider.TryResolve<IMapEventLoadCleaner>(out var loadCleaner) && loadCleaner.IsSavedPracticeBattle(__instance));
 
         if (!RepairLeaderParties(__instance))
             return false;
@@ -598,6 +601,16 @@ internal class MapEventPatches
 
         if (waitsForPlayers)
             return false;
+
+        // Native rounds kill troops, so they never resolve a practice battle its players left: the server tries to end it
+        // with no winner, and a failed attempt waits for the next update.
+        if (PracticeBattles.IsPractice(__instance))
+        {
+            var ended = ContainerProvider.TryResolve<IServerMapEventFinalizer>(out var finalizer) && finalizer.TryFinalize(__instance);
+            if (!ended)
+                Logger.Error("Could not end abandoned practice battle {MapEventId}; it waits for its next update", __instance.StringId);
+            return false;
+        }
 
         // A settlement PartyBase is a complete participant even though it has no MobileParty.
         if (__instance.InvolvedParties.Any(x => x is null || (!x.IsMobile && !x.IsSettlement)))
@@ -675,7 +688,7 @@ internal class MapEventPatches
     /// The server only resolves a battle with a player party through that player's mission. Once every such
     /// player is offline nothing would resolve it (#3864), so after a grace period the battle is simulated like
     /// an AI battle. The grace period lets a player who crashed or dropped rejoin and still fight it, and starts
-    /// over whenever one of them is back. Hideout battles always wait.
+    /// over whenever one of them is back. A practice battle ends with no winner instead. Hideout battles always wait.
     /// </summary>
     private static bool WaitsForPlayers(MapEvent mapEvent)
     {
@@ -843,6 +856,14 @@ internal class InteractionPatches
             return;
         }
 
+        // After a war, peace or clan change the server runs this check for every attacker. A practice battle's sides
+        // aren't at war, so its AI parties would fail it and be thrown out.
+        if (party?.MapEvent == __instance && PracticeBattles.IsPractice(__instance))
+        {
+            __result = true;
+            return;
+        }
+
         // AI gating below is server-authoritative only.
         if (ModInformation.IsClient)
             return;
@@ -867,6 +888,9 @@ internal class InteractionPatches
 
     internal static bool IsClosedToAiJoins(MapEvent mapEvent)
     {
+        // A practice battle takes no AI joins from its start.
+        if (PracticeBattles.IsPractice(mapEvent)) return true;
+
         // A raid's looting phase stays open to AI defenders, while its battles respect the join window.
         if (mapEvent.IsUnopposedVillageRaid() && MapEventConfig.AllowRaidAiIntervention)
             return false;

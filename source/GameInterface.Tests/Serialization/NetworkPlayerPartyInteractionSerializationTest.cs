@@ -1,4 +1,5 @@
 ﻿using GameInterface.Services.Inventory.Data;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Data;
 using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
@@ -13,9 +14,9 @@ namespace GameInterface.Tests.Serialization;
 public class NetworkPlayerPartyInteractionSerializationTest
 {
     [Fact]
-    public void HostileEncounterStarted_RoundTrip_PreservesFields()
+    public void BattleStarted_RoundTrip_PreservesFields()
     {
-        var original = new NetworkPlayerPartyHostileEncounterStarted(
+        var original = new NetworkPlayerPartyBattleStarted(
             "session-1",
             "attacker-party",
             "defender-party",
@@ -66,7 +67,8 @@ public class NetworkPlayerPartyInteractionSerializationTest
             enabledOptions: new[] { PlayerPartyInteractionOption.AcceptProposal },
             isHostile: true,
             mercenaryUnavailableReason: PlayerPartyInteractionMercenaryUnavailableReason.InitiatorClanTierTooLow,
-            clanJoinUnavailableReason: ClanJoinUnavailableReason.IncompatibleWars);
+            clanJoinUnavailableReason: ClanJoinUnavailableReason.IncompatibleWars,
+            practiceBattleRefusal: PracticeBattleRefusal.AtWar);
 
         var result = RoundTrip(original);
 
@@ -85,6 +87,7 @@ public class NetworkPlayerPartyInteractionSerializationTest
         Assert.Equal(original.MercenaryAwardMultiplier, result.MercenaryAwardMultiplier);
         Assert.Equal(original.MercenaryUnavailableReason, result.MercenaryUnavailableReason);
         Assert.Equal(original.ClanJoinUnavailableReason, result.ClanJoinUnavailableReason);
+        Assert.Equal(original.PracticeBattleRefusal, result.PracticeBattleRefusal);
     }
 
     [Theory]
@@ -120,6 +123,9 @@ public class NetworkPlayerPartyInteractionSerializationTest
     [InlineData(PlayerPartyInteractionOutcomeType.ClanMemberRemoved)]
     [InlineData(PlayerPartyInteractionOutcomeType.MarriageAccepted)]
     [InlineData(PlayerPartyInteractionOutcomeType.MarriageDeclined)]
+    [InlineData(PlayerPartyInteractionOutcomeType.PracticeBattleAccepted)]
+    [InlineData(PlayerPartyInteractionOutcomeType.PracticeBattleDeclined)]
+    [InlineData(PlayerPartyInteractionOutcomeType.PracticeBattleUnavailable)]
     public void Ended_RoundTrip_PreservesFields(PlayerPartyInteractionOutcomeType outcome)
     {
         var original = new NetworkPlayerPartyInteractionEnded(

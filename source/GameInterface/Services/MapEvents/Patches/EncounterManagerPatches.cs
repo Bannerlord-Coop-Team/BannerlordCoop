@@ -54,7 +54,7 @@ internal class EncounterManagerPatches
         if (ModInformation.IsServer && !attackerParty.IsPlayerParty() && attackerParty.BesiegedSettlement != settlement &&
             InteractionPatches.IsSiegeClosedToAiJoins(settlement))
         {
-            RaidAiInterventionSuppression.HoldParty(attackerParty);
+            BattleJoinRefusal.Hold(attackerParty);
             return false;
         }
 
@@ -91,7 +91,7 @@ internal class EncounterManagerPatches
 
         if (attackerParty?.MobileParty?.IsPlayerParty() == false && InteractionPatches.IsClosedToAiJoins(defenderParty?.MapEvent))
         {
-            RaidAiInterventionSuppression.HoldParty(attackerParty.MobileParty);
+            BattleJoinRefusal.Hold(attackerParty.MobileParty);
             return false;
         }
 

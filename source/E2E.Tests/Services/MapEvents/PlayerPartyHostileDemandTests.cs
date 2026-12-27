@@ -6,7 +6,6 @@ using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
-using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PartyComponents.Messages;
@@ -127,7 +126,7 @@ public class PlayerPartyHostileDemandTests : PlayerPartyInteractionTestBase
         SubmitOption(client2, sessionId, responderPartyId, PlayerPartyInteractionOption.RefuseHostileDemand);
 
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionEnded>());
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyHostileEncounterStarted>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyBattleStarted>());
     }
 
     [Fact]
@@ -176,20 +175,20 @@ public class PlayerPartyHostileDemandTests : PlayerPartyInteractionTestBase
         Assert.Equal(initiatorClanId, warDeclared.Faction1Id);
         Assert.Equal(responderClanId, warDeclared.Faction2Id);
 
-        var hostileEncounterStarted = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyHostileEncounterStarted>().Single();
+        var hostileEncounterStarted = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyBattleStarted>().Single();
         Assert.Equal(sessionId, hostileEncounterStarted.SessionId);
         Assert.Equal(initiatorPartyId, hostileEncounterStarted.AttackerPartyId);
         Assert.Equal(responderPartyId, hostileEncounterStarted.DefenderPartyId);
 
         AssertWarDeclared(Server, initiatorClanId, responderClanId);
-        AssertHostileEncounterMapEvent(Server, hostileEncounterStarted.MapEventId, initiatorPartyId, responderPartyId);
+        AssertPlayerBattleMapEvent(Server, hostileEncounterStarted.MapEventId, initiatorPartyId, responderPartyId);
         foreach (var syncedClient in Clients)
         {
             Assert.Contains(syncedClient.InternalMessages.GetMessages<DeclareWarChanged>(), message =>
                 message.Faction1Id == initiatorClanId &&
                 message.Faction2Id == responderClanId);
             AssertWarDeclared(syncedClient, initiatorClanId, responderClanId);
-            AssertHostileEncounterMapEvent(syncedClient, hostileEncounterStarted.MapEventId, initiatorPartyId, responderPartyId);
+            AssertPlayerBattleMapEvent(syncedClient, hostileEncounterStarted.MapEventId, initiatorPartyId, responderPartyId);
         }
 
         EnableHeadlessEncounterFinish(client1);
@@ -290,7 +289,7 @@ public class PlayerPartyHostileDemandTests : PlayerPartyInteractionTestBase
             Assert.Equal(expectedOutcome, Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionEnded>().Single().OutcomeType);
             Assert.Equal(
                 expectedOutcome == PlayerPartyInteractionOutcomeType.HostileDemandAccepted ? 1 : 0,
-                Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyHostileEncounterStarted>().Count());
+                Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyBattleStarted>().Count());
             Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkDeclareWar>());
         });
     }
@@ -385,7 +384,7 @@ public class PlayerPartyHostileDemandTests : PlayerPartyInteractionTestBase
 
         var ended = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionEnded>().Single();
         Assert.Equal(PlayerPartyInteractionOutcomeType.HostileDemandYielded, ended.OutcomeType);
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyHostileEncounterStarted>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyBattleStarted>());
         var closeEncounter = Server.NetworkSentMessages.GetMessages<NetworkClosePvpEncounter>().Single();
         Assert.Contains(initiatorPartyId, closeEncounter.PartyIds);
         Assert.Contains(responderPartyId, closeEncounter.PartyIds);
@@ -471,7 +470,7 @@ public class PlayerPartyHostileDemandTests : PlayerPartyInteractionTestBase
 
         if (expectOpened)
         {
-            AssertHostileEncounterMapEvent(client2, battle.MapEventId, enemyPartyId!, allyPartyId);
+            AssertPlayerBattleMapEvent(client2, battle.MapEventId, enemyPartyId!, allyPartyId);
             return;
         }
 
@@ -488,7 +487,7 @@ public class PlayerPartyHostileDemandTests : PlayerPartyInteractionTestBase
         RequestInteraction(client1, initiatorPartyId, responderPartyId);
 
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionDenied>());
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyHostileEncounterStarted>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyBattleStarted>());
 
         var started = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionStarted>().Single();
         Assert.Equal(initiatorPartyId, started.InitiatorPartyId);
@@ -533,7 +532,7 @@ public class PlayerPartyHostileDemandTests : PlayerPartyInteractionTestBase
             s.Phase == PlayerPartyInteractionPhase.ProposalPending &&
             s.Proposal == PlayerPartyInteractionProposal.Trade &&
             s.Options.Contains(PlayerPartyInteractionOption.AcceptProposal));
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyHostileEncounterStarted>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyBattleStarted>());
 
         SubmitOption(client2, started.SessionId, responderPartyId, PlayerPartyInteractionOption.AcceptProposal);
         Assert.Contains(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionState>(), s =>
@@ -585,66 +584,6 @@ public class PlayerPartyHostileDemandTests : PlayerPartyInteractionTestBase
         }, MapEventDisabledMethods);
     }
 
-    private void AssertHostileEncounterMapEvent(
-        EnvironmentInstance instance,
-        string mapEventId,
-        string initiatorPartyId,
-        string responderPartyId)
-    {
-        instance.Call(() =>
-        {
-            Assert.True(instance.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
-            Assert.True(instance.ObjectManager.TryGetObject<PartyBase>(initiatorPartyId, out var initiatorParty));
-            Assert.True(instance.ObjectManager.TryGetObject<PartyBase>(responderPartyId, out var responderParty));
-
-            Assert.Same(mapEvent, initiatorParty.MapEvent);
-            Assert.Same(mapEvent, responderParty.MapEvent);
-            Assert.Same(mapEvent.AttackerSide, initiatorParty.MapEventSide);
-            Assert.Same(mapEvent.DefenderSide, responderParty.MapEventSide);
-            Assert.Contains(mapEvent.AttackerSide.Parties, party => party.Party == initiatorParty);
-            Assert.Contains(mapEvent.DefenderSide.Parties, party => party.Party == responderParty);
-
-            if (initiatorParty.MobileParty?.IsControlledByThisInstance() == true ||
-                responderParty.MobileParty?.IsControlledByThisInstance() == true)
-            {
-                var expectedSide = initiatorParty.MobileParty?.IsControlledByThisInstance() == true
-                    ? BattleSideEnum.Attacker
-                    : BattleSideEnum.Defender;
-                var expectedOpponentSide = expectedSide == BattleSideEnum.Attacker
-                    ? BattleSideEnum.Defender
-                    : BattleSideEnum.Attacker;
-
-                var expectedEncounteredParty = expectedSide == BattleSideEnum.Attacker
-                    ? responderParty
-                    : initiatorParty;
-
-                Assert.NotNull(PlayerEncounter.Current);
-                Assert.Same(mapEvent, PlayerEncounter.Battle);
-                Assert.Same(initiatorParty, PlayerEncounter.Current._attackerParty);
-                Assert.Same(responderParty, PlayerEncounter.Current._defenderParty);
-                Assert.Same(expectedEncounteredParty, PlayerEncounter.EncounteredParty);
-                Assert.Equal(expectedSide, PlayerEncounter.Current.PlayerSide);
-                Assert.Equal(expectedOpponentSide, PlayerEncounter.Current.OpponentSide);
-                Assert.True(PlayerEncounter.Current.IsJoinedBattle);
-            }
-        }, MapEventDisabledMethods);
-    }
-
     private static void WithPvpRules(bool blockLeave, int responseTimerSeconds, Action test)
-    {
-        var previousOptions = ModConfigProvider.ModOptions;
-        ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData
-        {
-            PvpBlockLeave = blockLeave,
-            PvpResponseTimerSeconds = responseTimerSeconds,
-        });
-        try
-        {
-            test();
-        }
-        finally
-        {
-            ModConfigProvider.ModOptions = previousOptions;
-        }
-    }
+        => WithModOptions(new ModOptionsData { PvpBlockLeave = blockLeave, PvpResponseTimerSeconds = responseTimerSeconds }, test);
 }

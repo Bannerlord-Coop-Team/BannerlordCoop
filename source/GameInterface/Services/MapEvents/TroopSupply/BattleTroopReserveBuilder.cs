@@ -102,6 +102,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     private readonly IPlayerManager playerManager;
     private readonly IHideoutTroopSelection hideoutSelection;
     private readonly ISiegeKeepRoster keepRoster;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
 
     // Parties already flattened into the ledger (by object-manager id). Per-PARTY, not per-map-event, so a
     // party that joins AFTER the battle started (a mid-battle joiner) gets flattened on demand the next time
@@ -111,17 +112,19 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     private readonly Dictionary<string, Dictionary<int, int>> ambushSupplyOrders =
         new Dictionary<string, Dictionary<int, int>>();
     private readonly Dictionary<string, Dictionary<string, string>> hideoutPartyReserves = new();
-    private readonly Dictionary<string, Dictionary<PartyBase, Dictionary<string, Queue<float>>>> retainedHealth = new();
+    private readonly Dictionary<string, Dictionary<PartyBase, (MapEventParty RecordedFor, Dictionary<string, Queue<float>> ByCharacter)>>
+        retainedHealth = new();
     private readonly object gate = new object();
 
     public BattleTroopReserveBuilder(IBattleTroopLedger ledger, IObjectManager objectManager, IPlayerManager playerManager,
-        ISiegeKeepRoster keepRoster, IHideoutTroopSelection hideoutSelection = null)
+        ISiegeKeepRoster keepRoster, IPracticeBattleRegistry practiceBattleRegistry, IHideoutTroopSelection hideoutSelection = null)
     {
         this.ledger = ledger;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.hideoutSelection = hideoutSelection;
         this.keepRoster = keepRoster;
+        this.practiceBattleRegistry = practiceBattleRegistry;
     }
 
     public void PrepareMissionReserves(MapEvent mapEvent, MobileParty initiatingParty)
@@ -347,20 +350,23 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 values.Enqueue(health.Value);
             }
             if (!retainedHealth.TryGetValue(mapEventId, out var parties))
-                retainedHealth[mapEventId] = parties = new Dictionary<PartyBase, Dictionary<string, Queue<float>>>();
+                retainedHealth[mapEventId] = parties = new();
             // MapEventParty wrappers and descriptor seeds can change when a party rejoins.
-            parties[party.Party] = healthByCharacter;
+            parties[party.Party] = (party, healthByCharacter);
         }
     }
 
-    private void RestoreHealth(string mapEventId, PartyBase party, List<TroopReserveEntry> entries)
+    private void RestoreHealth(MapEvent mapEvent, string mapEventId, MapEventParty mapEventParty, List<TroopReserveEntry> entries)
     {
+        var party = mapEventParty.Party;
         if (!retainedHealth.TryGetValue(mapEventId, out var parties) ||
-            !parties.TryGetValue(party, out var healthByCharacter)) return;
-        for (int i = 0; i < entries.Count; i++)
+            !parties.TryGetValue(party, out var health)) return;
+        // Only leaving and joining again gives a party a new MapEventParty, and leaving a practice battle healed it.
+        bool wasHealed = health.RecordedFor != mapEventParty && practiceBattleRegistry.IsPractice(mapEvent);
+        for (int i = 0; i < entries.Count && !wasHealed; i++)
         {
             var entry = entries[i];
-            if (!healthByCharacter.TryGetValue(entry.CharacterId, out var values) || values.Count == 0) continue;
+            if (!health.ByCharacter.TryGetValue(entry.CharacterId, out var values) || values.Count == 0) continue;
             entries[i] = new TroopReserveEntry(entry.Seed, entry.CharacterId, entry.FormationClass,
                 entry.SupplyOrder, values.Dequeue());
         }
@@ -418,7 +424,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 keepRoster.FilterReserve(mapEvent, party, entries);
                 if (supplyOrders == null)
                     PlacePlayerHeroFirstInReserve(party, entries);
-                RestoreHealth(mapEventId, party.Party, entries);
+                RestoreHealth(mapEvent, mapEventId, party, entries);
                 ledger.SetReserve(mapEventId, partyId, entries);
                 builtParties.Add(partyId);
                 Logger.Information("[TroopSupply] Built reserve: party {PartyId} side {Side} -> {Count} troops (roster was {Roster})",

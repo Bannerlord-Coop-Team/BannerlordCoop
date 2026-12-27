@@ -2,6 +2,7 @@
 using Common.Logging;
 using Coop.Api.Messaging;
 using GameInterface.Services.MapEventParties.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.ObjectManager;
 using Missions.Messages;
 using Serilog;
@@ -26,11 +27,13 @@ internal class BattleCasualtyHandler : IHandler
 
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
 
-    public BattleCasualtyHandler(IMessageBroker messageBroker, IObjectManager objectManager)
+    public BattleCasualtyHandler(IMessageBroker messageBroker, IObjectManager objectManager, IPracticeBattleRegistry practiceBattleRegistry)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
+        this.practiceBattleRegistry = practiceBattleRegistry;
 
         messageBroker.Subscribe<NetworkRequestBattleCasualty>(Handle_NetworkRequestBattleCasualty);
     }
@@ -52,10 +55,13 @@ internal class BattleCasualtyHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging<MapEventParty>(msg.MapEventPartyId, out var mapEventParty))
                 return;
 
-            var mapEvent = mapEventParty.Party?.MapEventSide?.MapEvent;
-            if (mapEvent == null || mapEvent.IsFinalized)
+            var side = mapEventParty.Party?.MapEventSide;
+            var mapEvent = side?.MapEvent;
+            // The men of an AI party can fight on in a mission after it left that battle, when it may already be in its next
+            // one. It has a new MapEventParty there, so their casualties don't count against it.
+            if (mapEvent == null || mapEvent.IsFinalized || !side.Parties.Contains(mapEventParty))
             {
-                Logger.Information("[BattleSync] Casualty for {Char} in party {Party} dropped: map event is no longer active",
+                Logger.Information("[BattleSync] Casualty for {Char} in party {Party} dropped: its battle is over or it left it",
                     msg.TroopCharacterId, msg.MapEventPartyId);
                 return;
             }
@@ -64,6 +70,9 @@ internal class BattleCasualtyHandler : IHandler
             // resolve the character through the object manager.
             if (!objectManager.TryGetObjectWithLogging<CharacterObject>(msg.TroopCharacterId, out var troop))
                 return;
+
+            // A reported death in a practice battle is recorded as a wound, whatever the owner's model decided.
+            var wounded = msg.Wounded || practiceBattleRegistry.IsPractice(mapEvent);
 
             // Find a live troop of this character in the party's flattened battle roster and apply the casualty
             // to its CURRENT descriptor. Matching by character rather than the owner's captured seed sidesteps
@@ -83,7 +92,7 @@ internal class BattleCasualtyHandler : IHandler
                         element.State == RosterTroopState.WoundedInThisBattle) continue;
                     if (element.Troop != troop) continue;
 
-                    if (msg.Wounded)
+                    if (wounded)
                     {
                         try
                         {

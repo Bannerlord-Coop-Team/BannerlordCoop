@@ -64,6 +64,9 @@ internal class MapEventPartyPatches
     [HarmonyPrefix]
     private static bool PrefixOnTroopScoreHit(MapEventParty __instance, ref UniqueTroopDescriptor attackerTroopDesc, CharacterObject attackedTroop, int damage, bool isFatal, bool isTeamKill, WeaponComponentData attackerWeapon, bool isSimulatedHit, CharacterObject captain)
     {
+        // A practice battle's hits earn nothing: no troop XP, no battle contribution and no perk's reward for a kill.
+        if (PracticeBattles.IsPractice(__instance.Party?.MapEvent)) return false;
+
         // Call original if we call this function
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
 

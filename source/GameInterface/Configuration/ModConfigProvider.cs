@@ -95,11 +95,14 @@ public readonly struct ModOptions
     public readonly bool MaxClansPerKingdomCountsMercenaries { get; } = false;
     [ProtoMember(36)]
     public readonly bool MapClickChangesTime { get; } = true;
+    [ProtoMember(38)]
+    public readonly bool PracticeBattlesEnabled { get; } = false;
 
-    public ModOptions(ModOptions previous, bool voiceEnabled)
+    public ModOptions(ModOptions previous, bool? voiceEnabled = null, bool? practiceBattlesEnabled = null)
     {
         this = previous;
-        VoiceEnabled = voiceEnabled;
+        VoiceEnabled = voiceEnabled ?? VoiceEnabled;
+        PracticeBattlesEnabled = practiceBattlesEnabled ?? PracticeBattlesEnabled;
     }
 
     public ModOptions(ModOptionsData modOptionsData)
@@ -133,6 +136,7 @@ public readonly struct ModOptions
         EnablePlayerExecutions = modOptionsData.EnablePlayerExecutions ?? EnablePlayerExecutions;
         ShowPlayerNameplates = modOptionsData.ShowPlayerNameplates ?? ShowPlayerNameplates;
         PlayerWoundedBattleEntry = modOptionsData.PlayerWoundedBattleEntry ?? PlayerWoundedBattleEntry;
+        PracticeBattlesEnabled = modOptionsData.PracticeBattlesEnabled ?? PracticeBattlesEnabled;
         KingdomDecisionVoteTimeoutSeconds = modOptionsData.KingdomDecisionVoteTimeoutSeconds ?? KingdomDecisionVoteTimeoutSeconds;
         ClansAfterKingdomDestruction = modOptionsData.ClansAfterKingdomDestruction ?? ClansAfterKingdomDestruction;
         PreferredBattleHosts = modOptionsData.PreferredBattleHosts?.FindAll(id => id != null) ?? PreferredBattleHosts;

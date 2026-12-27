@@ -1679,7 +1679,7 @@ public class MapEventDebugCommands
                 if (fixture.Army != null && !objectManager.TryGetId(fixture.Army, out armyId))
                     throw new InvalidOperationException("Unable to resolve the fixture army's network id.");
 
-                network.SendAll(new NetworkPlayerPartyHostileEncounterStarted(
+                network.SendAll(new NetworkPlayerPartyBattleStarted(
                     $"debug-2308-initiator-{Guid.NewGuid():N}",
                     banditPartyId,
                     initiatorPartyId,
@@ -1810,7 +1810,7 @@ public class MapEventDebugCommands
             }
 
             fixture.LateJoinerAdded = true;
-            network.SendAll(new NetworkPlayerPartyHostileEncounterStarted(
+            network.SendAll(new NetworkPlayerPartyBattleStarted(
                 $"debug-2308-late-join-{Guid.NewGuid():N}",
                 banditPartyId,
                 joiningPartyId,
@@ -2349,7 +2349,7 @@ public class MapEventDebugCommands
                     throw new InvalidOperationException("Unable to resolve the fixture's network ids.");
                 }
 
-                network.SendAll(new NetworkPlayerPartyHostileEncounterStarted(
+                network.SendAll(new NetworkPlayerPartyBattleStarted(
                     $"debug-2097-{Guid.NewGuid():N}",
                     banditPartyId,
                     playerPartyId,

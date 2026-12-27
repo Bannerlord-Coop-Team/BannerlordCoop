@@ -62,6 +62,7 @@ public class IncidentsCampaignBehaviourInterface : IIncidentsCampaignBehaviourIn
     private readonly ISessionIncidentsPlayerDataInterface sessionIncidentsPlayerDataInterface;
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
+    private readonly IPracticeBattleRegistry practiceBattleRegistry;
     private readonly IMissionMembershipRegistry missionMembershipRegistry;
     private readonly IMainHeroFigureheadsScope figureheadsScope;
 
@@ -73,6 +74,7 @@ public class IncidentsCampaignBehaviourInterface : IIncidentsCampaignBehaviourIn
         ISessionIncidentsPlayerDataInterface sessionIncidentsPlayerDataInterface,
         IObjectManager objectManager,
         INetwork network,
+        IPracticeBattleRegistry practiceBattleRegistry,
         IMissionMembershipRegistry missionMembershipRegistry = null,
         IMainHeroFigureheadsScope figureheadsScope = null)
     {
@@ -80,6 +82,7 @@ public class IncidentsCampaignBehaviourInterface : IIncidentsCampaignBehaviourIn
         this.sessionIncidentsPlayerDataInterface = sessionIncidentsPlayerDataInterface;
         this.objectManager = objectManager;
         this.network = network;
+        this.practiceBattleRegistry = practiceBattleRegistry;
         this.missionMembershipRegistry = missionMembershipRegistry;
         this.figureheadsScope = figureheadsScope;
     }
@@ -166,6 +169,9 @@ public class IncidentsCampaignBehaviourInterface : IIncidentsCampaignBehaviourIn
     public void OnMapEventEnded(MapEvent mapEvent)
     {
         if (!mapEvent.ContainsPlayerParty()) return;
+
+        // A practice win leaves no battle log and rolls no incident.
+        if (practiceBattleRegistry.IsPractice(mapEvent)) return;
 
         // Vanilla only rolls for a winning player, so only the winning side's player parties are checked below
         if (!mapEvent.HasWinner) return;

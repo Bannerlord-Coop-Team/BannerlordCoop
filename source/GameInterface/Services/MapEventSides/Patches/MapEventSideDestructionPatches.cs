@@ -26,6 +26,13 @@ internal class MapEventSideDestructionPatches
     [HarmonyPriority(Priority.First)]
     static bool Prefix(MapEventSide __instance, PartyBase party)
     {
+        // Every way out of a running battle goes through here, except for a party no side lists, which MapEventLoadCleaner lets go.
+        if (ModInformation.IsServer && PracticeBattles.IsPractice(__instance.MapEvent) &&
+            ContainerProvider.TryResolve<IPracticeBattleHealth>(out var health))
+        {
+            health.GiveBack(party);
+        }
+
         // Call original if we call this function
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
 
