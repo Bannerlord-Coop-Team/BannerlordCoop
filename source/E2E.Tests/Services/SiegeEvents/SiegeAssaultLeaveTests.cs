@@ -983,7 +983,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
                 Server.Resolve<IBattleMissionClaim>(),
                 Server.Resolve<IBattleJoinReservations>(),
                 Server.Resolve<IMapEventLogger>(),
-                Server.Resolve<IBattleMissionInitializerResolver>(),
+                Server.Resolve<IBattleMissionStartBuilder>(),
                 null!, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
 
             Assert.True(handler.RemoveWoundedNonInitiatorParties(mapEvent, initiatingPartyId));
@@ -1046,7 +1046,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
                 Server.Resolve<IBattleMissionClaim>(),
                 Server.Resolve<IBattleJoinReservations>(),
                 Server.Resolve<IMapEventLogger>(),
-                Server.Resolve<IBattleMissionInitializerResolver>(),
+                Server.Resolve<IBattleMissionStartBuilder>(),
                 null!, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
 
             Assert.True(handler.RemoveWoundedNonInitiatorParties(mapEvent, initiatingPartyId));

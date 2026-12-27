@@ -205,8 +205,7 @@ public class NavalBattleEndFlowScenarioTests : NavalBattleTestEnvironment
         var partyId = PlayerPartyOf(player.Id);
         Server.Call(() =>
         {
-            Server.Resolve<BattleMissionStartHandler>().GetOrCreateMissionInitializerSnapshot(battle.MapEventId,
-                () => new MissionInitializerRecord("test-naval"));
+            SeedMissionScene(battle.MapEventId, new MissionInitializerRecord("test-naval"));
             Server.SimulateMessage(player.Instance.NetPeer, new NetworkBattleStartRequest(requestId, (int)BattleStartMode.Mission,
                 battle.MapEventId, partyId));
         }, spawnSettings);

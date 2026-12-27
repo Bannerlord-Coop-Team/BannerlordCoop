@@ -114,6 +114,12 @@ public class E2ETestEnvironment : IDisposable
         BattleSimulationReplay.Reset();
     }
 
+    /// <summary>Gives the battle's mission start this scene, because the server can't build one from the headless
+    /// campaign.</summary>
+    public void SeedMissionScene(string mapEventId, MissionInitializerRecord initializer) =>
+        ((BattleMissionStartBuilder)Server.Resolve<IBattleMissionStartBuilder>())
+            .GetOrCreateMissionInitializerSnapshot(mapEventId, () => initializer);
+
     /// <summary>
     /// Associates an already registered player with a connected E2E client peer.
     /// Use this when a test needs server behavior that depends on a live player,

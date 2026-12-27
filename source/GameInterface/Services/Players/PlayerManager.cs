@@ -2,6 +2,7 @@
 using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.Entity;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.Players.Messages;
@@ -112,6 +113,12 @@ public interface IPlayerManager
     /// when it isn't, so a handler can ignore a request made with a stale or wrong party id.
     /// </summary>
     bool IsSenderControllingParty(object sender, string mobilePartyId);
+
+    /// <summary>
+    /// Resolves the player who sent a message and their party, but only when that party is the named one and fights in the
+    /// battle. Reads the object registry, so call it on the game thread.
+    /// </summary>
+    bool TryGetSenderPartyInBattle(object sender, string mobilePartyId, MapEvent mapEvent, out Player player, out MobileParty party);
 
     /// <summary>
     /// Resolves the hero controlled by the peer that sent a message, so a handler can check what
@@ -559,6 +566,15 @@ public class PlayerManager : IPlayerManager
 
         logger.Warning("Ignoring a request for party {PartyId} from peer {PeerId}, which does not control it", mobilePartyId, peer?.Id);
         return false;
+    }
+
+    public bool TryGetSenderPartyInBattle(object sender, string mobilePartyId, MapEvent mapEvent, out Player player, out MobileParty party)
+    {
+        party = null;
+        return TryGetCurrentPlayer(sender as NetPeer, out player) &&
+            player.MobilePartyId == mobilePartyId &&
+            objectManager.TryGetObject(mobilePartyId, out party) &&
+            mapEvent.FindMapEventParty(party.Party) != null;
     }
 
     public bool TryGetSenderHero(object sender, out Hero hero)

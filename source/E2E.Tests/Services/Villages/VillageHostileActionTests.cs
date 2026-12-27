@@ -4767,13 +4767,7 @@ public class VillageHostileActionTests : MapEventTestBase
         var hostileAction = CreateHostileActionWithOnePlayerParty(action);
         TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
 
-        Server.NetworkSentMessages.Clear();
-
-        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
-            Guid.NewGuid().ToString(),
-            (int)BattleStartMode.Mission,
-            hostileAction.MapEventId,
-            hostileAction.AttackerMobilePartyId)), MapEventDisabledMethods);
+        RequestRaidMission(hostileAction);
 
         var start = Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().Single();
         Assert.Equal(hostileAction.MapEventId, start.MapEventId);
@@ -4810,7 +4804,7 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Equal((int)BattleStartMode.Unclaimed, modeChange.Mode);
     }
 
-    private delegate bool TryGetPlayerByPeer(LiteNetLib.NetPeer peer, out Player player);
+    private delegate bool TryGetSenderParty(object sender, string partyId, MapEvent mapEvent, out Player player, out MobileParty party);
 
     // #2987: the network thread can drop the raider right after the server looked them up for the start.
     [Fact]
@@ -4822,11 +4816,12 @@ public class VillageHostileActionTests : MapEventTestBase
         Server.Resolve<ServerBattleJoinHandler>().JoinReservationTimeout = TimeSpan.Zero;
         var playerManager = Server.Resolve<IPlayerManager>();
         var droppingPlayerManager = new Mock<IPlayerManager>();
-        droppingPlayerManager.Setup(manager => manager.TryGetCurrentPlayer(peer, out It.Ref<Player>.IsAny))
-            .Returns(new TryGetPlayerByPeer((LiteNetLib.NetPeer requester, out Player player) =>
+        droppingPlayerManager.Setup(manager => manager.TryGetSenderPartyInBattle(peer, raid.AttackerMobilePartyId,
+                It.IsAny<MapEvent>(), out It.Ref<Player>.IsAny, out It.Ref<MobileParty>.IsAny))
+            .Returns(new TryGetSenderParty((object sender, string partyId, MapEvent mapEvent, out Player player, out MobileParty party) =>
             {
-                bool found = playerManager.TryGetCurrentPlayer(requester, out player);
-                playerManager.ClearPeer(requester);
+                bool found = playerManager.TryGetSenderPartyInBattle(sender, partyId, mapEvent, out player, out party);
+                playerManager.ClearPeer(peer);
                 return found;
             }));
         using var handler = ReplaceMissionStartHandler(droppingPlayerManager.Object, Server.Resolve<INetwork>());
@@ -4922,16 +4917,9 @@ public class VillageHostileActionTests : MapEventTestBase
     [Fact]
     public void MultiPlayerRaid_AttackMissionStart_IsAllowed()
     {
-        var client = Clients.First();
         var hostileAction = CreateHostileActionWithTwoPlayerParties(VillageHostileAction.Raid);
 
-        Server.NetworkSentMessages.Clear();
-
-        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
-            Guid.NewGuid().ToString(),
-            (int)BattleStartMode.Mission,
-            hostileAction.MapEventId,
-            hostileAction.AttackerMobilePartyId)), MapEventDisabledMethods);
+        RequestRaidMission(hostileAction);
 
         var starts = Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().ToArray();
         Assert.Equal(2, starts.Length);
@@ -5070,16 +5058,9 @@ public class VillageHostileActionTests : MapEventTestBase
     [InlineData(VillageHostileAction.ForceSupplies)]
     public void MultiPlayerNonRaidHostileAction_AttackMissionStart_IsRejected(VillageHostileAction action)
     {
-        var client = Clients.First();
         var hostileAction = CreateHostileActionWithTwoPlayerParties(action);
 
-        Server.NetworkSentMessages.Clear();
-
-        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
-            Guid.NewGuid().ToString(),
-            (int)BattleStartMode.Mission,
-            hostileAction.MapEventId,
-            hostileAction.AttackerMobilePartyId)), MapEventDisabledMethods);
+        RequestRaidMission(hostileAction);
 
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>());
 
@@ -6553,7 +6534,7 @@ public class VillageHostileActionTests : MapEventTestBase
         return raid;
     }
 
-    /// <summary>PlayerOne clicks "Attack" in a raid.</summary>
+    /// <summary>PlayerOne clicks "Attack" in a raid or another hostile action.</summary>
     private void RequestRaidMission(RaidMapEventContext raid)
     {
         var client = Clients.First();
@@ -6590,7 +6571,7 @@ public class VillageHostileActionTests : MapEventTestBase
         Server.Resolve<BattleMissionStartHandler>().Dispose();
         return new BattleMissionStartHandler(Server.Resolve<IMessageBroker>(), Server.ObjectManager, playerManager, network,
             new BattleMissionClaim(network), Server.Resolve<IBattleJoinReservations>(),
-            Server.Resolve<IMapEventLogger>(), Server.Resolve<IBattleMissionInitializerResolver>(),
+            Server.Resolve<IMapEventLogger>(), Server.Resolve<IBattleMissionStartBuilder>(),
             Server.Resolve<IBattleTroopReserveBuilder>(), Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
     }
 

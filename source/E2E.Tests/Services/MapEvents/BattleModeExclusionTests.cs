@@ -211,6 +211,26 @@ public class BattleModeExclusionTests : MapEventTestBase
         }
     }
 
+    // A connection the player has replaced no longer speaks for them, as for a mission start.
+    [Fact]
+    public void SimulationStartRequest_FromAReplacedConnection_IsRefusedAndChangesNoMode()
+    {
+        var ctx = CreateServerMapEvent();
+        var replaced = Clients.First();
+        RegisterAsPlayerParty("attacker", TestEnvironment.CreateRegisteredObject<Hero>(), ctx.AttackerPartyId);
+        TestEnvironment.ConnectRegisteredPlayer(replaced, "attacker");
+        TestEnvironment.ConnectRegisteredPlayer(Clients.Last(), "attacker");
+        Server.NetworkSentMessages.Clear();
+
+        replaced.Call(() => replaced.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
+            Guid.NewGuid().ToString(), (int)BattleStartMode.Simulation, ctx.MapEventId, ctx.AttackerPartyId)),
+            MapEventDisabledMethods);
+
+        Assert.False(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>());
+        Assert.False(ServerBattleModeArbiter.IsClaimed(ctx.MapEventId));
+    }
+
     /// <summary>
     /// BR-003 para 2 / BR-001: a playable battle mission must not be created for a map event after player
     /// simulation of it has begun. With the simulation mode already claimed, a client's mission-mode

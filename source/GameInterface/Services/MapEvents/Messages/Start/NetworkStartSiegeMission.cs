@@ -27,11 +27,11 @@ internal record NetworkStartSiegeMission : ICommand
     public string SettlementId { get; }
     /// <summary>The keep (lord's hall) battle after the walls, instead of the walls themselves.</summary>
     [ProtoMember(9)]
-    public bool IsLordsHall { get; }
+    public bool IsLordsHall { get; init; }
 
     /// <summary>The party whose explicit start request allows it to enter while wounded.</summary>
     [ProtoMember(10)]
-    public string WoundedEntryPartyId { get; }
+    public string WoundedEntryPartyId { get; init; }
 
     public NetworkStartSiegeMission(string mapEventId, int wallLevel, float[] wallHitPointRatios,
         SiegeEngineState[] attackerEngines, SiegeEngineState[] defenderEngines, string settlementId,

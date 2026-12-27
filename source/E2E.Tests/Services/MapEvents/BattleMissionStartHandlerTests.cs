@@ -153,9 +153,9 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         var handler = new BattleMissionStartHandler(broker, Server.ObjectManager, playerManager,
             Server.Resolve<INetwork>(), Server.Resolve<IBattleMissionClaim>(), new BattleJoinReservations(broker),
             Server.Resolve<IMapEventLogger>(),
-            Server.Resolve<IBattleMissionInitializerResolver>(),
+            Server.Resolve<IBattleMissionStartBuilder>(),
             reserveBuilder.Object, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
-        handler.GetOrCreateMissionInitializerSnapshot(battle.MapEventId, () => new MissionInitializerRecord("e2e_land_battle"));
+        TestEnvironment.SeedMissionScene(battle.MapEventId, new MissionInitializerRecord("e2e_land_battle"));
         mapEventId = battle.MapEventId;
         partyIds = new[] { firstPartyId, secondPartyId };
         return handler;
@@ -203,6 +203,22 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         Assert.False(ServerBattleModeArbiter.IsClaimed(battle.MapEventId));
     }
 
+    // The attack button waits for the reply, also when the battle ended while the request was on its way.
+    [Fact]
+    public void AttackMissionStart_ForABattleThatIsGone_IsRefused()
+    {
+        var (heroId, partyId) = CreatePlayerHeroParty("Attacker");
+        var battle = CreateServerMapEvent(attackerId: partyId);
+        var client = Clients.First();
+        TestEnvironment.ConnectRegisteredPlayer(client, "Attacker");
+        PrepareAttackMission(battle.MapEventId, heroId);
+        Server.Call(() => Assert.True(Server.ObjectManager.Remove(Server.GetRegisteredObject<MapEvent>(battle.MapEventId))));
+
+        Assert.Empty(RequestAttack(client.NetPeer, battle.MapEventId, partyId, accepted: false));
+
+        Assert.False(ServerBattleModeArbiter.IsClaimed(battle.MapEventId));
+    }
+
     [Fact]
     public void AttackMissionStart_LastMissionMemberDisconnectingLetsAnotherPartyInitiate()
     {
@@ -237,8 +253,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         Server.Call(() =>
         {
             Server.GetRegisteredObject<Hero>(heroId).HitPoints = 100;
-            Server.Resolve<BattleMissionStartHandler>().GetOrCreateMissionInitializerSnapshot(
-                mapEventId, () => new MissionInitializerRecord("e2e_land_battle"));
+            TestEnvironment.SeedMissionScene(mapEventId, new MissionInitializerRecord("e2e_land_battle"));
         });
     }
 

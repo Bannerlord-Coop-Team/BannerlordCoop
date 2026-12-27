@@ -12,7 +12,6 @@ using GameInterface;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Handlers;
-using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -54,6 +53,8 @@ namespace E2E.Tests.Services.Missions;
 /// </summary>
 public class SiegeInteractionBattleTests : MissionTestEnvironment
 {
+    private const string CatapultTypeId = "issue_1842_test_catapult";
+
     private const int AttackerPlayerTroops = 7;
     private const int DefenderPlayerTroops = 5;
     private const int AttackerAiTroops = 3;
@@ -239,17 +240,10 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         if (openedAsSiege)
             SeedSiegeMissionSnapshot(battle.MapEventId, isSallyOut: false);
         else
-            Server.Call(() => Server.Resolve<BattleMissionStartHandler>().GetOrCreateMissionInitializerSnapshot(
-                battle.MapEventId, () => new MissionInitializerRecord("e2e_land_battle")));
+            SeedMissionScene(battle.MapEventId, new MissionInitializerRecord("e2e_land_battle"));
         Server.NetworkSentMessages.Clear();
 
-        var attackerClient = Clients.First();
-        attackerClient.Call(() => attackerClient.Resolve<INetwork>().SendAll(
-            new NetworkBattleStartRequest(
-                Guid.NewGuid().ToString(),
-                (int)BattleStartMode.Mission,
-                battle.MapEventId,
-                battle.AttackerPlayerPartyId)), MapEventDisabledMethods);
+        RequestMissionStart(Clients.First(), battle.MapEventId, battle.AttackerPlayerPartyId);
 
         var siegeStarts = Server.NetworkSentMessages.GetMessages<NetworkStartSiegeMission>().ToArray();
         var attackStarts = Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().ToArray();
@@ -258,19 +252,19 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         Assert.All(attackStarts, start => Assert.Equal("e2e_land_battle", start.MissionInitializer.SceneName));
     }
 
-    // Joiners only share a snapshot while its mission is open, so claim the mission too, otherwise the next
+    // Players only share a snapshot under one mission claim, so claim the mission too, otherwise the next
     // start request is a new claim and rebuilds the snapshot from the campaign.
     private void SeedSiegeMissionSnapshot(string mapEventId, bool isSallyOut)
     {
         Server.Call(() =>
         {
             Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId));
-            var handler = Server.Resolve<BattleMissionStartHandler>();
-            var snapshotsField = AccessTools.Field(typeof(BattleMissionStartHandler),
+            var builder = Server.Resolve<IBattleMissionStartBuilder>();
+            var snapshotsField = AccessTools.Field(typeof(BattleMissionStartBuilder),
                 "siegeMissionSnapshots");
             Assert.NotNull(snapshotsField);
             var snapshots = Assert.IsType<ConcurrentDictionary<string, NetworkStartSiegeMission>>(
-                snapshotsField.GetValue(handler));
+                snapshotsField.GetValue(builder));
             snapshots[mapEventId] = new NetworkStartSiegeMission(
                 mapEventId,
                 2,
@@ -291,28 +285,12 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
     [InlineData(true)]
     public void SiegeReassault_AfterInstanceEmptied_LoadsEngineDamageFromLastAssault(bool flipsToSiegeOutside)
     {
-        const string engineTypeId = "issue_1842_test_catapult";
-        var battle = SetupInteraction(MapEvent.BattleTypes.Siege, isSiegeAmbush: false, includeAiParties: false);
-        foreach (var instance in Clients.Append(Server))
-            instance.Call(() => EnsureRangedEngineType(engineTypeId));
-
-        SiegeEvent.SiegeEngineConstructionProgress? engine = null;
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out var mapEvent));
-            engine = SeedBesiegerCampEngine(mapEvent, EnsureRangedEngineType(engineTypeId));
-        });
+        var battle = SetupSiegeWithCatapult(out var engine);
 
         var firstStarts = RequestSiegeMission(battle);
         Assert.All(firstStarts, start => Assert.Equal(100f, Assert.Single(start.AttackerEngines).Health));
 
-        // The mission host reports the damaged engine as the assault ends.
-        var attackerClient = Clients.First();
-        attackerClient.Call(() => attackerClient.Resolve<INetwork>().SendAll(new NetworkSiegeEngineStatesReport(
-            battle.MapEventId,
-            new[] { new SiegeEngineState(engineTypeId, 0, 40f, 100f) },
-            Array.Empty<SiegeEngineState>())), MapEventDisabledMethods);
-        Server.Call(() => Assert.Equal(40f, engine!.Hitpoints));
+        ReportDamagedCatapult(battle, engine);
 
         // The server sent both players into the mission, so it isn't over until the defender is out too.
         var clients = Clients.ToArray();
@@ -347,6 +325,55 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         Assert.Empty(clients[2].InternalMessages.GetMessages<NetworkStartAttackMission>());
     }
 
+    // #2987: the claim stays while a teammate loads, so a player who comes back loads the siege the teammate was sent into.
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void SiegeReassault_WhileATeammateLoads_SharesTheirSnapshotUntilNobodyIsLeft()
+    {
+        var battle = SetupSiegeWithCatapult(out var engine);
+        RequestSiegeMission(battle);
+        ReportDamagedCatapult(battle, engine);
+        var clients = Clients.ToArray();
+        EnterAndLeaveMission(clients[0], "attacker", battle.MapEventId);
+
+        var startsWhileLoading = RequestSiegeMission(battle);
+        Assert.All(startsWhileLoading, start => Assert.Equal(100f, Assert.Single(start.AttackerEngines).Health));
+
+        EnterAndLeaveMission(clients[0], "attacker", battle.MapEventId);
+        EnterAndLeaveMission(clients[1], "defender", battle.MapEventId);
+        Assert.False(ServerBattleModeArbiter.IsClaimed(battle.MapEventId));
+        var startsAfterwards = RequestSiegeMission(battle);
+        Assert.All(startsAfterwards, start => Assert.Equal(40f, Assert.Single(start.AttackerEngines).Health));
+    }
+
+    // A siege whose besiegers have one catapult at full health.
+    private InteractionContext SetupSiegeWithCatapult(out SiegeEvent.SiegeEngineConstructionProgress engine)
+    {
+        var battle = SetupInteraction(MapEvent.BattleTypes.Siege, isSiegeAmbush: false, includeAiParties: false);
+        foreach (var instance in Clients.Append(Server))
+            instance.Call(() => EnsureRangedEngineType(CatapultTypeId));
+
+        SiegeEvent.SiegeEngineConstructionProgress? seeded = null;
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out var mapEvent));
+            seeded = SeedBesiegerCampEngine(mapEvent, EnsureRangedEngineType(CatapultTypeId));
+        });
+        engine = seeded!;
+        return battle;
+    }
+
+    // The mission host reports the damaged engine as the assault ends.
+    private void ReportDamagedCatapult(InteractionContext battle, SiegeEvent.SiegeEngineConstructionProgress engine)
+    {
+        var attackerClient = Clients.First();
+        attackerClient.Call(() => attackerClient.Resolve<INetwork>().SendAll(new NetworkSiegeEngineStatesReport(
+            battle.MapEventId,
+            new[] { new SiegeEngineState(CatapultTypeId, 0, 40f, 100f) },
+            Array.Empty<SiegeEngineState>())), MapEventDisabledMethods);
+        Server.Call(() => Assert.Equal(40f, engine.Hitpoints));
+    }
+
     private void EnterAndLeaveMission(EnvironmentInstance client, string controllerId, string mapEventId)
     {
         Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(controllerId, mapEventId, 0));
@@ -359,13 +386,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         foreach (var client in Clients)
             client.InternalMessages.Clear();
 
-        var attackerClient = Clients.First();
-        attackerClient.Call(() => attackerClient.Resolve<INetwork>().SendAll(
-            new NetworkBattleStartRequest(
-                Guid.NewGuid().ToString(),
-                (int)BattleStartMode.Mission,
-                battle.MapEventId,
-                battle.AttackerPlayerPartyId)), MapEventDisabledMethods);
+        RequestMissionStart(Clients.First(), battle.MapEventId, battle.AttackerPlayerPartyId);
 
         var starts = Server.NetworkSentMessages.GetMessages<NetworkStartSiegeMission>().ToArray();
         Assert.Equal(2, starts.Length);

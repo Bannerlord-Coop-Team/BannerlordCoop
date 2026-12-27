@@ -167,8 +167,8 @@ public class HideoutRaidEntryTests : MapEventTestBase
             Assert.False(settlement.Hideout.NextPossibleAttackTime.IsPast);
             Assert.Equal(isDirectAssault ? 25 : 10, settlement.Parties.Where(party => party.IsBandit || party.IsBanditBossParty)
                 .Sum(party => party.MemberRoster.TotalHealthyCount));
-            Server.Resolve<BattleMissionStartHandler>().GetOrCreateMissionInitializerSnapshot(firstReply.MapEventId,
-                () => new MissionInitializerRecord("test-hideout") { SceneLevels = isDirectAssault ? "level_2" : "level_1" });
+            TestEnvironment.SeedMissionScene(firstReply.MapEventId,
+                new MissionInitializerRecord("test-hideout") { SceneLevels = isDirectAssault ? "level_2" : "level_1" });
         });
 
         var spawnSettings = new[]

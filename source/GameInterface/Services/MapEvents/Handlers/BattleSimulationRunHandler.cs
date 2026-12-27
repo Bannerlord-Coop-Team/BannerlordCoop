@@ -13,7 +13,6 @@ using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
-using GameInterface.Services.Players.Data;
 using LiteNetLib;
 using Serilog;
 using System;
@@ -182,7 +181,7 @@ internal class BattleSimulationRunHandler : IHandler
                 return;
             }
 
-            if (!TryGetRequestingParticipant(requestingPeer, payload.What, mapEvent, out var attackerParty, out var player))
+            if (!playerManager.TryGetSenderPartyInBattle(requestingPeer, payload.What.AttackerPartyId, mapEvent, out var player, out var attackerParty))
             {
                 Logger.Warning("Rejecting battle simulation start for map event {MapEventId}: requester is not an authoritative participant", mapEventId);
                 return;
@@ -305,26 +304,6 @@ internal class BattleSimulationRunHandler : IHandler
                 LeaveOrFinalizeCancelledSimulation(requestingPeer, simulation.MapEvent, outcome);
             mapEventLogger.DebugMapEvent(simulation.MapEvent, "Battle simulation cancelled by initiating client");
         }, context: nameof(Handle_NetworkCancelBattleSimulation));
-    }
-
-    private bool TryGetRequestingParticipant(
-        NetPeer requester,
-        NetworkBattleStartRequest request,
-        MapEvent mapEvent,
-        out MobileParty party,
-        out Player player)
-    {
-        party = null;
-        player = null;
-        if (requester == null ||
-            !playerManager.TryGetPlayer(requester, out player) ||
-            !string.Equals(player.MobilePartyId, request.AttackerPartyId, StringComparison.Ordinal) ||
-            !objectManager.TryGetObject(player.MobilePartyId, out party))
-        {
-            return false;
-        }
-
-        return mapEvent.FindMapEventParty(party.Party) != null;
     }
 
     /// <summary>

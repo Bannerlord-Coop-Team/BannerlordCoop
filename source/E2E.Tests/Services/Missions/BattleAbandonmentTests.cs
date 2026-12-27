@@ -568,6 +568,36 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     }
 
     /// <summary>
+    /// #2987: a reinforcing player leaves the mission and then the battle while the side leader still loads. That ends only
+    /// their own join, so the battle stays with the leader.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    [Trait("Requirement", "BR-017")]
+    public void LastPlayerLeavesTheBattle_WhileTheSideLeaderLoads_KeepsItForTheLeader()
+    {
+        var (mapEventId, partyIds) = SetupCoopBattle("ctrl-Leader", "ctrl-Enemy", "ctrl-Ally");
+        var ally = Clients.ElementAt(1);
+        SetControllerId(ally, "ctrl-Ally");
+        PreparePlayersForMissionStart(new[] { "ctrl-Leader", "ctrl-Ally" }, partyIds);
+        RequestMissionStart(ally, mapEventId, partyIds[2]);
+        Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().Count());
+        Server.NetworkSentMessages.Clear();
+        EnterBattle(ally, mapEventId);
+        Server.SimulateMessage(ally.NetPeer, new NetworkMissionEntered("ctrl-Ally", mapEventId, 0));
+        Server.SimulateMessage(ally.NetPeer, new NetworkMissionLeft("ctrl-Ally", mapEventId));
+
+        string? allyBaseId = null;
+        Server.Call(() => Assert.True(Server.ObjectManager.TryGetId(
+            Server.GetRegisteredObject<MobileParty>(partyIds[2]).Party, out allyBaseId)));
+        ally.Call(() => ally.Resolve<INetwork>().SendAll(new NetworkRequestLeaveBattle(allyBaseId!, finishLocalMenus: false)),
+            MapEventDisabledMethods);
+
+        Server.Call(() => Assert.Null(Server.GetRegisteredObject<MobileParty>(partyIds[2]).MapEvent));
+        AssertMissionKeepsTheBattle(mapEventId);
+    }
+
+    /// <summary>
     /// After abandonment the map event remains available for resolution at the players' discretion:
     /// (a) BR-003's exclusion RESET — a player-simulation claim for the same event is accepted; and
     /// (b) re-engagement — a later Mission claim is accepted and a NEW battle mission elects a fresh host
