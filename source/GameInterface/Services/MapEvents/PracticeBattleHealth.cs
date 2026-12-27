@@ -35,9 +35,8 @@ internal interface IPracticeBattleHealth
     /// <summary>Whether the party is still to get back its health from before this battle; false for null.</summary>
     bool HasRecordFrom(PartyBase party, MapEvent battle);
 
-    /// <summary>Drops the records of battles that aren't among these. The session file is written before the campaign save, so
-    /// after a save that broke off, a record can be from a battle the loaded campaign doesn't have.</summary>
-    void KeepOnlyRecordsFrom(IEnumerable<MapEvent> battles);
+    /// <summary>Drops the records of all other parties.</summary>
+    void KeepOnlyRecordsOf(IEnumerable<PartyBase> parties);
 }
 
 /// <inheritdoc cref="IPracticeBattleHealth"/>
@@ -135,12 +134,12 @@ internal sealed class PracticeBattleHealth : IPracticeBattleHealth
     public bool HasRecordFrom(PartyBase party, MapEvent battle)
         => battle != null && TryGetRecord(party, out var health) && health.BattleStartTicks == battle.BattleStartTime.NumTicks;
 
-    public void KeepOnlyRecordsFrom(IEnumerable<MapEvent> battles)
+    public void KeepOnlyRecordsOf(IEnumerable<PartyBase> parties)
     {
-        var startTicks = new HashSet<long>(battles.Select(battle => battle.BattleStartTime.NumTicks));
-        foreach (var partyId in Records.Where(record => !startTicks.Contains(record.Value.BattleStartTicks)).Select(record => record.Key).ToArray())
+        var partyIds = new HashSet<string>(parties.Select(party => party.MobileParty?.StringId));
+        foreach (var partyId in Records.Keys.Where(partyId => !partyIds.Contains(partyId)).ToArray())
         {
-            Logger.Warning("Dropping the practice battle health of party {PartyId}: its battle is not in the loaded campaign", partyId);
+            Logger.Warning("Dropping the practice battle health of party {PartyId}: it is not in that battle in the loaded campaign", partyId);
             Records.Remove(partyId);
         }
     }

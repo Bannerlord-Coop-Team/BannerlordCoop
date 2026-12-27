@@ -68,9 +68,10 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         if (Campaign.Current?.MapEventManager == null)
             return;
 
-        practiceBattleHealth.KeepOnlyRecordsFrom(GetLoadedMapEvents());
-        var practiceParties = GetPartiesWithHealthRecord();
-        MarkLoadedPracticeBattles(practiceParties);
+        // The session file is written before the campaign save. After a save that broke off, it can know a party in a battle
+        // that this campaign doesn't have, or that the party isn't in yet.
+        var practiceParties = MarkLoadedPracticeBattles();
+        practiceBattleHealth.KeepOnlyRecordsOf(practiceParties);
 
         foreach (var mapEvent in GetLoadedPlayerMapEvents())
         {
@@ -84,31 +85,36 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         GiveBackHealth(practiceParties);
     }
 
-    // Also the ones only a party still links to, because the parties of an ended battle can keep their link.
-    private static MapEvent[] GetLoadedMapEvents() =>
-        Campaign.Current.MapEventManager.MapEvents
-            .Concat(GetLinkedParties().Select(party => party.MapEvent))
-            .Distinct()
-            .ToArray();
-
-    private PartyBase[] GetPartiesWithHealthRecord() =>
-        Campaign.Current.CampaignObjectManager.MobileParties
+    // The save doesn't keep the practice mark, so a battle with a recorded party is marked again before the load ends it.
+    // Returns the parties of those battles that get their health back.
+    private PartyBase[] MarkLoadedPracticeBattles()
+    {
+        var recordedParties = Campaign.Current.CampaignObjectManager.MobileParties
             .Where(party => party?.Party != null)
             .Select(party => party.Party)
             .Where(practiceBattleHealth.HasRecord)
             .ToArray();
 
-    // The save doesn't keep the practice mark, so a battle with a recorded party is marked again before the load ends it.
-    internal void MarkLoadedPracticeBattles(IEnumerable<PartyBase> practiceParties)
-    {
-        foreach (var party in practiceParties)
+        var practiceParties = new List<PartyBase>();
+        foreach (var party in recordedParties)
         {
-            if (practiceBattleHealth.HasRecordFrom(party, party.MapEvent)) practiceBattleRegistry.Mark(party.MapEvent);
+            var battle = FindLoadedBattle(party);
+            if (!practiceBattleHealth.HasRecordFrom(party, battle)) continue;
+
+            practiceBattleRegistry.Mark(battle);
+            practiceParties.Add(party);
         }
+
+        return practiceParties.ToArray();
     }
 
+    // Also a battle that lists the party without the party's link to it, which the cleanup repairs later.
+    private static MapEvent FindLoadedBattle(PartyBase party) =>
+        party.MapEvent ??
+        Campaign.Current.MapEventManager.MapEvents.FirstOrDefault(mapEvent => GetListedParties(mapEvent).Contains(party));
+
     // Covers the parties whose practice battle could not be cleaned up the normal way.
-    internal void GiveBackHealth(IEnumerable<PartyBase> practiceParties)
+    private void GiveBackHealth(IEnumerable<PartyBase> practiceParties)
     {
         foreach (var party in practiceParties)
         {
@@ -183,16 +189,15 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
             .ToArray();
 
     // The event's sides can list a party that holds no link to it; detaching releases that party as well.
-    private static PartyBase[] CollectReleaseCandidates(MapEvent mapEvent, IEnumerable<PartyBase> linkedParties)
-    {
-        var sideParties = (mapEvent._sides ?? Array.Empty<MapEventSide>())
+    private static PartyBase[] CollectReleaseCandidates(MapEvent mapEvent, IEnumerable<PartyBase> linkedParties) =>
+        linkedParties.Concat(GetListedParties(mapEvent)).Distinct().ToArray();
+
+    private static IEnumerable<PartyBase> GetListedParties(MapEvent mapEvent) =>
+        (mapEvent._sides ?? Array.Empty<MapEventSide>())
             .Where(side => side != null)
             .SelectMany(side => side.Parties)
             .Select(mapEventParty => mapEventParty?.Party)
             .Where(party => party != null);
-
-        return linkedParties.Concat(sideParties).Distinct().ToArray();
-    }
 
     // A save can hold parties still linked to a battle that already ended (finalized, or no longer
     // in the map event manager). Nothing ends that battle again, so the party never moves again and
