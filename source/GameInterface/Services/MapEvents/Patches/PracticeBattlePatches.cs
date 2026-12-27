@@ -43,7 +43,8 @@ internal static class PracticeBattleNoHostileActionPatch
 
 /// <summary>
 /// The sides can go to war and make peace again while they practise. The game would then mark their battle as over and hold
-/// its attackers. A party in a practice battle has no siege or raid that the same method would have to end.
+/// its attackers. The rest of the method only stops sieges, raids and chases, and nobody in a practice battle is at one: a
+/// besieger can't take part, only players lead, and the AI parties with them just follow.
 /// </summary>
 [HarmonyPatch(typeof(FactionHelper), nameof(FactionHelper.FinishAllRelatedHostileActionsOfNobleToFaction))]
 internal static class PracticeBattlePeacePatch

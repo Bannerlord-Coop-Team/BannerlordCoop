@@ -68,13 +68,31 @@ public partial class PlayerPartyPracticeTests
             JoinDisabledMethods);
         TestEnvironment.PumpAndFlush();
         // The other player was never connected, so nobody is left online and the battle ends once the grace period is over.
-        Server.Call(() =>
-        {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
-            MapEventPatches.SetAllPlayersOfflineSince(mapEvent, DateTime.UtcNow - MapEventConfig.OfflinePlayerGracePeriod - TimeSpan.FromMinutes(1));
-            mapEvent.Update();
-        }, JoinDisabledMethods);
-        TestEnvironment.PumpAndFlush();
+        UpdateAfterTheGracePeriod(mapEventId);
+
+        AssertBattleEnded(mapEventId);
+        AssertHealthEverywhere(Before, troopId, players.InitiatorId, players.ResponderId);
+    }
+
+    [Fact]
+    public void AbandonedPracticeBattleThatCannotBeEnded_GoesOnUnchanged_AndEndsOnTheNextUpdate()
+    {
+        var players = CreateBattlePlayers(HealthPlayers);
+        var troopId = SeedHealth(players.InitiatorId, players.ResponderId);
+        var mapEventId = StartPracticeBattle(players);
+        Wound(troopId, players.InitiatorId, players.ResponderId);
+        MapEvent mapEvent = null!;
+        Server.Call(() => mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId));
+
+        using (ThrowingMethodsScope.OnlyFor(mapEvent, AccessTools.Method(typeof(MapEvent), nameof(MapEvent.FinalizeEventAux))))
+            UpdateAfterTheGracePeriod(mapEventId);
+
+        AssertOnSide(mapEventId, BattleSideEnum.Attacker, players.InitiatorId);
+        AssertOnSide(mapEventId, BattleSideEnum.Defender, players.ResponderId);
+        AssertHealthEverywhere(Beaten, troopId, players.InitiatorId, players.ResponderId);
+        AssertHealthRecords(players.InitiatorId, players.ResponderId);
+
+        UpdateAfterTheGracePeriod(mapEventId);
 
         AssertBattleEnded(mapEventId);
         AssertHealthEverywhere(Before, troopId, players.InitiatorId, players.ResponderId);
@@ -694,6 +712,18 @@ public partial class PlayerPartyPracticeTests
     private void AssertHealthRecords(params string[] partyIds) => Server.Call(() => Assert.Equal(
         partyIds.Select(partyId => Server.GetRegisteredObject<MobileParty>(partyId).StringId).OrderBy(id => id),
         Server.Resolve<ICoopSessionProvider>().CoopSession.PracticeBattleData.PartyHealth.Keys.OrderBy(id => id)));
+
+    // As if every player in the battle had been offline for longer than it waits for them.
+    private void UpdateAfterTheGracePeriod(string mapEventId)
+    {
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
+            MapEventPatches.SetAllPlayersOfflineSince(mapEvent, DateTime.UtcNow - MapEventConfig.OfflinePlayerGracePeriod - TimeSpan.FromMinutes(1));
+            mapEvent.Update();
+        }, JoinDisabledMethods);
+        TestEnvironment.PumpAndFlush();
+    }
 
     private void AssertBattleEnded(string mapEventId)
         => Server.Call(() => Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));

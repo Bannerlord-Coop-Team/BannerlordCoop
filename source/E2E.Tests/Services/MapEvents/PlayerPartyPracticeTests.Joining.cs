@@ -135,6 +135,7 @@ public partial class PlayerPartyPracticeTests
     public void PeaceBetweenTheSidesAfterAWar_LeavesTheirPracticeBattleAlone_ButFinishesAnOrdinaryBattle(bool practice)
     {
         var players = CreateBattlePlayers("Peace");
+        var followerId = AttachAiFollower(players.InitiatorId);
         var mapEventId = practice ? StartPracticeBattle(players) : StartOrdinaryBattle(players);
 
         Server.Call(() =>
@@ -146,12 +147,20 @@ public partial class PlayerPartyPracticeTests
             using (new AllowedThread()) attacker.LeaderHero.PartyBelongedTo = attacker;
             if (!attacker.ActualClan.AliveLords.Contains(attacker.LeaderHero)) attacker.ActualClan._aliveLordsCache.Add(attacker.LeaderHero);
             new AiPartyThinkBehavior().RegisterEvents();
+            // Runs first on a peace, and would take the attackers out of the ordinary battle before the game can finish it.
+            if (practice) new PartyDiplomaticHandlerCampaignBehavior().RegisterEvents();
 
             VillageHostileFactionStanceHelper.ApplyWarStance(attacker.MapFaction, defenders);
             MakePeaceAction.Apply(attacker.MapFaction, defenders);
 
             Assert.Equal(!practice, mapEvent.DiplomaticallyFinished);
         }, JoinDisabledMethods);
+        if (!practice) return;
+
+        TestEnvironment.PumpAndFlush();
+        AssertOnSide(mapEventId, BattleSideEnum.Attacker, players.InitiatorId, followerId);
+        AssertOnSide(mapEventId, BattleSideEnum.Defender, players.ResponderId);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>());
     }
 
     // The feature sets no player limit of its own.
