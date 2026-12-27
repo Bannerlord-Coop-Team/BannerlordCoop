@@ -1,9 +1,6 @@
 ﻿using GameInterface.Configuration;
-using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
-using GameInterface.Services.Players.Data;
 using System;
-using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Election;
 
@@ -25,42 +22,37 @@ public interface IOfflineFactionProtection
     /// <param name="decision">The decision about to be added.</param>
     /// <param name="proposerClan">The clan that made the decision. For an offer the server redirected to a
     /// player kingdom, this is the proposer of the original decision, not the kingdom's ruling clan.</param>
-    /// <param name="options">The server's options.</param>
     /// <returns>The protected faction when the decision is refused, otherwise null.</returns>
-    IFaction FindProtectedFaction(KingdomDecision decision, Clan proposerClan, ModOptions options);
+    IFaction FindProtectedFaction(KingdomDecision decision, Clan proposerClan);
 }
 
 /// <inheritdoc cref="IOfflineFactionProtection"/>
 public class OfflineFactionProtection : IOfflineFactionProtection
 {
     private readonly IPlayerManager playerManager;
-    private readonly IObjectManager objectManager;
+    private readonly IModConfig modConfig;
 
-    public OfflineFactionProtection(IPlayerManager playerManager, IObjectManager objectManager)
+    public OfflineFactionProtection(IPlayerManager playerManager, IModConfig modConfig)
     {
-        if (playerManager == null) throw new ArgumentNullException(nameof(playerManager));
-        if (objectManager == null) throw new ArgumentNullException(nameof(objectManager));
-
         this.playerManager = playerManager;
-        this.objectManager = objectManager;
+        this.modConfig = modConfig;
     }
 
-    public IFaction FindProtectedFaction(KingdomDecision decision, Clan proposerClan, ModOptions options)
+    public IFaction FindProtectedFaction(KingdomDecision decision, Clan proposerClan)
     {
-        bool blockDiplomacy = options.BlockAiDiplomacyOnOfflinePlayers;
-        if (!blockDiplomacy && !options.BlockAiWarDeclarationsOnOfflinePlayers) return null;
-        if (decision == null || proposerClan == null) return null;
+        ModOptionsData options = modConfig.Data.ModOptions;
+        bool blockDiplomacy = options?.BlockAiDiplomacyOnOfflinePlayers == true;
+        if (!blockDiplomacy && options?.BlockAiWarDeclarationsOnOfflinePlayers != true) return null;
 
         // A player makes a decision only while connected, so an offline player clan's proposal counts as AI.
-        List<Clan> connectedClans = GetConnectedPlayerClans();
-        if (connectedClans.Contains(proposerClan)) return null;
+        if (playerManager.HasConnectedPlayer(clan => clan == proposerClan)) return null;
 
         AffectedFactions affected = GetAffectedFactions(decision);
-        IFaction protectedFaction = FindOfflinePlayerFaction(affected.PulledIntoWar, connectedClans);
+        IFaction protectedFaction = FindOfflinePlayerFaction(affected.PulledIntoWar);
         if (protectedFaction != null) return protectedFaction;
         if (!blockDiplomacy) return null;
 
-        return FindOfflinePlayerFaction(affected.StanceChanged, connectedClans);
+        return FindOfflinePlayerFaction(affected.StanceChanged);
     }
 
     // PulledIntoWar: a faction another kingdom's choice puts at war, such as a war target or a called kingdom; both
@@ -93,11 +85,11 @@ public class OfflineFactionProtection : IOfflineFactionProtection
         _ => new(PulledIntoWar: None, StanceChanged: None),
     };
 
-    private IFaction FindOfflinePlayerFaction(IFaction[] factions, List<Clan> connectedClans)
+    private IFaction FindOfflinePlayerFaction(IFaction[] factions)
     {
         foreach (IFaction faction in factions)
         {
-            if (IsPlayerRuled(faction) && !HasConnectedPlayer(faction, connectedClans)) return faction;
+            if (IsPlayerRuled(faction) && !HasConnectedPlayer(faction)) return faction;
         }
 
         return null;
@@ -120,35 +112,7 @@ public class OfflineFactionProtection : IOfflineFactionProtection
 
     // Any connected player of the faction can respond, including a vassal or a coop clan member.
     // A mercenary does not count, it has no vote on the kingdom's diplomacy.
-    private static bool HasConnectedPlayer(IFaction faction, List<Clan> connectedClans)
-    {
-        foreach (Clan clan in connectedClans)
-        {
-            if (clan == faction || (clan.Kingdom == faction && !clan.IsUnderMercenaryService)) return true;
-        }
-
-        return false;
-    }
-
-    private List<Clan> GetConnectedPlayerClans()
-    {
-        var clans = new List<Clan>();
-        foreach (Player player in playerManager.Players)
-        {
-            if (!playerManager.IsConnected(player)) continue;
-
-            Clan clan = GetCurrentClan(player);
-            if (clan != null) clans.Add(clan);
-        }
-
-        return clans;
-    }
-
-    // Player.ClanId can lag a coop clan join until the next reconnect or save, so the hero's clan comes first.
-    private Clan GetCurrentClan(Player player)
-    {
-        if (objectManager.TryGetObject(player.HeroId, out Hero hero) && hero.Clan != null) return hero.Clan;
-
-        return objectManager.TryGetObject(player.ClanId, out Clan clan) ? clan : null;
-    }
+    private bool HasConnectedPlayer(IFaction faction) =>
+        playerManager.HasConnectedPlayer(clan =>
+            clan == faction || (clan.Kingdom == faction && !clan.IsUnderMercenaryService));
 }

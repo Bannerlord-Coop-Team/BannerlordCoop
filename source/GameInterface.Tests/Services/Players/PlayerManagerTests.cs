@@ -877,6 +877,30 @@ public class PlayerManagerTests
         Assert.False(playerManager.HasConnectedPlayer(clan => clan != expected));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void HasConnectedPlayer_CountsAnyConnectedMemberOfACoopClan(bool rulerOnline, bool memberOnline)
+    {
+        var playerManager = CreatePlayerManager(out var objectManager);
+        var coopClan = ObjectHelper.SkipConstructor<Clan>();
+        AddMember("ruler", rulerOnline);
+        AddMember("member", memberOnline);
+
+        Assert.Equal(rulerOnline || memberOnline, playerManager.HasConnectedPlayer(clan => clan == coopClan));
+
+        void AddMember(string name, bool isOnline)
+        {
+            var player = new Player(name, name + "_hero", name + "_party", name + "_clan", string.Empty);
+            var hero = ObjectHelper.SkipConstructor<Hero>();
+            hero._clan = coopClan;
+            objectManager.Setup(o => o.TryGetObject(player.HeroId, out hero)).Returns(true);
+            Assert.True(playerManager.AddPlayer(player));
+            if (isOnline) Assert.True(playerManager.TrySetPeer(player, new TestNetwork().CreatePeer()));
+        }
+    }
+
     // Registration resolves with logging, the hold check and RemovePlayer resolve without it.
     private static void Resolve<T>(Mock<IObjectManager> objectManager, string id, T obj)
     {

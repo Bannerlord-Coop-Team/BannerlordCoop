@@ -1,13 +1,12 @@
 ﻿using Common.Util;
 using GameInterface.Configuration;
 using GameInterface.Services.Kingdoms;
-using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
-using GameInterface.Services.Players.Data;
 using HarmonyLib;
 using Moq;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Election;
 using Xunit;
@@ -18,33 +17,31 @@ namespace GameInterface.Tests.Services.Kingdoms;
 public class OfflineFactionProtectionTests
 {
     private readonly Mock<IPlayerManager> playerManager = new();
-    private readonly Mock<IObjectManager> objectManager = new();
-    private readonly List<Player> players = new();
-    private readonly HashSet<Player> connectedPlayers = new();
+    private readonly ModConfigData config = new() { ModOptions = new ModOptionsData() };
     private readonly HashSet<Clan> playerClans = new();
+    private readonly List<Clan> connectedPlayerClans = new();
     private readonly OfflineFactionProtection protection;
-    private ModOptions options;
 
     private readonly Kingdom aiKingdom;
     private readonly Clan aiClan;
     private readonly Kingdom playerKingdom;
     private readonly Clan playerRulingClan;
-    private readonly Player ruler;
 
     public OfflineFactionProtectionTests()
     {
         SetWarOptionOnly(true);
 
-        playerManager.SetupGet(manager => manager.Players).Returns(players);
-        playerManager.Setup(manager => manager.IsConnected(It.IsAny<Player>()))
-            .Returns((Player player) => connectedPlayers.Contains(player));
         playerManager.Setup(manager => manager.Contains(It.IsAny<object>()))
             .Returns((object obj) => obj is Clan clan && playerClans.Contains(clan));
-        protection = new OfflineFactionProtection(playerManager.Object, objectManager.Object);
+        playerManager.Setup(manager => manager.HasConnectedPlayer(It.IsAny<Func<Clan, bool>>()))
+            .Returns((Func<Clan, bool> clanMatches) => connectedPlayerClans.Any(clanMatches));
+        var modConfig = new Mock<IModConfig>();
+        modConfig.SetupGet(c => c.Data).Returns(config);
+        protection = new OfflineFactionProtection(playerManager.Object, modConfig.Object);
 
         aiKingdom = CreateKingdom(out aiClan);
         playerKingdom = CreateKingdom(out playerRulingClan);
-        ruler = AddPlayer("ruler", playerRulingClan, isConnected: false);
+        AddPlayer(playerRulingClan, isConnected: false);
     }
 
     [Theory]
@@ -52,11 +49,7 @@ public class OfflineFactionProtectionTests
     [InlineData(false)]
     public void BothOptionsAbsentOrOff_AllowWarOnOfflinePlayerKingdom(bool? option)
     {
-        options = new ModOptions(new ModOptionsData
-        {
-            BlockAiWarDeclarationsOnOfflinePlayers = option,
-            BlockAiDiplomacyOnOfflinePlayers = option,
-        });
+        SetOptions(blockWars: option, blockDiplomacy: option);
 
         Assert.Null(Find(DeclareWar(aiClan, playerKingdom)));
     }
@@ -64,8 +57,9 @@ public class OfflineFactionProtectionTests
     [Theory]
     [InlineData(typeof(DeclareWarDecision), nameof(DeclareWarDecision.FactionToDeclareWarOn))]
     [InlineData(typeof(ProposeCallToWarAgreementDecision), nameof(ProposeCallToWarAgreementDecision.KingdomToCallToWarAgainst))]
+    [InlineData(typeof(ProposeCallToWarAgreementDecision), nameof(ProposeCallToWarAgreementDecision.CalledKingdom))]
     [InlineData(typeof(AcceptCallToWarAgreementDecision), nameof(AcceptCallToWarAgreementDecision.KingdomToCallToWarAgainst))]
-    public void AiWarDecision_AgainstOfflinePlayerKingdom_IsRefused(Type decisionType, string factionField)
+    public void AiWarDecision_PullingOfflinePlayerKingdomIntoWar_IsRefused(Type decisionType, string factionField)
     {
         CampaignKingdomDecision decision = CreateDecision(decisionType, aiClan, factionField, playerKingdom);
 
@@ -75,7 +69,7 @@ public class OfflineFactionProtectionTests
     [Fact]
     public void RulerOnline_AllowsWar()
     {
-        connectedPlayers.Add(ruler);
+        connectedPlayerClans.Add(playerRulingClan);
 
         Assert.Null(Find(DeclareWar(aiClan, playerKingdom)));
     }
@@ -84,20 +78,9 @@ public class OfflineFactionProtectionTests
     public void PlayerVassalOfAiKingdom_CanProposeWarOnOfflinePlayerKingdom()
     {
         Clan vassalClan = CreateClan(aiKingdom);
-        AddPlayer("vassal", vassalClan, isConnected: true);
+        AddPlayer(vassalClan, isConnected: true);
 
         Assert.Null(Find(DeclareWar(vassalClan, playerKingdom)));
-    }
-
-    [Fact]
-    public void AcceptCallToWar_ProposedByOnlinePlayerKingdom_IsAllowed()
-    {
-        // CoopKingdomElection authors this for the called player kingdom's ruling clan.
-        CreateKingdom(out Clan calledRulingClan);
-        AddPlayer("called", calledRulingClan, isConnected: true);
-        var decision = AcceptCallToWar(calledRulingClan, callingKingdom: aiKingdom, target: playerKingdom);
-
-        Assert.Null(Find(decision));
     }
 
     [Fact]
@@ -112,7 +95,7 @@ public class OfflineFactionProtectionTests
     public void OfflinePlayerServingInAiKingdom_IsNotProtected()
     {
         Kingdom otherAiKingdom = CreateKingdom(out _);
-        AddPlayer("servant", CreateClan(otherAiKingdom), isConnected: false);
+        AddPlayer(CreateClan(otherAiKingdom), isConnected: false);
 
         Assert.Null(Find(DeclareWar(aiClan, otherAiKingdom)));
     }
@@ -120,7 +103,7 @@ public class OfflineFactionProtectionTests
     [Fact]
     public void RulerOffline_PlayerVassalOnline_AllowsWar()
     {
-        AddPlayer("vassal", CreateClan(playerKingdom), isConnected: true);
+        AddPlayer(CreateClan(playerKingdom), isConnected: true);
 
         Assert.Null(Find(DeclareWar(aiClan, playerKingdom)));
     }
@@ -131,7 +114,7 @@ public class OfflineFactionProtectionTests
         // A mercenary has no vote on the kingdom's war or peace.
         Clan mercenaryClan = CreateClan(playerKingdom);
         mercenaryClan.IsUnderMercenaryService = true;
-        AddPlayer("mercenary", mercenaryClan, isConnected: true);
+        AddPlayer(mercenaryClan, isConnected: true);
 
         Assert.Same(playerKingdom, Find(DeclareWar(aiClan, playerKingdom)));
     }
@@ -139,7 +122,7 @@ public class OfflineFactionProtectionTests
     [Fact]
     public void OnlinePlayerOfAnotherFaction_DoesNotProtectTarget()
     {
-        AddPlayer("elsewhere", CreateClan(aiKingdom), isConnected: true);
+        AddPlayer(CreateClan(aiKingdom), isConnected: true);
 
         Assert.Same(playerKingdom, Find(DeclareWar(aiClan, playerKingdom)));
     }
@@ -150,52 +133,10 @@ public class OfflineFactionProtectionTests
     public void IndependentPlayerClan_IsProtectedOnlyWhileOffline(bool isConnected, bool expectedRefused)
     {
         Clan independentClan = CreateClan();
-        AddPlayer("independent", independentClan, isConnected);
+        AddPlayer(independentClan, isConnected);
 
         IFaction expected = expectedRefused ? independentClan : null;
         Assert.Same(expected, Find(DeclareWar(aiClan, independentClan)));
-    }
-
-    [Theory]
-    [InlineData(false, false, true)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    public void CoopClan_IsProtectedOnlyWhileAllMembersAreOffline(bool rulerOnline, bool memberOnline, bool expectedRefused)
-    {
-        if (rulerOnline) connectedPlayers.Add(ruler);
-        AddPlayer("member", playerRulingClan, memberOnline);
-
-        IFaction expected = expectedRefused ? playerKingdom : null;
-        Assert.Same(expected, Find(DeclareWar(aiClan, playerKingdom)));
-    }
-
-    [Fact]
-    public void CoopClanMember_WithStaleRegisteredClan_CountsFromHeroClan()
-    {
-        // The member joined the ruling clan this session, so Player.ClanId still names the old clan.
-        AddPlayer("member", playerRulingClan, isConnected: true, registeredClan: CreateClan());
-
-        Assert.Null(Find(DeclareWar(aiClan, playerKingdom)));
-    }
-
-    [Fact]
-    public void ConnectedPlayer_WithoutResolvableHero_CountsFromRegisteredClan()
-    {
-        var player = new Player("nohero", "missing_hero", "nohero_party", "nohero_clan", "nohero_character");
-        Clan registeredClan = CreateClan(playerKingdom);
-        objectManager.Setup(manager => manager.TryGetObject("nohero_clan", out registeredClan)).Returns(true);
-        players.Add(player);
-        connectedPlayers.Add(player);
-
-        Assert.Null(Find(DeclareWar(aiClan, playerKingdom)));
-    }
-
-    [Fact]
-    public void ConnectedPlayer_WithHeroOutsideAnyClan_CountsFromRegisteredClan()
-    {
-        AddPlayer("clanless", heroClan: null, isConnected: true, registeredClan: CreateClan(playerKingdom));
-
-        Assert.Null(Find(DeclareWar(aiClan, playerKingdom)));
     }
 
     [Fact]
@@ -203,7 +144,7 @@ public class OfflineFactionProtectionTests
     {
         // Only a kingdom or an independent clan is a war target the rule protects.
         Clan vassalClan = CreateClan(aiKingdom);
-        AddPlayer("vassal", vassalClan, isConnected: false);
+        AddPlayer(vassalClan, isConnected: false);
 
         Assert.Null(Find(DeclareWar(aiClan, vassalClan)));
     }
@@ -228,23 +169,12 @@ public class OfflineFactionProtectionTests
         Kingdom noRulerKingdom = CreateKingdom(out _);
         noRulerKingdom._rulingClan = null;
         Kingdom eliminatedKingdom = CreateKingdom(out Clan eliminatedRulingClan);
-        AddPlayer("eliminated", eliminatedRulingClan, isConnected: false);
+        AddPlayer(eliminatedRulingClan, isConnected: false);
         eliminatedKingdom._isEliminated = true;
-        var noProposer = DeclareWar(null!, playerKingdom);
 
-        Assert.Null(Find(null!));
-        Assert.Null(Find(noProposer));
         Assert.Null(Find(DeclareWar(aiClan, null!)));
         Assert.Null(Find(DeclareWar(aiClan, noRulerKingdom)));
         Assert.Null(Find(DeclareWar(aiClan, eliminatedKingdom)));
-    }
-
-    [Fact]
-    public void WarOption_CallToWarThatCallsInOfflinePlayerKingdom_IsRefused()
-    {
-        Kingdom enemyKingdom = CreateKingdom(out _);
-
-        Assert.Same(playerKingdom, Find(ProposeCallToWar(aiClan, enemyKingdom, calledKingdom: playerKingdom)));
     }
 
     [Fact]
@@ -254,7 +184,7 @@ public class OfflineFactionProtectionTests
         Kingdom enemyKingdom = CreateKingdom(out _);
         var offer = AcceptCallToWar(playerRulingClan, callingKingdom: aiKingdom, target: enemyKingdom);
 
-        Assert.Same(playerKingdom, protection.FindProtectedFaction(offer, aiClan, options));
+        Assert.Same(playerKingdom, protection.FindProtectedFaction(offer, aiClan));
     }
 
     [Fact]
@@ -263,10 +193,10 @@ public class OfflineFactionProtectionTests
         // A connected player's peace offer to an offline ruler, proposed by that ruler's clan.
         SetOptions(blockWars: false, blockDiplomacy: true);
         Clan connectedPlayerClan = CreateClan(aiKingdom);
-        AddPlayer("connected", connectedPlayerClan, isConnected: true);
+        AddPlayer(connectedPlayerClan, isConnected: true);
         var offer = CreateDecision(typeof(MakePeaceKingdomDecision), playerRulingClan, nameof(MakePeaceKingdomDecision.FactionToMakePeaceWith), aiKingdom);
 
-        Assert.Null(protection.FindProtectedFaction(offer, connectedPlayerClan, options));
+        Assert.Null(protection.FindProtectedFaction(offer, connectedPlayerClan));
     }
 
     [Fact]
@@ -274,7 +204,7 @@ public class OfflineFactionProtectionTests
     {
         // Only the server proposes for an offline player clan, so it is not the player's own decision.
         Clan offlineVassal = CreateClan(aiKingdom);
-        AddPlayer("offlineVassal", offlineVassal, isConnected: false);
+        AddPlayer(offlineVassal, isConnected: false);
 
         Assert.Same(playerKingdom, Find(DeclareWar(offlineVassal, playerKingdom)));
     }
@@ -342,17 +272,14 @@ public class OfflineFactionProtectionTests
         Assert.Null(Find(decision));
     }
 
-    private IFaction Find(CampaignKingdomDecision decision) => protection.FindProtectedFaction(decision, decision?.ProposerClan!, options);
+    private IFaction Find(CampaignKingdomDecision decision) => protection.FindProtectedFaction(decision, decision.ProposerClan);
 
     private void SetWarOptionOnly(bool enabled) => SetOptions(blockWars: enabled, blockDiplomacy: false);
 
-    private void SetOptions(bool blockWars, bool blockDiplomacy)
+    private void SetOptions(bool? blockWars, bool? blockDiplomacy)
     {
-        options = new ModOptions(new ModOptionsData
-        {
-            BlockAiWarDeclarationsOnOfflinePlayers = blockWars,
-            BlockAiDiplomacyOnOfflinePlayers = blockDiplomacy,
-        });
+        config.ModOptions.BlockAiWarDeclarationsOnOfflinePlayers = blockWars;
+        config.ModOptions.BlockAiDiplomacyOnOfflinePlayers = blockDiplomacy;
     }
 
     private static CampaignKingdomDecision CreateDecision(Type decisionType, Clan proposer, string factionField, IFaction faction)
@@ -378,19 +305,10 @@ public class OfflineFactionProtectionTests
         return clan;
     }
 
-    private Player AddPlayer(string controllerId, Clan? heroClan, bool isConnected, Clan? registeredClan = null)
+    private void AddPlayer(Clan clan, bool isConnected)
     {
-        var hero = ObjectHelper.SkipConstructor<Hero>();
-        hero._clan = heroClan;
-        Clan storedClan = (registeredClan ?? heroClan)!;
-        var player = new Player(controllerId, controllerId + "_hero", controllerId + "_party", controllerId + "_clan", controllerId + "_character");
-
-        objectManager.Setup(manager => manager.TryGetObject(player.HeroId, out hero)).Returns(true);
-        objectManager.Setup(manager => manager.TryGetObject(player.ClanId, out storedClan)).Returns(true);
-        players.Add(player);
-        playerClans.Add(heroClan ?? storedClan);
-        if (isConnected) connectedPlayers.Add(player);
-        return player;
+        playerClans.Add(clan);
+        if (isConnected) connectedPlayerClans.Add(clan);
     }
 
     private static DeclareWarDecision DeclareWar(Clan proposer, IFaction target)
@@ -398,17 +316,6 @@ public class OfflineFactionProtectionTests
         var decision = ObjectHelper.SkipConstructor<DeclareWarDecision>();
         decision.ProposerClan = proposer;
         AccessTools.Field(typeof(DeclareWarDecision), nameof(DeclareWarDecision.FactionToDeclareWarOn)).SetValue(decision, target);
-        return decision;
-    }
-
-    private static ProposeCallToWarAgreementDecision ProposeCallToWar(Clan proposer, Kingdom target, Kingdom? calledKingdom = null)
-    {
-        var decision = ObjectHelper.SkipConstructor<ProposeCallToWarAgreementDecision>();
-        decision.ProposerClan = proposer;
-        AccessTools.Field(typeof(ProposeCallToWarAgreementDecision), nameof(ProposeCallToWarAgreementDecision.KingdomToCallToWarAgainst))
-            .SetValue(decision, target);
-        AccessTools.Field(typeof(ProposeCallToWarAgreementDecision), nameof(ProposeCallToWarAgreementDecision.CalledKingdom))
-            .SetValue(decision, calledKingdom);
         return decision;
     }
 

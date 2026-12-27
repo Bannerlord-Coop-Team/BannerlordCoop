@@ -1,4 +1,5 @@
-﻿using Common.Util;
+﻿using Autofac;
+using Common.Util;
 using GameInterface.Services.Kingdoms.Messages;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
@@ -8,6 +9,7 @@ using GameInterface.Services.Kingdoms.Extentions;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using HarmonyLib;
+using Moq;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
@@ -37,7 +39,7 @@ public class OfflineFactionProtectionFlowTests : IDisposable
         AccessTools.Method(typeof(DefaultAllianceModel), nameof(DefaultAllianceModel.CanMakeAlliance)),
     };
 
-    private readonly ModOptions previousOptions = ModConfigProvider.ModOptions;
+    private readonly ModOptionsData options = new();
     private E2ETestEnvironment TestEnvironment { get; }
     private EnvironmentInstance Server => TestEnvironment.Server;
     private IEnumerable<EnvironmentInstance> Clients => TestEnvironment.Clients;
@@ -49,7 +51,10 @@ public class OfflineFactionProtectionFlowTests : IDisposable
 
     public OfflineFactionProtectionFlowTests(ITestOutputHelper output)
     {
-        TestEnvironment = new E2ETestEnvironment(output);
+        var config = new Mock<IModConfig>();
+        config.SetupGet(c => c.Data).Returns(new ModConfigData { ModOptions = options });
+        TestEnvironment = new E2ETestEnvironment(output,
+            configureDependencies: builder => builder.RegisterInstance(config.Object).As<IModConfig>());
 
         aiKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
         playerKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
@@ -69,7 +74,6 @@ public class OfflineFactionProtectionFlowTests : IDisposable
     {
         // The redirect leaves accepted offers in this process-wide set.
         CoopKingdomElection._opponentProposedAllianceDecisions.RemoveWhere(offer => offer.Kingdom?.StringId == playerKingdomId);
-        ModConfigProvider.ModOptions = previousOptions;
         TestEnvironment.Dispose();
     }
 
@@ -237,15 +241,12 @@ public class OfflineFactionProtectionFlowTests : IDisposable
         Assert.Equal(proposedByConnectedPlayer ? 1 : 0, Server.NetworkSentMessages.GetMessages<NetworkAddDecision>().Count());
     }
 
-    private static void SetWarOptionOnly(bool enabled) => SetOptions(blockWars: enabled, blockDiplomacy: false);
+    private void SetWarOptionOnly(bool enabled) => SetOptions(blockWars: enabled, blockDiplomacy: false);
 
-    private static void SetOptions(bool blockWars, bool blockDiplomacy)
+    private void SetOptions(bool blockWars, bool blockDiplomacy)
     {
-        ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData
-        {
-            BlockAiWarDeclarationsOnOfflinePlayers = blockWars,
-            BlockAiDiplomacyOnOfflinePlayers = blockDiplomacy,
-        });
+        options.BlockAiWarDeclarationsOnOfflinePlayers = blockWars;
+        options.BlockAiDiplomacyOnOfflinePlayers = blockDiplomacy;
     }
 
     private void ProposeWar()

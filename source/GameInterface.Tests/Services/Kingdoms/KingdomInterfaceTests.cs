@@ -3,7 +3,6 @@ using Common;
 using Common.Messaging;
 using Coop.Api.Messaging;
 using Common.Util;
-using GameInterface.Configuration;
 using GameInterface.Policies;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Kingdoms;
@@ -62,7 +61,7 @@ public class KingdomInterfaceTests : IDisposable
         var decision = ObjectHelper.SkipConstructor<DeclareWarDecision>();
         decision.ProposerClan = proposerClan;
         IFaction target = ObjectHelper.SkipConstructor<Kingdom>();
-        offlineFactionProtection.Setup(protection => protection.FindProtectedFaction(decision, proposerClan, It.IsAny<ModOptions>())).Returns(target);
+        offlineFactionProtection.Setup(protection => protection.FindProtectedFaction(decision, proposerClan)).Returns(target);
 
         bool runOriginal = kingdomInterface.AddDecisionPrefix(kingdom, decision, ignoreInfluenceCost: false);
 
@@ -83,7 +82,7 @@ public class KingdomInterfaceTests : IDisposable
         var offer = ObjectHelper.SkipConstructor<MakePeaceKingdomDecision>();
         offer.ProposerClan = ObjectHelper.SkipConstructor<Clan>();
         var originalProposer = ObjectHelper.SkipConstructor<Clan>();
-        offlineFactionProtection.Setup(protection => protection.FindProtectedFaction(offer, It.IsAny<Clan>(), It.IsAny<ModOptions>()))
+        offlineFactionProtection.Setup(protection => protection.FindProtectedFaction(offer, It.IsAny<Clan>()))
             .Returns(ObjectHelper.SkipConstructor<Kingdom>());
 
         using (proposerScope.Enter(offer, originalProposer))
@@ -91,8 +90,8 @@ public class KingdomInterfaceTests : IDisposable
             kingdomInterface.AddDecisionPrefix(kingdom, offer, ignoreInfluenceCost: true);
         }
 
-        offlineFactionProtection.Verify(protection => protection.FindProtectedFaction(offer, originalProposer, It.IsAny<ModOptions>()), Times.Once);
-        offlineFactionProtection.Verify(protection => protection.FindProtectedFaction(offer, offer.ProposerClan, It.IsAny<ModOptions>()), Times.Never);
+        offlineFactionProtection.Verify(protection => protection.FindProtectedFaction(offer, originalProposer), Times.Once);
+        offlineFactionProtection.Verify(protection => protection.FindProtectedFaction(offer, offer.ProposerClan), Times.Never);
     }
 
     [Fact]
@@ -135,7 +134,7 @@ public class KingdomInterfaceTests : IDisposable
         bool runOriginal = kingdomInterface.AddDecisionPrefix(kingdom, decision, ignoreInfluenceCost: false);
 
         Assert.True(runOriginal);
-        offlineFactionProtection.Verify(protection => protection.FindProtectedFaction(It.IsAny<CampaignKingdomDecision>(), It.IsAny<Clan>(), It.IsAny<ModOptions>()), Times.Never);
+        offlineFactionProtection.Verify(protection => protection.FindProtectedFaction(It.IsAny<CampaignKingdomDecision>(), It.IsAny<Clan>()), Times.Never);
     }
 
     [Fact]

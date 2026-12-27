@@ -206,6 +206,7 @@ public sealed class ModOptionsData
 
     [ManagedConfigOption(Label = "Block AI diplomacy against offline players", AvailableSince = "0.1.10")]
     public bool? BlockAiDiplomacyOnOfflinePlayers { get; set; }
+
     [ManagedConfigOption(Label = "Block AI sieges and raids by and against offline players", AvailableSince = "0.1.10")]
     public bool? BlockAiSiegesAndRaidsForOfflinePlayers { get; set; }
 

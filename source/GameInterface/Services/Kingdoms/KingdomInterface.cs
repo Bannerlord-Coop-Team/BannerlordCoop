@@ -2,7 +2,6 @@
 using Common.Logging;
 using Common.Messaging;
 using Common.Util;
-using GameInterface.Configuration;
 using GameInterface.Policies;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Kingdoms.Extentions;
@@ -63,7 +62,7 @@ internal class KingdomInterface : IKingdomInterface
             return false;
         }
         Clan proposerClan = redirectedOfferProposerScope.GetProposer(kingdomDecision);
-        if (offlineFactionProtection.FindProtectedFaction(kingdomDecision, proposerClan, ModConfigProvider.ModOptions) is IFaction protectedFaction)
+        if (offlineFactionProtection.FindProtectedFaction(kingdomDecision, proposerClan) is IFaction protectedFaction)
         {
             Logger.Information(
                 "Refused {DecisionType} from clan {ProposerClanId} in {KingdomId}: no player of the protected faction {ProtectedFactionId} is online",

@@ -33,7 +33,7 @@ public class RedirectedOfferProposerScope : IRedirectedOfferProposerScope
 
     public Clan GetProposer(KingdomDecision decision)
     {
-        return decision != null && decision == offer ? originalProposer : decision?.ProposerClan;
+        return decision == offer ? originalProposer : decision.ProposerClan;
     }
 
     private sealed class Scope : IDisposable
