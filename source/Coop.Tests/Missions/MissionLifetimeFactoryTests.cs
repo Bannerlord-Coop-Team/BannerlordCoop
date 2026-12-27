@@ -4,6 +4,7 @@ using Coop.Api.Messaging;
 using GameInterface.Services.ObjectManager;
 using LiteNetLib;
 using Missions;
+using Missions.Agents;
 using Missions.Agents.Handlers;
 using Missions.Messages;
 using Missions.Missiles.Handlers;
@@ -131,6 +132,7 @@ public class MissionLifetimeFactoryTests
         {
             var component = new Mock<ICoopMissionComponent>();
             component.SetupGet(x => x.AgentRegistry).Returns(Mock.Of<INetworkAgentRegistry>());
+            component.SetupGet(x => x.WorldItemRegistry).Returns(Mock.Of<INetworkWorldItemRegistry>());
             component.SetupGet(x => x.AgentMovementHandler).Returns(Mock.Of<IAgentMovementHandler>());
             component.SetupGet(x => x.AgentActionHandler).Returns(Mock.Of<IAgentActionHandler>());
             component.SetupGet(x => x.AgentVoiceHandler).Returns(Mock.Of<IAgentVoiceHandler>());

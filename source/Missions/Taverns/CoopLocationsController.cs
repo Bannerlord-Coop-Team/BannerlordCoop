@@ -14,7 +14,6 @@ using GameInterface.Services.Time.UI;
 using GameInterface.Services.UI.PlayerNameplates;
 using LiteNetLib;
 using Missions.Data;
-using Missions.Agents;
 using Missions.Agents.Packets;
 using Missions.Locations;
 using Missions.Services.Network;
@@ -38,7 +37,6 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
 {
     private static readonly ILogger Logger = LogManager.GetLogger<CoopLocationsController>();
     private readonly INetwork relayNetwork;
-    private readonly INetworkWorldItemRegistry worldItemRegistry;
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly ILocationSession session;
     private readonly ILocationHostRegistry hostRegistry;
@@ -59,7 +57,6 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     public CoopLocationsController(
         IBattleNetwork network,
         INetwork relayNetwork,
-        INetworkWorldItemRegistry worldItemRegistry,
         IMessageBroker messageBroker,
         IControllerIdProvider controllerIdProvider,
         ILocationHostRegistry hostRegistry,
@@ -90,7 +87,6 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         PlayerNameplateView = playerNameplateView;
 
         this.relayNetwork = relayNetwork;
-        this.worldItemRegistry = worldItemRegistry;
         this.controllerIdProvider = controllerIdProvider;
         this.hostRegistry = hostRegistry;
         this.missionWeaponDataMapper = missionWeaponDataMapper;
@@ -130,7 +126,6 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             npcPuppetSpawner.Dispose,
             populationDirector.Dispose,
             authorityMigrator.Dispose,
-            worldItemRegistry.Clear,
             base.DisposeMission);
     }
 

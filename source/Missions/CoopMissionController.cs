@@ -246,6 +246,7 @@ public abstract class CoopMissionController : MissionBehavior, IDisposable
             base.OnEndMission,
             DisposeController,
             coopMissionComponent.AgentRegistry.Clear,
+            coopMissionComponent.WorldItemRegistry.Clear,
             () => lifetime?.Dispose());
     }
 
