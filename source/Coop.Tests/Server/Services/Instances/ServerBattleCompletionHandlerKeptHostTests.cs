@@ -1,12 +1,8 @@
 ﻿using Common;
-using Common.Network;
 using Common.Tests.Utils;
 using Coop.Core.Server.Services.Instances;
-using Coop.Core.Server.Services.Instances.Handlers;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
-using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
@@ -27,27 +23,16 @@ public class ServerBattleCompletionHandlerKeptHostTests : IDisposable
     private readonly Mock<IBattleHostRegistry> hostRegistry = new();
     private readonly Mock<IBattleCompletionTracker> completionTracker = new();
     private readonly Mock<IMissionManager> missionManager = new();
-    private readonly ServerBattleCompletionHandler handler;
+    private readonly BattleCompletionHandlers handlers;
 
     public ServerBattleCompletionHandlerKeptHostTests()
     {
         missionManager.Setup(manager => manager.TakeExpiredConclusions()).Returns(Array.Empty<string>());
-        handler = new ServerBattleCompletionHandler(
-            broker,
-            Mock.Of<INetwork>(),
-            missionManager.Object,
-            new BattleJoinLedger(),
-            Mock.Of<IBattleMissionClaim>(),
-            Mock.Of<IObjectManager>(),
-            Mock.Of<IPlayerManager>(),
-            hostRegistry.Object,
-            completionTracker.Object,
-            Mock.Of<IBattleTroopReserveBuilder>(),
-            Mock.Of<IStalledMapEventResolver>(),
-            Mock.Of<IServerMapEventFinalizer>());
+        handlers = new BattleCompletionHandlers(broker, missionManager.Object, Mock.Of<IPlayerManager>(), hostRegistry.Object,
+            completionTracker.Object);
     }
 
-    public void Dispose() => handler.Dispose();
+    public void Dispose() => handlers.Dispose();
 
     [Theory]
     [InlineData(true)]
@@ -55,7 +40,7 @@ public class ServerBattleCompletionHandlerKeptHostTests : IDisposable
     public void KeptAssignment_StopsWaitingForMembersOnceTheDeadlinePassed(bool kept)
     {
         SetAssignment(kept);
-        handler.KeptHostReportTimeout = TimeSpan.Zero;
+        handlers.Completion.KeptHostReportTimeout = TimeSpan.Zero;
 
         Publish(new BattleHostAssignmentChanged(MapEventId));
         Publish(new CampaignTick());
@@ -73,7 +58,7 @@ public class ServerBattleCompletionHandlerKeptHostTests : IDisposable
         Publish(new CampaignTick());
 
         completionTracker.Verify(tracker => tracker.StopWaitingForMembers(It.IsAny<string>()), Times.Never);
-        Assert.Equal(TimeSpan.FromMinutes(2), handler.KeptHostReportTimeout);
+        Assert.Equal(TimeSpan.FromMinutes(2), handlers.Completion.KeptHostReportTimeout);
     }
 
     // S21 M1: the first member of a new instance on the same map event drops the deadline of the instance that emptied, so
@@ -82,7 +67,7 @@ public class ServerBattleCompletionHandlerKeptHostTests : IDisposable
     public void FirstMemberOfANewInstance_DropsTheOldKeptHostDeadline()
     {
         SetAssignment(kept: true);
-        handler.KeptHostReportTimeout = TimeSpan.Zero;
+        handlers.Completion.KeptHostReportTimeout = TimeSpan.Zero;
         Publish(new BattleHostAssignmentChanged(MapEventId));
 
         Publish(new MissionMemberEntered("newcomer", MapEventId, isFirstMember: true));
@@ -96,7 +81,7 @@ public class ServerBattleCompletionHandlerKeptHostTests : IDisposable
     public void LaterMemberOfTheSameInstance_KeepsTheKeptHostDeadline()
     {
         SetAssignment(kept: true);
-        handler.KeptHostReportTimeout = TimeSpan.Zero;
+        handlers.Completion.KeptHostReportTimeout = TimeSpan.Zero;
         Publish(new BattleHostAssignmentChanged(MapEventId));
 
         Publish(new MissionMemberEntered("rejoiner", MapEventId, isFirstMember: false));
@@ -110,7 +95,7 @@ public class ServerBattleCompletionHandlerKeptHostTests : IDisposable
     public void AppliedConclusion_DropsTheKeptHostDeadline()
     {
         SetAssignment(kept: true);
-        handler.KeptHostReportTimeout = TimeSpan.Zero;
+        handlers.Completion.KeptHostReportTimeout = TimeSpan.Zero;
         missionManager.Setup(manager => manager.CompleteInstanceConclusion(MapEventId, true)).Returns(true);
         Publish(new BattleHostAssignmentChanged(MapEventId));
 

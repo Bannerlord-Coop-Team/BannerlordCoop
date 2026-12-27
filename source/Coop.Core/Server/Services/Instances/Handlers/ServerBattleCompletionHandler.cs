@@ -2,13 +2,12 @@
 using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Network;
-using Common.Network.Messages;
+using Coop.Core.Server.Services.Instances.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
-using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
@@ -29,8 +28,7 @@ using TaleWorlds.Core;
 namespace Coop.Core.Server.Services.Instances.Handlers;
 
 /// <summary>Concludes a shared battle once every current mission member reports the host's result, and ends one that
-/// emptied without a result after its side leader's finalize was refused. A battle's mission claim ends when nobody is in
-/// the mission or loading into it (BR-003, BR-017).</summary>
+/// emptied without a result after its side leader's finalize was refused (BR-017).</summary>
 public class ServerBattleCompletionHandler : IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<ServerBattleCompletionHandler>();
@@ -39,7 +37,6 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly INetwork network;
     private readonly IMissionManager missionManager;
     private readonly IBattleJoinLedger joinLedger;
-    private readonly IBattleMissionClaim missionClaim;
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
     private readonly IBattleHostRegistry hostRegistry;
@@ -52,7 +49,6 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly Dictionary<string, DateTime> keptHostDeadlines = new();
     private const int MaxRefusedFinalizeAttempts = 5;
 
-    internal TimeSpan JoinReservationTimeout { get; set; } = TimeSpan.FromMinutes(2);
     internal TimeSpan ConclusionRetryDelay { get; set; } = TimeSpan.FromSeconds(1);
     /// <summary>How long a kept host's battle waits for its remaining members before its report concludes it alone.</summary>
     internal TimeSpan KeptHostReportTimeout { get; set; } = TimeSpan.FromMinutes(2);
@@ -62,7 +58,6 @@ public class ServerBattleCompletionHandler : IHandler
         INetwork network,
         IMissionManager missionManager,
         IBattleJoinLedger joinLedger,
-        IBattleMissionClaim missionClaim,
         IObjectManager objectManager,
         IPlayerManager playerManager,
         IBattleHostRegistry hostRegistry,
@@ -75,7 +70,6 @@ public class ServerBattleCompletionHandler : IHandler
         this.network = network;
         this.missionManager = missionManager;
         this.joinLedger = joinLedger;
-        this.missionClaim = missionClaim;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.hostRegistry = hostRegistry;
@@ -85,13 +79,9 @@ public class ServerBattleCompletionHandler : IHandler
         this.mapEventFinalizer = mapEventFinalizer;
 
         messageBroker.Subscribe<NetworkBattleResultReady>(Handle_NetworkBattleResultReady);
-        messageBroker.Subscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
+        messageBroker.Subscribe<BattleJoinsEnded>(Handle_BattleJoinsEnded);
         messageBroker.Subscribe<BattleHostAssignmentChanged>(Handle_BattleHostAssignmentChanged);
-        messageBroker.Subscribe<BattleJoinAccepted>(Handle_BattleJoinAccepted);
-        messageBroker.Subscribe<BattleJoinCancelled>(Handle_BattleJoinCancelled);
-        messageBroker.Subscribe<NetworkFieldBattleOpenRefused>(Handle_NetworkFieldBattleOpenRefused);
         messageBroker.Subscribe<MissionMemberEntered>(Handle_MissionMemberEntered);
-        messageBroker.Subscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
         messageBroker.Subscribe<MapEventFinalized>(Handle_MapEventFinalized);
         messageBroker.Subscribe<BattleStateChangeProcessed>(Handle_BattleStateChangeProcessed);
         messageBroker.Subscribe<CampaignTick>(Handle_CampaignTick);
@@ -102,13 +92,9 @@ public class ServerBattleCompletionHandler : IHandler
     public void Dispose()
     {
         messageBroker.Unsubscribe<NetworkBattleResultReady>(Handle_NetworkBattleResultReady);
-        messageBroker.Unsubscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
+        messageBroker.Unsubscribe<BattleJoinsEnded>(Handle_BattleJoinsEnded);
         messageBroker.Unsubscribe<BattleHostAssignmentChanged>(Handle_BattleHostAssignmentChanged);
-        messageBroker.Unsubscribe<BattleJoinAccepted>(Handle_BattleJoinAccepted);
-        messageBroker.Unsubscribe<BattleJoinCancelled>(Handle_BattleJoinCancelled);
-        messageBroker.Unsubscribe<NetworkFieldBattleOpenRefused>(Handle_NetworkFieldBattleOpenRefused);
         messageBroker.Unsubscribe<MissionMemberEntered>(Handle_MissionMemberEntered);
-        messageBroker.Unsubscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
         messageBroker.Unsubscribe<MapEventFinalized>(Handle_MapEventFinalized);
         messageBroker.Unsubscribe<BattleStateChangeProcessed>(Handle_BattleStateChangeProcessed);
         messageBroker.Unsubscribe<CampaignTick>(Handle_CampaignTick);
@@ -187,14 +173,15 @@ public class ServerBattleCompletionHandler : IHandler
             && mapEvent.ConcludesPullBackOnServer();
     }
 
-    private void Handle_MissionMemberDeparted(MessagePayload<MissionMemberDeparted> payload)
+    // The join handler sends this after it took back the player's joins, so nothing here still waits for them.
+    private void Handle_BattleJoinsEnded(MessagePayload<BattleJoinsEnded> payload)
     {
-        var departure = payload.What;
+        var ended = payload.What;
         RunSerialized(() =>
         {
-            joinLedger.RemoveJoins(departure.InstanceId, departure.ControllerId);
-            completionTracker.MemberDeparted(departure.InstanceId, departure.ControllerId);
-            RecheckBattle(departure.InstanceId);
+            if (ended.DepartedControllerId != null)
+                completionTracker.MemberDeparted(ended.InstanceId, ended.DepartedControllerId);
+            RecheckBattle(ended.InstanceId);
         });
     }
 
@@ -217,23 +204,10 @@ public class ServerBattleCompletionHandler : IHandler
         });
     }
 
-    // Every change that can leave the mission empty or settle the battle ends here.
-    private void RecheckBattle(string instanceId)
-    {
-        ReleaseVacatedMission(instanceId);
-        TryConcludeReportedBattle(instanceId);
-    }
-
-    // The claim doesn't wait for a player who only joined the battle, but the conclusion does.
-    private void ReleaseVacatedMission(string instanceId)
-    {
-        if (!missionManager.TryGetControllers(instanceId, out _) && !joinLedger.IsAnyoneLoading(instanceId))
-            missionClaim.Release(instanceId);
-    }
-
     // Concludes the battle once its reports agree, or ends an emptied one whose side leader's finalize was refused,
-    // holding both while an accepted join has not entered yet.
-    private void TryConcludeReportedBattle(string instanceId)
+    // holding both while an accepted join has not entered yet. Runs after a departure, an ended join, a host change, a
+    // refused finalize or a due deadline or retry.
+    private void RecheckBattle(string instanceId)
     {
         bool hasPendingJoiners = joinLedger.HasJoins(instanceId);
         if (!missionManager.TryGetControllers(instanceId, out var currentMembers))
@@ -268,7 +242,8 @@ public class ServerBattleCompletionHandler : IHandler
         PublishConclusion(instanceId, currentMembers.Count, concludedState, assignment.Epoch);
     }
 
-    // Concludes an emptied battle from its retained reports; false only when they hold no result to conclude from.
+    // Concludes an emptied battle from its retained reports, unless a simulation owns it by now; false only when they hold
+    // no result to conclude from.
     private bool TryConcludeAbandonedBattle(string instanceId)
     {
         if (!completionTracker.TryConcludeAbandoned(
@@ -279,6 +254,9 @@ public class ServerBattleCompletionHandler : IHandler
         {
             return false;
         }
+
+        if (objectManager.TryGetObject<MapEvent>(instanceId, out var mapEvent) && WaitsForSimulation(instanceId, mapEvent))
+            return true;
 
         if (missionManager.TryBeginEmptyInstanceConclusion(instanceId))
         {
@@ -298,13 +276,8 @@ public class ServerBattleCompletionHandler : IHandler
         if (!objectManager.TryGetObjectWithLogging<MapEvent>(instanceId, out var mapEvent))
             return;
 
-        // A simulation owning the battle holds the refusal back. A disconnect or hostile-action cancel leaves no one to
-        // check again, so the conclusion retry does.
-        if (stalledMapEventResolver.IsBattleModeBusy(mapEvent))
-        {
-            conclusionRetries[instanceId] = DateTime.UtcNow + ConclusionRetryDelay;
+        if (WaitsForSimulation(instanceId, mapEvent))
             return;
-        }
 
         // Only this fence keeps a stalled joiner from entering late. If another conclusion holds it, the refusal stays
         // recorded, and that conclusion's rollback queues the retry that applies it.
@@ -333,6 +306,17 @@ public class ServerBattleCompletionHandler : IHandler
         missionManager.CompleteInstanceConclusion(instanceId, succeeded: finalized);
     }
 
+    // A simulation owning an emptied battle holds its end back. A disconnect or hostile-action cancel leaves no one to
+    // check again, so the conclusion retry does.
+    private bool WaitsForSimulation(string instanceId, MapEvent mapEvent)
+    {
+        if (!stalledMapEventResolver.IsBattleModeBusy(mapEvent))
+            return false;
+
+        conclusionRetries[instanceId] = DateTime.UtcNow + ConclusionRetryDelay;
+        return true;
+    }
+
     private void Handle_SideLeaderFinalizeRefused(MessagePayload<SideLeaderFinalizeRefused> payload)
     {
         var refusal = payload.What;
@@ -345,69 +329,9 @@ public class ServerBattleCompletionHandler : IHandler
         });
     }
 
-    private void Handle_BattleJoinAccepted(MessagePayload<BattleJoinAccepted> payload)
-    {
-        var reservation = payload.What;
-        RunSerialized(() =>
-        {
-            if (missionManager.TryGetControllers(reservation.InstanceId, out var members) &&
-                members.Contains(reservation.ControllerId))
-            {
-                return;
-            }
-
-            joinLedger.AddJoin(new PendingJoin(
-                reservation.InstanceId,
-                reservation.ControllerId,
-                reservation.ReservationId,
-                reservation.Peer,
-                DateTime.UtcNow + JoinReservationTimeout,
-                reservation.EntersMission));
-        });
-    }
-
-    private void Handle_BattleJoinCancelled(MessagePayload<BattleJoinCancelled> payload)
-    {
-        var cancellation = payload.What;
-        RunSerialized(() =>
-        {
-            joinLedger.RemoveJoins(cancellation.InstanceId, cancellation.ControllerId, cancellation.ReservationId);
-            RecheckBattle(cancellation.InstanceId);
-        });
-    }
-
-    // A client that refused to open the field battle will not enter it, so its join no longer holds the conclusion.
-    private void Handle_NetworkFieldBattleOpenRefused(MessagePayload<NetworkFieldBattleOpenRefused> payload)
-    {
-        var mapEventId = payload.What.MapEventId;
-        if (payload.Who is not NetPeer peer || !playerManager.TryGetCurrentController(peer, out var controllerId))
-        {
-            Logger.Warning("Ignoring refused field battle open for {Instance}: sender is not a current player", mapEventId);
-            return;
-        }
-
-        RunSerialized(() =>
-        {
-            int released = joinLedger.RemoveRefusedJoins(mapEventId, controllerId, peer);
-            if (released == 0)
-            {
-                // The reservation already expired or the player entered, so there is nothing left to release.
-                Logger.Information("Refused field battle open from {Controller} for {Instance} had no pending join to release",
-                    controllerId, mapEventId);
-                return;
-            }
-
-            Logger.Information("Released {Count} pending join(s) for {Controller} in {Instance}: the client refused to open the field battle",
-                released, controllerId, mapEventId);
-            RecheckBattle(mapEventId);
-        });
-    }
-
     private void Handle_MissionMemberEntered(MessagePayload<MissionMemberEntered> payload)
     {
         var entry = payload.What;
-        // In a call of its own, so an error in either doesn't stop the other.
-        RunSerialized(() => RetakeMissionClaim(entry));
         RunSerialized(() =>
         {
             // Only battles get a refused finalize; nothing would clear a non-battle instance's start once it ends.
@@ -418,32 +342,7 @@ public class ServerBattleCompletionHandler : IHandler
             // A new instance of the map event must not inherit the kept-host deadline of the one that emptied.
             if (entry.IsFirstMember)
                 keptHostDeadlines.Remove(entry.InstanceId);
-            joinLedger.RemoveJoins(entry.InstanceId, entry.ControllerId);
             // Keep campaign objects alive until the entrant's loaded mission reports its own result.
-        });
-    }
-
-    // A player who gets in after their join ran out finds the battle given back (BR-003).
-    private void RetakeMissionClaim(MissionMemberEntered entry)
-    {
-        // Towns and tournaments are instances too, but have no battle to claim.
-        if (!objectManager.TryGetObject<MapEvent>(entry.InstanceId, out _))
-            return;
-
-        if (!missionClaim.TryRetake(entry.InstanceId))
-        {
-            Logger.Warning("[BattleHost] {Controller} entered the mission of battle {MapEventId} while a player simulation resolves it",
-                entry.ControllerId, entry.InstanceId);
-        }
-    }
-
-    private void Handle_PlayerDisconnected(MessagePayload<PlayerDisconnected> payload)
-    {
-        var peer = payload.What.PlayerId;
-        RunSerialized(() =>
-        {
-            foreach (var instanceId in joinLedger.RemoveJoinsOf(peer).Select(join => join.InstanceId).Distinct())
-                RecheckBattle(instanceId);
         });
     }
 
@@ -459,17 +358,20 @@ public class ServerBattleCompletionHandler : IHandler
             ForgetConclusionState(mapEventId);
             // Membership only changes on the game thread, so the members read here are the ones the fence checks.
             bool hasMembers = missionManager.TryGetControllers(mapEventId, out var members);
-            bool hasPlayersToSendOut = hasMembers || joinerPeers.Count > 0;
-            if (TryFenceFinalizedBattle(mapEventId, hasMembers, members) && hasPlayersToSendOut)
+            if (!TryFenceFinalizedBattle(mapEventId, hasMembers, members))
+                return;
+
+            if (hasMembers || joinerPeers.Count > 0)
                 EndMissionsOfFinalizedBattle(mapEvent, mapEventId, members, joinerPeers);
         });
     }
 
     // Refuses late results and entries of a finalized battle. False when our own conclusion finalized it, because that
-    // already holds the fence. A battle with nobody left is fenced too, because a player whose join ran out can still try
-    // to enter it. Those records don't leak: ConclusionRetention expires them and MaxConcludedInstances caps them.
+    // already holds the fence.
     private bool TryFenceFinalizedBattle(string mapEventId, bool hasMembers, IReadOnlyCollection<string> members)
     {
+        // A battle with nobody left is fenced too, because a player whose join ran out can still try to enter it. Those
+        // records don't leak: ConclusionRetention expires them and MaxConcludedInstances caps them.
         bool fenced = hasMembers
             ? missionManager.TryBeginActiveInstanceConclusion(mapEventId, members)
             : missionManager.TryBeginEmptyInstanceConclusion(mapEventId);
@@ -486,20 +388,21 @@ public class ServerBattleCompletionHandler : IHandler
 
     // Something other than our own conclusion (peace, say) finalized the battle while players were in or joining its mission.
     private void EndMissionsOfFinalizedBattle(MapEvent mapEvent, string mapEventId, IReadOnlyCollection<string> members,
-        List<NetPeer> joinerPeers)
+        IReadOnlyCollection<NetPeer> joinerPeers)
     {
         // The members' later departures find no host to migrate.
         hostRegistry.Remove(mapEventId);
         reserveBuilder.ForgetMapEvent(mapEvent);
         Logger.Warning("Battle {Instance} was finalized with {Members} player(s) in its mission and {Joiners} joining; ending their missions",
             mapEventId, members.Count, joinerPeers.Count);
+        var recipients = new List<NetPeer>(joinerPeers);
         foreach (var controllerId in members)
         {
             if (playerManager.TryGetPeer(controllerId, out var peer))
-                joinerPeers.Add(peer);
+                recipients.Add(peer);
         }
 
-        foreach (var peer in joinerPeers.Distinct())
+        foreach (var peer in recipients.Distinct())
             network.Send(peer, new NetworkEndBattleMission(mapEventId));
     }
 
@@ -533,16 +436,6 @@ public class ServerBattleCompletionHandler : IHandler
         RunSerialized(() =>
         {
             var now = DateTime.UtcNow;
-            var expired = joinLedger.RemoveExpiredJoins(now);
-            foreach (var join in expired)
-            {
-                Logger.Warning("Battle join reservation for {Controller} in {Instance} expired after {Timeout}",
-                    join.ControllerId, join.InstanceId, JoinReservationTimeout);
-            }
-
-            foreach (var instanceId in expired.Select(join => join.InstanceId).Distinct())
-                RecheckBattle(instanceId);
-
             ExpireKeptHostDeadlines(now);
 
             foreach (var instanceId in missionManager.TakeExpiredConclusions())

@@ -7,6 +7,7 @@ using GameInterface.Services.Barters;
 using GameInterface.Services.Hideouts.Messages;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
@@ -44,13 +45,14 @@ internal sealed class HideoutRaidHandler : IHandler
     private readonly IHideoutPreparation preparation;
     private readonly ITroopSelectionEntries selectionEntries;
     private readonly HideoutCampaignConsequencesHandler consequences;
+    private readonly IPlayerEncounterInterface playerEncounterInterface;
     private readonly Dictionary<MapEvent, HideoutRaidState> raids = new();
     private readonly ConcurrentDictionary<string, PendingEntry> pendingEntries = new();
 
     public HideoutRaidHandler(IMessageBroker messageBroker, INetwork network, IObjectManager objectManager,
         IPlayerManager playerManager, INetworkConfig configuration, IHideoutTroopSelection troopSelection,
         HideoutCampaignConsequencesHandler consequences, IHideoutPreparation preparation,
-        ITroopSelectionEntries selectionEntries)
+        ITroopSelectionEntries selectionEntries, IPlayerEncounterInterface playerEncounterInterface)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -58,6 +60,7 @@ internal sealed class HideoutRaidHandler : IHandler
         this.playerManager = playerManager;
         this.configuration = configuration;
         this.troopSelection = troopSelection;
+        this.playerEncounterInterface = playerEncounterInterface;
         this.consequences = consequences;
         this.preparation = preparation;
         this.selectionEntries = selectionEntries;
@@ -139,7 +142,7 @@ internal sealed class HideoutRaidHandler : IHandler
             return;
         }
 
-        BattleMissionOpenHandler.InitializePlayerEncounter(mapEvent);
+        playerEncounterInterface.InitializePlayerEncounter(mapEvent);
         GameMenu.SwitchToMenu("hideout_place");
         if (!ContainerProvider.TryResolve<BattleStartCoordinator>(out var coordinator) ||
             !objectManager.TryGetIdWithLogging(MobileParty.MainParty, out var partyId) ||

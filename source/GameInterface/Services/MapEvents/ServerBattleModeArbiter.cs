@@ -101,9 +101,8 @@ internal static class ServerBattleModeArbiter
     }
 
     /// <summary>
-    /// Release a live-mission claim once nobody is in the mission or loading into it. Returns false when the event
-    /// is unclaimed or already belongs to a simulation, so a duplicate mission departure cannot clear a newer simulation
-    /// claim.
+    /// Release a live-mission claim. Returns false when the event is unclaimed or already belongs to a simulation, so a
+    /// duplicate mission departure cannot clear a newer simulation claim.
     /// </summary>
     public static bool ReleaseMission(string mapEventId)
     {

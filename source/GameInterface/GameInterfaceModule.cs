@@ -270,6 +270,8 @@ public class GameInterfaceModule : Module
         builder.RegisterType<BattleMissionClaim>().As<IBattleMissionClaim>().InstancePerDependency();
         builder.RegisterType<BattleConcluder>().As<IBattleConcluder>().InstancePerDependency();
         builder.RegisterType<BattleModeRegistry>().As<IBattleModeRegistry>().InstancePerLifetimeScope();
+        builder.RegisterType<BattleMissionStartBuilder>().As<IBattleMissionStartBuilder>().SingleInstance();
+        builder.RegisterType<BattleJoinReservations>().As<IBattleJoinReservations>().InstancePerDependency();
         // The handler keeps which map events it finalized, so the service is that same instance.
         builder.Register(context => context.Resolve<BattleFinalizeHandler>()).As<IServerMapEventFinalizer>();
         if (ModInformation.IsNavalEnabled)

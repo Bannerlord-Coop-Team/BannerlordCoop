@@ -353,6 +353,11 @@ public class CoopBattleFinalizeTests : MapEventTestBase
         }, MapEventDisabledMethods);
 
         Assert.Equal(0, exitToLast.CountFor(fighter));
+
+        // Outside the mission the same message does open it, which starts by closing the menu.
+        fighter.Call(() => fighter.Resolve<IMessageBroker>().Publish(this, new NetworkOpenBattleSimulation(setup.ctx.MapEventId)),
+            MapEventDisabledMethods);
+        Assert.Equal(1, exitToLast.CountFor(fighter));
     }
 
     /// <summary>

@@ -2,7 +2,6 @@
 using Coop.Api.Messaging;
 using Common.Tests.Utils;
 using Coop.Core.Server.Services.Instances;
-using Coop.Core.Server.Services.Instances.Handlers;
 using Coop.Tests.Mocks;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
@@ -10,7 +9,6 @@ using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
-using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
@@ -48,7 +46,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     private readonly PlayerManager playerManager;
     private readonly MissionManager missionManager;
     private readonly MapEvent mapEvent = (MapEvent)RuntimeHelpers.GetUninitializedObject(typeof(MapEvent));
-    private readonly ServerBattleCompletionHandler handler;
+    private readonly BattleCompletionHandlers handlers;
     private readonly NetPeer hostPeer;
     private readonly NetPeer leaderPeer;
 
@@ -70,19 +68,8 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
             .Callback(() => finalizeAttempts++)
             .Returns(() => finalizeSucceeds);
 
-        handler = new ServerBattleCompletionHandler(
-            broker,
-            network,
-            missionManager,
-            new BattleJoinLedger(),
-            Mock.Of<IBattleMissionClaim>(),
-            objectManager.Object,
-            playerManager,
-            hostRegistry.Object,
-            tracker,
-            Mock.Of<IBattleTroopReserveBuilder>(),
-            Mock.Of<IStalledMapEventResolver>(),
-            finalizer.Object);
+        handlers = new BattleCompletionHandlers(broker, missionManager, playerManager, hostRegistry.Object, tracker,
+            objectManager.Object, network, mapEventFinalizer: finalizer.Object);
 
         hostPeer = RegisterPlayer(HostControllerId, "127.0.0.2");
         leaderPeer = RegisterPlayer(LeaderControllerId, "127.0.0.3");
@@ -94,7 +81,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     /// <summary>Unsubscribes the handler.</summary>
     public void Dispose()
     {
-        handler.Dispose();
+        handlers.Dispose();
     }
 
     [Fact]
@@ -120,7 +107,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     [Trait("Requirement", "BR-017")]
     public void FinalizeLeavingTheBattleOpen_AppliesTheRefusedLeaveWhenTheRetryFinalizes()
     {
-        handler.ConclusionRetryDelay = TimeSpan.Zero;
+        handlers.Completion.ConclusionRetryDelay = TimeSpan.Zero;
         SetAssignment(keptAfterResult: false);
         Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
         Retreats(leaderPeer, LeaderControllerId);
@@ -140,7 +127,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     [Trait("Requirement", "BR-017")]
     public void FinalizeThatKeepsLeavingTheBattleOpen_StopsRetryingAfterFiveAttempts()
     {
-        handler.ConclusionRetryDelay = TimeSpan.Zero;
+        handlers.Completion.ConclusionRetryDelay = TimeSpan.Zero;
         SetAssignment(keptAfterResult: false);
         Publish(this, new SideLeaderFinalizeRefused(MapEventId, Stopwatch.GetTimestamp()));
         Retreats(leaderPeer, LeaderControllerId);
@@ -176,7 +163,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     [Trait("Requirement", "BR-017")]
     public void RefusalBlockedByAHeldFence_IsAppliedOnTheRetry()
     {
-        handler.ConclusionRetryDelay = TimeSpan.Zero;
+        handlers.Completion.ConclusionRetryDelay = TimeSpan.Zero;
         SetAssignment(keptAfterResult: false);
         Retreats(leaderPeer, LeaderControllerId);
         Retreats(hostPeer, HostControllerId);
@@ -217,7 +204,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Retreats(hostPeer, HostControllerId);
         // The server marks the host kept only once it has left with a result.
         SetAssignment(keptAfterResult: true);
-        handler.KeptHostReportTimeout = TimeSpan.Zero;
+        handlers.Completion.KeptHostReportTimeout = TimeSpan.Zero;
         Publish(this, new BattleHostAssignmentChanged(MapEventId));
 
         Retreats(leaderPeer, LeaderControllerId);

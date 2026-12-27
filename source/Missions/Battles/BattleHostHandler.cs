@@ -74,7 +74,6 @@ internal class BattleHostHandler : IHandler
     private readonly IBattleHostSuccession succession;
     private readonly IPreferredBattleHosts preferredHosts;
     private readonly IPreferredBattleHostHold preferredHostHold;
-    private readonly IBattleMissionClaim missionClaim;
     private readonly IBattleConcluder battleConcluder;
     private readonly IEmptyFieldBattleRule emptyFieldBattleRule;
 
@@ -253,7 +252,6 @@ internal class BattleHostHandler : IHandler
         IBattleHostSuccession succession,
         IPreferredBattleHosts preferredHosts,
         IPreferredBattleHostHold preferredHostHold,
-        IBattleMissionClaim missionClaim,
         IBattleConcluder battleConcluder,
         IEmptyFieldBattleRule emptyFieldBattleRule)
     {
@@ -270,7 +268,6 @@ internal class BattleHostHandler : IHandler
         this.succession = succession;
         this.preferredHosts = preferredHosts;
         this.preferredHostHold = preferredHostHold;
-        this.missionClaim = missionClaim;
         this.battleConcluder = battleConcluder;
         this.emptyFieldBattleRule = emptyFieldBattleRule;
 
@@ -881,12 +878,15 @@ internal class BattleHostHandler : IHandler
             if (player.ControllerId == assignment.HostControllerId)
                 network.Send(peer, new NetworkBattleReserveOwnershipExpanded(mapEventId));
 
-            // Told of an empty side while loading, a player would start without enemies if the host leaves before they get in.
+            // The host and its successors are the players whose mission reported ready.
             bool isMissionReady = player.ControllerId == assignment.HostControllerId
                 || assignment.SuccessorControllerIds.Contains(player.ControllerId);
             // A returning player waits for the host's last troop count, or troops the host already fielded come twice.
-            if (!TryDeferToPendingReturn(mapEventId, player.ControllerId, peer, isMissionReady))
-                SendOwnedReserves(mapEventId, mapEvent, peer, player.ControllerId, includeEmptySides: isMissionReady);
+            if (TryDeferToPendingReturn(mapEventId, player.ControllerId, peer, isMissionReady))
+                continue;
+
+            // Told of an empty side while loading, a player would start without enemies if the host leaves before they get in.
+            SendOwnedReserves(mapEventId, mapEvent, peer, player.ControllerId, includeEmptySides: isMissionReady);
         }
     }
 
@@ -1566,7 +1566,6 @@ internal class BattleHostHandler : IHandler
 
         // With no surviving mission host, the native hideout phase cannot be resumed.
         hostRegistry.Remove(mapEventId);
-        missionClaim.Release(mapEventId);
         ClearBattleRecords(mapEventId);
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
         return true;

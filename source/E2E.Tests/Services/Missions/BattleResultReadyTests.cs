@@ -240,14 +240,14 @@ public class BattleResultReadyTests : MissionTestEnvironment
         AssertMapEventRemoved(mapEventId);
     }
 
-    // The pending joiner refusing to open the field battle releases the emptied battle.
+    // The pending joiner whose game opens no mission releases the emptied battle.
     [Fact]
     [Trait("Requirement", "BR-005")]
     public void HeldEmptyBattle_FinalizesWhenAcceptedJoinerRefusesToOpen()
     {
-        var (mapEventId, joiner, _) = HoldEmptiedBattleForJoiner();
+        var (mapEventId, joiner, reservationId) = HoldEmptiedBattleForJoiner();
 
-        joiner.Call(() => joiner.Resolve<INetwork>().SendAll(new NetworkFieldBattleOpenRefused(mapEventId)),
+        joiner.Call(() => joiner.Resolve<INetwork>().SendAll(new NetworkBattleOpenRefused(mapEventId, reservationId)),
             VictoryConclusionDisabledMethods());
 
         AssertMapEventRemoved(mapEventId);
@@ -264,6 +264,33 @@ public class BattleResultReadyTests : MissionTestEnvironment
             VictoryConclusionDisabledMethods());
 
         AssertMapEventRemoved(mapEventId);
+    }
+
+    // A player who only joined at the menu doesn't keep the mission's claim, so a simulation can start while that join
+    // still holds the old result. The result must not end the battle under the simulation.
+    [Fact]
+    [Trait("Requirement", "BR-005")]
+    public void HeldEmptyBattle_WhoseJoinExpiresDuringASimulation_FinalizesOnceTheSimulationIsCancelled()
+    {
+        var (mapEventId, _, _) = HoldEmptiedBattleForJoiner(TimeSpan.Zero, entersMission: false);
+        Server.Call(() =>
+        {
+            Server.Resolve<ServerBattleCompletionHandler>().ConclusionRetryDelay = TimeSpan.Zero;
+            Assert.True(ServerBattleModeArbiter.TryClaimSimulation(mapEventId));
+        });
+
+        // The first tick ends the join, the second one is the retry.
+        TickCampaign();
+        AssertMapEventPresent(mapEventId);
+        TickCampaign();
+        AssertMapEventPresent(mapEventId);
+
+        Server.Call(() => Assert.True(ServerBattleModeArbiter.ReleaseSimulation(mapEventId)));
+        TickCampaign();
+        AssertMapEventRemoved(mapEventId);
+
+        void TickCampaign() => Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()),
+            VictoryConclusionDisabledMethods());
     }
 
     // The pending joiner disconnecting after the last member left releases the emptied battle.
@@ -474,8 +501,7 @@ public class BattleResultReadyTests : MissionTestEnvironment
 
         Server.Call(() =>
         {
-            var handler = Server.Resolve<ServerBattleCompletionHandler>();
-            handler.JoinReservationTimeout = TimeSpan.Zero;
+            Server.Resolve<ServerBattleJoinHandler>().JoinReservationTimeout = TimeSpan.Zero;
             Server.Resolve<IMessageBroker>().Publish(
                 this,
                 new BattleJoinAccepted(mapEventId, "stalled-joiner", Guid.NewGuid(), host.NetPeer, entersMission: true));
@@ -785,7 +811,8 @@ public class BattleResultReadyTests : MissionTestEnvironment
     // Reports the host's result, accepts a join for the second client and has the host leave, then checks the
     // emptied battle is still held for that join.
     private (string MapEventId, EnvironmentInstance Joiner, Guid ReservationId) HoldEmptiedBattleForJoiner(
-        TimeSpan? reservationTimeout = null)
+        TimeSpan? reservationTimeout = null,
+        bool entersMission = true)
     {
         var (mapEventId, _) = SetupCoopBattle("host", PendingJoiner);
         var clients = Clients.ToArray();
@@ -799,10 +826,10 @@ public class BattleResultReadyTests : MissionTestEnvironment
         Server.Call(() =>
         {
             if (reservationTimeout.HasValue)
-                Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = reservationTimeout.Value;
+                Server.Resolve<ServerBattleJoinHandler>().JoinReservationTimeout = reservationTimeout.Value;
             Server.Resolve<IMessageBroker>().Publish(
                 this,
-                new BattleJoinAccepted(mapEventId, PendingJoiner, reservationId, joiner.NetPeer, entersMission: true));
+                new BattleJoinAccepted(mapEventId, PendingJoiner, reservationId, joiner.NetPeer, entersMission));
         });
         ReportWinAndLeave(host, mapEventId, BattleState.AttackerVictory);
         return (mapEventId, joiner, reservationId);

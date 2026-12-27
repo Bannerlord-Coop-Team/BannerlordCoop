@@ -5,6 +5,7 @@ using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
+using E2E.Tests.Environment;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -144,6 +145,8 @@ public class BattleModeExclusionTests : MapEventTestBase
     {
         var ctx = CreateServerMapEvent();
         var client = Clients.First();
+        RegisterAsPlayerParty("attacker", TestEnvironment.CreateRegisteredObject<Hero>(), ctx.AttackerPartyId);
+        TestEnvironment.ConnectRegisteredPlayer(client, "attacker");
 
         try
         {
@@ -171,6 +174,99 @@ public class BattleModeExclusionTests : MapEventTestBase
         {
             Server.Call(() => ServerBattleModeArbiter.Release(ctx.MapEventId));
         }
+    }
+
+    /// <summary>BR-003: a second "Send Troops" while the simulation runs is refused and leaves the first one its battle.</summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    public void SimulationRunning_SecondSimulationStartRequest_IsRefusedAndChangesNoMode()
+    {
+        var ctx = CreateServerMapEvent();
+        var client = Clients.First();
+        RegisterAsPlayerParty("attacker", TestEnvironment.CreateRegisteredObject<Hero>(), ctx.AttackerPartyId);
+        TestEnvironment.ConnectRegisteredPlayer(client, "attacker");
+
+        try
+        {
+            Server.Call(() => StartAcceptedSimulation(client, ctx), MapEventDisabledMethods);
+            Server.NetworkSentMessages.Clear();
+
+            client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
+                Guid.NewGuid().ToString(), (int)BattleStartMode.Simulation, ctx.MapEventId, ctx.AttackerPartyId)),
+                MapEventDisabledMethods);
+
+            Assert.False(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
+            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>());
+            Server.Call(() => Assert.False(ServerBattleModeArbiter.TryClaimMission(ctx.MapEventId)));
+        }
+        finally
+        {
+            Server.Call(() => ServerBattleModeArbiter.Release(ctx.MapEventId));
+        }
+    }
+
+    /// <summary>BR-003: a simulation accepted after its player stopped waiting has nobody to drive it, so it is given up. The
+    /// player leads the side and stays in the battle, and "Send Troops" works again.</summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    public void SimulationAcceptedAfterItsPlayerStoppedWaiting_IsCancelledAndTheBattleGoesOn()
+    {
+        var ctx = CreateServerMapEvent();
+        var client = Clients.First();
+        RegisterAsPlayerParty("attacker", TestEnvironment.CreateRegisteredObject<Hero>(), ctx.AttackerPartyId);
+        TestEnvironment.ConnectRegisteredPlayer(client, "attacker");
+        var router = Server.Resolve<TestNetworkRouter>();
+        Server.NetworkSentMessages.Clear();
+
+        try
+        {
+            router.PauseLink(Server.NetPeer, client.NetPeer);
+            client.Call(() =>
+            {
+                var coordinator = client.Resolve<BattleStartCoordinator>();
+                coordinator.ReplyTimeout = TimeSpan.Zero;
+                Assert.False(coordinator.RequestBlocking(BattleStartMode.Simulation, ctx.MapEventId, ctx.AttackerPartyId));
+            }, MapEventDisabledMethods);
+            Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
+
+            client.Call(() =>
+            {
+                router.ResumeLink(Server.NetPeer, client.NetPeer);
+                router.DrainReady();
+            }, MapEventDisabledMethods);
+
+            Server.Call(() =>
+            {
+                Assert.False(ServerBattleModeArbiter.IsClaimed(ctx.MapEventId));
+                Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(ctx.MapEventId, out var mapEvent));
+                Assert.Same(mapEvent, Server.GetRegisteredObject<MobileParty>(ctx.AttackerPartyId).MapEvent);
+                StartAcceptedSimulation(client, ctx);
+            }, MapEventDisabledMethods);
+        }
+        finally
+        {
+            Server.Call(() => ServerBattleModeArbiter.Release(ctx.MapEventId));
+        }
+    }
+
+    // A connection the player has replaced no longer speaks for them, as for a mission start.
+    [Fact]
+    public void SimulationStartRequest_FromAReplacedConnection_IsRefusedAndChangesNoMode()
+    {
+        var ctx = CreateServerMapEvent();
+        var replaced = Clients.First();
+        RegisterAsPlayerParty("attacker", TestEnvironment.CreateRegisteredObject<Hero>(), ctx.AttackerPartyId);
+        TestEnvironment.ConnectRegisteredPlayer(replaced, "attacker");
+        TestEnvironment.ConnectRegisteredPlayer(Clients.Last(), "attacker");
+        Server.NetworkSentMessages.Clear();
+
+        replaced.Call(() => replaced.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
+            Guid.NewGuid().ToString(), (int)BattleStartMode.Simulation, ctx.MapEventId, ctx.AttackerPartyId)),
+            MapEventDisabledMethods);
+
+        Assert.False(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>());
+        Assert.False(ServerBattleModeArbiter.IsClaimed(ctx.MapEventId));
     }
 
     /// <summary>

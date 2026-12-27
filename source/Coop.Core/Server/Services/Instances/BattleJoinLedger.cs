@@ -20,8 +20,9 @@ public interface IBattleJoinLedger
     /// <summary>Removes one of the player's joins for the battle, or all of them without a reservation id.</summary>
     void RemoveJoins(string instanceId, string controllerId, Guid reservationId = default);
 
-    /// <summary>Removes the joins that a refused open of this peer ends and returns how many those were.</summary>
-    int RemoveRefusedJoins(string instanceId, string controllerId, NetPeer peer);
+    /// <summary>Removes the joins that a refused open of this peer ends and returns how many those were. An empty
+    /// reservation id, which a naval raid sends, stands for the oldest start.</summary>
+    int RemoveRefusedJoins(string instanceId, string controllerId, NetPeer peer, Guid reservationId);
 
     /// <summary>Removes and returns every join made through this peer.</summary>
     List<PendingJoin> RemoveJoinsOf(NetPeer peer);
@@ -54,14 +55,15 @@ public class BattleJoinLedger : IBattleJoinLedger
             (reservationId == Guid.Empty || join.ReservationId == reservationId));
 
     // Only joins made through the sending peer, so a refusal never releases a join another connection holds.
-    // A refusal answers one start, so it takes back at most the oldest one: a newer start may still load.
-    public int RemoveRefusedJoins(string instanceId, string controllerId, NetPeer peer)
+    // A refusal answers one start, so of the joins that load it ends only that start's: a newer start may still load.
+    public int RemoveRefusedJoins(string instanceId, string controllerId, NetPeer peer, Guid reservationId)
     {
         var ownJoins = pendingJoins
             .Where(join => join.InstanceId == instanceId && join.ControllerId == controllerId && ReferenceEquals(join.Peer, peer))
             .ToList();
         var refused = ownJoins.Where(join => !join.EntersMission)
-            .Concat(ownJoins.Where(join => join.EntersMission).Take(1))
+            .Concat(ownJoins.Where(join => join.EntersMission &&
+                (reservationId == Guid.Empty || join.ReservationId == reservationId)).Take(1))
             .ToList();
         foreach (var join in refused)
             pendingJoins.Remove(join);
