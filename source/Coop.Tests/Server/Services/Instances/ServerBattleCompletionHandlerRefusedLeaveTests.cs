@@ -80,7 +80,8 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
             tracker,
             Mock.Of<IBattleTroopReserveBuilder>(),
             Mock.Of<IStalledMapEventResolver>(),
-            finalizer.Object);
+            finalizer.Object,
+            Mock.Of<IBattleMissionClaim>());
 
         hostPeer = RegisterPlayer(HostControllerId, "127.0.0.2");
         leaderPeer = RegisterPlayer(LeaderControllerId, "127.0.0.3");

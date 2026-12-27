@@ -11,7 +11,7 @@ public readonly struct BattleJoinAccepted : IEvent
     /// <summary>Whether the server sends the player into the mission. False for a party that only joins the battle.</summary>
     public readonly bool EntersMission;
 
-    public BattleJoinAccepted(string instanceId, string controllerId, Guid reservationId, bool entersMission = false)
+    public BattleJoinAccepted(string instanceId, string controllerId, Guid reservationId, bool entersMission = true)
     {
         InstanceId = instanceId;
         ControllerId = controllerId;

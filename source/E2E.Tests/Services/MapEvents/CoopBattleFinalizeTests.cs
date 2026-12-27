@@ -335,22 +335,31 @@ public class CoopBattleFinalizeTests : MapEventTestBase
         var fighter = Clients.Last();
         SetMockPlayerEncounter(fighter, mapEventId: setup.ctx.MapEventId);
 
-        using var exitToLast = new MethodCallRecorder(
-            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)));
-
         fighter.Call(() =>
         {
+            Game.Current.GameStateManager._gameStates.Add(Game.Current.GameStateManager.CreateState<MapState>());
             var previousMission = MissionState.Current;
             MissionState.Current = new MissionState();
             try
             {
                 fighter.Resolve<IMessageBroker>().Publish(this, new NetworkOpenBattleSimulation(setup.ctx.MapEventId));
+
+                Assert.False(BattleSimulationReplay.IsActiveFor(setup.ctx.MapEventId));
+                Assert.Null(PlayerEncounter.CurrentBattleSimulation);
             }
             finally { MissionState.Current = previousMission; }
         }, MapEventDisabledMethods);
+    }
 
-        // Opening the window first closes the encounter menu.
-        Assert.Equal(0, exitToLast.CountFor(fighter));
+    [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, false)]
+    public void SpectatorSimulation_OpensOnlyForAPlayerInTheBattleOutsideAnyMission(
+        bool isInBattle, bool hasSimulation, bool isMissionOpen, bool expected)
+    {
+        Assert.Equal(expected, BattleSimulationRunHandler.CanOpenSpectatorSimulation(isInBattle, hasSimulation, isMissionOpen));
     }
 
     /// <summary>

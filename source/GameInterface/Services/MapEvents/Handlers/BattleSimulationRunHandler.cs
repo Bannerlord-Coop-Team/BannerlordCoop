@@ -794,15 +794,10 @@ internal class BattleSimulationRunHandler : IHandler
             if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent) || mapEvent == null)
                 return;
 
-            // Only a player actually in this battle (in its encounter) spectates it.
-            if (PlayerEncounter.Current == null || PlayerEncounter.Battle != mapEvent)
-                return;
-
-            if (PlayerEncounter.CurrentBattleSimulation != null)
-                return;
-
-            // A player fighting in the battle's mission keeps fighting; the window's setup would reset their battle.
-            if (MissionState.Current != null || Mission.Current != null)
+            if (!CanOpenSpectatorSimulation(
+                    isInBattle: PlayerEncounter.Current != null && PlayerEncounter.Battle == mapEvent,
+                    hasSimulation: PlayerEncounter.CurrentBattleSimulation != null,
+                    isMissionOpen: MissionState.Current != null || Mission.Current != null))
                 return;
 
             CloseEncounterMenuBehindSimulation();
@@ -823,6 +818,11 @@ internal class BattleSimulationRunHandler : IHandler
             mapEventLogger.DebugMapEvent(mapEvent, "Opened spectator battle simulation window");
         }, context: nameof(Handle_NetworkOpenBattleSimulation));
     }
+
+    // Only a player in this battle's encounter spectates it. No window behind any open mission, also one still loading: its
+    // setup would reset that player's battle.
+    internal static bool CanOpenSpectatorSimulation(bool isInBattle, bool hasSimulation, bool isMissionOpen)
+        => isInBattle && !hasSimulation && !isMissionOpen;
 
     private static void CloseEncounterMenuBehindSimulation()
     {

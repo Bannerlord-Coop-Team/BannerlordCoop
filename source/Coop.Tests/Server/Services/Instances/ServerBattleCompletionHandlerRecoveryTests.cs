@@ -101,7 +101,8 @@ public class ServerBattleCompletionHandlerRecoveryTests : IDisposable
             completionTracker.Object,
             Mock.Of<IBattleTroopReserveBuilder>(),
             Mock.Of<IStalledMapEventResolver>(),
-            Mock.Of<IServerMapEventFinalizer>());
+            Mock.Of<IServerMapEventFinalizer>(),
+            Mock.Of<IBattleMissionClaim>());
     }
 
     public void Dispose() => handler.Dispose();

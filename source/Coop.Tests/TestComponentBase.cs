@@ -180,6 +180,7 @@ internal abstract class TestComponentBase
         // ServerBattleCompletionHandler holds a refused finalize back while the battle mode is busy.
         RegisterMock<IStalledMapEventResolver>(builder);
         RegisterMock<IServerMapEventFinalizer>(builder);
+        RegisterMock<IBattleMissionClaim>(builder);
         // LocationHostHandler (MissionModule, auto-activated) needs its registry the same way.
         RegisterMock<ILocationHostRegistry>(builder);
         // ServerLocationCharacterRemovalHandler (Coop.Core) needs the NPC roster.

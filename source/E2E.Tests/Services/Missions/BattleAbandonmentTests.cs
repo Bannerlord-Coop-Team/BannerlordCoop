@@ -1,7 +1,6 @@
 ﻿using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
-using Common.Util;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Instances.Handlers;
@@ -37,7 +36,14 @@ namespace E2E.Tests.Services.Missions;
 /// rules.</summary>
 public class BattleAbandonmentTests : MissionTestEnvironment
 {
-    public BattleAbandonmentTests(ITestOutputHelper output) : base(output) { }
+    private static readonly TimeSpan OneSecond = TimeSpan.FromSeconds(1);
+
+    // What the server's join timeout reads as the time. Only PassTime moves it.
+    private DateTime serverTime = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    public BattleAbandonmentTests(ITestOutputHelper output) : base(output, numClients: 3) { }
+
+    private TimeSpan JoinTimeout => Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout;
 
     [Fact]
     public void HideoutSuccessor_WaitsForItsPhaseSnapshotAfterLoading()
@@ -283,30 +289,67 @@ public class BattleAbandonmentTests : MissionTestEnvironment
 
     /// <summary>
     /// #2987: the last player leaves while a teammate the server already accepted is still loading. Player simulation stays
-    /// refused until the teammate runs out of time or drops, or it would run while the teammate fights in the mission.
+    /// refused until the teammate runs out of time, or it would run while the teammate fights in the mission.
     /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [Fact]
     [Trait("Requirement", "BR-003")]
     [Trait("Requirement", "BR-017")]
-    public void LastPlayerLeaves_WhileATeammateLoads_RefusesSimulationUntilTheJoinEnds(bool joinExpires)
+    public void LastPlayerLeaves_WhileATeammateLoads_RefusesSimulationUntilTheirJoinExpires()
     {
-        var mapEventId = AbandonWhileTeammateLoads(joinExpires ? TimeSpan.Zero : (TimeSpan?)null);
+        var mapEventId = AbandonWhileTeammateLoads();
         AssertMissionKeepsTheBattle(mapEventId);
 
-        Server.Call(() =>
-        {
-            var broker = Server.Resolve<IMessageBroker>();
-            broker.Publish(this, new CampaignTick());
-            if (joinExpires)
-                return;
+        PassTime(JoinTimeout - OneSecond);
+        AssertMissionKeepsTheBattle(mapEventId);
 
-            Assert.True(ServerBattleModeArbiter.IsMissionClaimed(mapEventId), "a teammate with time left keeps the battle");
-            broker.Publish(this, new PlayerDisconnected(Clients.ElementAt(1).NetPeer, default));
-        });
+        PassTime(OneSecond);
+        AssertBattleInstanceDestroyed(mapEventId);
+        AssertMapEventPersistsUnresolved(mapEventId);
+    }
+
+    /// <summary>#2987: the teammate still loading loses their connection, so nobody can get into the mission any more.</summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    [Trait("Requirement", "BR-017")]
+    public void TeammateDisconnectsWhileLoading_AfterTheLastPlayerLeft_FreesTheBattle()
+    {
+        var mapEventId = AbandonWhileTeammateLoads();
+        AssertMissionKeepsTheBattle(mapEventId);
+
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this,
+            new PlayerDisconnected(Clients.ElementAt(1).NetPeer, default)));
         Server.PumpGameThread();
 
+        AssertBattleInstanceDestroyed(mapEventId);
+        AssertMapEventPersistsUnresolved(mapEventId);
+    }
+
+    /// <summary>
+    /// #2987: the server can send a player into the same mission twice. When the first join runs out while the second still
+    /// counts, the player may be loading, so the battle waits for the second.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    [Trait("Requirement", "BR-017")]
+    public void AnOlderJoinExpires_WhileANewerOneCounts_KeepsTheBattle()
+    {
+        var mapEventId = SendBothPlayersIntoTheMission();
+        var playerA = Clients.First().NetPeer;
+        var third = Clients.Last();
+        Server.SimulateMessage(playerA, new NetworkMissionEntered("ctrl-A", mapEventId, 0));
+        PassTime(JoinTimeout / 2);
+
+        var thirdPartyId = JoinBattleFromTheMenu(third, "ctrl-C", mapEventId);
+        AssertPlayersSentIn(3, () => RequestMissionStart(third, mapEventId, thirdPartyId));
+        Server.SimulateMessage(third.NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
+        Server.SimulateMessage(third.NetPeer, new NetworkMissionLeft("ctrl-C", mapEventId));
+        Server.SimulateMessage(playerA, new NetworkMissionLeft("ctrl-A", mapEventId));
+        AssertMissionKeepsTheBattle(mapEventId);
+
+        PassTime(JoinTimeout / 2);
+        AssertMissionKeepsTheBattle(mapEventId);
+
+        PassTime(JoinTimeout / 2);
         AssertBattleInstanceDestroyed(mapEventId);
         AssertMapEventPersistsUnresolved(mapEventId);
     }
@@ -337,14 +380,15 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     [Trait("Requirement", "BR-017")]
     public void TeammateEntersAfterTheirJoinExpired_RefusesSimulationUntilTheyLeave()
     {
-        var mapEventId = AbandonWhileTeammateLoads(TimeSpan.Zero);
+        var mapEventId = AbandonWhileTeammateLoads();
         var teammate = Clients.ElementAt(1);
-        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()));
+        PassTime(JoinTimeout);
         AssertBattleInstanceDestroyed(mapEventId);
         Server.NetworkSentMessages.Clear();
 
         Server.SimulateMessage(teammate.NetPeer, new NetworkMissionEntered("ctrl-B", mapEventId, 0));
         var modeChange = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>());
+        Assert.Equal(mapEventId, modeChange.MapEventId);
         Assert.Equal((int)BattleStartMode.Mission, modeChange.Mode);
         Server.NetworkSentMessages.Clear();
         AssertMissionKeepsTheBattle(mapEventId);
@@ -352,6 +396,26 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         Server.SimulateMessage(teammate.NetPeer, new NetworkMissionLeft("ctrl-B", mapEventId));
         AssertBattleInstanceDestroyed(mapEventId);
         AssertMapEventPersistsUnresolved(mapEventId);
+    }
+
+    /// <summary>#2987: a player simulation started after the join expired keeps the battle, also when the teammate still gets
+    /// into the mission and leaves it again.</summary>
+    [Fact]
+    [Trait("Requirement", "BR-003")]
+    [Trait("Requirement", "BR-017")]
+    public void TeammateEntersAfterTheirJoinExpired_WhileASimulationRuns_TheSimulationKeepsTheBattle()
+    {
+        var mapEventId = AbandonWhileTeammateLoads();
+        var teammate = Clients.ElementAt(1);
+        PassTime(JoinTimeout);
+        Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimSimulation(mapEventId)));
+        Server.NetworkSentMessages.Clear();
+
+        Server.SimulateMessage(teammate.NetPeer, new NetworkMissionEntered("ctrl-B", mapEventId, 0));
+        AssertSimulationKeepsTheBattle(mapEventId);
+
+        Server.SimulateMessage(teammate.NetPeer, new NetworkMissionLeft("ctrl-B", mapEventId));
+        AssertSimulationKeepsTheBattle(mapEventId);
     }
 
     /// <summary>
@@ -402,24 +466,9 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     public void LastPlayerLeaves_WhileATeammateStandsInTheMenu_FreesTheBattle()
     {
         var (mapEventId, _) = SetupCoopBattle("ctrl-A", "ctrl-B");
-        var joiner = Clients.Last();
-        var joinerPartyId = CreateRegisteredObject<MobileParty>(MapEventDisabledMethods);
-        SetControllerId(joiner, "ctrl-Joiner");
-        RegisterAsPlayerParty("ctrl-Joiner", CreateRegisteredObject<Hero>(), joinerPartyId);
         EnterBattle(Clients.First(), mapEventId);
-        Server.Call(() =>
-        {
-            Server.Resolve<IPlayerManager>().BindRegisteredPeer("ctrl-Joiner", joiner.NetPeer);
-            Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId));
-        });
-        Server.NetworkSentMessages.Clear();
-        joiner.Call(() =>
-        {
-            Assert.True(joiner.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
-            Assert.True(joiner.ObjectManager.TryGetObject<MobileParty>(joinerPartyId, out var party));
-            party.Party.MapEventSide = mapEvent.AttackerSide;
-        }, MapEventDisabledMethods);
-        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>()).Accepted);
+        Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId)));
+        JoinBattleFromTheMenu(Clients.Last(), "ctrl-C", mapEventId);
         Server.NetworkSentMessages.Clear();
 
         DepartBattle("ctrl-A", mapEventId, wasRetreat: true, isInstanceEmpty: true);
@@ -429,8 +478,8 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     }
 
     /// <summary>
-    /// #2987: a wounded player back in the menu is sent a later start too, but their game doesn't open it, so the battle
-    /// doesn't wait for them.
+    /// #2987: a third player opens the running battle while a wounded one is back in the menu. The wounded player can't go
+    /// along, so they get no start and the battle doesn't wait for them.
     /// </summary>
     [Fact]
     [Trait("Requirement", "BR-003")]
@@ -441,23 +490,25 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         var clients = Clients.ToArray();
         Server.SimulateMessage(clients[0].NetPeer, new NetworkMissionEntered("ctrl-A", mapEventId, 0));
         Server.SimulateMessage(clients[1].NetPeer, new NetworkMissionEntered("ctrl-B", mapEventId, 0));
-        string partyA = null;
         Server.Call(() =>
         {
-            var playerManager = Server.Resolve<IPlayerManager>();
-            Assert.True(playerManager.TryGetPlayer("ctrl-A", out var playerA));
-            Assert.True(playerManager.TryGetPlayer("ctrl-B", out var playerB));
-            partyA = playerA.MobilePartyId;
+            Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer("ctrl-B", out var playerB));
             var heroB = Server.GetRegisteredObject<Hero>(playerB.HeroId);
             heroB.HitPoints = 1;
             Assert.True(heroB.IsWounded);
         }, MapEventDisabledMethods);
         Server.SimulateMessage(clients[1].NetPeer, new NetworkMissionLeft("ctrl-B", mapEventId));
 
-        // Stands in for a third player who joins the running battle.
-        RequestMissionStart(clients[0], mapEventId, partyA);
-        Server.SimulateMessage(clients[0].NetPeer, new NetworkMissionLeft("ctrl-A", mapEventId));
+        var thirdPartyId = JoinBattleFromTheMenu(clients[2], "ctrl-C", mapEventId);
+        clients[1].InternalMessages.Clear();
+        AssertPlayersSentIn(2, () => RequestMissionStart(clients[2], mapEventId, thirdPartyId));
+        Assert.Empty(clients[1].InternalMessages.GetMessages<NetworkStartAttackMission>());
 
+        Server.SimulateMessage(clients[0].NetPeer, new NetworkMissionLeft("ctrl-A", mapEventId));
+        AssertMissionKeepsTheBattle(mapEventId);
+
+        Server.SimulateMessage(clients[2].NetPeer, new NetworkMissionEntered("ctrl-C", mapEventId, 0));
+        Server.SimulateMessage(clients[2].NetPeer, new NetworkMissionLeft("ctrl-C", mapEventId));
         AssertBattleInstanceDestroyed(mapEventId);
         AssertMapEventPersistsUnresolved(mapEventId);
     }
@@ -670,10 +721,8 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     }
 
     // ctrl-A opens the mission, the server accepts ctrl-B into it, and ctrl-A retreats before ctrl-B has loaded.
-    private string AbandonWhileTeammateLoads(TimeSpan? reservationTimeout = null)
+    private string AbandonWhileTeammateLoads()
     {
-        if (reservationTimeout.HasValue)
-            Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = reservationTimeout.Value;
         var mapEventId = SendBothPlayersIntoTheMission();
         var playerA = Clients.First().NetPeer;
         Server.SimulateMessage(playerA, new NetworkMissionEntered("ctrl-A", mapEventId, 0));
@@ -684,36 +733,48 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     // ctrl-A attacks and the server sends ctrl-A and ctrl-B into the mission. Neither has opened it yet.
     private string SendBothPlayersIntoTheMission()
     {
+        Server.Resolve<ServerBattleCompletionHandler>().UtcNow = () => serverTime;
         var (mapEventId, partyIds) = SetupCoopBattle("ctrl-A", "ctrl-B");
         var clients = Clients.ToArray();
-        var troopId = CreateRegisteredObject<CharacterObject>();
-        Server.Call(() =>
-        {
-            var playerManager = Server.Resolve<IPlayerManager>();
-            playerManager.BindRegisteredPeer("ctrl-A", clients[0].NetPeer);
-            playerManager.BindRegisteredPeer("ctrl-B", clients[1].NetPeer);
+        ConnectPlayerWithTroops(clients[0], "ctrl-A", partyIds[0]);
+        ConnectPlayerWithTroops(clients[1], "ctrl-B", partyIds[1]);
 
-            // The server only sends the mission once both sides have troops to field.
-            var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
-            using (new AllowedThread())
-            {
-                foreach (var partyId in partyIds)
-                    Server.GetRegisteredObject<MobileParty>(partyId).MemberRoster.AddToCounts(troop, 5);
-            }
-        }, MapEventDisabledMethods);
-
-        RequestMissionStart(clients[0], mapEventId, partyIds[0]);
+        AssertPlayersSentIn(2, () => RequestMissionStart(clients[0], mapEventId, partyIds[0]));
         return mapEventId;
     }
 
-    // The server sends the start to both players, a wounded one included.
-    private void RequestMissionStart(EnvironmentInstance client, string mapEventId, string partyId)
+    private void AssertPlayersSentIn(int expected, Action requestStart)
     {
         Server.NetworkSentMessages.Clear();
-        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
-            Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, mapEventId, partyId)), MapEventDisabledMethods);
-        Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().Count());
+        requestStart();
+        Assert.Equal(expected, Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().Count());
         Server.NetworkSentMessages.Clear();
+    }
+
+    // A new player joins the attackers and stays in the encounter menu. Returns their party id.
+    private string JoinBattleFromTheMenu(EnvironmentInstance client, string controllerId, string mapEventId)
+    {
+        var partyId = CreateRegisteredObject<MobileParty>(MapEventDisabledMethods);
+        SetControllerId(client, controllerId);
+        RegisterAsPlayerParty(controllerId, CreateRegisteredObject<Hero>(), partyId);
+        ConnectPlayerWithTroops(client, controllerId, partyId);
+        Server.NetworkSentMessages.Clear();
+
+        client.Call(() =>
+        {
+            Assert.True(client.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
+            party.Party.MapEventSide = mapEvent.AttackerSide;
+        }, MapEventDisabledMethods);
+
+        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>()).Accepted);
+        return partyId;
+    }
+
+    private void PassTime(TimeSpan time)
+    {
+        serverTime += time;
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()));
     }
 
     private static void RefuseToOpen(EnvironmentInstance client, string mapEventId)
@@ -723,6 +784,16 @@ public class BattleAbandonmentTests : MissionTestEnvironment
     {
         Server.Call(() => Assert.False(ServerBattleModeArbiter.TryClaimSimulation(mapEventId),
             "player simulation must stay refused while a teammate is loading into the mission or fighting in it"));
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>());
+    }
+
+    private void AssertSimulationKeepsTheBattle(string mapEventId)
+    {
+        Server.Call(() =>
+        {
+            Assert.True(ServerBattleModeArbiter.IsClaimed(mapEventId));
+            Assert.False(ServerBattleModeArbiter.IsMissionClaimed(mapEventId));
+        });
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkBattleModeSet>());
     }
 

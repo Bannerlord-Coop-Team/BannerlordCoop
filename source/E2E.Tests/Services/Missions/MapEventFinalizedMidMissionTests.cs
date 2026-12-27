@@ -199,29 +199,33 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         Assert.True(joinerMission.EndMissionCalled);
     }
 
-    // The joiner opens its mission only after the end message, so the refused entry has to tell it again. One whose join ran
-    // out before the battle ended got no end message at all.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void JoinerEnteringAfterTheFinalize_IsRefusedAndLeavesTheMission(bool joinRanOut)
+    // The joiner opens its mission only after the end message, so the refused entry has to tell it again.
+    [Fact]
+    public void JoinerEnteringAfterTheFinalize_IsRefusedAndLeavesTheMission()
     {
         var (mapEventId, _) = SetupCoopBattle(ControllerIds);
-        var joiner = Clients.Last();
-        using var fixture = new MissionEngineFixture();
-        if (joinRanOut)
-            Server.Call(() => { Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero; });
-        AcceptJoin(joiner, "successor", mapEventId);
-        // The next tick drops the expired join.
-        if (joinRanOut)
-            Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()), MapEventDisabledMethods);
+        AcceptJoin(Clients.Last(), "successor", mapEventId);
 
         FinalizeOnServer(mapEventId);
-        var joinerMission = OpenBattleMission(fixture, joiner, mapEventId);
-        Server.SimulateMessage(joiner.NetPeer, new NetworkMissionEntered("successor", mapEventId, 0));
 
-        Assert.True(joinerMission.EndMissionCalled);
-        Server.Call(() => Assert.False(Server.Resolve<IMissionManager>().TryGetControllers(mapEventId, out _)));
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkEndBattleMission>());
+        AssertLateEntryIsRefused(Clients.Last(), mapEventId);
+    }
+
+    // Their join ran out before the battle ended, so nothing tells them until they get in.
+    [Fact]
+    public void JoinerEnteringAfterTheFinalize_WhoseJoinRanOut_IsRefusedAndLeavesTheMission()
+    {
+        var (mapEventId, _) = SetupCoopBattle(ControllerIds);
+        Server.Call(() => { Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero; });
+        AcceptJoin(Clients.Last(), "successor", mapEventId);
+        // The next tick drops the expired join.
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this, new CampaignTick()), MapEventDisabledMethods);
+
+        FinalizeOnServer(mapEventId);
+
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkEndBattleMission>());
+        AssertLateEntryIsRefused(Clients.Last(), mapEventId);
     }
 
     // The expired join releases the emptied battle to the refused finalize with nobody left to get an end message.
@@ -307,6 +311,18 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         Server.Call(() => Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
     }
 
+    private void AssertLateEntryIsRefused(EnvironmentInstance joiner, string mapEventId)
+    {
+        using var fixture = new MissionEngineFixture();
+        Server.NetworkSentMessages.Clear();
+        var joinerMission = OpenBattleMission(fixture, joiner, mapEventId);
+        Server.SimulateMessage(joiner.NetPeer, new NetworkMissionEntered("successor", mapEventId, 0));
+
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkEndBattleMission>());
+        Assert.True(joinerMission.EndMissionCalled);
+        Server.Call(() => Assert.False(Server.Resolve<IMissionManager>().TryGetControllers(mapEventId, out _)));
+    }
+
     private void FinalizeOnServer(string mapEventId)
     {
         Server.Call(() =>
@@ -360,7 +376,7 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
         Server.Call(() =>
         {
             Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, joiner.NetPeer);
-            Server.Resolve<IMessageBroker>().Publish(joiner.NetPeer, new BattleJoinAccepted(mapEventId, controllerId, Guid.NewGuid(), entersMission: true));
+            Server.Resolve<IMessageBroker>().Publish(joiner.NetPeer, new BattleJoinAccepted(mapEventId, controllerId, Guid.NewGuid()));
         });
     }
 

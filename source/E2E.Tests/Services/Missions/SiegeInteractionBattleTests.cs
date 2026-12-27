@@ -306,16 +306,21 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         var firstStarts = RequestSiegeMission(battle);
         Assert.All(firstStarts, start => Assert.Equal(100f, Assert.Single(start.AttackerEngines).Health));
 
-        // The mission host reports the damaged engine as the assault ends. The server sent both players
-        // in, so the siege is free again once both are out.
         var attackerClient = Clients.First();
+        var defenderClient = Clients.ElementAt(1);
+        Server.SimulateMessage(attackerClient.NetPeer, new NetworkMissionEntered("attacker", battle.MapEventId, 0));
+        Server.SimulateMessage(defenderClient.NetPeer, new NetworkMissionEntered("defender", battle.MapEventId, 0));
+
+        // The mission host reports the damaged engine as the assault ends, then both players leave.
         attackerClient.Call(() => attackerClient.Resolve<INetwork>().SendAll(new NetworkSiegeEngineStatesReport(
             battle.MapEventId,
             new[] { new SiegeEngineState(engineTypeId, 0, 40f, 100f) },
             Array.Empty<SiegeEngineState>())), MapEventDisabledMethods);
         Server.Call(() => Assert.Equal(40f, engine!.Hitpoints));
-        DepartBattle("attacker", battle.MapEventId, wasRetreat: true, isInstanceEmpty: true);
-        DepartBattle("defender", battle.MapEventId, wasRetreat: true, isInstanceEmpty: true);
+        Server.SimulateMessage(attackerClient.NetPeer, new NetworkMissionLeft("attacker", battle.MapEventId));
+        Server.Call(() => Assert.True(ServerBattleModeArbiter.IsMissionClaimed(battle.MapEventId)));
+        Server.SimulateMessage(defenderClient.NetPeer, new NetworkMissionLeft("defender", battle.MapEventId));
+        Server.Call(() => Assert.False(ServerBattleModeArbiter.IsClaimed(battle.MapEventId)));
         if (flipsToSiegeOutside)
         {
             foreach (var instance in Clients.Append(Server))
@@ -350,13 +355,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         foreach (var client in Clients)
             client.InternalMessages.Clear();
 
-        var attackerClient = Clients.First();
-        attackerClient.Call(() => attackerClient.Resolve<INetwork>().SendAll(
-            new NetworkBattleStartRequest(
-                Guid.NewGuid().ToString(),
-                (int)BattleStartMode.Mission,
-                battle.MapEventId,
-                battle.AttackerPlayerPartyId)), MapEventDisabledMethods);
+        RequestMissionStart(Clients.First(), battle.MapEventId, battle.AttackerPlayerPartyId);
 
         var starts = Server.NetworkSentMessages.GetMessages<NetworkStartSiegeMission>().ToArray();
         Assert.Equal(2, starts.Length);
