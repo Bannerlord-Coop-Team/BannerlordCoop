@@ -257,8 +257,8 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     internal void RunJointInit(BattleSizing captured)
     {
         var contexts = _missionAgentSpawnLogic._battleSideSpawnContexts;
-        _defenderSupplier.NativeReservations = NativeTroopReservations.For(contexts[(int)BattleSideEnum.Defender]);
-        _attackerSupplier.NativeReservations = NativeTroopReservations.For(contexts[(int)BattleSideEnum.Attacker]);
+        _defenderSupplier.NativeReservations = new NativeTroopReservations(contexts[(int)BattleSideEnum.Defender]);
+        _attackerSupplier.NativeReservations = new NativeTroopReservations(contexts[(int)BattleSideEnum.Attacker]);
 
         var sizing = captured.Sizing;
         var defender = captured.DefenderSnapshot;

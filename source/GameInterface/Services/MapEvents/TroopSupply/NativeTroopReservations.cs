@@ -1,21 +1,19 @@
 ﻿using System;
+using System.Collections.Generic;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.MapEvents.TroopSupply;
 
-/// <summary>Reads and repairs one side's native reinforcement wave under the troop supplier's lock.</summary>
+/// <summary>[Game thread] Reads and repairs one side's native reinforcement wave. The engine changes it without the supplier's lock.</summary>
 internal sealed class NativeTroopReservations
 {
     private readonly MissionBattleSideSpawnContext context;
 
-    private NativeTroopReservations(MissionBattleSideSpawnContext context)
+    public NativeTroopReservations(MissionBattleSideSpawnContext context)
     {
         this.context = context;
     }
-
-    public static NativeTroopReservations For(MissionBattleSideSpawnContext context)
-        => context == null ? null : new NativeTroopReservations(context);
 
     public CoopAgentOrigin FirstReserved(string partyId)
     {
@@ -25,23 +23,24 @@ internal sealed class NativeTroopReservations
         return null;
     }
 
-    public void RemoveDroppedParties(Func<string, bool> isDroppedParty, Action<int> removeNativeSeed)
+    public List<int> RemoveDroppedParties(Func<string, bool> isDroppedParty)
     {
         bool IsDropped(IAgentOriginBase origin)
             => origin is CoopAgentOrigin troop && isDroppedParty(troop.MapEventPartyId);
 
+        var removedSeeds = new List<int>();
         foreach (var origin in context._reservedTroops)
         {
             if (!IsDropped(origin)) continue;
 
-            removeNativeSeed(origin.UniqueSeed);
+            removedSeeds.Add(origin.UniqueSeed);
             if (context._reinforcementTroopFormationAssignments.TryGetValue(origin, out int formation))
             {
                 context._reinforcementTroopFormationAssignments.Remove(origin);
                 context._reinforcementSpawnedUnitCountPerFormation[formation].troopCount--;
             }
         }
-        if (context._reservedTroops.RemoveAll(IsDropped) == 0) return;
+        if (context._reservedTroops.RemoveAll(IsDropped) == 0) return removedSeeds;
 
         // Vanilla charges the front of the batch, including horses. A different troop can now occupy each slot.
         context._reinforcementQuotaRequirement = 0;
@@ -51,5 +50,6 @@ internal sealed class NativeTroopReservations
             context.ReinforcementSpawnActive = false;
             context._reinforcementBatchPriority = 0;
         }
+        return removedSeeds;
     }
 }

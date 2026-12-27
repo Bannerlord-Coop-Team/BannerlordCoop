@@ -125,7 +125,7 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             Assert.Equal(3, Assert.Single(supplier.GetCommittedSupplyByParty()).committed);
             var flush = Assert.Single(supplier.SetReserve(Array.Empty<PartyReserve>(), sideTotal: 10,
                 playerOwnedParties: 2, authoritativeBattleSize: 12));
-            Assert.Equal(3, flush.Supplied);
+            Assert.Equal(3, flush.Committed);
             Assert.False(supplier.TryPeekRecovery(partyId, out _));
         });
     }
@@ -369,7 +369,7 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
         CoopAgentOrigin fielded = null!;
         var context = new MissionBattleSideSpawnContext(
             new StubBattleSpawnLogic(default), supplier.Side, supplier, isPlayerSide: true);
-        supplier.NativeReservations = NativeTroopReservations.For(context);
+        supplier.NativeReservations = new NativeTroopReservations(context);
         CoopTroopSupplierRegistry.Register(supplier);
         try
         {

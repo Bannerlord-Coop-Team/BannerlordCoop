@@ -170,13 +170,19 @@ internal sealed class MarriageBarterHandler : IHandler
                     request.ContextId,
                     request.HeroBeingProposedToId,
                     request.ProposingHeroId,
-                    isFinalOffer: true,
                     out var counterpartyHero,
                     out var heroBeingProposedTo,
                     out var proposingHero,
                     out var reason))
             {
                 Reject(peer, request, playerHero.Gold, reason);
+                return;
+            }
+
+            if (proposingHero != playerHero &&
+                Romance.GetRomanticLevel(heroBeingProposedTo, proposingHero) != Romance.RomanceLevelEnum.MatchMadeByFamily)
+            {
+                Reject(peer, request, playerHero.Gold, "The arranged marriage has not been agreed by both clans.");
                 return;
             }
 
@@ -303,7 +309,6 @@ internal sealed class MarriageBarterHandler : IHandler
                 request.ContextId,
                 request.HeroBeingProposedToId,
                 request.ProposingHeroId,
-                isFinalOffer: false,
                 out _,
                 out var heroBeingProposedTo,
                 out var proposingHero,
@@ -405,7 +410,6 @@ internal sealed class MarriageBarterHandler : IHandler
         string contextId,
         string heroBeingProposedToId,
         string proposingHeroId,
-        bool isFinalOffer,
         out Hero counterpartyHero,
         out Hero heroBeingProposedTo,
         out Hero proposingHero,
@@ -462,28 +466,18 @@ internal sealed class MarriageBarterHandler : IHandler
             return false;
         }
 
-        var romanticLevel = Romance.GetRomanticLevel(heroBeingProposedTo, proposingHero);
         if (proposingHero == playerHero)
         {
             if (!romanceAuthority.TryValidateMarriage(playerHero, heroBeingProposedTo, out reason))
                 return false;
         }
-        else
+        else if (heroBeingProposedTo != playerHero &&
+            (playerClan.Leader != playerHero ||
+             heroBeingProposedTo.IsPlayerHero() ||
+             proposingHero.IsPlayerHero()))
         {
-            if (isFinalOffer && romanticLevel != Romance.RomanceLevelEnum.MatchMadeByFamily)
-            {
-                reason = "The arranged marriage has not been agreed by both clans.";
-                return false;
-            }
-
-            if (heroBeingProposedTo != playerHero &&
-                (playerClan.Leader != playerHero ||
-                 heroBeingProposedTo.IsPlayerHero() ||
-                 proposingHero.IsPlayerHero()))
-            {
-                reason = "The player cannot authorize that arranged marriage.";
-                return false;
-            }
+            reason = "The player cannot authorize that arranged marriage.";
+            return false;
         }
 
         if (FactionManager.IsAtWarAgainstFaction(playerClan.MapFaction, counterpartyClan.MapFaction) ||

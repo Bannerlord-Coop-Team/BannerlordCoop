@@ -1339,11 +1339,10 @@ public class CoopTournamentController : CoopMissionController
         startedMatchId = snapshot.CurrentMatchId;
     }
 
-    private void TrySubmitSpawnManifest()
+    internal void TrySubmitSpawnManifest()
     {
         if (startedMatchId != snapshot.CurrentMatchId) return;
         if (submittedManifestMatchId == snapshot.CurrentMatchId) return;
-        // A spectator can advance the revision before the server accepts our first manifest.
         if (pendingManifest == null && TournamentManifestAuthority.CanResume(latestManifest, snapshot))
         {
             submittedManifestMatchId = snapshot.CurrentMatchId;
@@ -1362,6 +1361,7 @@ public class CoopTournamentController : CoopMissionController
         }
         else
         {
+            // The server hasn't sent this manifest back. Resend it at the new revision after a spectator joins.
             manifest = new TournamentSpawnManifestData(
                 pendingManifest.SessionId,
                 pendingManifest.MatchId,

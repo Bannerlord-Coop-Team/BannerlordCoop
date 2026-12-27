@@ -47,7 +47,7 @@ internal class BattleTroopReserveHandler : IHandler
         var supplier = CoopTroopSupplierRegistry.GetOrBuffer(message);
         if (supplier == null)
         {
-            SendFlushAck(message, Array.Empty<(string PartyId, int Supplied)>());
+            SendFlushAck(message, Array.Empty<(string PartyId, int Committed)>());
             return;
         }
 
@@ -60,14 +60,14 @@ internal class BattleTroopReserveHandler : IHandler
         });
     }
 
-    private void SendFlushAck(NetworkBattleTroopReserve message, IReadOnlyList<(string PartyId, int Supplied)> dropped)
+    private void SendFlushAck(NetworkBattleTroopReserve message, IReadOnlyList<(string PartyId, int Committed)> dropped)
     {
         if (!message.FlushRequested)
             return; // legacy shrink — REPLACE only, no ack (today's behavior)
 
         var entries = new SupplyProgressEntry[dropped.Count];
         for (int i = 0; i < entries.Length; i++)
-            entries[i] = new SupplyProgressEntry(dropped[i].PartyId, dropped[i].Supplied);
+            entries[i] = new SupplyProgressEntry(dropped[i].PartyId, dropped[i].Committed);
 
         // On a client, SendAll targets the server (its only connected peer).
         network.SendAll(new NetworkBattleSupplyProgress(message.MapEventId, entries, isFlush: true));

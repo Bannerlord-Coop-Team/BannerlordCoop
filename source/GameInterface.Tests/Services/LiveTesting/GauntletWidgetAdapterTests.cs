@@ -818,6 +818,7 @@ public class GauntletWidgetAdapterTests
         var navigation = new IconOffsetButtonWidget(context) { Size = size };
         var archive = new ListPanel(context) { Size = size, Top = 100 };
         var row = new ArchivedQuestRow(context) { ButtonType = ButtonType.Radio, Size = size };
+        row.AddChild(new TextWidget(context) { Text = new string('a', 129) });
         archive.AddChild(row);
         var header = new PartyHeaderToggleWidget(context) { WidgetToClose = archive, ListPanel = archive, Size = size, Top = 50 };
         context.Root.AddChild(navigation);

@@ -459,11 +459,12 @@ public class ReinforcementFielder : IReinforcementFielder
 
         // Follow the next party across refreshes. Fall back to its slot if that party left.
         var parties = supplier.GetRecoveryPartyIds();
-        HashSet<(string PartyId, int TroopSeed)> fielded = null;
         var cursor = recoveryCursors[(int)side];
         int index = parties.IndexOf(cursor.PartyId);
         if (index < 0) index = cursor.Index;
         int spawned = 0;
+        // Scan once on the first recovery. Each seed leaves the queue before spawning, so this batch can't repeat it.
+        HashSet<(string PartyId, int TroopSeed)> fielded = null;
         while (TryNextRecovery(supplier, parties, ref index, out var partyId, out var origin))
         {
             // Keep the cursor on the next non-empty party, even after the last slot was filled.

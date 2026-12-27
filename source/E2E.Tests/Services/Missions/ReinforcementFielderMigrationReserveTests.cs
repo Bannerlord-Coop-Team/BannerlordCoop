@@ -389,7 +389,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
                     globalReinforcementInterval: 3f, reinforcementWavePercentage: 0.5f);
                 var context = new MissionBattleSideSpawnContext(logic, side, defender, isPlayerSide: true);
                 logic._battleSideSpawnContexts[(int)side] = context;
-                defender.NativeReservations = NativeTroopReservations.For(context);
+                defender.NativeReservations = new NativeTroopReservations(context);
                 mission.Shell.MissionBehaviors.Add(logic);
                 var phase = new MissionSpawnPhase { TotalSpawnNumber = 10, InitialSpawnNumber = 6 };
                 logic._phases[(int)side].Add(phase);
@@ -587,10 +587,10 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         {
             var flush = Assert.Single(recovering.SetReserve(Array.Empty<PartyReserve>(), sideTotal: entries.Length,
                 playerOwnedParties: 1, authoritativeBattleSize: BattleSize));
-            Assert.Equal(1, flush.Supplied);
+            Assert.Equal(1, flush.Committed);
             Assert.Equal(0, fielder.RecoveryReserveCount(recoveringSide));
 
-            disconnect(flush.Supplied);
+            disconnect(flush.Committed);
             Assert.Equal(BattleSize, mission.Agents.Count);
             Assert.Equal(entries.Skip(1).Select(entry => entry.Seed),
                 fielder.GetRecoveryReserve(recoveringSide).Select(origin => origin.UniqueSeed));
