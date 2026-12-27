@@ -35,7 +35,7 @@ public class DirectMigratedCommandTests
         Type[] commandTypes = GetCommandTypes();
 
 #if DEBUG
-        Assert.Equal(128, commandTypes.Length);
+        Assert.Equal(130, commandTypes.Length);
 #else
         Assert.Equal(109, commandTypes.Length);
 #endif
