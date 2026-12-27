@@ -72,7 +72,7 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             var origins = supplier.ClaimRecoveryTroops(
                 "unresolvable-party",
                 new Dictionary<string, int> { [characterId] = 3 },
-                seed => seed > 502);
+                seed => false, new HashSet<int> { 500, 501, 502 });
 
             Assert.Equal(3, origins.Count);
             Assert.Equal(new[] { 500, 501, 502 }, origins.Select(origin => origin.UniqueSeed));

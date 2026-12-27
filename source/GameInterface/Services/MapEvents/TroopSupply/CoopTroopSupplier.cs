@@ -517,7 +517,8 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     public Queue<CoopAgentOrigin> ClaimRecoveryTroops(
         string partyId,
         IReadOnlyDictionary<string, int> neededByCharacter,
-        Func<int, bool> isUnavailable)
+        Func<int, bool> isUnavailable,
+        ISet<int> activeRosterSeeds = null)
     {
         var origins = new Queue<CoopAgentOrigin>();
         lock (gate)
@@ -531,19 +532,19 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                     foreach (var pair in neededByCharacter)
                         remainingNeeded[pair.Key] = pair.Value;
 
-                // Prefer troops still waiting over earlier casualties of the same character. A migrated
-                // host may also be missing agents from before the server's supplied pointer.
+                // A successor can miss a rout before joining. Only the waiting tail can be recovered
+                // by character alone. Earlier troops still need their original seed in the active roster.
                 var selected = new bool[party.Entries.Length];
                 for (int i = party.Entries.Length - 1; i >= 0; i--)
                 {
                     var entry = party.Entries[i];
+                    if (i < party.Supplied && activeRosterSeeds?.Contains(entry.Seed) != true) continue;
                     if (isUnavailable(entry.Seed)) continue;
                     if (remainingNeeded.TryGetValue(entry.CharacterId, out int needed))
                     {
                         if (needed <= 0) continue;
                         remainingNeeded[entry.CharacterId] = needed - 1;
                     }
-                    else if (i < party.Supplied) continue;
 
                     // Native reinforcement selection can run between a refresh and the recovery tick.
                     selected[i] = !nativeSeeds.Contains(entry.Seed);

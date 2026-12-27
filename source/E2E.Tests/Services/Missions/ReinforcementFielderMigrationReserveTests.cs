@@ -8,6 +8,8 @@ using GameInterface.Services.MapEvents.TroopSupply;
 using HarmonyLib;
 using Missions;
 using Missions.Battles;
+using Missions.Data;
+using Missions.Messages;
 using Moq;
 using Serilog.Events;
 using System.Collections;
@@ -255,9 +257,17 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
                 Assert.True(registry.TryRegisterAgent("host", Guid.NewGuid(), survivor));
                 var component = Mock.Of<ICoopMissionComponent>(value => value.AgentRegistry == registry);
                 var session = Mock.Of<IBattleSession>(value => value.InstanceId == battleId && value.OwnControllerId == "returner");
+                // A third troop occupies the last slot until its death arrives ahead of the buffered spawn.
+                var replay = new BattleAgentSpawnData(Guid.NewGuid(), troopId, default, side, 100f, "host", partyId, 2,
+                    new Equipment(), new BodyProperties(), new MissionEquipmentData(new()));
+                bool died = false;
                 using var fielder = new ReinforcementFielder(broker, client.ObjectManager, component, session,
                     Mock.Of<IBattleDeploymentCoordinator>(value => value.IsCommitted), Mock.Of<IAgentFormationAssigner>(),
-                    new CasualtyAttributionMap(), budget, TeamResolverReturning(team, team));
+                    new CasualtyAttributionMap(), budget, TeamResolverReturning(team, team), () => new[] { (replay, died) });
+                Assert.Empty(ErrorsLoggedBy(fielder.Tick));
+                Assert.Equal(2, mission.Agents.Count);
+                Assert.Equal(3, Assert.Single(defender.GetSuppliedByParty()).supplied);
+                died = true;
                 Assert.Empty(ErrorsLoggedBy(fielder.Tick));
                 Assert.Equal(3, mission.Agents.Count);
                 Assert.Equal(4, Assert.Single(defender.GetSuppliedByParty()).supplied);
@@ -275,8 +285,10 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         }
     }
 
-    [Fact]
-    public void Tick_RebuiltPartyRoster_QueuesOnlyTheWaitingReserveSeedsOnce()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Tick_RebuiltPartyRoster_QueuesOnlyTheWaitingReserveSeedsOnce(bool sawRout)
     {
         using var fixture = new MissionEngineFixture();
         var (mapEventId, partyIds) = SetupCoopBattle("host", "peer");
@@ -316,10 +328,13 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
                 var liveId = Guid.NewGuid();
                 Assert.True(registry.TryRegisterAgent("host", liveId, live));
                 casualties.Record(liveId, partyId, entries[2].Seed, troopId);
-                // A rout removes the agent without a campaign casualty.
-                var routedAgentId = Guid.NewGuid();
-                casualties.Record(routedAgentId, partyId, entries[3].Seed, routedId);
-                casualties.Forget(routedAgentId);
+                // A successor joining after the rout gets no replay of it.
+                if (sawRout)
+                {
+                    var routedAgentId = Guid.NewGuid();
+                    casualties.Record(routedAgentId, partyId, entries[3].Seed, routedId);
+                    casualties.Forget(routedAgentId);
+                }
 
                 var budget = new BattleAgentBudget();
                 var defender = new CoopTroopSupplier(mapEventId, side, client.ObjectManager, budget);
@@ -333,7 +348,8 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
                     casualties, budget, client.Resolve<IBattleTeamResolver>());
 
                 fielder.PrepareForReserveOwnershipExpansion();
-                var reserve = new[] { new PartyReserve(partyId, 4, entries) };
+                // The supply report can still lag a rout witnessed locally.
+                var reserve = new[] { new PartyReserve(partyId, sawRout ? 3 : 4, entries) };
                 defender.SetReserve(reserve, entries.Length, 0, 2);
                 attacker.SetReserve(Array.Empty<PartyReserve>(), 1, 0, 2);
                 Assert.Empty(ErrorsLoggedBy(fielder.Tick));

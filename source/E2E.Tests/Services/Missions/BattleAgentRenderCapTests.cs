@@ -536,11 +536,17 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
 
                 FloodToLiveCount(mock, EngineAgentLimit);
                 mock.SpawnMounted = mounted;
-                var record = CreateRecord(agentId, mountAgentId);
-                var liveRecord = CreateRecord(liveAgentId, liveMountAgentId);
+                var record = CreateRecord(agentId, mountAgentId, 7);
+                var liveRecord = CreateRecord(liveAgentId, liveMountAgentId, 8);
                 broker.Publish(this, new NetworkSpawnBattleAgents(new[] { record, liveRecord }));
                 Assert.False(registry.TryGetAgentInfo(agentId, out _));
                 Assert.False(registry.TryGetAgentInfo(liveAgentId, out _));
+
+                // Recovery must exclude this seed while buffered and after a death skips registration.
+                var origin = new CoopAgentOrigin(host.GetRegisteredObject<CharacterObject>(characterId), peerParty.Party,
+                    -1, null, new UniqueTroopDescriptor(record.TroopSeed), mapEventPartyId);
+                var recovery = controller.Context.ReinforcementFielder;
+                Assert.Equal(1, recovery.RemoveLateReplayed(new List<CoopAgentOrigin> { origin }));
 
                 broker.Publish(this, new NetworkBattleAgentDied(
                     agentId,
@@ -555,6 +561,7 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
 
                 Assert.False(registry.TryGetAgentInfo(agentId, out _));
                 Assert.True(registry.TryGetAgentInfo(liveAgentId, out _));
+                Assert.Equal(1, recovery.RemoveLateReplayed(new List<CoopAgentOrigin> { origin }));
                 if (mounted)
                 {
                     Assert.False(registry.TryGetAgentInfo(mountAgentId, out _));
@@ -571,9 +578,9 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
                 Assert.Equal(EngineAgentLimit - slotsPerRecord, CountLiveAgents(mock));
                 GC.KeepAlive(controller);
 
-                BattleAgentSpawnData CreateRecord(Guid id, Guid mountId) => new BattleAgentSpawnData(
+                BattleAgentSpawnData CreateRecord(Guid id, Guid mountId, int seed) => new BattleAgentSpawnData(
                     id, characterId, default, BattleSideEnum.Defender, 100f,
-                    "peer", mapEventPartyId, 7, mounted ? BattleAgentBudgetTests.MountedEquipment() : new Equipment(),
+                    "peer", mapEventPartyId, seed, mounted ? BattleAgentBudgetTests.MountedEquipment() : new Equipment(),
                     new BodyProperties(), new MissionEquipmentData(new()), mountId);
             });
         }

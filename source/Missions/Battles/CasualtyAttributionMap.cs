@@ -37,6 +37,9 @@ public interface ICasualtyAttributionMap
 
     void Forget(Guid agentId);
 
+    /// <summary>Record a removal even when the troop died before its puppet registered.</summary>
+    void RecordRemoval(string partyId, int troopSeed);
+
     /// <summary>Whether this reserve troop already left the field in this mission, including a rout.</summary>
     bool WasRemoved(string partyId, int troopSeed);
 }
@@ -55,9 +58,14 @@ public class CasualtyAttributionMap : ICasualtyAttributionMap
 
     public void Forget(Guid agentId)
     {
+        if (attributions.TryRemove(agentId, out var troop))
+            RecordRemoval(troop.MapEventPartyId, troop.TroopSeed);
+    }
+
+    public void RecordRemoval(string partyId, int troopSeed)
+    {
         // Routs never change the campaign roster. Keep the original reserve seed after the agent is gone.
-        if (attributions.TryRemove(agentId, out var troop) && troop.MapEventPartyId != null)
-            removed.TryAdd((troop.MapEventPartyId, troop.TroopSeed), 0);
+        if (partyId != null) removed.TryAdd((partyId, troopSeed), 0);
     }
 
     public bool WasRemoved(string partyId, int troopSeed) => removed.ContainsKey((partyId, troopSeed));
