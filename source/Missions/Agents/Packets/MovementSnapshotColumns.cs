@@ -128,4 +128,3 @@ internal ref struct MovementSnapshotColumns
         [FieldOffset(0)] public uint Bits;
     }
 }
-
