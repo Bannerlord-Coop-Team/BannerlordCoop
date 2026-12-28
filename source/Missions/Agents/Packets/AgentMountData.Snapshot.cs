@@ -2,8 +2,6 @@
 using System;
 using System.IO;
 using System.Text;
-using Vec2 = TaleWorlds.Library.Vec2;
-using Vec3 = TaleWorlds.Library.Vec3;
 
 namespace Missions.Agents.Packets
 {
@@ -44,8 +42,13 @@ namespace Missions.Agents.Packets
             sizeof(ulong) +                     // MountAction1Flag
             sizeof(float);                      // MountAction1Progress
 
-        private (Vec3 Position, Vec2 Input, Vec3 Look, Vec2 Movement, float Speed, uint MovementFlag) Motion =>
-            (MountPosition, MountInputVector, MountLookDirection, MountMovementDirection, MountSpeed, MountMovementFlag);
+        internal MotionSnapshot Motion => new MotionSnapshot(
+            position: MountPosition,
+            input: MountInputVector,
+            look: MountLookDirection,
+            movement: MountMovementDirection,
+            speed: MountSpeed,
+            movementFlag: MountMovementFlag);
 
         internal bool FitsSnapshot() => MovementSnapshotColumns.FitsMotion(Motion);
 

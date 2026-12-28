@@ -142,9 +142,9 @@ internal ref struct MovementSnapshotColumns
         SpeedBytes +      // Speed
         sizeof(byte);     // MovementFlag, which only carries MoveMask (0x3F)
 
-    public void WriteMotion((Vec3 Position, Vec2 Input, Vec3 Look, Vec2 Movement, float Speed, uint MovementFlag) motion)
+    // Callers check FitsMotion first, so no field wraps.
+    public void WriteMotion(MotionSnapshot motion)
     {
-        System.Diagnostics.Debug.Assert(FitsMotion(motion));
         WritePosition(motion.Position);
         WriteDirection2(motion.Input);
         WriteDirection3(motion.Look);
@@ -154,16 +154,27 @@ internal ref struct MovementSnapshotColumns
     }
 
     // Read each column in the order used by WriteMotion.
-    public (Vec3 Position, Vec2 Input, Vec3 Look, Vec2 Movement, float Speed, uint MovementFlag) ReadMotion()
-    {
-        Vec3 position = ReadPosition();
-        Vec2 input = ReadDirection2();
-        Vec3 look = ReadDirection3();
-        Vec2 movement = ReadDirection2();
-        float speed = ReadSpeed();
-        uint movementFlag = ReadByte();
-        return (position, input, look, movement, speed, movementFlag);
-    }
+    public MotionSnapshot ReadMotion() => new MotionSnapshot(
+        position: ReadPosition(),
+        input: ReadDirection2(),
+        look: ReadDirection3(),
+        movement: ReadDirection2(),
+        speed: ReadSpeed(),
+        movementFlag: ReadByte());
+
+    // Whether the motion fields quantize without wrapping, so an out-of-range snapshot is sent as protobuf instead.
+    public static bool FitsMotion(MotionSnapshot motion) =>
+        FitsPosition(motion.Position) &&
+        FitsDirection(motion.Input) &&
+        FitsDirection(motion.Look) &&
+        FitsDirection(motion.Movement) &&
+        FitsSpeed(motion.Speed) &&
+        motion.MovementFlag <= byte.MaxValue;
+
+    private static bool FitsPosition(Vec3 value) =>
+        Fits(value.X, PositionScale, -Int24Max, Int24Max) &&
+        Fits(value.Y, PositionScale, -Int24Max, Int24Max) &&
+        Fits(value.Z, PositionScale, -Int24Max, Int24Max);
 
     private void WritePosition(Vec3 value)
     {
@@ -177,47 +188,38 @@ internal ref struct MovementSnapshotColumns
         (float)(ReadInt24() / PositionScale),
         (float)(ReadInt24() / PositionScale));
 
+    private static bool FitsDirection(Vec2 value) =>
+        FitsDirection(value.X) && FitsDirection(value.Y);
+
     private void WriteDirection2(Vec2 value)
     {
-        WriteInt16((short)Quantize(value.X, DirectionScale));
-        WriteInt16((short)Quantize(value.Y, DirectionScale));
+        WriteDirection(value.X);
+        WriteDirection(value.Y);
     }
 
-    private Vec2 ReadDirection2() => new Vec2(
-        (float)(ReadInt16() / DirectionScale),
-        (float)(ReadInt16() / DirectionScale));
+    private Vec2 ReadDirection2() => new Vec2(ReadDirection(), ReadDirection());
+
+    private static bool FitsDirection(Vec3 value) =>
+        FitsDirection(value.X) && FitsDirection(value.Y) && FitsDirection(value.Z);
 
     private void WriteDirection3(Vec3 value)
     {
-        WriteInt16((short)Quantize(value.X, DirectionScale));
-        WriteInt16((short)Quantize(value.Y, DirectionScale));
-        WriteInt16((short)Quantize(value.Z, DirectionScale));
+        WriteDirection(value.X);
+        WriteDirection(value.Y);
+        WriteDirection(value.Z);
     }
 
-    private Vec3 ReadDirection3() => new Vec3(
-        (float)(ReadInt16() / DirectionScale),
-        (float)(ReadInt16() / DirectionScale),
-        (float)(ReadInt16() / DirectionScale));
+    private Vec3 ReadDirection3() => new Vec3(ReadDirection(), ReadDirection(), ReadDirection());
 
+    private static bool FitsDirection(float value) => Fits(value, DirectionScale, -short.MaxValue, short.MaxValue);
+    private void WriteDirection(float value) => WriteInt16((short)Quantize(value, DirectionScale));
+    private float ReadDirection() => (float)(ReadInt16() / DirectionScale);
+
+    private static bool FitsSpeed(float value) => Fits(value, SpeedScale, 0, ushort.MaxValue);
     private void WriteSpeed(float value) => WriteUInt16((ushort)Quantize(value, SpeedScale));
     private float ReadSpeed() => (float)(ReadUInt16() / SpeedScale);
 
-    // Whether the motion fields quantize without wrapping, so an out-of-range snapshot is sent as protobuf instead.
-    public static bool FitsMotion((Vec3 Position, Vec2 Input, Vec3 Look, Vec2 Movement, float Speed, uint MovementFlag) motion) =>
-        Fits(motion.Position.X, PositionScale, -Int24Max, Int24Max) &&
-        Fits(motion.Position.Y, PositionScale, -Int24Max, Int24Max) &&
-        Fits(motion.Position.Z, PositionScale, -Int24Max, Int24Max) &&
-        Fits(motion.Input.X, DirectionScale, -short.MaxValue, short.MaxValue) &&
-        Fits(motion.Input.Y, DirectionScale, -short.MaxValue, short.MaxValue) &&
-        Fits(motion.Look.X, DirectionScale, -short.MaxValue, short.MaxValue) &&
-        Fits(motion.Look.Y, DirectionScale, -short.MaxValue, short.MaxValue) &&
-        Fits(motion.Look.Z, DirectionScale, -short.MaxValue, short.MaxValue) &&
-        Fits(motion.Movement.X, DirectionScale, -short.MaxValue, short.MaxValue) &&
-        Fits(motion.Movement.Y, DirectionScale, -short.MaxValue, short.MaxValue) &&
-        Fits(motion.Speed, SpeedScale, 0, ushort.MaxValue) &&
-        motion.MovementFlag <= byte.MaxValue;
-
-    // NaN and infinities fail both comparisons.
+    // NaN fails every comparison and infinities exceed the bounds, so both are rejected.
     private static bool Fits(float value, double scale, int min, int max)
     {
         double scaled = Scale(value, scale);
@@ -233,5 +235,26 @@ internal ref struct MovementSnapshotColumns
     {
         [FieldOffset(0)] public float Value;
         [FieldOffset(0)] public uint Bits;
+    }
+}
+
+/// <summary>The motion fields riders and mounts share, in the order MovementSnapshotColumns writes them.</summary>
+internal readonly struct MotionSnapshot
+{
+    public readonly Vec3 Position;
+    public readonly Vec2 Input;
+    public readonly Vec3 Look;
+    public readonly Vec2 Movement;
+    public readonly float Speed;
+    public readonly uint MovementFlag;
+
+    public MotionSnapshot(Vec3 position, Vec2 input, Vec3 look, Vec2 movement, float speed, uint movementFlag)
+    {
+        Position = position;
+        Input = input;
+        Look = look;
+        Movement = movement;
+        Speed = speed;
+        MovementFlag = movementFlag;
     }
 }

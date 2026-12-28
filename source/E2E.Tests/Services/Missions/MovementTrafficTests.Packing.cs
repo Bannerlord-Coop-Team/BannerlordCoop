@@ -284,8 +284,7 @@ public partial class MovementTrafficTests
 
     private static AgentData SnapRider(AgentData rider)
     {
-        var motion = RoundTripMotion((rider.Position, rider.InputVector, rider.LookDirection,
-            rider.MovementDirection, rider.Speed, rider.MovementFlag));
+        MotionSnapshot motion = RoundTripMotion(rider.Motion);
         // Boxing gives reflection's SetValue one struct copy to change, which is unboxed below.
         object boxed = rider;
         Set(boxed, nameof(AgentData.Position), motion.Position);
@@ -301,8 +300,7 @@ public partial class MovementTrafficTests
 
     private static AgentMountData SnapMount(AgentMountData mount)
     {
-        var motion = RoundTripMotion((mount.MountPosition, mount.MountInputVector, mount.MountLookDirection,
-            mount.MountMovementDirection, mount.MountSpeed, mount.MountMovementFlag));
+        MotionSnapshot motion = RoundTripMotion(mount.Motion);
         // Snapping a clone keeps the caller's packet unsnapped.
         var copy = (AgentMountData)typeof(object)
             .GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -317,8 +315,7 @@ public partial class MovementTrafficTests
     }
 
     // Snaps one motion block by sending it through a one-row column.
-    private static (Vec3 Position, Vec2 Input, Vec3 Look, Vec2 Movement, float Speed, uint MovementFlag) RoundTripMotion(
-        (Vec3 Position, Vec2 Input, Vec3 Look, Vec2 Movement, float Speed, uint MovementFlag) motion)
+    private static MotionSnapshot RoundTripMotion(MotionSnapshot motion)
     {
         var columns = new MovementSnapshotColumns(new byte[MovementSnapshotColumns.MotionBytes], 1);
         columns.WriteMotion(motion);
