@@ -131,8 +131,15 @@ public class HitRewardHandler : IHandler
             bool heroEarnsXp = data.AffectorCharacter.IsHero || data.Hero != null;
             if (data.MapEvent == null && !heroEarnsXp) return;
 
+            // Both ids are only used for the map event's troop upgrades and scoreboard.
             string mapEventId = null;
-            if (data.MapEvent != null && !objectManager.TryGetIdWithLogging(data.MapEvent, out mapEventId)) return;
+            string affectorPartyId = null;
+            if (data.MapEvent != null)
+            {
+                if (!objectManager.TryGetIdWithLogging(data.MapEvent, out mapEventId)) return;
+                if (!objectManager.TryGetIdWithLogging(data.AffectorParty, out affectorPartyId)) return;
+            }
+
             if (!objectManager.TryGetIdWithLogging(data.AffectedCharacter, out var affectedCharacterId)) return;
             if (!objectManager.TryGetIdWithLogging(data.AffectorCharacter, out var affectorCharacterId)) return;
 
@@ -141,10 +148,6 @@ public class HitRewardHandler : IHandler
 
             string heroId = null;
             if (data.Hero != null && !objectManager.TryGetIdWithLogging(data.Hero, out heroId)) return;
-
-            // The party is only used for the map event's troop upgrades.
-            string affectorPartyId = null;
-            if (data.MapEvent != null && !objectManager.TryGetIdWithLogging(data.AffectorParty, out affectorPartyId)) return;
 
             var message = new NetworkBattleHitReward(
                 mapEventId,

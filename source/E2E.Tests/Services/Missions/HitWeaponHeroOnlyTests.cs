@@ -136,9 +136,11 @@ public class HitWeaponHeroOnlyTests : MissionTestEnvironment
         SetupBattle();
 
         var call = SendHitReward(battle: null, attackerIsHero: true);
+        var affector = (CharacterObject)call.Arguments[0];
+        var damageAmount = (float)call.Arguments[12];
 
-        Server.Call(() => Assert.Same(Server.GetRegisteredObject<CharacterObject>(HeroCharacter), call.Arguments[0]));
-        Assert.Equal(HitDamage, call.Arguments[12]);
+        Server.Call(() => Assert.Same(Server.GetRegisteredObject<CharacterObject>(HeroCharacter), affector));
+        Assert.Equal(HitDamage, damageAmount);
     }
 
     [Fact]
