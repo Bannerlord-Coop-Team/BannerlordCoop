@@ -6,6 +6,7 @@ using Missions.Agents.Packets;
 using Missions.Services.Network;
 using Moq;
 using ProtoBuf.Meta;
+using System.Reflection;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using Xunit;
@@ -33,7 +34,7 @@ public partial class MovementTrafficTests
             byte[] wire = sender.Serialize(movement);
 
             var restored = Assert.IsType<MovementPacket>(RestorePackedMovement(serializer, receiver, wire));
-            Assert.Equal(serializer.Serialize(movement), serializer.Serialize(restored));
+            Assert.Equal(serializer.Serialize(Quantized(movement)), serializer.Serialize(restored));
         });
     }
 
@@ -56,7 +57,7 @@ public partial class MovementTrafficTests
 
             byte[] wire = compressor.Serialize(movement);
             var restored = Assert.IsType<MovementPacket>(RestorePackedMovement(serializer, compressor, wire));
-            Assert.Equal(serializer.Serialize(movement), serializer.Serialize(restored));
+            Assert.Equal(serializer.Serialize(Quantized(movement)), serializer.Serialize(restored));
         });
     }
 
@@ -74,11 +75,11 @@ public partial class MovementTrafficTests
             var compressor = new MovementPacketCompressor(serializer, new MovementSnapshotCodec());
             MountMovementPacket packet = CreatePackedMountPacket(mock, count: 18, scoped);
             Assert.Contains(packet.Mounts, mount => mount.MountAction0TurnDirection == AgentMountData.TurnLeft);
-            byte[] original = serializer.Serialize(packet);
+            byte[] expected = serializer.Serialize(Quantized(packet));
             byte[] wire = compressor.Serialize(packet);
 
             var restored = Assert.IsType<MountMovementPacket>(RestorePackedMovement(serializer, compressor, wire));
-            Assert.Equal(original, serializer.Serialize(restored));
+            Assert.Equal(expected, serializer.Serialize(restored));
         });
     }
 
@@ -272,6 +273,48 @@ public partial class MovementTrafficTests
         }
         Assert.True(compressor.TryRestore(envelope, out IPacket restored));
         return restored;
+    }
+
+    // The packed path stores motion on the codec's grid: 1 cm positions and speeds, 1/16384 directions and inputs.
+    private static MovementPacket Quantized(MovementPacket packet) =>
+        packet.WithRestoredSnapshots(packet.Agents.Select(rider =>
+        {
+            object boxed = rider;
+            SnapMotion(boxed, "");
+            if (rider.MountData != null)
+                typeof(AgentData).GetProperty(nameof(AgentData.MountData))!.SetValue(boxed, Quantized(rider.MountData));
+            return (AgentData)boxed;
+        }).ToArray());
+
+    private static MountMovementPacket Quantized(MountMovementPacket packet) =>
+        packet.WithRestoredSnapshots(packet.Mounts.Select(Quantized).ToArray());
+
+    private static AgentMountData Quantized(AgentMountData mount)
+    {
+        var copy = (AgentMountData)typeof(object)
+            .GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(mount, null)!;
+        SnapMotion(copy, "Mount");
+        return copy;
+    }
+
+    private static void SnapMotion(object data, string prefix)
+    {
+        Type type = data.GetType();
+        object Get(string name) => type.GetProperty(prefix + name)!.GetValue(data)!;
+        void Set(string name, object value) => type.GetProperty(prefix + name)!.SetValue(data, value);
+        static float Snap(float value, double scale) => (float)(Math.Round(value * scale) / scale);
+
+        var position = (Vec3)Get("Position");
+        Set("Position", new Vec3(Snap(position.X, 100), Snap(position.Y, 100), Snap(position.Z, 100)));
+        var look = (Vec3)Get("LookDirection");
+        Set("LookDirection", new Vec3(Snap(look.X, 16384), Snap(look.Y, 16384), Snap(look.Z, 16384)));
+        foreach (string name in new[] { "InputVector", "MovementDirection" })
+        {
+            var value = (Vec2)Get(name);
+            Set(name, new Vec2(Snap(value.X, 16384), Snap(value.Y, 16384)));
+        }
+        Set("Speed", Snap((float)Get("Speed"), 100));
     }
 
     private static void PopulatePackedMovementState(MirrorAgent mirror, int seed)
