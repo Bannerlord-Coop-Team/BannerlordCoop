@@ -284,13 +284,16 @@ public partial class MovementTrafficTests
 
     private static AgentData SnapRider(AgentData rider)
     {
+        var motion = RoundTripMotion((rider.Position, rider.InputVector, rider.LookDirection,
+            rider.MovementDirection, rider.Speed, rider.MovementFlag));
         // Boxing gives reflection's SetValue one struct copy to change, which is unboxed below.
         object boxed = rider;
-        Set(boxed, nameof(AgentData.Position), SnapPosition(rider.Position));
-        Set(boxed, nameof(AgentData.InputVector), SnapDirection(rider.InputVector));
-        Set(boxed, nameof(AgentData.LookDirection), SnapDirection(rider.LookDirection));
-        Set(boxed, nameof(AgentData.MovementDirection), SnapDirection(rider.MovementDirection));
-        Set(boxed, nameof(AgentData.Speed), Snap(rider.Speed, MovementSnapshotColumns.SpeedScale));
+        Set(boxed, nameof(AgentData.Position), motion.Position);
+        Set(boxed, nameof(AgentData.InputVector), motion.Input);
+        Set(boxed, nameof(AgentData.LookDirection), motion.Look);
+        Set(boxed, nameof(AgentData.MovementDirection), motion.Movement);
+        Set(boxed, nameof(AgentData.Speed), motion.Speed);
+        Set(boxed, nameof(AgentData.MovementFlag), motion.MovementFlag);
         if (rider.MountData != null)
             Set(boxed, nameof(AgentData.MountData), SnapMount(rider.MountData));
         return (AgentData)boxed;
@@ -298,35 +301,33 @@ public partial class MovementTrafficTests
 
     private static AgentMountData SnapMount(AgentMountData mount)
     {
+        var motion = RoundTripMotion((mount.MountPosition, mount.MountInputVector, mount.MountLookDirection,
+            mount.MountMovementDirection, mount.MountSpeed, mount.MountMovementFlag));
+        // Snapping a clone keeps the caller's packet unsnapped.
         var copy = (AgentMountData)typeof(object)
             .GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(mount, null)!;
-        Set(copy, nameof(AgentMountData.MountPosition), SnapPosition(mount.MountPosition));
-        Set(copy, nameof(AgentMountData.MountInputVector), SnapDirection(mount.MountInputVector));
-        Set(copy, nameof(AgentMountData.MountLookDirection), SnapDirection(mount.MountLookDirection));
-        Set(copy, nameof(AgentMountData.MountMovementDirection), SnapDirection(mount.MountMovementDirection));
-        Set(copy, nameof(AgentMountData.MountSpeed), Snap(mount.MountSpeed, MovementSnapshotColumns.SpeedScale));
+        Set(copy, nameof(AgentMountData.MountPosition), motion.Position);
+        Set(copy, nameof(AgentMountData.MountInputVector), motion.Input);
+        Set(copy, nameof(AgentMountData.MountLookDirection), motion.Look);
+        Set(copy, nameof(AgentMountData.MountMovementDirection), motion.Movement);
+        Set(copy, nameof(AgentMountData.MountSpeed), motion.Speed);
+        Set(copy, nameof(AgentMountData.MountMovementFlag), motion.MovementFlag);
         return copy;
+    }
+
+    // Snaps one motion block by sending it through a one-row column.
+    private static (Vec3 Position, Vec2 Input, Vec3 Look, Vec2 Movement, float Speed, uint MovementFlag) RoundTripMotion(
+        (Vec3 Position, Vec2 Input, Vec3 Look, Vec2 Movement, float Speed, uint MovementFlag) motion)
+    {
+        var columns = new MovementSnapshotColumns(new byte[MovementSnapshotColumns.MotionBytes], 1);
+        columns.WriteMotion(motion);
+        columns.BeginSnapshot(0);
+        return columns.ReadMotion();
     }
 
     private static void Set(object target, string property, object value) =>
         target.GetType().GetProperty(property)!.SetValue(target, value);
-
-    private static float Snap(float value, double scale) => (float)(Math.Round(value * scale) / scale);
-
-    private static Vec3 SnapPosition(Vec3 value) => new Vec3(
-        Snap(value.X, MovementSnapshotColumns.PositionScale),
-        Snap(value.Y, MovementSnapshotColumns.PositionScale),
-        Snap(value.Z, MovementSnapshotColumns.PositionScale));
-
-    private static Vec2 SnapDirection(Vec2 value) => new Vec2(
-        Snap(value.X, MovementSnapshotColumns.DirectionScale),
-        Snap(value.Y, MovementSnapshotColumns.DirectionScale));
-
-    private static Vec3 SnapDirection(Vec3 value) => new Vec3(
-        Snap(value.X, MovementSnapshotColumns.DirectionScale),
-        Snap(value.Y, MovementSnapshotColumns.DirectionScale),
-        Snap(value.Z, MovementSnapshotColumns.DirectionScale));
 
     private static void PopulatePackedMovementState(MirrorAgent mirror, int seed)
     {

@@ -142,15 +142,15 @@ internal ref struct MovementSnapshotColumns
         SpeedBytes +      // Speed
         sizeof(byte);     // MovementFlag, which only carries MoveMask (0x3F)
 
-    // Callers check FitsMotion first, so no field wraps.
-    public void WriteMotion(Vec3 position, Vec2 input, Vec3 look, Vec2 movement, float speed, uint movementFlag)
+    public void WriteMotion((Vec3 Position, Vec2 Input, Vec3 Look, Vec2 Movement, float Speed, uint MovementFlag) motion)
     {
-        WritePosition(position);
-        WriteDirection2(input);
-        WriteDirection3(look);
-        WriteDirection2(movement);
-        WriteSpeed(speed);
-        WriteByte((byte)movementFlag);
+        System.Diagnostics.Debug.Assert(FitsMotion(motion));
+        WritePosition(motion.Position);
+        WriteDirection2(motion.Input);
+        WriteDirection3(motion.Look);
+        WriteDirection2(motion.Movement);
+        WriteSpeed(motion.Speed);
+        WriteByte((byte)motion.MovementFlag);
     }
 
     // Read each column in the order used by WriteMotion.
@@ -203,34 +203,30 @@ internal ref struct MovementSnapshotColumns
     private float ReadSpeed() => (float)(ReadUInt16() / SpeedScale);
 
     // Whether the motion fields quantize without wrapping, so an out-of-range snapshot is sent as protobuf instead.
-    public static bool FitsMotion(Vec3 position, Vec2 input, Vec3 look, Vec2 movement, float speed, uint movementFlag) =>
-        Fits(position.X, PositionScale, Int24Max) &&
-        Fits(position.Y, PositionScale, Int24Max) &&
-        Fits(position.Z, PositionScale, Int24Max) &&
-        Fits(input.X, DirectionScale, short.MaxValue) &&
-        Fits(input.Y, DirectionScale, short.MaxValue) &&
-        Fits(look.X, DirectionScale, short.MaxValue) &&
-        Fits(look.Y, DirectionScale, short.MaxValue) &&
-        Fits(look.Z, DirectionScale, short.MaxValue) &&
-        Fits(movement.X, DirectionScale, short.MaxValue) &&
-        Fits(movement.Y, DirectionScale, short.MaxValue) &&
-        FitsUnsigned(speed, SpeedScale, ushort.MaxValue) &&
-        movementFlag <= byte.MaxValue;
+    public static bool FitsMotion((Vec3 Position, Vec2 Input, Vec3 Look, Vec2 Movement, float Speed, uint MovementFlag) motion) =>
+        Fits(motion.Position.X, PositionScale, -Int24Max, Int24Max) &&
+        Fits(motion.Position.Y, PositionScale, -Int24Max, Int24Max) &&
+        Fits(motion.Position.Z, PositionScale, -Int24Max, Int24Max) &&
+        Fits(motion.Input.X, DirectionScale, -short.MaxValue, short.MaxValue) &&
+        Fits(motion.Input.Y, DirectionScale, -short.MaxValue, short.MaxValue) &&
+        Fits(motion.Look.X, DirectionScale, -short.MaxValue, short.MaxValue) &&
+        Fits(motion.Look.Y, DirectionScale, -short.MaxValue, short.MaxValue) &&
+        Fits(motion.Look.Z, DirectionScale, -short.MaxValue, short.MaxValue) &&
+        Fits(motion.Movement.X, DirectionScale, -short.MaxValue, short.MaxValue) &&
+        Fits(motion.Movement.Y, DirectionScale, -short.MaxValue, short.MaxValue) &&
+        Fits(motion.Speed, SpeedScale, 0, ushort.MaxValue) &&
+        motion.MovementFlag <= byte.MaxValue;
 
     // NaN and infinities fail both comparisons.
-    private static bool Fits(float value, double scale, int max)
+    private static bool Fits(float value, double scale, int min, int max)
     {
-        double scaled = Math.Round(value * scale);
-        return scaled >= -max && scaled <= max;
+        double scaled = Scale(value, scale);
+        return scaled >= min && scaled <= max;
     }
 
-    private static bool FitsUnsigned(float value, double scale, int max)
-    {
-        double scaled = Math.Round(value * scale);
-        return scaled >= 0 && scaled <= max;
-    }
+    private static int Quantize(float value, double scale) => (int)Scale(value, scale);
 
-    private static int Quantize(float value, double scale) => (int)Math.Round(value * scale);
+    private static double Scale(float value, double scale) => Math.Round(value * scale);
 
     [StructLayout(LayoutKind.Explicit)]
     private struct FloatBits

@@ -6,12 +6,14 @@ namespace Missions.Agents.Packets
     {
         internal const int SnapshotBytes = MovementSnapshotColumns.MotionBytes;
 
-        internal bool FitsSnapshot() => MovementSnapshotColumns.FitsMotion(
-            Position, InputVector, LookDirection, MovementDirection, Speed, MovementFlag);
+        private (Vec3 Position, Vec2 Input, Vec3 Look, Vec2 Movement, float Speed, uint MovementFlag) Motion =>
+            (Position, InputVector, LookDirection, MovementDirection, Speed, MovementFlag);
+
+        internal bool FitsSnapshot() => MovementSnapshotColumns.FitsMotion(Motion);
 
         internal void WriteSnapshot(ref MovementSnapshotColumns columns)
         {
-            columns.WriteMotion(Position, InputVector, LookDirection, MovementDirection, Speed, MovementFlag);
+            columns.WriteMotion(Motion);
         }
 
         internal static AgentData ReadSnapshot(

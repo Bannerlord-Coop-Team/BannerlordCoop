@@ -23,14 +23,15 @@ public class MovementSnapshotCodecTests
         AgentData[] riders =
         {
             Rider(),
-            Rider(new Vec3(-83000.5f, 83000.25f, -12.345f), new Vec2(1f, -1f), new Vec3(0.6f, -0.48f, -0.64f),
-                new Vec2(-0.70710677f, 0.70710677f), 4.567f, 0x3Fu,
-                Mount(new Vec3(-83001.75f, 82999.5f, -12.5f), new Vec2(-1f, 1f), new Vec3(-0.8f, 0.6f, 0f),
-                    new Vec2(0.6f, -0.8f), 17.891f, 0x21u)),
-            Rider(new Vec3(433.125f, -105.333f, 15.01f), new Vec2(-0.25f, 0.75f), new Vec3(-1f, 0f, 0f),
-                new Vec2(0.28f, 0.96f), 655f, 0x10u),
-            Rider(new Vec3(12.3456f, 7.891f, 0.004f), new Vec2(0.3333f, 0f), new Vec3(0.123f, 0.456f, 0.88f),
-                new Vec2(1f, 0f), 12.3456f, 1u),
+            Rider(position: new Vec3(-83000.5f, 83000.25f, -12.345f), input: new Vec2(1f, -1f),
+                look: new Vec3(0.6f, -0.48f, -0.64f), movement: new Vec2(-0.70710677f, 0.70710677f),
+                speed: 4.567f, flag: 0x3Fu,
+                mount: Mount(position: new Vec3(-83001.75f, 82999.5f, -12.5f), input: new Vec2(-1f, 1f),
+                    look: new Vec3(-0.8f, 0.6f, 0f), movement: new Vec2(0.6f, -0.8f), speed: 17.891f, flag: 0x21u)),
+            Rider(position: new Vec3(433.125f, -105.333f, 15.01f), input: new Vec2(-0.25f, 0.75f),
+                look: new Vec3(-1f, 0f, 0f), movement: new Vec2(0.28f, 0.96f), speed: 655f, flag: 0x10u),
+            Rider(position: new Vec3(12.3456f, 7.891f, 0.004f), input: new Vec2(0.3333f, 0f),
+                look: new Vec3(0.123f, 0.456f, 0.88f), movement: new Vec2(1f, 0f), speed: 12.3456f, flag: 1u),
         };
 
         AgentData[] restored = RoundTrip(riders);
@@ -96,6 +97,7 @@ public class MovementSnapshotCodecTests
     private static AgentData Rider(Vec3 position = default, Vec2 input = default, Vec3? look = null,
         Vec2? movement = null, float speed = 0f, uint flag = 0u, AgentMountData? mount = null)
     {
+        // Boxing gives reflection's SetValue one struct copy to change, which is unboxed below.
         object rider = new AgentData();
         Set(rider, nameof(AgentData.Position), position);
         Set(rider, nameof(AgentData.InputVector), input);

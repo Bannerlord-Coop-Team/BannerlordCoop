@@ -2,6 +2,8 @@
 using System;
 using System.IO;
 using System.Text;
+using Vec2 = TaleWorlds.Library.Vec2;
+using Vec3 = TaleWorlds.Library.Vec3;
 
 namespace Missions.Agents.Packets
 {
@@ -42,8 +44,10 @@ namespace Missions.Agents.Packets
             sizeof(ulong) +                     // MountAction1Flag
             sizeof(float);                      // MountAction1Progress
 
-        internal bool FitsSnapshot() => MovementSnapshotColumns.FitsMotion(
-            MountPosition, MountInputVector, MountLookDirection, MountMovementDirection, MountSpeed, MountMovementFlag);
+        private (Vec3 Position, Vec2 Input, Vec3 Look, Vec2 Movement, float Speed, uint MovementFlag) Motion =>
+            (MountPosition, MountInputVector, MountLookDirection, MountMovementDirection, MountSpeed, MountMovementFlag);
+
+        internal bool FitsSnapshot() => MovementSnapshotColumns.FitsMotion(Motion);
 
         internal void WriteSnapshot(ref MovementSnapshotColumns columns, BinaryWriter extras)
         {
@@ -67,8 +71,7 @@ namespace Missions.Agents.Packets
             if (MountAction0IsSyntheticTurn) flags |= IsSyntheticTurn;
 
             columns.WriteByte(flags);
-            columns.WriteMotion(MountPosition, MountInputVector, MountLookDirection, MountMovementDirection,
-                MountSpeed, MountMovementFlag);
+            columns.WriteMotion(Motion);
             columns.WriteUInt16(MountMovementId);
             columns.WriteInt32(MountAction0Index);
             columns.WriteUInt64(MountAction0Flag);
