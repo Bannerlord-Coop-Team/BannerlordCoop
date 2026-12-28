@@ -142,7 +142,7 @@ E2E.Tests.Services.Kingdoms.KingdomBannerColorTests	0.87
 E2E.Tests.Services.Kingdoms.KingdomLifetimeTests	0.79
 E2E.Tests.Services.Kingdoms.KingdomRulingClanBannerTests	0.75
 E2E.Tests.Services.Kingdoms.KingdomSyncTests	1.15
-E2E.Tests.Services.Kingdoms.OfflineWarProtectionFlowTests	0.97
+E2E.Tests.Services.Kingdoms.OfflineFactionProtectionFlowTests	0.97
 E2E.Tests.Services.Kingdoms.PlayerKingdomCreationFlowTests	0.89
 E2E.Tests.Services.Locations.BoardGameRewardTests	0.92
 E2E.Tests.Services.Locations.LocationAgentSpawnBatchCodecTests	0.06

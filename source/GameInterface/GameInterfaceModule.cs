@@ -362,7 +362,9 @@ public class GameInterfaceModule : Module
         builder.RegisterType<SettlementDecisionResultPresentation>().AsSelf().As<ISettlementDecisionResultPresentation>().SingleInstance();
         builder.RegisterType<KingdomDecisionVoteManager>().AsSelf().As<IKingdomDecisionVoteManager>().SingleInstance();
         builder.RegisterType<KingdomMembershipState>().AsSelf().As<IKingdomMembershipState>().SingleInstance();
-        builder.RegisterType<OfflineWarProtection>().As<IOfflineWarProtection>().InstancePerDependency();
+        builder.RegisterType<OfflineFactionProtection>().As<IOfflineFactionProtection>().InstancePerDependency();
+        // Scoped so the election's redirect and the AddDecision gate share one scope.
+        builder.RegisterType<RedirectedOfferProposerScope>().As<IRedirectedOfferProposerScope>().InstancePerLifetimeScope();
         // Single instance so the hot AI targeting patch resolves it from the container's cache.
         builder.RegisterType<OfflineSiegeAndRaidProtection>().As<IOfflineSiegeAndRaidProtection>().SingleInstance();
         builder.RegisterType<ClientClanStrengthRefresher>().As<IClientClanStrengthRefresher>().InstancePerDependency();
