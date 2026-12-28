@@ -296,6 +296,7 @@ public class BattleResultDistributionTests : MapEventTestBase
 
             // The first stack cannot resolve in the client's catalog. The following stack must still arrive.
             var missing = Server.CreateRegisteredObject<ItemObject>("ItemObject_server_only_loot");
+            // Allow the patched StringId setter so the client receives an ID it cannot resolve.
             using (CallOriginalPolicy.AllowOriginalsForCurrentOperation())
                 missing.StringId = "server_only_loot";
 

@@ -34,11 +34,13 @@ internal struct ItemRosterElementSurrogate
 
     public static implicit operator ItemRosterElement(ItemRosterElementSurrogate surrogate)
     {
-        var item = string.IsNullOrEmpty(surrogate.ItemObjectId)
-            ? null
-            : MBObjectManager.Instance.GetObject<ItemObject>(surrogate.ItemObjectId);
-        if (item == null && !string.IsNullOrEmpty(surrogate.ItemObjectId))
-            Logger.Warning("Could not resolve roster item {ItemId}", surrogate.ItemObjectId);
+        ItemObject item = null;
+        if (!string.IsNullOrEmpty(surrogate.ItemObjectId))
+        {
+            item = MBObjectManager.Instance.GetObject<ItemObject>(surrogate.ItemObjectId);
+            if (item == null)
+                Logger.Warning("Could not resolve roster item {ItemId}", surrogate.ItemObjectId);
+        }
 
         var modifier = string.IsNullOrEmpty(surrogate.ItemModifierId)
             ? null

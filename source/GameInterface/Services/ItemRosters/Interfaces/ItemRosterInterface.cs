@@ -25,6 +25,7 @@ public class ItemRosterInterface : IItemRosterInterface
         ItemRoster itemRoster = new();
         foreach (var element in itemRosterData ?? Array.Empty<ItemRosterElement>())
         {
+            // Skip padding in caravan and villager loot before logging unresolved items.
             if (element.Amount == 0) continue;
 
             // An unresolved item would throw in OnRosterUpdated and abort the rest of the roster.
