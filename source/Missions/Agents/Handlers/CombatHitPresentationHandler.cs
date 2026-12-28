@@ -143,13 +143,14 @@ public class CombatHitPresentationHandler : ICombatHitPresentationHandler
             return false;
         }
 
+        // Blood plays on the bone, so the shield sound fields keep the values that cost the least on the wire.
         presentation = new MeleeHitPresentation(
             victim,
             MeleeHitPresentationKind.Blood,
             collisionData.CollisionBoneIndex,
-            collisionData.CollisionGlobalPosition,
-            blow.WeaponRecord.WeaponClass,
-            collisionData.PhysicsMaterialIndex,
+            collisionPosition: Vec3.Zero,
+            attackerWeaponClass: WeaponClass.Undefined,
+            physicsMaterialIndex: -1,
             Clamp(blow.InflictedDamage / 50f, 0.25f, 1f));
         return true;
     }
