@@ -13,6 +13,7 @@ using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.PartyBases.Extensions;
 using GameInterface.Services.Players;
 using GameInterface.Services.SiegeEvents;
 using GameInterface.Services.SiegeEvents.Interfaces;
@@ -439,7 +440,7 @@ internal class BattleJoinLeaveHandler : IHandler
                 if (!objectManager.TryGetObjectWithLogging<PartyBase>(partyId, out var party)) return;
 
                 var mapEvent = party.MapEvent;
-                bool leaveSiege = IsBesiegerInSiegeBattle(party, breakSiege);
+                bool leaveSiege = party.IsBesiegerLeavingBattle(breakSiege);
                 ApplyAuthoritativeLeave(party);
                 // Preserve the client's PlayerSiege reference until its explicit cleanup runs.
                 network.SendAll(new NetworkPartyLeftBattle(
@@ -553,12 +554,6 @@ internal class BattleJoinLeaveHandler : IHandler
 
         controllerId = player.ControllerId;
         return true;
-    }
-
-    private static bool IsBesiegerInSiegeBattle(PartyBase party, bool breakSiege)
-    {
-        return (party.MapEvent?.IsSiegeAssault == true && party.Side == BattleSideEnum.Attacker) ||
-            (breakSiege && party.MapEvent?.IsSallyOut == true && party.Side == BattleSideEnum.Defender);
     }
 
     // Apply the received removal under AllowedThread and close this client's encounter UI when appropriate.

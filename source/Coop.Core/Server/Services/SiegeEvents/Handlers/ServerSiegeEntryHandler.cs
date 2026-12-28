@@ -11,6 +11,7 @@ using GameInterface.Services.BesiegerCamps.Messages;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.PartyBases.Extensions;
 using GameInterface.Services.Players;
 using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.SiegeEvents;
@@ -507,8 +508,7 @@ internal class ServerSiegeEntryHandler : IHandler
         {
             if (!objectManager.TryGetObjectWithLogging<MobileParty>(obj.PartyId, out var party)) return;
 
-            if ((party.MapEvent?.IsSiegeAssault == true && party.Party.Side == BattleSideEnum.Attacker) ||
-                (party.MapEvent?.IsSallyOut == true && party.Party.Side == BattleSideEnum.Defender))
+            if (party.Party.IsBesiegerLeavingBattle(breakSiege: true))
             {
                 messageBroker.Publish(
                     party,

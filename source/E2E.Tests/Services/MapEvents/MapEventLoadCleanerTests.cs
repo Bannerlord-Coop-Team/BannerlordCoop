@@ -24,6 +24,48 @@ public class MapEventLoadCleanerTests : MapEventTestBase
 
     public MapEventLoadCleanerTests(ITestOutputHelper output) : base(output) { }
 
+    [Fact]
+    public void OnAfterLoad_DropsOnlyTheOutsideBattleThatLostItsSiege()
+    {
+        var stale = CreateOutsideBattle();
+        var live = CreateOutsideBattle();
+
+        Server.Call(() =>
+        {
+            var manager = Campaign.Current.MapEventManager;
+            var battle = Server.GetRegisteredObject<MapEvent>(stale.MapEventId);
+            var attacker = Server.GetRegisteredObject<MobileParty>(stale.AttackerPartyId);
+            var defender = Server.GetRegisteredObject<MobileParty>(stale.DefenderPartyId);
+            var ongoing = Server.GetRegisteredObject<MapEvent>(live.MapEventId);
+            var settlement = ongoing.MapEventSettlement;
+
+            // The save kept the settlement and both sides, but lost the siege and the defending camp.
+            defender._besiegerCamp = null!;
+            battle.MapEventSettlement.SiegeEvent = null!;
+            battle.Component.MapEvent = null!;
+            ongoing.Component.MapEvent = null!;
+            Assert.Contains(battle, manager.MapEvents);
+            Assert.Equal(MapEventState.Wait, battle.State);
+            Assert.Same(battle, defender.MapEvent);
+            Assert.Same(battle, attacker.MapEvent);
+
+            manager.OnAfterLoad();
+
+            Assert.DoesNotContain(battle, manager.MapEvents);
+            Assert.True(battle.IsFinalized);
+            Assert.Empty(battle.InvolvedParties);
+            Assert.Null(attacker.MapEventSide);
+            Assert.Null(defender.MapEventSide);
+            Assert.Contains(ongoing, manager.MapEvents);
+            Assert.Equal(MapEventState.Wait, ongoing.State);
+            Assert.Same(ongoing, ongoing.Component.MapEvent);
+            Assert.Same(settlement, ongoing.MapEventSettlement);
+            Assert.Same(ongoing, ongoing.DefenderSide.LeaderParty.MapEvent);
+        }, MapEventDisabledMethods
+            .Append(AccessTools.PropertyGetter(typeof(MBSaveLoad), nameof(MBSaveLoad.IsUpdatingGameVersion)))
+            .ToList());
+    }
+
     private IReadOnlyList<MethodBase> JoinDisabledMethods => MapEventDisabledMethods
         .Append(AccessTools.Method(typeof(CultureObject), nameof(CultureObject.HasFeat)))
         .ToList();
