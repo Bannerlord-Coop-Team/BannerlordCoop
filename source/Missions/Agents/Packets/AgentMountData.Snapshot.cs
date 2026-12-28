@@ -30,7 +30,7 @@ namespace Missions.Agents.Packets
 
         internal const int SnapshotBytes =
             sizeof(byte) +                      // flags
-            MovementSnapshotColumns.MotionBytes + // MountPosition to MountMovementFlag
+            MotionSnapshot.Bytes +              // MountPosition to MountMovementFlag
             sizeof(ushort) +                    // MountMovementId
             sizeof(int) +                       // MountAction0Index
             sizeof(ulong) +                     // MountAction0Flag
@@ -42,15 +42,28 @@ namespace Missions.Agents.Packets
             sizeof(ulong) +                     // MountAction1Flag
             sizeof(float);                      // MountAction1Progress
 
-        internal MotionSnapshot Motion => new MotionSnapshot(
-            position: MountPosition,
-            input: MountInputVector,
-            look: MountLookDirection,
-            movement: MountMovementDirection,
-            speed: MountSpeed,
-            movementFlag: MountMovementFlag);
+        // Not a [ProtoMember], so protobuf ignores it.
+        internal MotionSnapshot Motion
+        {
+            get => new MotionSnapshot(
+                position: MountPosition,
+                input: MountInputVector,
+                look: MountLookDirection,
+                movement: MountMovementDirection,
+                speed: MountSpeed,
+                movementFlag: MountMovementFlag);
+            private set
+            {
+                MountPosition = value.Position;
+                MountInputVector = value.Input;
+                MountLookDirection = value.Look;
+                MountMovementDirection = value.Movement;
+                MountSpeed = value.Speed;
+                MountMovementFlag = value.MovementFlag;
+            }
+        }
 
-        internal bool FitsSnapshot() => MovementSnapshotColumns.FitsMotion(Motion);
+        internal bool FitsSnapshot() => Motion.Fits();
 
         internal void WriteSnapshot(ref MovementSnapshotColumns columns, BinaryWriter extras)
         {
@@ -74,7 +87,7 @@ namespace Missions.Agents.Packets
             if (MountAction0IsSyntheticTurn) flags |= IsSyntheticTurn;
 
             columns.WriteByte(flags);
-            columns.WriteMotion(Motion);
+            Motion.Write(ref columns);
             columns.WriteUInt16(MountMovementId);
             columns.WriteInt32(MountAction0Index);
             columns.WriteUInt64(MountAction0Flag);
@@ -98,15 +111,9 @@ namespace Missions.Agents.Packets
             long? revision = null;
             if ((flags & HasRevision) != 0) revision = extras.ReadInt64();
 
-            var motion = columns.ReadMotion();
             return new AgentMountData
             {
-                MountPosition = motion.Position,
-                MountInputVector = motion.Input,
-                MountLookDirection = motion.Look,
-                MountMovementDirection = motion.Movement,
-                MountSpeed = motion.Speed,
-                MountMovementFlag = motion.MovementFlag,
+                Motion = MotionSnapshot.Read(ref columns),
                 MountMovementId = columns.ReadUInt16(),
                 MountAction0Index = columns.ReadInt32(),
                 MountAction0Flag = columns.ReadUInt64(),

@@ -11,23 +11,23 @@ namespace Coop.Tests.Missions.Agents;
 public class MovementSnapshotCodecTests
 {
     // Half a grid step, plus float rounding at the largest coordinates used here.
-    private const float PositionTolerance = (float)(0.5 / MovementSnapshotColumns.PositionScale) + 0.004f;
-    private const float DirectionTolerance = (float)(0.5 / MovementSnapshotColumns.DirectionScale);
-    private const float SpeedTolerance = (float)(0.5 / MovementSnapshotColumns.SpeedScale);
+    private const float PositionTolerance = (float)(0.5 / MotionSnapshot.PositionScale) + 0.004f;
+    private const float DirectionTolerance = (float)(0.5 / MotionSnapshot.DirectionScale);
+    private const float SpeedTolerance = (float)(0.5 / MotionSnapshot.SpeedScale);
 
     private readonly MovementSnapshotCodec codec = new MovementSnapshotCodec();
 
     [Fact]
     public void PackedRiders_RoundTripWithinQuantizationTolerance()
     {
+        AgentMountData mount = Mount(position: new Vec3(-83001.75f, 82999.5f, -12.5f), input: new Vec2(-1f, 1f),
+            look: new Vec3(-0.8f, 0.6f, 0f), movement: new Vec2(0.6f, -0.8f), speed: 17.891f, flag: 0x21u);
         AgentData[] riders =
         {
             Rider(),
             Rider(position: new Vec3(-83000.5f, 83000.25f, -12.345f), input: new Vec2(1f, -1f),
                 look: new Vec3(0.6f, -0.48f, -0.64f), movement: new Vec2(-0.70710677f, 0.70710677f),
-                speed: 4.567f, flag: 0x3Fu,
-                mount: Mount(position: new Vec3(-83001.75f, 82999.5f, -12.5f), input: new Vec2(-1f, 1f),
-                    look: new Vec3(-0.8f, 0.6f, 0f), movement: new Vec2(0.6f, -0.8f), speed: 17.891f, flag: 0x21u)),
+                speed: 4.567f, flag: 0x3Fu, mount: mount),
             Rider(position: new Vec3(433.125f, -105.333f, 15.01f), input: new Vec2(-0.25f, 0.75f),
                 look: new Vec3(-1f, 0f, 0f), movement: new Vec2(0.28f, 0.96f), speed: 655f, flag: 0x10u),
             Rider(position: new Vec3(12.3456f, 7.891f, 0.004f), input: new Vec2(0.3333f, 0f),
@@ -53,7 +53,6 @@ public class MovementSnapshotCodecTests
         Assert.Equal(0f, restored[0].Speed);
         Assert.Equal(new Vec2(1f, -1f), restored[1].InputVector);
 
-        AgentMountData mount = riders[1].MountData;
         AgentMountData restoredMount = restored[1].MountData;
         AssertClose(mount.MountPosition, restoredMount.MountPosition, PositionTolerance);
         AssertClose(mount.MountLookDirection, restoredMount.MountLookDirection, DirectionTolerance);
@@ -69,6 +68,7 @@ public class MovementSnapshotCodecTests
     [InlineData("mount")]
     public void OutOfRangeSnapshot_FallsBackToProtobuf(string field)
     {
+        // Four rows is the smallest batch the codec packs.
         AgentData[] riders = Enumerable.Repeat(Rider(), 4).ToArray();
         Assert.True(codec.TryPack(Packet(riders), MovementPacketCompressor.MaxUncompressedBytes, out _));
 
@@ -83,6 +83,18 @@ public class MovementSnapshotCodecTests
         Assert.False(codec.TryPack(Packet(riders), MovementPacketCompressor.MaxUncompressedBytes, out _));
     }
 
+    [Fact]
+    public void OutOfRangeRiderlessMount_FallsBackToProtobuf()
+    {
+        // Four rows is the smallest batch the codec packs.
+        AgentMountData[] mounts = Enumerable.Range(0, 4).Select(_ => Mount()).ToArray();
+        Assert.True(codec.TryPack(MountPacket(mounts), MovementPacketCompressor.MaxUncompressedBytes, out _));
+
+        mounts[3] = Mount(position: new Vec3(float.NaN, 0f, 0f));
+
+        Assert.False(codec.TryPack(MountPacket(mounts), MovementPacketCompressor.MaxUncompressedBytes, out _));
+    }
+
     private AgentData[] RoundTrip(AgentData[] riders)
     {
         Assert.True(codec.TryPack(Packet(riders), MovementPacketCompressor.MaxUncompressedBytes, out var packed));
@@ -90,7 +102,12 @@ public class MovementSnapshotCodecTests
     }
 
     private static MovementPacket Packet(AgentData[] riders) =>
-        new MovementPacket("scope", Enumerable.Range(1, riders.Length).Select(id => (ushort)id).ToArray(), riders);
+        new MovementPacket("scope", Ids(riders.Length), riders);
+
+    private static MountMovementPacket MountPacket(AgentMountData[] mounts) =>
+        new MountMovementPacket("scope", Ids(mounts.Length), mounts);
+
+    private static ushort[] Ids(int count) => Enumerable.Range(1, count).Select(id => (ushort)id).ToArray();
 
     // AgentData and AgentMountData are captured from native agents, so tests set their private setters.
     // Unset fields default to an agent at rest at the origin, facing +Y.

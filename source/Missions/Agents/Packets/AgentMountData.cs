@@ -497,8 +497,8 @@ namespace Missions.Agents.Packets
             public bool IsStationary { get; }
         }
 
-        // Add mount fields to WriteSnapshot, ReadSnapshot and SnapshotBytes or GetSnapshotExtraBytes too. MountPosition through
-        // MountMovementFlag are encoded by MovementSnapshotColumns.WriteMotion, ReadMotion, FitsMotion and MotionBytes.
+        // Add mount fields to WriteSnapshot, ReadSnapshot and SnapshotBytes or GetSnapshotExtraBytes too. MountPosition
+        // through MountMovementFlag go through Motion, which MotionSnapshot encodes.
         [ProtoMember(1)]
         public Vec2 MountInputVector { get; private set; }
         [ProtoMember(2)]

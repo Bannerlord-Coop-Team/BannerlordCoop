@@ -284,15 +284,9 @@ public partial class MovementTrafficTests
 
     private static AgentData SnapRider(AgentData rider)
     {
-        MotionSnapshot motion = RoundTripMotion(rider.Motion);
         // Boxing gives reflection's SetValue one struct copy to change, which is unboxed below.
         object boxed = rider;
-        Set(boxed, nameof(AgentData.Position), motion.Position);
-        Set(boxed, nameof(AgentData.InputVector), motion.Input);
-        Set(boxed, nameof(AgentData.LookDirection), motion.Look);
-        Set(boxed, nameof(AgentData.MovementDirection), motion.Movement);
-        Set(boxed, nameof(AgentData.Speed), motion.Speed);
-        Set(boxed, nameof(AgentData.MovementFlag), motion.MovementFlag);
+        Set(boxed, nameof(AgentData.Motion), RoundTripMotion(rider.Motion));
         if (rider.MountData != null)
             Set(boxed, nameof(AgentData.MountData), SnapMount(rider.MountData));
         return (AgentData)boxed;
@@ -300,31 +294,26 @@ public partial class MovementTrafficTests
 
     private static AgentMountData SnapMount(AgentMountData mount)
     {
-        MotionSnapshot motion = RoundTripMotion(mount.Motion);
         // Snapping a clone keeps the caller's packet unsnapped.
         var copy = (AgentMountData)typeof(object)
             .GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(mount, null)!;
-        Set(copy, nameof(AgentMountData.MountPosition), motion.Position);
-        Set(copy, nameof(AgentMountData.MountInputVector), motion.Input);
-        Set(copy, nameof(AgentMountData.MountLookDirection), motion.Look);
-        Set(copy, nameof(AgentMountData.MountMovementDirection), motion.Movement);
-        Set(copy, nameof(AgentMountData.MountSpeed), motion.Speed);
-        Set(copy, nameof(AgentMountData.MountMovementFlag), motion.MovementFlag);
+        Set(copy, nameof(AgentMountData.Motion), RoundTripMotion(mount.Motion));
         return copy;
     }
 
     // Snaps one motion block by sending it through a one-row column.
     private static MotionSnapshot RoundTripMotion(MotionSnapshot motion)
     {
-        var columns = new MovementSnapshotColumns(new byte[MovementSnapshotColumns.MotionBytes], 1);
-        columns.WriteMotion(motion);
+        var columns = new MovementSnapshotColumns(new byte[MotionSnapshot.Bytes], 1);
+        motion.Write(ref columns);
         columns.BeginSnapshot(0);
-        return columns.ReadMotion();
+        return MotionSnapshot.Read(ref columns);
     }
 
     private static void Set(object target, string property, object value) =>
-        target.GetType().GetProperty(property)!.SetValue(target, value);
+        target.GetType().GetProperty(property, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            .SetValue(target, value);
 
     private static void PopulatePackedMovementState(MirrorAgent mirror, int seed)
     {

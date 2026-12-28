@@ -4,42 +4,43 @@ namespace Missions.Agents.Packets
 {
     public partial struct AgentData
     {
-        internal const int SnapshotBytes = MovementSnapshotColumns.MotionBytes;
+        internal const int SnapshotBytes = MotionSnapshot.Bytes;
 
-        internal MotionSnapshot Motion => new MotionSnapshot(
-            position: Position,
-            input: InputVector,
-            look: LookDirection,
-            movement: MovementDirection,
-            speed: Speed,
-            movementFlag: MovementFlag);
-
-        internal bool FitsSnapshot() => MovementSnapshotColumns.FitsMotion(Motion);
-
-        internal void WriteSnapshot(ref MovementSnapshotColumns columns)
+        // Not a [ProtoMember], so protobuf ignores it.
+        internal MotionSnapshot Motion
         {
-            columns.WriteMotion(Motion);
+            get => new MotionSnapshot(
+                position: Position,
+                input: InputVector,
+                look: LookDirection,
+                movement: MovementDirection,
+                speed: Speed,
+                movementFlag: MovementFlag);
+            private set
+            {
+                Position = value.Position;
+                InputVector = value.Input;
+                LookDirection = value.Look;
+                MovementDirection = value.Movement;
+                Speed = value.Speed;
+                MovementFlag = value.MovementFlag;
+            }
         }
+
+        internal bool FitsSnapshot() => Motion.Fits();
+
+        internal void WriteSnapshot(ref MovementSnapshotColumns columns) => Motion.Write(ref columns);
 
         internal static AgentData ReadSnapshot(
             ref MovementSnapshotColumns columns,
             (int ShipIndex, Vec3 Local) deck,
-            AgentMountData mount)
+            AgentMountData mount) => new AgentData
         {
-            var motion = columns.ReadMotion();
-            return new AgentData
-            {
-                Position = motion.Position,
-                InputVector = motion.Input,
-                LookDirection = motion.Look,
-                MovementDirection = motion.Movement,
-                Speed = motion.Speed,
-                MovementFlag = motion.MovementFlag,
-                DeckShipIndex = deck.ShipIndex,
-                DeckLocal = deck.Local,
-                MountData = mount,
-            };
-        }
+            Motion = MotionSnapshot.Read(ref columns),
+            DeckShipIndex = deck.ShipIndex,
+            DeckLocal = deck.Local,
+            MountData = mount,
+        };
 
         internal const int DeckSnapshotBytes =
             sizeof(int) +                       // DeckShipIndex
