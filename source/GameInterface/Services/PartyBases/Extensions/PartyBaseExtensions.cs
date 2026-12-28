@@ -26,7 +26,7 @@ public static class PartyBaseExtensions
     }
 
     /// <summary>Whether leaving this battle also removes the party from the siege camp.</summary>
-    public static bool IsBesiegerLeavingBattle(this PartyBase party, bool breakSiege)
+    public static bool LeavesSiegeWithBattle(this PartyBase party, bool breakSiege)
     {
         var battle = party.MapEvent;
         if (battle == null) return false;

@@ -508,7 +508,7 @@ internal class ServerSiegeEntryHandler : IHandler
         {
             if (!objectManager.TryGetObjectWithLogging<MobileParty>(obj.PartyId, out var party)) return;
 
-            if (party.Party.IsBesiegerLeavingBattle(breakSiege: true))
+            if (party.Party.LeavesSiegeWithBattle(breakSiege: true))
             {
                 messageBroker.Publish(
                     party,
