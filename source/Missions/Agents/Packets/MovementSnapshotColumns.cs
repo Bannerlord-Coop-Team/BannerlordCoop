@@ -6,30 +6,23 @@ namespace Missions.Agents.Packets;
 
 /// <summary>
 /// Stores each byte of a numeric field together across a batch, so LZ4 can see shared bits even when the full values differ.
+/// Also owns the quantized encoding of the motion block that riders and mounts share.
 /// </summary>
 internal ref struct MovementSnapshotColumns
 {
-    public const int Vec2Bytes = 2 * sizeof(float);
     public const int Vec3Bytes = 3 * sizeof(float);
 
     // Positions keep 1 cm in signed 24 bits (+/-83 km), directions and inputs 1/16384 in int16 (+/-2), speeds 1 cm/s in uint16 (655 m/s).
-    public const int PositionBytes = 3 * Int24Bytes;
-    public const int Direction2Bytes = 2 * sizeof(short);
-    public const int Direction3Bytes = 3 * sizeof(short);
-    public const int SpeedBytes = sizeof(ushort);
-    public const int MotionBytes =
-        PositionBytes +   // Position
-        Direction2Bytes + // InputVector
-        Direction3Bytes + // LookDirection
-        Direction2Bytes + // MovementDirection
-        SpeedBytes +      // Speed
-        sizeof(byte);     // MovementFlag, which only carries MoveMask (0x3F)
+    internal const double PositionScale = 100;
+    internal const double DirectionScale = 16384;
+    internal const double SpeedScale = 100;
 
     private const int Int24Bytes = 3;
     private const int Int24Max = (1 << 23) - 1;
-    private const double PositionScale = 100;
-    private const double DirectionScale = 16384;
-    private const double SpeedScale = 100;
+    private const int PositionBytes = 3 * Int24Bytes;
+    private const int Direction2Bytes = 2 * sizeof(short);
+    private const int Direction3Bytes = 3 * sizeof(short);
+    private const int SpeedBytes = sizeof(ushort);
 
     private readonly Span<byte> bytes;
     private readonly int count;
@@ -72,6 +65,27 @@ internal ref struct MovementSnapshotColumns
         return (ushort)value;
     }
 
+    private void WriteInt16(short value) => WriteUInt16(unchecked((ushort)value));
+    private short ReadInt16() => unchecked((short)ReadUInt16());
+
+    private void WriteInt24(int value)
+    {
+        bytes[offset] = (byte)value;
+        bytes[offset + count] = (byte)(value >> 8);
+        bytes[offset + (2 * count)] = (byte)(value >> 16);
+        offset += Int24Bytes * count;
+    }
+
+    private int ReadInt24()
+    {
+        int value = bytes[offset] |
+                    (bytes[offset + count] << 8) |
+                    (bytes[offset + (2 * count)] << 16);
+        offset += Int24Bytes * count;
+        // Sign-extend bit 23.
+        return (value << 8) >> 8;
+    }
+
     public void WriteUInt32(uint value)
     {
         bytes[offset] = (byte)value;
@@ -111,12 +125,6 @@ internal ref struct MovementSnapshotColumns
     public void WriteSingle(float value) => WriteUInt32(new FloatBits { Value = value }.Bits);
     public float ReadSingle() => new FloatBits { Bits = ReadUInt32() }.Value;
 
-    public void WriteVec2(Vec2 value)
-    {
-        WriteSingle(value.X);
-        WriteSingle(value.Y);
-    }
-
     public void WriteVec3(Vec3 value)
     {
         WriteSingle(value.X);
@@ -124,8 +132,75 @@ internal ref struct MovementSnapshotColumns
         WriteSingle(value.Z);
     }
 
-    public Vec2 ReadVec2() => new Vec2(ReadSingle(), ReadSingle());
     public Vec3 ReadVec3() => new Vec3(ReadSingle(), ReadSingle(), ReadSingle());
+
+    public const int MotionBytes =
+        PositionBytes +   // Position
+        Direction2Bytes + // InputVector
+        Direction3Bytes + // LookDirection
+        Direction2Bytes + // MovementDirection
+        SpeedBytes +      // Speed
+        sizeof(byte);     // MovementFlag, which only carries MoveMask (0x3F)
+
+    // Callers check FitsMotion first, so no field wraps.
+    public void WriteMotion(Vec3 position, Vec2 input, Vec3 look, Vec2 movement, float speed, uint movementFlag)
+    {
+        WritePosition(position);
+        WriteDirection2(input);
+        WriteDirection3(look);
+        WriteDirection2(movement);
+        WriteSpeed(speed);
+        WriteByte((byte)movementFlag);
+    }
+
+    // Read each column in the order used by WriteMotion.
+    public (Vec3 Position, Vec2 Input, Vec3 Look, Vec2 Movement, float Speed, uint MovementFlag) ReadMotion()
+    {
+        Vec3 position = ReadPosition();
+        Vec2 input = ReadDirection2();
+        Vec3 look = ReadDirection3();
+        Vec2 movement = ReadDirection2();
+        float speed = ReadSpeed();
+        uint movementFlag = ReadByte();
+        return (position, input, look, movement, speed, movementFlag);
+    }
+
+    private void WritePosition(Vec3 value)
+    {
+        WriteInt24(Quantize(value.X, PositionScale));
+        WriteInt24(Quantize(value.Y, PositionScale));
+        WriteInt24(Quantize(value.Z, PositionScale));
+    }
+
+    private Vec3 ReadPosition() => new Vec3(
+        (float)(ReadInt24() / PositionScale),
+        (float)(ReadInt24() / PositionScale),
+        (float)(ReadInt24() / PositionScale));
+
+    private void WriteDirection2(Vec2 value)
+    {
+        WriteInt16((short)Quantize(value.X, DirectionScale));
+        WriteInt16((short)Quantize(value.Y, DirectionScale));
+    }
+
+    private Vec2 ReadDirection2() => new Vec2(
+        (float)(ReadInt16() / DirectionScale),
+        (float)(ReadInt16() / DirectionScale));
+
+    private void WriteDirection3(Vec3 value)
+    {
+        WriteInt16((short)Quantize(value.X, DirectionScale));
+        WriteInt16((short)Quantize(value.Y, DirectionScale));
+        WriteInt16((short)Quantize(value.Z, DirectionScale));
+    }
+
+    private Vec3 ReadDirection3() => new Vec3(
+        (float)(ReadInt16() / DirectionScale),
+        (float)(ReadInt16() / DirectionScale),
+        (float)(ReadInt16() / DirectionScale));
+
+    private void WriteSpeed(float value) => WriteUInt16((ushort)Quantize(value, SpeedScale));
+    private float ReadSpeed() => (float)(ReadUInt16() / SpeedScale);
 
     // Whether the motion fields quantize without wrapping, so an out-of-range snapshot is sent as protobuf instead.
     public static bool FitsMotion(Vec3 position, Vec2 input, Vec3 look, Vec2 movement, float speed, uint movementFlag) =>
@@ -139,72 +214,20 @@ internal ref struct MovementSnapshotColumns
         Fits(look.Z, DirectionScale, short.MaxValue) &&
         Fits(movement.X, DirectionScale, short.MaxValue) &&
         Fits(movement.Y, DirectionScale, short.MaxValue) &&
-        speed >= 0f && Fits(speed, SpeedScale, ushort.MaxValue) &&
+        FitsUnsigned(speed, SpeedScale, ushort.MaxValue) &&
         movementFlag <= byte.MaxValue;
-
-    public void WriteInt24(int value)
-    {
-        bytes[offset] = (byte)value;
-        bytes[offset + count] = (byte)(value >> 8);
-        bytes[offset + (2 * count)] = (byte)(value >> 16);
-        offset += Int24Bytes * count;
-    }
-
-    public int ReadInt24()
-    {
-        int value = bytes[offset] |
-                    (bytes[offset + count] << 8) |
-                    (bytes[offset + (2 * count)] << 16);
-        offset += Int24Bytes * count;
-        // Sign-extend bit 23.
-        return (value << 8) >> 8;
-    }
-
-    public void WriteInt16(short value) => WriteUInt16(unchecked((ushort)value));
-    public short ReadInt16() => unchecked((short)ReadUInt16());
-
-    public void WritePosition(Vec3 value)
-    {
-        WriteInt24(Quantize(value.X, PositionScale));
-        WriteInt24(Quantize(value.Y, PositionScale));
-        WriteInt24(Quantize(value.Z, PositionScale));
-    }
-
-    public Vec3 ReadPosition() => new Vec3(
-        (float)(ReadInt24() / PositionScale),
-        (float)(ReadInt24() / PositionScale),
-        (float)(ReadInt24() / PositionScale));
-
-    public void WriteDirection(Vec2 value)
-    {
-        WriteInt16((short)Quantize(value.X, DirectionScale));
-        WriteInt16((short)Quantize(value.Y, DirectionScale));
-    }
-
-    public void WriteDirection(Vec3 value)
-    {
-        WriteInt16((short)Quantize(value.X, DirectionScale));
-        WriteInt16((short)Quantize(value.Y, DirectionScale));
-        WriteInt16((short)Quantize(value.Z, DirectionScale));
-    }
-
-    public Vec2 ReadDirection2() => new Vec2(
-        (float)(ReadInt16() / DirectionScale),
-        (float)(ReadInt16() / DirectionScale));
-
-    public Vec3 ReadDirection3() => new Vec3(
-        (float)(ReadInt16() / DirectionScale),
-        (float)(ReadInt16() / DirectionScale),
-        (float)(ReadInt16() / DirectionScale));
-
-    public void WriteSpeed(float value) => WriteUInt16((ushort)Quantize(value, SpeedScale));
-    public float ReadSpeed() => (float)(ReadUInt16() / SpeedScale);
 
     // NaN and infinities fail both comparisons.
     private static bool Fits(float value, double scale, int max)
     {
         double scaled = Math.Round(value * scale);
         return scaled >= -max && scaled <= max;
+    }
+
+    private static bool FitsUnsigned(float value, double scale, int max)
+    {
+        double scaled = Math.Round(value * scale);
+        return scaled >= 0 && scaled <= max;
     }
 
     private static int Quantize(float value, double scale) => (int)Math.Round(value * scale);

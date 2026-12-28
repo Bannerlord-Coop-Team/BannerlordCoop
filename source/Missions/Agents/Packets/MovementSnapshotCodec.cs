@@ -54,7 +54,14 @@ internal sealed class MovementSnapshotCodec : IMovementSnapshotCodec
         // Skip scanning extras when the rider columns alone exceed the envelope limit.
         if (count > limit / RiderRowBytes) return null;
 
-        if (!SnapshotLayout.TryForRiders(agents, count, out var layout)) return null;
+        // An out-of-range value would wrap in the quantized columns, so the batch goes as protobuf instead.
+        for (int i = 0; i < count; i++)
+        {
+            if (!agents[i].FitsSnapshot()) return null;
+            if (agents[i].MountData != null && !agents[i].MountData.FitsSnapshot()) return null;
+        }
+
+        var layout = SnapshotLayout.ForRiders(agents, count);
         int packedBytes = layout.TotalBytes;
         if (packedBytes > limit) return null;
 
@@ -101,7 +108,12 @@ internal sealed class MovementSnapshotCodec : IMovementSnapshotCodec
         // Skip scanning extras when the fixed columns alone exceed the envelope limit.
         if (count > limit / AgentMountData.SnapshotBytes) return null;
 
-        if (!SnapshotLayout.TryForMounts(mounts, count, out var layout)) return null;
+        for (int i = 0; i < count; i++)
+        {
+            if (!mounts[i].FitsSnapshot()) return null;
+        }
+
+        var layout = SnapshotLayout.ForMounts(mounts, count);
         int packedBytes = layout.TotalBytes;
         if (packedBytes > limit) return null;
 
@@ -193,38 +205,28 @@ internal sealed class MovementSnapshotCodec : IMovementSnapshotCodec
             this.extraBytes = extraBytes;
         }
 
-        // Returns false when a snapshot is outside the quantized ranges, so the batch is sent as protobuf.
-        public static bool TryForRiders(AgentData[] agents, int count, out SnapshotLayout layout)
+        public static SnapshotLayout ForRiders(AgentData[] agents, int count)
         {
-            layout = default;
             int decks = 0;
             int mounts = 0;
             int extraBytes = 0;
             for (int i = 0; i < count; i++)
             {
                 AgentData agent = agents[i];
-                if (!agent.FitsSnapshot()) return false;
                 if (agent.HasDeckPose) decks++;
                 if (agent.MountData == null) continue;
-                if (!agent.MountData.FitsSnapshot()) return false;
                 mounts++;
                 extraBytes += agent.MountData.GetSnapshotExtraBytes();
             }
-            layout = new SnapshotLayout(count, decks, mounts, extraBytes);
-            return true;
+            return new SnapshotLayout(count, decks, mounts, extraBytes);
         }
 
-        public static bool TryForMounts(AgentMountData[] mounts, int count, out SnapshotLayout layout)
+        public static SnapshotLayout ForMounts(AgentMountData[] mounts, int count)
         {
-            layout = default;
             int extraBytes = 0;
             for (int i = 0; i < count; i++)
-            {
-                if (!mounts[i].FitsSnapshot()) return false;
                 extraBytes += mounts[i].GetSnapshotExtraBytes();
-            }
-            layout = new SnapshotLayout(agents: 0, decks: 0, mounts: count, extraBytes: extraBytes);
-            return true;
+            return new SnapshotLayout(agents: 0, decks: 0, mounts: count, extraBytes: extraBytes);
         }
 
         public static SnapshotLayout ForPackedRiders(byte[] packed, int count)

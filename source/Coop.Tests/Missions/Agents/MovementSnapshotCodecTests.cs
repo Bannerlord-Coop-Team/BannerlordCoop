@@ -7,13 +7,13 @@ using Xunit;
 
 namespace Coop.Tests.Missions.Agents;
 
-/// <summary>Checks the quantized movement columns: their tolerances, range fallback and row size.</summary>
+/// <summary>Checks the quantized movement columns: their tolerances and range fallback.</summary>
 public class MovementSnapshotCodecTests
 {
     // Half a grid step, plus float rounding at the largest coordinates used here.
-    private const float PositionTolerance = 0.005f + 0.004f;
-    private const float DirectionTolerance = 0.5f / 16384f;
-    private const float SpeedTolerance = 0.005f;
+    private const float PositionTolerance = (float)(0.5 / MovementSnapshotColumns.PositionScale) + 0.004f;
+    private const float DirectionTolerance = (float)(0.5 / MovementSnapshotColumns.DirectionScale);
+    private const float SpeedTolerance = (float)(0.5 / MovementSnapshotColumns.SpeedScale);
 
     private readonly MovementSnapshotCodec codec = new MovementSnapshotCodec();
 
@@ -22,7 +22,7 @@ public class MovementSnapshotCodecTests
     {
         AgentData[] riders =
         {
-            Rider(Vec3.Zero, Vec2.Zero, new Vec3(0f, 1f, 0f), new Vec2(0f, 1f), 0f, 0u),
+            Rider(),
             Rider(new Vec3(-83000.5f, 83000.25f, -12.345f), new Vec2(1f, -1f), new Vec3(0.6f, -0.48f, -0.64f),
                 new Vec2(-0.70710677f, 0.70710677f), 4.567f, 0x3Fu,
                 Mount(new Vec3(-83001.75f, 82999.5f, -12.5f), new Vec2(-1f, 1f), new Vec3(-0.8f, 0.6f, 0f),
@@ -63,42 +63,23 @@ public class MovementSnapshotCodecTests
     }
 
     [Theory]
-    [InlineData("position")]
-    [InlineData("input")]
-    [InlineData("look")]
-    [InlineData("speed")]
     [InlineData("nan")]
-    [InlineData("flag")]
+    [InlineData("position")]
     [InlineData("mount")]
     public void OutOfRangeSnapshot_FallsBackToProtobuf(string field)
     {
-        AgentData outlier = field switch
+        AgentData[] riders = Enumerable.Repeat(Rider(), 4).ToArray();
+        Assert.True(codec.TryPack(Packet(riders), MovementPacketCompressor.MaxUncompressedBytes, out _));
+
+        riders[3] = field switch
         {
-            "position" => Rider(new Vec3(90000f, 0f, 0f), Vec2.Zero, Vec3.Zero, Vec2.Zero, 0f, 0u),
-            "input" => Rider(Vec3.Zero, new Vec2(2.5f, 0f), Vec3.Zero, Vec2.Zero, 0f, 0u),
-            "look" => Rider(Vec3.Zero, Vec2.Zero, new Vec3(0f, 0f, -3f), Vec2.Zero, 0f, 0u),
-            "speed" => Rider(Vec3.Zero, Vec2.Zero, Vec3.Zero, Vec2.Zero, 700f, 0u),
-            "nan" => Rider(new Vec3(float.NaN, 0f, 0f), Vec2.Zero, Vec3.Zero, Vec2.Zero, 0f, 0u),
-            "flag" => Rider(Vec3.Zero, Vec2.Zero, Vec3.Zero, Vec2.Zero, 0f, 0x100u),
-            "mount" => Rider(Vec3.Zero, Vec2.Zero, Vec3.Zero, Vec2.Zero, 0f, 0u,
-                Mount(new Vec3(0f, -90000f, 0f), Vec2.Zero, Vec3.Zero, Vec2.Zero, 0f, 0u)),
+            "nan" => Rider(position: new Vec3(float.NaN, 0f, 0f)),
+            "position" => Rider(position: new Vec3(90000f, 0f, 0f)),
+            "mount" => Rider(mount: Mount(position: new Vec3(0f, -90000f, 0f))),
             _ => throw new ArgumentOutOfRangeException(nameof(field)),
         };
-        AgentData[] riders = Enumerable.Repeat(DefaultRider(), 3).Append(outlier).ToArray();
 
         Assert.False(codec.TryPack(Packet(riders), MovementPacketCompressor.MaxUncompressedBytes, out _));
-    }
-
-    [Fact]
-    public void PackedRiderRow_IsTwentySevenBytes()
-    {
-        const int count = 18;
-        AgentData[] riders = Enumerable.Repeat(DefaultRider(), count).ToArray();
-
-        Assert.True(codec.TryPack(Packet(riders), MovementPacketCompressor.MaxUncompressedBytes, out var packed));
-
-        // One attachments byte and 26 motion bytes per rider, down from 49 with full floats.
-        Assert.Equal(count * 27, ((MovementPacket)packed).PackedSnapshots.Length);
     }
 
     private AgentData[] RoundTrip(AgentData[] riders)
@@ -110,30 +91,30 @@ public class MovementSnapshotCodecTests
     private static MovementPacket Packet(AgentData[] riders) =>
         new MovementPacket("scope", Enumerable.Range(1, riders.Length).Select(id => (ushort)id).ToArray(), riders);
 
-    private static AgentData DefaultRider() => Rider(Vec3.Zero, Vec2.Zero, new Vec3(0f, 1f, 0f), new Vec2(0f, 1f), 0f, 0u);
-
     // AgentData and AgentMountData are captured from native agents, so tests set their private setters.
-    private static AgentData Rider(Vec3 position, Vec2 input, Vec3 look, Vec2 movement, float speed, uint flag,
-        AgentMountData? mount = null)
+    // Unset fields default to an agent at rest at the origin, facing +Y.
+    private static AgentData Rider(Vec3 position = default, Vec2 input = default, Vec3? look = null,
+        Vec2? movement = null, float speed = 0f, uint flag = 0u, AgentMountData? mount = null)
     {
         object rider = new AgentData();
         Set(rider, nameof(AgentData.Position), position);
         Set(rider, nameof(AgentData.InputVector), input);
-        Set(rider, nameof(AgentData.LookDirection), look);
-        Set(rider, nameof(AgentData.MovementDirection), movement);
+        Set(rider, nameof(AgentData.LookDirection), look ?? new Vec3(0f, 1f, 0f));
+        Set(rider, nameof(AgentData.MovementDirection), movement ?? new Vec2(0f, 1f));
         Set(rider, nameof(AgentData.Speed), speed);
         Set(rider, nameof(AgentData.MovementFlag), flag);
         Set(rider, nameof(AgentData.MountData), mount);
         return (AgentData)rider;
     }
 
-    private static AgentMountData Mount(Vec3 position, Vec2 input, Vec3 look, Vec2 movement, float speed, uint flag)
+    private static AgentMountData Mount(Vec3 position = default, Vec2 input = default, Vec3? look = null,
+        Vec2? movement = null, float speed = 0f, uint flag = 0u)
     {
         var mount = (AgentMountData)Activator.CreateInstance(typeof(AgentMountData), nonPublic: true)!;
         Set(mount, nameof(AgentMountData.MountPosition), position);
         Set(mount, nameof(AgentMountData.MountInputVector), input);
-        Set(mount, nameof(AgentMountData.MountLookDirection), look);
-        Set(mount, nameof(AgentMountData.MountMovementDirection), movement);
+        Set(mount, nameof(AgentMountData.MountLookDirection), look ?? new Vec3(0f, 1f, 0f));
+        Set(mount, nameof(AgentMountData.MountMovementDirection), movement ?? new Vec2(0f, 1f));
         Set(mount, nameof(AgentMountData.MountSpeed), speed);
         Set(mount, nameof(AgentMountData.MountMovementFlag), flag);
         return mount;

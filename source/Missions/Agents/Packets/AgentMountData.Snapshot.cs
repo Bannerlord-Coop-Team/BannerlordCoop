@@ -67,12 +67,8 @@ namespace Missions.Agents.Packets
             if (MountAction0IsSyntheticTurn) flags |= IsSyntheticTurn;
 
             columns.WriteByte(flags);
-            columns.WritePosition(MountPosition);
-            columns.WriteDirection(MountInputVector);
-            columns.WriteDirection(MountLookDirection);
-            columns.WriteDirection(MountMovementDirection);
-            columns.WriteSpeed(MountSpeed);
-            columns.WriteByte((byte)MountMovementFlag);
+            columns.WriteMotion(MountPosition, MountInputVector, MountLookDirection, MountMovementDirection,
+                MountSpeed, MountMovementFlag);
             columns.WriteUInt16(MountMovementId);
             columns.WriteInt32(MountAction0Index);
             columns.WriteUInt64(MountAction0Flag);
@@ -96,14 +92,15 @@ namespace Missions.Agents.Packets
             long? revision = null;
             if ((flags & HasRevision) != 0) revision = extras.ReadInt64();
 
+            var motion = columns.ReadMotion();
             return new AgentMountData
             {
-                MountPosition = columns.ReadPosition(),
-                MountInputVector = columns.ReadDirection2(),
-                MountLookDirection = columns.ReadDirection3(),
-                MountMovementDirection = columns.ReadDirection2(),
-                MountSpeed = columns.ReadSpeed(),
-                MountMovementFlag = columns.ReadByte(),
+                MountPosition = motion.Position,
+                MountInputVector = motion.Input,
+                MountLookDirection = motion.Look,
+                MountMovementDirection = motion.Movement,
+                MountSpeed = motion.Speed,
+                MountMovementFlag = motion.MovementFlag,
                 MountMovementId = columns.ReadUInt16(),
                 MountAction0Index = columns.ReadInt32(),
                 MountAction0Flag = columns.ReadUInt64(),

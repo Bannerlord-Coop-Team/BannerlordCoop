@@ -11,30 +11,28 @@ namespace Missions.Agents.Packets
 
         internal void WriteSnapshot(ref MovementSnapshotColumns columns)
         {
-            columns.WritePosition(Position);
-            columns.WriteDirection(InputVector);
-            columns.WriteDirection(LookDirection);
-            columns.WriteDirection(MovementDirection);
-            columns.WriteSpeed(Speed);
-            columns.WriteByte((byte)MovementFlag);
+            columns.WriteMotion(Position, InputVector, LookDirection, MovementDirection, Speed, MovementFlag);
         }
 
-        // Read each column in the order used by WriteSnapshot.
         internal static AgentData ReadSnapshot(
             ref MovementSnapshotColumns columns,
             (int ShipIndex, Vec3 Local) deck,
-            AgentMountData mount) => new AgentData
+            AgentMountData mount)
         {
-            Position = columns.ReadPosition(),
-            InputVector = columns.ReadDirection2(),
-            LookDirection = columns.ReadDirection3(),
-            MovementDirection = columns.ReadDirection2(),
-            Speed = columns.ReadSpeed(),
-            MovementFlag = columns.ReadByte(),
-            DeckShipIndex = deck.ShipIndex,
-            DeckLocal = deck.Local,
-            MountData = mount,
-        };
+            var motion = columns.ReadMotion();
+            return new AgentData
+            {
+                Position = motion.Position,
+                InputVector = motion.Input,
+                LookDirection = motion.Look,
+                MovementDirection = motion.Movement,
+                Speed = motion.Speed,
+                MovementFlag = motion.MovementFlag,
+                DeckShipIndex = deck.ShipIndex,
+                DeckLocal = deck.Local,
+                MountData = mount,
+            };
+        }
 
         internal const int DeckSnapshotBytes =
             sizeof(int) +                       // DeckShipIndex
