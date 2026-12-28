@@ -248,6 +248,29 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
     }
 
     [Fact]
+    public void LeaveSoldiersBehindAccept_LastBesiegerEscapesOutsideBattle_ReleasesBothSides()
+    {
+        var battle = CreateOutsideBattle();
+        var client = Clients.First();
+        var partyId = battle.DefenderPartyId;
+        SetMainParty(client, partyId);
+        RegisterAsPlayerParty("PlayerOne", SetMainHero(client), partyId);
+        TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
+        AddEncounterGameMenuBehavior(Server);
+
+        using var recorder = new LeftSoldiersBehindRecorder();
+        client.Call(InvokePatchedLeaveSoldiersBehindAccept, LeaveSoldiersBehindDisabledMethods);
+
+        Assert.Equal(new[] { true }, recorder.InMapEvent);
+        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>()).LeaveSiege);
+        foreach (var instance in Clients.Append(Server))
+        {
+            AssertPartyState(instance, partyId, expectMapEvent: false, expectCamp: false);
+            AssertPartyState(instance, battle.AttackerPartyId, expectMapEvent: false, expectCamp: false);
+        }
+    }
+
+    [Fact]
     public void RepeatedLeaveSoldiersBehind_SameMapEvent_SacrificesOnce()
     {
         var mapEvent = CreateServerMapEvent();

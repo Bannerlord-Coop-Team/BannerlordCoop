@@ -13,6 +13,7 @@ using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MapEvents;
@@ -23,6 +24,53 @@ public class MapEventLoadCleanerTests : MapEventTestBase
         AccessTools.FieldRefAccess<MapEvent, TroopUpgradeTracker?>("<TroopUpgradeTracker>k__BackingField");
 
     public MapEventLoadCleanerTests(ITestOutputHelper output) : base(output) { }
+
+    [Fact]
+    public void OnAfterLoad_EndsOnlyTheOutsideBattleThatLostItsSiege()
+    {
+        var stale = CreateOutsideBattle();
+        var live = CreateOutsideBattle();
+
+        Server.Call(() =>
+        {
+            var manager = Campaign.Current.MapEventManager;
+            var staleBattle = Server.GetRegisteredObject<MapEvent>(stale.MapEventId);
+            var liveBattle = Server.GetRegisteredObject<MapEvent>(live.MapEventId);
+            var attacker = Server.GetRegisteredObject<MobileParty>(stale.AttackerPartyId);
+            var defender = Server.GetRegisteredObject<MobileParty>(stale.DefenderPartyId);
+            var settlement = liveBattle.MapEventSettlement;
+
+            // The save kept the settlement and both sides, but lost the siege and the defending camp.
+            defender._besiegerCamp = null!;
+            staleBattle.MapEventSettlement.SiegeEvent = null!;
+            attacker.EventPositionAdder = new Vec2(1f, 1f);
+
+            // The save doesn't keep the component's link to its battle, the load restores it.
+            staleBattle.Component.MapEvent = null!;
+            liveBattle.Component.MapEvent = null!;
+
+            Assert.Contains(staleBattle, manager.MapEvents);
+            Assert.Equal(MapEventState.Wait, staleBattle.State);
+            Assert.Same(staleBattle, defender.MapEvent);
+            Assert.Same(staleBattle, attacker.MapEvent);
+
+            manager.OnAfterLoad();
+            Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents();
+
+            Assert.True(staleBattle.IsFinalized);
+            Assert.Empty(staleBattle.InvolvedParties);
+            Assert.Null(attacker.MapEventSide);
+            Assert.Null(defender.MapEventSide);
+            Assert.Equal(Vec2.Zero, attacker.EventPositionAdder);
+            Assert.Contains(liveBattle, manager.MapEvents);
+            Assert.Equal(MapEventState.Wait, liveBattle.State);
+            Assert.Same(liveBattle, liveBattle.Component.MapEvent);
+            Assert.Same(settlement, liveBattle.MapEventSettlement);
+            Assert.Same(liveBattle, liveBattle.DefenderSide.LeaderParty.MapEvent);
+        }, MapEventDisabledMethods
+            .Append(AccessTools.PropertyGetter(typeof(MBSaveLoad), nameof(MBSaveLoad.IsUpdatingGameVersion)))
+            .ToList());
+    }
 
     private IReadOnlyList<MethodBase> JoinDisabledMethods => MapEventDisabledMethods
         .Append(AccessTools.Method(typeof(CultureObject), nameof(CultureObject.HasFeat)))
