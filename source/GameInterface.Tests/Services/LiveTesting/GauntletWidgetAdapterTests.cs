@@ -12,6 +12,7 @@ using GameInterface.Services.LiveTesting;
 using Moq;
 using TaleWorlds.GauntletUI;
 using TaleWorlds.GauntletUI.BaseTypes;
+using TaleWorlds.MountAndBlade.GauntletUI.SceneNotification;
 using TaleWorlds.MountAndBlade.GauntletUI.Widgets;
 using TaleWorlds.MountAndBlade.GauntletUI.Widgets.Party;
 using TaleWorlds.MountAndBlade.GauntletUI.Widgets.Quest;
@@ -56,7 +57,7 @@ public class GauntletWidgetAdapterTests
         int clicks = 0;
         button.boolPropertyChanged += (_, name, value) => { if (name == "IsSelected") backingOption = (bool)value; };
         button.ClickEventHandlers.Add(_ => clicks++);
-        adapter.ActivateButton(button);
+        adapter.ActivateClick(button);
         Assert.True(button.IsSelected);
         Assert.True(backingOption);
         Assert.Equal(1, clicks);
@@ -74,7 +75,7 @@ public class GauntletWidgetAdapterTests
         context.Root.UpdatePosition();
         context._uiInputContext.SetMousePositionOverride(new Vector2(70, 80));
         button.ClickEventHandlers.Add(_ => throw new InvalidOperationException("native callback"));
-        Assert.Throws<InvalidOperationException>(() => adapter.ActivateButton(button));
+        Assert.Throws<InvalidOperationException>(() => adapter.ActivateClick(button));
         Assert.True(context._uiInputContext._isMousePositionOverridden);
         Assert.Equal(new Vector2(70, 80), context._uiInputContext.GetMousePosition());
         Assert.False(context.EventManager._mouseIsDown);
@@ -757,7 +758,7 @@ public class GauntletWidgetAdapterTests
         var button = new ButtonWidget(context);
         context.EventManager.Time = 2;
         button.EventFire += (_, name, _) => { if (name == "Click") context.EventManager.OnFinalize(); };
-        adapter.ActivateButton(button);
+        adapter.ActivateClick(button);
         Assert.Equal(2, button._lastClickTime);
         Assert.Null(context.EventManager._widgetContainers);
         Assert.Same(context, button.Context);
@@ -773,15 +774,15 @@ public class GauntletWidgetAdapterTests
         button.boolPropertyChanged += (_, name, _) => { if (name == "IsSelected") notifications.Add("selection"); };
         button.EventFire += (_, name, _) => notifications.Add(name);
         context.EventManager.Time = 2;
-        adapter.ActivateButton(button);
+        adapter.ActivateClick(button);
         context.EventManager.Time = 2.1f;
-        adapter.ActivateButton(button);
+        adapter.ActivateClick(button);
         Assert.Equal(new[] { "handler:False", "selection", "Click", "handler:True", "selection", "Click", "DoubleClick" }, notifications);
         var parent = new ListPanel(context);
         var radio = new ButtonWidget(context) { ButtonType = ButtonType.Radio };
         parent.AddChild(new ButtonWidget(context));
         parent.AddChild(radio);
-        adapter.ActivateButton(radio);
+        adapter.ActivateClick(radio);
         Assert.True(radio.IsSelected);
         Assert.Equal(1, parent.IntValue);
     }
@@ -808,6 +809,87 @@ public class GauntletWidgetAdapterTests
         ui.Act(snapshot.Snapshot, element.Reference, "click", null, null);
 
         Assert.Equal(1, clicks);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SceneClickRequiresTheInspectedNotificationAndClosesBeforeReset(bool scoped)
+    {
+        var context = Context();
+        var scene = new SceneWidget(context)
+        {
+            Size = new Vector2(400, 200),
+            TitleTextWidget = new TextWidget(context),
+            ClickToContinueTextWidget = new RichTextWidget(context) { IsEnabled = false },
+            AffirmativeButton = new ButtonWidget(context),
+            CancelButton = new ButtonWidget(context),
+            DescriptionParentWidget = new Widget(context),
+        };
+        scene.AddChild(scene.ClickToContinueTextWidget);
+        context.Root.AddChild(scene);
+        context.Root.UpdatePosition();
+        using var screen = new TestScreenScope(context);
+        var ui = new LiveTestUi(adapter);
+        var previous = GauntletSceneNotification.Current;
+        var notification = (GauntletSceneNotification)FormatterServices.GetUninitializedObject(typeof(GauntletSceneNotification));
+        notification.Layer = screen.Layer;
+
+        void ShowScene()
+        {
+            scene.Scene = new object();
+            // Run the widget's own continue-state setup without ticking a renderer.
+            scene.IsOkShown = true;
+            scene.IsOkShown = false;
+            scene.IsReady = true;
+        }
+
+        UiSnapshot Inspect() => ui.Inspect(null, 0, scoped ? ui.Discover().Layers.Single().Layer : null);
+        UiElement Target(UiSnapshot page) => page.Elements.Single(e => e.Widget.Native == scene);
+
+        try
+        {
+            GauntletSceneNotification.Current = notification;
+            ShowScene();
+            context.EventManager.Time = 1.99f;
+            notification._isActive = true;
+            var early = Inspect();
+            Assert.Empty(Target(early).Widget.Actions);
+            context.EventManager.Time = 2;
+            Assert.Equal("stale_reference", Assert.Throws<UiAutomationException>(() =>
+                ui.Act(early.Snapshot, Target(early).Reference, "click", null, null)).Code);
+
+            notification._isActive = false;
+            Assert.Empty(Target(Inspect()).Widget.Actions);
+            notification._isActive = true;
+            notification.Layer = null;
+            Assert.Empty(Target(Inspect()).Widget.Actions);
+            notification.Layer = screen.Layer;
+            var stale = Inspect();
+            Assert.Equal("click", Assert.Single(Target(stale).Widget.Actions));
+            ShowScene();
+            context.EventManager.Time = 4;
+            Assert.Equal("stale_reference", Assert.Throws<UiAutomationException>(() =>
+                ui.Act(stale.Snapshot, Target(stale).Reference, "click", null, null)).Code);
+
+            var ready = Inspect();
+            var events = new List<string>();
+            scene.EventFire += (_, name, _) =>
+            {
+                Assert.True(scene.IsReady);
+                events.Add(name);
+            };
+            ui.Act(ready.Snapshot, Target(ready).Reference, "click", null, null);
+            Assert.Equal(new[] { "Close" }, events);
+            Assert.False(scene.IsReady);
+            Assert.True(scene.DoNotAcceptEvents);
+            Assert.False(context._uiInputContext._isMousePositionOverridden);
+            Assert.Empty(Target(Inspect()).Widget.Actions);
+        }
+        finally
+        {
+            GauntletSceneNotification.Current = previous;
+        }
     }
 
     [Fact]
@@ -859,7 +941,7 @@ public class GauntletWidgetAdapterTests
         Assert.Empty(adapter.Read(scoped ? screen.Layer : null).Widgets.Single(w => w.Native == button).Actions);
         Assert.Equal("unsupported_action", Assert.Throws<UiAutomationException>(() =>
             adapter.Act(new UiWidget { Native = button, Layer = screen.Layer }, "click", null, null, scoped)).Code);
-        Assert.Equal("unsupported_action", Assert.Throws<UiAutomationException>(() => adapter.ActivateButton(button)).Code);
+        Assert.Equal("unsupported_action", Assert.Throws<UiAutomationException>(() => adapter.ActivateClick(button)).Code);
     }
 
     [Theory]
@@ -879,7 +961,7 @@ public class GauntletWidgetAdapterTests
         if (busy == "drag") context.EventManager.DraggedWidget = button;
         if (busy == "pressed") button.IsPressed = true;
         if (busy == "clickState") button._clickState = ButtonWidget.ButtonClickState.HandlingClick;
-        Assert.Equal("input_busy", Assert.Throws<UiAutomationException>(() => adapter.ActivateButton(button)).Code);
+        Assert.Equal("input_busy", Assert.Throws<UiAutomationException>(() => adapter.ActivateClick(button)).Code);
         Assert.Equal(0, clicks);
         Assert.Equal(busy == "mouse", context.EventManager._mouseIsDown);
         Assert.Equal(busy == "alternate", context.EventManager._mouseAlternateIsDown);
