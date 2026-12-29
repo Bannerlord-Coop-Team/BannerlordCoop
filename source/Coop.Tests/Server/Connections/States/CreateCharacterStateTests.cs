@@ -166,8 +166,12 @@ namespace Coop.Tests.Server.Connections.States
                 .Returns(registrationIds);
             Player registeredPlayer = null;
             playerManagerMock
-                .Setup(p => p.AddPlayer(It.IsAny<Player>()))
-                .Callback<Player>(player => registeredPlayer = player)
+                .Setup(p => p.AddPlayer(It.IsAny<Player>(), out It.Ref<bool>.IsAny))
+                .Callback((Player player, out bool duplicateControllerId) =>
+                {
+                    duplicateControllerId = false;
+                    registeredPlayer = player;
+                })
                 .Returns(true);
             playerManagerMock
                 .Setup(p => p.RemovePlayer(It.IsAny<Player>()))
@@ -284,8 +288,9 @@ namespace Coop.Tests.Server.Connections.States
             SetupUnpackedHero();
             var playerRegistryMock = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
             var rollbackMock = serverComponent.Container.Resolve<Mock<IPlayerCreationRollback>>();
+            bool duplicateControllerId = true;
             playerRegistryMock
-                .Setup(p => p.AddPlayer(It.IsAny<Player>()))
+                .Setup(p => p.AddPlayer(It.IsAny<Player>(), out duplicateControllerId))
                 .Returns(false);
             var currentState = connectionLogic.SetState<CreateCharacterState>();
 
@@ -354,13 +359,14 @@ namespace Coop.Tests.Server.Connections.States
             var manager = new PlayerManager(Mock.Of<Serilog.ILogger>(), Mock.Of<IObjectManager>(),
                 new ControllerIdProvider(), Mock.Of<IMessageBroker>());
             Player addedPlayer = null;
-            playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>())).Returns((Player player) =>
-            {
-                bool added = manager.AddPlayer(player);
-                addedPlayer = player;
-                playerPeer.Disconnect();
-                return added;
-            });
+            playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>(), out It.Ref<bool>.IsAny))
+                .Returns((Player player, out bool duplicateControllerId) =>
+                {
+                    bool added = manager.AddPlayer(player, out duplicateControllerId);
+                    addedPlayer = player;
+                    playerPeer.Disconnect();
+                    return added;
+                });
             playerRegistry.Setup(registry => registry.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()))
                 .Returns((Player player, NetPeer peer) => manager.TrySetPeer(player, peer));
             playerRegistry.Setup(registry => registry.RemovePlayer(It.IsAny<Player>()))
@@ -421,7 +427,7 @@ namespace Coop.Tests.Server.Connections.States
             // player once this state binds it
             Player boundPlayer = null;
             playerRegistryMock
-                .Setup(p => p.AddPlayer(It.IsAny<Player>()))
+                .Setup(p => p.AddPlayer(It.IsAny<Player>(), out It.Ref<bool>.IsAny))
                 .Returns(true);
             serverComponent.Container.Resolve<Mock<IAdvancedStartInterface>>()
                 .Setup(a => a.ApplySelections(It.IsAny<Hero>(), It.IsAny<AdvancedStartSelection[]>()))

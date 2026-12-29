@@ -338,6 +338,8 @@ Rejoin the campaign to continue. -->
     <string id="str_coop_connection_contacting_server" text="Sunucuyla iletişim kuruluyor..." /> <!-- Contacting the server... -->
     <string id="str_coop_connection_creating_remote_heroes" text="Uzak oyuncu kahramanları oluşturuluyor..." /> <!-- Creating remote player heroes... -->
     <string id="str_coop_connection_disconnected" text="Bağlantın Kesildi" /> <!-- You have been Disconnected -->
+    <string id="str_coop_connection_duplicate_controller_id" text="Bu sunucudaki başka bir oyuncunun hesap kimliği sizinkiyle aynı.&#xA;İkiniz de oyunu başlatmadan önce kendi platform hesabınızda oturum açın." /> <!-- Another player on this server has the same account ID as you.
+Both players should sign in to their own platform accounts before starting the game. -->
     <string id="str_coop_connection_entering_campaign" text="Sefere giriliyor..." /> <!-- Entering campaign... -->
     <string id="str_coop_connection_finishing_sync" text="Eşitleme tamamlanıyor..." /> <!-- Finishing synchronization... -->
     <string id="str_coop_connection_hosting_title" text="Coop Sunucusu Barındırılıyor" /> <!-- Hosting Coop Server -->
