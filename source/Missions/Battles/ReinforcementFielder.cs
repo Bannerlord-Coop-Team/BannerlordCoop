@@ -126,9 +126,9 @@ public class ReinforcementFielder : IReinforcementFielder
 
             if (session.IsLocalHost)
             {
-                // The host handles later additions through migration recovery.
-                if (!checkedReturningRevision.HasValue) QueueReturningReserve();
+                // Claim newly adopted parties first. A late army party may already be in the promotion snapshot.
                 TryQueueMigrationReserves();
+                if (pendingMigration == null) QueueReturningReserve();
             }
             else if (checkedReturningRevision.HasValue || replayedControllers.Contains(session.HostControllerId))
             {

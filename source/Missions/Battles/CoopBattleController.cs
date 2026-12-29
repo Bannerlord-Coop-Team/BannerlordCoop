@@ -560,7 +560,8 @@ public class CoopBattleController : CoopMissionController
 
         siegeEngineDeployment.MarkLocalDeploymentFinished();
 
-        Deployment.OnLocalDeploymentFinished(replicator.BroadcastOwnDeployedTroops);
+        if (Deployment.OnLocalDeploymentFinished(replicator.BroadcastOwnDeployedTroops))
+            supplyReporter.ReportSupplyProgress();
 
         ResultCommitter.ReportAcceptedResult();
         ConcludeFromAcceptedResult();

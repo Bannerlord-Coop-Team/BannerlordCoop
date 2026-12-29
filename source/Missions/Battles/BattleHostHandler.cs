@@ -468,7 +468,6 @@ internal class BattleHostHandler : IHandler
         if (DeferHealthGrant(mapEventId, requesterId, requester, includeEmptySides: true)) return;
         bool deferred = HandleControllerReturn(mapEventId, mapEvent, requesterId, requester,
             includeEmptySides: true);
-        RememberHostPeer(mapEventId, requesterId, requester);
         if (deferred || TryDeferToPendingReturn(mapEventId, requesterId, requester, includeEmptySides: true))
             return;
 
@@ -582,10 +581,6 @@ internal class BattleHostHandler : IHandler
                 && assignment.HostControllerId == requesterId;
             if (DeferHealthGrant(mapEventId, requesterId, requester, includeEmptySides)) return;
             bool deferred = HandleControllerReturn(mapEventId, mapEvent, requesterId, requester, includeEmptySides);
-
-            // The current host's adoption/sweep re-request also refreshes its live peer (a promoted host
-            // announces itself here after a migration).
-            RememberHostPeer(mapEventId, requesterId, requester);
 
             if (deferred || TryDeferToPendingReturn(mapEventId, requesterId, requester, includeEmptySides))
                 return;
@@ -748,7 +743,6 @@ internal class BattleHostHandler : IHandler
             if (!state.PresentControllers.Contains(grant.ReturnerControllerId)
                 || !playerManager.TryGetPeer(grant.ReturnerControllerId, out var peer)
                 || !ReferenceEquals(peer, grant.ReturnerPeer)) continue;
-            RememberHostPeer(mapEventId, grant.ReturnerControllerId, peer);
             if (!HandleControllerReturn(mapEventId, mapEvent, grant.ReturnerControllerId,
                 peer, grant.IncludeEmptySides)
                 && !TryDeferToPendingReturn(mapEventId, grant.ReturnerControllerId, peer, grant.IncludeEmptySides))
@@ -785,6 +779,8 @@ internal class BattleHostHandler : IHandler
     private void SendOwnedReserves(string mapEventId, MapEvent mapEvent, NetPeer requester, string requesterId, bool includeEmptySides)
     {
         if (requester == null || DeferHealthGrant(mapEventId, requesterId, requester, includeEmptySides)) return;
+        // A deferred return can grant host reserves before the promoted player requests them.
+        RememberHostPeer(mapEventId, requesterId, requester);
         SendSideReserves(requester, mapEventId, BuildOwnedReserves(mapEventId, mapEvent, requesterId, includeEmptySides));
     }
 
@@ -876,11 +872,9 @@ internal class BattleHostHandler : IHandler
         }
     }
 
-    /// <summary>[Server, game thread] Record the current host's live peer for this battle, from one of its
-    /// own requests. A non-host requester leaves the record untouched.</summary>
+    /// <summary>[Server, game thread] Record the current host's live peer when granting its reserves.</summary>
     private void RememberHostPeer(string mapEventId, string requesterId, NetPeer requester)
     {
-        if (requester == null) return;
         if (!hostRegistry.TryGet(mapEventId, out var assignment) || assignment.HostControllerId != requesterId)
             return;
 
@@ -1593,7 +1587,6 @@ internal class BattleHostHandler : IHandler
 
         var host = candidates[0];
         ElectHost(mapEventId, mapEvent, host.ControllerId);
-        RememberHostPeer(mapEventId, host.ControllerId, host.Peer);
         SendOwnedReserves(mapEventId, mapEvent, host.Peer, host.ControllerId, includeEmptySides: true);
         return true;
     }

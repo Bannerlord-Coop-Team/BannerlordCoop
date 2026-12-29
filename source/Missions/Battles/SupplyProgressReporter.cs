@@ -14,6 +14,9 @@ public interface ISupplyProgressReporter
 {
     /// <summary>[Game thread] Advance the report timer; reports at most once per interval.</summary>
     void Tick(float dt);
+
+    /// <summary>[Game thread] Report newly revealed troops without waiting for the next tick.</summary>
+    void ReportSupplyProgress();
 }
 
 /// <inheritdoc cref="ISupplyProgressReporter"/>
@@ -46,7 +49,7 @@ public class SupplyProgressReporter : ISupplyProgressReporter
     // [Owner, game thread] Report how far each of our suppliers has spawned so the server's ledger pointer
     // advances; a new owner is then resumed from it on disconnect/migration. Only owned parties have entries
     // (a non-owned side's supplier is empty), and we skip the send when nothing changed.
-    private void ReportSupplyProgress()
+    public void ReportSupplyProgress()
     {
         if (!session.HasInstance) return;
 

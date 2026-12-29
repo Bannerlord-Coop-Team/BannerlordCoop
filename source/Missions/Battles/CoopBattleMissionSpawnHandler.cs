@@ -313,7 +313,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
 
     // A refresh arrives one side at a time, and Revision stays 0 until both suppliers hold the same one, so a
     // half-arrived refresh is skipped. Each side keeps its initial quota only until its first spawn.
-    private void ReconcileRefreshedAllocation()
+    internal void ReconcileRefreshedAllocation()
     {
         var captured = ReadSizing();
         if (captured.Revision <= AppliedAllocationRevision || !captured.Sizing.HasValidBattleSize)
