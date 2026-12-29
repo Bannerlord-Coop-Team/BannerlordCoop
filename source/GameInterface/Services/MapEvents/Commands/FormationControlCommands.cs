@@ -42,7 +42,8 @@ internal class FormationControlCommands
 
             var agents = mission.Teams.Where(team => team.Side == mission.PlayerTeam.Side)
                 .SelectMany(team => team.ActiveAgents)
-                .Where(agent => agent.Character?.IsHero == true && agent.Character.StringId == args[0]).ToArray();
+                .Where(candidate => candidate.Character?.IsHero == true && candidate.Character.StringId == args[0]).ToArray();
+            // Null for a missing or ambiguous id, which leaves the hero unselectable.
             var agent = agents.Length == 1 ? agents[0] : null;
             var formations = order._allFormations.Where(item => item.HasFormation).ToArray();
             var hero = order._allHeroes.FirstOrDefault(item => item.Agent == agent);

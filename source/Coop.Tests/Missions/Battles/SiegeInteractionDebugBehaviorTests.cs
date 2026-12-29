@@ -995,9 +995,10 @@ public class SiegeInteractionDebugBehaviorTests
             },
             machines = new[] { new
             {
-                id = 142, type = "StonePile", IsDeactivated = false, IsDisabled = false,
-                gateState = (int?)null, stoneAmmo = 12, stoneItemId = "boulder",
-                hitPoints = (float?)null, ladderState = (int?)null, rangedState = (int?)null,
+                id = 142, type = "Mangonel", IsDeactivated = false, IsDisabled = false,
+                gateState = (int?)null, stoneAmmo = (int?)null, stoneItemId = (string?)null,
+                hitPoints = (float?)null, ladderState = (int?)null, ladderForkItemId = (string?)null,
+                rangedState = (int)RangedSiegeWeapon.WeaponState.LoadingAmmo, rangedStateName = "LoadingAmmo",
                 authority = new
                 {
                     available = true, machineId = 142, sessionId = "MapEvent_Created_1",
@@ -1007,18 +1008,23 @@ public class SiegeInteractionDebugBehaviorTests
                     localUser = true, localMover = true, contested = true, unusedSeconds = 1.25f,
                     releaseAfterSeconds = 2f, graceSeconds = 4f, claimRetrySeconds = 0.75f
                 },
+                manualReloadRequired = false, pilotPointIndex = 0,
                 ammoSupply = new
                 {
-                    weaponId = 1554, itemId = "mangonel_boulder", loadPointId = 1546, loadPointIndex = 2,
+                    weaponId = 142, itemId = "grapeshot_stack", remaining = 12, loadedItemId = "grapeshot_stack",
+                    hasLoader = true, loaderId = Guid.NewGuid().ToString("N"), pilotPointIndex = 0,
+                    loadPointId = 144, loadPointIndex = 1,
                     pickupPoints = Enumerable.Range(0, 64).Select(index => new
                     {
-                        pointId = 1556 + index, machineId = 1564, pointIndex = index, active = true, vacant = true
+                        pointId = 145 + index, weaponPointIndex = index + 2, machineId = 210,
+                        pointIndex = index, active = true, vacant = true
                     }).ToArray()
                 },
-                standingPoints = Enumerable.Range(0, 64).Select(index => new
+                // The pilot and loader precede the 64 pickup points on the weapon.
+                standingPoints = Enumerable.Range(0, 66).Select(index => new
                 {
-                    index, id = 141 + index, IsDeactivated = false, IsDisabledForPlayers = false,
-                    disabledForMainAgent = false, occupied = false, HasAIUser = false,
+                    index, id = 143 + index, IsDeactivated = false, IsDisabledForPlayers = false,
+                    disabledForMainAgent = false, occupied = index == 1, HasAIUser = index == 1,
                     vacantForPlayer = true, ownedByMainAgent = false, distanceSquared = 0f,
                     heightDifference = 0f, reachable = true, heightWithinReach = true,
                     x = 498.52f, y = 720.788f, z = 35.835f
@@ -1051,7 +1057,7 @@ public class SiegeInteractionDebugBehaviorTests
         Assert.Equal(8, dispatchSamples[0].GetProperty("stop").GetProperty("callers").GetArrayLength());
         Assert.All(dispatchSamples.EnumerateArray(), sample =>
             Assert.Equal(int.MaxValue, sample.GetProperty("stop").GetProperty("flags").GetInt32()));
-        Assert.Equal(64, result.GetProperty("structuredResult").GetProperty("machines")[0]
+        Assert.Equal(66, result.GetProperty("structuredResult").GetProperty("machines")[0]
             .GetProperty("standingPoints").GetArrayLength());
         var anonymousHit = result.GetProperty("structuredResult").GetProperty("focusDiagnostic")
             .GetProperty("rayProbe").GetProperty("focusAncestors")[0];
