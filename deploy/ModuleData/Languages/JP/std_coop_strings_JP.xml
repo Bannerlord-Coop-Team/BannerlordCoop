@@ -369,6 +369,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_registering_player_control" text="プレイヤーの操作を登録しています..." /> <!-- Registering player control... -->
     <string id="str_coop_connection_rejected" text="サーバーが接続を拒否しました。" /> <!-- The server rejected the connection. -->
     <string id="str_coop_connection_rejected_incorrect_password" text="サーバーのパスワードが正しくありません。" /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_rejected_server_full" text="サーバーは満員です。しばらくしてからもう一度お試しください。" /> <!-- The server is full. Try again later. -->
     <string id="str_coop_connection_retrying" text="サーバーへの接続を再試行しています..." /> <!-- Retrying connection to server... -->
     <string id="str_coop_connection_save_data_received" text="ホストのセーブデータを受信しました。" /> <!-- Host save data received. -->
     <string id="str_coop_connection_sending_character" text="キャラクターをホストに送信しています..." /> <!-- Sending your character to the host... -->

@@ -4,6 +4,7 @@ using Common.Messaging;
 using GameInterface.Policies;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.Players;
+using Helpers;
 using Serilog;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
@@ -61,6 +62,20 @@ public static class MobilePartyExtensions
     // A settlement capture removes the leader from the roster but leaves the party active.
     internal static bool IsAvailableForConversation(this MobileParty party) =>
         party.IsActive && party.LeaderHero is { IsPrisoner: false };
+
+    /// <summary>Whether a player's party at sea stays on water for this target.</summary>
+    internal static bool StaysOnWater(this MobileParty party, CampaignVec2 target) =>
+        party.IsCurrentlyAtSea &&
+        (party.IsMainParty || party.IsPlayerParty()) &&
+        NavigationHelper.IsPositionValidForNavigationType(target, MobileParty.NavigationType.Naval);
+
+#if DEBUG
+    /// <summary>Whether an active player or AI party of <paramref name="kingdom"/> has a hero leader and no army, attachments, map event, settlement or besieger camp.</summary>
+    internal static bool IsIdleAlliedLord(this MobileParty party, Kingdom kingdom) =>
+        party.IsActive && party.MapFaction == kingdom && party.LeaderHero != null &&
+        party.Army == null && party.AttachedTo == null && party.AttachedParties.Count == 0 &&
+        party.MapEvent == null && party.CurrentSettlement == null && party.BesiegerCamp == null;
+#endif
 
     /// <summary>Whether <paramref name="party"/> is inside a settlement whose besieger camp is led by <paramref name="besieger"/>.</summary>
     internal static bool IsBesiegedByCampLeader(this MobileParty party, MobileParty besieger)
