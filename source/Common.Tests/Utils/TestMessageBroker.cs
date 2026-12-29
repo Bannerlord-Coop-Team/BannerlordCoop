@@ -55,9 +55,10 @@ public class TestMessageBroker : MessageBroker
     {
         var delegates = _subscribers.ContainsKey(typeof(T)) ?
                         _subscribers[typeof(T)] : new List<WeakDelegate>();
-        if (!delegates.Contains(subscription))
+        var handler = WeakDelegate.Create(subscription);
+        if (!delegates.Contains(handler))
         {
-            delegates.Add(subscription);
+            delegates.Add(handler);
         }
         _subscribers[typeof(T)] = delegates;
     }

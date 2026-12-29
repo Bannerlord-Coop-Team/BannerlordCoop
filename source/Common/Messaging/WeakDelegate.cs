@@ -16,6 +16,7 @@ namespace Common.Messaging
 
         private WeakReference reference;
         private MethodInfo method;
+        // Set only by Create, for handlers it can bind. When null, Invoke calls the handler through reflection.
         private Action<object, object> invoke;
 
         public WeakDelegate(Delegate @delegate)
@@ -54,30 +55,32 @@ namespace Common.Messaging
         public T Invoke<T>(object[] parameters)
         {
             var obj = reference.Target;
-            return (T)(obj == null ? null : method.Invoke(obj, parameters));
+            object result = null;
+            if (obj != null) result = method.Invoke(obj, parameters);
+
+            return (T)result;
         }
 
         // DedicatedServer traces the single public non-generic Invoke for each subscriber.
-        public object Invoke(object payload)
+        public void Invoke(object payload)
         {
             var obj = reference.Target;
-            if (obj == null) return null;
+            if (obj == null) return;
 
             if (invoke != null)
             {
                 invoke(obj, payload);
-                return null;
+                return;
             }
 
             try
             {
-                return method.Invoke(obj, new[] { payload });
+                method.Invoke(obj, new[] { payload });
             }
             catch (TargetInvocationException ex) when (ex.InnerException != null)
             {
                 // Only reflection wraps the handler's exception. Keep its original stack for the broker log.
                 ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
-                throw;
             }
         }
 
