@@ -2,6 +2,7 @@
 using GameInterface.Registry.Auto;
 using GameInterface.Services.Locations;
 using HarmonyLib;
+using SandBox.Conversation.MissionLogics;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -92,6 +93,21 @@ internal class FamilyFeudPopulationPatch
     private static bool AllowConversation(Feud __instance)
         => !ModInformation.IsClient || !ContainerProvider.TryResolve<ILocationMissionCharacters>(out var characters) ||
             characters.Ready(__instance);
+}
+
+/// <summary>Village menu Talk starts once. Let the targeted notable's group finish admission first.</summary>
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
+[HarmonyPatch(typeof(MissionConversationLogic), nameof(MissionConversationLogic.OnMissionTick))]
+internal class FamilyFeudOpeningConversationPatch
+{
+    private static bool Prefix(MissionConversationLogic __instance)
+    {
+        if (__instance._conversationStarted || __instance._teleportNearCharacter?.HeroObject == null ||
+            __instance.ConversationAgent?.Character != __instance._teleportNearCharacter) return true;
+
+        return !ModInformation.IsClient || !ContainerProvider.TryResolve<ILocationMissionCharacters>(out var characters) ||
+            !characters.WaitingForGroup(__instance._teleportNearCharacter.HeroObject);
+    }
 }
 
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]

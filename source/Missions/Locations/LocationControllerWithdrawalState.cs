@@ -6,6 +6,8 @@ namespace Missions.Locations;
 /// <summary>Tracks withdrawn controllers and former NPC hosts for one location mission.</summary>
 public interface ILocationControllerWithdrawalState
 {
+    /// <summary>Discard buffered party joins on the game thread, including those of a former host.</summary>
+    event Action<string> Withdrawn;
     void MarkEntered(string controllerId);
     void MarkWithdrawn(string controllerId, bool wasHost);
     bool IsWithdrawn(string controllerId, out bool wasFormerHost);
@@ -20,6 +22,8 @@ public class LocationControllerWithdrawalState : ILocationControllerWithdrawalSt
     private readonly HashSet<string> withdrawnControllers = new HashSet<string>();
     private readonly HashSet<string> formerHostControllers = new HashSet<string>();
     private readonly HashSet<Guid> retainedFormerHostAgentIds = new HashSet<Guid>();
+
+    public event Action<string> Withdrawn;
 
     public void MarkEntered(string controllerId)
     {
@@ -36,6 +40,7 @@ public class LocationControllerWithdrawalState : ILocationControllerWithdrawalSt
             withdrawnControllers.Add(controllerId);
             if (wasHost) formerHostControllers.Add(controllerId);
         }
+        Withdrawn?.Invoke(controllerId);
     }
 
     public bool IsWithdrawn(string controllerId, out bool wasFormerHost)

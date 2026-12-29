@@ -21,7 +21,6 @@ using SandBox;
 using SandBox.Missions.MissionLogics;
 using Serilog;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.AgentOrigins;
@@ -44,7 +43,8 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     public ILocationFight Fight => fight;
     private readonly ILocationHostRegistry hostRegistry;
     private readonly ILocationOwnedAgentReplicator npcReplicator;
-    private readonly LocationPuppetSpawner npcPuppetSpawner;
+    private readonly ILocationPuppetSpawner npcPuppetSpawner;
+    private readonly ILocationControllerWithdrawalState withdrawalState;
     private readonly ILocationPopulationDirector populationDirector;
     private readonly ILocationAuthorityMigrator authorityMigrator;
     private readonly ILocationPartyAgentMap partyAgentMap;
@@ -101,6 +101,8 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         this.partyPuppetRegistrar = partyPuppetRegistrar;
         this.missionCharacters = missionCharacters;
         this.authorityState = authorityState;
+        this.withdrawalState = withdrawalState;
+        withdrawalState.Withdrawn += DiscardPendingJoins;
 
         // Composition-root style (mirrors CoopBattleController): the per-mission session and NPC
         // binding map are SHARED state, so the components are constructed here around single
@@ -132,6 +134,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     {
         Cleanup(
             () => messageBroker.Unsubscribe<PlayerEnteredLocation>(Handle_PlayerEnteredLocation),
+            () => withdrawalState.Withdrawn -= DiscardPendingJoins,
             fight.Dispose,
             npcReplicator.Dispose,
             npcPuppetSpawner.Dispose,
@@ -204,8 +207,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             || mission.CurrentState == Mission.State.Over;
     }
 
-    // Read on the network thread (HandleJoinInfo gate) and written on the main thread
-    // (TryRegisterLocalPartyAgents), so volatile to ensure the gate sees the flip promptly.
+    // Network callers use this to avoid blocking during loading. The game thread decides when to spawn.
     private volatile bool _localAgentRegistered;
     private bool _instanceRequested;
     private bool _spawningOwnedCompanions;
@@ -217,8 +219,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     // agent) — notably on a rejoin, where the kept-alive socket reconnects and delivers the peer's
     // join info almost immediately. Spawning a remote agent into a not-yet-initialized mission corrupts
     // team setup, so buffer early join info and drain it once we are ready (see TryRegisterLocalPartyAgents).
-    private readonly ConcurrentQueue<(NetPeer peer, NetworkMissionJoinInfo info)> _pendingJoinInfos
-        = new ConcurrentQueue<(NetPeer, NetworkMissionJoinInfo)>();
+    private readonly List<NetworkMissionJoinInfo> pendingJoinInfos = new();
 
     public override void OnRenderingStarted()
     {
@@ -440,14 +441,13 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         TryDespawnOwnedCompanion(agent, LocationDespawnReason.Removed);
     }
 
+    private void DiscardPendingJoins(string controllerId)
+        => pendingJoinInfos.RemoveAll(join => join.ControllerId == controllerId);
+
     private void DrainPendingJoinInfos()
     {
-        if (_localAgentRegistered == false) return;
-
-        while (_pendingJoinInfos.TryDequeue(out var pending))
-        {
-            ProcessJoinInfo(pending.peer, pending.info);
-        }
+        foreach (var join in pendingJoinInfos) ProcessJoinInfo(join);
+        pendingJoinInfos.Clear();
     }
 
     // The interior mission was opened locally. This controller is attached to the mission by the
@@ -564,21 +564,16 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
 
     protected override void HandleJoinInfo(NetPeer netPeer, NetworkMissionJoinInfo joinInfo)
     {
-        // Spawning needs the interior mission fully set up (player agent + teams). On a rejoin the join
-        // info beats the mission setup, so buffer it and drain once we are ready (TryRegisterLocalPartyAgents).
-        // Re-check readiness after enqueuing to close the race with the main thread flipping it.
-        if (_localAgentRegistered == false)
+        // Queue and discard on the same game-thread FIFO as departure and re-entry. Do not block loading.
+        GameThread.RunSafe(() =>
         {
-            _pendingJoinInfos.Enqueue((netPeer, joinInfo));
-            Logger.Information("[LocationSync] Mission not ready — buffered join info for {ControllerId}", joinInfo.ControllerId);
-            DrainPendingJoinInfos();
-            return;
-        }
-
-        ProcessJoinInfo(netPeer, joinInfo);
+            if (withdrawalState.IsWithdrawn(joinInfo.ControllerId, out _)) return;
+            if (_localAgentRegistered) ProcessJoinInfo(joinInfo);
+            else pendingJoinInfos.Add(joinInfo);
+        }, blocking: _localAgentRegistered, context: nameof(HandleJoinInfo));
     }
 
-    private void ProcessJoinInfo(NetPeer netPeer, NetworkMissionJoinInfo joinInfo)
+    private void ProcessJoinInfo(NetworkMissionJoinInfo joinInfo)
     {
         foreach (var agentData in joinInfo.AiAgentData ?? Array.Empty<CoopAgentSpawnData>())
         {
@@ -609,6 +604,8 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
 
     private void ProcessAgentOnGameThread(string controllerId, CoopAgentSpawnData agentData)
     {
+        // Only a former host's population survives. Its party and scripted visitors leave together.
+        if (withdrawalState.IsWithdrawn(controllerId, out _)) return;
         var agentRegistry = coopMissionComponent.AgentRegistry;
 
         // Dedupe across all peers: NAT punch can yield more than one connection to the same remote

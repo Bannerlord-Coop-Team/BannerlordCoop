@@ -19,6 +19,7 @@ public interface ILocationMissionCharacters
     bool TryCapture(Location location, LocationCharacter entry);
     bool IsSpawning(LocationCharacter entry);
     bool Ready(object owner);
+    bool WaitingForGroup(Hero target);
     void Reply(Guid requestId, bool approved);
     void Tick(Action<Guid, string[]> request, Action<Agent> register, Action<Agent> remove);
     void Clear();
@@ -94,6 +95,9 @@ internal sealed class LocationMissionCharacters : ILocationMissionCharacters
 
     public bool Ready(object owner) => placements.Any(p => p.Owner == owner &&
         p.Location == CampaignMission.Current?.Location && p.Agents.Count == p.Entries.Count);
+
+    public bool WaitingForGroup(Hero target) => target != null && placements.Any(p => p.Near == target &&
+        p.Location == CampaignMission.Current?.Location && p.Agents.Count == 0);
 
     public void Reply(Guid requestId, bool approved)
     {
@@ -190,6 +194,7 @@ internal sealed class LocationMissionCharacters : ILocationMissionCharacters
         foreach (var entry in group.Entries) group.Location._characterList?.Remove(entry);
         foreach (var agent in group.Agents)
         {
+            if (agent._isDeleted) continue;
             conversations.EndConversationWithAgent(agent);
             remove(agent);
             if (agent.IsActive()) agent.FadeOut(false, false);

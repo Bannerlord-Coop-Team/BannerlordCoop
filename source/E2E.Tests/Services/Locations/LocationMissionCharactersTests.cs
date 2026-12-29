@@ -39,15 +39,21 @@ public class LocationMissionCharactersTests : SettlementTestEnvironment
             guest.Resolve<IMessageBroker>().Subscribe<NetworkLocationCharacters>(p => replies.Add(p.What));
         });
 
+        Guid pending = Guid.Empty;
         guest.Call(() =>
         {
             var service = guest.Resolve<ILocationMissionCharacters>();
             // Deliver approval separately so this test stops before native scene-point selection.
-            Guid pending = Guid.Empty;
             service.Tick((id, ids) => { pending = id; requests.Add(ids); }, _ => { }, _ => { });
             var ids = Assert.Single(requests);
             Assert.Equal(new[] { template, template }, ids);
             guest.Resolve<INetwork>().SendAll(new NetworkLocationCharacters(instance, pending, ids));
+        });
+
+        // The mock network flushes the request when the sending call returns.
+        guest.Call(() =>
+        {
+            var service = guest.Resolve<ILocationMissionCharacters>();
             Assert.True(Assert.Single(replies).Approved);
             service.Clear();
             service.Reply(pending, true);
