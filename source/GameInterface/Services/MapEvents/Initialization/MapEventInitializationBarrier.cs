@@ -6,6 +6,7 @@ using Common.Network.Coalescing;
 using Common.Util;
 using GameInterface.Services.GuantletMapEventVisuals;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.SiegeEvents;
@@ -15,7 +16,6 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
@@ -33,7 +33,6 @@ public interface IMapEventInitializationBarrier : IGameAbstraction
 {
     bool IsPending(MapEvent mapEvent);
     bool IsCommitted(MapEvent mapEvent);
-    void MarkPrivateBattle(MapEvent mapEvent);
     bool IsPrivateBattle(MapEvent mapEvent);
     bool TryGetPublicBattle(string id, out MapEvent mapEvent);
     bool IsPartyPending(PartyBase party);
@@ -63,8 +62,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
     private readonly ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer;
     private readonly IPlayerEncounterCleanup playerEncounterCleanup;
     private readonly Dictionary<MapEvent, State> states = new Dictionary<MapEvent, State>();
-    // Private missions still own their encounter after DestroyGraph removes the initialization state.
-    private readonly ConditionalWeakTable<MapEvent, object> privateBattles = new();
+    private readonly IScriptedBattleTracker scriptedBattles;
     private HashSet<PartyBase> pendingParties = new HashSet<PartyBase>();
     private DeferredEncounterCleanup deferredEncounterCleanup;
     private bool disposed;
@@ -75,11 +73,13 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         IObjectManager objectManager,
         ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer,
         IPlayerEncounterCleanup playerEncounterCleanup,
+        IScriptedBattleTracker scriptedBattles,
         ISendCoalescer coalescer = null)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.coalescer = coalescer;
+        this.scriptedBattles = scriptedBattles;
         this.objectManager = objectManager;
         this.siegeEventGraphSynchronizer = siegeEventGraphSynchronizer;
         this.playerEncounterCleanup = playerEncounterCleanup;
@@ -106,9 +106,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
     public bool IsCommitted(MapEvent mapEvent) =>
         mapEvent != null && states.TryGetValue(mapEvent, out var state) && state.Committed;
 
-    public void MarkPrivateBattle(MapEvent mapEvent) => privateBattles.GetOrCreateValue(mapEvent);
-
-    public bool IsPrivateBattle(MapEvent mapEvent) => mapEvent != null && privateBattles.TryGetValue(mapEvent, out _);
+    public bool IsPrivateBattle(MapEvent mapEvent) => scriptedBattles.Contains(mapEvent);
 
     public bool TryGetPublicBattle(string id, out MapEvent mapEvent) =>
         objectManager.TryGetObjectWithLogging(id, out mapEvent) && !IsPrivateBattle(mapEvent);
@@ -249,7 +247,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         GameThread.RunSafe(() =>
         {
             if (!objectManager.TryGetObjectWithLogging<MapEvent>(message.MapEventHandle, out var mapEvent)) return;
-            if (message.IsPrivateBattle) MarkPrivateBattle(mapEvent);
+            if (message.IsPrivateBattle) scriptedBattles.Mark(mapEvent);
             if (message.IsTerminal)
             {
                 FinishClient(mapEvent, abort: true);

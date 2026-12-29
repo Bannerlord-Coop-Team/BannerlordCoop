@@ -10,6 +10,7 @@ using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
 using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
 using MathF = TaleWorlds.Library.MathF;
@@ -53,11 +54,19 @@ internal class MapEventPartyPatches
 
     [HarmonyPatch(nameof(MapEventParty.OnTroopRouted))]
     [HarmonyPrefix]
-    private static bool PrefixOnTroopRouted()
+    private static bool PrefixOnTroopRouted(MapEventParty __instance, UniqueTroopDescriptor troopSeed)
     {
-        // Routed troops are reported from inside the mission and applied through the synchronization path.
-        // Allow server or explicitly synchronized calls, skip locally generated MapEventParty calls on clients.
-        return ShouldRunTroopStateUpdate(CallOriginalPolicy.IsOriginalAllowed(), ModInformation.IsServer);
+        if (ShouldRunTroopStateUpdate(CallOriginalPolicy.IsOriginalAllowed(), ModInformation.IsServer)) return true;
+        if (!ShouldUseClientTroopStateFallback(BattleSpawnConfig.Enabled, BattleSpawnGate.IsCoopBattleActive)) return false;
+
+        // Ordinary co-op missions already send routs through AgentRoutReporter. Only the owner of a
+        // private mission reports here. MapEventSide skips this call for an ordered retreat.
+        var battle = __instance.Party?.MapEvent;
+        if (!battle.IsPrivateBattle() || battle.AttackerSide.LeaderParty != MobileParty.MainParty?.Party) return false;
+
+        __instance._roster.OnTroopRouted(troopSeed);
+        MessageBroker.Instance.Publish(__instance, new OnTroopRoutedAttempted(__instance, troopSeed.UniqueSeed));
+        return false;
     }
 
     [HarmonyPatch(nameof(MapEventParty.OnTroopScoreHit))]

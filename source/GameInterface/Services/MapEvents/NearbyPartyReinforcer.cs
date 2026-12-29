@@ -1,4 +1,5 @@
 ﻿using GameInterface.Services.MapEvents.Patches;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.MobileParties.Extensions;
 using System;
 using System.Collections.Generic;
@@ -33,6 +34,9 @@ internal sealed class NearbyPartyReinforcer : INearbyPartyReinforcer
     private readonly Dictionary<MapEvent, FollowUpScanState> followUpScans = new();
     private readonly List<MapEvent> completedFollowUpScans = new();
     private long nextFollowUpScanAtTicks = long.MaxValue;
+    private readonly IScriptedBattleTracker scriptedBattles;
+
+    public NearbyPartyReinforcer(IScriptedBattleTracker scriptedBattles) => this.scriptedBattles = scriptedBattles;
 
     public void Reinforce(MapEvent mapEvent)
     {
@@ -216,8 +220,9 @@ internal sealed class NearbyPartyReinforcer : INearbyPartyReinforcer
         nextFollowUpScanAtTicks = Math.Min(nextFollowUpScanAtTicks, state.NextScanAtTicks);
     }
 
-    internal static bool CanReinforce(MapEvent mapEvent)
+    private bool CanReinforce(MapEvent mapEvent)
     {
+        if (scriptedBattles.Contains(mapEvent)) return false;
         if (mapEvent == null || mapEvent.IsFinalized || mapEvent.BattleState != BattleState.None)
             return false;
 

@@ -57,7 +57,10 @@ internal class MapEventSidePatches
             var mobileParty = party?.MobileParty;
             var closedToAi = mobileParty != null && !mobileParty.IsPlayerParty() &&
                 mobileParty.AttachedTo?.MapEventSide != __instance && InteractionPatches.IsClosedToAiJoins(__instance.MapEvent);
-            if ((__instance.MapEvent.IsPrivateBattle() || closedToAi) &&
+            // A scripted battle is marked before Initialize adds its two leaders.
+            var privateBattle = __instance.MapEvent.IsPrivateBattle() &&
+                !(party == __instance.LeaderParty && InteractionPatches.IsInitializingBattle(__instance.MapEvent));
+            if ((privateBattle || closedToAi) &&
                 !(ContainerProvider.TryResolve<IScriptedPartyJoinScope>(out var joins) && joins.IsJoining(party)))
             {
                 RaidAiInterventionSuppression.BlockJoin(__instance, party);

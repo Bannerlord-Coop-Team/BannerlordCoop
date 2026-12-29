@@ -1,5 +1,4 @@
-﻿using GameInterface.Services.Issues.Framework.Finalization;
-using GameInterface.Services.Issues.Quests.RivalGangMovingIn;
+﻿using GameInterface.Services.Issues.Quests.RivalGangMovingIn;
 using GameInterface.Services.Issues.Quests.RivalGangMovingIn.Messages;
 using HarmonyLib;
 using ProtoBuf;
@@ -12,7 +11,6 @@ using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
 using Xunit;
-using Branch = GameInterface.Services.Issues.Quests.RivalGangMovingIn.RivalGangMovingInBranch;
 using Issue = SandBox.Issues.RivalGangMovingInIssueBehavior.RivalGangMovingInIssue;
 using Quest = SandBox.Issues.RivalGangMovingInIssueBehavior.RivalGangMovingInIssueQuest;
 
@@ -73,7 +71,7 @@ public class RivalGangMovingInTests
             if (!fighter.IsWounded) ready.Add((fighter, owner, 0f));
         }
 
-        RivalGangEncounterHandler.SelectFighters(ready, owner, player);
+        RivalGangMission.SelectFighters(ready, owner, player);
 
         var spawn = ready.Take(25).ToList();
         Assert.Equal(new[] { 1, 26, 27, 28, 29, 30 },
@@ -92,33 +90,6 @@ public class RivalGangMovingInTests
 
     private static FlattenedTroopRosterElement Fighter(CharacterObject troop, int seed) =>
         new(troop, uniqueNo: new UniqueTroopDescriptor(seed));
-
-    [Fact]
-    public void RoutPreservesThePartyAndExactTroopSeed()
-    {
-        var received = RoundTrip(new RequestRivalGangRout("owner-party", 16833529));
-
-        Assert.Equal("owner-party", received.MapEventPartyId);
-        Assert.Equal(16833529, received.TroopSeed);
-    }
-
-    [Theory]
-    [InlineData((byte)Branch.LoyalVictory, BattleState.AttackerVictory, false)]
-    [InlineData((byte)Branch.LoyalDefeat, BattleState.DefenderVictory, false)]
-    [InlineData((byte)Branch.LoyalRetreat, BattleState.None, false)]
-    [InlineData((byte)Branch.BetrayalVictory, BattleState.AttackerVictory, true)]
-    [InlineData((byte)Branch.BetrayalDefeat, BattleState.DefenderVictory, true)]
-    [InlineData((byte)Branch.BetrayalRetreat, BattleState.None, true)]
-    public void ServerReadsTheOwnersResultAndSideFromTheSameRequest(byte proof, BattleState state, bool betrayed)
-    {
-        var received = RoundTrip(new RequestQuestBranch("giver", "generation", proof));
-
-        var result = RivalGangMovingInFinalizationProofStrategy.FightResult((Branch)received.Proof);
-
-        Assert.Equal("generation", received.IssueId);
-        Assert.True(result.HasValue);
-        Assert.Equal((state, betrayed), result.Value);
-    }
 
     private static Issue WithDeadlines(long preparation, long timeout)
     {

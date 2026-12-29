@@ -219,6 +219,7 @@ internal class AlleyManagementHandler : IHandler
             var displacedOwner = alley.Owner;
             alley.SetOwner(owner);
             ApplyAcquisitionRelationPenalties(owner, displacedOwner, alley.Settlement);
+            if (displacedOwner != null) messageBroker.Publish(this, new AlleyGangAttacked(owner, displacedOwner));
             foreach (var troop in troops)
                 party.MemberRoster.AddToCounts(troop.character, -troop.number, false, -troop.wounded);
             sessionInterface.SetManagementData(data.AlleyId, data.OverseerId, garrison);
@@ -321,6 +322,7 @@ internal class AlleyManagementHandler : IHandler
             }
 
             ApplyClearRelationChanges(clearer, alley);
+            if (alley.Owner != null) messageBroker.Publish(this, new AlleyGangAttacked(clearer, alley.Owner));
             ClearAttacksFromAlley(alley, data.AlleyId);
             alley.SetOwner(null);
         });

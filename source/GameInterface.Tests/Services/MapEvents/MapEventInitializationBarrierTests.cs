@@ -4,6 +4,7 @@ using Common.Network;
 using Common.Network.Coalescing;
 using Common.Util;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.SiegeEvents;
@@ -166,6 +167,7 @@ public class MapEventInitializationBarrierTests
             objectManager.Object,
             new StubSiegeEventGraphSynchronizer(),
             new StubPlayerEncounterCleanup(),
+            new ScriptedBattleTracker(),
             new SendCoalescer());
     }
 

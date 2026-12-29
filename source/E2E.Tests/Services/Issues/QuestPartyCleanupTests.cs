@@ -58,7 +58,7 @@ public class QuestPartyCleanupTests : MapEventTestBase
             quest._rivalGangLeaderParty.MemberRoster.AddToCounts(rival.CharacterObject, 1);
             quest._allyGangLeaderParty.MemberRoster.AddToCounts(ally.CharacterObject, 1);
             var service = Assert.IsType<RivalGangBattleService>(Server.Resolve<IRivalGangBattleService>());
-            service.TrackFight(quest, owner, owner.PartyBelongedTo);
+            service.TrackFight(quest, owner, owner.PartyBelongedTo, battle: null);
 
             DestroyPartyAction.Apply(null, quest._rivalGangLeaderParty);
             Assert.False(quest._rivalGangLeaderParty.IsActive);

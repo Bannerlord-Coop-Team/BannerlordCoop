@@ -4,6 +4,7 @@ using Common.Util;
 using GameInterface.Configuration;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -422,7 +423,7 @@ public sealed class NearbyPartyReinforcerTests : IDisposable
     }
 
     private static NearbyPartyReinforcer CreateReinforcer()
-        => new NearbyPartyReinforcer();
+        => new NearbyPartyReinforcer(new ScriptedBattleTracker());
 
     private MapEvent CreatePlayerBattle(MobileParty playerParty, MobileParty enemyParty)
     {

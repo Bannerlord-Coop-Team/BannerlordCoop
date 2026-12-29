@@ -1,12 +1,10 @@
 ﻿using Common;
-using GameInterface.Services.Alleys.Handlers;
 using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Issues;
-using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Siege;
 using Behavior = SandBox.Issues.RivalGangMovingInIssueBehavior;
 using Issue = SandBox.Issues.RivalGangMovingInIssueBehavior.RivalGangMovingInIssue;
@@ -70,26 +68,6 @@ internal static class RivalGangWorldPatches
         result = canDie;
     }
 
-    // Both hooks run after the alley handler accepts the request, while the original gang is still known.
-    [HarmonyPatch(typeof(AlleyManagementHandler), "ApplyAcquisitionRelationPenalties")]
-    [HarmonyPostfix]
-    private static void Occupied(Hero owner, Hero displacedOwner) => Attacked(owner, displacedOwner);
-
-    [HarmonyPatch(typeof(AlleyManagementHandler), "ApplyClearRelationChanges")]
-    [HarmonyPostfix]
-    private static void Cleared(Hero clearer, Alley alley) => Attacked(clearer, alley.Owner);
-
-    private static void Attacked(Hero player, Hero gangLeader)
-    {
-        if (gangLeader == null || !ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher)) return;
-        dispatcher.RunAsOwner<Quest>(player, quest =>
-        {
-            if (quest._isReadyToBeFinalized) return;
-            if (gangLeader == quest._rivalGangLeader) quest.OnPlayerAttackedRivalGangAlley();
-            else if (gangLeader == quest.QuestGiver) quest.OnPlayerAttackedQuestGiverAlley();
-        });
-    }
-
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnTimedOut))]
     [HarmonyPrefix]
     private static bool Timeout(Quest __instance)
@@ -106,7 +84,7 @@ internal static class RivalGangWorldPatches
     {
         if (ModInformation.IsClient)
         {
-            if (ContainerProvider.TryResolve<RivalGangEncounterHandler>(out var handler)) handler.Cancel(__instance);
+            if (ContainerProvider.TryResolve<IRivalGangMission>(out var mission)) mission.Cancel(__instance);
             return false;
         }
 

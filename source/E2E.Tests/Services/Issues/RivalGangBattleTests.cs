@@ -123,7 +123,7 @@ public class RivalGangBattleTests : MapEventTestBase
             quest._allyGangLeaderParty = Server.GetRegisteredObject<MobileParty>(allyId);
             quest._rivalGangLeaderParty = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
             var service = Assert.IsType<RivalGangBattleService>(Server.Resolve<IRivalGangBattleService>());
-            service.TrackFight(quest, Server.GetRegisteredObject<Hero>(heroId), party);
+            service.TrackFight(quest, Server.GetRegisteredObject<Hero>(heroId), party, party.MapEvent);
             Campaign.Current.MapEventManager.OnMapEventCreated(party.MapEvent);
         }, MapEventDisabledMethods);
         return (battle, quest);
