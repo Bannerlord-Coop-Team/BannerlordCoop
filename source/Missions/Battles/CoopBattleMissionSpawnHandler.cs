@@ -388,8 +388,14 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     internal void PrepareReturningReserve(BattleSideEnum side)
     {
         var team = BattleTeams.Resolve(side);
-        if (_missionAgentSpawnLogic.DeploymentPlan is DefaultMissionDeploymentPlan plan && !plan.IsReinforcementPlanMade(team))
-            _missionAgentSpawnLogic.MakeTeamPlans(team, Array.Empty<MissionFormationSpawnData>());
+        if (_missionAgentSpawnLogic.DeploymentPlan is not DefaultMissionDeploymentPlan plan || plan.IsReinforcementPlanMade(team))
+            return;
+
+        // Make the missing initial plan without notifying deployment views that have already been removed.
+        if (!plan.IsPlanMade(team, out _))
+            plan.MakeDeploymentPlanAux(team);
+
+        _missionAgentSpawnLogic.MakeTeamPlans(team, Array.Empty<MissionFormationSpawnData>());
     }
 
     internal void ReconcileReturningReserve(BattleSideEnum side)
