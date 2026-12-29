@@ -5,6 +5,7 @@ using Common.Network;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Hosting;
+using GameInterface.Services.Locations.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using LiteNetLib;
@@ -12,7 +13,9 @@ using Missions.Messages;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.CampaignSystem.Settlements;
 
 namespace Missions.Locations;
@@ -45,6 +48,7 @@ internal class LocationHostHandler : IHandler
     private readonly IPlayerManager playerManager;
     private readonly ILocationHostRegistry hostRegistry;
     private readonly IControllerIdProvider controllerIdProvider;
+    private readonly ILocationMissionCharacters missionCharacters;
 
     // [Server] Highest host epoch ever issued per location instance (SR-016), retained across assignment
     // removal: clients keep their last assignment when an instance empties (only the server's entry is
@@ -59,7 +63,8 @@ internal class LocationHostHandler : IHandler
         IObjectManager objectManager,
         IPlayerManager playerManager,
         ILocationHostRegistry hostRegistry,
-        IControllerIdProvider controllerIdProvider)
+        IControllerIdProvider controllerIdProvider,
+        ILocationMissionCharacters missionCharacters)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -67,7 +72,9 @@ internal class LocationHostHandler : IHandler
         this.playerManager = playerManager;
         this.hostRegistry = hostRegistry;
         this.controllerIdProvider = controllerIdProvider;
+        this.missionCharacters = missionCharacters;
 
+        messageBroker.Subscribe<PlayerLeftLocation>(Handle_PlayerLeftLocation);
         messageBroker.Subscribe<LocationMissionReady>(Handle_LocationMissionReady);
         messageBroker.Subscribe<NetworkRequestLocationHost>(Handle_NetworkRequestLocationHost);
         messageBroker.Subscribe<NetworkLocationHostAssigned>(Handle_NetworkLocationHostAssigned);
@@ -76,11 +83,14 @@ internal class LocationHostHandler : IHandler
 
     public void Dispose()
     {
+        messageBroker.Unsubscribe<PlayerLeftLocation>(Handle_PlayerLeftLocation);
         messageBroker.Unsubscribe<LocationMissionReady>(Handle_LocationMissionReady);
         messageBroker.Unsubscribe<NetworkRequestLocationHost>(Handle_NetworkRequestLocationHost);
         messageBroker.Unsubscribe<NetworkLocationHostAssigned>(Handle_NetworkLocationHostAssigned);
         messageBroker.Unsubscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
     }
+
+    private void Handle_PlayerLeftLocation(MessagePayload<PlayerLeftLocation> payload) => missionCharacters.ClearClient();
 
     /// <summary>[Client] The location mission FINISHED LOADING (we are mission-ready, SR-010): ask the
     /// server to elect (or report) the NPC host. The server records these requests in arrival order, so
@@ -93,7 +103,8 @@ internal class LocationHostHandler : IHandler
         if (string.IsNullOrEmpty(instanceId)) return;
 
         // On a client, SendAll targets the server (its only connected peer).
-        network.SendAll(new NetworkRequestLocationHost(instanceId, controllerIdProvider.ControllerId));
+        var entries = missionCharacters.Collect(CampaignMission.Current?.Location);
+        network.SendAll(new NetworkRequestLocationHost(instanceId, controllerIdProvider.ControllerId, entries));
         Logger.Information("[LocationHost] Mission ready — requested host election for location {InstanceId}", instanceId);
     }
 
@@ -121,6 +132,19 @@ internal class LocationHostHandler : IHandler
                 Logger.Warning("[LocationHost] Ignoring host request for {InstanceId} from '{Requester}' (party not in the settlement)",
                     instanceId, requesterId);
                 return;
+            }
+
+            // Send additions before the initial host's population pass. Later entrants use the same
+            // roster broadcast, which notifies the host's running mission.
+            var entries = payload.What.Characters;
+            if (entries != null && entries.Length > 0 &&
+                playerManager.TryGetCurrentController(requester, out var controllerId) && controllerId == requesterId &&
+                objectManager.TryGetObjectWithLogging(entries[0].LocationId, out Location location) &&
+                LocationInstanceId.TryGetSettlementId(instanceId, out var settlementId) &&
+                objectManager.TryGetObjectWithLogging(settlementId, out Settlement settlement) &&
+                LocationInstanceId.TryDerive(objectManager, settlement, location, out var requested) && requested == instanceId)
+            {
+                missionCharacters.AddOnServer(instanceId, requesterId, location, entries);
             }
 
             if (hostRegistry.TryGet(instanceId, out var existing))
@@ -167,6 +191,7 @@ internal class LocationHostHandler : IHandler
         // Mutates the shared assignment, so run on the main thread (serializes with election).
         GameThread.RunSafe(() =>
         {
+            missionCharacters.RemoveOnServer(instanceId, controllerId, isInstanceEmpty);
             if (!hostRegistry.TryGet(instanceId, out var assignment))
                 return; // not a location instance this handler elected (or no election happened) — not ours
 

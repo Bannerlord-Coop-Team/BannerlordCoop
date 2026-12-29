@@ -82,7 +82,8 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
 
     public string AssignEntryId(LocationCharacter entry)
     {
-        if (entry.Character.IsHero) return null;
+        // A temporary placement already has an id, even for a hero, to bind the requester's original entry.
+        if (entry.Character.IsHero) return GetEntryId(entry);
 
         // Adds an id only when the entry has none, so later snapshots reuse it.
         return syncedCharacters.GetValue(entry, _ => new SyncedEntry((++nextEntryId).ToString(), unconfirmed: false))
