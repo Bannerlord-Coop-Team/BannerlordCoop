@@ -11,6 +11,7 @@ using Coop.Core.Server.Services.ServerLoad;
 using Coop.Core.Server.Services.Shutdown;
 using Coop.Core.Server.Services.Session.Messages;
 using Coop.Core.Server.Services.Time;
+using Coop.Tests.Server.Services.Telemetry;
 using GameInterface.Configuration;
 using GameInterface.Services.Entity;
 using LiteNetLib;
@@ -25,6 +26,7 @@ using Xunit;
 namespace Coop.Tests.Server;
 
 /// <summary>Verifies what the server logs and publishes when it binds, or fails to bind, its UDP port.</summary>
+[Collection(nameof(LogOutputCollection))]
 public class CoopServerStartTests
 {
     private const string ListeningPrefix = "Server listening on UDP port ";
