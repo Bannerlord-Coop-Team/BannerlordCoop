@@ -508,6 +508,48 @@ public class LiteNetP2PClientTests
     }
 
     [Fact]
+    public void DisconnectAfterTheMarkerDrained_ReleasesTheNextQueueOnTheAcceptedStream()
+    {
+        using var link = new PromotionFixture(awaitingMembership: true, previousEntry: true);
+        link.Promote();
+        link.DeliverDirect();
+        link.DeliverRelay();
+
+        link.SendSecondSpawn();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverDirect();
+        link.DisconnectReceiver();
+        link.AssertOrder("spawn", "second spawn", "deployment");
+
+        link.AnnounceSender();
+        link.FallBack();
+        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
+        link.DeliverRelay();
+
+        link.AssertOrder("spawn", "second spawn", "deployment", "activation");
+        Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
+    }
+
+    [Fact]
+    public void PreviousEntryBetweenSpawnAndMarker_KeepsBothHeldUntilTheCurrentEntry()
+    {
+        using var link = new PromotionFixture(awaitingMembership: true);
+        link.Promote();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverFirstRelay();
+        link.ReceiverBroker.Publish(this, new NetworkMissionPeerEntered("sender", "previous", 0, Guid.NewGuid()));
+        link.DeliverRelay();
+        link.DeliverDirect();
+        link.DisconnectReceiver();
+        link.AssertOrder();
+
+        link.AnnounceSender();
+
+        link.AssertOrder("spawn", "deployment");
+        Assert.False(link.ReceiverContext.IsUpdateStreamIncomplete("sender"));
+    }
+
+    [Fact]
     public void SocketLostWithOnlyTheDirectMarker_DoesNotTimeOutWaitingForRelay()
     {
         using var link = new PromotionFixture(awaitingMembership: true);

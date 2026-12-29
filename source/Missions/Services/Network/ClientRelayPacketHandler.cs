@@ -106,7 +106,7 @@ public class ClientRelayPacketHandler : IPacketHandler
             // Accept admits this visit's barrier and ignores one echoing an earlier visit.
             lock (gate)
             {
-                entryBarrier.Accept(relay.Generation, missionContext.Generation);
+                entryBarrier.Accept(relay.Generation, missionContext.Generation, relay.InstanceId);
             }
             return;
         }
@@ -121,7 +121,8 @@ public class ClientRelayPacketHandler : IPacketHandler
             if (relay.QueuesBehindEntryBarrier && !entryBarrier.TryPass(generation, relay.ControllerId, relay.InstanceId))
                 return;
 
-            fromMember = missionContext.ControllersInMission.Contains(relay.ControllerId);
+            // A late entry for another mission can put the sender back in the mirror while its spawn is still held.
+            fromMember = !held.IsHolding(relay.ControllerId) && missionContext.ControllersInMission.Contains(relay.ControllerId);
             // A non-member's reliable payload is held, stamped with that generation, until its entry applies; its unreliable
             // traffic is dropped, as on the mesh.
             if (!fromMember && relay.DeliveryMethod.IsReliable())
@@ -140,7 +141,8 @@ public class ClientRelayPacketHandler : IPacketHandler
     {
         lock (gate)
         {
-            if (!held.IsHolding(payload.What.ControllerId)) return;
+            if (!held.IsHolding(payload.What.ControllerId) ||
+                entryBarrier.IsOtherInstance(missionContext.Generation, payload.What.InstanceId)) return;
         }
 
         messageBroker.Subscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEnteredLast);

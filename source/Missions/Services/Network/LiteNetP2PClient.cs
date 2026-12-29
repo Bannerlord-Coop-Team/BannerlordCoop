@@ -1025,12 +1025,16 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     }
 
     // Called under peerGate before a first connection is either mapped or lost. A Steam replacement
-    // already has live relays under the old membership. A lone ordered marker has no update to save.
+    // already has live relays under the old membership.
     private void HoldUnconfirmedUpdates(NetPeer peer)
     {
         if (!connectedPendingPeers.Contains(peer) || rotatingPendingPeers.Contains(peer) ||
-            !pendingReliablePayloads.TryGetValue(peer, out var pending) || pending.WaitingStream != null ||
-            pending.Payloads.Count(item => item.Method == DeliveryMethod.ReliableOrdered) < 2) return;
+            !pendingReliablePayloads.TryGetValue(peer, out var pending)) return;
+
+        // Once this socket's marker was accepted, even a fresh queue belongs to that stream.
+        // FinishReceivedStreams drains it on disconnect. Otherwise only keep updates after the marker.
+        if (receivedDirectStreams.Values.Any(stream => ReferenceEquals(stream.Peer, peer))) return;
+        if (!pending.Payloads.Where(item => item.Method == DeliveryMethod.ReliableOrdered).Skip(1).Any()) return;
 
         peerSteamIds.TryGetValue(peer, out ulong steamId);
         pending.AwaitingMembership = (pendingPeerControllers[peer], peerCredentials[peer], steamId);
