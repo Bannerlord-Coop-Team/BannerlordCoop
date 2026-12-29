@@ -44,13 +44,15 @@ fi
 echo "preparing one Docker test workspace from $docker_image"
 docker create --name "$seed_container" "$docker_image" /bin/sh -c 'sleep infinity' >/dev/null
 docker start "$seed_container" >/dev/null
-docker exec "$seed_container" /bin/sh -c 'mkdir -p /workspace'
+docker exec "$seed_container" /bin/sh -c 'mkdir -p /workspace/tools'
 docker cp "$repo_root/source" "$seed_container:/workspace/source"
 docker cp "$repo_root/deploy" "$seed_container:/workspace/deploy"
+# Common.Tests references tools/BattleBenchmark, so CoopTests.slnf needs it in the workspace.
+docker cp "$repo_root/tools/BattleBenchmark" "$seed_container:/workspace/tools/BattleBenchmark"
 # run-e2e-shard.sh resolves the build output, run settings and duration table relative to its own path.
 docker cp "$repo_root/.github" "$seed_container:/workspace/.github"
 docker exec --env BANNERLORD_DIR="$image_bannerlord_dir" "$seed_container" /bin/sh -eu -c '
-    find /workspace/source -type d \( -name bin -o -name obj \) -prune -exec rm -rf {} +
+    find /workspace/source /workspace/tools/BattleBenchmark -type d \( -name bin -o -name obj \) -prune -exec rm -rf {} +
     if [ ! -d "$BANNERLORD_DIR/bin/Win64_Shipping_Client" ]; then
         echo "image has no game assemblies at $BANNERLORD_DIR" >&2
         exit 1
