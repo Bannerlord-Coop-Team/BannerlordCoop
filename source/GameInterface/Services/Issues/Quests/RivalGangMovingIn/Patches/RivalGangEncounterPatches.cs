@@ -1,10 +1,8 @@
-﻿using GameInterface.Services.MapEvents.Participation;
-using HarmonyLib;
+﻿using HarmonyLib;
 using SandBox.Missions.MissionLogics;
 using System.Linq;
 using TaleWorlds.Core;
 using Behavior = SandBox.Issues.RivalGangMovingInIssueBehavior;
-using Quest = SandBox.Issues.RivalGangMovingInIssueBehavior.RivalGangMovingInIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.RivalGangMovingIn.Patches;
 
@@ -46,15 +44,5 @@ internal static class RivalGangEncounterPatches
     {
         if (ContainerProvider.TryResolve<IRivalGangMission>(out var session)) session.AfterFight();
         return false;
-    }
-
-    // A player joining mid-fight loads the rival party from the campaign snapshot instead of the creation commit.
-    [HarmonyPatch(typeof(Quest), nameof(Quest.InitializeQuestOnGameLoad))]
-    [HarmonyPostfix]
-    private static void Loaded(Quest __instance)
-    {
-        var battle = __instance._rivalGangLeaderParty?.MapEvent;
-        if (battle != null && ContainerProvider.TryResolve<IScriptedBattleTracker>(out var tracker))
-            tracker.Mark(battle);
     }
 }
