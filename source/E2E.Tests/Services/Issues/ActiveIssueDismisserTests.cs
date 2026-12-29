@@ -261,9 +261,7 @@ public class ActiveIssueDismisserTests : IDisposable
             var saved = Assert.IsType<PlayerJournalLogEntry>(related);
             Assert.Equal(ControllerId, saved.OwnerControllerId);
             Assert.Equal(IssueBase.IssueUpdateDetails.IssueCancel, saved._lastIssueStatus);
-            Assert.Collection(saved.GetEntries(),
-                sent => Assert.Equal("Troops sent", sent.LogText.ToString()),
-                returned => Assert.Equal("V5Za6d4h", returned.LogText.GetID()));
+            Assert.Equal("Troops sent", Assert.Single(saved.GetEntries()).LogText.ToString());
         });
     }
 

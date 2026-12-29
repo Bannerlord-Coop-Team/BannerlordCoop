@@ -64,7 +64,8 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         RunOnce(issue, () =>
         {
             var sentTroops = issue.IsSolvingWithAlternative;
-            if (sentTroops) AddTroopsReturnedLog(issue);
+            // A dismissal at startup frees the companions, but the soldiers don't come back
+            if (sentTroops && !atStartup) AddTroopsReturnedLog(issue);
             if (atStartup || !sentTroops)
                 Step(issue, "Cancelling the journal of {issue} failed", () => journalCloser.CancelOwnerJournal(issue, atStartup));
 
