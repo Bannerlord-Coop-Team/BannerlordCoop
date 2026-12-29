@@ -545,7 +545,7 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
         var item = missile;
         objects.Setup(o => o.TryGetObjectWithLogging("boulder-id", out item)).Returns(true);
         using var pickups = new WeaponPickupHandler(registry.Object, Mock.Of<INetworkWorldItemRegistry>(),
-            simulator.Network.Object, Mock.Of<IMessageBroker>(), objects.Object);
+            simulator.Network.Object, new MissionWeaponMatcher(), Mock.Of<IMessageBroker>(), objects.Object);
         Stub(typeof(Agent), nameof(Agent.EquipWeaponToExtraSlotAndWield), nameof(PickupEquip));
         Stub(typeof(AgentEquipmentData), nameof(AgentEquipmentData.Apply), nameof(Skip));
         var grant = new NetworkLadderForkGranted(grantId, agentId, "loader", 7, "boulder-id", 1,
