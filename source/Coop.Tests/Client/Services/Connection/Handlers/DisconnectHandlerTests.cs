@@ -3,6 +3,7 @@ using Common.Tests.Utils;
 using Coop.Core.Client.Messages;
 using Coop.Core.Client.Services.Connection.Handlers;
 using Coop.Core.Common;
+using Coop.Core.Common.Network;
 using Coop.Core.Common.Services.Connection.Messages;
 using Coop.Tests.Extensions;
 using GameInterface.Services.GameDebug.Messages;
@@ -136,7 +137,7 @@ public class DisconnectHandlerTests
     {
         var gameState = new Mock<IGameStateInterface>();
         gameState.Setup(value => value.GoToMainMenu()).Callback(goToMainMenu);
-        using var handler = new DisconnectHandler(messageBroker, finalizer, gameState.Object);
+        using var handler = new DisconnectHandler(messageBroker, finalizer, gameState.Object, new DisconnectReasonFormat());
 
         // The network poller publishes the disconnect inside its session.
         using (GameThread.ActivateCancellation(session.Token))
@@ -161,7 +162,8 @@ public class DisconnectHandlerTests
         using var handler = new DisconnectHandler(
             messageBroker,
             finalizer.Object,
-            gameState.Object);
+            gameState.Object,
+            new DisconnectReasonFormat());
 
         messageBroker.Publish(
             handler,
