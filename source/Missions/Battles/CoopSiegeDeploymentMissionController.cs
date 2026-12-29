@@ -74,7 +74,7 @@ public class CoopSiegeDeploymentMissionController : SiegeDeploymentMissionContro
         base.OnMissionTick(dt);
     }
 
-    protected override void OnSetupTeamsFinished()
+    public override void OnSetupTeamsFinished()
     {
         // Native general frames place a defending hero inside the castle.
         if (Mission.GetMissionBehavior<SiegeReliefDeployment>()?.EnterOutside != true)

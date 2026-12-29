@@ -72,6 +72,14 @@ internal class JoinEncounterConditionPatch
 
         if (ModInformation.IsServer || !__result) return;
 
+        var battle = PlayerEncounter.Current.GetEncounteredBattleOrNull();
+        if (battle != null && (battle.IsSiegeAmbush || battle.IsSiegeKeepStage()))
+        {
+            args.IsEnabled = false;
+            args.Tooltip = new TextObject("{=str_coop_siege_relief_busy}Wait for the current siege battle to finish.");
+            return;
+        }
+
         DisableIfMainPartyJoinIsPending(args);
     }
 
