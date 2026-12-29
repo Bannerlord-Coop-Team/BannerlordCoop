@@ -411,13 +411,15 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 var supplyOrders = party.Party?.Side == BattleSideEnum.Defender
                     ? defenderSupplyOrders
                     : null;
-                var entries = FlattenParty(party, supplyOrders, ref nextAmbushSupplyOrder);
+                bool heroesFirst = TryGetPlayerCharacterId(party, out var playerCharacterId) &&
+                    !mapEvent.IsNavalMapEvent && (mapEvent.IsFieldBattle || mapEvent.IsSiegeAssault);
+                var entries = FlattenParty(party, supplyOrders, ref nextAmbushSupplyOrder, heroesFirst);
                 if (mapEvent.IsHideoutBattle && party.Party?.Side == BattleSideEnum.Attacker)
                     hideoutSelection.FilterReserve(mapEvent, party, entries);
                 // The keep fields only the seated players' chosen troops and vanilla's hall defenders.
                 keepRoster.FilterReserve(mapEvent, party, entries);
-                if (supplyOrders == null)
-                    PlacePlayerHeroFirstInReserve(party, entries);
+                if (supplyOrders == null && playerCharacterId != null)
+                    PlacePlayerHeroFirstInReserve(playerCharacterId, entries);
                 RestoreHealth(mapEventId, party.Party, entries);
                 ledger.SetReserve(mapEventId, partyId, entries);
                 builtParties.Add(partyId);
@@ -455,9 +457,11 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     private List<TroopReserveEntry> FlattenParty(
         MapEventParty party,
         Dictionary<int, int> supplyOrders,
-        ref int nextSupplyOrder)
+        ref int nextSupplyOrder,
+        bool heroesFirst)
     {
         var entries = new List<TroopReserveEntry>();
+        int heroCount = 0;
 
         if (party._roster == null)
             party.Update();
@@ -503,11 +507,16 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 supplyOrders[element.Descriptor.UniqueSeed] = supplyOrder;
             }
 
-            entries.Add(new TroopReserveEntry(
+            var entry = new TroopReserveEntry(
                 element.Descriptor.UniqueSeed,
                 characterId,
                 (int)character.GetFormationClass(),
-                supplyOrder));
+                supplyOrder);
+            // Only heroes in the first wave can be picked as captains during deployment.
+            if (heroesFirst && character.IsHero)
+                entries.Insert(heroCount++, entry);
+            else
+                entries.Add(entry);
         }
 
         if (supplyOrders != null)
@@ -639,20 +648,8 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         return false;
     }
 
-    private void PlacePlayerHeroFirstInReserve(MapEventParty party, List<TroopReserveEntry> entries)
+    private static void PlacePlayerHeroFirstInReserve(string characterId, List<TroopReserveEntry> entries)
     {
-        var mobileParty = party.Party?.MobileParty;
-        if (mobileParty == null || !objectManager.TryGetId(mobileParty, out var mobilePartyId)) return;
-
-        string characterId = null;
-        foreach (var player in playerManager.Players)
-        {
-            if (player.MobilePartyId != mobilePartyId) continue;
-            characterId = player.CharacterObjectId;
-            break;
-        }
-        if (string.IsNullOrEmpty(characterId)) return;
-
         int heroIndex = entries.FindIndex(entry => entry.CharacterId == characterId);
         if (heroIndex <= 0) return;
 
