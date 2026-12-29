@@ -15,7 +15,7 @@ namespace GameInterface.Services.MapEvents;
 /// Holding stops a roaming party's current movement and freezes its
 /// decision making (<see cref="MobilePartyAi.DisableAi"/>) so it stays in place while campaign time keeps running
 /// for the other players. Besiegers retain their siege movement state because the camp already keeps them stationary.
-/// Parties following a scripted settlement route keep their destination during the hold.
+/// Parties following a scripted route keep their destination during the hold.
 /// <c>MobilePartyAi._isDisabled</c> is dynamically synced, so clients see the held state too. A party whose AI was
 /// already disabled (e.g. by a quest) is tracked but left untouched. All methods must run on the game's main thread.
 /// </remarks>
@@ -69,7 +69,8 @@ internal static class ConversationPartyHold
 
         var ai = party.Ai;
         var wasAiDisabled = ai?.IsDisabled != false;
-        var preserveSettlementRoute = ai?.DoNotMakeNewDecisions == true && party.DefaultBehavior == AiBehavior.GoToSettlement;
+        var preserveScriptedRoute = ai?.DoNotMakeNewDecisions == true &&
+            party.DefaultBehavior is AiBehavior.GoToSettlement or AiBehavior.GoToPoint or AiBehavior.EngageParty;
 
         if (!tracker.TryBeginEngagement(
                 engagerKey,
@@ -78,33 +79,33 @@ internal static class ConversationPartyHold
                 wasAiDisabled,
                 engagerIsDefender,
                 requestId,
-                preserveSettlementRoute))
+                preserveScriptedRoute))
             return false;
 
         if (wasAiDisabled) return true;
 
-        HoldParty(party, preserveSettlementRoute);
+        HoldParty(party, preserveScriptedRoute);
         return true;
     }
 
     /// <summary>Stops the party in place and freezes its decisions for the conversation.</summary>
-    private static void HoldParty(MobileParty party, bool preserveSettlementRoute)
+    private static void HoldParty(MobileParty party, bool preserveScriptedRoute)
     {
         var ai = party.Ai;
-        StopMovement(party, preserveSettlementRoute);
+        StopMovement(party, preserveScriptedRoute);
 
         // Some parties can still choose a new behavior with their AI disabled.
         ai.DoNotMakeNewDecisions = true;
         ai.DisableAi();
     }
 
-    /// <summary>Stops the party in place, keeping its settlement route when asked to.</summary>
-    private static void StopMovement(MobileParty party, bool preserveSettlementRoute)
+    /// <summary>Stops the party in place, keeping its scripted route when asked to.</summary>
+    private static void StopMovement(MobileParty party, bool preserveScriptedRoute)
     {
         // A besieger is already stationary; SetMoveModeHold clears BesiegeSettlement and vanilla evicts it next tick.
         if (party.BesiegerCamp != null) return;
 
-        if (!preserveSettlementRoute)
+        if (!preserveScriptedRoute)
         {
             party.SetMoveModeHold();
             return;
@@ -193,7 +194,7 @@ internal static class ConversationPartyHold
     }
 
     /// <summary>
-    /// Queues the scripted settlement route to resume or lets the party rethink its behavior at the next hourly tick.
+    /// Queues the scripted route to resume or lets the party rethink its behavior at the next hourly tick.
     /// Called on engagement end and by <see cref="ConversationPartyTracker.Dispose"/>.
     /// </summary>
     public static void ReleaseParty(IObjectManager objectManager, ConversationPartyTracker.Engagement engagement)
@@ -208,7 +209,7 @@ internal static class ConversationPartyHold
         if (ai == null) return;
 
         ai.EnableAi();
-        if (engagement.PreserveSettlementRoute)
+        if (engagement.PreserveScriptedRoute)
         {
             // The route was already decision-locked before the conversation. Keep the lock and reapply the route.
             ai.ForceDefaultBehaviorUpdate();
