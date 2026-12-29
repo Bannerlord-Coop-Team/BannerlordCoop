@@ -1,4 +1,4 @@
-ï»¿using Coop.Api.Messaging;
+using Coop.Api.Messaging;
 using ProtoBuf;
 
 namespace GameInterface.Services.MapEventParties.Messages;
