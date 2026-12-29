@@ -17,6 +17,11 @@ internal sealed partial class TournamentSessionHandler
         ledger.MatchAmounts.TryGetValue(request.MatchId, out var currentBet);
         if (TryReplayBetResponse(peer, request, ledger))
             return;
+        if (snapshot.Phase != TournamentSessionPhase.AwaitingChoices || request.MatchId != snapshot.CurrentMatchId)
+        {
+            RecordAndSendBetResult(peer, ledger, request, snapshot.Revision, false, null, currentBet);
+            return;
+        }
         if (!TryResolvePlayer(player, out var hero, out _) ||
             !TryGetPlayerSlot(snapshot, player.ControllerId, out var slot) ||
             !tournamentGameInterface.TryGetBetQuote(snapshot, hero, slot.SlotId, out var quote))
