@@ -12,6 +12,7 @@ using GameInterface.Services.UI.PlayerNameplates;
 using LiteNetLib;
 using Missions.Data;
 using Missions.Agents;
+using Missions.Agents.Extensions;
 using Missions.Agents.Packets;
 using Missions.Agents.Patches;
 using Missions.Battles;
@@ -72,6 +73,7 @@ public class CoopTournamentController : CoopMissionController
     private readonly TournamentMessageSequenceLedger receivedRuntimeSequences = new();
     private readonly System.Collections.Generic.HashSet<Guid> applyingDamage = new();
     private readonly List<NetworkTournamentAgentKnockedOut> pendingKnockouts = new();
+    private readonly Dictionary<Guid, (NetworkApplyTournamentDamage Damage, Blow Blow)> predictedKnockouts = new();
     private readonly List<IEvent> pendingTournamentPackets = new();
     private readonly Queue<PendingLocalTournamentDamage>
         pendingLocalDamage = new();
@@ -308,6 +310,7 @@ public class CoopTournamentController : CoopMissionController
         receivedKnockoutSequences.Clear();
         receivedRuntimeSequences.Clear();
         pendingKnockouts.Clear();
+        predictedKnockouts.Clear();
         pendingLocalDamage.Clear();
         guardedHitWindow.Reset();
         RemovePendingTournamentPacketsForOtherMatches();
@@ -824,6 +827,21 @@ public class CoopTournamentController : CoopMissionController
         latestManifest?.Agents?.FirstOrDefault(data =>
             data != null && (data.AgentId == agentId || data.MountAgentId == agentId));
 
+    internal bool TryDeferHostFighterDeath(Agent agent, Blow blow)
+    {
+        if (applyingRuntimeState || session.IsLocalHost || snapshot?.Phase != TournamentSessionPhase.LiveMatch)
+            return false;
+        if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info) ||
+            !session.IsHostController(info.CurrentAuthority)) return false;
+        if (agent.IsMount || FindManifestAgent(info.AgentId) == null) return false;
+
+        // HandleBlow already subtracted health. Once Die runs, a later host update can't revive this fighter.
+        if (agent.Health < 1f) agent.Health = 1f;
+        if (activeDamageMessage?.VictimAgentId == info.AgentId)
+            predictedKnockouts[info.AgentId] = (activeDamageMessage, blow);
+        return true;
+    }
+
     public override void OnAgentRemoved(
         Agent affectedAgent,
         Agent affectorAgent,
@@ -928,7 +946,24 @@ public class CoopTournamentController : CoopMissionController
         applyingRuntimeState = true;
         try
         {
-            FadeOutRemoteAgent(agent);
+            // Keep the original fall and weapon drops only when the host confirms the same hit.
+            if (agent.IsLive() && predictedKnockouts.TryGetValue(message.AgentId, out var hit) &&
+                hit.Damage.OriginControllerId == message.DamageOriginControllerId &&
+                hit.Damage.Sequence == message.DamageSequence)
+            {
+                Agent mount = agent.MountAgent;
+                Blow blow = hit.Blow;
+                blow.OwnerId = registry.TryGetCosmeticAgent(hit.Damage.AttackerAgentId, out var attacker)
+                    ? attacker.Index : -1;
+                using (new AllowedThread())
+                    agent.Die(blow, blow.IsFallDamage ? Agent.KillInfo.Gravity : Agent.KillInfo.Invalid);
+                puppetMountStateRepairer.RepairAfterRiderDeath(mount);
+            }
+            else
+            {
+                FadeOutRemoteAgent(agent);
+            }
+            predictedKnockouts.Remove(message.AgentId);
             registry.RemoveAgent(message.AgentId);
         }
         finally
@@ -942,7 +977,7 @@ public class CoopTournamentController : CoopMissionController
 
     private void FadeOutRemoteAgent(Agent agent)
     {
-        if (agent == null || !agent.IsActive()) return;
+        if (!agent.IsLive()) return;
         // Native FadeOut keeps the horse linked to its rider, so the new host's AI couldn't move it.
         Agent mount = agent.MountAgent;
         if (mount != null)
@@ -1663,6 +1698,7 @@ public class CoopTournamentController : CoopMissionController
         var registry = coopMissionComponent.AgentRegistry;
         if (!registry.TryGetAgentInfo(agentId, out var info)) return;
         Agent agent = info.Agent;
+        predictedKnockouts.Remove(agentId);
         if (runtimeAgents.TryGetValue(agentId, out var runtime))
         {
             if (agent != null && agent.IsActive())
@@ -1992,6 +2028,7 @@ public class CoopTournamentController : CoopMissionController
         if (string.IsNullOrEmpty(previousHost) ||
             !TournamentManifestAuthority.CanResume(latestManifest, snapshot)) return;
 
+        predictedKnockouts.Clear();
         TransferPreviousHostAgents(previousHost);
         // Carry the elected owner into the canonical local manifest. Without this rewrite a second
         // promotion would still look for the first host and strand every NPC under stale authority.
@@ -2254,6 +2291,7 @@ public class CoopTournamentController : CoopMissionController
         manifestAgentData.Clear();
         manifestAgentInstances.Clear();
         pendingKnockouts.Clear();
+        predictedKnockouts.Clear();
         pendingLocalDamage.Clear();
         guardedHitWindow.Reset();
         pendingTournamentPackets.Clear();

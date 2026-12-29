@@ -6,6 +6,7 @@ using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Tournaments;
 using GameInterface.Services.Tournaments.Data;
+using HarmonyLib;
 using Missions;
 using Missions.Agents.Patches;
 using Missions.Messages;
@@ -24,6 +25,92 @@ namespace E2E.Tests.Services.Missions.Tournaments;
 public class TournamentKnockoutTests : MissionTestEnvironment
 {
     public TournamentKnockoutTests(ITestOutputHelper output) : base(output) { }
+
+    [Fact]
+    public void LocalKnockoutOfHostFighter_WaitsForHostAndAcceptsHealthCorrection()
+    {
+        using var fixture = new MissionEngineFixture();
+        var client = Clients.First();
+        SetControllerId(client, "fighter");
+        var harmony = new Harmony($"{nameof(TournamentKnockoutTests)}.{Guid.NewGuid()}");
+        try
+        {
+            Assert.Single(MissionModule.CreatePatchCategoryRegistrations(),
+                registration => registration.Category == MissionModule.PuppetDeathPatchCategory).Apply(harmony);
+            harmony.Patch(AccessTools.Method(typeof(Agent), nameof(Agent.Die)),
+                prefix: new HarmonyMethod(
+                    AccessTools.Method(typeof(TournamentKnockoutTests), nameof(RecordDeath)), Priority.Last));
+
+            client.Call(() =>
+            {
+                var mock = fixture.CreateMission(client);
+                var controller = client.Resolve<CoopTournamentController>();
+                mock.Shell.MissionBehaviors.Add(controller);
+                Guid attackerId = Guid.NewGuid();
+                Guid victimId = Guid.NewGuid();
+                Guid mountId = Guid.NewGuid();
+                var manifest = CreateManifest(attackerId, victimId, mountId,
+                    attackerControllerId: "fighter", victimControllerId: "host");
+                Configure(controller, manifest, CreateLiveMatchSnapshot("fighter"));
+                var registry = client.Resolve<INetworkAgentRegistry>();
+                var attacker = mock.SpawnAgent(
+                    new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.Player));
+                Assert.True(registry.TryRegisterAgent("fighter", attackerId, attacker));
+                var (victim, mount) = SpawnMountedFighter(mock, registry, "host", victimId, mountId);
+
+                // The mock's RegisterBlow bypasses Die. Enter it where HandleBlow has already deducted the hit.
+                void PredictKnockout(long sequence)
+                {
+                    var damage = CreateDamage("fighter", sequence, victimId, attackerId, attacker.Index, 60);
+                    SetField(controller, "activeDamageMessage", damage);
+                    victim.Health = Math.Max(0, victim.Health - damage.Blow.InflictedDamage);
+                    victim.Die(damage.Blow);
+                    SetField(controller, "activeDamageMessage", null!);
+                }
+
+                // This client has the rider at 60 HP, while the host still has 100.
+                victim.Health = 60f;
+                PredictKnockout(1);
+                Assert.True(victim.IsActive());
+                Assert.Equal(1f, victim.Health);
+
+                var broker = client.Resolve<IMessageBroker>();
+                var empty = Array.Empty<TournamentMissionWeaponData>();
+                broker.Publish(this, new NetworkTournamentRuntimeState(
+                    "session", "match", 1, "host", 1, Array.Empty<TournamentTeamScoreData>(),
+                    new[]
+                    {
+                        new TournamentAgentRuntimeData(attackerId, 100, empty, null),
+                        new TournamentAgentRuntimeData(victimId, 40, empty, null),
+                        new TournamentAgentRuntimeData(mountId, 100, empty, null)
+                    }, Array.Empty<TournamentWorldItemRuntimeData>()));
+                Assert.Equal(40f, victim.Health);
+                Assert.Same(mount, victim.MountAgent);
+
+                PredictKnockout(2);
+                Assert.True(victim.IsActive());
+                broker.Publish(this, new NetworkTournamentAgentKnockedOut(
+                    "session", "match", 1, "host", 1, victimId, "fighter", 2));
+                Assert.False(registry.TryGetAgentInfo(victimId, out _));
+                Assert.False(victim.IsActive());
+                Assert.Equal(0f, victim.Health);
+                Assert.True(mount.IsActive());
+                Assert.Null(mount.RiderAgent);
+                Assert.NotNull(mount.CommonAIComponent);
+            });
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
+    }
+
+    private static bool RecordDeath(Agent __instance)
+    {
+        __instance.MountAgent = null;
+        __instance.MakeDead(false, default);
+        return false;
+    }
 
     [Fact]
     public void RuntimeStateWithoutRider_KeepsLivingMountOnObserver()
