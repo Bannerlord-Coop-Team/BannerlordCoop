@@ -2,6 +2,7 @@
 using Common.Messaging;
 using Common.Util;
 using Coop.Api.Messaging;
+using Coop.Core.Client.Services.Heroes.Messages;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
@@ -135,6 +136,8 @@ public sealed class NotableWantsDaughterFoundTests : IDisposable
             });
         }
 
+        // The bootstrap stub writes only the server field and skips the ChangeState patch that tells both clients.
+        using var nativeState = new NativeHeroStateScope();
         var player = server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
         var before = player.Gold;
         var router = server.Resolve<TestNetworkRouter>();
@@ -166,7 +169,11 @@ public sealed class NotableWantsDaughterFoundTests : IDisposable
         Assert.True(local.IsFinalized);
         Assert.Equal(before + (success ? mirror.RewardGold : 0), player.Gold);
         Assert.Single(local.JournalEntries, entry => entry.LogText.GetID() == logId);
-        foreach (var instance in new[] { server, owner, scenario.ClientB })
+        var changes = server.NetworkSentMessages.GetMessages<NetworkHeroStateChanged>();
+        foreach (var id in accepted.CreatedHeroIds)
+            Assert.Single(changes, change => change.HeroId == id && change.HeroState == (int)Hero.CharacterStates.Dead);
+
+        foreach (var (instance, machine) in new[] { (server, "server"), (owner, "owner"), (scenario.ClientB, "observer") })
         {
             instance.Call(() =>
             {
@@ -174,7 +181,11 @@ public sealed class NotableWantsDaughterFoundTests : IDisposable
                 var town = instance.GetRegisteredObject<Town>(townId);
                 Assert.Equal(success ? 60f : 45f, town.Security);
                 Assert.Equal(success ? 1000f : 995f, town.Prosperity);
-                Assert.All(accepted.CreatedHeroIds, id => Assert.True(instance.GetRegisteredObject<Hero>(id).IsDead));
+                Assert.All(accepted.CreatedHeroIds, id =>
+                {
+                    var hero = instance.GetRegisteredObject<Hero>(id);
+                    Assert.True(hero.IsDead, $"{machine} still has {id} in state {hero.HeroState}");
+                });
             });
         }
     }
