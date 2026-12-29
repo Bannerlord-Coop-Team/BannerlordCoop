@@ -24,18 +24,27 @@ public class NetworkSiegeMachineClaim : IEvent
     [ProtoMember(6)]
     public readonly int AuthorityRevision;
 
+    [ProtoMember(7)]
+    public readonly SiegeWeaponHandoff Weapon;
+    [ProtoMember(8)]
+    public readonly bool IsReleaseRequest;
+
     public NetworkSiegeMachineClaim(int machineId, string controllerId)
         : this(machineId, controllerId, isRelease: false, hostEpoch: 0, authorityRevision: 0, ladderPose: null)
     {
     }
 
     public static NetworkSiegeMachineClaim Release(int machineId, string controllerId, int hostEpoch,
-        int authorityRevision, SiegeLadderPose ladderPose = null)
+        int authorityRevision, SiegeLadderPose ladderPose = null, SiegeWeaponHandoff weapon = null)
         => new(machineId, controllerId, isRelease: true, hostEpoch: hostEpoch,
-            authorityRevision: authorityRevision, ladderPose: ladderPose);
+            authorityRevision: authorityRevision, ladderPose: ladderPose, weapon: weapon);
+
+    // Ask the current crew to finish its shot before the host grants a competing mount claim.
+    public static NetworkSiegeMachineClaim RequestRelease(int machineId, string host, int hostEpoch, int authorityRevision)
+        => new(machineId, host, false, hostEpoch, authorityRevision, null, isReleaseRequest: true);
 
     private NetworkSiegeMachineClaim(int machineId, string controllerId, bool isRelease, int hostEpoch,
-        int authorityRevision, SiegeLadderPose ladderPose)
+        int authorityRevision, SiegeLadderPose ladderPose, SiegeWeaponHandoff weapon = null, bool isReleaseRequest = false)
     {
         MachineId = machineId;
         ControllerId = controllerId;
@@ -43,5 +52,7 @@ public class NetworkSiegeMachineClaim : IEvent
         LadderPose = ladderPose;
         HostEpoch = hostEpoch;
         AuthorityRevision = authorityRevision;
+        Weapon = weapon;
+        IsReleaseRequest = isReleaseRequest;
     }
 }

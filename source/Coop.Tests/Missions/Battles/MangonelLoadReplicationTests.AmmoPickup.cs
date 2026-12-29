@@ -16,6 +16,7 @@ using TaleWorlds.Core;
 using TaleWorlds.Engine;
 using TaleWorlds.MountAndBlade;
 using Xunit;
+using WeaponState = TaleWorlds.MountAndBlade.RangedSiegeWeapon.WeaponState;
 
 namespace Coop.Tests.Missions.Battles;
 
@@ -289,12 +290,23 @@ public sealed partial class MangonelLoadReplicationTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PilotPreemptsCrewWhilePickupWaitsForMachine_GrantInstallsEmptySupplyBeforeSimulation(bool trebuchet)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void PilotPreemptsCrewWhilePickupWaitsForMachine_GrantPreservesLastShotAndEmptySupply(bool trebuchet, bool fired)
     {
         var host = SupplyReplica("host", trebuchet: trebuchet);
+        var crew = SupplyReplica("simulator", Guid.NewGuid(), trebuchet: trebuchet);
+        Stub(crew.Machine.GetType(), "SetActivationLoadAmmoPoint", nameof(Skip));
+        harmony.Patch(AccessTools.PropertySetter(typeof(RangedSiegeWeapon), nameof(RangedSiegeWeapon.State)),
+            prefix: new HarmonyMethod(typeof(MangonelLoadReplicationTests), nameof(NativeState)));
+        AccessTools.Property(typeof(UsableMachine), nameof(UsableMachine.StandingPoints)).SetValue(host.Machine,
+            new TaleWorlds.Library.MBList<StandingPoint>());
         var peer = SupplyReplica("pilot", Guid.NewGuid(), trebuchet: trebuchet);
+        var pilot = New<StandingPoint>();
+        AccessTools.Property(typeof(UsableMachine), nameof(UsableMachine.PilotStandingPoint)).SetValue(crew.Machine, pilot);
+        Use(crew.Info.Agent, pilot);
         int id = host.Machine.Id.Id;
         var request = new NetworkMangonelAmmoPickup("battle", Guid.NewGuid(), agentId,
             "loader", 7, host.Info.SiegeEquipmentGrantRevision, id, 1400, "host", 3);
@@ -314,27 +326,62 @@ public sealed partial class MangonelLoadReplicationTests
             Field<HashSet<int>>(host.Sut, "proximityGrants").Add(id);
             Field<HashSet<int>>(host.Sut, "aiDisabledMachines").Add(id);
             var claim = new NetworkSiegeMachineClaim(id, "pilot");
-            AccessTools.Method(typeof(SiegeMachineStateReplicator), "Handle_NetworkMachineClaim").Invoke(host.Sut,
-                new object[] { new MessagePayload<NetworkSiegeMachineClaim>(this, claim) });
-            GameThread.Run(() => { }, blocking: true);
-            var grant = Serializer.DeepClone(Assert.Single(host.Network.Invocations.SelectMany(i => i.Arguments)
-                .OfType<NetworkSiegeMachineAuthority>()));
+            DeliverClaim(host.Sut, claim);
+            Assert.Empty(SentMessages<NetworkSiegeMachineAuthority>(host.Network));
+            var recall = Assert.Single(SentMessages<NetworkSiegeMachineClaim>(host.Network));
 
             SiegeMissionAuthorityGate.IsLocalAuthority = false;
-            int? ammoAtGrant = null;
-            peer.Sut.AuthorityChanged += _ => ammoAtGrant = peer.Machine.AmmoCount;
+            SiegeMissionAuthorityGate.SetClaimedMachines(new HashSet<int> { id }, new HashSet<int>());
+            SetState(crew.Machine, WeaponState.Idle);
+            if (fired)
+            {
+                Assert.True(crew.Machine.Shoot());
+                DeliverClaim(crew.Sut, recall);
+                Assert.True(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id));
+                Assert.Empty(SentMessages<NetworkSiegeMachineClaim>(crew.Network));
+                AccessTools.Method(typeof(RangedSiegeWeapon), "UpdateState").Invoke(crew.Machine, new object[] { 2f });
+                Assert.Equal(WeaponState.Shooting, crew.Machine.State);
+                Assert.Same(crew.Info.Agent, Field<Agent>(crew.Machine, "LastShooterAgent"));
+                SetState(crew.Machine, WeaponState.WaitingBeforeReloading);
+            }
+            DeliverClaim(crew.Sut, recall);
+            Assert.False(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id));
+
+            SiegeMissionAuthorityGate.IsLocalAuthority = true;
+            DeliverClaim(host.Sut, Assert.Single(SentMessages<NetworkSiegeMachineClaim>(crew.Network)));
+            DeliverClaim(host.Sut, claim);
+            var grant = Serializer.DeepClone(Assert.Single(SentMessages<NetworkSiegeMachineAuthority>(host.Network),
+                message => message.ControllerId == "pilot"));
+
+            SiegeMissionAuthorityGate.IsLocalAuthority = false;
+            AccessTools.Property(typeof(UsableMachine), nameof(UsableMachine.PilotStandingPoint)).SetValue(peer.Machine, pilot);
+            Use(peer.Info.Agent, pilot);
+            SetState(peer.Machine, fired ? WeaponState.Idle : WeaponState.LoadingAmmo);
+            var atGrant = (-1, WeaponState.Invalid);
+            peer.Sut.AuthorityChanged += _ => atGrant = (peer.Machine.AmmoCount, peer.Machine.State);
             AccessTools.Method(typeof(SiegeMachineStateReplicator), "Handle_NetworkMachineAuthority").Invoke(peer.Sut,
                 new object[] { new MessagePayload<NetworkSiegeMachineAuthority>(this, grant) });
             GameThread.Run(() => { }, blocking: true);
             Assert.True(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id));
-            Assert.Equal(0, ammoAtGrant);
+            Assert.Equal((0, fired ? WeaponState.WaitingBeforeReloading : WeaponState.Idle), atGrant);
             Assert.True(PickupPoint(peer.Machine).IsDeactivated);
+            Assert.Equal(!fired, peer.Machine.Shoot());
         }
         finally
         {
             SiegeMissionAuthorityGate.IsLocalAuthority = previousHost;
             SiegeMissionAuthorityGate.ResetClaimedMachines();
         }
+    }
+
+    private static IEnumerable<T> SentMessages<T>(Mock<IBattleNetwork> network) =>
+        network.Invocations.SelectMany(i => i.Arguments).OfType<T>();
+
+    private static void DeliverClaim(SiegeMachineStateReplicator receiver, NetworkSiegeMachineClaim claim)
+    {
+        AccessTools.Method(typeof(SiegeMachineStateReplicator), "Handle_NetworkMachineClaim").Invoke(receiver,
+            new object[] { new MessagePayload<NetworkSiegeMachineClaim>(receiver, Serializer.DeepClone(claim)) });
+        GameThread.Run(() => { }, blocking: true);
     }
 
     [Theory]

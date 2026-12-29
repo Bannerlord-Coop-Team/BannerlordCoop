@@ -41,6 +41,9 @@ public class NetworkSiegeMachineAuthority : IEvent
     [ProtoMember(9)]
     private readonly int boulderAmmoWire;
 
+    [ProtoMember(10)]
+    public readonly SiegeWeaponHandoff Weapon;
+
     public NetworkSiegeMachineAuthority(
         int machineId,
         string controllerId,
@@ -49,7 +52,8 @@ public class NetworkSiegeMachineAuthority : IEvent
         string senderControllerId = null,
         int stoneAmmo = -1,
         SiegeLadderPose ladderPose = null,
-        int boulderAmmo = -1)
+        int boulderAmmo = -1,
+        SiegeWeaponHandoff weapon = null)
     {
         MachineId = machineId;
         ControllerId = controllerId;
@@ -60,5 +64,6 @@ public class NetworkSiegeMachineAuthority : IEvent
         HasStoneAmmo = stoneAmmo >= 0;
         LadderPose = ladderPose;
         boulderAmmoWire = boulderAmmo + 1;
+        Weapon = weapon;
     }
 }

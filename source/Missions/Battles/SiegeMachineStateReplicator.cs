@@ -12,6 +12,7 @@ using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using TaleWorlds.MountAndBlade.Missions;
 using TaleWorlds.MountAndBlade.Objects.Usables;
+using WeaponState = TaleWorlds.MountAndBlade.RangedSiegeWeapon.WeaponState;
 
 namespace Missions.Battles;
 
@@ -86,8 +87,8 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     private readonly Dictionary<int, NetworkSiegeMachineState> pendingByMachineId = new Dictionary<int, NetworkSiegeMachineState>();
     // Baseline poses and ammo to install before enabling a new simulator.
     private readonly Dictionary<int, NetworkSiegeMachineAuthority> pendingMachineHandoffs = new();
-    // Ladders whose local simulation is stopped until the host acknowledges their release.
-    private readonly HashSet<int> releasingLadders = new();
+    // Machines whose local simulation is stopped until the host acknowledges their release.
+    private readonly HashSet<int> releasingMachines = new();
     // Peer-side: last RangedSiegeWeapon.WeaponState applied per machine, so the wind-up/reload animation fires
     // only on a state transition (the state message re-sends whenever any field, e.g. HitPoints, changes).
     private readonly Dictionary<int, int> peerWeaponState = new Dictionary<int, int>();
@@ -245,7 +246,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         deactivated.Clear();
         pendingByMachineId.Clear();
         pendingMachineHandoffs.Clear();
-        releasingLadders.Clear();
+        releasingMachines.Clear();
         ResetLadderReplication();
         peerWeaponState.Clear();
         claimedMachines.Clear();
@@ -310,7 +311,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
 #endif
         lastSent.Remove(machineId);
         lastSentLadderMotions.Remove(machineId);
-        if (releasingLadders.Remove(machineId)) PushClaimsToGate();
+        if (releasingMachines.Remove(machineId)) PushClaimsToGate();
         network.SendAll(CaptureAuthority(machineId));
         AuthorityChanged?.Invoke(machineId);
     }
@@ -664,10 +665,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 ClearGrantStreak(machineId);
                 // Our own mounted player outranks a crew grant.
                 if (proximityGrants.Contains(machineId) && HasLocalPlayerUser(machine))
-                {
-                    proximityGrants.Remove(machineId);
-                    SetMachineAuthority(machineId, null);
-                }
+                    PreemptCrew(machineId, machine, null);
 
                 continue;
             }
@@ -680,7 +678,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
 
             if (machine is RangedSiegeWeapon rangedWeapon)
             {
-                if (!rangedWeapon.HasAmmo)
+                if (IsFiring(rangedWeapon) || !rangedWeapon.HasAmmo)
                 {
                     ClearGrantStreak(machineId);
                     continue;
@@ -850,7 +848,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             if (!IsGrantableMachine(machine)) continue;
 
             int machineId = machine.Id.Id;
-            if (releasingLadders.Contains(machineId)) continue;
+            if (releasingMachines.Contains(machineId)) continue;
             if (SiegeMissionAuthorityGate.IsMachineSimulatedLocally(machineId))
             {
                 if (HasLocalUserOrMover(machine))
@@ -921,12 +919,14 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     private void SendRelease(UsableMachine machine)
     {
         int machineId = machine.Id.Id;
+        if (IsFiring(machine)) return;
         var pose = machine is SiegeLadder ladder ? ladderPresentation.CapturePose(ladder) : null;
+        var weapon = machine is RangedSiegeWeapon ranged ? CaptureWeapon(ranged) : null;
         network.SendAll(NetworkSiegeMachineClaim.Release(machineId, session.OwnControllerId,
-            GetAuthorityEpoch(machineId), GetAuthorityRevision(machineId), pose));
+            GetAuthorityEpoch(machineId), GetAuthorityRevision(machineId), pose, weapon));
 
-        if (pose == null) return;
-        releasingLadders.Add(machineId);
+        if (pose == null && weapon == null) return;
+        releasingMachines.Add(machineId);
         PushClaimsToGate();
     }
 
@@ -1017,6 +1017,60 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         }
     }
 
+    private static SiegeWeaponHandoff CaptureWeapon(RangedSiegeWeapon weapon) =>
+        new(weapon.State, weapon is Ballista ? weapon.AmmoCount : 0,
+            weapon.LoadedMissileItem?.StringId, weapon._projectileIndex);
+
+    private void InstallWeapon(RangedSiegeWeapon weapon, SiegeWeaponHandoff handoff)
+    {
+        // The State setter can launch a projectile or consume another bolt. Restore the phase directly.
+        weapon._state = handoff.State;
+        weapon._animationTimeElapsed = 0f;
+        weapon.AttackClickWillReload = handoff.State == WeaponState.WaitingAfterShooting;
+        if (weapon is Ballista ballista)
+        {
+            ballista._changeToState = WeaponState.Invalid;
+            ballista.SetAmmo(handoff.BoltCount);
+        }
+
+        bool loaded = handoff.State is WeaponState.Idle or WeaponState.WaitingBeforeIdle;
+        if (loaded && handoff.MissileItemId != null && weapon.LoadedMissileItem?.StringId != handoff.MissileItemId)
+        {
+            weapon.ChangeProjectileEntityClient(handoff.ProjectileIndex);
+            weapon.LoadedMissileItem = Game.Current.ObjectManager.GetObject<ItemObject>(handoff.MissileItemId);
+        }
+        weapon.Projectile?.SetVisibleSynched(loaded);
+        weapon.SetActivationLoadAmmoPoint(handoff.State == WeaponState.LoadingAmmo);
+
+        // A grant can beat the first reload snapshot. Keep an existing reload playing where it left off.
+        bool alreadyPlaying = peerWeaponState.TryGetValue(weapon.Id.Id, out var previous) && previous == (int)handoff.State;
+        peerWeaponState.Remove(weapon.Id.Id);
+        if (!alreadyPlaying && (handoff.State is WeaponState.Reloading or WeaponState.ReloadingPaused))
+        {
+            weaponPresentation.PlayWeaponStateAnimation(weapon, WeaponState.Reloading);
+            if (handoff.State == WeaponState.ReloadingPaused)
+                weaponPresentation.PlayWeaponStateAnimation(weapon, WeaponState.ReloadingPaused);
+        }
+    }
+
+    // Keep the original shooter through launch and let the firing animation finish on its own skeleton.
+    private static bool IsFiring(UsableMachine machine) =>
+        machine is RangedSiegeWeapon { State: WeaponState.WaitingBeforeProjectileLeaving or WeaponState.Shooting };
+
+    private void PreemptCrew(int machineId, UsableMachine machine, string controllerId)
+    {
+        // Only the current crew knows if a shot started since its last snapshot. The pilot retries after release.
+        if (machine is RangedSiegeWeapon)
+        {
+            network.Send(claimedMachines[machineId], NetworkSiegeMachineClaim.RequestRelease(machineId,
+                session.OwnControllerId, GetAuthorityEpoch(machineId), GetAuthorityRevision(machineId)));
+            return;
+        }
+
+        proximityGrants.Remove(machineId);
+        SetMachineAuthority(machineId, controllerId);
+    }
+
     // [Host] First come keeps the claim, our own mounted player outranks it, and a wreck stays with the host.
     // A release hands the machine back. Re-announce decisions so the requester stops waiting.
     private void Handle_NetworkMachineClaim(MessagePayload<NetworkSiegeMachineClaim> payload)
@@ -1025,9 +1079,18 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
 
         GameThread.RunSafe(() =>
         {
-            if (Mission.Current == null || !session.IsLocalHost) return;
-
+            if (Mission.Current == null || (!session.IsLocalHost && !obj.IsReleaseRequest)) return;
             RefreshMachineCache();
+            if (obj.IsReleaseRequest)
+            {
+                if (session.IsHostController(obj.ControllerId) &&
+                    MatchesCurrentAuthority(obj.MachineId, obj.HostEpoch, obj.AuthorityRevision) &&
+                    SiegeMissionAuthorityGate.IsMachineSimulatedLocally(obj.MachineId) &&
+                    machinesById.TryGetValue(obj.MachineId, out var crewWeapon))
+                    SendRelease(crewWeapon);
+                return;
+            }
+
             NormalizeAuthorityForCurrentHost(obj.MachineId, initializeIfMissing: false);
             if (GetAuthorityEpoch(obj.MachineId) > session.HostEpoch) return;
             if (obj.IsRelease)
@@ -1047,7 +1110,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                         regrantCooldown[obj.MachineId] = RegrantCooldownSeconds;
                     }
 
-                    SetMachineAuthority(obj.MachineId, null, obj.LadderPose);
+                    SetMachineAuthority(obj.MachineId, null, obj);
                 }
                 return;
             }
@@ -1072,10 +1135,9 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 }
 
                 // A mount claim outranks a crew-proximity grant, never another mount claim.
-                if (proximityGrants.Remove(obj.MachineId))
+                if (proximityGrants.Contains(obj.MachineId))
                 {
-                    Logger.Information("[BattleSync] Siege machine {Machine} mount-claimed by {Controller}, preempting the crew grant", obj.MachineId, obj.ControllerId);
-                    SetMachineAuthority(obj.MachineId, obj.ControllerId);
+                    PreemptCrew(obj.MachineId, machine, obj.ControllerId);
                     return;
                 }
 
@@ -1083,7 +1145,8 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 return;
             }
 
-            if (isRegistered && HasLocalPlayerUser(machine))
+            if (pendingMachineHandoffs.ContainsKey(obj.MachineId) ||
+                (isRegistered && (HasLocalPlayerUser(machine) || IsFiring(machine))))
             {
                 network.SendAll(CaptureAuthority(obj.MachineId));
                 return;
@@ -1094,29 +1157,32 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         });
     }
 
-    private NetworkSiegeMachineAuthority CaptureAuthority(int machineId, int stoneAmmo = -1, SiegeLadderPose pose = null)
+    private NetworkSiegeMachineAuthority CaptureAuthority(int machineId, int stoneAmmo = -1,
+        SiegeLadderPose pose = null, SiegeWeaponHandoff weapon = null)
     {
         // The host owns boulders even when one remote crew replaces another.
         machinesById.TryGetValue(machineId, out var machine);
         return new NetworkSiegeMachineAuthority(machineId, CurrentAuthorityOwner(machineId),
             GetSnapshotAuthorityEpoch(machineId), GetAuthorityRevision(machineId),
-            session.OwnControllerId, stoneAmmo, pose, BoulderAmmo(machine));
+            session.OwnControllerId, stoneAmmo, pose, BoulderAmmo(machine), weapon);
     }
 
     // [Host, game thread] Record and announce a machine's simulation owner (null = back to the host).
-    private void SetMachineAuthority(int machineId, string controllerId, SiegeLadderPose releasedPose = null)
+    private void SetMachineAuthority(int machineId, string controllerId, NetworkSiegeMachineClaim release = null)
     {
         NormalizeAuthorityForCurrentHost(machineId, initializeIfMissing: false);
         int hostEpoch = session.HostEpoch;
         if (GetAuthorityEpoch(machineId) > hostEpoch) return;
         int stoneAmmo = -1;
-        var pose = releasedPose;
+        var pose = release?.LadderPose;
+        var weapon = release?.Weapon;
         if (!string.IsNullOrEmpty(controllerId)
             && controllerId != session.OwnControllerId
             && SiegeMissionAuthorityGate.IsMachineSimulatedLocally(machineId)
             && machinesById.TryGetValue(machineId, out var machine))
         {
             if (machine is StonePile stonePile) stoneAmmo = stonePile.AmmoCount;
+            if (machine is RangedSiegeWeapon ranged) weapon = CaptureWeapon(ranged);
             if (machine is SiegeLadder ladder) pose = ladderPresentation.CapturePose(ladder);
         }
         int authorityRevision = GetAuthorityEpoch(machineId) == hostEpoch
@@ -1134,17 +1200,11 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             claimedMachines[machineId] = controllerId;
         }
 
-        var decision = CaptureAuthority(machineId, stoneAmmo, pose);
+        var decision = CaptureAuthority(machineId, stoneAmmo, pose, weapon);
         pendingMachineHandoffs.Remove(machineId);
-        if (releasedPose != null)
-        {
-            // The host still runs as a replica while installing the claimant's final pose.
-            if (!TryResolveMachine(machineId, out var releasedMachine))
-                pendingMachineHandoffs[machineId] = decision;
-            else if (releasedMachine is SiegeLadder ladder)
-                ApplyWithCaptureSuppressedOrLog(ladder, () => ladderPresentation.InstallPose(ladder, releasedPose));
-        }
-        PushClaimsToGate();
+        if (release != null && (pose != null || weapon != null))
+            pendingMachineHandoffs[machineId] = decision;
+        ApplyHandoffsThenPushGate();
         // Every authority revision needs a freshly stamped host-owned snapshot, including a
         // remote claimant replacing another remote claimant while the damage fields stay unchanged.
         lastSent.Remove(machineId);
@@ -1209,11 +1269,11 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             pendingClaimSeconds.Remove(obj.MachineId);
             if (authorityOrder > 0)
             {
-                releasingLadders.Remove(obj.MachineId);
+                releasingMachines.Remove(obj.MachineId);
                 pendingMachineHandoffs.Remove(obj.MachineId);
-                // Every peer installs transferred ammo. Only the incoming ladder simulator needs the pose.
+                // Every peer installs transferred ammo. Only the incoming simulator needs the pose or weapon state.
                 if (obj.HasStoneAmmo || obj.BoulderAmmo >= 0 ||
-                    (obj.LadderPose != null && obj.ControllerId == session.OwnControllerId))
+                    ((obj.LadderPose != null || obj.Weapon != null) && obj.ControllerId == session.OwnControllerId))
                     pendingMachineHandoffs[obj.MachineId] = obj;
             }
             DrainPendingMachineStates();
@@ -1261,7 +1321,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         foreach (var claim in claimedMachines)
         {
             if (claim.Value == session.OwnControllerId && !pendingMachineHandoffs.ContainsKey(claim.Key)
-                && !releasingLadders.Contains(claim.Key))
+                && !releasingMachines.Contains(claim.Key))
             {
                 locallyClaimed.Add(claim.Key);
             }
@@ -1345,7 +1405,11 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             else if (machine is StonePile pile)
                 ApplyWithCaptureSuppressedOrLog(pile, () => pile.SetAmmo(handoff.StoneAmmo));
             else if (machine is RangedSiegeWeapon weapon)
+            {
+                if (handoff.Weapon != null && (session.IsLocalHost || handoff.ControllerId == session.OwnControllerId))
+                    ApplyWithCaptureSuppressedOrLog(weapon, () => InstallWeapon(weapon, handoff.Weapon));
                 ApplyWithCaptureSuppressedOrLog(weapon, () => ApplyBoulderSupply(weapon, handoff.BoulderAmmo));
+            }
         }
         beforeGatePush?.Invoke();
         PushClaimsToGate();
