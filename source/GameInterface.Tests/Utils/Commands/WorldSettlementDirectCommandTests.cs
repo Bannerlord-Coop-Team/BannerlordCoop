@@ -93,10 +93,7 @@ public class WorldSettlementDirectCommandTests
             Assert.NotNull(command.ExpectedArgs);
             Assert.All(command.ExpectedArgs, expectedArg =>
             {
-                if ($"{command.Prefix}.{command.Name}" == "coop.debug.tournaments.resolve_match" && !expectedArg.IsRequired)
-                    Assert.Equal("winner_controller", expectedArg.Name);
-                else
-                    Assert.Matches(new Regex("^[a-z][A-Za-z0-9]*$"), expectedArg.Name);
+                Assert.Matches(new Regex("^[a-z][A-Za-z0-9]*$"), expectedArg.Name);
                 Assert.False(string.IsNullOrWhiteSpace(expectedArg.Description));
             });
         });

@@ -5,6 +5,7 @@ using Common.Network;
 using Common.Network.Messages;
 using Common.Tests.Utils;
 using Coop.Core.Server.Connections;
+using Coop.Core.Server.Services.Players.Handlers;
 using GameInterface.Services.Armies;
 using GameInterface.Services.MapEvents.Messages;
 using Common.Util;
@@ -632,9 +633,7 @@ public class DefenderSiegeContextFixtureTests
                 });
                 if (existingObjects != null)
                 {
-                    // Coop.Core does not expose this internal handler to GameInterface.Tests.
-                    var type = Type.GetType("Coop.Core.Server.Services.Players.Handlers.PlayerPartyVisibilityHandler, Coop.Core", true);
-                    visibilityHandler = (IDisposable)Activator.CreateInstance(type, broker, players.Object,
+                    visibilityHandler = new PlayerPartyVisibilityHandler(broker, players.Object,
                         Mock.Of<IConnectionCollection>(), Objects, Mock.Of<IPartyVisualInterface>(), siege.Object,
                         Mock.Of<IArmyLeaver>(), Mock.Of<IPartyDiplomaticHandlerCampaignBehaviorInterface>());
                     players.Setup(value => value.ClearPeer(It.IsAny<NetPeer>())).Returns((NetPeer peer) =>

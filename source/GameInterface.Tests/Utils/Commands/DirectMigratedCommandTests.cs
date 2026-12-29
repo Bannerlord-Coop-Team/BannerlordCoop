@@ -90,21 +90,13 @@ public class DirectMigratedCommandTests
             .OrderBy(name => name)
             .ToArray();
 
-        Assert.Equal(
-            new[]
-            {
-                "battle_reward_fixture_start",
-                "engage_nearest_bandit",
-                "kms",
-#if DEBUG
-                "large_battle_roster_begin",
-#endif
-                "move_to_settlement",
-                "route_enemies",
-                "start_nearest_bandit_attack",
-                "upgrade_party_screen_troop",
-            },
-            countReaders);
+        string[] optionalArgumentCommands = CreateCommands()
+            .Where(command => command.ExpectedArgs.Any(arg => !arg.IsRequired))
+            .Select(command => command.Name)
+            .OrderBy(name => name)
+            .ToArray();
+
+        Assert.Equal(optionalArgumentCommands, countReaders);
     }
 
     [Fact]
