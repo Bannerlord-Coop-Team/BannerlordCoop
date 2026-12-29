@@ -553,6 +553,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_menu_options_header" text="Coop 설정" /> <!-- Coop Options -->
     <string id="str_coop_menu_rent_server" text="서버 대여" /> <!-- Rent a Server -->
     <string id="str_coop_menu_report_bug" text="Coop 버그 신고" /> <!-- Report Coop Bug -->
+    <string id="str_coop_menu_restart_single_player" text="싱글 플레이를 시작하기 전에 Bannerlord를 다시 시작하세요. 다시 시작할 때까지 협동 모드의 변경 사항이 유지되어 게임을 저장할 수 없습니다." /> <!-- Please restart Bannerlord before playing single player. Co-op changes stay active until you restart and would prevent you from saving. -->
     <string id="str_coop_modules_save_has_naval" text="'{SAVE_NAME}' 저장 파일은 NavalDLC로 만들어져 War Sails를 끈 상태에서는 불러올 수 없습니다. NavalDLC 없이 만든 저장 파일로 호스팅하거나 War Sails를 켜십시오." /> <!-- Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on. -->
     <string id="str_coop_modules_save_missing_naval" text="'{SAVE_NAME}' 저장 파일은 NavalDLC 없이 만들어졌으며, 캠페인에 나중에 추가할 수 없습니다. NavalDLC로 만든 저장 파일로 호스팅하거나 War Sails를 끄십시오." /> <!-- Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off. -->
     <string id="str_coop_modules_unsupported_body" text="Bannerlord Coop은 추가 모듈과 함께 사용하면 불안정할 수 있습니다. 다음 활성 모듈은 지원되지 않습니다:&#xA;&#xA;{MODULES}&#xA;&#xA;계속 진행할 경우 그에 따른 위험은 본인이 부담합니다." /> <!-- Bannerlord Coop may be unstable when used with additional modules. The following active modules are not supported:

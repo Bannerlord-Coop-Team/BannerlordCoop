@@ -553,6 +553,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_menu_options_header" text="合作模式選項" /> <!-- Coop Options -->
     <string id="str_coop_menu_rent_server" text="租用伺服器" /> <!-- Rent a Server -->
     <string id="str_coop_menu_report_bug" text="回報合作模式錯誤" /> <!-- Report Coop Bug -->
+    <string id="str_coop_menu_restart_single_player" text="請先重新啟動《騎馬與砍殺 II：領主》再進入單人模式。重新啟動前，合作模式的變更仍會生效，您將無法儲存遊戲。" /> <!-- Please restart Bannerlord before playing single player. Co-op changes stay active until you restart and would prevent you from saving. -->
     <string id="str_coop_modules_save_has_naval" text="存檔「{SAVE_NAME}」是使用NavalDLC建立的，關閉War Sails時無法載入。請架設未使用NavalDLC建立的存檔，或開啟War Sails。" /> <!-- Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on. -->
     <string id="str_coop_modules_save_missing_naval" text="存檔「{SAVE_NAME}」未使用NavalDLC建立，而戰役無法在之後加入它。請架設使用NavalDLC建立的存檔，或關閉War Sails。" /> <!-- Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off. -->
     <string id="str_coop_modules_unsupported_body" text="Bannerlord Coop 與其他模組一起使用時可能不穩定。以下已啟用的模組不受支援：&#xA;&#xA;{MODULES}&#xA;&#xA;繼續使用風險自負。" /> <!-- Bannerlord Coop may be unstable when used with additional modules. The following active modules are not supported:
