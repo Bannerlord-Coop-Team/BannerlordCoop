@@ -157,19 +157,14 @@ public class SettlementHandler : IHandler
     private void HandleLastAttackerParty(MessagePayload<ChangeSettlementLastAttackerParty> payload)
     {
         var obj = payload.What;
-        if (objectManager.TryGetObject<Settlement>(obj.SettlementId, out var settlement) == false)
-        {
-            Logger.Error("Unable to find Settlement ({SettlementId})", obj.SettlementId);
-            return;
-        }
-        if (objectManager.TryGetObject<MobileParty>(obj.AttackerPartyId, out var mobileParty) == false)
-        {
-            Logger.Error("Unable to find Settlement ({SettlementId})", obj.SettlementId);
-            return;
-        }
 
-        LastAttackerPartySettlementPatch.RunLastAttackerPartyChange(settlement, mobileParty);
+        GameThread.RunSafe(() =>
+        {
+            if (!objectManager.TryGetObjectWithLogging<Settlement>(obj.SettlementId, out var settlement)) return;
+            if (!objectManager.TryGetObjectWithLogging<MobileParty>(obj.AttackerPartyId, out var mobileParty)) return;
 
+            LastAttackerPartySettlementPatch.RunLastAttackerPartyChange(settlement, mobileParty);
+        });
     }
 
     private void HandleBribePaid(MessagePayload<ChangeSettlementBribePaid> payload)

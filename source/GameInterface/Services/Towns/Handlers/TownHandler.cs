@@ -1,4 +1,5 @@
-﻿using Common.Logging;
+﻿using Common;
+using Common.Logging;
 using Coop.Api.Messaging;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Towns.Data;
@@ -108,38 +109,27 @@ namespace GameInterface.Services.Towns.Handlers
         {
             var obj = payload.What;
 
-
-            if (objectManager.TryGetObject(obj.TownId, out Town town) == false)
+            GameThread.RunSafe(() =>
             {
-                Logger.Error("Unable to find Town ({townId})", obj.TownId);
-                return;
-            }
-            if (objectManager.TryGetObject(obj.ClanId, out Clan clan) == false)
-            {
-                Logger.Error("Unable to find Clan ({clanId})", obj.ClanId);
-                return;
-            }
+                if (!objectManager.TryGetObjectWithLogging<Town>(obj.TownId, out var town)) return;
+                if (!objectManager.TryGetObjectWithLogging<Clan>(obj.ClanId, out var clan)) return;
 
-            TownPatches.ChangeTownLastCapturedBy(town, clan);
+                TownPatches.ChangeTownLastCapturedBy(town, clan);
+            });
         }
 
         private void HandleChangeTownGovernor(MessagePayload<ChangeTownGovernor> payload)
         {
             var obj = payload.What;
-            Hero governor = null;
 
-            if (objectManager.TryGetObject(obj.TownId, out Town town) == false)
+            GameThread.RunSafe(() =>
             {
-                Logger.Error("Unable to find Town ({townId})", obj.TownId);
-                return;
-            }
-            if (obj.GovernorId != null && objectManager.TryGetObject(obj.GovernorId, out governor) == false)
-            {
-                Logger.Error("Unable to find Hero ({governorId})", obj.GovernorId);
-                return;
-            }
+                if (!objectManager.TryGetObjectWithLogging<Town>(obj.TownId, out var town)) return;
+                Hero governor = null;
+                if (obj.GovernorId != null && !objectManager.TryGetObjectWithLogging(obj.GovernorId, out governor)) return;
 
-            TownPatches.ChangeTownGovernor(town, governor);
+                TownPatches.ChangeTownGovernor(town, governor);
+            });
         }
 
         public void Dispose()
