@@ -58,6 +58,13 @@ public static class MobilePartyExtensions
         return PlayerManager.TryGetControlledObjectInfo(party, out var _);
     }
 
+#if DEBUG
+    internal static bool IsIdleAlliedLord(this MobileParty party, Kingdom kingdom) =>
+        party.IsActive && party.MapFaction == kingdom && party.LeaderHero != null &&
+        party.Army == null && party.AttachedTo == null && party.AttachedParties.Count == 0 &&
+        party.MapEvent == null && party.CurrentSettlement == null && party.BesiegerCamp == null;
+#endif
+
     /// <summary>Whether <paramref name="party"/> is inside a settlement whose besieger camp is led by <paramref name="besieger"/>.</summary>
     internal static bool IsBesiegedByCampLeader(this MobileParty party, MobileParty besieger)
     {
