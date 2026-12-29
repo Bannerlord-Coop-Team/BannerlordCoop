@@ -29,7 +29,6 @@ internal class VillageCommonsPartiesHandler : IHandler
 
     private void Handle(MessagePayload<NetworkVillageCommonsParties> payload)
     {
-        if (ModInformation.IsServer) return;
         var data = payload.What;
         GameThread.RunSafe(() => conversations.RunInOrder(() => Apply(data), data.IssueOwnerId),
             context: nameof(VillageCommonsPartiesHandler));

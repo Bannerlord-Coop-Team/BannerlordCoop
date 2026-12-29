@@ -92,7 +92,6 @@ internal sealed class RivalGangEncounterHandler : IHandler
 
     private void Receive(MessagePayload<NetworkRivalGangBattle> payload)
     {
-        if (ModInformation.IsServer) return;
         var data = payload.What;
         GameThread.RunSafe(() => conversations.RunInOrder(() => Apply(data), data.IssueOwnerId),
             context: nameof(RivalGangEncounterHandler));

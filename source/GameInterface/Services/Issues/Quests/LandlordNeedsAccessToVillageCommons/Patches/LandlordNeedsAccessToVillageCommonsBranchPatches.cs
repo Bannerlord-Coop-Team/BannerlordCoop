@@ -1,7 +1,6 @@
 ﻿using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem.Encounters;
-using TaleWorlds.CampaignSystem.Party;
 using Quest = TaleWorlds.CampaignSystem.Issues.LandlordNeedsAccessToVillageCommonsIssueBehavior.LandlordNeedsAccessToVillageCommonsIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.LandlordNeedsAccessToVillageCommons.Patches;
@@ -11,15 +10,6 @@ namespace GameInterface.Services.Issues.Quests.LandlordNeedsAccessToVillageCommo
 [HarmonyPatch]
 internal class LandlordNeedsAccessToVillageCommonsBranchPatches
 {
-    // Other players' parties can contain the same villager troops and come from the same village.
-    [HarmonyPatch(typeof(Quest), nameof(Quest.HerdersTalkOnCondition))]
-    [HarmonyPrefix]
-    private static bool Herders(Quest __instance) => MobileParty.ConversationParty == __instance._herdersMobileParty;
-
-    [HarmonyPatch(typeof(Quest), nameof(Quest.RivalPartyTalkOnCondition))]
-    [HarmonyPrefix]
-    private static bool Rival(Quest __instance) => MobileParty.ConversationParty == __instance._rivalMobileParty;
-
     [HarmonyPatch(typeof(Quest), nameof(Quest.SuccessWithVillagersSurrender))]
     [HarmonyPrefix]
     private static bool Surrender(Quest __instance) =>

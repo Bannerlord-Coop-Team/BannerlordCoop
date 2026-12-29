@@ -7,31 +7,48 @@ using Quest = TaleWorlds.CampaignSystem.Issues.LandlordNeedsAccessToVillageCommo
 
 namespace GameInterface.Services.Issues.Quests.LandlordNeedsAccessToVillageCommons;
 
-/// <summary>Sends party bindings only to the player who accepted the escort.</summary>
+/// <summary>Tracks the escort and its pursuers and sends their ids only to the owner.</summary>
 internal interface IVillageCommonsParties
 {
-    void Send(Quest quest);
+    void TrackAndSend(Quest quest);
+    void Remove(Quest quest);
 }
 
-/// <summary>Publishes party ids after the server creates each party.</summary>
+/// <inheritdoc cref="IVillageCommonsParties"/>
 internal class VillageCommonsParties : IVillageCommonsParties
 {
     private readonly INetwork network;
     private readonly IObjectManager objects;
     private readonly IIssueOwnerResolver owners;
     private readonly IPlayerManager players;
+    private readonly IQuestPartyCleanup cleanup;
 
     public VillageCommonsParties(INetwork network, IObjectManager objects,
-        IIssueOwnerResolver owners, IPlayerManager players)
+        IIssueOwnerResolver owners, IPlayerManager players, IQuestPartyCleanup cleanup)
     {
         this.network = network;
         this.objects = objects;
         this.owners = owners;
         this.players = players;
+        this.cleanup = cleanup;
     }
 
-    public void Send(Quest quest)
+    public void Remove(Quest quest)
     {
+        var herders = quest._herdersMobileParty;
+        var rival = quest._rivalMobileParty;
+        // Dismissal can run while the quest is ongoing. Destruction must not trigger another ending.
+        quest._herdersMobileParty = null;
+        quest._rivalMobileParty = null;
+        cleanup.RemoveWhenFree(herders);
+        cleanup.RemoveWhenFree(rival);
+    }
+
+    public void TrackAndSend(Quest quest)
+    {
+        cleanup.Track(quest._herdersMobileParty);
+        cleanup.Track(quest._rivalMobileParty);
+
         var issue = IssueManager.GetIssueOfQuest(quest);
         if (issue == null || !objects.TryGetIdWithLogging(issue.IssueOwner, out var giverId) ||
             !owners.TryGetOwnerControllerId(issue, out var controllerId) ||

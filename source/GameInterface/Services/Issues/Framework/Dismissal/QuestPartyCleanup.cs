@@ -1,5 +1,7 @@
 ﻿using Common;
 using Coop.Api.Messaging;
+using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using System;
 using System.Collections.Generic;
@@ -10,28 +12,24 @@ using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.Issues.Framework.Dismissal;
 
-/// <summary>
-/// On the server call Track after spawning a temporary party and its optional temporary hero.
-/// Clear the quest references and call RemoveWhenFree on dismissal or completion, after ending any staged battle.
-/// </summary>
-internal sealed class QuestPartyCleanup : IHandler
+/// <inheritdoc cref="IQuestPartyCleanup"/>
+internal sealed class QuestPartyCleanup : IQuestPartyCleanup, IHandler
 {
     private readonly IMessageBroker broker;
     private readonly HashSet<MobileParty> tracked = new();
     private readonly HashSet<MobileParty> pending = new();
+    // A henchman can survive the party that spawned with him.
     private readonly HashSet<Hero> trackedHeroes = new();
     private readonly HashSet<Hero> pendingHeroes = new();
 
     public QuestPartyCleanup(IMessageBroker broker)
     {
         this.broker = broker;
-        broker.Subscribe<LoadedMapEventsCleaned>(Loaded);
         broker.Subscribe<MapEventFinalized>(Finalized);
     }
 
     public void Dispose()
     {
-        broker.Unsubscribe<LoadedMapEventsCleaned>(Loaded);
         broker.Unsubscribe<MapEventFinalized>(Finalized);
         tracked.Clear();
         pending.Clear();
@@ -50,18 +48,18 @@ internal sealed class QuestPartyCleanup : IHandler
         if (party != null)
         {
             tracked.Remove(party);
-            if (pending.Add(party)) RemoveParty(party);
+            if (pending.Add(party)) GameThread.RunSafe(() => RemoveParty(party));
         }
         if (temporaryHero != null)
         {
             trackedHeroes.Remove(temporaryHero);
-            if (pendingHeroes.Add(temporaryHero)) RemoveHero(temporaryHero);
+            if (pendingHeroes.Add(temporaryHero)) GameThread.RunSafe(() => RemoveHero(temporaryHero));
         }
     }
 
     // Active quests are dismissed on restart, even when quest patches are disabled. Save their parties
-    // together with those still fighting for an already dismissed quest, independently of the issue.
-    internal void SyncData(IDataStore store)
+    // and heroes together with those still fighting for an already dismissed quest.
+    public void SyncData(IDataStore store)
     {
         Sync(store, "coop_quest_cleanup_parties", tracked, pending, party => party.IsActive);
         Sync(store, "coop_quest_cleanup_heroes", trackedHeroes, pendingHeroes, hero => hero.IsAlive);
@@ -84,24 +82,45 @@ internal sealed class QuestPartyCleanup : IHandler
         if (saved != null) pending.UnionWith(saved.Where(item => item != null));
     }
 
-    private void Loaded(MessagePayload<LoadedMapEventsCleaned> payload) => Drain();
+    public void RemoveLoadedParties() => Drain();
 
     private void Finalized(MessagePayload<MapEventFinalized> payload)
     {
         // The party that triggered finalization can still be in its MapEventSide setter.
-        if (pending.Count + pendingHeroes.Count > 0) GameThread.EnqueueSafe(Drain);
+        if (pending.Count > 0 || pendingHeroes.Count > 0) GameThread.EnqueueSafe(Drain);
     }
 
     private void Drain()
     {
-        foreach (var party in pending.ToArray()) RemoveParty(party);
-        foreach (var hero in pendingHeroes.ToArray()) RemoveHero(hero);
+        foreach (var party in pending.ToArray())
+            GameThread.RunSafe(() => RemoveParty(party));
+        foreach (var hero in pendingHeroes.ToArray())
+            GameThread.RunSafe(() => RemoveHero(hero));
+    }
+
+    private void RemoveHero(Hero hero)
+    {
+        if (hero.IsAlive)
+        {
+            if (hero.PartyBelongedTo?.MapEvent != null || hero.PartyBelongedToAsPrisoner?.MapEvent != null) return;
+            KillCharacterAction.ApplyByRemove(hero);
+        }
+        if (hero.IsDead) pendingHeroes.Remove(hero);
     }
 
     private void RemoveParty(MobileParty party)
     {
-        if (party.IsActive && party.MapEvent != null) return;
-        if (!pending.Remove(party) || !party.IsActive) return;
+        if (!party.IsActive)
+        {
+            pending.Remove(party);
+            return;
+        }
+
+        var battle = party.MapEvent;
+        if (battle.IsStagedAiBattle()) battle.FinalizeEvent();
+
+        var isFighting = party.MapEvent != null;
+        if (isFighting) return;
 
         // Vanilla's party removal skips the player character.
         foreach (var troop in party.PrisonRoster.GetTroopRoster().ToList())
@@ -110,11 +129,6 @@ internal sealed class QuestPartyCleanup : IHandler
             if (hero?.PartyBelongedToAsPrisoner == party.Party) EndCaptivityAction.ApplyByPeace(hero);
         }
         DestroyPartyAction.Apply(null, party);
-    }
-
-    private void RemoveHero(Hero hero)
-    {
-        if (hero.IsAlive && (hero.PartyBelongedTo?.MapEvent != null || hero.PartyBelongedToAsPrisoner?.MapEvent != null)) return;
-        if (pendingHeroes.Remove(hero) && hero.IsAlive) KillCharacterAction.ApplyByRemove(hero);
+        pending.Remove(party);
     }
 }

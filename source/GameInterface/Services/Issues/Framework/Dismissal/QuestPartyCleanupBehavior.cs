@@ -1,4 +1,5 @@
 ﻿using Common;
+using GameInterface.Services.Issues.Framework.Interface;
 using TaleWorlds.CampaignSystem;
 
 namespace GameInterface.Services.Issues.Framework.Dismissal;
@@ -10,7 +11,7 @@ public sealed class QuestPartyCleanupBehavior : CampaignBehaviorBase
 
     public override void SyncData(IDataStore dataStore)
     {
-        if (ModInformation.IsServer && ContainerProvider.TryResolve<QuestPartyCleanup>(out var cleanup))
+        if (ModInformation.IsServer && ContainerProvider.TryResolve<IQuestPartyCleanup>(out var cleanup))
             cleanup.SyncData(dataStore);
     }
 }

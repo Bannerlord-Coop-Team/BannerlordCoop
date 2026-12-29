@@ -1,10 +1,9 @@
 ﻿using Common.Logging;
 using Common.Network;
 using GameInterface.Services.Heroes.Patches;
-using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.RivalGangMovingIn.Messages;
-using GameInterface.Services.MapEventSides.Patches;
+using GameInterface.Services.MapEventSides;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using LiteNetLib;
@@ -41,18 +40,20 @@ internal sealed class RivalGangBattleService : IRivalGangBattleService
     private readonly IIssueOwnerResolver owners;
     private readonly IPlayerManager players;
     private readonly INetwork network;
-    private readonly QuestPartyCleanup cleanup;
+    private readonly IQuestPartyCleanup cleanup;
+    private readonly IScriptedPartyJoinScope joins;
     private readonly Dictionary<Quest, (Hero Owner, MobileParty Party)> fights = new();
     private readonly HashSet<Quest> handIns = new();
 
     public RivalGangBattleService(IObjectManager objects, IIssueOwnerResolver owners, IPlayerManager players,
-        INetwork network, QuestPartyCleanup cleanup)
+        INetwork network, IQuestPartyCleanup cleanup, IScriptedPartyJoinScope joins)
     {
         this.objects = objects;
         this.owners = owners;
         this.players = players;
         this.network = network;
         this.cleanup = cleanup;
+        this.joins = joins;
     }
 
     public void Start(Quest quest)
@@ -60,10 +61,11 @@ internal sealed class RivalGangBattleService : IRivalGangBattleService
         if (fights.ContainsKey(quest) || AwaitingHandIn(quest)) return;
         var owner = Hero.MainHero;
         var party = owner?.PartyBelongedTo;
-        if (party == null || quest._questSettlement == null || party.CurrentSettlement != quest._questSettlement ||
-            party.MapEvent != null || party.AttachedTo != null || party.AttachedParties.Count > 0 ||
-            owner.IsWounded || !quest._preparationCompletionTime.IsPast || !CampaignTime.Now.IsNightTime ||
-            quest.QuestDueTime.IsPast || quest._questSettlement.SiegeEvent != null)
+        var town = quest._questSettlement;
+        var atTown = party != null && town != null && party.CurrentSettlement == town;
+        var ready = quest._preparationCompletionTime.IsPast && CampaignTime.Now.IsNightTime && !quest.QuestDueTime.IsPast;
+        if (!atTown || !ready || town.SiegeEvent != null || owner.IsWounded ||
+            party.MapEvent != null || party.AttachedTo != null || party.AttachedParties.Count > 0)
         {
             Send(quest, RivalGangNotice.Refused);
             return;
@@ -79,9 +81,11 @@ internal sealed class RivalGangBattleService : IRivalGangBattleService
             quest._isReadyToBeFinalized = true;
             var battle = FieldBattleEventComponent.CreateFieldBattleEvent(party.Party, quest._rivalGangLeaderParty.Party).MapEvent;
             var ally = quest._allyGangLeaderParty.Party;
-            MapEventSidePatches.JoinWithPlayer(ally, battle.AttackerSide);
-            if (ally.MapEventSide == battle.AttackerSide && battle.AttackerSide.Parties.Any(p => p.Party == ally) &&
-                Send(quest, RivalGangNotice.Fight)) return;
+            using (joins.Enter(ally))
+                ally.MapEventSide = battle.AttackerSide;
+
+            var allyJoined = ally.MapEventSide == battle.AttackerSide && battle.AttackerSide.Parties.Any(p => p.Party == ally);
+            if (allyJoined && Send(quest, RivalGangNotice.Fight)) return;
         }
         catch (Exception e)
         {
@@ -122,8 +126,9 @@ internal sealed class RivalGangBattleService : IRivalGangBattleService
     {
         if (!fights.TryGetValue(quest, out var fight)) return false;
         var battle = fight.Party.MapEvent;
-        if (battle == null || battle.IsFinalized || battle != quest._rivalGangLeaderParty?.MapEvent ||
-            battle != quest._allyGangLeaderParty?.MapEvent || fight.Owner.PartyBelongedTo != fight.Party)
+        var gangsInBattle = battle != null && !battle.IsFinalized && battle == quest._rivalGangLeaderParty?.MapEvent &&
+            battle == quest._allyGangLeaderParty?.MapEvent;
+        if (!gangsInBattle || fight.Owner.PartyBelongedTo != fight.Party)
         {
             Abort(quest);
             Send(quest, RivalGangNotice.Refused);
