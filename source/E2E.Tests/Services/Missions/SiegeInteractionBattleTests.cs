@@ -437,13 +437,19 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         var attacker = Clients.First();
         Server.Call(() =>
         {
-            Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer(loserId, out var loser));
-            var hero = Server.GetRegisteredObject<Hero>(loser.HeroId);
-            var party = Server.GetRegisteredObject<MobileParty>(loser.MobilePartyId);
-            using (new AllowedThread())
+            // SeedParty clears both leaders. Trait XP needs each party's leader before capture runs.
+            var players = Server.Resolve<IPlayerManager>();
+            foreach (var controllerId in new[] { loserId, winnerId })
             {
-                party.MemberRoster.AddToCounts(hero.CharacterObject, 1);
-                hero.PartyBelongedTo = party;
+                Assert.True(players.TryGetPlayer(controllerId, out var player));
+                var hero = Server.GetRegisteredObject<Hero>(player.HeroId);
+                var party = Server.GetRegisteredObject<MobileParty>(player.MobilePartyId);
+                using (new AllowedThread())
+                {
+                    party.MemberRoster.AddToCounts(hero.CharacterObject, 1);
+                    hero.PartyBelongedTo = party;
+                    party.ChangePartyLeader(hero);
+                }
             }
         }, MapEventDisabledMethods);
 
