@@ -12,6 +12,7 @@ using GameInterface;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
@@ -605,6 +606,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             using var handler = new BattleMissionStartHandler(
                 broker,
                 client.ObjectManager,
+                client.Resolve<IMapEventInitializationBarrier>(),
                 client.Resolve<IPlayerManager>(),
                 client.Resolve<INetwork>(),
                 client.Resolve<IMapEventLogger>(),
@@ -878,6 +880,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             using var handler = new BattleMissionStartHandler(
                 broker,
                 client.ObjectManager,
+                client.Resolve<IMapEventInitializationBarrier>(),
                 client.Resolve<IPlayerManager>(),
                 client.Resolve<INetwork>(),
                 client.Resolve<IMapEventLogger>(),

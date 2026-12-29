@@ -833,7 +833,13 @@ internal class InteractionPatches
         PartyBase party,
         ref bool __result)
     {
-        // Always allow a player party to join, on both client and server. The joining client evaluates this when
+        if (__instance.IsPrivateBattle())
+        {
+            __result = party?.MapEvent == __instance;
+            return;
+        }
+
+        // Allow a player party to join public battles on both client and server. The joining client evaluates this when
         // building the encounter "join the battle" menu options; native can return false there (e.g. war state /
         // side expectations not matching on the client), which would hide the join option. Force it true so the
         // player can always join.

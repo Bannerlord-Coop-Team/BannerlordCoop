@@ -7,6 +7,7 @@ using GameInterface.Services.Barters;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.Hideouts;
 using GameInterface.Services.Hideouts.Handlers;
+using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -55,6 +56,7 @@ internal class BattleMissionStartHandler : IHandler
 
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
+    private readonly IMapEventInitializationBarrier initializationBarrier;
     private readonly IPlayerManager playerManager;
     private readonly INetwork network;
     private readonly IMapEventLogger mapEventLogger;
@@ -80,6 +82,7 @@ internal class BattleMissionStartHandler : IHandler
     public BattleMissionStartHandler(
         IMessageBroker messageBroker,
         IObjectManager objectManager,
+        IMapEventInitializationBarrier initializationBarrier,
         IPlayerManager playerManager,
         INetwork network,
         IMapEventLogger mapEventLogger,
@@ -91,6 +94,7 @@ internal class BattleMissionStartHandler : IHandler
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
+        this.initializationBarrier = initializationBarrier;
         this.playerManager = playerManager;
         this.network = network;
         this.mapEventLogger = mapEventLogger;
@@ -154,8 +158,11 @@ internal class BattleMissionStartHandler : IHandler
 
             try
             {
-                if (!objectManager.TryGetObject(payload.What.MapEventId, out MapEvent mapEvent))
+                if (!initializationBarrier.TryGetPublicBattle(payload.What.MapEventId, out var mapEvent))
+                {
+                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
+                }
 
                 operation = "validate requesting participant";
                 if (!TryGetRequestingParticipant(requester, payload.What, mapEvent, out var attackerMobileParty))

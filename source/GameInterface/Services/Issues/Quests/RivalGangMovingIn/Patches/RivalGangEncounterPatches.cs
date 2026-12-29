@@ -2,6 +2,7 @@
 using GameInterface.Policies;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Initialization;
 using HarmonyLib;
 using SandBox.Missions.MissionLogics;
 using System.Linq;
@@ -88,9 +89,23 @@ internal static class RivalGangEncounterPatches
         return false;
     }
 
-    // The registry has already detached the parties. Its fallback Finish(true) would also eject the owner from town.
-    [HarmonyPatch(typeof(MapEventRegistry), "CloseDestroyedMapEventEncounterIfNeeded")]
+    // The creation commit reaches all clients before the owner gets the separate mission notice.
+    [HarmonyPatch(typeof(MapEventManager), nameof(MapEventManager.OnMapEventCreated))]
     [HarmonyPrefix]
-    private static bool KeepTown(MapEvent mapEvent) =>
-        !ContainerProvider.TryResolve<RivalGangEncounterHandler>(out var handler) || !handler.KeepsTown(mapEvent);
+    private static void Created(MapEvent mapEvent)
+    {
+        if (ModInformation.IsServer && ContainerProvider.TryResolve<IRivalGangBattleService>(out var battles) &&
+            battles.IsGangFight(mapEvent) && ContainerProvider.TryResolve<IMapEventInitializationBarrier>(out var barrier))
+            barrier.MarkPrivateBattle(mapEvent);
+    }
+
+    // A player joining mid-fight loads the rival party from the campaign snapshot instead of the creation commit.
+    [HarmonyPatch(typeof(Quest), nameof(Quest.InitializeQuestOnGameLoad))]
+    [HarmonyPostfix]
+    private static void Loaded(Quest __instance)
+    {
+        var battle = __instance._rivalGangLeaderParty?.MapEvent;
+        if (battle != null && ContainerProvider.TryResolve<IMapEventInitializationBarrier>(out var barrier))
+            barrier.MarkPrivateBattle(battle);
+    }
 }

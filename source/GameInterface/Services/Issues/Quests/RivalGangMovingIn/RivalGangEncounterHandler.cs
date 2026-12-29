@@ -259,15 +259,9 @@ internal sealed class RivalGangEncounterHandler : IHandler
         Campaign.Current.PlayerEncounter = town;
         town = null;
         fighting = null;
+        battle = null;
         mission = null;
         cancelled = false;
-    }
-
-    public bool KeepsTown(MapEvent destroyed)
-    {
-        if (destroyed == null || destroyed != battle) return false;
-        if (fighting == null) battle = null;
-        return true;
     }
 
     public void Cancel(Quest quest)

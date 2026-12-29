@@ -38,8 +38,8 @@ internal class JoinEncounterConditionPatch
         if (ModInformation.IsServer) return true;
 
         var battle = PlayerEncounter.Current.GetEncounteredBattleOrNull();
-        // Hideouts join through the shared troop selection.
-        if (battle?.IsHideoutBattle == true)
+        // Private missions don't accept help. Hideouts join through the shared troop selection.
+        if (battle.IsPrivateBattle() || battle?.IsHideoutBattle == true)
         {
             __result = false;
             return false;
