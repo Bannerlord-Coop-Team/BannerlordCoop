@@ -1,6 +1,6 @@
 ﻿using System;
+using System.Linq.Expressions;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 
 namespace Common.Messaging
 {
@@ -16,7 +16,7 @@ namespace Common.Messaging
 
         private WeakReference reference;
         private MethodInfo method;
-        private ConditionalWeakTable<object, Action<object>> invokers;
+        private Action<object, object> invoke;
 
         public WeakDelegate(Delegate @delegate)
         {
@@ -24,19 +24,35 @@ namespace Common.Messaging
             method = @delegate.Method;
         }
 
+        private static readonly MethodInfo BindMethod = typeof(WeakDelegate)
+            .GetMethod(nameof(Bind), BindingFlags.Static | BindingFlags.NonPublic);
+
         internal static WeakDelegate Create<T>(Action<T> subscription)
         {
             var handler = new WeakDelegate(subscription);
             if (subscription.Target == null) return handler;
 
-            // Method and Target describe only the last entry of a multicast delegate.
-            var entries = subscription.GetInvocationList();
-            var action = (Action<T>)entries[entries.Length - 1];
-
-            // The bound action stays callable while its target lives, but cannot keep the target alive.
-            handler.invokers = new ConditionalWeakTable<object, Action<object>>();
-            handler.invokers.Add(action.Target, payload => action((T)payload));
+            // The last method and target are also what Equals uses for multicast subscriptions.
+            var bind = BindMethod.MakeGenericMethod(subscription.Target.GetType(), typeof(T));
+            handler.invoke = (Action<object, object>)bind.Invoke(null, new object[] { handler.method });
             return handler;
+        }
+
+        private static Action<object, object> Bind<TTarget, T>(MethodInfo method)
+        {
+            // A struct instance method takes this by reference. Unbox in place so mutations stay in the box.
+            if (typeof(TTarget).IsValueType && !method.IsStatic)
+            {
+                var instance = Expression.Parameter(typeof(object));
+                var argument = Expression.Parameter(typeof(object));
+                var body = Expression.Call(
+                    Expression.Unbox(instance, typeof(TTarget)), method, Expression.Convert(argument, typeof(T)));
+                return Expression.Lambda<Action<object, object>>(body, instance, argument).Compile();
+            }
+
+            // Leave the first argument open so the cached delegate never owns the subscriber.
+            var call = (Action<TTarget, T>)Delegate.CreateDelegate(typeof(Action<TTarget, T>), method);
+            return (target, payload) => call((TTarget)target, (T)payload);
         }
 
         public T Invoke<T>(object[] parameters)
@@ -52,11 +68,10 @@ namespace Common.Messaging
             if (obj == null) return null;
 
             // Time policies and test brokers still pass an argument array.
-            if (invokers == null || parameters is null or object[])
+            if (invoke == null || parameters is null or object[])
                 return method.Invoke(obj, (object[])parameters);
 
-            if (invokers.TryGetValue(obj, out var invoke))
-                invoke(parameters);
+            invoke(obj, parameters);
             return null;
         }
 

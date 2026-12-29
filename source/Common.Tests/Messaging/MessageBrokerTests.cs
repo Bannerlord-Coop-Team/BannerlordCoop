@@ -31,6 +31,14 @@ public class MessageBrokerTests
     /// <summary>Value-type message for the typed invocation path.</summary>
     private readonly record struct ValueMessage(int Number) : IMessage;
 
+    /// <summary>Mutable receiver whose delegate owns a boxed copy.</summary>
+    private struct CountingSubscriber
+    {
+        public int Received { get; private set; }
+
+        public void Handle(MessagePayload<ProbeMessage> payload) => Received++;
+    }
+
     /// <summary>
     /// Subscriber whose instance method records what it received.
     /// </summary>
@@ -473,6 +481,19 @@ public class MessageBrokerTests
 
         Assert.Equal(1, broker.EntryCountFor<ProbeMessage>());
         GC.KeepAlive(live);
+    }
+
+    [Fact]
+    public void Publish_WithABoxedSubscriber_UpdatesTheSameInstanceOnEachCall()
+    {
+        var broker = new MessageBroker();
+        Action<MessagePayload<ProbeMessage>> subscription = new CountingSubscriber().Handle;
+        broker.Subscribe(subscription);
+
+        broker.Publish(this, new ProbeMessage());
+        broker.Publish(this, new ProbeMessage());
+
+        Assert.Equal(2, Assert.IsType<CountingSubscriber>(subscription.Target).Received);
     }
 
     [Fact]
