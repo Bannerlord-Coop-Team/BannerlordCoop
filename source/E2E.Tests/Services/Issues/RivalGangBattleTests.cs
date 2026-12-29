@@ -31,6 +31,7 @@ public class RivalGangBattleTests : MapEventTestBase
 
         Server.Call(() =>
         {
+            EnsureEncounterModel();
             var party = Server.GetRegisteredObject<MobileParty>(battle.AttackerPartyId);
             var hero = Server.GetRegisteredObject<Hero>(heroId);
             hero._partyBelongedTo = party;
@@ -64,7 +65,7 @@ public class RivalGangBattleTests : MapEventTestBase
                 CampaignEvents.MapEventEnded.ClearListeners(this);
             }
             Assert.Equal((3, 0), Assert.Single(totals));
-        }, MapEventDisabledMethods);
+        }, BattleResultDisabledMethods);
     }
 
     [Fact]
