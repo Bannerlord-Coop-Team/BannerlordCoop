@@ -4,6 +4,7 @@ using Common.Messaging;
 using GameInterface.Policies;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.Players;
+using Helpers;
 using Serilog;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
@@ -57,6 +58,12 @@ public static class MobilePartyExtensions
 
         return PlayerManager.TryGetControlledObjectInfo(party, out var _);
     }
+
+    /// <summary>Whether a player's party at sea stays on water for this target.</summary>
+    internal static bool StaysOnWater(this MobileParty party, CampaignVec2 target) =>
+        party.IsCurrentlyAtSea &&
+        (party.IsMainParty || party.IsPlayerParty()) &&
+        NavigationHelper.IsPositionValidForNavigationType(target, MobileParty.NavigationType.Naval);
 
 #if DEBUG
     /// <summary>Whether an active player or AI party of <paramref name="kingdom"/> has a hero leader and no army, attachments, map event, settlement or besieger camp.</summary>
