@@ -33,9 +33,13 @@ internal record NetworkStartSiegeMission : ICommand
     [ProtoMember(10)]
     public string WoundedEntryPartyId { get; }
 
+    /// <summary>The server already has an open mission for this assault.</summary>
+    [ProtoMember(11)]
+    public bool IsLateJoin { get; }
+
     public NetworkStartSiegeMission(string mapEventId, int wallLevel, float[] wallHitPointRatios,
         SiegeEngineState[] attackerEngines, SiegeEngineState[] defenderEngines, string settlementId,
-        string woundedEntryPartyId, bool isSallyOut = false, bool isLordsHall = false)
+        string woundedEntryPartyId, bool isSallyOut = false, bool isLordsHall = false, bool isLateJoin = false)
     {
         MapEventId = mapEventId;
         WallLevel = wallLevel;
@@ -45,6 +49,7 @@ internal record NetworkStartSiegeMission : ICommand
         SettlementId = settlementId;
         IsSallyOut = isSallyOut;
         IsLordsHall = isLordsHall;
+        IsLateJoin = isLateJoin;
         WoundedEntryPartyId = woundedEntryPartyId;
     }
 }

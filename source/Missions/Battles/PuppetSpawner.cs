@@ -566,6 +566,16 @@ public class PuppetSpawner : IPuppetSpawner
         buildData.ClothingColor1(origin.FactionColor);
         buildData.ClothingColor2(origin.FactionColor2);
 
+        // Reclaiming a retained hero creates a new local player agent even though its puppet
+        // already exists on the other peers. Apply the same exterior entry as a fresh reserve.
+        var relief = Mission.Current.GetMissionBehavior<SiegeReliefDeployment>();
+        if (isOwnHero && relief?.EnterOutside == true)
+        {
+            if (!relief.TryPrepare(Mission.Current.GetMissionBehavior<CoopBattleController>().PendingAttackerPositions()))
+                return false;
+            relief.Place(buildData);
+        }
+
         // Suppress capture for the duration of this spawn: a puppet is another owner's troop replicated to us,
         // not ours, so BattleAgentSpawnedPatch must not re-capture and re-broadcast it.
         Agent agent;

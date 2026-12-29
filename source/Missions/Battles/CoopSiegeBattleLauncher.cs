@@ -54,7 +54,7 @@ internal class CoopSiegeBattleLauncher : ICoopSiegeBattleLauncher
 
     public Mission OpenCoopSiegeBattle(MissionInitializerRecord rec, float[] wallHitPointRatios,
         List<MissionSiegeWeapon> attackerWeapons, List<MissionSiegeWeapon> defenderWeapons,
-        bool isSallyOut)
+        bool isSallyOut, bool isLateJoin)
     {
         var mapEvent = PlayerEncounter.Battle ?? MobileParty.MainParty?.MapEvent;
         if (mapEvent == null || !objectManager.TryGetId(mapEvent, out var mapEventId))
@@ -64,7 +64,7 @@ internal class CoopSiegeBattleLauncher : ICoopSiegeBattleLauncher
         }
 
         var mission = CreateCoopSiegeBattle(rec, mapEventId,
-            wallHitPointRatios, attackerWeapons, defenderWeapons, isSallyOut);
+            wallHitPointRatios, attackerWeapons, defenderWeapons, isSallyOut, isLateJoin);
         if (mission == null) return null;
 
         // Same post-open coop entry as the field launcher: the controller requests the P2P instance and
@@ -77,7 +77,7 @@ internal class CoopSiegeBattleLauncher : ICoopSiegeBattleLauncher
     private Mission CreateCoopSiegeBattle(MissionInitializerRecord rec, string mapEventId,
         float[] wallHitPointRatios,
         List<MissionSiegeWeapon> attackerWeapons, List<MissionSiegeWeapon> defenderWeapons,
-        bool isSallyOut)
+        bool isSallyOut, bool isLateJoin)
     {
         bool hasAnySiegeTower = attackerWeapons.Exists(weapon => weapon.Type == DefaultSiegeEngineTypes.SiegeTower);
         bool isPlayerSergeant = CoopFieldBattleLauncher.IsLocalPlayerSergeant(MobileParty.MainParty.MapEvent);
@@ -163,6 +163,11 @@ internal class CoopSiegeBattleLauncher : ICoopSiegeBattleLauncher
             behaviors.Add(isSallyOut
                 ? new MissionSiegeEnginesLogic(new List<MissionSiegeWeapon>(), attackerWeapons)
                 : new MissionSiegeEnginesLogic(defenderWeapons, attackerWeapons));
+            if (!isSallyOut)
+            {
+                bool outsideDefender = !isPlayerAttacker && MobileParty.MainParty.CurrentSettlement != mapEvent.MapEventSettlement;
+                behaviors.Add(new SiegeReliefDeployment(mapEventId, isLateJoin || outsideDefender));
+            }
             behaviors.Add(new SiegeDeploymentHandler(isPlayerAttacker));
             behaviors.Add(new CoopSiegeDeploymentMissionController(isPlayerAttacker));
 

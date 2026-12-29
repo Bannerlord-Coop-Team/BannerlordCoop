@@ -122,6 +122,40 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void Walls_ReinforcementOwnershipChanges_PreserveWhichPartyEnteredOutside()
+    {
+        var battle = SetupInteraction(MapEvent.BattleTypes.Siege, isSiegeAmbush: false, includeAiParties: true);
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+            var attacker = Server.GetRegisteredObject<MobileParty>(battle.AttackerPlayerPartyId);
+            var defender = Server.GetRegisteredObject<MobileParty>(battle.DefenderPlayerPartyId);
+            var garrison = Server.GetRegisteredObject<MobileParty>(battle.DefenderAiPartyId!);
+            using (new AllowedThread())
+            {
+                var settlement = GameObjectCreator.CreateInitializedObject<Settlement>();
+                mapEvent.SetMapEventSettlement(settlement);
+                defender._currentSettlement = settlement;
+                garrison._currentSettlement = settlement;
+            }
+
+            var builder = Server.Resolve<IBattleTroopReserveBuilder>();
+            builder.PrepareMissionReserves(mapEvent, attacker);
+            var initial = builder.GetOwnedReserves(mapEvent, "defender", isHost: false);
+            var original = Assert.Single(initial.Single(side => side.Side == BattleSideEnum.Defender).Parties);
+            Assert.False(original.DeployOutside);
+
+            // A defender returning after the start must deploy outside even from inside the town.
+            builder.PrepareMissionReserves(mapEvent, defender, isLateJoin: true);
+            var migrated = builder.GetOwnedReserves(mapEvent, "attacker", isHost: true,
+                absentControllers: new[] { "defender" }, presentControllers: new[] { "attacker" });
+            var parties = migrated.Single(side => side.Side == BattleSideEnum.Defender).Parties;
+            Assert.Equal(2, parties.Length);
+            Assert.Equal(original.PartyId, Assert.Single(parties, party => party.DeployOutside).PartyId);
+        }, MapEventDisabledMethods);
+    }
+
+    [Fact]
     public void SiegeAmbush_DefenderSupplyOrderIsContiguousAcrossOwners()
     {
         var battle = SetupInteraction(MapEvent.BattleTypes.None, isSiegeAmbush: true,
@@ -195,7 +229,15 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
     {
         var battle = SetupInteraction(MapEvent.BattleTypes.None, isSiegeAmbush: true,
             includeAiParties: false);
-        SeedSiegeMissionSnapshot(battle.MapEventId, isSallyOut: true);
+        const string engineId = "e2e_ambush_engine";
+        foreach (var instance in Clients.Append(Server))
+            instance.Call(() => EnsureRangedEngineType(engineId));
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out var mapEvent));
+            SeedBesiegerCampEngine(mapEvent, EnsureRangedEngineType(engineId));
+        });
 
         var clients = Clients.ToArray();
         var attackerClient = clients[0];
@@ -215,7 +257,8 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         Assert.All(starts, start =>
         {
             Assert.Equal(battle.MapEventId, start.MapEventId);
-            Assert.Equal("e2e-siege-settlement", start.SettlementId);
+            Assert.False(start.IsLateJoin);
+            Assert.NotEmpty(start.SettlementId);
             Assert.True(start.IsSallyOut);
         });
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>());
@@ -254,6 +297,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         var siegeStarts = Server.NetworkSentMessages.GetMessages<NetworkStartSiegeMission>().ToArray();
         var attackStarts = Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().ToArray();
         Assert.Equal(openedAsSiege ? 2 : 0, siegeStarts.Length);
+        Assert.All(siegeStarts, start => Assert.True(start.IsLateJoin));
         Assert.Equal(openedAsSiege ? 0 : 2, attackStarts.Length);
         Assert.All(attackStarts, start => Assert.Equal("e2e_land_battle", start.MissionInitializer.SceneName));
     }
@@ -331,6 +375,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         {
             Assert.Equal(40f, Assert.Single(start.AttackerEngines).Health);
             Assert.False(start.IsSallyOut);
+            Assert.False(start.IsLateJoin);
         });
         var clients = Clients.ToArray();
         foreach (var client in clients.Take(2))
@@ -554,9 +599,9 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 It.IsAny<float[]>(),
                 It.IsAny<List<MissionSiegeWeapon>>(),
                 It.IsAny<List<MissionSiegeWeapon>>(),
-                It.IsAny<bool>()))
-            .Callback<MissionInitializerRecord, float[], List<MissionSiegeWeapon>, List<MissionSiegeWeapon>, bool>(
-                (record, wallRatios, attackerWeapons, defenderWeapons, isSallyOut) =>
+                It.IsAny<bool>(), false))
+            .Callback<MissionInitializerRecord, float[], List<MissionSiegeWeapon>, List<MissionSiegeWeapon>, bool, bool>(
+                (record, wallRatios, attackerWeapons, defenderWeapons, isSallyOut, _) =>
                 {
                     capturedRecord = record;
                     capturedWallRatios = wallRatios;
@@ -1011,6 +1056,28 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         string DefenderPlayerPartyId,
         string? AttackerAiPartyId,
         string? DefenderAiPartyId);
+}
+
+/// <summary>Checks side selection on a narrow map where the first flank is occupied.</summary>
+public class SiegeReliefDeploymentTests
+{
+    [Fact]
+    public void OccupiedFlank_UsesTheOppositeSideOrRejectsEntryWhenBothAreBlocked()
+    {
+        var camp = new[] { Vec2.Zero, new Vec2(80f, 0f) };
+        var army = new[] { new Vec2(110f, -20f) };
+        Vec3? Ground(Vec2 point) => Math.Abs(point.X) <= 120f && point.Y >= -35f
+            ? new Vec3(point.X, point.Y, 0f) : null;
+
+        var attackers = SiegeReliefDeployment.FindPositions(BattleSideEnum.Attacker, camp, Vec2.Forward, army, Ground);
+        var defenders = SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, camp, Vec2.Forward, army, Ground);
+        Assert.NotEmpty(attackers);
+        Assert.NotEmpty(defenders);
+        Assert.All(attackers, frame => Assert.InRange(frame.X, -20f, 20f));
+        Assert.All(defenders, frame => Assert.True(frame.X <= -60f));
+        Assert.Empty(SiegeReliefDeployment.FindPositions(BattleSideEnum.Defender, camp, Vec2.Forward, army,
+            point => point.X < 0f ? null : Ground(point)));
+    }
 }
 
 /// <summary>Siege ambush result construction; a static factory, so no game instances.</summary>

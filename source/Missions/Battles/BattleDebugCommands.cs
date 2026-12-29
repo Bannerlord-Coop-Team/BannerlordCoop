@@ -1657,6 +1657,59 @@ internal static class BattleDebugCommands
     }
 #endif
 
+    /// <summary>Compares initial and current player positions on each peer, including the castle navigation group.</summary>
+    public sealed class SiegeSpawnsCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.battle";
+        public string Name => "siege_spawns";
+        public string Description => "Reports player spawn positions relative to the castle and attacking army.";
+        public CoopCommandSide Side => CoopCommandSide.Client;
+        public IExpectedArgs[] ExpectedArgs { get; } = Array.Empty<IExpectedArgs>();
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            var mission = Mission.Current;
+            var relief = mission?.GetMissionBehavior<SiegeReliefDeployment>();
+            if (relief == null) return Failed("No active walls assault.");
+
+            var gate = mission.Scene.FindEntityWithTag("outer_gate")?.GetGlobalFrame().origin;
+            var attackers = mission.Agents
+                .Where(agent => agent.IsActive() && agent.IsHuman && agent.Team?.Side == BattleSideEnum.Attacker)
+                .Select(agent => agent.Position.AsVec2).ToArray();
+
+            object Describe(Vec3 position)
+            {
+                bool valid = SiegeReliefDeployment.TryGetFace(mission, position, out int group);
+                return new
+                {
+                    position.X,
+                    position.Y,
+                    position.Z,
+                    group,
+                    valid,
+                    outside = valid && SiegeReliefDeployment.IsExterior(group),
+                    gateDistance = gate?.AsVec2.Distance(position.AsVec2),
+                    nearestAttacker = attackers.Length == 0 ? (float?)null : attackers.Min(point => point.Distance(position.AsVec2))
+                };
+            }
+
+            var players = relief.PlayerSpawns.Where(pair => pair.Key.IsActive()).Select(pair => new
+            {
+                party = ((CoopAgentOrigin)pair.Key.Origin).MapEventPartyId,
+                local = pair.Key == mission.MainAgent,
+                side = pair.Key.Team?.Side.ToString(),
+                spawn = Describe(pair.Value),
+                current = Describe(pair.Key.Position)
+            });
+            return Succeeded("LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new
+            {
+                relief.EnterOutside,
+                mission.IsDeploymentFinished,
+                players
+            }));
+        }
+    }
+
     public sealed class StateCoopCommand : ICoopCommand
     {
         public string Prefix => "coop.debug.battle";

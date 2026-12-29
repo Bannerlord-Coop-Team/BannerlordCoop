@@ -59,7 +59,7 @@ public readonly struct SideReserve
 public interface IBattleTroopReserveBuilder : IGameAbstraction
 {
     /// <summary>Prepare the native mission queues and snapshot any mission-specific authoritative supply order.</summary>
-    void PrepareMissionReserves(MapEvent mapEvent, MobileParty initiatingParty);
+    void PrepareMissionReserves(MapEvent mapEvent, MobileParty initiatingParty, bool isLateJoin = false);
 
     /// <summary>
     /// The reserves <paramref name="controllerId"/> currently owns. A party whose resolved owning controller
@@ -112,6 +112,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         new Dictionary<string, Dictionary<int, int>>();
     private readonly Dictionary<string, Dictionary<string, string>> hideoutPartyReserves = new();
     private readonly Dictionary<string, Dictionary<PartyBase, Dictionary<string, Queue<float>>>> retainedHealth = new();
+    private readonly Dictionary<string, HashSet<PartyBase>> exteriorParties = new();
     private readonly object gate = new object();
 
     public BattleTroopReserveBuilder(IBattleTroopLedger ledger, IObjectManager objectManager, IPlayerManager playerManager,
@@ -124,9 +125,26 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         this.keepRoster = keepRoster;
     }
 
-    public void PrepareMissionReserves(MapEvent mapEvent, MobileParty initiatingParty)
+    public void PrepareMissionReserves(MapEvent mapEvent, MobileParty initiatingParty, bool isLateJoin = false)
     {
         if (mapEvent == null) return;
+
+        // Record the party, not its current controller. After a disconnect another peer fields its waves.
+        if (mapEvent.IsSiegeAssault && objectManager.TryGetId(mapEvent, out var siegeId))
+        {
+            lock (gate)
+            {
+                if (!isLateJoin || !exteriorParties.TryGetValue(siegeId, out var exterior))
+                    exteriorParties[siegeId] = exterior = new HashSet<PartyBase>();
+                if (isLateJoin) exterior.Add(initiatingParty.Party);
+                foreach (var defender in mapEvent.DefenderSide.Parties)
+                {
+                    var mobile = defender.Party.MobileParty;
+                    if (mobile != null && !mobile.IsGarrison && !mobile.IsMilitia && mobile.CurrentSettlement == null)
+                        exterior.Add(defender.Party);
+                }
+            }
+        }
 
         FlattenedTroopRoster defenderPriority = null;
         if (mapEvent.IsSiegeAmbush)
@@ -203,6 +221,11 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
             var entriesArray = new TroopReserveEntry[entries.Count];
             for (int i = 0; i < entries.Count; i++) entriesArray[i] = entries[i];
 
+            bool outside;
+            lock (gate)
+                outside = exteriorParties.TryGetValue(mapEventId, out var exterior) &&
+                    (exterior.Contains(party.Party) || exterior.Contains(party.Party.MobileParty?.AttachedTo?.Party));
+
             var reserve = new PartyReserve(
                 partyId,
                 supplied,
@@ -210,7 +233,8 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 isReceiverPlayerParty: IsPartyRegisteredToController(party, controllerId),
                 sideOffset: partyOffset,
                 playerOwnedRank: playerOwnedRank,
-                playerOwnedPartiesBefore: playerOwnedPartiesBefore);
+                playerOwnedPartiesBefore: playerOwnedPartiesBefore,
+                deployOutside: outside);
             if (partySide == BattleSideEnum.Attacker)
                 attacker.Add(reserve);
             else
@@ -307,6 +331,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
             // enumerable) and leaves no empty per-battle entry behind, so a restart re-flattens fresh.
             ledger.Remove(mapEventId);
             ambushSupplyOrders.Remove(mapEventId);
+            exteriorParties.Remove(mapEventId);
             if (hideoutPartyReserves.TryGetValue(mapEventId, out var hideoutParties))
                 foreach (var partyId in hideoutParties.Values)
                     builtParties.Remove(partyId);

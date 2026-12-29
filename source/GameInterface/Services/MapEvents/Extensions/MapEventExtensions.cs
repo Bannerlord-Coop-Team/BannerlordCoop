@@ -18,7 +18,16 @@ public static class MapEventExtensions
 
     /// <summary>Whether this map event uses the siege-style join flow.</summary>
     public static bool IsSiegeStyleJoin(this MapEvent mapEvent)
-        => mapEvent.IsSiegeAssault || mapEvent.IsSallyOut;
+        => mapEvent.IsSiegeAssault || mapEvent.IsSallyOut || mapEvent.Component is SiegeOutsideEventComponent;
+
+    /// <summary>The besiegers defend the camp in the field and attack the settlement at the walls.</summary>
+    public static BattleSideEnum CampSide(this MapEvent mapEvent)
+        => mapEvent.IsSiegeAssault ? BattleSideEnum.Attacker : BattleSideEnum.Defender;
+
+    /// <summary>Only the walls and land battles around the camp admit parties from the map.</summary>
+    public static bool CanJoinSiegeFromMap(this MapEvent mapEvent)
+        => mapEvent.IsOpen() && mapEvent.IsSiegeStyleJoin() && !mapEvent.IsSiegeKeepStage() &&
+            !mapEvent.IsNavalMapEvent && !mapEvent.HasCalculatedResults();
 
     /// <summary>Whether the battle's results were calculated or applied, after which no battle report may change what they read.</summary>
     public static bool HasCalculatedResults(this MapEvent mapEvent)

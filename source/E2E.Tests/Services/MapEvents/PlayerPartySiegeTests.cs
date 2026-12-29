@@ -22,6 +22,7 @@ using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.GameMenus.GameMenuInitializationHandlers;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -130,6 +131,61 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
         });
     }
 
+    [Fact]
+    public void AttackCamp_DuringWallsAssault_DefersTheMenuAndKeepsTheSameWallsBattle()
+    {
+        var (relief, besieger, reliefId, besiegerId) = CreateTwoPlayerParties();
+        TestEnvironment.ConnectRegisteredPlayer(relief, "PlayerOne");
+        TestEnvironment.ConnectRegisteredPlayer(besieger, "PlayerTwo");
+        SetMainParty(besieger, besiegerId);
+        var siege = CreateSyncedSiege(GetMobilePartyId(Server, besiegerId));
+        PrepareBreakInDefenderEligibility(reliefId, siege.SettlementId, besiegerId);
+        var encounter = PrepareClientSiegeEncounter(relief, reliefId, siege.SettlementId, enterSettlement: false);
+        PrepareSiegeStrategiesMenu(relief, "join_siege_event");
+        Server.Call(() =>
+        {
+            var leader = Server.GetRegisteredObject<PartyBase>(besiegerId);
+            var town = Server.GetRegisteredObject<Settlement>(siege.SettlementId);
+            SiegeAssaultEventComponent.CreateSiegeAssaultMapEvent(leader, town.Party);
+        }, MapEventDisabledMethods
+            .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddMapEventParties)))
+            .Append(AccessTools.Method(typeof(SiegeAssaultEventComponent), nameof(SiegeAssaultEventComponent.AddInsideSettlementParties))));
+
+        relief.NetworkSentMessages.Clear();
+        relief.Call(() =>
+        {
+            encounter._encounteredParty = relief.GetRegisteredObject<Settlement>(siege.SettlementId).Party;
+            var behavior = Campaign.Current.GetCampaignBehavior<EncounterGameMenuBehavior>();
+            behavior.game_menu_join_encounter_help_defenders_on_consequence(new MenuCallbackArgs(Campaign.Current.CurrentMenuContext, null));
+            Assert.Equal("join_siege_event", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+            Assert.Null(PartyBase.MainParty.MapEventSide);
+        }, WithoutNetworkDelivery());
+
+        var join = Assert.Single(relief.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
+        Assert.Equal(BattleSideEnum.Defender, join.Side);
+        Assert.Empty(relief.NetworkSentMessages.GetMessages<NetworkRequestSiegeAssault>());
+        var methods = MapEventDisabledMethods.Append(AccessTools.Method(typeof(DefaultEncounter), nameof(DefaultEncounter.game_menu_encounter_on_init))).ToArray();
+        Server.Call(() => Server.SimulateMessage(relief.NetPeer, join), methods);
+        relief.Call(() =>
+        {
+            relief.PumpGameThread();
+            Assert.Equal("encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+            Assert.Same(PartyBase.MainParty.MapEvent, PlayerEncounter.Battle);
+        }, methods);
+
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                var battle = instance.GetRegisteredObject<MapEvent>(join.MapEventId);
+                Assert.True(battle.IsSiegeAssault);
+                Assert.Same(battle.AttackerSide, instance.GetRegisteredObject<PartyBase>(besiegerId).MapEventSide);
+                Assert.Same(battle.DefenderSide, instance.GetRegisteredObject<PartyBase>(reliefId).MapEventSide);
+                Assert.Null(instance.GetRegisteredObject<PartyBase>(reliefId).MobileParty.CurrentSettlement);
+            });
+        }
+    }
+
     [Theory]
     [InlineData(BattleState.AttackerVictory)]
     [InlineData(BattleState.DefenderVictory)]
@@ -198,7 +254,7 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
             });
         }
 
-        // The headless map has neither a captor screen nor a campaign scene to reposition defeated parties.
+        // The headless campaign has no prisoner chance tables for regular troops. Heroes can still be captured.
         using var exits = new MethodCallRecorder(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)));
         relief.Call(() =>
         {
@@ -207,7 +263,7 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
             else
                 PlayerEncounter.Battle.BattleState = result;
         }, BattleResultDisabledMethods
-            .Append(AccessTools.Method(typeof(MapEvent), "CaptureDefeatedPartyMembers"))
+            .Append(AccessTools.Method(typeof(DefaultBattleRewardModel), nameof(DefaultBattleRewardModel.CanTroopBeTakenPrisoner)))
             .Append(AccessTools.Method(typeof(CultureObject), nameof(CultureObject.HasFeat))));
 
         var close = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkClosePvpEncounter>());
@@ -218,7 +274,19 @@ public partial class PlayerPartySiegeTests : PlayerPartyInteractionTestBase
         {
             Assert.False(client.ObjectManager.TryGetObject<MapEvent>(battleId!, out _));
             client.Call(() => Assert.Null(MobileParty.MainParty.MapEvent));
-            Assert.True(exits.CountFor(client) > 0);
+            if (result == BattleState.None)
+            {
+                Assert.True(exits.CountFor(client) > 0);
+                continue;
+            }
+
+            var commit = Assert.Single(client.InternalMessages.GetMessages<NetworkCommitMapEventResults>());
+            Assert.Equal(battleId, commit.MapEventId);
+            Assert.Equal(client == relief ? BattleSideEnum.Attacker : BattleSideEnum.Defender, commit.PlayerSide);
+            Assert.Equal(result == BattleState.AttackerVictory ? BattleSideEnum.Attacker : BattleSideEnum.Defender, commit.WinningSide);
+            // The losing party stays on the captivity screen. Only abandonment exits both menus.
+            if (commit.PlayerSide != commit.WinningSide)
+                client.Call(() => Assert.True(PlayerCaptivity.IsCaptive));
         }
     }
 

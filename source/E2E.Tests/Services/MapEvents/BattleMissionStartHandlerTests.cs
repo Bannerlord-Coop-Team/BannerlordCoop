@@ -181,7 +181,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>());
         Assert.Equal(request.RequestId, reply.RequestId);
         Assert.False(reply.Accepted);
-        reserves.Verify(builder => builder.PrepareMissionReserves(It.IsAny<MapEvent>(), It.IsAny<MobileParty>()), Times.Never());
+        reserves.Verify(builder => builder.PrepareMissionReserves(It.IsAny<MapEvent>(), It.IsAny<MobileParty>(), It.IsAny<bool>()), Times.Never());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>());
         foreach (var client in Clients)
@@ -272,7 +272,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
             Server.GetRegisteredObject<Hero>(secondHeroId).HitPoints = 100;
             var firstParty = Server.GetRegisteredObject<MobileParty>(firstPartyId);
             // Drop the requester's peer mid-start so the first accepted start reaches nobody.
-            reserveBuilder.Setup(builder => builder.PrepareMissionReserves(It.IsAny<MapEvent>(), firstParty))
+            reserveBuilder.Setup(builder => builder.PrepareMissionReserves(It.IsAny<MapEvent>(), firstParty, false))
                 .Callback(() => playerManager.ClearPeer(firstClient.NetPeer));
         });
 
@@ -481,11 +481,11 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
     }
 
     [Theory]
-    [InlineData(BattleSideEnum.Defender, false)]
-    [InlineData(BattleSideEnum.Attacker, false)]
-    [InlineData(BattleSideEnum.Defender, true)]
+    [InlineData(BattleSideEnum.Defender, false, false)]
+    [InlineData(BattleSideEnum.Attacker, false, true)]
+    [InlineData(BattleSideEnum.Defender, true, true)]
     public void SiegeMissionStart_InitializesEncounterBeforeOpeningMission(
-        BattleSideEnum localSide, bool hasCurrentEncounter)
+        BattleSideEnum localSide, bool hasCurrentEncounter, bool isLateJoin)
     {
         var mapEvent = CreateServerMapEvent();
         var partyId = JoinNewServerPartyToSide(mapEvent.MapEventId, localSide);
@@ -533,7 +533,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
 
                 launcher.Setup(l => l.OpenCoopSiegeBattle(It.IsAny<MissionInitializerRecord>(),
                         It.IsAny<float[]>(), It.IsAny<List<MissionSiegeWeapon>>(),
-                        It.IsAny<List<MissionSiegeWeapon>>(), false))
+                        It.IsAny<List<MissionSiegeWeapon>>(), false, isLateJoin))
                     .Returns(() =>
                     {
                         Assert.Same(battle, PlayerEncounter.Battle);
@@ -552,7 +552,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 ContainerProvider.SetContainer(launcherScope);
                 messageBroker.Publish(this, new NetworkStartSiegeMission(mapEvent.MapEventId, 0,
                     new[] { 1f, 1f }, Array.Empty<SiegeEngineState>(), Array.Empty<SiegeEngineState>(),
-                    settlementId, woundedEntryPartyId: mapEvent.AttackerPartyId));
+                    settlementId, woundedEntryPartyId: mapEvent.AttackerPartyId, isLateJoin: isLateJoin));
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
 
                 Assert.True(opened);

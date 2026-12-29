@@ -236,6 +236,17 @@ internal class BattleMissionStartHandler : IHandler
                     return;
                 }
 
+                // The first keep start can share the walls claim. Once it opens there is no exterior
+                // for a late arrival. An ambush also only admits its initial participants.
+                bool openingKeep = isLordsHall && (!siegeMissionSnapshots.TryGetValue(payload.What.MapEventId, out var previous)
+                    || !previous.IsLordsHall);
+                bool isLateJoin = !isNewMissionClaim && !openingKeep;
+                if (isLateJoin && (isLordsHall || mapEvent.IsSiegeAmbush))
+                {
+                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
+                    return;
+                }
+
                 // Naval village raids are single player until #4117, so only the first claim opens the battle and nobody else is sent into it
                 operation = "claim naval raid mission";
                 if (MapEventHelper.IsNavalRaid(mapEvent))
@@ -287,7 +298,7 @@ internal class BattleMissionStartHandler : IHandler
 
                 operation = "make map event sides mission-ready";
                 if (hideoutRaid == null)
-                    reserveBuilder.PrepareMissionReserves(mapEvent, attackerMobileParty);
+                    reserveBuilder.PrepareMissionReserves(mapEvent, attackerMobileParty, isLateJoin);
                 else if (isNewMissionClaim)
                 {
                     // Native hideout priorities read MainParty, which is absent on a dedicated server.
@@ -337,7 +348,10 @@ internal class BattleMissionStartHandler : IHandler
                         snapshot.SettlementId,
                         woundedEntryPartyId: payload.What.AttackerPartyId,
                         isSallyOut: snapshot.IsSallyOut,
-                        isLordsHall: isLordsHall);
+                        isLordsHall: isLordsHall,
+                        isLateJoin: isLateJoin);
+                    if (isLordsHall)
+                        siegeMissionSnapshots[payload.What.MapEventId] = (NetworkStartSiegeMission)missionStartMessage;
                 }
                 else
                 {
@@ -759,7 +773,7 @@ internal class BattleMissionStartHandler : IHandler
                     var attackerWeapons = SiegeEngineStateConverter.ToMissionWeapons(payload.AttackerEngines);
                     var defenderWeapons = SiegeEngineStateConverter.ToMissionWeapons(payload.DefenderEngines);
                     mission = siegeLauncher.OpenCoopSiegeBattle(rec, payload.WallHitPointRatios,
-                        attackerWeapons, defenderWeapons, payload.IsSallyOut);
+                        attackerWeapons, defenderWeapons, payload.IsSallyOut, payload.IsLateJoin);
                 }
                 if (mission != null)
                     spawnGateEngaged = false; // the attached mission lifecycle owns EndBattle from here

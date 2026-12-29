@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Policies;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MobileParties.Messages.Behavior;
@@ -20,6 +21,7 @@ using TaleWorlds.CampaignSystem.BarterSystem.Barterables;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Siege;
@@ -118,7 +120,7 @@ internal class SiegeEntryFlowPatches
     {
         if (ModInformation.IsServer) return;
 
-        JoinEncounterConditionPatch.DisableIfMainPartyJoinIsPending(args);
+        SiegeReliefMenuPatches.CheckActiveBattle(args, breakIn: false);
     }
 
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.game_menu_join_siege_event_on_consequence))]
@@ -127,14 +129,21 @@ internal class SiegeEntryFlowPatches
     {
         if (ModInformation.IsServer) return true;
 
-        var mapEvent = Settlement.CurrentSettlement?.Party?.MapEvent;
+        var mapEvent = SiegeReliefMenuPatches.ActiveBattle;
         if (mapEvent == null)
         {
             MessageBroker.Instance.Publish(null, new JoinSiegeCampAttempted(MobileParty.MainParty, Settlement.CurrentSettlement));
             return false;
         }
 
-        PlayerEncounter.JoinBattle(!mapEvent.IsSallyOut ? BattleSideEnum.Attacker : BattleSideEnum.Defender);
+        return JoinBattle(mapEvent, mapEvent.CampSide());
+    }
+
+    internal static bool JoinBattle(MapEvent mapEvent, BattleSideEnum side)
+    {
+        if (!mapEvent.CanJoinSiegeFromMap() || PlayerEncounter.EncounteredBattle != mapEvent) return false;
+
+        PlayerEncounter.JoinBattle(side);
 
         // An already-involved party has no snapshot to wait for, so preserve vanilla's switch.
         if (MobileParty.MainParty?.MapEvent == mapEvent)

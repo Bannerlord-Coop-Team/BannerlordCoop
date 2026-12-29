@@ -1,5 +1,8 @@
-﻿using GameInterface.Services.MapEvents;
+﻿using Common.Messaging;
+using GameInterface.Services.GameDebug.Messages;
+using GameInterface.Services.MapEvents;
 using TaleWorlds.Core;
+using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Battles;
@@ -14,6 +17,8 @@ namespace Missions.Battles;
 public class CoopSiegeDeploymentMissionController : SiegeDeploymentMissionController
 {
     private CoopBattleMissionSpawnHandler _spawnHandler;
+    private bool _invalidEntry;
+    private bool _entryPrepared;
 
     public CoopSiegeDeploymentMissionController(bool isPlayerAttacker)
         : base(isPlayerAttacker)
@@ -53,7 +58,27 @@ public class CoopSiegeDeploymentMissionController : SiegeDeploymentMissionContro
             }
         }
 
+        if (_invalidEntry) return;
+        var relief = Mission.GetMissionBehavior<SiegeReliefDeployment>();
+        if (!_entryPrepared && relief != null &&
+            !relief.TryPrepare(Mission.GetMissionBehavior<CoopBattleController>().PendingAttackerPositions()))
+        {
+            _invalidEntry = true;
+            MessageBroker.Instance.Publish(this, new ShowLocalizedInformation(
+                new TextObject("{=str_coop_siege_relief_no_exterior}No safe position was found outside the walls. Returning to the campaign map.")));
+            Mission.EndMission();
+            return;
+        }
+
+        _entryPrepared = true;
         base.OnMissionTick(dt);
+    }
+
+    protected override void OnSetupTeamsFinished()
+    {
+        // Native general frames place a defending hero inside the castle.
+        if (Mission.GetMissionBehavior<SiegeReliefDeployment>()?.EnterOutside != true)
+            base.OnSetupTeamsFinished();
     }
 
     private const float AuthorityWaitDeadline = 15f;

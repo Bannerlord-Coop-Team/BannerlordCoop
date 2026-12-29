@@ -32,6 +32,7 @@ public class CoopAgentOrigin : IAgentOriginBase
     private Banner _banner;
     private bool healthFinalized;
 
+    internal bool DeployOutside { get; set; }
     public float? InitialHealth { get; }
     private readonly bool _hasThrownWeapon, _hasSpear, _hasShield, _hasHeavyArmor;
 

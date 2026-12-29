@@ -337,6 +337,14 @@ internal class BattleJoinLeaveHandler : IHandler
             return false;
         }
 
+        var siege = mapEvent.MapEventSettlement?.SiegeEvent;
+        if (siege != null && mapEvent.IsSiegeStyleJoin() && mapEvent.ContainsPlayerParty())
+        {
+            var siegeSide = data.Side == mapEvent.CampSide() ? BattleSideEnum.Attacker : BattleSideEnum.Defender;
+            if (!mapEvent.CanJoinSiegeFromMap() || !siege.CanPartyJoinSide(party, siegeSide))
+                return false;
+        }
+
         side = mapEvent.GetMapEventSide(data.Side);
         if (side == null)
         {
@@ -383,7 +391,7 @@ internal class BattleJoinLeaveHandler : IHandler
     private void CompleteServerJoin(NetPeer requestingPeer, NetworkRequestJoinBattle data, MapEvent mapEvent, PartyBase party)
     {
         // Vanilla JoinBattleInternal assigns this locally; accepted joins must replicate it instead.
-        if (mapEvent.IsSiegeAssault && data.Side == BattleSideEnum.Attacker && party.MobileParty != null)
+        if (mapEvent.IsSiegeStyleJoin() && data.Side == mapEvent.CampSide() && party.MobileParty != null)
             party.MobileParty.BesiegerCamp = mapEvent.MapEventSettlement?.SiegeEvent?.BesiegerCamp;
 
         // Removal temporarily promotes a remaining party; put the persistent besieger back when it rejoins.

@@ -23,6 +23,7 @@ using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Battles;
@@ -548,6 +549,10 @@ public class CoopBattleController : CoopMissionController
             in collisionData);
     }
 
+    internal IEnumerable<Vec2> PendingAttackerPositions() => puppetSpawner.GetPendingPuppets()
+        .Where(entry => !entry.Dead && entry.Spawn.Side == BattleSideEnum.Attacker)
+        .Select(entry => entry.Spawn.Position.AsVec2);
+
     internal bool HasRetainedPlayerAgent(Agent agent) => puppetSpawner.HasRetainedPlayerAgent(agent);
 
     // The local player just finished their own deployment (Start Battle): the coordinator announces it to the
@@ -558,6 +563,7 @@ public class CoopBattleController : CoopMissionController
     {
         base.OnDeploymentFinished();
 
+        Mission?.GetMissionBehavior<SiegeReliefDeployment>()?.Commit();
         siegeEngineDeployment.MarkLocalDeploymentFinished();
 
         Deployment.OnLocalDeploymentFinished(replicator.BroadcastOwnDeployedTroops);

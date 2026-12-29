@@ -7,6 +7,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.MapEvents.TroopSupply;
@@ -126,6 +127,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     private sealed class PartyState
     {
         public string PartyId;
+        public bool DeployOutside;
         public TroopReserveEntry[] Entries = Array.Empty<TroopReserveEntry>();
         // The next entry to hand out. Entries before it can still be queued, so ledger reports use GetCommittedSupply.
         public int Supplied;
@@ -228,6 +230,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                     var state = new PartyState
                     {
                         PartyId = party.PartyId,
+                        DeployOutside = party.DeployOutside,
                         Entries = entries,
                         Supplied = supplied,
                         ServerSupplied = Math.Min(supplied, Math.Max(party.SuppliedCount, local?.ServerSupplied ?? 0)),
@@ -313,6 +316,11 @@ public class CoopTroopSupplier : IMissionTroopSupplier
 
     /// <summary>Whether the server's reserve has arrived (counts/identity known and final).</summary>
     public bool IsPopulated { get { lock (gate) { return populated; } } }
+
+    internal bool RequiresExterior
+    {
+        get { lock (gate) return parties.Exists(party => party.DeployOutside); }
+    }
 
     /// <summary>The server-authored reserve id of this client's own party, when it belongs to this side.</summary>
     public string PlayerPartyId { get { lock (gate) { return playerPartyId; } } }
@@ -456,7 +464,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                     if (partyIndex < 0) break;
 
                     var party = parties[partyIndex];
-                    var origin = CreateOrigin(party.Entries[previewPointers[partyIndex]], party.PartyId);
+                    var origin = CreateOrigin(party.Entries[previewPointers[partyIndex]], party);
                     int slots = SlotsForOrigin(origin);
                     if (slots > slotBudget) return action(origins);
 
@@ -531,7 +539,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             {
                 if (selected[i])
                 {
-                    var origin = CreateOrigin(party.Entries[i], partyId);
+                    var origin = CreateOrigin(party.Entries[i], party);
                     if (origin != null) origins.AddLast(origin);
                 }
                 party.Supplied = Math.Max(party.Supplied, i + 1);
@@ -704,7 +712,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                 var party = GetNextPartyWithRemaining();
                 if (party == null) break;
 
-                var origin = CreateOrigin(party.Entries[party.Supplied], party.PartyId);
+                var origin = CreateOrigin(party.Entries[party.Supplied], party);
                 int slots = SlotsForOrigin(origin);
                 // Stop rather than skip: the supplied pointer advances sequentially, so a troop that does
                 // not fit now must remain unsupplied (wave-eligible) instead of being jumped over.
@@ -739,7 +747,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             var party = GetNextPartyWithRemaining();
             if (party == null) return null;
 
-            var origin = CreateOrigin(party.Entries[party.Supplied], party.PartyId);
+            var origin = CreateOrigin(party.Entries[party.Supplied], party);
             party.Supplied++;
             if (origin != null) nativeSeeds.Add(origin.UniqueSeed);
             return origin;
@@ -791,7 +799,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                 if (party.PartyId != partyId) continue;
                 if (party.Supplied >= party.Entries.Length) return null;
 
-                var origin = CreateOrigin(party.Entries[party.Supplied], party.PartyId);
+                var origin = CreateOrigin(party.Entries[party.Supplied], party);
                 party.Supplied++;
                 return origin;
             }
@@ -811,7 +819,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                 if (partyIndex < 0) break;
 
                 var party = parties[partyIndex];
-                var origin = CreateOrigin(party.Entries[pointers[partyIndex]++], party.PartyId);
+                var origin = CreateOrigin(party.Entries[pointers[partyIndex]++], party);
                 if (origin != null) origins.Add(origin);
             }
         }
@@ -886,8 +894,15 @@ public class CoopTroopSupplier : IMissionTroopSupplier
 
     public void OnTroopScoreHit(UniqueTroopDescriptor descriptor, BasicCharacterObject attackedCharacter, int damage, bool isFatal, bool isTeamKill, WeaponComponentData attackerWeapon) { }
 
-    private CoopAgentOrigin CreateOrigin(TroopReserveEntry entry, string partyId)
+    private CoopAgentOrigin CreateOrigin(TroopReserveEntry entry, PartyState state)
     {
+        // A migrated reserve can be the first relief force this peer owns. A null origin is
+        // handled by the supplier. Returning null from Mission.SpawnAgent would crash SpawnTroop.
+        if (state.DeployOutside && Mission.Current?.IsDeploymentFinished == true &&
+            Mission.Current.GetMissionBehavior<SiegeReliefDeployment>()?.TryPrepare(Side, Array.Empty<Vec2>()) == false)
+            return null;
+
+        string partyId = state.PartyId;
         if (!TryResolveCharacter(entry, out var character))
         {
             Logger.Warning("[TroopSupply] {Side} could not resolve character {CharId} (seed={Seed}) — not spawning",
@@ -899,7 +914,10 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         // It also carries this supplier, so removals feed back into NumRemovedTroops (the engine's
         // reinforcement quota) — see OnTroopWounded/Killed/Routed above.
         var party = ResolveParty(partyId);
-        var origin = new CoopAgentOrigin(character, party, -1, null, new UniqueTroopDescriptor(entry.Seed), partyId, this, entry.Health);
+        var origin = new CoopAgentOrigin(character, party, -1, null, new UniqueTroopDescriptor(entry.Seed), partyId, this, entry.Health)
+        {
+            DeployOutside = state.DeployOutside
+        };
         if (party == null)
             Logger.Warning("[TroopSupply] {Side} origin char={Char} (isHero={Hero}) got NULL party — partyId {PartyId} unresolvable → no team / not player-commanded",
                 Side, entry.CharacterId, character.IsHero, partyId);
