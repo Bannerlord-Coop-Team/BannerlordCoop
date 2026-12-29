@@ -114,6 +114,58 @@ public class RivalGangEndingTests : MapEventTestBase
     }
 
     [Fact]
+    public void BattleEndCountsOnlyLossesReportedDuringTheFight()
+    {
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        Server.Call(() =>
+        {
+            var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
+            Owner.PartyBelongedTo.MemberRoster.AddToCounts(troop, 5, woundedCount: 1);
+            OwnerParty().Update();
+        });
+        TestEnvironment.FlushCoalescer();
+
+        var client = scenario.ClientA;
+        client.Call(() =>
+        {
+            var party = client.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId);
+            Campaign.Current.MainParty = party;
+            var side = party.MapEvent.AttackerSide;
+            var owner = side.Parties.Single(p => p.Party == party.Party);
+            var troop = client.GetRegisteredObject<CharacterObject>(troopId);
+            var fighters = owner.Troops.Where(t => t.Troop == troop && !t.IsWounded).ToArray();
+            side._allocatedTroops = fighters.ToDictionary(t => t.Descriptor, _ => owner);
+
+            side.OnTroopKilled(fighters[0].Descriptor);
+            side.OnTroopKilled(fighters[1].Descriptor);
+            side.OnTroopWounded(fighters[2].Descriptor);
+            Assert.Equal(0, side.TroopCasualties);
+            Assert.Equal(0f, side.CasualtyStrength);
+        });
+        TestEnvironment.FlushCoalescer();
+
+        Server.Call(() =>
+        {
+            var owner = OwnerParty();
+            Assert.Equal(2, owner.DiedInBattle.TotalManCount);
+            Assert.Equal(1, owner.WoundedInBattle.TotalManCount);
+            var totals = new List<(int, int)>();
+            CampaignEvents.MapEventEnded.AddNonSerializedListener(this,
+                ended => totals.Add((ended.AttackerSide.TroopCasualties, ended.DefenderSide.TroopCasualties)));
+            try
+            {
+                var service = Server.Resolve<IRivalGangBattleService>();
+                Assert.True(service.Finish(quest, BattleState.AttackerVictory, betrayed: false));
+            }
+            finally
+            {
+                CampaignEvents.MapEventEnded.ClearListeners(this);
+            }
+            Assert.Equal((3, 0), Assert.Single(totals));
+        }, BattleResultDisabledMethods);
+    }
+
+    [Fact]
     public void RoutMarksOnlyTheReportedFighterOnTheServer()
     {
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
@@ -145,10 +197,10 @@ public class RivalGangEndingTests : MapEventTestBase
             Assert.Equal(1, owner.Party.MapEventSide.TroopCasualties);
             Assert.Equal(2, owner.Party.MemberRoster.GetTroopCount(troop));
         });
-
-        MapEventParty OwnerParty() => Owner.PartyBelongedTo.MapEvent.AttackerSide.Parties
-            .Single(p => p.Party == Owner.PartyBelongedTo.Party);
     }
+
+    private MapEventParty OwnerParty() => Owner.PartyBelongedTo.MapEvent.AttackerSide.Parties
+        .Single(p => p.Party == Owner.PartyBelongedTo.Party);
 
     private void Send(Branch branch)
     {

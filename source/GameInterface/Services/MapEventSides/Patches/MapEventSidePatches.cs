@@ -40,6 +40,29 @@ internal class MapEventSidePatches
             typeof(MapEventSidePatches),
             nameof(AddIntercept));
 
+    // Keep the party report for a private mission, then skip vanilla's writes to the
+    // server-managed CasualtyStrength and TroopCasualties.
+    private static bool ReportOnly(MapEventSide side) =>
+        ModInformation.IsClient && !CallOriginalPolicy.IsOriginalAllowed() && side.MapEvent.IsPrivateBattle();
+
+    [HarmonyPatch(nameof(MapEventSide.OnTroopKilled))]
+    [HarmonyPrefix]
+    private static bool Prefix_OnTroopKilled(MapEventSide __instance, UniqueTroopDescriptor troopDesc1)
+    {
+        if (!ReportOnly(__instance)) return true;
+        __instance._allocatedTroops[troopDesc1].OnTroopKilled(troopDesc1);
+        return false;
+    }
+
+    [HarmonyPatch(nameof(MapEventSide.OnTroopWounded))]
+    [HarmonyPrefix]
+    private static bool Prefix_OnTroopWounded(MapEventSide __instance, UniqueTroopDescriptor troopDesc1)
+    {
+        if (!ReportOnly(__instance)) return true;
+        __instance._allocatedTroops[troopDesc1].OnTroopWounded(troopDesc1);
+        return false;
+    }
+
     // Route player joins through the server so every client receives the same MapEventParty.
     [HarmonyPatch(nameof(MapEventSide.AddPartyInternal))]
     [HarmonyPrefix]
