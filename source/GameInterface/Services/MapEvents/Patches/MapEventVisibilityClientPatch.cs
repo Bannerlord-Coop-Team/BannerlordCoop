@@ -47,8 +47,8 @@ internal class MapEventVisibilityClientPatch
             // (PartyVisibilityServerPatches) and vanilla only refreshes visibility for parties near the
             // local main party, so distant parties stay visible forever on the client. Clamp the icon
             // by distance to the local player instead, mirroring PartyNameplateVisibilityPatch.
-            bool shouldBeVisible = mapEvent.IsPlayerMapEvent ||
-                mapEvent.Position.ToVec2().DistanceSquared(mainPosition) <= seeingRangeSquared;
+            bool shouldBeVisible = !mapEvent.IsPrivateBattle() && (mapEvent.IsPlayerMapEvent ||
+                mapEvent.Position.ToVec2().DistanceSquared(mainPosition) <= seeingRangeSquared);
 
             if (mapEvent.IsVisible != shouldBeVisible)
                 SetIsVisible(mapEvent, shouldBeVisible);

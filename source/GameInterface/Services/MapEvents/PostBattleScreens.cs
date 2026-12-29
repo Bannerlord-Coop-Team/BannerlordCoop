@@ -5,6 +5,7 @@ using Common.Util;
 using GameInterface.Configuration;
 using GameInterface.Services.MapEventParties.Messages;
 using GameInterface.Services.MapEvents.Messages.Conversation;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
@@ -38,6 +39,7 @@ internal sealed class PostBattleScreens : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly IPlayerManager playerManager;
     private readonly IObjectManager objectManager;
+    private readonly IScriptedBattleTracker scriptedBattles;
     private readonly Dictionary<MobileParty, Entry> parties = new Dictionary<MobileParty, Entry>();
 
     private bool disposed;
@@ -46,11 +48,13 @@ internal sealed class PostBattleScreens : IHandler
     internal Action<TimeSpan, Action> Schedule = (delay, action) =>
         Task.Delay(delay).ContinueWith(_ => GameThread.RunSafe(action, context: nameof(PostBattleScreens)));
 
-    public PostBattleScreens(IMessageBroker messageBroker, IPlayerManager playerManager, IObjectManager objectManager)
+    public PostBattleScreens(IMessageBroker messageBroker, IPlayerManager playerManager, IObjectManager objectManager,
+        IScriptedBattleTracker scriptedBattles)
     {
         this.messageBroker = messageBroker;
         this.playerManager = playerManager;
         this.objectManager = objectManager;
+        this.scriptedBattles = scriptedBattles;
 
         messageBroker.Subscribe<NetworkConversationEnded>(Handle_NetworkConversationEnded);
         messageBroker.Subscribe<PlayerConnectionStateChanged>(Handle_PlayerConnectionStateChanged);
@@ -71,7 +75,7 @@ internal sealed class PostBattleScreens : IHandler
     // battle cleaned up on load) never finishes it either.
     internal void Enter(MobileParty party, MapEvent mapEvent)
     {
-        if (!party.IsActive || playerManager.IsOwnerOfPartyDisconnected(party)) return;
+        if (scriptedBattles.Contains(mapEvent) || !party.IsActive || playerManager.IsOwnerOfPartyDisconnected(party)) return;
 
         var enteredAt = UtcNow();
         // StringId ("Created_N"), not the object manager id, is what the client sends.

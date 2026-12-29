@@ -318,7 +318,7 @@ internal class BattleJoinLeaveHandler : IHandler
     {
         party = null;
         side = null;
-        if (!objectManager.TryGetObjectWithLogging(data.MapEventId, out mapEvent)) return false;
+        if (!initializationBarrier.TryGetPublicBattle(data.MapEventId, out mapEvent)) return false;
         if (!objectManager.TryGetObjectWithLogging(data.PartyId, out party)) return false;
         if (!TryGetRequestingPlayer(requestingPeer, party, out _))
         {

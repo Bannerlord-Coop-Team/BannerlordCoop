@@ -125,6 +125,12 @@ internal class BattleModeEncounterOptionsPatch
         if (ModInformation.IsServer) return;
 
         var name = __originalMethod.Name;
+        if ((MissionStartConditions.Contains(name) || SimulationStartConditions.Contains(name)) &&
+            GetCurrentBattle().IsPrivateBattle())
+        {
+            __result = false;
+            return;
+        }
 
         if (name == SurrenderCondition)
         {

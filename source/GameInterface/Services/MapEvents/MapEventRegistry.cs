@@ -3,6 +3,7 @@ using Common.Util;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Extensions;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.ObjectManager;
 using HarmonyLib;
@@ -30,16 +31,19 @@ namespace GameInterface.Services.MapEvents;
 internal class MapEventRegistry : AutoRegistryBase<MapEvent>
 {
     private readonly IMapEventInitializationBarrier initializationBarrier;
+    private readonly IScriptedBattleTracker scriptedBattles;
 
     public override bool Debug => true;
     public MapEventRegistry(
         ILogger logger,
         IAutoRegistryFactory autoRegistryFactory,
         IObjectManager objectManager,
-        IMapEventInitializationBarrier initializationBarrier)
+        IMapEventInitializationBarrier initializationBarrier,
+        IScriptedBattleTracker scriptedBattles)
         : base(logger, autoRegistryFactory, objectManager)
     {
         this.initializationBarrier = initializationBarrier;
+        this.scriptedBattles = scriptedBattles;
     }
 
     public override IEnumerable<MethodBase> Constructors => AccessTools.GetDeclaredConstructors(typeof(MapEvent));
@@ -97,7 +101,8 @@ internal class MapEventRegistry : AutoRegistryBase<MapEvent>
 
         // A held battle result encounter (HoldsBattleResultEncounter) stays open for the server's staged loot, which
         // StagedBattleResultUpdatePatch resumes, or for the send troops result menu.
-        if (!holdsBattleResultEncounter)
+        // Private missions manage their own encounter, including a town encounter held before the mission opens.
+        if (!holdsBattleResultEncounter && !scriptedBattles.Contains(obj))
             CloseDestroyedMapEventEncounterIfNeeded(obj, id, localPartyWasInvolved);
     }
 

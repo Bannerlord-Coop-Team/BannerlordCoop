@@ -6,6 +6,7 @@ using Common.Network.Coalescing;
 using Common.Util;
 using GameInterface.Services.GuantletMapEventVisuals;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.SiegeEvents;
@@ -32,6 +33,8 @@ public interface IMapEventInitializationBarrier : IGameAbstraction
 {
     bool IsPending(MapEvent mapEvent);
     bool IsCommitted(MapEvent mapEvent);
+    bool IsPrivateBattle(MapEvent mapEvent);
+    bool TryGetPublicBattle(string id, out MapEvent mapEvent);
     bool IsPartyPending(PartyBase party);
     void Register(MapEvent mapEvent, bool committed = false);
     void SetServerPartyPending(MapEvent mapEvent, PartyBase party, bool pending);
@@ -59,6 +62,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
     private readonly ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer;
     private readonly IPlayerEncounterCleanup playerEncounterCleanup;
     private readonly Dictionary<MapEvent, State> states = new Dictionary<MapEvent, State>();
+    private readonly IScriptedBattleTracker scriptedBattles;
     private HashSet<PartyBase> pendingParties = new HashSet<PartyBase>();
     private DeferredEncounterCleanup deferredEncounterCleanup;
     private bool disposed;
@@ -69,11 +73,13 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         IObjectManager objectManager,
         ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer,
         IPlayerEncounterCleanup playerEncounterCleanup,
+        IScriptedBattleTracker scriptedBattles,
         ISendCoalescer coalescer = null)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.coalescer = coalescer;
+        this.scriptedBattles = scriptedBattles;
         this.objectManager = objectManager;
         this.siegeEventGraphSynchronizer = siegeEventGraphSynchronizer;
         this.playerEncounterCleanup = playerEncounterCleanup;
@@ -99,6 +105,11 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
 
     public bool IsCommitted(MapEvent mapEvent) =>
         mapEvent != null && states.TryGetValue(mapEvent, out var state) && state.Committed;
+
+    public bool IsPrivateBattle(MapEvent mapEvent) => scriptedBattles.Contains(mapEvent);
+
+    public bool TryGetPublicBattle(string id, out MapEvent mapEvent) =>
+        objectManager.TryGetObjectWithLogging(id, out mapEvent) && !IsPrivateBattle(mapEvent);
 
     public bool IsPartyPending(PartyBase party) =>
         party != null && Volatile.Read(ref pendingParties).Contains(party);
@@ -167,7 +178,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         }
 
         network.SendAll(new NetworkMapEventInitialized(
-            mapEventHandle, false, trackerHandle, componentHandle, visualHandle, siegeGraph));
+            mapEventHandle, false, trackerHandle, componentHandle, visualHandle, siegeGraph, IsPrivateBattle(mapEvent)));
         state.Committed = true;
         state.Announced.Clear();
         PublishPendingParties();
@@ -236,6 +247,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         GameThread.RunSafe(() =>
         {
             if (!objectManager.TryGetObjectWithLogging<MapEvent>(message.MapEventHandle, out var mapEvent)) return;
+            if (message.IsPrivateBattle) scriptedBattles.Mark(mapEvent);
             if (message.IsTerminal)
             {
                 FinishClient(mapEvent, abort: true);
@@ -494,6 +506,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         if (deferredCleanup != null)
             deferredEncounterCleanup = null;
         party._mapEventSide = null;
+        if (IsPrivateBattle(mapEvent)) return;
         playerEncounterCleanup.EndDestroyedBattleEncounter(
             mapEvent,
             party.MobileParty,
@@ -511,7 +524,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
                    .Any(state => state._battleSimulation == battleSimulation) == true;
     }
 
-    private static void PublishVisual(GauntletMapEventVisual visual, CampaignVec2 position)
+    private void PublishVisual(GauntletMapEventVisual visual, CampaignVec2 position)
     {
         var creator = Campaign.Current?.VisualCreator?.MapEventVisualCreator as GauntletMapEventVisualCreator;
         if (creator != null && !creator.GetCurrentEvents().Contains(visual))
@@ -519,7 +532,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
             creator.Handlers?.ForEach(handler => handler.OnNewEventStarted(visual));
             creator._listOfEvents.Add(visual);
         }
-        using (new AllowedThread()) visual.Initialize(position, visual.MapEvent.IsVisible);
+        using (new AllowedThread()) visual.Initialize(position, !IsPrivateBattle(visual.MapEvent) && visual.MapEvent.IsVisible);
     }
 
     private static bool IsComplete(MapEvent mapEvent, State state) =>
