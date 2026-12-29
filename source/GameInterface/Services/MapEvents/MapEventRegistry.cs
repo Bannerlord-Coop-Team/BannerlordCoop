@@ -97,7 +97,8 @@ internal class MapEventRegistry : AutoRegistryBase<MapEvent>
 
         // A held battle result encounter (HoldsBattleResultEncounter) stays open for the server's staged loot, which
         // StagedBattleResultUpdatePatch resumes, or for the send troops result menu.
-        if (!holdsBattleResultEncounter)
+        // Private missions manage their own encounter, including a town encounter held before the mission opens.
+        if (!holdsBattleResultEncounter && !initializationBarrier.IsPrivateBattle(obj))
             CloseDestroyedMapEventEncounterIfNeeded(obj, id, localPartyWasInvolved);
     }
 

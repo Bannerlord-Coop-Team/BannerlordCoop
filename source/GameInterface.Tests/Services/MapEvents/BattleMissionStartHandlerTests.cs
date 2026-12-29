@@ -1,5 +1,6 @@
 ﻿using Common.Messaging;
 using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Initialization;
 using TaleWorlds.Core;
 using GameInterface.Services.SiegeEvents;
 using Moq;
@@ -25,6 +26,7 @@ public class BattleMissionStartHandlerTests
         using var handler = new BattleMissionStartHandler(
             messageBroker,
             null!,
+            Mock.Of<IMapEventInitializationBarrier>(),
             null!,
             null!,
             null!,

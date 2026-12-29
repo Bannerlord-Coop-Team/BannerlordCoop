@@ -15,6 +15,7 @@ using GameInterface.Configuration;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages;
@@ -1001,6 +1002,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             using var handler = new BattleMissionStartHandler(
                 Server.Resolve<IMessageBroker>(),
                 Server.ObjectManager,
+                Server.Resolve<IMapEventInitializationBarrier>(),
                 Server.Resolve<IPlayerManager>(),
                 Server.Resolve<INetwork>(),
                 Server.Resolve<IMapEventLogger>(),
@@ -1062,6 +1064,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             using var handler = new BattleMissionStartHandler(
                 Server.Resolve<IMessageBroker>(),
                 Server.ObjectManager,
+                Server.Resolve<IMapEventInitializationBarrier>(),
                 Server.Resolve<IPlayerManager>(),
                 Server.Resolve<INetwork>(),
                 Server.Resolve<IMapEventLogger>(),

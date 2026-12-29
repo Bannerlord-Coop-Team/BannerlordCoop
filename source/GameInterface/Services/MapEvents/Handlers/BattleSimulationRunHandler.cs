@@ -5,6 +5,7 @@ using Common.Network;
 using Common.Network.Messages;
 using Common.Util;
 using GameInterface.Services.MapEvents.Extensions;
+using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -54,6 +55,7 @@ internal class BattleSimulationRunHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
+    private readonly IMapEventInitializationBarrier initializationBarrier;
     private readonly IMapEventLogger mapEventLogger;
     private readonly IPlayerManager playerManager;
     private readonly IRetreatedMapEventPartyTracker retreatedPartyTracker;
@@ -74,6 +76,7 @@ internal class BattleSimulationRunHandler : IHandler
         IMessageBroker messageBroker,
         INetwork network,
         IObjectManager objectManager,
+        IMapEventInitializationBarrier initializationBarrier,
         IMapEventLogger mapEventLogger,
         IPlayerManager playerManager,
         IRetreatedMapEventPartyTracker retreatedPartyTracker,
@@ -82,6 +85,7 @@ internal class BattleSimulationRunHandler : IHandler
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
+        this.initializationBarrier = initializationBarrier;
         this.mapEventLogger = mapEventLogger;
         this.playerManager = playerManager;
         this.retreatedPartyTracker = retreatedPartyTracker;
@@ -156,7 +160,7 @@ internal class BattleSimulationRunHandler : IHandler
 
         GameThread.RunSafe(() =>
         {
-            if (!objectManager.TryGetObjectWithLogging(mapEventId, out mapEvent))
+            if (!initializationBarrier.TryGetPublicBattle(mapEventId, out mapEvent))
                 return;
 
             if (mapEvent.HasWinner)
