@@ -1,4 +1,5 @@
 ﻿using Common;
+using GameInterface.Services.Locations.Patches;
 using HarmonyLib;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -30,7 +31,12 @@ internal class ProdigalSonHousePatches
     // A rejected accept cancels a stray quest while the real issue still owns the house.
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnFinalize))]
     [HarmonyPrefix]
-    private static bool FinalizeQuest() => false;
+    private static bool FinalizeQuest(Quest __instance)
+    {
+        if (ModInformation.IsClient)
+            LocationFightPatches.Current?.WithdrawPending(__instance.HouseFightFinished);
+        return false;
+    }
 
     [HarmonyPatch(typeof(Issue), nameof(Issue.OnIssueFinalized))]
     [HarmonyPostfix]

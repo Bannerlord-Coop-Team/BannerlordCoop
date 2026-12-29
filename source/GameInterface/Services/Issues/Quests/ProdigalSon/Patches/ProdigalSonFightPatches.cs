@@ -1,5 +1,6 @@
 ﻿using Common.Logging;
 using GameInterface.Services.Locations;
+using GameInterface.Services.Locations.Conversations.Patches;
 using GameInterface.Services.Locations.Patches;
 using HarmonyLib;
 using SandBox.Missions.MissionLogics;
@@ -80,7 +81,15 @@ internal class ProdigalSonFightPatches
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnTargetReached))]
     [HarmonyPrefix]
-    private static bool StartRescueDialog(Quest __instance) => __instance.IsOngoing;
+    private static bool StartRescueDialog(Quest __instance, Agent agent, ref Agent targetAgent, ref bool __result)
+    {
+        if (__instance.IsOngoing)
+            LocationConversationPatches.RequestScriptedConversation(agent, () => __instance.IsOngoing);
+
+        targetAgent = null;
+        __result = false;
+        return false;
+    }
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnEndHouseMissionDialog))]
     [HarmonyPrefix]
