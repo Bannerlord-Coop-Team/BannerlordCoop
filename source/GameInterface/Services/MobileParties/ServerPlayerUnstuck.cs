@@ -5,6 +5,7 @@ using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.Armies.Patches;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Leave;
+using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Unstuck;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -36,6 +37,8 @@ internal interface IServerPlayerUnstuck
     /// off a map spot it cannot move from, each step guarded independently, and sends the result to the
     /// player's connection when it has one. Runs on the game thread.
     /// </summary>
+    /// <param name="player">The registered player to recover.</param>
+    /// <param name="includeCaptivity">Only operators may release a prisoner who still has a captor.</param>
     /// <returns>One line per step applied, skipped or failed.</returns>
     string[] Apply(Player player, bool includeCaptivity);
 }
@@ -88,7 +91,7 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
         if (!objectManager.TryGetObjectWithLogging(partyId, out MobileParty party))
         {
             actions.Add($"Party '{partyId}' was not found on the server; nothing was applied.");
-            return SendResult(player, partyId, actions);
+            return SendResult(player, null, actions);
         }
 
         var hero = ResolvePlayerHero(player, party);
@@ -97,24 +100,25 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
         // clients through their normal sync flows, and each step is guarded independently.
         if (hero != null && hero.IsPrisoner)
         {
-            if (includeCaptivity)
+            var captor = hero.PartyBelongedToAsPrisoner;
+            var mobileCaptor = captor?.MobileParty;
+            // A disconnected player's party can be inactive and still hold prisoners.
+            var parkedCaptor = mobileCaptor != null && !mobileCaptor.IsActive && mobileCaptor.IsPlayerParty()
+                && mobileCaptor.PrisonRoster.GetTroopCount(hero.CharacterObject) > 0;
+            if (!includeCaptivity && (captor?.IsSettlement == true || mobileCaptor?.IsActive == true || parkedCaptor))
             {
-                TryStep(actions, "captivity release", () =>
-                {
-                    // Read before the release clears it.
-                    var captor = hero.PartyBelongedToAsPrisoner;
-                    var captorId = captor?.MobileParty?.StringId ?? captor?.Settlement?.StringId ?? "<unknown captor>";
+                return SendResult(player, hero, actions);
+            }
 
-                    // Patched: a registered player hero routes through the coop release flow, which also
-                    // restores the deactivated player party.
-                    EndCaptivityAction.ApplyByEscape(hero);
-                    return $"Applied captivity release (escape) for hero {hero.StringId} from {captorId}.";
-                });
-            }
-            else
+            TryStep(actions, "captivity release", () =>
             {
-                actions.Add($"Left hero {hero.StringId} in captivity.");
-            }
+                var captorId = mobileCaptor?.StringId ?? captor?.Settlement?.StringId ?? "<unknown captor>";
+                EndCaptivityAction.ApplyByEscape(hero);
+                if (hero.IsPrisoner)
+                    throw new InvalidOperationException($"Hero {hero.StringId} is still a prisoner.");
+
+                return $"Applied captivity release (escape) for hero {hero.StringId} from {captorId}.";
+            });
         }
 
         var army = party.Army;
@@ -239,18 +243,27 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
             actions.Add("No server-side stuck state found (captivity, map event, army, siege camp, settlement, raft or at sea, map position).");
         }
 
-        return SendResult(player, partyId, actions);
+        return SendResult(player, hero, actions);
     }
 
     private static string Format(CampaignVec2 position) =>
         string.Format(CultureInfo.InvariantCulture, "{0:0.##},{1:0.##}", position.X, position.Y);
 
-    private string[] SendResult(Player player, string partyId, List<string> actions)
+    private string[] SendResult(Player player, Hero hero, List<string> actions)
     {
         var result = actions.ToArray();
         if (playerManager.TryGetPeer(player.ControllerId, out var peer))
         {
-            network.Send(peer, new NetworkPlayerUnstuckResult(partyId, result));
+            // A missing hero or unresolved captor must never tell the client it is free.
+            string heroId = null;
+            string captorId = null;
+            if (hero?.IsPrisoner == true && hero.PartyBelongedToAsPrisoner != null)
+                objectManager.TryGetIdWithLogging(hero.PartyBelongedToAsPrisoner, out captorId);
+
+            if (captorId != null || (hero?.IsActive == true && hero.PartyBelongedToAsPrisoner == null))
+                objectManager.TryGetIdWithLogging(hero, out heroId);
+
+            network.Send(peer, new NetworkPlayerUnstuckResult(player.MobilePartyId, result, heroId, captorId));
         }
 
         return result;

@@ -1,4 +1,4 @@
-using Coop.Api.Messaging;
+﻿using Coop.Api.Messaging;
 using ProtoBuf;
 
 namespace GameInterface.Services.MobileParties.Messages.Unstuck;
@@ -18,9 +18,19 @@ internal readonly struct NetworkPlayerUnstuckResult : IEvent
     [ProtoMember(2)]
     public string[] Actions { get; }
 
-    public NetworkPlayerUnstuckResult(string partyId, string[] actions)
+    /// <summary>Null when the server could not determine the hero's captivity.</summary>
+    [ProtoMember(3)]
+    public string HeroId { get; }
+
+    /// <summary>For a known hero, null means the server has released them.</summary>
+    [ProtoMember(4)]
+    public string CaptorPartyId { get; }
+
+    public NetworkPlayerUnstuckResult(string partyId, string[] actions, string heroId = null, string captorPartyId = null)
     {
         PartyId = partyId;
         Actions = actions;
+        HeroId = heroId;
+        CaptorPartyId = captorPartyId;
     }
 }

@@ -327,28 +327,76 @@ public class UnstuckCommandTests : MapEventTestBase
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerUnstuckResult>());
     }
 
-    [Fact]
-    public void ServerUnstuckRequest_WithCaptiveHero_ReportsCaptivityStep()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ServerUnstuckRequest_WithLiveCaptor_KeepsCaptivityAndRestoresItOnTheClient(bool settlement)
     {
         var player = SetupRegisteredMainHeroAndParty();
         RegisterOnServer(player, "unstuck-requester", Client);
+        var captorId = settlement
+            ? TestEnvironment.CreateRegisteredObject<Settlement>()
+            : TestEnvironment.CreateRegisteredObject<MobileParty>();
 
+        // The client missed the capture. The server still has the prisoner.
         Server.Call(() =>
         {
-            Assert.True(Server.ObjectManager.TryGetObject<Hero>(player.HeroId, out var hero));
-
+            var hero = Server.GetRegisteredObject<Hero>(player.HeroId);
+            var captor = settlement
+                ? Server.GetRegisteredObject<Settlement>(captorId).Party
+                : Server.GetRegisteredObject<MobileParty>(captorId).Party;
             using (new AllowedThread())
             {
+                if (captor.IsMobile) captor.MobileParty.IsActive = true;
                 hero._heroState = Hero.CharacterStates.Prisoner;
+                hero.PartyBelongedToAsPrisoner = captor;
             }
         });
 
         Server.SimulateMessage(Client.NetPeer, new NetworkRequestPlayerUnstuck(player.PartyId, player.HeroId));
 
         var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerUnstuckResult>());
-        Assert.Equal(player.PartyId, result.PartyId);
-        Assert.NotNull(result.Actions);
-        Assert.Contains(result.Actions, action => action.Contains("captivity release"));
+        Assert.Equal(player.HeroId, result.HeroId);
+        Assert.NotNull(result.CaptorPartyId);
+        Assert.Single(Client.InternalMessages.GetMessages<PlayerUnstuckCompleted>());
+        foreach (var instance in new[] { Server, Client })
+        {
+            instance.Call(() =>
+            {
+                var hero = instance.GetRegisteredObject<Hero>(player.HeroId);
+                Assert.True(hero.IsPrisoner);
+                Assert.Same(instance.GetRegisteredObject<PartyBase>(result.CaptorPartyId), hero.PartyBelongedToAsPrisoner);
+            });
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ServerUnstuckRequest_AfterCaptorLoss_RestoresThePlayerParty(bool lostReference)
+    {
+        var (heroId, partyId) = CreatePlayerHeroParty("unstuck-requester");
+        TestEnvironment.ConnectRegisteredPlayer(Client, "unstuck-requester");
+        var captorId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        DefeatPlayerPartyInBattle(heroId, partyId, captorId);
+        AssertCaptivity(Server, heroId, captorId);
+        Server.Call(() =>
+        {
+            using (new AllowedThread())
+            {
+                Server.GetRegisteredObject<MobileParty>(captorId).IsActive = false;
+                if (lostReference)
+                    Server.GetRegisteredObject<Hero>(heroId).PartyBelongedToAsPrisoner = null;
+            }
+        });
+
+        Server.SimulateMessage(Client.NetPeer, new NetworkRequestPlayerUnstuck(partyId, heroId));
+
+        var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerUnstuckResult>());
+        Assert.Single(result.Actions, action => action.StartsWith("Applied captivity release"));
+        Server.Call(() => Assert.False(Server.GetRegisteredObject<Hero>(heroId).IsPrisoner));
+        AssertCaptivity(Server, heroId, null);
+        AssertPlayerPartyRestored(Server, heroId, partyId);
     }
 
     [Fact]
@@ -398,11 +446,26 @@ public class UnstuckCommandTests : MapEventTestBase
     }
 
     [Fact]
-    public void ClientUnstuckResult_ForOwnParty_RunsLocalCleanupAndPublishesCompleted()
+    public void ClientUnstuckResult_WhenOnlyTheClientIsCaptive_ClearsCaptivityAndPublishesCompleted()
     {
         var player = SetupRegisteredMainHeroAndParty();
+        var captorId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        Client.Call(() =>
+        {
+            using (new AllowedThread())
+            {
+                Hero.MainHero._heroState = Hero.CharacterStates.Prisoner;
+                Hero.MainHero.PartyBelongedToAsPrisoner = Client.GetRegisteredObject<MobileParty>(captorId).Party;
+            }
+        });
 
-        Client.SimulateMessage(this, new NetworkPlayerUnstuckResult(player.PartyId, new[] { "server action" }));
+        Client.SimulateMessage(this, new NetworkPlayerUnstuckResult(player.PartyId, new[] { "server action" }, player.HeroId));
+
+        Client.Call(() =>
+        {
+            Assert.True(Hero.MainHero.IsActive);
+            Assert.Null(Hero.MainHero.PartyBelongedToAsPrisoner);
+        });
 
         var completed = Assert.Single(Client.InternalMessages.GetMessages<PlayerUnstuckCompleted>());
         Assert.Equal(player.PartyId, completed.PartyId);

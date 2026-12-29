@@ -541,12 +541,9 @@ internal class PlayerCaptivityServerHandler : IHandler
     /// </summary>
     private void ReleasePlayerFromCaptivity(Hero playerHero, MobileParty playerParty, EndCaptivityDetail detail, Hero facilitator, CampaignVec2 releasePosition)
     {
-        // Guard against re-processing an already-ended captivity: a client release request can race a
-        // server-initiated release, and a second pass would re-add the hero to the member roster,
-        // doubling the troop count. The captor reference is the captivity's source of truth — it is
-        // still set on every legitimate entry (the EndCaptivityAction prefix intercepts before native
-        // clears anything, including a death in captivity) and cleared below on the first pass.
-        if (playerHero.PartyBelongedToAsPrisoner == null)
+        // A second release has neither a captor nor prisoner state. Unstuck can repair a prisoner
+        // whose captor was lost before the party was restored.
+        if (playerHero.PartyBelongedToAsPrisoner == null && !playerHero.IsPrisoner)
         {
             PlayerCaptivityLogger.Debug("ReleasePlayerFromCaptivity: skipping, hero {HeroId} is no longer captive", playerHero.StringId);
             return;
@@ -560,7 +557,8 @@ internal class PlayerCaptivityServerHandler : IHandler
         if (playerHero.IsAlive)
         {
             playerHero.ChangeState(Hero.CharacterStates.Active);
-            playerParty.AddElementToMemberRoster(playerHero.CharacterObject, 1, true);
+            if (playerParty.MemberRoster.GetTroopCount(playerHero.CharacterObject) == 0)
+                playerParty.AddElementToMemberRoster(playerHero.CharacterObject, 1, true);
             playerParty.ChangePartyLeader(playerHero);
         }
         if (playerHero.CurrentSettlement != null)
@@ -640,7 +638,8 @@ internal class PlayerCaptivityServerHandler : IHandler
             StringHelpers.SetCharacterProperties("PRISONER", playerHero.CharacterObject, null, false);
             MBInformationManager.AddQuickInformation(new TextObject("{=xPuSASof}{FACILITATOR.NAME} paid a ransom and freed {PRISONER.NAME} from captivity."));
         }
-        CampaignEventDispatcher.Instance.OnHeroPrisonerReleased(playerHero, captorParty, capturerFaction, detail, true);
+        if (captorParty != null)
+            CampaignEventDispatcher.Instance.OnHeroPrisonerReleased(playerHero, captorParty, capturerFaction, detail, true);
 
         if (playerHero.IsAlive)
         {
