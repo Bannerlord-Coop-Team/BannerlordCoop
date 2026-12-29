@@ -331,6 +331,12 @@ internal sealed class LocationFight : ILocationFight, IDisposable
         }
     }
 
+    public void WithdrawPending(MissionFightHandler.OnFightEndDelegate endFight)
+    {
+        // A late grant is cancelled by Handle_Fight using its original fight id.
+        if (pending != null && endFight != null && finish == endFight) ClearRequest();
+    }
+
     private void RefusePending()
     {
         var callback = finish;
