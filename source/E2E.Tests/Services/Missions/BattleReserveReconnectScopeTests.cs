@@ -220,6 +220,8 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
             var hostFeeds = FeedsSince(host, mapEventId, hostBaseline);
             Assert.True(hostFeeds.Length > 0,
                 "the host's reserve scope must be refreshed when the dropped owner returns — otherwise two suppliers hold the same party");
+            var shrink = Assert.Single(hostFeeds, feed => feed.FlushRequested && feed.Side == (int)BattleSideEnum.Defender);
+            Assert.Equal("returner-ctrl", shrink.ReturnerControllerId);
             var hostDefender = LatestSideParties(hostFeeds, BattleSideEnum.Defender);
             Assert.NotNull(hostDefender);
             Assert.DoesNotContain(returnerMepId, hostDefender);
@@ -653,10 +655,8 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         return (mapEventId, returnerMepId, hostDefenderSupplier);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void LastDefenderFallsDuringReturn_HostWaitsUntilThePlayerDeploysOrLeaves(bool deploys)
+    [Fact]
+    public void LastDefenderFallsDuringReturn_DeploymentAloneDoesNotEndTheWait()
     {
         using var fixture = new MissionEngineFixture();
         var (mapEventId, _, _) = SetupHostAheadOfLedger(reportedToLedger: 1, suppliedLocally: 3);
@@ -665,7 +665,10 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
         BattleSpawnGate.BeginBattle(mapEventId);
         try
         {
-            EnterBattle(returner, mapEventId, missionReady: false);
+            // The fixture shares a static supplier registry across clients. Apply just the host's shrink
+            // so the returner's own grant can't put its troops back into the host's supplier.
+            host.SimulateMessage(Server.NetPeer, new NetworkBattleTroopReserve(mapEventId, (int)BattleSideEnum.Defender,
+                Array.Empty<PartyReserve>(), ReturnerTroopCount, 1, 10, 1000, flushRequested: true, returnerControllerId: "returner-ctrl"));
             host.Call(() =>
             {
                 var mission = CreateConnectedMission(fixture, host, mapEventId);
@@ -680,7 +683,9 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
                 var logic = ObjectHelper.SkipConstructor<DefaultBattleMissionAgentSpawnLogic>();
                 var team = mission.AddTeam(BattleSideEnum.Defender);
                 var defender = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(team));
+                mission.Shell.MissionTimeTracker.Tick(30f);
                 Assert.False(DefendersDepleted());
+                Assert.Equal(0f, end._enemySideNotYetRetreatingTime.ElapsedSeconds);
 
                 Assert.True(AgentMirror.TryGet(defender, out var last));
                 last.IsActive = false;
@@ -689,10 +694,11 @@ public class BattleReserveReconnectScopeTests : MissionTestEnvironment
                 Assert.Equal(0f, end._enemySideNotYetRetreatingTime.ElapsedSeconds);
 
                 var broker = host.Resolve<IMessageBroker>();
-                if (deploys)
-                    broker.Publish(returner, new NetworkBattleDeploymentFinished("returner-ctrl"));
-                else
-                    broker.Publish(Server, new MissionPeerLeft("returner-ctrl", mapEventId));
+                broker.Publish(returner, new NetworkBattleDeploymentFinished("returner-ctrl"));
+                GameThread.Run(() => { }, blocking: true);
+                Assert.False(DefendersDepleted());
+
+                broker.Publish(Server, new MissionPeerLeft("returner-ctrl", mapEventId));
                 GameThread.Run(() => { }, blocking: true);
                 Assert.True(DefendersDepleted());
 

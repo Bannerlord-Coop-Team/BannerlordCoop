@@ -47,15 +47,11 @@ internal class CoopBattleDepletionPatch
         }
 
         var had = SideHadAgents.GetValue(__instance, _ => new bool[2]);
-        if (active > 0)
-        {
-            had[(int)side] = true;
-            __result = false;
-        }
-        else if (CoopTroopSupplierRegistry.GetSupplier(BattleSpawnGate.ActiveMapEventId, side)
+        if (active > 0) had[(int)side] = true;
+        if (CoopTroopSupplierRegistry.GetSupplier(BattleSpawnGate.ActiveMapEventId, side)
             ?.HasPendingReturn(DateTime.UtcNow) == true)
         {
-            // BattleEndLogic also counts an empty side as fleeing once its retreat timer runs out.
+            // The last soldiers can be fleeing while the returner still has troops to field.
             var end = mission.GetMissionBehavior<BattleEndLogic>();
             if (end != null)
             {
@@ -71,7 +67,7 @@ internal class CoopBattleDepletionPatch
             // or if the spawn handler deliberately crossed its reserve timeout for this exact side. The latter
             // is latched only after the full hold deadline; BattleEndLogic itself remains disabled until the
             // other side fields and deployment activates.
-            __result = had[(int)side] || BattleSpawnGate.IsMissingReserveSideAccepted(side);
+            __result = active == 0 && (had[(int)side] || BattleSpawnGate.IsMissingReserveSideAccepted(side));
         }
         return false; // skip the native count-based check
     }

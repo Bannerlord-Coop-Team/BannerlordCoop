@@ -126,7 +126,6 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     private sealed class PartyState
     {
         public string PartyId;
-        public string AbsentControllerId;
         public TroopReserveEntry[] Entries = Array.Empty<TroopReserveEntry>();
         // The next entry to hand out. Entries before it can still be queued, so ledger reports use GetCommittedSupply.
         public int Supplied;
@@ -144,9 +143,18 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         public bool HasPlayerOwnedPartiesBefore;
     }
 
+    /// <summary>The troops handed back to one player, across all their parties on this side.</summary>
+    private sealed class ReturningReserve
+    {
+        // A failed load may send no leave. Allow the server's two-minute join window plus deployment.
+        public readonly DateTime Deadline = DateTime.UtcNow.AddMinutes(2)
+            .AddSeconds(Math.Max(0f, BattleDeploymentConfig.DeploymentTimeLimitSeconds));
+        public readonly HashSet<(string PartyId, int Seed)> Waiting = new();
+    }
+
     private readonly object gate = new object();
     private readonly List<PartyState> parties = new List<PartyState>();
-    private readonly Dictionary<string, DateTime> returnDeadlines = new();
+    private readonly Dictionary<string, ReturningReserve> returns = new();
     // seed -> partyId, rebuilt alongside `parties` in SetReserve, so GetParty/FindPartyId is O(1) instead of
     // scanning every party's entries per agent. Entry seeds are server-unique, so one seed maps to one party.
     private readonly Dictionary<int, string> seedToPartyId = new Dictionary<int, string>();
@@ -197,7 +205,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     /// </summary>
     public IReadOnlyList<(string PartyId, int Committed)> SetReserve(IReadOnlyList<PartyReserve> reserve,
         int sideTotal, int playerOwnedParties, int authoritativeBattleSize, long snapshotRevision = 0,
-        bool flushRequested = false)
+        string returnerControllerId = null)
     {
         var dropped = new List<(string PartyId, int Committed)>();
         lock (gate)
@@ -228,12 +236,9 @@ public class CoopTroopSupplier : IMissionTroopSupplier
                     if (priorParties.TryGetValue(party.PartyId, out var local) && local.Supplied > supplied)
                         supplied = Math.Min(local.Supplied, entries.Length);
                     priorParties.Remove(party.PartyId); // kept — not part of the dropped set
-                    // A second disconnect can give the host the party back before the player joined the mission.
-                    if (party.AbsentControllerId != null) returnDeadlines.Remove(party.AbsentControllerId);
                     var state = new PartyState
                     {
                         PartyId = party.PartyId,
-                        AbsentControllerId = party.AbsentControllerId,
                         Entries = entries,
                         Supplied = supplied,
                         ServerSupplied = Math.Min(supplied, Math.Max(party.SuppliedCount, local?.ServerSupplied ?? 0)),
@@ -271,18 +276,22 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             populated = true;
             reserveRevision++;
 
+            // A second disconnect while loading can hand the party back before we get a mission departure.
+            foreach (var pending in returns.Values)
+                pending.Waiting.RemoveWhere(troop => seedToPartyId.ContainsKey(troop.Seed));
+
             // The returner resumes at its first unspawned troop. Read that position before pruning the queue.
+            ReturningReserve returning = null;
             foreach (var prior in priorParties.Values)
             {
                 int committed = GetCommittedSupply(prior);
                 dropped.Add((prior.PartyId, committed));
-                if (flushRequested && prior.AbsentControllerId != null && committed < prior.Entries.Length)
-                {
-                    // Allow the server's two-minute join window plus deployment, even if a failed load sends no leave.
-                    returnDeadlines[prior.AbsentControllerId] = DateTime.UtcNow.AddMinutes(2)
-                        .AddSeconds(Math.Max(0f, BattleDeploymentConfig.DeploymentTimeLimitSeconds));
-                }
+                if (returnerControllerId == null || committed == prior.Entries.Length) continue;
+                returning ??= new ReturningReserve();
+                for (int i = committed; i < prior.Entries.Length; i++)
+                    returning.Waiting.Add((prior.PartyId, prior.Entries[i].Seed));
             }
+            if (returning != null) returns[returnerControllerId] = returning;
             if (priorParties.Count > 0 && NativeReservations != null)
                 nativeSeeds.ExceptWith(NativeReservations.RemoveDroppedParties(priorParties.ContainsKey));
         }
@@ -296,15 +305,27 @@ public class CoopTroopSupplier : IMissionTroopSupplier
     {
         lock (gate)
         {
-            foreach (var deadline in returnDeadlines.Values)
-                if (now < deadline) return true;
+            foreach (var pending in returns.Values)
+                if (pending.Waiting.Count != 0 && now < pending.Deadline) return true;
             return false;
+        }
+    }
+
+    internal void ObserveReturningTroop(string controllerId, string partyId, int seed, bool fielded,
+        IEnumerable<(string PartyId, int Seed)> livingPending)
+    {
+        lock (gate)
+        {
+            if (!returns.TryGetValue(controllerId, out var pending) || !pending.Waiting.Remove((partyId, seed))) return;
+            // Once the first troop fields, only living puppets still waiting for a slot can delay defeat.
+            if (fielded) pending.Waiting.IntersectWith(livingPending);
+            if (pending.Waiting.Count == 0) returns.Remove(controllerId);
         }
     }
 
     internal void EndReturn(string controllerId)
     {
-        lock (gate) returnDeadlines.Remove(controllerId);
+        lock (gate) returns.Remove(controllerId);
     }
 
     private int GetCommittedSupply(PartyState party)

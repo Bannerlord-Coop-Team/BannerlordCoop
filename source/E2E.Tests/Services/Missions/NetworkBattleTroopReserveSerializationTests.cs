@@ -26,8 +26,9 @@ public class NetworkBattleTroopReserveSerializationTests
             playerOwnedPartyCount: 3,
             allocationRevision: 17,
             battleSize: 1000,
-            flushRequested: true));
+            flushRequested: true, returnerControllerId: "leader"));
         Assert.True(reserve.FlushRequested);
+        Assert.Equal("leader", reserve.ReturnerControllerId);
         Assert.Equal(42, reserve.SideTotalTroops);
         Assert.Equal(3, reserve.PlayerOwnedPartyCount);
         Assert.Equal(17, reserve.AllocationRevision);

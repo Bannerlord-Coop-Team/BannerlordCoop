@@ -73,7 +73,7 @@ public static class CoopTroopSupplierRegistry
         }
     }
 
-    /// <summary>A returning player committed deployment or left the mission.</summary>
+    /// <summary>A returning player left or disconnected before fielding their troops.</summary>
     internal static void EndReturn(string mapEventId, string controllerId)
     {
         foreach (var supplier in GetSuppliers(mapEventId))

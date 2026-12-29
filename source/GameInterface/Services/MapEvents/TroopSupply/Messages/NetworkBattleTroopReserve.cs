@@ -75,13 +75,19 @@ public class NetworkBattleTroopReserve : IEvent
     [ProtoMember(8)]
     public readonly int BattleSize;
 
+    /// <summary>Who is reclaiming the dropped parties, including an army leader taking over offline members.</summary>
+    [ProtoMember(9)]
+    public readonly string ReturnerControllerId;
+
     public NetworkBattleTroopReserve(string mapEventId, int side, PartyReserve[] parties, int sideTotalTroops,
-        int playerOwnedPartyCount, long allocationRevision, int battleSize, bool flushRequested = false)
+        int playerOwnedPartyCount, long allocationRevision, int battleSize, bool flushRequested = false,
+        string returnerControllerId = null)
     {
         MapEventId = mapEventId;
         Side = side;
         Parties = parties ?? Array.Empty<PartyReserve>();
         FlushRequested = flushRequested;
+        ReturnerControllerId = returnerControllerId;
         SideTotalTroops = sideTotalTroops;
         PlayerOwnedPartyCount = playerOwnedPartyCount;
         AllocationRevision = allocationRevision;

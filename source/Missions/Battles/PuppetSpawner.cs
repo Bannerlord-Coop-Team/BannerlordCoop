@@ -416,6 +416,7 @@ public class PuppetSpawner : IPuppetSpawner
             }
         }
 
+        UpdateReturningTroops(agents);
         PrunePendingAuthorities();
         Logger.Information(
             "[BattleTraffic] Applied spawn transfer {TransferId} batch {BatchIndex}/{BatchCount} on the game thread",
@@ -1091,8 +1092,33 @@ public class PuppetSpawner : IPuppetSpawner
                 Logger.Error(e, "[BattleSync] Failed to spawn buffered puppet {AgentId}; dropping it", data.AgentId);
             }
         }
+        UpdateReturningTroops(pending);
         ApplyPendingFormations();
         PrunePendingAuthorities();
+    }
+
+    // A deployment can finish before the first reinforcement, and a whole batch can be waiting for slots.
+    private void UpdateReturningTroops(BattleAgentSpawnData[] batch)
+    {
+        if (!session.IsLocalHost) return;
+        var registry = coopMissionComponent.AgentRegistry;
+        foreach (var supplier in CoopTroopSupplierRegistry.GetSuppliers(session.InstanceId))
+        {
+            if (!supplier.HasPendingReturn(DateTime.UtcNow)) continue;
+            (string PartyId, int Seed)[] buffered = null;
+            foreach (var data in batch)
+            {
+                if (data == null || data.Side != supplier.Side || data.OwnerControllerId == null) continue;
+                bool fielded = registry.TryGetAgentInfo(data.AgentId, out _);
+                if (!fielded && !casualties.WasRemoved(data.MapEventPartyId, data.TroopSeed)) continue;
+                if (fielded && buffered == null)
+                    buffered = GetPendingPuppets()
+                        .Where(p => !p.Dead && p.Spawn.Side == supplier.Side && !registry.TryGetAgentInfo(p.Spawn.AgentId, out _))
+                        .Select(p => (p.Spawn.MapEventPartyId, p.Spawn.TroopSeed)).ToArray();
+                supplier.ObserveReturningTroop(data.OwnerControllerId, data.MapEventPartyId, data.TroopSeed,
+                    fielded, buffered);
+            }
+        }
     }
 
     private void PrunePendingAuthorities()

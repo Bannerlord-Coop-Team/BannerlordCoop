@@ -789,8 +789,7 @@ internal class BattleHostHandler : IHandler
     private void SendOwnedReserves(string mapEventId, MapEvent mapEvent, NetPeer requester, string requesterId, bool includeEmptySides)
     {
         if (requester == null || DeferHealthGrant(mapEventId, requesterId, requester, includeEmptySides)) return;
-        SendSideReserves(requester, mapEventId, mapEvent,
-            BuildOwnedReserves(mapEventId, mapEvent, requesterId, includeEmptySides), flushRequested: false);
+        SendSideReserves(requester, mapEventId, BuildOwnedReserves(mapEventId, mapEvent, requesterId, includeEmptySides));
     }
 
     // [Server, game thread] The per-side reserve messages a requester's grant/refresh consists of, at the
@@ -839,8 +838,7 @@ internal class BattleHostHandler : IHandler
         return sides;
     }
 
-    private void SendSideReserves(NetPeer receiver, string mapEventId, MapEvent mapEvent,
-        List<SideReserve> reserves, bool flushRequested)
+    private void SendSideReserves(NetPeer receiver, string mapEventId, List<SideReserve> reserves, PendingReturn pending = null)
     {
         if (receiver == null) return;
         long allocationRevision = ++reserveSnapshotRevision;
@@ -848,7 +846,8 @@ internal class BattleHostHandler : IHandler
         foreach (var sideReserve in reserves)
             network.Send(receiver, new NetworkBattleTroopReserve(
                 mapEventId, (int)sideReserve.Side, sideReserve.Parties, sideReserve.TotalTroops,
-                sideReserve.PlayerOwnedPartyCount, allocationRevision, battleSize, flushRequested));
+                sideReserve.PlayerOwnedPartyCount, allocationRevision, battleSize, flushRequested: pending != null,
+                returnerControllerId: pending?.ReturnerControllerId));
     }
 
     // [Server, game thread] A late party changes the complete side totals and, when it is AI-owned, expands
@@ -951,7 +950,7 @@ internal class BattleHostHandler : IHandler
         {
             // Nothing to flush, or no peer to defer a grant for: refresh unflagged (legacy semantics) and
             // let the caller serve immediately from the ledger.
-            SendSideReserves(host.Peer, mapEventId, mapEvent, refresh, flushRequested: false);
+            SendSideReserves(host.Peer, mapEventId, refresh);
             Logger.Information("[BattleHost] Refreshed host {Host}'s reserve scope for {MapEventId} after {Controller} returned",
                 host.ControllerId, mapEventId, requesterId);
             return false;
@@ -969,7 +968,7 @@ internal class BattleHostHandler : IHandler
         };
         runtimeState.PendingReturns.Add(pending);
 
-        SendSideReserves(host.Peer, mapEventId, mapEvent, refresh, flushRequested: true);
+        SendSideReserves(host.Peer, mapEventId, refresh, pending);
         Logger.Information("[BattleHost] Refreshed host {Host}'s reserve scope for {MapEventId} after {Controller} returned; the return grant awaits {Acks} flush ack(s)",
             host.ControllerId, mapEventId, requesterId, refresh.Count);
         return true;

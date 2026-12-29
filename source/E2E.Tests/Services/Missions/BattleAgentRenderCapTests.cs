@@ -467,11 +467,17 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
                 var records = agentIds.Select((id, i) => new BattleAgentSpawnData(
                     id, characterId, default, BattleSideEnum.Attacker, 100f,
                     "joiner", mapEventPartyId, 100 + i, new Equipment(), new BodyProperties(), new MissionEquipmentData(new()))).ToArray();
+                var supplier = new CoopTroopSupplier(mapEventId, BattleSideEnum.Attacker, null, new BattleAgentBudget());
+                CoopTroopSupplierRegistry.Register(supplier);
+                var entries = records.Select(record => new TroopReserveEntry(record.TroopSeed, characterId, 0)).ToArray();
+                supplier.SetReserve(new[] { new PartyReserve(mapEventPartyId, 0, entries) }, 10, 0, 1000);
+                supplier.SetReserve(Array.Empty<PartyReserve>(), 10, 1, 1000, returnerControllerId: "joiner");
                 host.Resolve<IMessageBroker>().Publish(this, new NetworkSpawnBattleAgents(records));
 
                 int Registered() => agentIds.Count(id => registry.TryGetAgentInfo(id, out _));
 
                 Assert.Equal(5, Registered());                          // fields exactly what fits...
+                Assert.True(supplier.HasPendingReturn(DateTime.UtcNow));
                 Assert.Equal(EngineAgentLimit, CountLiveAgents(mock));  // ...and stops at the limit
 
                 DeleteAgents(mock, 3);                                  // deletion frees 3 slots
@@ -482,6 +488,7 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
                 DeleteAgents(mock, 2);
                 GetPuppetSpawner(controller).DrainPendingPuppets();
                 Assert.Equal(10, Registered());                         // the joiner's whole party fielded, none dropped
+                Assert.False(supplier.HasPendingReturn(DateTime.UtcNow));
                 Assert.Equal(EngineAgentLimit, CountLiveAgents(mock));
 
                 GetPuppetSpawner(controller).DrainPendingPuppets();     // buffer is empty — nothing double-spawns
@@ -494,6 +501,7 @@ public class BattleAgentRenderCapTests : MissionTestEnvironment
         finally
         {
             BattleSpawnGate.EndBattle();
+            CoopTroopSupplierRegistry.ClearBattle(mapEventId);
         }
     }
 

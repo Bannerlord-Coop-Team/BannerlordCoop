@@ -2,7 +2,6 @@
 using Common.Logging;
 using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MapEvents.TroopSupply;
 using Missions.Messages;
 using Serilog;
 using System;
@@ -323,7 +322,6 @@ public class BattleDeploymentCoordinator : IBattleDeploymentCoordinator
         GameThread.RunSafe(() =>
         {
             Logger.Information("[BattleSync] Peer {Controller} finished deployment", controllerId);
-            CoopTroopSupplierRegistry.EndReturn(session.InstanceId, controllerId);
 
             if (activator.OnRemoteDeploymentFinished(session.IsLocalHost))
             {

@@ -226,13 +226,12 @@ public class CoopTroopSupplierTests
     public void ReturnWaitEndsOnTimeoutOrDisconnect_AndSkipsAnExhaustedParty()
     {
         var supplier = new CoopTroopSupplier("battle", BattleSideEnum.Defender, null, new BattleAgentBudget());
-        var party = new PartyReserve("party", 0, Entries(1), absentControllerId: "owner");
-        var adopted = new[] { Serializer.DeepClone(party) };
+        var adopted = new[] { Party("offline-member", 1) };
         supplier.SetReserve(adopted, 1, 0, 1000);
-        supplier.SetReserve(Array.Empty<PartyReserve>(), 1, 1, 1000, flushRequested: true);
+        supplier.SetReserve(Array.Empty<PartyReserve>(), 1, 1, 1000, returnerControllerId: "leader");
         var now = DateTime.UtcNow;
         Assert.True(supplier.HasPendingReturn(now));
-        supplier.EndReturn("other");
+        supplier.EndReturn("member");
         Assert.True(supplier.HasPendingReturn(now));
         Assert.False(supplier.HasPendingReturn(now.AddMinutes(5)));
 
@@ -240,8 +239,29 @@ public class CoopTroopSupplierTests
         supplier.SetReserve(adopted, 1, 0, 1000);
         Assert.False(supplier.HasPendingReturn(now));
         supplier.SupplyTroops(1);
-        supplier.SetReserve(Array.Empty<PartyReserve>(), 1, 1, 1000, flushRequested: true);
+        supplier.SetReserve(Array.Empty<PartyReserve>(), 1, 1, 1000, returnerControllerId: "leader");
         Assert.False(supplier.HasPendingReturn(now));
+    }
+
+    [Fact]
+    public void ReturningLeader_FirstFieldedTroopOrLastCasualtyReleasesTheWait()
+    {
+        var supplier = new CoopTroopSupplier("battle", BattleSideEnum.Defender, null, new BattleAgentBudget());
+        var adopted = new[] { Party("offline-member", 2) };
+        var noneBuffered = Array.Empty<(string, int)>();
+        supplier.SetReserve(adopted, 2, 0, 1000);
+        supplier.SetReserve(Array.Empty<PartyReserve>(), 2, 1, 1000, returnerControllerId: "leader");
+        supplier.ObserveReturningTroop("member", "offline-member", 500, true, noneBuffered);
+        Assert.True(supplier.HasPendingReturn(DateTime.UtcNow));
+        supplier.ObserveReturningTroop("leader", "offline-member", 500, true, noneBuffered);
+        Assert.False(supplier.HasPendingReturn(DateTime.UtcNow));
+
+        supplier.SetReserve(adopted, 2, 0, 1000);
+        supplier.SetReserve(Array.Empty<PartyReserve>(), 2, 1, 1000, returnerControllerId: "leader");
+        supplier.ObserveReturningTroop("leader", "offline-member", 500, false, noneBuffered);
+        Assert.True(supplier.HasPendingReturn(DateTime.UtcNow));
+        supplier.ObserveReturningTroop("leader", "offline-member", 501, false, noneBuffered);
+        Assert.False(supplier.HasPendingReturn(DateTime.UtcNow));
     }
 
     [Fact]
