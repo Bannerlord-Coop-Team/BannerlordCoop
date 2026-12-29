@@ -13,7 +13,7 @@ internal enum TheSpyPartyBranch : byte
     LostToInnocent,
 }
 
-/// <summary>Apply the branch selected by the owner's town menu, even if their party has moved since.</summary>
+/// <summary>Apply the owner's duel result even if their party has moved since.</summary>
 internal sealed class TheSpyPartyFinalizationProofStrategy : IFinalizationProofStrategy
 {
     public bool TryRunBranch(QuestBase quest, byte proof)

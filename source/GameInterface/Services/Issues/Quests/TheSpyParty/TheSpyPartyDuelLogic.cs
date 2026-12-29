@@ -4,7 +4,7 @@ using Quest = SandBox.Issues.TheSpyPartyIssueQuestBehavior.TheSpyPartyIssueQuest
 
 namespace GameInterface.Services.Issues.Quests.TheSpyParty;
 
-/// <summary>Leave a canceled duel even when the quest ended before the arena finished loading.</summary>
+/// <summary>Close canceled duels after loading and report decided duels before returning to the map.</summary>
 internal sealed class TheSpyPartyDuelLogic : MissionLogic
 {
     private readonly Quest quest;
@@ -18,6 +18,20 @@ internal sealed class TheSpyPartyDuelLogic : MissionLogic
     public override void OnMissionTick(float dt)
     {
         if (loaded && !quest.IsOngoing && !Mission.MissionEnded) Mission.EndMission();
+    }
+
+    public override void OnEndMission()
+    {
+        if (!quest.IsOngoing || !quest._checkForBattleResult) return;
+
+        // A siege can replace the town encounter. Use the same four branches as BeforeGameMenuOpenedEvent.
+        if (quest._playerWonTheFight)
+        {
+            if (quest._playerManagedToFindSpy) quest.PlayerFoundTheSpyAndKilledHim();
+            else quest.PlayerCouldNotFoundTheSpyAndKilledAnotherSuspect();
+        }
+        else if (quest._playerManagedToFindSpy) quest.PlayerFoundTheSpyButLostTheFight();
+        else quest.PlayerCouldNotFoundTheSpyAndLostTheFight();
     }
 
     public override void OnRemoveBehavior()

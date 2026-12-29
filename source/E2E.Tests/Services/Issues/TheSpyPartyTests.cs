@@ -4,6 +4,7 @@ using E2E.Tests.Environment.Instance;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.CreationCapture;
 using GameInterface.Services.Issues.Framework.Finalization;
+using GameInterface.Services.Issues.Quests.TheSpyParty;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
@@ -120,19 +121,25 @@ public class TheSpyPartyTests : IDisposable
     [InlineData(false, true, "tTKpOFRK")]
     [InlineData(true, false, "hJ1SFkmq")]
     [InlineData(false, false, "dOdp1aKA")]
-    public void ReturningFromTheDuelSettlesOnceAsTheOwner(bool foundSpy, bool won, string ending)
+    public void DuelSettlesOnceEvenWhenTheOwnerLeftTownDuringTheFight(bool foundSpy, bool won, string ending)
     {
         var quest = Accept();
         var mirror = Assert.IsType<Quest>(scenario.QuestOf(Server));
         Assert.Equal(quest._suspectList.IndexOf(quest._selectedSpy), mirror._suspectList.IndexOf(mirror._selectedSpy));
         scenario.ClientB.Call(() => Assert.Null(scenario.ClientB.GetRegisteredObject<Hero>(scenario.NotableId).Issue.IssueQuest));
-        // Reopen the menu while the server still has the first request queued.
         Server.Resolve<TestNetworkRouter>().ReceiveContext = TestNetworkReceiveContext.PollerThread;
         Owner.Call(() =>
         {
             // The headless campaign has no agents. Supply the challenge decision and the arena's winner.
             quest._playerManagedToFindSpy = foundSpy;
+            var party = Hero.MainHero.PartyBelongedTo;
+            using (new AllowedThread()) party.CurrentSettlement = null;
             quest.OnFightEnd(won ? CharacterObject.PlayerCharacter : quest.QuestGiver.CharacterObject);
+            new TheSpyPartyDuelLogic(quest).OnEndMissionInternal();
+            Assert.Single(Owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
+
+            // Return to the original town while the server still has the first request queued.
+            using (new AllowedThread()) party.CurrentSettlement = quest._selectedSettlement;
             var menu = ObjectHelper.SkipConstructor<MenuContext>();
             menu.GameMenu = new GameMenu("town");
             menu.GameMenu.PreInit(menu);

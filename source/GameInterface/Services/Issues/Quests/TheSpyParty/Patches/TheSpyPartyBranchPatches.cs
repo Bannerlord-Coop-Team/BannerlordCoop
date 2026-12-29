@@ -5,7 +5,7 @@ using Quest = SandBox.Issues.TheSpyPartyIssueQuestBehavior.TheSpyPartyIssueQuest
 
 namespace GameInterface.Services.Issues.Quests.TheSpyParty.Patches;
 
-/// <summary>Let the vanilla town menu choose the branch. Only the server runs its consequences.</summary>
+/// <summary>The owner's arena and the town menu share one pending result. Only the server runs its consequences.</summary>
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch(typeof(Quest))]
 internal class TheSpyPartyBranchPatches
@@ -32,7 +32,7 @@ internal class TheSpyPartyBranchPatches
         if (!quest.IsOngoing || !quest._checkForBattleResult) return false;
         if (!ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher)) return false;
 
-        // Vanilla ends immediately. In co-op the menu can open again before the server replies.
+        // Consume the result before sending so the town menu cannot submit it again while the reply is pending.
         quest._checkForBattleResult = false;
         dispatcher.BeforeQuestBranch(quest, (byte)branch);
         return false;

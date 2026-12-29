@@ -24,6 +24,10 @@ internal class TheSpyPartyDuelPatches
         LocationComplex.Current != null;
 
     [HarmonyPrefix]
+    [HarmonyPatch(typeof(Quest), nameof(Quest.AddAgentToAlreadySpokenList))]
+    private static bool RememberAgent(Quest __instance) => __instance.IsOngoing;
+
+    [HarmonyPrefix]
     [HarmonyPatch(typeof(Quest), nameof(Quest.BeforeGameMenuOpenedEvent))]
     private static bool OpenTownMenu(Quest __instance)
     {
@@ -39,9 +43,6 @@ internal class TheSpyPartyDuelPatches
     private static void StopChallenge(QuestBase __instance)
     {
         if (ModInformation.IsServer || __instance is not Quest quest) return;
-        Campaign.Current.ConversationManager.ConversationEndOneShot -= quest.StartFightWithSpy;
-        Campaign.Current.ConversationManager.ConversationEndOneShot -= quest.AddAgentToAlreadySpokenList;
-
         ClearPendingArena(quest);
         quest._checkForBattleResult = false;
     }
