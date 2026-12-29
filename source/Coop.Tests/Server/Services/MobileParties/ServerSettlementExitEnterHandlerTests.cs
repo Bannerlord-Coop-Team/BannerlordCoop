@@ -137,6 +137,19 @@ public class ServerSettlementExitEnterHandlerTests : IDisposable
         AssertRejected();
     }
 
+    [Fact]
+    public void PartyParkedWhileWaiting_RejectsSoTheClientCanAskAgain()
+    {
+        RequestEntry();
+        party.IsActive = false;
+        Tick(Stopwatch.Frequency / 4);
+        Tick(Stopwatch.Frequency / 2);
+
+        Assert.IsType<NetworkSettlementEncounterRejected>(Assert.Single(network.GetPeerMessages(peer)));
+        settlements.Verify(service => service.CorrectPartyPosition(party), Times.Never);
+        settlements.Verify(service => service.PartyEnterSettlement(party, town), Times.Never);
+    }
+
     private void RequestEntry()
     {
         broker.Publish(peer, new NetworkRequestStartSettlementEncounter(1, 2));

@@ -111,9 +111,15 @@ public class ServerSettlementExitEnterHandler : IHandler
         foreach (var (peer, request, party, deadline) in pendingEntries.Values.ToArray())
         {
             pendingEntries.Remove(request.PartyId);
-            if (!playerManager.TryGetCurrentPlayer(peer, out var player) || !playerManager.IsConnected(player) ||
-                !party.IsActive || !objectManager.TryGetHandle(party, out var handle) || handle != request.PartyId)
+            if (!playerManager.TryGetCurrentPlayer(peer, out var player) || !playerManager.IsConnected(player))
                 continue;
+
+            // The client keeps its request open until it gets a reply, so a party lost while waiting needs one too.
+            if (!party.IsActive || !objectManager.TryGetHandle(party, out var handle) || handle != request.PartyId)
+            {
+                RejectSettlementEncounter(peer, request, "your party is no longer available");
+                continue;
+            }
 
             StartEncounter(peer, request, deadline);
         }
