@@ -1,0 +1,79 @@
+name: Debug compile check
+
+on:
+  push:
+    branches: ['ci-debug-compile-**']
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  # The CI image holds the game assemblies here; build and test steps resolve them through BANNERLORD_DIR.
+  BANNERLORD_DIR: /home/mb2
+
+jobs:
+  mod:
+    name: Mod in Debug
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/bannerlord-coop-team/bannerlordcoop:v1.5.7
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Same .NET Framework inputs as manual-build.yml.
+      - name: Restore .NET Framework build inputs
+        run: |
+          set -eu
+          reference_package="$RUNNER_TEMP/net472.nupkg"
+          reference_root="$RUNNER_TEMP/net472"
+          mkdir -p "$reference_root" source/packages
+          wget -q \
+            https://api.nuget.org/v3-flatcontainer/microsoft.netframework.referenceassemblies.net472/1.0.3/microsoft.netframework.referenceassemblies.net472.1.0.3.nupkg \
+            -O "$reference_package"
+          echo "ffa0a5570a39f911399164d0581ffddef99b5e3dfbaa5f220e5ce22969bcf57c  $reference_package" | sha256sum -c -
+          unzip -q "$reference_package" -d "$reference_root"
+          sed -n 's/.*id="\([^"]*\)" version="\([^"]*\)".*/\1 \2/p' source/Coop/packages.config |
+            while read -r package_id package_version; do
+              lower_id=$(printf '%s' "$package_id" | tr '[:upper:]' '[:lower:]')
+              destination="source/packages/$package_id.$package_version"
+              package_file="$RUNNER_TEMP/$lower_id.$package_version.nupkg"
+              mkdir -p "$destination"
+              wget -q \
+                "https://api.nuget.org/v3-flatcontainer/$lower_id/$package_version/$lower_id.$package_version.nupkg" \
+                -O "$package_file"
+              unzip -q "$package_file" -d "$destination"
+            done
+
+      - name: Build the mod in Debug
+        working-directory: source
+        run: |
+          dotnet build Coop/Coop.csproj -c Debug \
+            -p:CustomAfterMicrosoftCommonTargets="$RUNNER_TEMP/net472/build/Microsoft.NETFramework.ReferenceAssemblies.net472.targets" \
+            -p:ModName= -p:NuGetAudit=false --consoleLoggerParameters:ErrorsOnly
+
+  tests:
+    name: Unit tests in Debug
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/bannerlord-coop-team/bannerlordcoop:v1.5.7
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Build and run the unit tests in Debug
+        working-directory: source
+        run: |
+          dotnet build CoopTests.slnf -c Debug -p:NuGetAudit=false --consoleLoggerParameters:ErrorsOnly
+          dotnet test CoopUnitTests.slnf -c Debug --no-build --no-restore --consoleLoggerParameters:ErrorsOnly
