@@ -35,7 +35,7 @@ internal class WeatherCommands
                 return new CoopCommandResult(false, error, "command_failed");
 
             var events = grid.Capture();
-            int index = grid.Index(party.Position.ToVec2());
+            int index = grid.GetCellIndex(party.Position.ToVec2());
             using var sha = SHA256.Create();
             var hash = BitConverter.ToString(sha.ComputeHash(events)).Replace("-", "");
             return new CoopCommandResult(true,
@@ -65,13 +65,15 @@ internal class WeatherCommands
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
-            int dimension = Campaign.Current.DefaultWeatherNodeDimension;
-            if (!int.TryParse(args[0], out int index) || index < 0 || index >= dimension * dimension ||
-                !Enum.TryParse(args[1], true, out WeatherEvent weather) || !Enum.IsDefined(typeof(WeatherEvent), weather) ||
-                weather == WeatherEvent.Storm)
-                return new CoopCommandResult(false, "Unknown weather cell or event.", "command_failed");
+            if (!int.TryParse(args[0], out int index) || index < 0 || index >= grid.Capture().Length)
+                return new CoopCommandResult(false, "Invalid weather cell. Use the index from coop.debug.weather.read.", "command_failed");
 
-            grid.Set(index, weather);
+            // War Sails adds Storm on read. The default weather model never stores it in the cache.
+            if (!Enum.TryParse(args[1], true, out WeatherEvent weather) ||
+                !Enum.IsDefined(typeof(WeatherEvent), weather) || weather == WeatherEvent.Storm)
+                return new CoopCommandResult(false, "Expected Clear, LightRain, HeavyRain, Snowy or Blizzard.", "command_failed");
+
+            grid.SetCell(index, weather);
             return new CoopCommandResult(true, $"Cell={index} Weather={weather}");
         }
     }

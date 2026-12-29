@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Reflection.Emit;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.GameComponents;
 using static TaleWorlds.CampaignSystem.ComponentInterfaces.MapWeatherModel;
@@ -15,22 +14,6 @@ namespace GameInterface.Services.Weather.Patches;
 [HarmonyPatch]
 internal static class WeatherPatches
 {
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(MapWeatherCampaignBehavior), nameof(MapWeatherCampaignBehavior.OnSessionLaunchedEvent))]
-    private static void BeginLaunch(out IWeatherGrid __state)
-    {
-        __state = null;
-        if (ModInformation.IsServer && ContainerProvider.TryResolve(out __state))
-            __state.BeginLaunch();
-    }
-
-    [HarmonyFinalizer]
-    [HarmonyPatch(typeof(MapWeatherCampaignBehavior), nameof(MapWeatherCampaignBehavior.OnSessionLaunchedEvent))]
-    private static void EndLaunch(IWeatherGrid __state, Exception __exception)
-    {
-        __state?.EndLaunch(__exception == null);
-    }
-
     [HarmonyPrefix]
     [HarmonyPatch(typeof(DefaultMapWeatherModel), nameof(DefaultMapWeatherModel.UpdateWeatherForPosition))]
     private static bool BeforeUpdate(DefaultMapWeatherModel __instance, CampaignVec2 position,
@@ -46,7 +29,7 @@ internal static class WeatherPatches
             return false;
         }
 
-        int index = grid.Index(position.ToVec2());
+        int index = grid.GetCellIndex(position.ToVec2());
         __state = (grid, index, __instance._weatherDataCache[index]);
         return true;
     }
@@ -56,14 +39,14 @@ internal static class WeatherPatches
     private static void AfterUpdate(WeatherEvent __result, (IWeatherGrid Grid, int Index, WeatherEvent Previous) __state)
     {
         if (__state.Grid != null && __state.Previous != __result)
-            __state.Grid.Changed(__state.Index, __result);
+            __state.Grid.BroadcastCell(__state.Index, __result);
     }
 
     // A battle can start between ticks. Use the cell that slowed the parties instead of sampling
     // snow at the exact battle position and changing the whole cell as the mission opens.
     [HarmonyTranspiler]
     [HarmonyPatch(typeof(DefaultMapWeatherModel), nameof(DefaultMapWeatherModel.GetAtmosphereModel))]
-    private static IEnumerable<CodeInstruction> ReadCampaignWeather(IEnumerable<CodeInstruction> instructions)
+    private static IEnumerable<CodeInstruction> SkipRerollOnMissionStart(IEnumerable<CodeInstruction> instructions)
     {
         var update = AccessTools.Method(typeof(MapWeatherModel), nameof(MapWeatherModel.UpdateWeatherForPosition));
         int replaced = 0;
@@ -72,7 +55,7 @@ internal static class WeatherPatches
             if (instruction.Calls(update))
             {
                 instruction.opcode = OpCodes.Call;
-                instruction.operand = AccessTools.Method(typeof(WeatherPatches), nameof(WeatherForMission));
+                instruction.operand = AccessTools.Method(typeof(WeatherPatches), nameof(UpdateUnlessCoop));
                 replaced++;
             }
             yield return instruction;
@@ -80,10 +63,11 @@ internal static class WeatherPatches
         if (replaced != 1) throw new InvalidOperationException($"Expected one mission weather update, found {replaced}");
     }
 
-    private static WeatherEvent WeatherForMission(MapWeatherModel model, CampaignVec2 position, CampaignTime time)
+    // Vanilla ignores this result and reads the cell again, so only the reroll has to be skipped.
+    private static WeatherEvent UpdateUnlessCoop(MapWeatherModel model, CampaignVec2 position, CampaignTime time)
     {
-        return ContainerProvider.TryResolve<IWeatherGrid>(out _)
-            ? model.GetWeatherEventInPosition(position.ToVec2())
-            : model.UpdateWeatherForPosition(position, time);
+        if (!ContainerProvider.TryResolve<IWeatherGrid>(out _)) return model.UpdateWeatherForPosition(position, time);
+
+        return model.GetWeatherEventInPosition(position.ToVec2());
     }
 }

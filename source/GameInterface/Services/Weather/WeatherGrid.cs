@@ -1,5 +1,6 @@
 ﻿using Common.Network;
 using GameInterface.Services.Weather.Messages;
+using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.GameComponents;
@@ -8,24 +9,20 @@ using static TaleWorlds.CampaignSystem.ComponentInterfaces.MapWeatherModel;
 
 namespace GameInterface.Services.Weather;
 
-/// <summary>Reads and applies the campaign cache used by map visuals and party speed on the game thread.</summary>
+/// <summary>Reads the campaign weather cache, broadcasts changes and applies them to map visuals and party speed.</summary>
 public interface IWeatherGrid : IGameAbstraction
 {
     byte[] Capture();
-    int Index(Vec2 position);
+    int GetCellIndex(Vec2 position);
     void Apply(NetworkWeatherUpdate update);
-    void Set(int index, WeatherEvent weather);
-    void Changed(int index, WeatherEvent weather);
-    void BeginLaunch();
-    void EndLaunch(bool succeeded);
+    void SetCell(int index, WeatherEvent weather);
+    void BroadcastCell(int index, WeatherEvent weather);
 }
 
 /// <inheritdoc cref="IWeatherGrid"/>
 internal sealed class WeatherGrid : IWeatherGrid
 {
     private readonly INetwork network;
-    private bool launching;
-    private bool changedDuringLaunch;
 
     public WeatherGrid(INetwork network)
     {
@@ -37,12 +34,18 @@ internal sealed class WeatherGrid : IWeatherGrid
     {
         get
         {
-            var model = Campaign.Current.Models.MapWeatherModel;
-            return model as DefaultMapWeatherModel ?? model.BaseModel as DefaultMapWeatherModel;
+            var active = Campaign.Current.Models.MapWeatherModel;
+            for (var model = active; model != null; model = model.BaseModel)
+            {
+                if (model is DefaultMapWeatherModel weather) return weather;
+            }
+
+            throw new InvalidOperationException(
+                $"Weather model {active?.GetType().FullName ?? "null"} has no DefaultMapWeatherModel cache.");
         }
     }
 
-    public int Index(Vec2 position)
+    public int GetCellIndex(Vec2 position)
     {
         Model.GetNodePositionForWeather(position, out int x, out int y);
         return (y * Campaign.Current.DefaultWeatherNodeDimension) + x;
@@ -76,35 +79,17 @@ internal sealed class WeatherGrid : IWeatherGrid
         }
     }
 
-    public void Set(int index, WeatherEvent weather)
+    public void SetCell(int index, WeatherEvent weather)
     {
-        if (Model._weatherDataCache[index] == weather) return;
+        var cache = Model._weatherDataCache;
+        if (cache[index] == weather) return;
 
-        Model._weatherDataCache[index] = weather;
-        Changed(index, weather);
+        cache[index] = weather;
+        BroadcastCell(index, weather);
     }
 
-    public void Changed(int index, WeatherEvent weather)
+    public void BroadcastCell(int index, WeatherEvent weather)
     {
-        if (launching)
-        {
-            changedDuringLaunch = true;
-            return;
-        }
-
         network.SendAll(new NetworkWeatherUpdate(index, new[] { (byte)weather }));
-    }
-
-    public void BeginLaunch()
-    {
-        launching = true;
-        changedDuringLaunch = false;
-    }
-
-    public void EndLaunch(bool succeeded)
-    {
-        launching = false;
-        if (succeeded && changedDuringLaunch)
-            network.SendAll(new NetworkWeatherUpdate(0, Capture()));
     }
 }

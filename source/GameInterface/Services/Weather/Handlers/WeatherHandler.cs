@@ -14,8 +14,7 @@ internal sealed class WeatherHandler : IHandler
     {
         this.messageBroker = messageBroker;
         this.weatherGrid = weatherGrid;
-        if (ModInformation.IsClient)
-            messageBroker.Subscribe<NetworkWeatherUpdate>(Handle);
+        messageBroker.Subscribe<NetworkWeatherUpdate>(Handle);
     }
 
     public void Dispose() => messageBroker.Unsubscribe<NetworkWeatherUpdate>(Handle);
