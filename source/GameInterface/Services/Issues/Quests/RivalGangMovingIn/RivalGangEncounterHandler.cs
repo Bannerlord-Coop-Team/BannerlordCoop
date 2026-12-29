@@ -1,8 +1,10 @@
 using Common;
 using Coop.Api.Messaging;
 using GameInterface.Services.Alleys.Messages;
+using GameInterface.Services.GameState.Messages;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.RivalGangMovingIn.Messages;
+using GameInterface.Services.MapEvents.Participation;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Conversation;
 using Quest = SandBox.Issues.RivalGangMovingInIssueBehavior.RivalGangMovingInIssueQuest;
@@ -18,9 +20,11 @@ internal sealed class RivalGangEncounterHandler : IHandler
     private readonly IIssueConversationGuard conversations;
     private readonly IRivalGangMission mission;
     private readonly IOutcomeDispatcher dispatcher;
+    private readonly IScriptedBattleTracker scriptedBattles;
 
     public RivalGangEncounterHandler(IMessageBroker broker, IIssueResolver issues, IIssueOwnerResolver owners,
-        IIssueConversationGuard conversations, IRivalGangMission mission, IOutcomeDispatcher dispatcher, IQuestFeatureFlag feature)
+        IIssueConversationGuard conversations, IRivalGangMission mission, IOutcomeDispatcher dispatcher,
+        IScriptedBattleTracker scriptedBattles, IQuestFeatureFlag feature)
     {
         this.broker = broker;
         this.issues = issues;
@@ -28,15 +32,30 @@ internal sealed class RivalGangEncounterHandler : IHandler
         this.conversations = conversations;
         this.mission = mission;
         this.dispatcher = dispatcher;
+        this.scriptedBattles = scriptedBattles;
         if (!feature.IsEnabled) return;
         broker.Subscribe<NetworkRivalGangBattle>(Receive);
         broker.Subscribe<AlleyGangAttacked>(Attacked);
+        broker.Subscribe<CampaignReady>(RestoreBattles);
     }
 
     public void Dispose()
     {
         broker.Unsubscribe<NetworkRivalGangBattle>(Receive);
         broker.Unsubscribe<AlleyGangAttacked>(Attacked);
+        broker.Unsubscribe<CampaignReady>(RestoreBattles);
+    }
+
+    private void RestoreBattles(MessagePayload<CampaignReady> payload)
+    {
+        if (ModInformation.IsServer) return;
+
+        // The join save holds the server's unstarted quest on the issue, outside QuestManager.Quests.
+        foreach (var issue in Campaign.Current.IssueManager.Issues.Values)
+        {
+            if (issue.IssueQuest is Quest quest && quest._rivalGangLeaderParty?.MapEvent is { IsFinalized: false } battle)
+                scriptedBattles.Mark(battle);
+        }
     }
 
     private void Attacked(MessagePayload<AlleyGangAttacked> payload)

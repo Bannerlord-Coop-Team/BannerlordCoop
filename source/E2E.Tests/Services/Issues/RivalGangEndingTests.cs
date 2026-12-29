@@ -10,6 +10,7 @@ using HarmonyLib;
 using Helpers;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -48,6 +49,8 @@ public class RivalGangEndingTests : MapEventTestBase
         var allyId = CreateServerParty();
         Server.Call(() =>
         {
+            // Vanilla applies RelationshipChangeWithQuestGiver in its quest completion listener.
+            new IssuesCampaignBehavior().RegisterEvents();
             EnsureEncounterModel();
             var party = Owner.PartyBelongedTo;
             quest._rivalGangLeaderParty = Server.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
