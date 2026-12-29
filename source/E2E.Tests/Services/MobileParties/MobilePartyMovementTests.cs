@@ -283,8 +283,7 @@ public class MobilePartyMovementTests : SyncTestBase
         var owner = Clients.First();
         var router = Server.Resolve<TestNetworkRouter>();
         var step = TimeSpan.FromMilliseconds(50);
-        router.SetLatency(Server.NetPeer, owner.NetPeer, step + step);
-        BeginPointOrder(owner, DetourStart, ExtraCorner);
+        BeginPointOrder(owner, DetourStart, ExtraCorner, replyDelay: step + step);
         TestEnvironment.PumpAndFlush();
 
         router.AdvanceBy(step);
@@ -374,7 +373,7 @@ public class MobilePartyMovementTests : SyncTestBase
         Assert.Equal(expected, party.NextTargetPosition.ToVec2());
     }
 
-    private string BeginPointOrder(EnvironmentInstance owner, Vec2 origin, Vec2 extra)
+    private string BeginPointOrder(EnvironmentInstance owner, Vec2 origin, Vec2 extra, TimeSpan replyDelay = default)
     {
         var player = CreatePlayer(owner, "MovingPlayer");
         // The two starts in #5540 share a face. Only one takes the extra corner.
@@ -405,6 +404,9 @@ public class MobilePartyMovementTests : SyncTestBase
             Campaign.Current._mapSceneWrapper = scene.Object;
             Server.GetRegisteredObject<MobileParty>(player.MobilePartyId)._position = new CampaignVec2(origin, true);
         });
+        // Only the replies are late, the player above has to reach the client first.
+        if (replyDelay != default)
+            Server.Resolve<TestNetworkRouter>().SetLatency(Server.NetPeer, owner.NetPeer, replyDelay);
         owner.Call(() =>
         {
             Campaign.Current._mapSceneWrapper = scene.Object;
