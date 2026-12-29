@@ -1,21 +1,19 @@
 ﻿using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Coop.Core.Server.Services.Save.Messages;
 using GameInterface.CoopSessionData;
 using GameInterface.CoopSessionData.Save.Data;
 using GameInterface.Registry.Messages;
 using GameInterface.Services.Heroes.Messages;
-using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using GameInterface.Services.Players.Messages;
 using GameInterface.Services.Save.Messages;
 using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Party;
 
 namespace Coop.Core.Server.Services.Save.Handlers;
 
@@ -32,8 +30,10 @@ internal class SaveGameHandler : IHandler
     private readonly IPlayerManager playerRegistry;
     private readonly IPlayerPartyRestorer playerPartyRestorer;
     private readonly INetwork network;
-    private readonly IObjectManager objectManager;
+    private readonly ISavedPlayerRegistrationSelector registrationSelector;
     private readonly HashSet<object> activeSaveSources = new HashSet<object>();
+
+    private Player[] pendingPlayers;
 
     public SaveGameHandler(
         IMessageBroker messageBroker,
@@ -42,7 +42,7 @@ internal class SaveGameHandler : IHandler
         IPlayerManager playerRegistry,
         IPlayerPartyRestorer playerPartyRestorer,
         INetwork network,
-        IObjectManager objectManager)
+        ISavedPlayerRegistrationSelector registrationSelector)
     {
         this.messageBroker = messageBroker;
         this.saveManager = saveManager;
@@ -50,7 +50,7 @@ internal class SaveGameHandler : IHandler
         this.playerRegistry = playerRegistry;
         this.playerPartyRestorer = playerPartyRestorer;
         this.network = network;
-        this.objectManager = objectManager;
+        this.registrationSelector = registrationSelector;
 
         messageBroker.Subscribe<GameSaved>(Handle_GameSaved);
         messageBroker.Subscribe<GameLoaded>(Handle_GameLoaded);
@@ -91,7 +91,7 @@ internal class SaveGameHandler : IHandler
         var saveName = obj.What.SaveName;
         try
         {
-            WriteCoopSession(saveName);
+            WriteCoopSession(saveName, obj.What.CampaignId);
         }
         catch (Exception ex)
         {
@@ -103,7 +103,7 @@ internal class SaveGameHandler : IHandler
         messageBroker.Publish(this, new CoopSessionWritten(saveName, true));
     }
 
-    private void WriteCoopSession(string saveName)
+    private void WriteCoopSession(string saveName, string campaignId)
     {
         var current = coopSessionProvider.CoopSession;
         var empty = CoopSession.Empty;
@@ -126,20 +126,23 @@ internal class SaveGameHandler : IHandler
             current?.OrderOfBattlePlayerData ?? empty.OrderOfBattlePlayerData,
             current?.StatisticsPlayerData ?? empty.StatisticsPlayerData,
             current?.IncidentsPlayerData ?? empty.IncidentsPlayerData,
-            current?.ViewDataPlayerData ?? empty.ViewDataPlayerData);
+            current?.ViewDataPlayerData ?? empty.ViewDataPlayerData,
+            current?.BloodFeudPlayerData ?? empty.BloodFeudPlayerData,
+            campaignId);
 
         coopSessionProvider.CoopSession = session;
 
         saveManager.SaveCoopSession(saveName, session);
     }
 
-    private ICoopSession savedSession;
     private void Handle_GameLoaded(MessagePayload<GameLoaded> obj)
     {
-        var loaded = saveManager.LoadCoopSession(obj.What.SaveName);
+        // Drop the sidecar before the provider gets the session, so a detected mismatch leaves nothing
+        // for readers, the join snapshot or the next save.
+        var loaded = DropIfFromAnotherCampaign(saveManager.LoadCoopSession(obj.What.SaveName), obj.What);
         var empty = CoopSession.Empty;
 
-        savedSession = new CoopSession(
+        var savedSession = new CoopSession(
             loaded?.UniqueGameId ?? obj.What.SaveName,
             loaded?.Players ?? empty.Players,
             loaded?.CraftingPlayerData ?? empty.CraftingPlayerData,
@@ -157,82 +160,95 @@ internal class SaveGameHandler : IHandler
             loaded?.OrderOfBattlePlayerData ?? empty.OrderOfBattlePlayerData,
             loaded?.StatisticsPlayerData ?? empty.StatisticsPlayerData,
             loaded?.IncidentsPlayerData ?? empty.IncidentsPlayerData,
-            loaded?.ViewDataPlayerData ?? empty.ViewDataPlayerData);
+            loaded?.ViewDataPlayerData ?? empty.ViewDataPlayerData,
+            loaded?.BloodFeudPlayerData ?? empty.BloodFeudPlayerData,
+            loaded?.CampaignId);
 
         coopSessionProvider.CoopSession = savedSession;
+        pendingPlayers = savedSession.Players;
     }
+
+    // Object ids like Hero_Player repeat across campaigns, so a row from another campaign's sidecar
+    // can bind a player to the wrong hero. Returns null when the sidecar belongs to another campaign.
+    private static ICoopSession DropIfFromAnotherCampaign(ICoopSession loaded, GameLoaded loadedGame)
+    {
+        if (loaded == null) return null;
+
+        var savedCampaignId = loaded.CampaignId;
+        var loadedCampaignId = loadedGame.CampaignId;
+        var playerCount = loaded.Players?.Count(player => player != null) ?? 0;
+        if (IsUnknownCampaign(savedCampaignId) || IsUnknownCampaign(loadedCampaignId))
+        {
+            Logger.Warning(
+                "Restoring the co-op session for save {SaveName} ({Count} saved registrations) without a campaign check: campaign id saved {SavedCampaignId}, loaded {LoadedCampaignId}",
+                loadedGame.SaveName, playerCount, savedCampaignId, loadedCampaignId);
+            return loaded;
+        }
+
+        if (savedCampaignId == loadedCampaignId) return loaded;
+
+        Logger.Error(
+            "Dropped the co-op session for save {SaveName} ({Count} saved registrations and all player data): it belongs to campaign {SavedCampaignId}, not the loaded campaign {LoadedCampaignId}",
+            loadedGame.SaveName, playerCount, savedCampaignId, loadedCampaignId);
+        return null;
+    }
+
+    // Sidecars written before the campaign id was stored have none, and saves older than 1.2.2 have
+    // none until the game's OnLoad callback names them "oldSave".
+    private static bool IsUnknownCampaign(string campaignId) => string.IsNullOrEmpty(campaignId) || campaignId == "oldSave";
 
     private void Handle_AllGameObjectsRegistered(MessagePayload<AllGameObjectsRegistered> obj)
     {
-        // savedSession is only set by GameLoaded; hosting a NEW campaign never loads a save, so
-        // there is no previous session (and no players) to restore.
-        if (savedSession?.Players == null) return;
+        var players = pendingPlayers;
+        pendingPlayers = null;
+        // Hosting a new campaign never loads a save, so there are no rows to restore.
+        if (players == null) return;
 
-        foreach (var player in SelectOneRegistrationPerController(savedSession.Players))
+        try
         {
-            if (!playerPartyRestorer.TryRestore(player, out var registration))
+            foreach (var player in registrationSelector.Select(players))
             {
-                Logger.Error(
-                    "Skipped saved registration for controller {ControllerId} (hero {HeroId}): " +
-                    "the player graph could not be restored",
-                    player.ControllerId,
-                    player.HeroId);
-                continue;
+                if (!TryRestoreRow(player, out var registration)) continue;
+
+                if (!playerRegistry.AddPlayer(registration))
+                    Logger.Warning(
+                        "Skipped saved registration for controller {ControllerId} (hero {HeroId}): the player registry refused it",
+                        registration.ControllerId, registration.HeroId);
             }
-
-            if (!playerRegistry.AddPlayer(registration))
-                Logger.Warning(
-                    "Skipped saved registration for controller {ControllerId} (hero {HeroId}): " +
-                    "that controller is already registered",
-                    registration?.ControllerId, registration?.HeroId);
         }
-
-        messageBroker.Publish(this, new SavedPlayerRegistrationsRestored());
+        finally
+        {
+            // Saved parties can't be disbanded until this is published, so a failed restore publishes it too.
+            messageBroker.Publish(this, new SavedPlayerRegistrationsRestored());
+        }
     }
 
-    /// <summary>
-    /// Picks the single registration to restore per controller. A save written before controller
-    /// ids were unique can carry more than one, in either order, so keep the one whose hero and
-    /// party still exist rather than the one that happens to come first: the campaign decides
-    /// which registration is real. Keeping the first can retain an incomplete player graph, which
-    /// leaves the live party unregistered and sends its owner off to build another character.
-    /// </summary>
-    private IEnumerable<Player> SelectOneRegistrationPerController(IEnumerable<Player> players)
+    private bool TryRestoreRow(Player player, out Player registration)
     {
-        // AllGameObjectsRegistered means the campaign's objects are resolvable, so these lookups
-        // are authoritative about which registration still has a complete player graph.
-        foreach (var group in players.Where(player => player != null).GroupBy(player => player.ControllerId))
+        // The restorer calls vanilla party code, and one bad row must not cost every other player
+        // their registration.
+        bool restoredGraph;
+        try
         {
-            var registrations = group.ToArray();
-            if (registrations.Length == 1)
-            {
-                yield return registrations[0];
-                continue;
-            }
-
-            var live = registrations.FirstOrDefault(PlayerGraphExists) ??
-                registrations.FirstOrDefault(PlayerHeroExists) ??
-                registrations[0];
-
-            Logger.Warning(
-                "Save carries {Count} registrations for controller {ControllerId} (heroes {HeroIds}); " +
-                "restoring {KeptHeroId} and dropping the rest",
-                registrations.Length,
-                group.Key,
-                string.Join(", ", registrations.Select(registration => registration.HeroId)),
-                live.HeroId);
-
-            yield return live;
+            restoredGraph = playerPartyRestorer.TryRestore(player, out registration);
         }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "Skipped saved registration for controller {ControllerId} (hero {HeroId}): restoring its party threw",
+                player.ControllerId, player.HeroId);
+            registration = null;
+            return false;
+        }
+
+        if (!restoredGraph)
+        {
+            Logger.Error(
+                "Skipped saved registration for controller {ControllerId} (hero {HeroId}): " +
+                "the player graph could not be restored",
+                player.ControllerId,
+                player.HeroId);
+        }
+
+        return restoredGraph;
     }
-
-    private bool PlayerGraphExists(Player player) =>
-        !string.IsNullOrEmpty(player.HeroId) &&
-        !string.IsNullOrEmpty(player.MobilePartyId) &&
-        objectManager.TryGetObject<Hero>(player.HeroId, out _) &&
-        objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out _);
-
-    private bool PlayerHeroExists(Player player) =>
-        !string.IsNullOrEmpty(player.HeroId) &&
-        objectManager.TryGetObject<Hero>(player.HeroId, out _);
 }

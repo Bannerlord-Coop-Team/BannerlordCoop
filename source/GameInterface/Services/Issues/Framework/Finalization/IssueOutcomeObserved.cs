@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using TaleWorlds.CampaignSystem.Issues;
 
 namespace GameInterface.Services.Issues.Framework.Finalization;

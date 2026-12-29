@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using E2E.Tests.Environment;
@@ -54,7 +54,7 @@ public class RejectedEncounterRecoveryTests : MapEventTestBase
 
             Server.Resolve<IMessageBroker>().Publish(
                 this,
-                new PlayerJoinBattleAttempted(party.Party, mapEvent, BattleSideEnum.Attacker));
+                new PlayerJoinBattleAttempted(party.Party, mapEvent, BattleSideEnum.Attacker, PlayerEncounter.Current));
         });
 
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
@@ -527,7 +527,7 @@ public class RejectedEncounterRecoveryTests : MapEventTestBase
     private void RegisterPeer(EnvironmentInstance client, string controllerId)
     {
         client.Resolve<IControllerIdProvider>().SetControllerId(controllerId);
-        Server.Resolve<IPlayerManager>().SetPeer(controllerId, client.NetPeer);
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, client.NetPeer);
     }
 
     private static void SetMapEventCreationTimeout(EnvironmentInstance instance, TimeSpan timeout)

@@ -1,7 +1,7 @@
 ﻿using Common;
 using Common.BattleBenchmark;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Network.Messages;
@@ -11,9 +11,11 @@ using Coop.Core.Common.Network;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Instances;
+using Coop.Core.Server.Services.ServerLoad;
 using Coop.Core.Server.Services.Session.Messages;
 using Coop.Core.Server.Services.Shutdown;
 using Coop.Core.Server.Services.Time;
+using GameInterface.Configuration;
 using GameInterface.Services.Entity;
 using LiteNetLib;
 using LiteNetLib.Utils;
@@ -46,17 +48,20 @@ public class CoopServer : CoopNetworkBase, ICoopServer
     private readonly IMessagePacketHandler messagePacketHandler;
     private readonly IConnectionMessageQueue connectionMessageQueue;
     private readonly IServerJoinAdmission joinAdmission;
-    private readonly IJoinPeerTerminator peerTerminator;
+    private readonly IServerLoadProgress loadProgress;
+    private readonly IPeerTerminator peerTerminator;
     // Buffers per-change sends and merges them into one send per key. Drained each tick in Update.
     private readonly ISendCoalescer coalescer;
     // Lazy breaks the construction cycle: the manager depends on ITimeControlInterface, which depends
     // on INetwork (this server). It is only needed each Update, so deferring construction is fine.
     private readonly Lazy<IOverloadedPeerManager> overloadedPeerManager;
+    private readonly IUnresponsiveBattleHostManager unresponsiveBattleHostManager;
 
     // Co-hosted NAT-punch rendezvous for P2P instances (taverns etc.). The server's NetManager
     // already has NatPunchEnabled; the MissionManager answers the introduction requests.
     private readonly IMissionManager missionManager;
     private readonly IUdpBindDiagnostics bindDiagnostics;
+    private readonly IModConfig modConfig;
 
     public CoopServer(
         INetworkConfig configuration,
@@ -65,15 +70,18 @@ public class CoopServer : CoopNetworkBase, ICoopServer
         IMessagePacketHandler messagePacketHandler,
         IConnectionMessageQueue connectionMessageQueue,
         IServerJoinAdmission joinAdmission,
-        IJoinPeerTerminator peerTerminator,
+        IServerLoadProgress loadProgress,
+        IPeerTerminator peerTerminator,
         IControllerIdProvider controllerIdProvider,
         IMissionManager missionManager,
         Lazy<IOverloadedPeerManager> overloadedPeerManager,
+        IUnresponsiveBattleHostManager unresponsiveBattleHostManager,
         ISendCoalescer coalescer,
         IUdpBindDiagnostics bindDiagnostics,
         ICommonSerializer serializer,
         IReliableMessageBatcher<NetPeer> reliableMessageBatcher,
         CancellationTokenSource sessionCancellation,
+        IModConfig modConfig,
         // Optional so the tests that build this server directly don't need a recorder.
         IBattleBenchmarkRecorder battleBenchmark = null)
         : base(configuration, serializer, reliableMessageBatcher, sessionCancellation, battleBenchmark)
@@ -84,11 +92,14 @@ public class CoopServer : CoopNetworkBase, ICoopServer
         this.messagePacketHandler = messagePacketHandler;
         this.connectionMessageQueue = connectionMessageQueue;
         this.joinAdmission = joinAdmission;
+        this.loadProgress = loadProgress;
         this.peerTerminator = peerTerminator;
         this.missionManager = missionManager;
         this.overloadedPeerManager = overloadedPeerManager;
+        this.unresponsiveBattleHostManager = unresponsiveBattleHostManager;
         this.coalescer = coalescer;
         this.bindDiagnostics = bindDiagnostics;
+        this.modConfig = modConfig;
 
         // Netmanager initialization
         netManager.NatPunchEnabled = true;
@@ -126,11 +137,28 @@ public class CoopServer : CoopNetworkBase, ICoopServer
             return;
         }
 
-        // Checked after the password, so a wrong password learns nothing about a pending restart.
+        // Checked after the password, so a wrong password learns nothing about loading or a pending restart.
+        byte? progress = loadProgress.Current;
+        if (progress.HasValue)
+        {
+            Logger.Debug("Client connection rejected for {Endpoint}: the server is loading ({Progress}%)", request.RemoteEndPoint, progress.Value);
+            request.Reject(ConnectionRejectPayload.WriteServerLoading(progress.Value));
+            return;
+        }
+
         if (!joinAdmission.IsOpen)
         {
             Logger.Information("Client connection rejected for {Endpoint}: the server is restarting", request.RemoteEndPoint);
             Reject(request, ConnectionRejectCode.ServerRestarting);
+            return;
+        }
+
+        // Accept counts the peer at once, so requests answered in the same poll can't overshoot the limit.
+        int maxPlayers = modConfig.Data.ModOptions?.MaxPlayers ?? ModOptionsData.UnlimitedPlayers;
+        if (maxPlayers > ModOptionsData.UnlimitedPlayers && netManager.ConnectedPeersCount >= maxPlayers)
+        {
+            Logger.Information("Client connection rejected for {Endpoint}: the server is full ({MaxPlayers} players)", request.RemoteEndPoint, maxPlayers);
+            Reject(request, ConnectionRejectCode.ServerFull);
             return;
         }
 
@@ -147,12 +175,7 @@ public class CoopServer : CoopNetworkBase, ICoopServer
         return data.AvailableBytes - sizeof(ushort) >= byteCount;
     }
 
-    private static void Reject(ConnectionRequest request, ConnectionRejectCode code)
-    {
-        var reason = new NetDataWriter();
-        reason.Put((byte)code);
-        request.Reject(reason);
-    }
+    private static void Reject(ConnectionRequest request, ConnectionRejectCode code) => request.Reject(ConnectionRejectPayload.Write(code));
 
     public void OnNatIntroductionRequest(IPEndPoint localEndPoint, IPEndPoint remoteEndPoint, string token)
     {
@@ -205,18 +228,21 @@ public class CoopServer : CoopNetworkBase, ICoopServer
         if (joinAdmission.TryAdmit(() => messageBroker.Publish(this, new PlayerConnected(peer)))) return;
 
         Logger.Information("Client {Peer} disconnected before joining: the server is restarting", peer.Id);
-        peerTerminator.Disconnect(peer, ServerShutdownCoordinator.DisconnectReason);
+        peerTerminator.Disconnect(peer, DisconnectReasons.ServerRestarting);
     }
 
     public override void OnPeerDisconnected(NetPeer peer, DisconnectInfo disconnectInfo)
     {
-        PlayerDisconnected message = new PlayerDisconnected(peer, disconnectInfo);
+        var info = WithoutReader(disconnectInfo);
+        PlayerDisconnected message = new PlayerDisconnected(peer, info);
         messageBroker.Publish(this, message);
     }
 
     public override void Update(TimeSpan frameTime)
     {
         overloadedPeerManager.Value.CheckForOverloadedPeers();
+        // Before the poll, so a host dropped here is reported as disconnected in this same update.
+        unresponsiveBattleHostManager.DisconnectUnresponsiveHosts();
 
         netManager.PollEvents();
         netManager.NatPunchModule.PollEvents();

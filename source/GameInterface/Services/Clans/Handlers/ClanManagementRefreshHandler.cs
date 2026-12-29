@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using GameInterface.Services.Clans.Extensions;
@@ -171,7 +171,7 @@ internal class ClanManagementRefreshHandler : IHandler
             {
                 if (partyItemVM.Party.IsMobile && partyItemVM.Party.MobileParty == mobileParty)
                 {
-                    partyItemVM.OnRoleAssigned();
+                    partyItemVM.Roles.ApplyActionOnAllItems(role => role.Refresh());
                     break;
                 }
             }

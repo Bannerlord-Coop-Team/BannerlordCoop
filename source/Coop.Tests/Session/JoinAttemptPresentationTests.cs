@@ -11,8 +11,8 @@ public class JoinAttemptPresentationTests
     {
         var presentation = JoinAttemptPresentation.For(JoinIntent.PlayerDirect);
 
-        Assert.Equal("Contacting the server...", presentation.Description);
-        Assert.Equal("Cancel", presentation.CancelLabel);
+        Assert.Equal("Contacting the server...", presentation.Description.ToString());
+        Assert.Equal("Cancel", presentation.CancelLabel.ToString());
     }
 
     [Fact]
@@ -20,7 +20,7 @@ public class JoinAttemptPresentationTests
     {
         var presentation = JoinAttemptPresentation.For(JoinIntent.PlayerSteam);
 
-        Assert.Equal("Contacting the host through Steam...", presentation.Description);
+        Assert.Equal("Contacting the host through Steam...", presentation.Description.ToString());
     }
 
     [Fact]
@@ -28,8 +28,8 @@ public class JoinAttemptPresentationTests
     {
         var presentation = JoinAttemptPresentation.For(JoinIntent.HostLoopback);
 
-        Assert.Contains("stays open", presentation.CancelledNotice);
-        Assert.NotEqual("Cancel", presentation.CancelLabel);
+        Assert.Contains("stays open", presentation.CancelledNotice.ToString());
+        Assert.NotEqual("Cancel", presentation.CancelLabel.ToString());
     }
 
     [Fact]
@@ -38,9 +38,9 @@ public class JoinAttemptPresentationTests
         // MainMenuState shows this title once connected; matching it means the heading does not
         // change under the player when the handshake lands.
         Assert.Equal("Connecting to Coop Server",
-            JoinAttemptPresentation.For(JoinIntent.PlayerDirect).Title);
+            JoinAttemptPresentation.For(JoinIntent.PlayerDirect).Title.ToString());
         Assert.Equal("Connecting to Coop Server",
-            JoinAttemptPresentation.For(JoinIntent.PlayerSteam).Title);
+            JoinAttemptPresentation.For(JoinIntent.PlayerSteam).Title.ToString());
     }
 
     [Fact]
@@ -50,10 +50,10 @@ public class JoinAttemptPresentationTests
         {
             var presentation = JoinAttemptPresentation.For(intent);
 
-            Assert.False(string.IsNullOrWhiteSpace(presentation.Title), $"{intent} title");
-            Assert.False(string.IsNullOrWhiteSpace(presentation.Description), $"{intent} description");
-            Assert.False(string.IsNullOrWhiteSpace(presentation.CancelLabel), $"{intent} cancel label");
-            Assert.False(string.IsNullOrWhiteSpace(presentation.CancelledNotice), $"{intent} notice");
+            Assert.False(string.IsNullOrWhiteSpace(presentation.Title.ToString()), $"{intent} title");
+            Assert.False(string.IsNullOrWhiteSpace(presentation.Description.ToString()), $"{intent} description");
+            Assert.False(string.IsNullOrWhiteSpace(presentation.CancelLabel.ToString()), $"{intent} cancel label");
+            Assert.False(string.IsNullOrWhiteSpace(presentation.CancelledNotice.ToString()), $"{intent} notice");
         }
     }
 }

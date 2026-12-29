@@ -1,6 +1,8 @@
 ﻿using Common;
+using Common.Logging;
 using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
+using Serilog;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
@@ -14,8 +16,10 @@ namespace GameInterface.Services.Issues.Framework.Registries;
 /// </summary>
 internal static class IssueOwnershipPersistence
 {
-    internal const string IssueIdsKey = "coop_issue_owner_issue_ids";
-    internal const string ControllerIdsKey = "coop_issue_owner_controller_ids";
+    private static readonly ILogger Logger = LogManager.GetLogger(typeof(IssueOwnershipPersistence));
+
+    private const string IssueIdsKey = "coop_issue_owner_issue_ids";
+    private const string ControllerIdsKey = "coop_issue_owner_controller_ids";
 
     /// <summary>Writes the owners on a save; on a load, restores them into <paramref name="ownership"/> when <paramref name="restore"/> is true.</summary>
     internal static void Sync(IDataStore dataStore, IIssueOwnershipRegistry ownership, bool restore)
@@ -35,12 +39,17 @@ internal static class IssueOwnershipPersistence
 
         dataStore.SyncData(IssueIdsKey, ref issueIds);
         dataStore.SyncData(ControllerIdsKey, ref controllerIds);
-        if (!dataStore.IsLoading || !restore || issueIds == null || controllerIds == null) return;
+        if (!dataStore.IsLoading || !restore) return;
+        // A save from before the owners were kept
+        if (issueIds == null || controllerIds == null) return;
 
         foreach (var entry in issueIds)
         {
-            if (string.IsNullOrEmpty(entry.Value) || !controllerIds.TryGetValue(entry.Key, out var controllerId) ||
-                string.IsNullOrEmpty(controllerId)) continue;
+            if (!controllerIds.TryGetValue(entry.Key, out var controllerId))
+            {
+                Logger.Warning("Saved issue owner {issueOwnerId} has no controller", entry.Key);
+                continue;
+            }
 
             ownership.TrySetOwner(entry.Key, entry.Value, controllerId);
         }

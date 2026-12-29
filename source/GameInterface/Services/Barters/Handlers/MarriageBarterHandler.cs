@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Network.Messages;
@@ -170,13 +170,19 @@ internal sealed class MarriageBarterHandler : IHandler
                     request.ContextId,
                     request.HeroBeingProposedToId,
                     request.ProposingHeroId,
-                    requireActiveConversation: false,
                     out var counterpartyHero,
                     out var heroBeingProposedTo,
                     out var proposingHero,
                     out var reason))
             {
                 Reject(peer, request, playerHero.Gold, reason);
+                return;
+            }
+
+            if (proposingHero != playerHero &&
+                Romance.GetRomanticLevel(heroBeingProposedTo, proposingHero) != Romance.RomanceLevelEnum.MatchMadeByFamily)
+            {
+                Reject(peer, request, playerHero.Gold, "The arranged marriage has not been agreed by both clans.");
                 return;
             }
 
@@ -303,7 +309,6 @@ internal sealed class MarriageBarterHandler : IHandler
                 request.ContextId,
                 request.HeroBeingProposedToId,
                 request.ProposingHeroId,
-                requireActiveConversation: true,
                 out _,
                 out var heroBeingProposedTo,
                 out var proposingHero,
@@ -405,7 +410,6 @@ internal sealed class MarriageBarterHandler : IHandler
         string contextId,
         string heroBeingProposedToId,
         string proposingHeroId,
-        bool requireActiveConversation,
         out Hero counterpartyHero,
         out Hero heroBeingProposedTo,
         out Hero proposingHero,
@@ -426,8 +430,7 @@ internal sealed class MarriageBarterHandler : IHandler
         }
 
         var context = (MarriageConversationContext)contextValue;
-        if ((requireActiveConversation || context == MarriageConversationContext.Settlement) &&
-            !IsActiveConversation(peer, player, counterpartyHero, context, contextId))
+        if (!IsActiveConversation(peer, player, counterpartyHero, context, contextId))
         {
             reason = "The marriage conversation is no longer active.";
             return false;
@@ -463,28 +466,18 @@ internal sealed class MarriageBarterHandler : IHandler
             return false;
         }
 
-        var romanticLevel = Romance.GetRomanticLevel(heroBeingProposedTo, proposingHero);
         if (proposingHero == playerHero)
         {
             if (!romanceAuthority.TryValidateMarriage(playerHero, heroBeingProposedTo, out reason))
                 return false;
         }
-        else
+        else if (heroBeingProposedTo != playerHero &&
+            (playerClan.Leader != playerHero ||
+             heroBeingProposedTo.IsPlayerHero() ||
+             proposingHero.IsPlayerHero()))
         {
-            if (!requireActiveConversation && romanticLevel != Romance.RomanceLevelEnum.MatchMadeByFamily)
-            {
-                reason = "The arranged marriage has not been agreed by both clans.";
-                return false;
-            }
-
-            if (heroBeingProposedTo != playerHero &&
-                (playerClan.Leader != playerHero ||
-                 heroBeingProposedTo.IsPlayerHero() ||
-                 proposingHero.IsPlayerHero()))
-            {
-                reason = "The player cannot authorize that arranged marriage.";
-                return false;
-            }
+            reason = "The player cannot authorize that arranged marriage.";
+            return false;
         }
 
         if (FactionManager.IsAtWarAgainstFaction(playerClan.MapFaction, counterpartyClan.MapFaction) ||
@@ -524,17 +517,11 @@ internal sealed class MarriageBarterHandler : IHandler
                    counterpartyHero.CurrentSettlement == settlement;
         }
 
-        if (string.IsNullOrEmpty(player.MobilePartyId) ||
-            !objectManager.TryGetObject(contextId, out PartyBase counterpartyParty) ||
-            counterpartyParty.LeaderHero != counterpartyHero ||
-            !objectManager.TryGetObject(player.MobilePartyId, out MobileParty playerParty) ||
-            !objectManager.TryGetId(playerParty.Party, out var playerPartyId) ||
-            !conversationPartyTracker.TryGetEngagement(peer, out var engagement))
-        {
-            return false;
-        }
-
-        return engagement.PartyId == contextId && engagement.EngagerPartyId == playerPartyId;
+        return !string.IsNullOrEmpty(player.MobilePartyId) &&
+               objectManager.TryGetObject(contextId, out PartyBase counterpartyParty) &&
+               counterpartyParty.LeaderHero == counterpartyHero &&
+               objectManager.TryGetObject(player.MobilePartyId, out MobileParty playerParty) &&
+               conversationPartyTracker.HoldsPartyOrItsArmy(peer, playerParty.Party, counterpartyParty);
     }
 
     private bool TryBuildMarriageBarter(

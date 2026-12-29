@@ -139,8 +139,8 @@ internal class SiegePreparationPromptPatches
         }
     }
 
-    // Vanilla assumes a local player exists while selecting its player-only end menu. Skip that
-    // branch when MainParty is absent so the dedicated server can still run the authoritative teardown.
+    // BarterPlayerContext temporarily sets MainParty to the negotiating defender on the server.
+    // Only clients should enter either of vanilla's siege menu branches during teardown.
     [HarmonyPatch(typeof(SiegeEvent), nameof(SiegeEvent.FinalizeSiegeEvent))]
     [HarmonyTranspiler]
     private static IEnumerable<CodeInstruction> FinalizeSiegeEventTranspiler(
@@ -154,18 +154,18 @@ internal class SiegePreparationPromptPatches
         var getPlayerSiegeEvent = AccessTools.PropertyGetter(
             typeof(PlayerSiege),
             nameof(PlayerSiege.PlayerSiegeEvent));
-        var getMainPartyCurrentSettlement = AccessTools.Method(
+        var getClientMainPartySettlement = AccessTools.Method(
             typeof(SiegePreparationPromptPatches),
-            nameof(GetMainPartyCurrentSettlement));
-        var getHeadlessSafePlayerSiegeEvent = AccessTools.Method(
+            nameof(GetClientMainPartySettlement));
+        var getClientPlayerSiegeEvent = AccessTools.Method(
             typeof(SiegePreparationPromptPatches),
-            nameof(GetHeadlessSafePlayerSiegeEvent));
+            nameof(GetClientPlayerSiegeEvent));
 
         for (int i = 0; i < codes.Count; i++)
         {
             if (codes[i].Calls(getPlayerSiegeEvent))
             {
-                codes[i].operand = getHeadlessSafePlayerSiegeEvent;
+                codes[i].operand = getClientPlayerSiegeEvent;
             }
 
             if (i + 1 >= codes.Count ||
@@ -175,7 +175,7 @@ internal class SiegePreparationPromptPatches
                 continue;
             }
 
-            var replacement = new CodeInstruction(OpCodes.Call, getMainPartyCurrentSettlement);
+            var replacement = new CodeInstruction(OpCodes.Call, getClientMainPartySettlement);
             replacement.labels.AddRange(codes[i].labels);
             replacement.blocks.AddRange(codes[i].blocks);
             codes[i] = replacement;
@@ -185,19 +185,19 @@ internal class SiegePreparationPromptPatches
 
         if (codes.Any(code => code.Calls(getPlayerSiegeEvent) || code.Calls(getMainParty)))
         {
-            throw new InvalidOperationException("Unable to guard SiegeEvent.FinalizeSiegeEvent for a headless campaign");
+            throw new InvalidOperationException("Unable to keep the player menu branches in SiegeEvent.FinalizeSiegeEvent client-only");
         }
 
         return codes;
     }
 
-    private static Settlement GetMainPartyCurrentSettlement()
-        => MobileParty.MainParty?.CurrentSettlement;
+    private static MobileParty LocalPlayerParty => ModInformation.IsClient ? MobileParty.MainParty : null;
 
-    private static SiegeEvent GetHeadlessSafePlayerSiegeEvent()
-        => MobileParty.MainParty == null
-            ? null
-            : PlayerSiege.PlayerSiegeEvent;
+    private static Settlement GetClientMainPartySettlement()
+        => LocalPlayerParty?.CurrentSettlement;
+
+    private static SiegeEvent GetClientPlayerSiegeEvent()
+        => LocalPlayerParty == null ? null : PlayerSiege.PlayerSiegeEvent;
 
     // Vanilla can re-enter finalization while removing the last camp party; only the outer call publishes.
     [HarmonyPatch(typeof(SiegeEvent), nameof(SiegeEvent.FinalizeSiegeEvent))]

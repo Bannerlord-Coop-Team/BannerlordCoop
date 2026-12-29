@@ -50,4 +50,11 @@ public class Player
         CharacterObjectId = characterObjectId;
         OriginalClanId = originalClanId ?? clanId;
     }
+
+    /// <summary>Copies non-campaign player metadata shared across registration updates.</summary>
+    public void CopyMetadataFrom(Player source)
+    {
+        PlatformName = source.PlatformName;
+        MapTrackedControllerIds = source.MapTrackedControllerIds;
+    }
 }

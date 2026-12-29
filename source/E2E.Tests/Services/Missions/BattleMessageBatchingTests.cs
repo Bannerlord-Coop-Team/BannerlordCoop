@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Data;
 using Common.Network.Session;
@@ -11,8 +12,11 @@ using GameInterface.Surrogates;
 using LiteNetLib;
 using Missions.Agents.Handlers;
 using Missions.Agents.Messages;
+using GameInterface.Services.ItemObjects;
+using GameInterface.Services.ObjectManager;
 using Missions.Battles;
 using Missions.Messages;
+using Missions.Agents.Packets;
 using Missions.Services.Network;
 using Moq;
 using TaleWorlds.Core;
@@ -48,8 +52,8 @@ public class BattleMessageBatchingTests
         var messagePacketHandler = new Mock<IMessagePacketHandler>();
         var controllerIdProvider = new Mock<IControllerIdProvider>();
         var steamBridge = new Mock<ISteamMissionBridge>();
-        var compressor = new MovementPacketCompressor(serializer);
-        var damageDataMapper = new BattleDamageDataMapper();
+        var compressor = new MovementPacketCompressor(serializer, new MovementSnapshotCodec());
+        var damageDataMapper = new BattleDamageDataMapper(Mock.Of<IObjectManager>(), Mock.Of<IWeaponUsageResolver>());
         var relayedPackets = new List<RelayPacket>();
         relayNetwork
             .Setup(network => network.SendAll(It.IsAny<IPacket>()))
@@ -137,11 +141,11 @@ public class BattleMessageBatchingTests
             messagePacketHandler.Object,
             controllerIdProvider.Object,
             steamBridge.Object,
-            new MovementPacketCompressor(serializer),
+            new MovementPacketCompressor(serializer, new MovementSnapshotCodec()),
             new ReliableMessageBatcher<string>(serializer), () => new Common.Logging.ReceivePathDiagnostics());
 
-        client.Send(controllerId, CreateDeath(CreateGuid(10), 10));
-        client.Send(controllerId, CreateDeath(CreateGuid(11), 11));
+        client.Send(controllerId, CreateDeath(CreateGuid(10)));
+        client.Send(controllerId, CreateDeath(CreateGuid(11)));
         Assert.Equal(0, peer.GetPacketsCountInReliableQueue(0, ordered: true));
 
         client.FlushPendingMessages();
@@ -185,15 +189,15 @@ public class BattleMessageBatchingTests
             messagePacketHandler,
             controllerIdProvider.Object,
             steamBridge.Object,
-            new MovementPacketCompressor(serializer),
+            new MovementPacketCompressor(serializer, new MovementSnapshotCodec()),
             new ReliableMessageBatcher<string>(serializer), () => new Common.Logging.ReceivePathDiagnostics());
         NetPeer peer = NetPeerExtensions.CreatePeer(99);
         Guid first = CreateGuid(1);
         Guid second = CreateGuid(2);
         Guid third = CreateGuid(3);
-        byte[] firstPayload = MessagePacket.Create(CreateDeath(first, 1), serializer).Data;
-        byte[] secondPayload = MessagePacket.Create(CreateDeath(second, 2), serializer).Data;
-        byte[] thirdPayload = MessagePacket.Create(CreateDeath(third, 3), serializer).Data;
+        byte[] firstPayload = MessagePacket.Create(CreateDeath(first), serializer).Data;
+        byte[] secondPayload = MessagePacket.Create(CreateDeath(second), serializer).Data;
+        byte[] thirdPayload = MessagePacket.Create(CreateDeath(third), serializer).Data;
 
         client.HandleReceivedPayload(peer, firstPayload);
         client.HandleReceivedPayload(
@@ -268,11 +272,11 @@ public class BattleMessageBatchingTests
                     attackerId,
                     inflictedDamage: (index % 100) + 1,
                     BoneBodyPartType.Head,
-                    deathAction: index);
+                    hasKillFeedContext: true);
         }
     }
 
-    private static NetworkBattleAgentDied CreateDeath(Guid victimId, int deathAction)
+    private static NetworkBattleAgentDied CreateDeath(Guid victimId)
     {
         return new NetworkBattleAgentDied(
             victimId,
@@ -280,7 +284,7 @@ public class BattleMessageBatchingTests
             Guid.Empty,
             inflictedDamage: 1,
             BoneBodyPartType.Head,
-            deathAction);
+            hasKillFeedContext: true);
     }
 
     private static Guid CreateGuid(int value)

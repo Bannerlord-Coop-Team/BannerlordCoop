@@ -1,9 +1,9 @@
 ﻿using System;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.CampaignService.Messages;
-using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface.Configuration;
 using System.Collections.Generic;
 using System.Reflection;

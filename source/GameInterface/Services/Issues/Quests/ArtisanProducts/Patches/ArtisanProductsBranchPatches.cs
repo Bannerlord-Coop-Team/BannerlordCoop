@@ -1,13 +1,10 @@
 ﻿using Common;
 using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Utils;
 using HarmonyLib;
-using System;
 using System.Collections.Generic;
 using System.Reflection;
-using System.Reflection.Emit;
-using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.Core;
 using Quest = TaleWorlds.CampaignSystem.Issues.ArtisanCantSellProductsAtAFairPriceIssueBehavior.ArtisanCantSellProductsAtAFairPriceIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.ArtisanProducts.Patches;
@@ -39,27 +36,11 @@ internal class ArtisanProductsBranchPatches
     private static bool Before(Quest quest, ArtisanProductsBranch branch)
         => !ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher) || dispatcher.BeforeQuestBranch(quest, (byte)branch);
 
+    // Acceptance grants the goods once on the server through the accept strategy.
     [HarmonyPatch(typeof(Quest), nameof(Quest.QuestAcceptedConsequences))]
     [HarmonyTranspiler]
-    private static IEnumerable<CodeInstruction> Accept(IEnumerable<CodeInstruction> instructions)
-    {
-        var add = AccessTools.Method(typeof(ItemRoster), nameof(ItemRoster.AddToCounts), new[] { typeof(ItemObject), typeof(int) });
-        var replaced = 0;
-        foreach (var instruction in instructions)
-        {
-            if (instruction.Calls(add))
-            {
-                instruction.opcode = OpCodes.Call;
-                instruction.operand = AccessTools.Method(typeof(ArtisanProductsBranchPatches), nameof(GrantGoods));
-                replaced++;
-            }
-            yield return instruction;
-        }
-        if (replaced != 1) throw new InvalidOperationException("Artisan quest accept item grant changed");
-    }
-
-    // Acceptance grants the goods once on the server through the accept strategy.
-    private static int GrantGoods(ItemRoster roster, ItemObject item, int count) => -1;
+    private static IEnumerable<CodeInstruction> Accept(IEnumerable<CodeInstruction> instructions) =>
+        ItemGrantSkipTranspiler.SkipSingleItemGrant(instructions, "The artisan quest accept");
 }
 
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]

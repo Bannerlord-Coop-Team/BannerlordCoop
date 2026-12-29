@@ -7,6 +7,10 @@
 # Shell scripts must keep LF line endings so POSIX shells can execute them.
 *.sh text eol=lf
 
+# v1 is a frozen snapshot. ManagedConfigCatalogTests generates v2. Keep both byte-identical across platforms.
+deploy/managed-config-catalog.json text eol=lf
+deploy/managed-config-catalog.v2.json text eol=lf
+
 # Binary files: never apply text/line-ending conversion (it would corrupt them).
 *.png  binary
 *.jpg  binary

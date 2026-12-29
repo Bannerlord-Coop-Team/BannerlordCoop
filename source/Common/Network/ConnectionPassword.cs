@@ -2,14 +2,6 @@ using System;
 
 namespace Common.Network;
 
-/// <summary>Machine-readable reasons a server can attach to a rejected connection.</summary>
-public enum ConnectionRejectCode : byte
-{
-    None = 0,
-    IncorrectPassword = 1,
-    ServerRestarting = 2,
-}
-
 /// <summary>
 /// Shared rules for the optional password carried in LiteNetLib's connection request data.
 /// </summary>

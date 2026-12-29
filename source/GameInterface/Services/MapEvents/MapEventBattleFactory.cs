@@ -43,16 +43,16 @@ internal sealed class MapEventBattleFactory
 
         var mapEventManager = Campaign.Current.MapEventManager;
 
-        if (TryCreateForcedMapEvent(attacker, defender, flags, mapEventManager, out var mapEvent))
+        if (TryCreateForcedMapEvent(attacker, defender, flags, out var mapEvent))
             return mapEvent;
 
         if (defender.IsSettlement)
-            return CreateSettlementMapEvent(attacker, defender, flags, mapEventManager);
+            return CreateSettlementMapEvent(attacker, defender, flags);
 
         if (TryCreateAmbushOrBlockadeMapEvent(attacker, defender, flags, out mapEvent))
             return mapEvent;
 
-        if (TryCreateMobileSettlementMapEvent(attacker, defender, mapEventManager, out mapEvent))
+        if (TryCreateMobileSettlementMapEvent(attacker, defender, out mapEvent))
             return mapEvent;
 
         return CreateFieldBattleEvent(attacker, defender, mapEventManager);
@@ -79,6 +79,13 @@ internal sealed class MapEventBattleFactory
             poachers.IsVillageBattle(attackerMobileParty, defenderMobileParty);
     }
 
+    // Whether an unforced request reaches the land sally-out branch of TryCreateMobileSettlementMapEvent. Port attackers get a blockade battle.
+    internal static bool WillCreateUnforcedSallyOut(PartyBase attacker, PartyBase defender, BattleCreationFlags flags)
+    {
+        return !flags.IsForced && !defender.IsSettlement && IsInBesiegedSettlement(attacker) &&
+            !attacker.MobileParty.IsTargetingPort;
+    }
+
     private static bool WillCreateFieldBattle(PartyBase attacker, PartyBase defender, BattleCreationFlags flags)
     {
         if (flags.ForceRaid || flags.ForceSallyOut || flags.ForceVolunteers || flags.ForceSupplies)
@@ -90,7 +97,7 @@ internal sealed class MapEventBattleFactory
         if (flags.IsSallyOutAmbush || flags.ForceBlockadeAttack || flags.ForceBlockadeSallyOutAttack)
             return false;
 
-        if (attacker.IsMobile && attacker.MobileParty.CurrentSettlement?.SiegeEvent != null)
+        if (IsInBesiegedSettlement(attacker))
             return false;
 
         return !defender.IsMobile || defender.MobileParty.BesiegedSettlement == null;
@@ -100,7 +107,6 @@ internal sealed class MapEventBattleFactory
         PartyBase attacker,
         PartyBase defender,
         BattleCreationFlags flags,
-        MapEventManager mapEventManager,
         out MapEvent mapEvent)
     {
         mapEvent = null;
@@ -112,7 +118,7 @@ internal sealed class MapEventBattleFactory
 
         if (flags.ForceSallyOut)
         {
-            mapEvent = mapEventManager.StartSallyOutMapEvent(attacker, defender);
+            mapEvent = SiegeSallyOutEventComponent.CreateSiegeSallyOutEvent(attacker, defender).MapEvent;
             return true;
         }
 
@@ -134,11 +140,10 @@ internal sealed class MapEventBattleFactory
     private static MapEvent CreateSettlementMapEvent(
         PartyBase attacker,
         PartyBase defender,
-        BattleCreationFlags flags,
-        MapEventManager mapEventManager)
+        BattleCreationFlags flags)
     {
         if (defender.Settlement.IsFortification)
-            return mapEventManager.StartSiegeMapEvent(attacker, defender);
+            return SiegeAssaultEventComponent.CreateSiegeAssaultMapEvent(attacker, defender).MapEvent;
 
         if (defender.Settlement.IsVillage)
             return RaidEventComponent.CreateRaidEvent(attacker, defender).MapEvent;
@@ -168,41 +173,43 @@ internal sealed class MapEventBattleFactory
 
         if (flags.ForceBlockadeAttack)
         {
-            mapEvent = BlockadeBattleMapEvent.CreateBlockadeBattleMapEvent(attacker, defender, false).MapEvent;
+            mapEvent = BlockadeBattleEventComponent.CreateBlockadeBattleMapEvent(attacker, defender, false).MapEvent;
             return true;
         }
 
         if (flags.ForceBlockadeSallyOutAttack)
         {
-            mapEvent = BlockadeBattleMapEvent.CreateBlockadeBattleMapEvent(attacker, defender, true).MapEvent;
+            mapEvent = BlockadeBattleEventComponent.CreateBlockadeBattleMapEvent(attacker, defender, true).MapEvent;
             return true;
         }
 
         return false;
     }
 
+    private static bool IsInBesiegedSettlement(PartyBase party)
+    {
+        return party.IsMobile && party.MobileParty.CurrentSettlement?.SiegeEvent != null;
+    }
+
     private static bool TryCreateMobileSettlementMapEvent(
         PartyBase attacker,
         PartyBase defender,
-        MapEventManager mapEventManager,
         out MapEvent mapEvent)
     {
         mapEvent = null;
-        if (attacker.IsMobile
-            && attacker.MobileParty.CurrentSettlement != null
-            && attacker.MobileParty.CurrentSettlement.SiegeEvent != null)
+        if (IsInBesiegedSettlement(attacker))
         {
             if (attacker.MobileParty.IsTargetingPort)
-                mapEvent = BlockadeBattleMapEvent.CreateBlockadeBattleMapEvent(attacker, defender, true).MapEvent;
+                mapEvent = BlockadeBattleEventComponent.CreateBlockadeBattleMapEvent(attacker, defender, true).MapEvent;
             else
-                mapEvent = mapEventManager.StartSallyOutMapEvent(attacker, defender);
+                mapEvent = SiegeSallyOutEventComponent.CreateSiegeSallyOutEvent(attacker, defender).MapEvent;
 
             return true;
         }
 
         if (defender.IsMobile && defender.MobileParty.BesiegedSettlement != null)
         {
-            mapEvent = mapEventManager.StartSiegeOutsideMapEvent(attacker, defender);
+            mapEvent = SiegeOutsideEventComponent.CreateSiegeOutsideMapEvent(attacker, defender).MapEvent;
             return true;
         }
 
@@ -212,27 +219,14 @@ internal sealed class MapEventBattleFactory
     private static MapEvent CreateFieldBattleEvent(PartyBase attacker, PartyBase defender, MapEventManager mapEventManager)
     {
         var mapEvent = new MapEvent();
-        if (Campaign.Current?.VisualCreator?.MapEventVisualCreator == null)
-            mapEvent.MapEventVisual = HeadlessMapEventVisual.Instance;
-
         mapEvent.Initialize(
             attacker,
             defender,
-            new FieldBattleEventComponent(mapEvent),
-            MapEvent.BattleTypes.FieldBattle);
+            new FieldBattleEventComponent(mapEvent));
 
         if (!mapEventManager.MapEvents.Contains(mapEvent))
             mapEventManager.OnMapEventCreated(mapEvent);
 
         return mapEvent;
-    }
-
-    private sealed class HeadlessMapEventVisual : IMapEventVisual
-    {
-        public static readonly HeadlessMapEventVisual Instance = new HeadlessMapEventVisual();
-
-        public void Initialize(CampaignVec2 position, bool isVisible) { }
-        public void OnMapEventEnd() { }
-        public void SetVisibility(bool isVisible) { }
     }
 }

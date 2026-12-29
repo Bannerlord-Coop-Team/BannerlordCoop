@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Network.Messages;
 using Common.Util;
 using E2E.Tests.Environment;
@@ -20,7 +20,9 @@ using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.LogEntries;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Library;
 using TaleWorlds.Localization;
+using TaleWorlds.SaveSystem;
 using Xunit.Abstractions;
 using AllowedIssue = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsToOffloadStolenGoodsIssueBehavior.GangLeaderNeedsToOffloadStolenGoodsIssue;
 using UnregisteredIssue = E2E.Tests.Services.Issues.NeverRegisteredIssue;
@@ -140,9 +142,70 @@ public class ActiveIssueDismisserTests : IDisposable
         PublishServerStarted(Server);
 
         Assert.False(HasIssue(Server, notableId));
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        // The save held no owner for this issue, so dismissal cannot attribute this archive to a player.
-        Server.Call(() => Assert.False(archive.IsEnded()));
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        // The save held no owner for this issue, so dismissal drops the open journal row.
+        Server.Call(() => Assert.DoesNotContain(archive, Campaign.Current.LogEntryHistory.GameActionLogs));
+    }
+
+    [Theory]
+    [InlineData(IssueBase.IssueState.SolvingWithQuestSolution)]
+    [InlineData(IssueBase.IssueState.SolvingWithLordSolution)]
+    public void ServerStart_DiscardsSavedUnendedHistoryOfTheDismissedIssue(IssueBase.IssueState state)
+    {
+        var notableId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var issue = AddIssue(Server, notableId, state);
+        Server.Call(() =>
+        {
+            var entry = new PlayerJournalLogEntry(new JournalLogEntry(new TextObject("Saved quest"), null, null, false),
+                ControllerId, issue);
+            entry.Update(new MBList<JournalLog> { new JournalLog(CampaignTime.Zero, new TextObject("Accepted quest")) },
+                IssueBase.IssueUpdateDetails.PlayerStartedIssueQuestClassicSolution);
+            var unrelated = new JournalLogEntry(new TextObject("Earlier completed quest"), null, null, false);
+            unrelated.Update(new MBList<JournalLog>(), QuestBase.QuestCompleteDetails.Success);
+            var history = new LogEntryHistory();
+            history._logs.Add(entry);
+            history._logs.Add(unrelated);
+            var restored = RoundTripHistory(history);
+            Assert.False(Assert.IsType<PlayerJournalLogEntry>(restored.GameActionLogs[0]).IsEnded());
+            Campaign.Current.LogEntryHistory._logs.Clear();
+            Campaign.Current.LogEntryHistory._logs.AddRange(restored.GameActionLogs);
+        });
+
+        PublishServerStarted(Server);
+        TestEnvironment.FlushCoalescer();
+        LogEntryHistory serverSave = null!;
+        Server.Call(() => serverSave = RoundTripHistory(Campaign.Current.LogEntryHistory));
+        foreach (var client in TestEnvironment.Clients)
+        {
+            client.Call(() =>
+            {
+                var restored = RoundTripHistory(serverSave);
+                Campaign.Current.LogEntryHistory._logs.Clear();
+                Campaign.Current.LogEntryHistory._logs.AddRange(restored.GameActionLogs);
+            });
+        }
+        TestEnvironment.FlushCoalescer();
+        foreach (var client in TestEnvironment.Clients)
+        {
+            client.Call(() =>
+            {
+                var entry = Assert.IsType<JournalLogEntry>(Assert.Single(Campaign.Current.LogEntryHistory.GameActionLogs));
+                Assert.Equal("Earlier completed quest", entry.Title.ToString());
+            });
+        }
+        Assert.False(HasIssue(Server, notableId));
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+    }
+
+    private static LogEntryHistory RoundTripHistory(LogEntryHistory history)
+    {
+        var driver = new InMemDriver();
+        var metadata = new MetaData { ["ApplicationVersion"] = "v1.4.8.0" };
+        var saved = SaveManager.Save(history, metadata, "dismissed_history", driver);
+        Assert.True(saved.Successful);
+        var loaded = SaveManager.Load("dismissed_history", driver);
+        Assert.True(loaded.Successful);
+        return Assert.IsType<LogEntryHistory>(loaded.Root);
     }
 
     [Fact]
@@ -225,20 +288,52 @@ public class ActiveIssueDismisserTests : IDisposable
         Assert.True(HasIssue(Server, unregisteredNotableId));
     }
 
-    // #3982: the save restores the owner before the dismisser runs, so troops sent by an offline player stay out.
     [Fact]
-    public void ServerStart_KeepsATroopsIssueWhoseSavedOwnerIsOffline()
+    public void SaveAndRestart_KeepsATroopsIssueWhoseOwnerIsOffline()
     {
         var notableId = TestEnvironment.CreateRegisteredObject<Hero>();
         RegisterPlayer(ControllerId);
         AddIssue(Server, notableId, IssueBase.IssueState.SolvingWithAlternativeSolution);
         SetOwner(notableId, ControllerId);
 
+        ReloadOwners(notableId);
         PublishServerStarted(Server);
 
         Assert.True(HasIssue(Server, notableId));
         Assert.True(HasOwner(notableId));
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+    }
+
+    [Theory]
+    [InlineData(IssueBase.IssueState.SolvingWithQuestSolution)]
+    [InlineData(IssueBase.IssueState.SolvingWithLordSolution)]
+    public void SaveAndRestart_DropsTheOwnerOfADismissedQuest(IssueBase.IssueState state)
+    {
+        var notableId = TestEnvironment.CreateRegisteredObject<Hero>();
+        RegisterPlayer(ControllerId);
+        AddIssue(Server, notableId, state);
+        SetOwner(notableId, ControllerId);
+
+        ReloadOwners(notableId);
+        PublishServerStarted(Server);
+
+        Assert.False(HasIssue(Server, notableId));
+        Server.Call(() => Assert.Empty(Server.Resolve<IIssueOwnershipRegistry>().GetAll()));
+    }
+
+    // Saves the owners through vanilla's behavior, forgets them as a stopped server does, and loads them again
+    private void ReloadOwners(string notableId)
+    {
+        Server.Call(() =>
+        {
+            var records = new Dictionary<string, object>();
+            var ownership = Server.Resolve<IIssueOwnershipRegistry>();
+            new IssuesCampaignBehavior().SyncData(new TestDataStore(true, records));
+            ownership.Remove(notableId);
+            Assert.Empty(ownership.GetAll());
+            new IssuesCampaignBehavior().SyncData(new TestDataStore(false, records));
+        });
+        Assert.True(HasOwner(notableId));
     }
 
     [Fact]
@@ -288,7 +383,7 @@ public class ActiveIssueDismisserTests : IDisposable
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public void Dismissal_WithRetainedOwnerEndsTheServerArchive(bool silent, bool lordSolution)
+    public void Dismissal_WithRetainedOwnerEndsTheServerArchive(bool atStartup, bool lordSolution)
     {
         var notableId = TestEnvironment.CreateRegisteredObject<Hero>();
         var ownerHeroId = RegisterPlayer(ControllerId);
@@ -329,8 +424,7 @@ public class ActiveIssueDismisserTests : IDisposable
             Server.Resolve<IPlayerManager>().ClearPeer(Client.NetPeer);
         }, JournalTextLinks);
 
-        // This checks the silent branch with retained ownership, not ownership restoration during startup.
-        if (silent)
+        if (atStartup)
             PublishServerStarted(Server);
         else
             PublishDisconnected(Server, Client);
@@ -349,10 +443,7 @@ public class ActiveIssueDismisserTests : IDisposable
             Assert.False(unrelated.IsEnded());
             Assert.Null(issue.IssueOwner.Issue);
         });
-        if (silent)
-            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        else
-            Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
     [Theory]
@@ -399,5 +490,30 @@ public class ActiveIssueDismisserTests : IDisposable
 
         Assert.True(HasIssue(Client, notableId));
         Assert.Empty(Client.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+    }
+
+    private sealed class TestDataStore : IDataStore
+    {
+        private readonly Dictionary<string, object> records;
+        public bool IsSaving { get; }
+        public bool IsLoading => !IsSaving;
+
+        public TestDataStore(bool isSaving, Dictionary<string, object> records)
+        {
+            IsSaving = isSaving;
+            this.records = records;
+        }
+
+        public bool SyncData<T>(string key, ref T data)
+        {
+            if (IsSaving)
+            {
+                records[key] = data!;
+                return true;
+            }
+            if (!records.TryGetValue(key, out var value)) return false;
+            data = (T)value;
+            return true;
+        }
     }
 }

@@ -9,11 +9,15 @@ namespace Missions.Battles;
 /// <summary>Mission-scoped network identities of naval hulls, keyed by <see cref="NetworkShipInfo.ShipId"/>.</summary>
 public interface INetworkShipRegistry
 {
+    /// <summary>The registered ships, as a snapshot that registering or removing a ship replaces rather than changes.</summary>
     IReadOnlyList<NetworkShipInfo> Ships { get; }
     bool TryRegister(NetworkShipInfo ship);
     bool TryGet(Guid shipId, out NetworkShipInfo ship);
     bool TryGetByHull(MissionObject hull, out NetworkShipInfo ship);
     bool TryGetByFormation(Formation formation, out NetworkShipInfo ship);
+
+    /// <summary>The hull id the formation crews, or empty when it has no hull.</summary>
+    Guid GetShipIdOf(Formation formation);
 
     /// <summary>Points <paramref name="shipId"/> at a replacement hull, keeping its identity, authority and party.</summary>
     bool TryRebindHull(Guid shipId, MissionObject hull);
@@ -168,8 +172,10 @@ public class NetworkShipRegistry : INetworkShipRegistry
     private readonly Dictionary<Guid, NetworkShipInfo> ships = new Dictionary<Guid, NetworkShipInfo>();
     // Registered ship ids are read from ships; this holds every other state a ship id reached.
     private readonly Dictionary<Guid, ShipLifecycle> unregistered = new Dictionary<Guid, ShipLifecycle>();
+    // Read every tick, so it is built once per change; null after a register or remove.
+    private IReadOnlyList<NetworkShipInfo> snapshot;
 
-    public IReadOnlyList<NetworkShipInfo> Ships => ships.Values.ToList();
+    public IReadOnlyList<NetworkShipInfo> Ships => snapshot ??= ships.Values.ToList().AsReadOnly();
 
     public bool TryRegister(NetworkShipInfo ship)
     {
@@ -177,6 +183,7 @@ public class NetworkShipRegistry : INetworkShipRegistry
         if (TryGetByHull(ship.Hull, out _)) return false;
 
         ships.Add(ship.ShipId, ship);
+        snapshot = null;
         unregistered.Remove(ship.ShipId);
         return true;
     }
@@ -194,6 +201,9 @@ public class NetworkShipRegistry : INetworkShipRegistry
         ship = formation == null ? null : ships.Values.FirstOrDefault(entry => ReferenceEquals(entry.Formation, formation));
         return ship != null;
     }
+
+    public Guid GetShipIdOf(Formation formation) =>
+        TryGetByFormation(formation, out var ship) ? ship.ShipId : Guid.Empty;
 
     public bool TryRebindHull(Guid shipId, MissionObject hull)
     {
@@ -240,6 +250,7 @@ public class NetworkShipRegistry : INetworkShipRegistry
     {
         if (!ships.Remove(shipId)) return false;
 
+        snapshot = null;
         unregistered[shipId] = ShipLifecycle.Removed;
         return true;
     }

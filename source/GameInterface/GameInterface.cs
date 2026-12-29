@@ -1,8 +1,13 @@
-﻿using GameInterface.AutoSync;
+﻿using Common.Logging;
+using GameInterface.AutoSync;
+using GameInterface.Services.Addons;
 using HarmonyLib;
+using Serilog;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
 
 namespace GameInterface;
 
@@ -15,6 +20,8 @@ public interface IGameInterface : IDisposable
 
 public class GameInterface : IGameInterface
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<GameInterface>();
+
     public const string HARMONY_STATIC_FIXES_CATEGORY = "HarmonyStaticFixes";
     public const string HARMONY_UI_LOADING_CATEGORY = "UILoadingPatches";
 
@@ -32,7 +39,7 @@ public class GameInterface : IGameInterface
     private const string PatchingFailedEarlierMessage =
         "Patching failed earlier in this session. Restart Bannerlord before joining or hosting again.";
 
-    private static bool gameStartedPatchesApplied;
+    internal static bool gameStartedPatchesApplied;
 
     // Patches outlive the container, so a later attempt would otherwise take the reconnect path over a partial install.
     private static readonly ConcurrentDictionary<string, Exception> failedPatchAttempts =
@@ -43,19 +50,22 @@ public class GameInterface : IGameInterface
     private readonly IAutoSyncPatcher autoSyncPatcher;
     private readonly IGameInterfacePatchInstaller patchInstaller;
     private readonly IEnumerable<HarmonyPatchCategoryRegistration> patchCategories;
+    private readonly IEnumerable<AddonPatchRegistration> addonPatches;
 
     public GameInterface(
         Harmony harmony,
         IAutoSyncPatchCollector patchCollector,
         IAutoSyncPatcher autoSyncPatcher,
         IGameInterfacePatchInstaller patchInstaller,
-        IEnumerable<HarmonyPatchCategoryRegistration> patchCategories)
+        IEnumerable<HarmonyPatchCategoryRegistration> patchCategories,
+        IEnumerable<AddonPatchRegistration> addonPatches)
     {
         this.harmony = harmony;
         this.patchCollector = patchCollector;
         this.autoSyncPatcher = autoSyncPatcher;
         this.patchInstaller = patchInstaller;
         this.patchCategories = patchCategories;
+        this.addonPatches = addonPatches;
     }
 
     public void Dispose()
@@ -73,6 +83,7 @@ public class GameInterface : IGameInterface
         {
             // Reconnect skips the install below, so handlers torn down on disconnect must be rebound here.
             autoSyncPatcher.RebindHandlers();
+            ApplyAddonPatches();
             return;
         }
 
@@ -94,14 +105,33 @@ public class GameInterface : IGameInterface
 
     private void PatchAllCore()
     {
+        var step = Stopwatch.StartNew();
+        // First, because a method patched earlier can get a synced setter inlined, which skips the setter's sync patch.
+        autoSyncPatcher.DetourSetters();
+
         patchInstaller.Install(harmony);
 
         foreach (HarmonyPatchCategoryRegistration patchCategory in patchCategories)
         {
+            // Left for PatchGameStarted, which runs once AutoSync has patched its targets.
+            if (patchCategory.Category == HARMONY_GAME_STARTED_CATEGORY) continue;
+
             patchCategory.Apply(harmony);
         }
 
+        ApplyAddonPatches();
+        Logger.Information("Applied co-op and addon patches in {ApplyTime} ms", step.ElapsedMilliseconds);
+
         autoSyncPatcher.PatchAll();
+    }
+
+    // Runs every session, since each lists the addons whose patches failed.
+    private void ApplyAddonPatches()
+    {
+        foreach (AddonPatchRegistration addonPatch in addonPatches)
+        {
+            addonPatch.Apply();
+        }
     }
 
     public void PatchGameStarted()
@@ -111,6 +141,8 @@ public class GameInterface : IGameInterface
         harmony.PatchCategory(typeof(GameInterface).Assembly, HARMONY_GAME_STARTED_CATEGORY);
         if (AutoSyncPatcher.Assembly != null)
             harmony.PatchCategory(AutoSyncPatcher.Assembly, HARMONY_GAME_STARTED_CATEGORY);
+        foreach (var patchCategory in patchCategories.Where(registration => registration.Category == HARMONY_GAME_STARTED_CATEGORY))
+            patchCategory.Apply(harmony);
         gameStartedPatchesApplied = true;
     }
 

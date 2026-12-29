@@ -1,6 +1,6 @@
 ﻿using Autofac;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using Common.Network.Coalescing;
@@ -47,7 +47,9 @@ namespace Coop.Tests.Server.Connections.States
             playerPeer = network.CreatePeer();
             differentPeer = network.CreatePeer();
             connectionLogic = container.Resolve<ConnectionLogic>(new TypedParameter(typeof(NetPeer), playerPeer));
-            container.Resolve<IConnectionMessageQueue>().BeginQueueing(playerPeer);
+            var queue = container.Resolve<IConnectionMessageQueue>();
+            queue.RegisterPeer(playerPeer);
+            queue.BeginQueueing(playerPeer);
             baselineSender = container.Resolve<Mock<IJoinCampaignBaselineSender>>();
             kingdomBaselineSender = container.Resolve<Mock<IJoinCampaignKingdomBaseLineSender>>();
 
@@ -75,7 +77,7 @@ namespace Coop.Tests.Server.Connections.States
 
             // Act
             connectionLogic.CreateCharacter();
-            connectionLogic.TransferSave();
+            connectionLogic.TransferSave(serverComponent.BindPeerToPlayer(playerPeer));
             connectionLogic.Load();
             connectionLogic.EnterMission();
 

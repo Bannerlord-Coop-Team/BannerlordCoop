@@ -1,8 +1,9 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
+using GameInterface.Localization;
 using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Kingdoms.Messages;
@@ -289,8 +290,11 @@ public class KingdomHandler : IHandler
 
         var shortName = GameTexts.FindText("str_generic_kingdom_short_name", null);
         shortName.SetTextVariable("KINGDOM_SHORT_NAME", rawName);
+
+        var formalName = GameTexts.FindText("str_generic_kingdom_formal_name", null);
+        formalName.SetTextVariable("KINGDOM_FORMAL_NAME", rawName);
         
-        kingdom.ChangeKingdomName(fullName, shortName);
+        kingdom.ChangeKingdomName(fullName, shortName, formalName);
     }
 
     private static void RejectKingdomNameChange(ChangeKingdomName payload, string reason)
@@ -393,7 +397,10 @@ public class KingdomHandler : IHandler
                 ? payload.KingdomId
                 : payload.KingdomName;
 
-            ShowInformationMessageImmediate($"Kingdom {kingdomName} created for clan {payload.ClanId}");
+            TextObject kingdomCreated = new TextObject("{=str_coop_kingdom_created_for_clan}Kingdom {KINGDOM_NAME} created for clan {CLAN_ID}")
+                .SetTextVariable("KINGDOM_NAME", LiteralText.From(kingdomName))
+                .SetTextVariable("CLAN_ID", LiteralText.From(payload.ClanId));
+            InformationText.Show(kingdomCreated);
         }, context: nameof(KingdomHandler));
     }
 
@@ -446,7 +453,7 @@ public class KingdomHandler : IHandler
             TextObject kingdomName = new TextObject(payload.KingdomName);
             kingdom.Name = kingdomName;
             kingdom.InformalName = kingdomName;
-            kingdom.EncyclopediaTitle = kingdomName;
+            kingdom.FormalName = kingdomName;
             kingdom.EncyclopediaText ??= TextObject.GetEmpty();
             kingdom.EncyclopediaRulerTitle ??= TextObject.GetEmpty();
         }
@@ -461,22 +468,7 @@ public class KingdomHandler : IHandler
 
     private static void ShowInformationMessage(string text)
     {
-        GameThread.RunSafe(() =>
-        {
-            ShowInformationMessageImmediate(text);
-        }, context: nameof(KingdomHandler));
-    }
-
-    private static void ShowInformationMessageImmediate(string text)
-    {
-        try
-        {
-            InformationManager.DisplayMessage(new InformationMessage(text));
-        }
-        catch (Exception e)
-        {
-            Logger.Error(e, "Failed to display kingdom information message: {Message}", text);
-        }
+        InformationText.Show(LiteralText.From(text));
     }
 
     private void HandleApplyKingdomDecisionResolved(MessagePayload<ApplyKingdomDecisionResolved> obj)
@@ -491,7 +483,8 @@ public class KingdomHandler : IHandler
                 payload.OutcomeIndex,
                 payload.IsPlayerDecision,
                 payload.OutcomeKey,
-                payload.NotificationText);
+                payload.NotificationText,
+                payload.SupportStatus);
         });
     }
 
@@ -940,7 +933,8 @@ public class KingdomHandler : IHandler
             payload.OutcomeIndex,
             payload.IsPlayerDecision,
             payload.OutcomeKey,
-            payload.NotificationText);
+            payload.NotificationText,
+            payload.SupportStatus);
         network.SendAll(message);
     }
 
@@ -1258,7 +1252,8 @@ public class KingdomHandler : IHandler
             payload.OutcomeIndex,
             payload.IsPlayerDecision,
             payload.OutcomeKey,
-            payload.NotificationText);
+            payload.NotificationText,
+            payload.SupportStatus);
         messageBroker.Publish(this, message);
     }
 

@@ -43,18 +43,5 @@ public class NavalRaftExitVisualPatchesTests
 
         Assert.Equal(expected, NavalRaftExitVisualPatches.ShouldDropRaftVisual(party, visual));
     }
-
-    // A headless instance or one without the campaign map loaded has no party visuals, so leaving a raft there does nothing.
-    [Fact]
-    public void Postfix_WithoutAMapView_LeavesThePartyAlone()
-    {
-        var party = ObjectHelper.SkipConstructor<MobileParty>();
-        party._isInRaftState = false;
-
-        var exception = Record.Exception(() => NavalRaftExitVisualPatches.IsInRaftStateSetterPostfix(party));
-
-        Assert.Null(exception);
-        Assert.False(party.IsInRaftState);
-    }
 }
 #endif

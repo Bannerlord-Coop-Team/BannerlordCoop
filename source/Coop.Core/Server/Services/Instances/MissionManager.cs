@@ -31,8 +31,11 @@ public interface IMissionManager
     /// <summary>Authorize one NAT punch on the requesting campaign session.</summary>
     bool TryAuthorizeIntroduction(NetPeer peer, string controllerId, string instanceId, Guid requestId, out string token);
 
-    /// <summary>Resolve a relay target only when source and target are current members of the named instance.</summary>
-    bool TryGetRelayTarget(NetPeer sourcePeer, string instanceId, string controllerId, out NetPeer peer);
+    /// <summary>
+    /// Resolve a relay target only when source and target are current members of the named instance, naming the
+    /// source's controller so the receiver can gate the forwarded payload on its own view of membership.
+    /// </summary>
+    bool TryGetRelayTarget(NetPeer sourcePeer, string instanceId, string controllerId, out NetPeer peer, out string sourceControllerId);
 
     /// <summary>Immediately fence relay traffic tied to a peer before its queued leave or disconnect.</summary>
     void RevokeRelay(NetPeer peer);
@@ -68,6 +71,9 @@ public interface IMissionManager
     /// </summary>
     bool TryGetControllers(string instanceId, out IReadOnlyCollection<string> controllers);
 
+    /// <summary>A snapshot of every current membership: the controller, the instance it is in and the connection it is on.</summary>
+    IReadOnlyList<(string controllerId, string instanceId, NetPeer peer)> GetMembers();
+
     /// <summary>
     /// Atomically fences entry when the current controllers still match the result decision's snapshot.
     /// </summary>
@@ -82,6 +88,12 @@ public interface IMissionManager
 
     /// <summary>Commits a successful conclusion or rolls its entry fence back after a failed apply.</summary>
     bool CompleteInstanceConclusion(string instanceId, bool succeeded);
+
+    /// <summary>
+    /// Ends a concluding instance's entry fence without recording a conclusion, so the battle's next stage (the siege
+    /// keep after the walls) can open a mission on the same instance id.
+    /// </summary>
+    bool ReleaseInstanceForNextStage(string instanceId);
 
     /// <summary>
     /// Hands over every instance whose conclusion was rolled back after its deadline, so the coordinator
@@ -369,9 +381,10 @@ public class MissionManager : IMissionManager, IMissionMembershipRegistry
         }
     }
 
-    public bool TryGetRelayTarget(NetPeer sourcePeer, string instanceId, string controllerId, out NetPeer peer)
+    public bool TryGetRelayTarget(NetPeer sourcePeer, string instanceId, string controllerId, out NetPeer peer, out string sourceControllerId)
     {
         peer = null;
+        sourceControllerId = null;
 
         if (sourcePeer == null || string.IsNullOrEmpty(instanceId))
             return false;
@@ -396,6 +409,7 @@ public class MissionManager : IMissionManager, IMissionMembershipRegistry
             }
 
             peer = targetMembership.Peer;
+            sourceControllerId = sourceMembership.ControllerId;
             return true;
         }
     }
@@ -631,6 +645,17 @@ public class MissionManager : IMissionManager, IMissionMembershipRegistry
         }
     }
 
+    /// <inheritdoc/>
+    public IReadOnlyList<(string controllerId, string instanceId, NetPeer peer)> GetMembers()
+    {
+        lock (gate)
+        {
+            return byController.Values
+                .Select(membership => (membership.ControllerId, membership.Instance.Id, membership.Peer))
+                .ToArray();
+        }
+    }
+
     public bool TryBeginEmptyInstanceConclusion(string instanceId)
     {
         if (string.IsNullOrEmpty(instanceId))
@@ -694,6 +719,23 @@ public class MissionManager : IMissionManager, IMissionMembershipRegistry
     }
 
     /// <inheritdoc/>
+    public bool ReleaseInstanceForNextStage(string instanceId)
+    {
+        if (string.IsNullOrEmpty(instanceId))
+            return false;
+
+        lock (gate)
+        {
+            PruneExpired(DateTime.UtcNow);
+            if (!concludingInstances.Remove(instanceId))
+                return false;
+
+            RestorePendingEmptyInstance(instanceId);
+            return true;
+        }
+    }
+
+    /// <inheritdoc/>
     public IReadOnlyList<string> TakeExpiredConclusions()
     {
         lock (gate)
@@ -734,13 +776,17 @@ public class MissionManager : IMissionManager, IMissionMembershipRegistry
             return true;
         }
 
-        if (pendingEmptyInstances.TryGetValue(instanceId, out var emptyInstance))
-        {
-            byInstanceId[instanceId] = emptyInstance;
-            pendingEmptyInstances.Remove(instanceId);
-        }
-
+        RestorePendingEmptyInstance(instanceId);
         return true;
+    }
+
+    // An instance that emptied while concluding goes back to the index unconcluded. Caller holds the lock.
+    private void RestorePendingEmptyInstance(string instanceId)
+    {
+        if (!pendingEmptyInstances.TryGetValue(instanceId, out var emptyInstance)) return;
+
+        byInstanceId[instanceId] = emptyInstance;
+        pendingEmptyInstances.Remove(instanceId);
     }
 
     // Every entry point below runs this before it reads an index, because rolling back a stalled

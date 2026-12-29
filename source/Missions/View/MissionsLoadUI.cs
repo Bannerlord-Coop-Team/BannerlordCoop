@@ -1,4 +1,5 @@
-﻿using SandBox.View;
+﻿using GameInterface.Localization;
+using SandBox.View;
 using SandBox.ViewModelCollection.SaveLoad;
 using System;
 using System.Collections.Generic;
@@ -13,6 +14,7 @@ using TaleWorlds.SaveSystem;
 using TaleWorlds.SaveSystem.Load;
 using TaleWorlds.ScreenSystem;
 using TaleWorlds.TwoDimension;
+using TaleWorlds.Localization;
 
 namespace Missions.View
 {
@@ -176,9 +178,10 @@ namespace Missions.View
             this.IsLoadingSaves = false;
             */
 
-            // v1.4.7 made save loading async; block so SaveGroups is populated
-            // before FilterSaveGames runs.
-            base.InitializeAsync().GetAwaiter().GetResult();
+            // Save loading is async; block so the files are read, then tick once so vanilla builds
+            // SaveGroups now instead of on the next frame, because FilterSaveGames reads them below.
+            base.LoadSavesAsync().GetAwaiter().GetResult();
+            OnTick(0f);
             FilterSaveGames();
 
             //RefreshValues();
@@ -309,7 +312,8 @@ namespace Missions.View
         /// <param name="savedGame">Copy of the save game view</param>
         private void OnDeleteSavedGame(SavedGameVM savedGame)
         {
-            InformationManager.DisplayMessage(new InformationMessage("Cannot delete saves from here"));
+            var cannotDelete = new TextObject("{=str_coop_menu_cannot_delete_saves}Cannot delete saves from here");
+            InformationText.Show(cannotDelete);
         }
 
 

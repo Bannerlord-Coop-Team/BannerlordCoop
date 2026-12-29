@@ -1,10 +1,13 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Coop.Core.Client.Messages;
 using Coop.Core.Client.Services.Heroes.Messages;
 using Coop.Core.Server.Connections.Messages;
+using GameInterface.Services.AdvancedStart.Data;
+using GameInterface.Services.AdvancedStart.Interfaces;
+using GameInterface.Services.AdvancedStart.Messages;
 using GameInterface.Services.Heroes.Interfaces;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -28,6 +31,7 @@ public class CreateCharacterState : ConnectionStateBase
     private readonly IPlayerManager playerManager;
     private readonly IPlayerCreationRollback playerCreationRollback;
     private readonly IExistingPlayerSender existingPlayerSender;
+    private readonly IAdvancedStartInterface advancedStartInterface;
 
     public CreateCharacterState(
         IConnectionLogic connectionLogic,
@@ -37,7 +41,8 @@ public class CreateCharacterState : ConnectionStateBase
         IHeroInterface heroInterface,
         IPlayerManager playerManager,
         IPlayerCreationRollback playerCreationRollback,
-        IExistingPlayerSender existingPlayerSender)
+        IExistingPlayerSender existingPlayerSender,
+        IAdvancedStartInterface advancedStartInterface)
         : base(connectionLogic)
     {
         this.objectManager = objectManager;
@@ -47,12 +52,51 @@ public class CreateCharacterState : ConnectionStateBase
         this.playerManager = playerManager;
         this.playerCreationRollback = playerCreationRollback;
         this.existingPlayerSender = existingPlayerSender;
+        this.advancedStartInterface = advancedStartInterface;
         messageBroker.Subscribe<NetworkTransferNewHero>(Handle_NetworkTransferNewHero);
+        messageBroker.Subscribe<NetworkRequestAdvancedStartPolicy>(Handle_NetworkRequestAdvancedStartPolicy);
+        messageBroker.Subscribe<AdvancedStartPolicyChanged>(Handle_AdvancedStartPolicyChanged);
     }
 
     public override void Dispose()
     {
         messageBroker.Unsubscribe<NetworkTransferNewHero>(Handle_NetworkTransferNewHero);
+        messageBroker.Unsubscribe<NetworkRequestAdvancedStartPolicy>(Handle_NetworkRequestAdvancedStartPolicy);
+        messageBroker.Unsubscribe<AdvancedStartPolicyChanged>(Handle_AdvancedStartPolicyChanged);
+    }
+
+    internal void Handle_NetworkRequestAdvancedStartPolicy(MessagePayload<NetworkRequestAdvancedStartPolicy> obj)
+    {
+        if (obj.Who as NetPeer != ConnectionLogic.Peer) return;
+
+        SendAdvancedStartPolicy();
+    }
+
+    // A player still creating a character or picking a start gets the new policy, so their open window can lock
+    // what was taken instead of their pick silently falling back to the default start.
+    internal void Handle_AdvancedStartPolicyChanged(MessagePayload<AdvancedStartPolicyChanged> obj)
+    {
+        SendAdvancedStartPolicy();
+    }
+
+    private void SendAdvancedStartPolicy()
+    {
+        var netPeer = ConnectionLogic.Peer;
+
+        GameThread.RunSafe(() =>
+        {
+            AdvancedStartPolicy policy = null;
+            try
+            {
+                policy = advancedStartInterface.CreatePolicy();
+            }
+            finally
+            {
+                // The joiner waits on this reply, so a policy that failed to build goes as null, which turns the window off.
+                // Immediate because the join queue drops ordinary sends to a peer until its save snapshot is taken.
+                network.SendImmediate(netPeer, new NetworkAdvancedStartPolicy(policy));
+            }
+        }, context: nameof(SendAdvancedStartPolicy));
     }
 
     internal void Handle_NetworkTransferNewHero(MessagePayload<NetworkTransferNewHero> obj)
@@ -78,39 +122,44 @@ public class CreateCharacterState : ConnectionStateBase
         if (!heroInterface.TryGetRegistrationHandles(hero, out var registrationHandles))
         {
             Logger.Error("Failed to capture player graph handles; disconnecting the joining peer");
-            GameThread.RunCleanupSafe(() =>
-            {
-                var registrationIds = playerCreationRollback.CaptureRegistrationIds(player);
-                playerCreationRollback.Rollback(player, registrationIds);
-            }, then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.PlayerCreationRollback");
+            RollbackUnregisteredCreation(player);
             return;
         }
 
         if (!playerManager.AddPlayer(player))
         {
-            // The controller already holds a registration — two joins for it raced into character
-            // creation before either finished. Everything below assumes this peer owns the player
-            // it just created, so continuing would bind the peer to the *other* registration and
-            // announce this refused one to the joiner and every other client. Drop the connection
-            // instead, exactly as a failed create does above.
+            // Two joins for this controller raced into character creation, or the created hero or party is already
+            // another player's. Roll back this attempt's unpacked graph and drop the connection without announcing it.
             Logger.Error(
-                "Controller {ControllerId} is already registered; disconnecting the joining peer",
+                "The player registry refused controller {ControllerId}; rolling back and disconnecting the joining peer",
                 controllerId);
-            ConnectionLogic.Peer.Disconnect();
+            RollbackUnregisteredCreation(player);
             return;
         }
 
-        // First join: associate this peer with the player it just created.
-        playerManager.SetPeer(controllerId, netPeer);
+        // A peer that drops before binding must not leave an unannounced registration in the next save.
+        if (!playerManager.TrySetPeer(player, netPeer))
+        {
+            Logger.Warning(
+                "Could not bind peer {Peer} to the new registration for hero {HeroId}; disconnecting the joiner",
+                netPeer.Id, player.HeroId);
+            DeregisterAndRollbackCreation(player);
+            return;
+        }
+
         // Send created to all other clients
         var message = new NetworkNewPlayerHeroCreated(controllerId, player, data, registrationHandles);
         network.SendAllBut(netPeer, message);
 
         // Run authoritative setup only after existing clients can create the referenced hero graph. Follow-up
         // messages use the same reliable-ordered channel; the joining peer is still dropping pre-snapshot deltas.
+        bool startApplied;
         try
         {
             heroInterface.SetupServerHero(hero);
+
+            // Before the joiner's save snapshot, so the picked start is part of the world it loads.
+            startApplied = advancedStartInterface.ApplySelections(hero, obj.What.AdvancedStart);
         }
         catch (System.Exception exception)
         {
@@ -119,32 +168,59 @@ public class CreateCharacterState : ConnectionStateBase
                 "Failed to set up hero for {ControllerId}; disconnecting the joining peer",
                 controllerId);
 
-            var registrationIds = System.Array.Empty<string>();
-            GameThread.RunCleanupSafe(() =>
-            {
-                if (!playerManager.RemovePlayer(player))
-                    Logger.Error("Failed to roll back player registration for {ControllerId}", controllerId);
-
-                registrationIds = playerCreationRollback.CaptureRegistrationIds(player);
-                playerCreationRollback.Rollback(player, registrationIds);
-            }, then: () =>
-            {
-                // Existing clients created this graph before setup ran. This final ordered message removes their
-                // player registration and every imported graph object after any setup-side cleanup broadcasts.
-                network.SendAllBut(netPeer, new NetworkPlayerCreationRolledBack(player, registrationIds));
-                ConnectionLogic.Peer.Disconnect();
-            }, context: "CreateCharacterState.PlayerCreationRollback");
+            RollbackAnnouncedCreation(player, netPeer);
             return;
         }
 
         // Respond with ids for the creating client
         network.SendImmediate(netPeer, new NetworkHeroRecieved(player));
 
-        ConnectionLogic.TransferSave();
+        ConnectionLogic.TransferSave(player);
 
         // TransferSave has taken the save snapshot and begun queueing this peer's broadcasts, so tell the
         // joiner about every other existing player. These queue and replay once it enters its campaign.
         existingPlayerSender.SendExistingPlayers(netPeer, controllerId);
+
+        // After the snapshot, so it queues and shows once the joiner is in the world instead of being dropped.
+        if (!startApplied)
+        {
+            network.Send(netPeer, new NetworkAdvancedStartNotApplied());
+        }
+    }
+
+    private void RollbackAnnouncedCreation(Player player, NetPeer netPeer)
+    {
+        var registrationIds = System.Array.Empty<string>();
+        GameThread.RunCleanupSafe(() =>
+        {
+            if (!playerManager.RemovePlayer(player))
+                Logger.Error("Failed to roll back player registration for {ControllerId}", player.ControllerId);
+
+            // Clients already hold this graph, so it is rolled back even when the registration was already gone.
+            registrationIds = playerCreationRollback.RollbackAnnounced(player);
+        }, then: () =>
+        {
+            // Existing clients created this graph before setup ran. This final ordered message removes their
+            // player registration and every imported graph object after any setup-side cleanup broadcasts.
+            network.SendAllBut(netPeer, new NetworkPlayerCreationRolledBack(player, registrationIds));
+            ConnectionLogic.Peer.Disconnect();
+        }, context: "CreateCharacterState.RollbackAnnounced");
+    }
+
+    private void RollbackUnregisteredCreation(Player player)
+    {
+        GameThread.RunCleanupSafe(() => playerCreationRollback.RollbackUnannounced(player),
+            then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.RollbackUnregistered");
+    }
+
+    private void DeregisterAndRollbackCreation(Player player)
+    {
+        GameThread.RunCleanupSafe(() =>
+        {
+            // If the registration changed, its replacement or deletion owns the cleanup.
+            if (!playerManager.RemovePlayer(player)) return;
+            playerCreationRollback.RollbackUnannounced(player);
+        }, then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.DeregisterAndRollback");
     }
 
     private bool TryCreatePlayer(string controllerId, Hero hero, out Player player)
@@ -180,12 +256,12 @@ public class CreateCharacterState : ConnectionStateBase
     {
     }
 
-    public override void TransferSave()
+    public override void TransferSave(Player acknowledgedPlayer)
     {
-        // SetState packages and sends the save synchronously; then move to LoadingState to await the
+        // SetTransferSaveState packages and sends the save synchronously; then move to LoadingState to await the
         // client reporting it has entered the campaign. Load() must run here (not inside the
         // TransferSaveState ctor) so it resolves against TransferSaveState, not this state.
-        ConnectionLogic.SetState<TransferSaveState>();
+        ConnectionLogic.SetTransferSaveState(acknowledgedPlayer);
         ConnectionLogic.Load();
     }
 }

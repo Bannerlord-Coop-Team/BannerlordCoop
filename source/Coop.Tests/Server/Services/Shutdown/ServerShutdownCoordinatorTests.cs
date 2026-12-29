@@ -28,7 +28,7 @@ public class ServerShutdownCoordinatorTests : IDisposable
     private readonly TestMessageBroker broker = new TestMessageBroker();
     private readonly Mock<INetwork> network = new Mock<INetwork>();
     private readonly Mock<IConnectionCollection> connections = new Mock<IConnectionCollection>();
-    private readonly Mock<IJoinPeerTerminator> terminator = new Mock<IJoinPeerTerminator>();
+    private readonly Mock<IPeerTerminator> terminator = new Mock<IPeerTerminator>();
     private readonly ServerJoinAdmission joinAdmission = new ServerJoinAdmission();
     private readonly Mock<ISaveInterface> saves = new Mock<ISaveInterface>();
     private readonly Mock<IMissionManager> missions = new Mock<IMissionManager>();
@@ -47,8 +47,8 @@ public class ServerShutdownCoordinatorTests : IDisposable
 
     public ServerShutdownCoordinatorTests()
     {
-        connections.Setup(collection => collection.GetEnumerator())
-            .Returns(() => connectionList.ToList().GetEnumerator());
+        connections.Setup(collection => collection.GetSnapshot())
+            .Returns(() => connectionList.ToArray());
         terminator.Setup(value => value.Disconnect(It.IsAny<NetPeer>(), It.IsAny<string>()))
             .Callback<NetPeer, string>((peer, reason) =>
             {
@@ -80,7 +80,7 @@ public class ServerShutdownCoordinatorTests : IDisposable
             },
             gameThreadActions.Add);
 
-        broker.Publish(new object(), new GameLoaded(LoadedSave));
+        broker.Publish(new object(), new GameLoaded(LoadedSave, campaignId: null));
     }
 
     public void Dispose() => coordinator.Dispose();
@@ -136,6 +136,19 @@ public class ServerShutdownCoordinatorTests : IDisposable
 
         Assert.False(joinAdmission.IsOpen);
         Assert.Equal(ServerShutdownPhase.Countdown, coordinator.Phase);
+    }
+
+    [Fact]
+    public void EmptyStopHoldingAdmissionRefusesANewCountdown()
+    {
+        Assert.True(joinAdmission.TryCloseForEmptyStop(out var emptyStopHold));
+
+        Assert.False(coordinator.TrySchedule(300, null, out _));
+        Assert.Equal(ServerShutdownPhase.Idle, coordinator.Phase);
+        Assert.Empty(queuedSaves);
+
+        emptyStopHold.Dispose();
+        Assert.True(coordinator.TrySchedule(300, null, out _));
     }
 
     [Fact]
@@ -305,7 +318,7 @@ public class ServerShutdownCoordinatorTests : IDisposable
     {
         Schedule(0);
 
-        broker.Publish(new object(), new GameSaved(LoadedSave));
+        broker.Publish(new object(), new GameSaved(LoadedSave, campaignId: null));
         if (sessionFirst) broker.Publish(new object(), new CoopSessionWritten(LoadedSave, true));
         else broker.Publish(new object(), new GameSaveCompleted(LoadedSave, true));
         Assert.Equal(ServerShutdownPhase.Saving, coordinator.Phase);
@@ -370,7 +383,7 @@ public class ServerShutdownCoordinatorTests : IDisposable
     public void Saving_NeverFinishes_FailsAfter120Seconds()
     {
         Schedule(0);
-        broker.Publish(new object(), new GameSaved(LoadedSave));
+        broker.Publish(new object(), new GameSaved(LoadedSave, campaignId: null));
         broker.Publish(new object(), new CoopSessionWritten(LoadedSave, true));
 
         TickFor(119);
@@ -387,7 +400,7 @@ public class ServerShutdownCoordinatorTests : IDisposable
 
         foreach (string other in new[] { "TransferSave", "autosave_1" })
         {
-            broker.Publish(new object(), new GameSaved(other));
+            broker.Publish(new object(), new GameSaved(other, campaignId: null));
             broker.Publish(new object(), new CoopSessionWritten(other, false));
             broker.Publish(new object(), new GameSaveCompleted(other, false));
         }
@@ -551,7 +564,7 @@ public class ServerShutdownCoordinatorTests : IDisposable
         ironmanSaveName = "Ironman7f3c";
 
         Schedule(0);
-        broker.Publish(new object(), new GameSaved("Ironman7f3c"));
+        broker.Publish(new object(), new GameSaved("Ironman7f3c", campaignId: null));
         broker.Publish(new object(), new CoopSessionWritten("Ironman7f3c", true));
         broker.Publish(new object(), new GameSaveCompleted("Ironman7f3c", true));
 

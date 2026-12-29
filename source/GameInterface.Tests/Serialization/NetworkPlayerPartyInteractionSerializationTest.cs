@@ -63,8 +63,6 @@ public class NetworkPlayerPartyInteractionSerializationTest
             mercenaryAwardMultiplier: 12,
             initiatorAcceptedTrade: true,
             responderAcceptedTrade: false,
-            partyItems: new[] { new ItemRosterElementData(new ItemObjectData("party-item", null, itemModifierNull: true), 3) },
-            otherPartyItems: new[] { new ItemRosterElementData(new ItemObjectData("other-item", null, itemModifierNull: true), 4) },
             enabledOptions: new[] { PlayerPartyInteractionOption.AcceptProposal },
             isHostile: true,
             mercenaryUnavailableReason: PlayerPartyInteractionMercenaryUnavailableReason.InitiatorClanTierTooLow,
@@ -87,12 +85,6 @@ public class NetworkPlayerPartyInteractionSerializationTest
         Assert.Equal(original.MercenaryAwardMultiplier, result.MercenaryAwardMultiplier);
         Assert.Equal(original.MercenaryUnavailableReason, result.MercenaryUnavailableReason);
         Assert.Equal(original.ClanJoinUnavailableReason, result.ClanJoinUnavailableReason);
-        Assert.Single(result.PartyItems);
-        Assert.Equal("party-item", result.PartyItems[0].ItemObjectData.ItemObjectId);
-        Assert.Equal(3, result.PartyItems[0].Amount);
-        Assert.Single(result.OtherPartyItems);
-        Assert.Equal("other-item", result.OtherPartyItems[0].ItemObjectData.ItemObjectId);
-        Assert.Equal(4, result.OtherPartyItems[0].Amount);
     }
 
     [Theory]
@@ -145,6 +137,21 @@ public class NetworkPlayerPartyInteractionSerializationTest
     }
 
     [Fact]
+    public void Ended_RoundTrip_PreservesTradeRefusedReason()
+    {
+        var original = new NetworkPlayerPartyInteractionEnded(
+            "session-1",
+            "initiator-party",
+            "responder-party",
+            PlayerPartyInteractionOutcomeType.TradeDeclined,
+            PlayerPartyTradeRefusedReason.BloodFeudEnded);
+
+        var result = RoundTrip(original);
+
+        Assert.Equal(PlayerPartyTradeRefusedReason.BloodFeudEnded, result.TradeRefusedReason);
+    }
+
+    [Fact]
     public void Denied_RoundTrip_PreservesReason()
     {
         var original = new NetworkPlayerPartyInteractionDenied(PlayerPartyInteractionDeniedReason.Hostile);
@@ -166,7 +173,9 @@ public class NetworkPlayerPartyInteractionSerializationTest
             offeredFiefs: new[] { "fief-1" },
             offeredPrisoners: new[] { new TroopRosterElementData(2, 1, 0, 0) },
             offeredPeace: true,
-            offeredMarriages: new[] { new PlayerPartyMarriageOfferData("hero-1", "spouse-1") });
+            offeredMarriages: new[] { new PlayerPartyMarriageOfferData("hero-1", "spouse-1") },
+            offeredBloodFeudSettlement: true,
+            offeredShips: new[] { "ship-1" });
 
         var result = RoundTrip(original);
 
@@ -185,6 +194,8 @@ public class NetworkPlayerPartyInteractionSerializationTest
         Assert.Single(result.OfferedMarriages);
         Assert.Equal("hero-1", result.OfferedMarriages[0].HeroId);
         Assert.Equal("spouse-1", result.OfferedMarriages[0].SpouseId);
+        Assert.True(result.OfferedBloodFeudSettlement);
+        Assert.Equal("ship-1", Assert.Single(result.OfferedShips));
     }
 
     [Fact]

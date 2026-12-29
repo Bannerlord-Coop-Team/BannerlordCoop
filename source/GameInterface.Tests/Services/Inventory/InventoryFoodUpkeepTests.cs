@@ -1,7 +1,5 @@
-﻿using GameInterface.Services.Inventory.Handlers;
-using GameInterface.Services.Inventory.Interfaces;
+﻿using GameInterface.Services.Inventory.Interfaces;
 using Moq;
-using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem.Inventory;
 using TaleWorlds.CampaignSystem.Roster;
@@ -91,42 +89,6 @@ public class InventoryFoodUpkeepTests
     }
 
     [Fact]
-    public void StalePlayerRoster_RebasesSubmittedChangesOnAuthoritativeFood()
-    {
-        var grain = new ItemObject("grain");
-        var authoritative = new ItemRoster();
-        authoritative.AddToCounts(grain, 8);
-        var initial = new ItemRosterElement[] { new(grain, 10) };
-        var submitted = new ItemRosterElement[] { new(grain, 7) };
-
-        var rebased = TradeHandler.RebaseInventoryData(authoritative, initial, submitted);
-        Assert.Equal(5, rebased.Single().Amount);
-    }
-
-    [Fact]
-    public void EmptyAuthoritativeRoster_AppliesThePurchase()
-    {
-        var grain = new ItemObject("grain");
-        var submitted = new ItemRosterElement[] { new(grain, 1) };
-
-        var rebased = TradeHandler.RebaseInventoryData(new ItemRoster(), Array.Empty<ItemRosterElement>(), submitted);
-        Assert.Equal(1, rebased.Single().Amount);
-    }
-
-    [Fact]
-    public void StalePlayerRoster_ClampsDiffThatWouldGoBelowZero()
-    {
-        var grain = new ItemObject("grain");
-        var authoritative = new ItemRoster();
-        authoritative.AddToCounts(grain, 2);
-        var initial = new ItemRosterElement[] { new(grain, 10) };
-        var submitted = new ItemRosterElement[] { new(grain, 0) };
-
-        var rebased = TradeHandler.RebaseInventoryData(authoritative, initial, submitted);
-        Assert.Empty(rebased);
-    }
-
-    [Fact]
     public void ServerRosterSnapshot_AppliesElementDeltasWithoutClearingTheRoster()
     {
         var grain = new ItemObject("grain");
@@ -143,37 +105,6 @@ public class InventoryFoodUpkeepTests
 
         Assert.Equal(7, Count(roster, new EquipmentElement(grain)));
         Assert.Equal(2, Count(roster, new EquipmentElement(sheep)));
-    }
-
-    [Fact]
-    public void EmptyInventoryChangedBeforeDone_PreservesLootAndServerItems()
-    {
-        var grain = new ItemObject("grain");
-        var loot = new ItemObject("shield");
-        var server = new ItemRoster();
-        server.AddToCounts(grain, 3);
-        var submitted = new[] { new ItemRosterElement(loot, 1) };
-
-        var rebased = TradeHandler.RebaseInventoryData(server, null, submitted);
-
-        Assert.Equal(3, rebased.Single(item => item.EquipmentElement.Item == grain).Amount);
-        Assert.Equal(1, rebased.Single(item => item.EquipmentElement.Item == loot).Amount);
-        Assert.Equal(3, TradeHandler.RebaseInventoryData(server, null, null).Single().Amount);
-    }
-
-    [Fact]
-    public void EmptySubmittedWireRoster_RemovesOnlyTheInitialItems()
-    {
-        var grain = new ItemObject("grain");
-        var loot = new ItemObject("shield");
-        var server = new ItemRoster();
-        server.AddToCounts(grain, 3);
-        server.AddToCounts(loot, 1);
-
-        var rebased = TradeHandler.RebaseInventoryData(server,
-            new[] { new ItemRosterElement(grain, 3) }, null);
-
-        Assert.Same(loot, rebased.Single().EquipmentElement.Item);
     }
 
     [Fact]

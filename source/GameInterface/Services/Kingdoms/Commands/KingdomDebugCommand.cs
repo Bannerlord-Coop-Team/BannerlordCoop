@@ -1,4 +1,4 @@
-﻿using Common.Commands;
+﻿using Coop.Api.Commands;
 using Autofac;
 using Common;
 using Common.Extensions;
@@ -10,6 +10,7 @@ using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.Kingdoms.Handlers;
 using GameInterface.Services.Kingdoms.Data;
+using GameInterface.Services.Kingdoms.Extentions;
 using GameInterface.Services.Kingdoms.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -278,12 +279,18 @@ public class KingdomDebugCommand
             if (!ModInformation.IsClient) return Failed("Command can only be run on a client.");
 
             var kingdomScreen = ScreenManager.TopScreen as GauntletKingdomScreen;
+            DecisionItemBaseVM decisionItem = kingdomScreen?.DataSource?.Decision?.CurrentDecision;
+            var claimant = decisionItem?.KingdomDecisionMaker._decision as SettlementClaimantDecision;
+            var winner = decisionItem?.DecisionOptionsList.FirstOrDefault(option => option.IsKingsOutcome)?.Option
+                as SettlementClaimantDecision.ClanAsDecisionOutcome;
             return Succeeded($"KINGDOM_SCREEN_STATE active={Game.Current?.GameStateManager?.ActiveState is KingdomState} " +
                 $"topScreen={kingdomScreen != null} dataSource={kingdomScreen?.DataSource != null} " +
                 $"decisionActive={kingdomScreen?.DataSource?.Decision?.IsActive ?? false} " +
                 $"clanShown={kingdomScreen?.DataSource?.Clan?.Show ?? false} " +
                 $"kingdom={kingdomScreen?.DataSource?.Kingdom?.Name} " +
-                $"clans={kingdomScreen?.DataSource?.Clan?.Clans?.Count ?? -1}");
+                $"clans={kingdomScreen?.DataSource?.Clan?.Clans?.Count ?? -1} " +
+                $"result={decisionItem?.IsKingsDecisionOver ?? false} settlement={claimant?.Settlement.StringId} " +
+                $"winner={winner?.Clan.StringId} owner={claimant?.Settlement.OwnerClan?.StringId}");
         }
     }
 
@@ -1658,18 +1665,19 @@ public class KingdomDebugCommand
             new ExpectedArgs("faction1_id", "First faction (kingdom or clan) name or id; quote names with spaces."),
             new ExpectedArgs("faction2_id", "Second faction (kingdom or clan) name or id; quote names with spaces."),
             new ExpectedArgs("cause", "default, decision, hostility, rebellion, crime, creation, claim or agreement."),
-            new ExpectedArgs("actor_controller_id", "The registered acting player, required for native war callbacks."),
+            new ExpectedArgs("actor_controller_id", "The registered acting player, required for native war callbacks except a decision war.", false),
         };
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
             if (ModInformation.IsClient) return Failed("Run this command on the server.");
-            if (args.Count < 4 || args[3] == "none") return Failed("A registered acting player is required.");
             Action<IFaction, IFaction> declare;
+            bool needsActor = true;
             switch (args[2])
             {
                 case "default": declare = DeclareWarAction.ApplyByDefault; break;
-                case "decision": declare = DeclareWarAction.ApplyByKingdomDecision; break;
+                // The server applies a passed DeclareWarDecision with no player swapped in, so a decision war needs no actor
+                case "decision": declare = DeclareWarAction.ApplyByKingdomDecision; needsActor = false; break;
                 case "hostility": declare = DeclareWarAction.ApplyByPlayerHostility; break;
                 case "rebellion": declare = DeclareWarAction.ApplyByRebellion; break;
                 case "crime": declare = DeclareWarAction.ApplyByCrimeRatingChange; break;
@@ -1678,6 +1686,8 @@ public class KingdomDebugCommand
                 case "agreement": declare = DeclareWarAction.ApplyByCallToWarAgreement; break;
                 default: return Failed("Unknown war cause.");
             }
+            bool hasActor = args.Count > 3 && args[3] != "none";
+            if (needsActor && !hasActor) return Failed("A registered acting player is required.");
             if (TryGetObjectManager(out var objectManager) == false)
             {
                 return Failed("Unable to resolve ObjectManager");
@@ -1695,14 +1705,21 @@ public class KingdomDebugCommand
 
             if (faction1 == faction2 || FactionManager.IsAtWarAgainstFaction(faction1, faction2))
                 return Failed("Select different factions that are currently at peace.");
-            if (!ContainerProvider.TryResolve<IPlayerManager>(out var players) ||
-                !players.TryGetPlayer(args[3], out var player) ||
-                !objectManager.TryGetObject<Hero>(player.HeroId, out var hero) ||
-                !objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party))
-                return Failed("The acting player's registered hero and party are required.");
-            if (hero.MapFaction != faction1 && hero.MapFaction != faction2)
-                return Failed("The acting player must belong to one of the factions.");
-            using (new MainHeroSubstitutionScope(hero, party)) declare(faction1, faction2);
+            if (!hasActor)
+            {
+                declare(faction1, faction2);
+            }
+            else
+            {
+                if (!ContainerProvider.TryResolve<IPlayerManager>(out var players) ||
+                    !players.TryGetPlayer(args[3], out var player) ||
+                    !objectManager.TryGetObject<Hero>(player.HeroId, out var hero) ||
+                    !objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party))
+                    return Failed("The acting player's registered hero and party are required.");
+                if (hero.MapFaction != faction1 && hero.MapFaction != faction2)
+                    return Failed("The acting player must belong to one of the factions.");
+                using (new MainHeroSubstitutionScope(hero, party)) declare(faction1, faction2);
+            }
             return Succeeded($"Declared war between '{faction1.Name}' and '{faction2.Name}'.");
         }
     }
@@ -1767,6 +1784,95 @@ public class KingdomDebugCommand
                 return Failed("The acting player must belong to one of the factions.");
             using (new MainHeroSubstitutionScope(hero, party)) MakePeaceAction.Apply(faction1, faction2);
             return Succeeded($"Made peace between '{faction1.Name}' and '{faction2.Name}'.");
+        }
+    }
+
+    // coop.debug.kingdom.offer_peace
+    /// <summary>
+    /// Sends an AI kingdom's white peace offer to a player kingdom it is at war with, as its won peace vote would.
+    /// </summary>
+    public sealed class KingdomOfferPeaceCoopCommand : ICoopCommand
+    {
+        private readonly ICommandObjectResolver resolver;
+
+        public KingdomOfferPeaceCoopCommand(ICommandObjectResolver resolver)
+        {
+            this.resolver = resolver;
+        }
+
+        public string Prefix => "coop.debug.kingdom";
+
+        public string Name => "offer_peace";
+
+        public string Description => "Has an AI kingdom offer peace to a player kingdom on the server.";
+
+        public CoopCommandSide Side => CoopCommandSide.Server;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("offering_kingdom_id", "AI kingdom offering peace, name or id; quote names with spaces."),
+            new ExpectedArgs("player_kingdom_id", "Player kingdom receiving the offer, name or id; quote names with spaces."),
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (!TryGetKingdomPair(resolver, args, out Kingdom offeringKingdom, out Kingdom playerKingdom, out string pairError))
+            {
+                return Failed(pairError);
+            }
+            if (!offeringKingdom.IsAtWarWith(playerKingdom)) return Failed("The kingdoms must be at war.");
+            if (CoopKingdomElection.HasPendingPlayerPeaceOffer(playerKingdom, offeringKingdom))
+            {
+                return Failed($"An offer from '{offeringKingdom.Name}' is already pending.");
+            }
+
+            var offer = new MakePeaceKingdomDecision(offeringKingdom.RulingClan, playerKingdom);
+            DecisionOutcome peaceOutcome = offer.DetermineInitialCandidates()
+                .OfType<MakePeaceKingdomDecision.MakePeaceDecisionOutcome>()
+                .First(outcome => outcome.ShouldPeaceBeDeclared);
+            if (!CoopKingdomElection.TryRedirectPlayerPeaceOffer(offer, peaceOutcome))
+            {
+                return Failed($"'{playerKingdom.Name}' has no player clan to receive the offer.");
+            }
+
+            return Succeeded($"'{offeringKingdom.Name}' offered peace to '{playerKingdom.Name}'.");
+        }
+    }
+
+    // coop.debug.kingdom.war_state
+    /// <summary>
+    /// Reports whether two factions are at war, so a client can confirm the stance it received.
+    /// </summary>
+    public sealed class KingdomWarStateCoopCommand : ICoopCommand
+    {
+        private readonly ICommandObjectResolver resolver;
+
+        public KingdomWarStateCoopCommand(ICommandObjectResolver resolver)
+        {
+            this.resolver = resolver;
+        }
+
+        public string Prefix => "coop.debug.kingdom";
+
+        public string Name => "war_state";
+
+        public string Description => "Reports whether two factions are at war.";
+
+        public CoopCommandSide Side => CoopCommandSide.Both;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("faction1_id", "First faction (kingdom or clan) name or id; quote names with spaces."),
+            new ExpectedArgs("faction2_id", "Second faction (kingdom or clan) name or id; quote names with spaces."),
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (!resolver.TryResolveFaction(args[0], out IFaction faction1, out string factionError)) return Failed(factionError);
+            if (!resolver.TryResolveFaction(args[1], out IFaction faction2, out factionError)) return Failed(factionError);
+
+            string state = FactionManager.IsAtWarAgainstFaction(faction1, faction2) ? "at war" : "at peace";
+            return Succeeded($"'{faction1.Name}' and '{faction2.Name}' are {state}.");
         }
     }
 

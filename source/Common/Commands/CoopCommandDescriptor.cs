@@ -1,20 +1,12 @@
 ﻿using System;
 using System.Text;
+using Coop.Api.Commands;
 
 namespace Common.Commands;
 
 public sealed class CoopCommandDescriptor
 {
     private readonly IExpectedArgs[] expectedArgs;
-
-    internal CoopCommandDescriptor(
-        string prefix,
-        string name,
-        string description,
-        IExpectedArgs[] expectedArgs)
-        : this(prefix, name, description, expectedArgs, CoopCommandSide.Both)
-    {
-    }
 
     internal CoopCommandDescriptor(
         string prefix,

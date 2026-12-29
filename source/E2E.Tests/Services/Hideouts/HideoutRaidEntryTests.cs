@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using E2E.Tests.Services.MapEvents;
 using E2E.Tests.Util;
 using GameInterface.Services.Hideouts;
@@ -28,13 +28,15 @@ public class HideoutRaidEntryTests : MapEventTestBase
     public HideoutRaidEntryTests(ITestOutputHelper output) : base(output) { }
 
     [Theory]
-    [InlineData(true, 14, 0, false)]
-    [InlineData(true, 10, 4, false)]
-    [InlineData(false, 39, 0, false)]
-    [InlineData(false, 30, 9, false)]
-    [InlineData(true, 14, 0, true)]
+    [InlineData(true, 14, 0, false, false)]
+    [InlineData(true, 10, 4, false, false)]
+    [InlineData(false, 39, 0, false, false)]
+    [InlineData(false, 30, 9, false, false)]
+    [InlineData(true, 14, 0, true, false)]
+    [InlineData(true, 14, 0, false, true)] // one bandit party, below the IsInfested minimum
     public void FirstRaidCreation_LeavesWaitingPlayerInsideAndAdmitsOnlyRemainingSharedTroops(
-        bool isDirectAssault, int firstEscortCount, int joiningEscortCount, bool abortFirstCreation)
+        bool isDirectAssault, int firstEscortCount, int joiningEscortCount, bool abortFirstCreation,
+        bool singleBanditParty)
     {
         var first = CreatePlayerHeroParty("hideout-entry-first");
         var joining = CreatePlayerHeroParty("hideout-entry-joining");
@@ -65,7 +67,10 @@ public class HideoutRaidEntryTests : MapEventTestBase
             var bandit = GameObjectCreator.CreateInitializedObject<CharacterObject>();
             bandit.Culture = banditCulture;
             banditCulture.BanditBandit = bandit;
-            for (var index = 0; index < Campaign.Current.Models.BanditDensityModel.NumberOfMinimumBanditPartiesInAHideoutToInfestIt; index++)
+            // Native attack menus open with one bandit party, below the IsInfested minimum.
+            var infestedMinimum = Campaign.Current.Models.BanditDensityModel.NumberOfMinimumBanditPartiesInAHideoutToInfestIt;
+            var banditPartyCount = singleBanditParty ? 1 : infestedMinimum;
+            for (var index = 0; index < banditPartyCount; index++)
             {
                 var clan = GameObjectCreator.CreateInitializedObject<Clan>();
                 clan.Culture = banditCulture;
@@ -79,12 +84,13 @@ public class HideoutRaidEntryTests : MapEventTestBase
                     VillageHostileFactionStanceHelper.ApplyWarStance(playerParty.MapFaction, party.MapFaction);
                 }
             }
+            Assert.Equal(!singleBanditParty, settlement.Hideout.IsInfested);
             Campaign.Current.MainParty = null;
         });
 
         Server.SimulateMessage(clients[1].NetPeer,
             new NetworkHideoutRaidEntryRequest("waiting-for-preparation", settlementId, isDirectAssault, true,
-                Array.Empty<HideoutTroopSelectionEntry>()));
+                Array.Empty<TroopSelectionEntry>()));
         var waitingReply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkHideoutRaidEntryReply>(),
             reply => reply.RequestId == "waiting-for-preparation");
         Assert.False(waitingReply.Accepted);
@@ -93,27 +99,26 @@ public class HideoutRaidEntryTests : MapEventTestBase
         var visualPatch = new Harmony($"HideoutRaidEntryTests.{Guid.NewGuid()}");
         visualPatch.Patch(AccessTools.PropertyGetter(typeof(CampaignTime), nameof(CampaignTime.Now)),
             postfix: new HarmonyMethod(typeof(HideoutRaidEntryTests), nameof(ProvideCampaignTime)));
+        // Initialize creates the visual itself, and a headless host gets a no-op visual.
         var initialize = AccessTools.Method(typeof(MapEvent), nameof(MapEvent.Initialize),
-            new[] { typeof(PartyBase), typeof(PartyBase), typeof(MapEventComponent), typeof(MapEvent.BattleTypes) });
-        visualPatch.Patch(initialize,
-            prefix: new HarmonyMethod(typeof(HideoutRaidEntryTests), nameof(ProvideHeadlessVisual)),
-            postfix: new HarmonyMethod(typeof(HideoutRaidEntryTests), nameof(ClearHeadlessVisual)));
+            new[] { typeof(PartyBase), typeof(PartyBase), typeof(MapEventComponent) });
         try
         {
             Server.SimulateMessage(clients[0].NetPeer,
                 new NetworkHideoutRaidEntryRequest("duplicate-hero", settlementId, isDirectAssault, false,
-                    Enumerable.Repeat(new HideoutTroopSelectionEntry(firstCharacterId, 1), isDirectAssault ? 8 : 25).ToArray()));
+                    Enumerable.Repeat(new TroopSelectionEntry(firstCharacterId, 1), isDirectAssault ? 8 : 25).ToArray()));
             Assert.False(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkHideoutRaidEntryReply>(),
                 reply => reply.RequestId == "duplicate-hero").Accepted);
 
             if (abortFirstCreation)
             {
                 // An unregistered visual makes the real initialization barrier abort its graph.
-                visualPatch.Unpatch(initialize, HarmonyPatchType.Postfix, visualPatch.Id);
+                visualPatch.Patch(initialize,
+                    postfix: new HarmonyMethod(typeof(HideoutRaidEntryTests), nameof(ProvideUnregisteredVisual)));
                 Server.Call(() => Server.Resolve<IMessageBroker>().Publish(clients[0].NetPeer,
                     new NetworkHideoutRaidEntryRequest("aborted-first", settlementId, isDirectAssault, false,
-                        new[] { new HideoutTroopSelectionEntry(firstCharacterId, 1),
-                            new HideoutTroopSelectionEntry(escortId, firstEscortCount) })), MapEventDisabledMethods);
+                        new[] { new TroopSelectionEntry(firstCharacterId, 1),
+                            new TroopSelectionEntry(escortId, firstEscortCount) })), MapEventDisabledMethods);
                 Assert.False(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkHideoutRaidEntryReply>(),
                     reply => reply.RequestId == "aborted-first").Accepted);
                 Server.Call(() =>
@@ -127,14 +132,13 @@ public class HideoutRaidEntryTests : MapEventTestBase
                     Assert.Equal(14, selections.GetRemaining(settlement, 14));
                     Assert.Null(Campaign.Current.MainParty);
                 });
-                visualPatch.Patch(initialize,
-                    postfix: new HarmonyMethod(typeof(HideoutRaidEntryTests), nameof(ClearHeadlessVisual)));
+                visualPatch.Unpatch(initialize, HarmonyPatchType.Postfix, visualPatch.Id);
             }
 
             Server.Call(() => Server.Resolve<IMessageBroker>().Publish(clients[0].NetPeer,
                 new NetworkHideoutRaidEntryRequest("first", settlementId, isDirectAssault, false,
-                    new[] { new HideoutTroopSelectionEntry(firstCharacterId, 1),
-                        new HideoutTroopSelectionEntry(escortId, firstEscortCount) })), MapEventDisabledMethods);
+                    new[] { new TroopSelectionEntry(firstCharacterId, 1),
+                        new TroopSelectionEntry(escortId, firstEscortCount) })), MapEventDisabledMethods);
         }
         finally
         {
@@ -193,13 +197,13 @@ public class HideoutRaidEntryTests : MapEventTestBase
 
         Server.SimulateMessage(clients[1].NetPeer,
             new NetworkHideoutRaidEntryRequest("overfull", settlementId, isDirectAssault, false,
-                new[] { new HideoutTroopSelectionEntry(joiningCharacterId, 1),
-                    new HideoutTroopSelectionEntry(escortId, joiningEscortCount + 1) }));
+                new[] { new TroopSelectionEntry(joiningCharacterId, 1),
+                    new TroopSelectionEntry(escortId, joiningEscortCount + 1) }));
         Assert.False(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkHideoutRaidEntryReply>(),
             reply => reply.RequestId == "overfull").Accepted);
 
-        var joinTroops = new List<HideoutTroopSelectionEntry> { new(joiningCharacterId, 1) };
-        if (joiningEscortCount > 0) joinTroops.Add(new HideoutTroopSelectionEntry(escortId, joiningEscortCount));
+        var joinTroops = new List<TroopSelectionEntry> { new(joiningCharacterId, 1) };
+        if (joiningEscortCount > 0) joinTroops.Add(new TroopSelectionEntry(escortId, joiningEscortCount));
         Server.SimulateMessage(clients[1].NetPeer,
             new NetworkHideoutRaidEntryRequest("joining", settlementId, !isDirectAssault, false, joinTroops.ToArray()));
         var joinReply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkHideoutRaidEntryReply>(),
@@ -264,9 +268,7 @@ public class HideoutRaidEntryTests : MapEventTestBase
         return characterId;
     }
 
-    private static void ProvideHeadlessVisual(MapEvent __instance) => __instance.MapEventVisual = MockMapEventVisual();
-
-    private static void ClearHeadlessVisual(MapEvent __instance) => __instance.MapEventVisual = null;
+    private static void ProvideUnregisteredVisual(MapEvent __instance) => __instance.MapEventVisual = MockMapEventVisual();
 
     private static void ProvideCampaignTime(ref CampaignTime __result) => __result = Campaign.Current.MapTimeTracker.Now;
 }

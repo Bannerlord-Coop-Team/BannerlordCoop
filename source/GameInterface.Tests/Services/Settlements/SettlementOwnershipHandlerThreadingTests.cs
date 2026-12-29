@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Settlements.Handlers;
@@ -12,8 +12,8 @@ using System.Threading;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements;
 using Xunit;
-using SettlementOwnershipMessageHandler = System.Action<Common.Messaging.MessagePayload<GameInterface.Services.Settlements.Messages.NetworkChangeSettlementOwnership>>;
-using SettlementOwnershipEventHandler = System.Action<Common.Messaging.MessagePayload<GameInterface.Services.Settlements.Messages.SettlementOwnershipChanged>>;
+using SettlementOwnershipMessageHandler = System.Action<Coop.Api.Messaging.MessagePayload<GameInterface.Services.Settlements.Messages.NetworkChangeSettlementOwnership>>;
+using SettlementOwnershipEventHandler = System.Action<Coop.Api.Messaging.MessagePayload<GameInterface.Services.Settlements.Messages.SettlementOwnershipChanged>>;
 
 namespace GameInterface.Tests.Services.Settlements;
 

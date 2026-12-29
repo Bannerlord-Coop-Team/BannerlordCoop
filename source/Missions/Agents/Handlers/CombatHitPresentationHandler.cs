@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using Missions.Agents.Extensions;
@@ -25,7 +25,7 @@ public interface ICombatHitPresentationHandler : IHandler
         Agent attacker,
         in Blow blow,
         in AttackCollisionData collisionData,
-        string attackerControllerId);
+        string sourceControllerId);
 }
 
 /// <summary>Replicates blood and impact sounds without changing authoritative combat state.</summary>
@@ -105,7 +105,7 @@ public class CombatHitPresentationHandler : ICombatHitPresentationHandler
         Agent attacker,
         in Blow blow,
         in AttackCollisionData collisionData,
-        string attackerControllerId)
+        string sourceControllerId)
     {
         if (!TryCreateBloodPresentation(
                 victim,
@@ -121,7 +121,7 @@ public class CombatHitPresentationHandler : ICombatHitPresentationHandler
         if (!TryCreateNetworkPresentation(presentation, out NetworkMeleeHitPresentation message))
             return;
 
-        network.SendAllBut(attackerControllerId, message);
+        network.SendAllBut(sourceControllerId, message);
     }
 
     private static bool TryCreateBloodPresentation(
@@ -143,13 +143,14 @@ public class CombatHitPresentationHandler : ICombatHitPresentationHandler
             return false;
         }
 
+        // Blood plays on the bone, so the shield sound fields keep the values that cost the least on the wire.
         presentation = new MeleeHitPresentation(
             victim,
             MeleeHitPresentationKind.Blood,
             collisionData.CollisionBoneIndex,
-            collisionData.CollisionGlobalPosition,
-            blow.WeaponRecord.WeaponClass,
-            collisionData.PhysicsMaterialIndex,
+            collisionPosition: Vec3.Zero,
+            attackerWeaponClass: WeaponClass.Undefined,
+            physicsMaterialIndex: -1,
             Clamp(blow.InflictedDamage / 50f, 0.25f, 1f));
         return true;
     }

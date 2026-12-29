@@ -1,5 +1,5 @@
 ﻿using Autofac;
-using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface;
 using GameInterface.Services.MapEvents;
 using Missions.Battles;
@@ -49,6 +49,20 @@ public class NavalMissionModule : Module
             .InstancePerDependency();
         builder.RegisterType<NavalBattleServicesFactory>()
             .As<INavalBattleServicesFactory>()
+            .InstancePerDependency();
+        builder.RegisterType<NavalNpcFleetSpawner>()
+            .As<INavalNpcFleetSpawner>()
+            .InstancePerDependency()
+            // Built per battle side through the launcher's factory and disposed with its mission behaviour.
+            .ExternallyOwned();
+        builder.RegisterType<NavalNpcFleetFielder>()
+            .As<INavalNpcFleetFielder>()
+            .InstancePerDependency();
+        builder.RegisterType<NavalNpcFleetRollback>()
+            .As<INavalNpcFleetRollback>()
+            .InstancePerDependency();
+        builder.RegisterType<NavalShipBudget>()
+            .As<INavalShipBudget>()
             .InstancePerDependency();
         builder.RegisterType<CoopShipSnapshotBuilder>()
             .As<ICoopShipSnapshotBuilder>()

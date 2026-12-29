@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Util;
@@ -273,7 +273,7 @@ internal class CraftingCampaignBehaviorCraftingHandler : IHandler
         if (data.CultureId != null && !objectManager.TryGetObjectWithLogging(data.CultureId, out culture)) return false;
 
         CraftingOrder craftingOrder = null;
-        if (!data.IsFreeMode && (!objectManager.TryGetObjectWithLogging(data.CraftingOrderId, out craftingOrder) || !craftingOrder.IsReady)) return false;
+        if (!data.IsFreeMode && !objectManager.TryGetObjectWithLogging(data.CraftingOrderId, out craftingOrder)) return false;
 
         // Replace original TaleWorlds implementation
         string nextCraftedItemId = craftingCampaignBehavior.GetNextCraftedItemId();
@@ -341,7 +341,8 @@ internal class CraftingCampaignBehaviorCraftingHandler : IHandler
                 craftingOrder,
                 craftedItem,
                 craftingHero,
-                playerHero));
+                playerHero,
+                weaponModifier));
 
             gainedXp = craftingOrder.GetOrderExperience(craftedItem, weaponModifier) + Campaign.Current.Models.SmithingModel.GetSkillXpForSmithingInCraftingOrderMode(craftedItem);
         }

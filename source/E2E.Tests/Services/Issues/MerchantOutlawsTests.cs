@@ -1,9 +1,10 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Util;
 using Common.Network.Messages;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
+using GameInterface.Tests.Utils;
 using GameInterface.Services.Bandits.Messages;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
@@ -140,6 +141,40 @@ public class MerchantOutlawsTests : IDisposable
     }
 
     public void Dispose() => environment.Dispose();
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OwnerDailyTickClearsTroopEffectsAndKeepsTheServerJournal(bool returnDatePassed)
+    {
+        ClientA.Call(() =>
+        {
+            Campaign.Current.MapTimeTracker._numTicks = 0;
+            var issue = Get<Hero>(ClientA, scenario.NotableId).Issue;
+            Assert.True(ClientA.Resolve<IIssueOwnershipRegistry>()
+                .TrySetOwner(scenario.NotableId, issue.StringId, QuestScenario.ControllerA));
+            using (new AllowedThread())
+            {
+                issue._issueState = IssueBase.IssueState.SolvingWithAlternativeSolution;
+                issue.AlternativeSolutionReturnTimeForTroops = CampaignTime.Days(returnDatePassed ? -1 : 5);
+                issue.AlternativeSolutionIssueEffectClearTime = CampaignTime.Now;
+                issue._areIssueEffectsResolved = false;
+                issue._journalEntries.Add(new JournalLog(CampaignTime.Now, new TaleWorlds.Localization.TextObject("Troops sent"),
+                    currentProgress: 2, range: 10));
+            }
+
+            Assert.False(ClientA.Resolve<IIssueMissionVisibility>().IsAnotherPlayersTroopsMission(issue));
+            Assert.Equal(returnDatePassed, issue.AlternativeSolutionReturnTimeForTroops.IsPast);
+            var journal = Assert.Single(issue.JournalEntries);
+
+            Campaign.Current.IssueManager.DailyTick();
+
+            Assert.True(issue.IsSolvingWithAlternative);
+            Assert.True(issue._areIssueEffectsResolved);
+            Assert.Same(journal, Assert.Single(issue.JournalEntries));
+            Assert.Equal(2, journal.CurrentProgress);
+        }, TextHelpers);
+    }
 
     [Theory]
     [InlineData(true)]
@@ -462,10 +497,10 @@ public class MerchantOutlawsTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    public void DestroyedMixedAndRecruitedEndingsPayOnlyTheOwner(int ending)
+    [InlineData(0, "cQ6CzXKM")] // all destroyed
+    [InlineData(1, "dSHgU9gD")] // some recruited
+    [InlineData(2, "3V5udYJO")] // all recruited
+    public void DestroyedMixedAndRecruitedEndingsPayOnlyTheOwner(int ending, string expectedLogId)
     {
         Accept();
         var serverQuest = Quest(Server);
@@ -481,8 +516,7 @@ public class MerchantOutlawsTests : IDisposable
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
         Assert.Equal(required, ownerQuest._questProgressLogTest.CurrentProgress);
         Assert.True(ownerQuest.IsFinalized);
-        Assert.Single(ownerQuest.JournalEntries.Where(log => log.LogText?.ToString().Contains(
-            ending == 0 ? "defeated all" : ending == 1 ? "recruited the rest" : "recruited the brigands") == true));
+        Assert.Single(ownerQuest.JournalEntries, log => log.LogText?.GetID() == expectedLogId);
         Server.Call(() =>
         {
             Assert.Equal(100 + serverQuest.RewardGold, Get<Hero>(Server, scenario.PlayerA.HeroId).Gold);
@@ -521,7 +555,7 @@ public class MerchantOutlawsTests : IDisposable
             players.ClearPeer(ClientA.NetPeer);
             serverQuest._destroyedPartyCount++;
             Server.Resolve<IMerchantOutlawsProgress>().Send(serverQuest);
-            players.SetPeer(QuestScenario.ControllerA, ClientA.NetPeer);
+            players.BindRegisteredPeer(QuestScenario.ControllerA, ClientA.NetPeer);
         });
 
         Server.Call(() => Quest(Server).CompleteQuestWithCancel(), TextHelpers);
@@ -677,13 +711,14 @@ public class MerchantOutlawsTests : IDisposable
         var before = 0f;
         Server.Call(() => before = Get<Town>(Server, townId).Prosperity);
         var ownerQuest = Quest(ClientA);
+        scenario.ExpireQuest(ClientA);
         ClientA.Call(() => ownerQuest.CompleteQuestWithTimeOut(), TextHelpers);
         Server.Call(() =>
         {
             Assert.Equal(before - 10f, Get<Town>(Server, townId).Prosperity);
             Assert.Equal(-5, Get<Hero>(Server, scenario.NotableId).GetRelation(Get<Hero>(Server, scenario.PlayerA.HeroId)));
         });
-        Assert.Contains(ownerQuest.JournalEntries, log => log.LogText?.ToString().Contains("failed to defeat") == true);
+        Assert.Single(ownerQuest.JournalEntries, log => log.LogText?.GetID() == "Tcux6Sru");
         AssertEndedEverywhere();
     }
 
@@ -756,7 +791,7 @@ public class MerchantOutlawsTests : IDisposable
         }, TextHelpers);
 
         Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
-        Assert.Contains(ownerQuest.JournalEntries, log => log.LogText?.ToString().Contains("now at war") == true);
+        Assert.Single(ownerQuest.JournalEntries, log => log.LogText?.GetID() == "vW6kBki9");
         AssertEndedEverywhere();
     }
 
@@ -820,13 +855,13 @@ public class MerchantOutlawsTests : IDisposable
             var giver = Get<Hero>(Server, scenario.NotableId);
             power = giver.Power;
             var forcing = (MapEvent)FormatterServices.GetUninitializedObject(typeof(MapEvent));
-            forcing._mapEventType = MapEvent.BattleTypes.IsForcingSupplies;
-            forcing.MapEventSettlement = Get<Settlement>(Server, settlementId);
+            forcing.SetBattleType(MapEvent.BattleTypes.IsForcingSupplies);
+            forcing.SetMapEventSettlement(Get<Settlement>(Server, settlementId));
             CampaignEventDispatcher.Instance.OnMapEventStarted(forcing, Get<MobileParty>(Server, scenario.PlayerA.MobilePartyId).Party, null);
         }, TextHelpers);
 
         Assert.Equal(IssueOutcome.QuestFail, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
-        Assert.Contains(ownerQuest.JournalEntries, log => log.LogText?.ToString().Contains("no longer trusts you") == true);
+        Assert.Single(ownerQuest.JournalEntries, log => log.LogText?.GetID() == "tWZ4a8Ih");
         Server.Call(() =>
         {
             var giver = Get<Hero>(Server, scenario.NotableId);

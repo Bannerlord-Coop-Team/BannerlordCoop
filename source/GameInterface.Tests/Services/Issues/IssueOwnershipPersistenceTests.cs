@@ -1,5 +1,4 @@
 ﻿using GameInterface.Services.Issues.Framework.Registries;
-using HarmonyLib;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using Xunit;
@@ -27,44 +26,6 @@ public class IssueOwnershipPersistenceTests
         Assert.Equal("player-B", second);
         Assert.True(loaded.TryGetIssueOwnerId("issue_2", out var issueOwnerId));
         Assert.Equal("notable_2", issueOwnerId);
-    }
-
-    [Fact]
-    public void ClientLoad_LeavesTheOwnersToTheJoinSnapshot()
-    {
-        var saved = new IssueOwnershipRegistry();
-        saved.TrySetOwner("notable_1", "issue_1", "player-A");
-        var records = new Dictionary<string, object>();
-        IssueOwnershipPersistence.Sync(new TestDataStore(isSaving: true, records), saved, restore: true);
-
-        var loaded = new IssueOwnershipRegistry();
-        IssueOwnershipPersistence.Sync(new TestDataStore(isSaving: false, records), loaded, restore: false);
-
-        Assert.Empty(loaded.GetAll());
-    }
-
-    [Fact]
-    public void LoadOfASaveWithoutOwners_RestoresNothing()
-    {
-        var loaded = new IssueOwnershipRegistry();
-
-        IssueOwnershipPersistence.Sync(new TestDataStore(isSaving: false, new Dictionary<string, object>()), loaded, restore: true);
-
-        Assert.Empty(loaded.GetAll());
-    }
-
-    [Fact]
-    public void SavePatch_TargetsTheVanillaIssuesBehavior()
-    {
-        var harmony = new Harmony("coop.tests.issues.ownership-save");
-        try
-        {
-            Assert.NotEmpty(harmony.CreateClassProcessor(typeof(IssueOwnershipSavePatch)).Patch());
-        }
-        finally
-        {
-            harmony.UnpatchAll(harmony.Id);
-        }
     }
 
     private sealed class TestDataStore : IDataStore

@@ -90,7 +90,7 @@ public class GovernorChangePermissionTests : SyncTestBase
         });
     }
 
-    private void SendFrom<T>(EnvironmentInstance sender, T message) where T : Common.Messaging.IMessage
+    private void SendFrom<T>(EnvironmentInstance sender, T message) where T : Coop.Api.Messaging.IMessage
     {
         Server.SimulateMessage(sender.NetPeer, message);
         Server.PumpGameThread();
@@ -113,7 +113,7 @@ public class GovernorChangePermissionTests : SyncTestBase
         {
             var playerManager = Server.Resolve<IPlayerManager>();
             Assert.True(playerManager.AddPlayer(new Player(controllerId, heroId, null, playerClanId, null)));
-            playerManager.SetPeer(controllerId, client.NetPeer);
+            playerManager.BindRegisteredPeer(controllerId, client.NetPeer);
         });
     }
 

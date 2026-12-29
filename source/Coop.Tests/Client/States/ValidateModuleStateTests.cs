@@ -1,11 +1,12 @@
 ﻿using Autofac;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Core.Client;
 using Coop.Core.Client.States;
 using Coop.Core.Common;
 using Coop.Core.Common.Services.Connection.Messages;
 using Coop.Core.Server.Connections.Messages;
+using Coop.Tests.Extensions;
 using GameInterface.Services.CharacterCreation.Messages;
 using GameInterface.Services.Entity;
 using GameInterface.Services.GameDebug.Messages;
@@ -116,11 +117,11 @@ namespace Coop.Tests.Client.States
             Assert.Single(clientComponent.TestMessageBroker.GetMessagesFromType<EndCoopMode>());
             var popup = Assert.Single(
                 clientComponent.TestMessageBroker.GetMessagesFromType<SendPopupMessage>());
-            Assert.Contains("Incompatible co-op mod build", popup.Text);
-            Assert.Contains("Update the co-op mod on both sides", popup.Text);
+            Assert.Contains("Incompatible co-op mod build", popup.Text.ToString());
+            Assert.Contains("Update the co-op mod on both sides", popup.Text.ToString());
         }
 
-        // The same build string can come from a build without TESTER or CoopNavalDlc, or with the naval assemblies deleted.
+        // The same build string can come from a build without CoopNavalDlc, or with the naval assemblies deleted.
         [Fact]
         public void NetworkModuleVersionsValidated_NavalIncapableClient_RefusesWithTheReason()
         {
@@ -130,8 +131,8 @@ namespace Coop.Tests.Client.States
                 this, new NetworkModuleVersionsValidated(true, null)));
 
             Assert.Empty(clientComponent.TestNetwork.GetPeerMessages(serverPeer).OfType<NetworkClientValidate>());
-            var notice = Assert.Single(clientComponent.TestMessageBroker.GetMessagesFromType<SendInformationMessage>());
-            Assert.Contains("a DLC this co-op build can't run", notice.Text);
+            var notice = Assert.Single(clientComponent.TestMessageBroker.GetMessagesFromType<ShowLocalizedInformation>());
+            Assert.Contains("a DLC this co-op build can't run", notice.Text.ToString());
         }
 
         // A client that can run War Sails joins a War Sails server as before.
@@ -144,7 +145,7 @@ namespace Coop.Tests.Client.States
                 this, new NetworkModuleVersionsValidated(true, null)));
 
             Assert.Single(clientComponent.TestNetwork.GetPeerMessages(serverPeer).OfType<NetworkClientValidate>());
-            Assert.Empty(clientComponent.TestMessageBroker.GetMessagesFromType<SendInformationMessage>());
+            Assert.Empty(clientComponent.TestMessageBroker.GetMessagesFromType<ShowLocalizedInformation>());
         }
 
         // Builds the state for a client with NavalDLC loaded, with War Sails on or off.
@@ -269,7 +270,7 @@ namespace Coop.Tests.Client.States
                 releaseGameThread.Set();
                 GameThread.Run(() => { }, blocking: true);
 
-                coopFinalizer.Verify(x => x.Finalize("Client has been stopped"), Times.Once);
+                coopFinalizer.Verify(x => x.Finalize(TextArg.Rendered("Client has been stopped")), Times.Once);
                 Assert.Same(validateState, clientLogic.State);
                 gameStateInterface.Verify(x => x.StartNewGame(), Times.Never);
             }
@@ -299,7 +300,7 @@ namespace Coop.Tests.Client.States
             Assert.Single(clientComponent.TestMessageBroker.GetMessagesFromType<EndCoopMode>());
             var popup = Assert.Single(
                 clientComponent.TestMessageBroker.GetMessagesFromType<SendPopupMessage>());
-            Assert.Equal("Failed to start character creation.", popup.Text);
+            Assert.Equal("Failed to start character creation.", popup.Text.ToString());
         }
 
         [Fact]
@@ -324,7 +325,7 @@ namespace Coop.Tests.Client.States
                 .Verify(li => li.HideLoadingScreen(), Times.Once);
 
             var popup = Assert.Single(clientComponent.TestMessageBroker.GetMessagesFromType<SendPopupMessage>());
-            Assert.Contains("Wrong version of module 'Coop'", popup.Text);
+            Assert.Contains("Wrong version of module 'Coop'", popup.Text.ToString());
         }
 
         [Fact]
@@ -345,7 +346,7 @@ namespace Coop.Tests.Client.States
                 .Verify(li => li.HideLoadingScreen(), Times.Once);
 
             var popup = Assert.Single(clientComponent.TestMessageBroker.GetMessagesFromType<SendPopupMessage>());
-            Assert.Contains("Timed out", popup.Text);
+            Assert.Contains("Timed out", popup.Text.ToString());
         }
 
         [Fact]

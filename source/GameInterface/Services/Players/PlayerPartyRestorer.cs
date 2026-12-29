@@ -7,6 +7,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Party.PartyComponents;
 
@@ -15,6 +17,11 @@ namespace GameInterface.Services.Players;
 public interface IPlayerPartyRestorer
 {
     bool TryRestore(Player player, out Player restoredPlayer);
+
+    /// <summary>True if the campaign still gives <paramref name="party"/> to <paramref name="hero"/>: the hero owns it, or
+    /// the hero is dead and waiting for heir selection, and none of <paramref name="playerHeroes"/> owns the party now.</summary>
+    bool KeepsParty(Hero hero, MobileParty party, IReadOnlyCollection<Hero> playerHeroes);
+
     void RestoreClanMembership(Hero hero);
     void Restore(Hero hero, MobileParty party);
 }
@@ -53,12 +60,20 @@ internal class PlayerPartyRestorer : IPlayerPartyRestorer
         restoredPlayer = player;
         if (player == null) return false;
         if (!objectManager.TryGetObjectWithLogging(player.HeroId, out Hero hero)) return false;
+        // A saved row can name the hero by its short id, and hero ids are compared as strings everywhere else
+        // (heir selection, sender checks), so the restored registration uses the id the hero is registered under
+        if (!objectManager.TryGetIdWithLogging(hero, out var heroId)) return false;
 
         // A dead registered hero is waiting for heir selection. Keep its saved party association
         // intact instead of restoring the dead hero into the roster as its leader.
         if (hero.IsDead)
         {
-            return objectManager.TryGetObjectWithLogging(player.MobilePartyId, out MobileParty _);
+            if (!objectManager.TryGetObjectWithLogging(player.MobilePartyId, out MobileParty deadHeroParty)) return false;
+            // Heir selection compares the heir's party id with this one, so it has to be the registered id too
+            if (!objectManager.TryGetIdWithLogging(deadHeroParty, out var deadHeroPartyId)) return false;
+
+            restoredPlayer = WithRegisteredIds(player, heroId, deadHeroPartyId, player.ClanId, player.CharacterObjectId);
+            return true;
         }
 
         if (hero.Clan == null || hero.CharacterObject == null)
@@ -97,7 +112,8 @@ internal class PlayerPartyRestorer : IPlayerPartyRestorer
         }
 
         string partyId;
-        if (party == null)
+        var createdRecoveryParty = party == null;
+        if (createdRecoveryParty)
         {
             party = createRecoveryParty(hero);
             if (party == null)
@@ -123,25 +139,45 @@ internal class PlayerPartyRestorer : IPlayerPartyRestorer
             return false;
         }
 
-        Restore(hero, party);
-
-        if (partyId != player.MobilePartyId ||
-            clanId != player.ClanId ||
-            characterObjectId != player.CharacterObjectId)
+        // Vanilla clan and party calls can throw on a broken graph; a party this attempt created must not outlive it
+        var restoredIntoParty = false;
+        try
         {
-            restoredPlayer = new Player(
-                player.ControllerId,
-                player.HeroId,
-                partyId,
-                clanId,
-                characterObjectId,
-                player.OriginalClanId ?? player.ClanId)
-            {
-                CrimeRatings = player.CrimeRatings
-            };
+            Restore(hero, party);
+            restoredIntoParty = true;
+        }
+        finally
+        {
+            if (!restoredIntoParty && createdRecoveryParty) RemoveFailedRecoveryParty(player, party);
         }
 
+        restoredPlayer = WithRegisteredIds(player, heroId, partyId, clanId, characterObjectId);
         return true;
+    }
+
+    /// <inheritdoc/>
+    public bool KeepsParty(Hero hero, MobileParty party, IReadOnlyCollection<Hero> playerHeroes)
+    {
+        // Vanilla hands a dead hero's party to another hero in it, so the dead hero keeps it until another player owns it
+        var owner = party.Owner;
+        var heirSelectionPending = hero.IsDead && !playerHeroes.Any(playerHero => ReferenceEquals(playerHero, owner));
+        return ReferenceEquals(owner, hero) || heirSelectionPending;
+    }
+
+    // The saved row itself when its ids are already the registered ones, otherwise a copy with them that keeps the
+    // row's original clan and the fields that aren't campaign objects
+    private static Player WithRegisteredIds(Player player, string heroId, string partyId, string clanId, string characterObjectId)
+    {
+        if (heroId == player.HeroId &&
+            partyId == player.MobilePartyId &&
+            clanId == player.ClanId &&
+            characterObjectId == player.CharacterObjectId)
+            return player;
+
+        var copy = new Player(player.ControllerId, heroId, partyId, clanId, characterObjectId, player.OriginalClanId ?? player.ClanId);
+        copy.CopyMetadataFrom(player);
+        copy.CrimeRatings = player.CrimeRatings;
+        return copy;
     }
 
     private bool TryRegisterRecoveryParty(Player player, MobileParty party, out string partyId)
@@ -204,6 +240,10 @@ internal class PlayerPartyRestorer : IPlayerPartyRestorer
         // Transferred root references can be missing from clan, roster, and party-component state.
         RestoreClanMembership(hero);
 
+        // A disband started before DisbandPartyActionPatches guarded player parties is saved with the party,
+        // and native disbanding strips it again after load.
+        CancelPendingDisband(party);
+
         if (hero.IsPrisoner || hero.PartyBelongedToAsPrisoner != null)
         {
             hero.PartyBelongedTo = null;
@@ -236,6 +276,16 @@ internal class PlayerPartyRestorer : IPlayerPartyRestorer
     {
         if (!hero.Clan.Heroes.Contains(hero))
             hero.Clan.OnLordAdded(hero);
+    }
+
+    private static void CancelPendingDisband(MobileParty party)
+    {
+        var disbandBehavior = Campaign.Current.GetCampaignBehavior<IDisbandPartyCampaignBehavior>();
+        var waitingForDisband = disbandBehavior != null && disbandBehavior.IsPartyWaitingForDisband(party);
+        if (!party.IsDisbanding && !waitingForDisband) return;
+
+        Logger.Warning("Cancelling the disband of player party {PartyId}", party.StringId);
+        DisbandPartyAction.CancelDisband(party);
     }
 
     private static bool IsReadyPlayerParty(MobileParty party, Hero hero)

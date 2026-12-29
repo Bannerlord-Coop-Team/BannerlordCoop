@@ -65,12 +65,6 @@ internal class PiratesCampaignBehaviorPatches
         return false;
     }
 
-    private static bool IsSeenByAnyPlayer(CampaignVec2 position, float seeingRangeMultiplier, float extraRange)
-    {
-        return Campaign.Current.CampaignObjectManager.GetPlayerMobileParties().Any(party =>
-        {
-            var range = (party.SeeingRange * seeingRangeMultiplier) + extraRange;
-            return party.Position.DistanceSquared(position) < range * range;
-        });
-    }
+    private static bool IsSeenByAnyPlayer(CampaignVec2 position, float seeingRangeMultiplier, float extraRange) =>
+        Campaign.Current.CampaignObjectManager.GetNearestPlayerPartyInSeeingRange(position, seeingRangeMultiplier, extraRange) != null;
 }

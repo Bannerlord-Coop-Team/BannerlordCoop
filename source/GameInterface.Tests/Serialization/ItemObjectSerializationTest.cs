@@ -2,6 +2,7 @@
 using Common.Serialization;
 using GameInterface.Serialization;
 using GameInterface.Serialization.External;
+using GameInterface.Services.ItemObjects;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Tests.Bootstrap;
 using GameInterface.Tests.Bootstrap.Modules;
@@ -70,32 +71,68 @@ namespace GameInterface.Tests.Serialization.SerializerTests
         }
 
         [Fact]
-        public void ItemObject_StringId_Serialization()
+        public void ItemObject_GameListItem_UnpacksReceiversOwnInstance()
         {
             var objectManager = container.Resolve<IObjectManager>();
-            ItemObject itemObject = new ItemObject("My Item");
+            ItemObject itemObject = new ItemObject("My Listed Item");
 
-            objectManager.AddExisting(itemObject.StringId, itemObject);
+            // In the game's item list and held under the id ItemObjectRegistry.RegisterAllObjects gives it
+            container.Resolve<FakeGameItemList>().Add(itemObject);
+            Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
 
             var factory = container.Resolve<IBinaryPackageFactory>();
-            ItemObjectBinaryPackage package = new ItemObjectBinaryPackage(itemObject, factory);
+            byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
 
-            package.Pack();
+            ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
 
-            byte[] bytes = BinaryPackageSerializer.Serialize(package);
+            var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
+            Assert.Same(itemObject, returnedPackage.Unpack<ItemObject>(deserializeFactory));
+        }
 
-            Assert.NotEmpty(bytes);
+        [Fact]
+        public void ItemObject_GameListItem_MissingOnReceiver_UnpacksNull()
+        {
+            var objectManager = container.Resolve<IObjectManager>();
+            ItemObject itemObject = new ItemObject("My Missing Listed Item");
 
-            object obj = BinaryPackageSerializer.Deserialize(bytes);
+            container.Resolve<FakeGameItemList>().Add(itemObject);
+            Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
 
-            Assert.IsType<ItemObjectBinaryPackage>(obj);
+            var factory = container.Resolve<IBinaryPackageFactory>();
+            byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
 
-            ItemObjectBinaryPackage returnedPackage = (ItemObjectBinaryPackage)obj;
+            Assert.True(objectManager.Remove(itemObject));
+
+            ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
+
+            var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
+            Assert.Null(returnedPackage.Unpack<ItemObject>(deserializeFactory));
+        }
+
+        [Fact]
+        public void ItemObject_SameIdAsListedItem_MissingOnReceiver_UnpacksFieldCopy()
+        {
+            var objectManager = container.Resolve<IObjectManager>();
+            // The game's list holds a different object with this StringId, so this one is not on every peer
+            ItemObject listedItem = new ItemObject("same_id_item_2131");
+            ItemObject itemObject = new ItemObject("same_id_item_2131") { Value = 2131 };
+
+            container.Resolve<FakeGameItemList>().Add(listedItem);
+            Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
+
+            var factory = container.Resolve<IBinaryPackageFactory>();
+            byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
+
+            Assert.True(objectManager.Remove(itemObject));
+
+            ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
 
             var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
             ItemObject newItemObject = returnedPackage.Unpack<ItemObject>(deserializeFactory);
 
-            Assert.Same(itemObject, newItemObject);
+            Assert.NotNull(newItemObject);
+            Assert.NotSame(itemObject, newItemObject);
+            Assert.Equal(2131, newItemObject.Value);
         }
     }
 }

@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface;
 using Serilog;
 using System;
@@ -34,9 +35,9 @@ public class DirectMigratedCommandTests
         Type[] commandTypes = GetCommandTypes();
 
 #if DEBUG
-        Assert.Equal(124, commandTypes.Length);
+        Assert.Equal(130, commandTypes.Length);
 #else
-        Assert.Equal(105, commandTypes.Length);
+        Assert.Equal(109, commandTypes.Length);
 #endif
         Assert.All(commandTypes, type =>
         {
@@ -89,18 +90,13 @@ public class DirectMigratedCommandTests
             .OrderBy(name => name)
             .ToArray();
 
-        Assert.Equal(
-            new[]
-            {
-                "battle_reward_fixture_start",
-                "engage_nearest_bandit",
-                "kms",
-                "move_to_settlement",
-                "route_enemies",
-                "start_nearest_bandit_attack",
-                "upgrade_party_screen_troop",
-            },
-            countReaders);
+        string[] optionalArgumentCommands = CreateCommands()
+            .Where(command => command.ExpectedArgs.Any(arg => !arg.IsRequired))
+            .Select(command => command.Name)
+            .OrderBy(name => name)
+            .ToArray();
+
+        Assert.Equal(optionalArgumentCommands, countReaders);
     }
 
     [Fact]

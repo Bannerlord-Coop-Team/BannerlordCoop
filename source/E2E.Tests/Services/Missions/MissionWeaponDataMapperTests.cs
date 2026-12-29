@@ -82,8 +82,7 @@ public class MissionWeaponDataMapperTests
             ModifierId,
             null,
             0,
-            0,
-            null);
+            0);
 
         Assert.False(mapper.TryResolve(data, out _));
         Assert.False(objectManager.Contains(ModifierId));

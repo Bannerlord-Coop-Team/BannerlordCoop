@@ -101,6 +101,59 @@ public class LocationHostMigrationTests : SettlementTestEnvironment
         Assert.Single(GetAgentsWithId(entrant, ownedInfo.AgentId));
     }
 
+    // The successor's follow pins a walking NPC on the last pose its host sent; once adopted, its AI has to walk it again.
+    [Fact]
+    public void AbruptHostDisconnect_FreesTheAdoptedWalkingNpcFromTheFollowLock()
+    {
+        Agent adoptedNpc = AdoptPinnedPuppetAfterHostDisconnect(sceneHorse: false);
+
+        Assert.Equal(AgentControllerType.AI, GetAgentState(adoptedNpc).Controller);
+        Assert.Equal(AgentMovementLockedState.None, GetAgentState(adoptedNpc).MovementLockedState);
+    }
+
+    // A riderless scene horse is pinned the same way. The movement poll hands it AI like any owned horse, so it has to leave
+    // the lock too.
+    [Fact]
+    public void AbruptHostDisconnect_FreesTheAdoptedSceneHorseFromTheFollowLock()
+    {
+        Agent adoptedHorse = AdoptPinnedPuppetAfterHostDisconnect(sceneHorse: true);
+
+        Assert.Equal(AgentMovementLockedState.None, GetAgentState(adoptedHorse).MovementLockedState);
+    }
+
+    // The host's NPC walks, the successor's copy is frame-locked by its follow, then the host drops and the successor adopts it.
+    private Agent AdoptPinnedPuppetAfterHostDisconnect(bool sceneHorse)
+    {
+        EnvironmentInstance[] clients = Clients.ToArray();
+        var (instanceId, _) = CreateSettlement("A", "B", "C");
+        SettlementClientFixture departedHost = EnterLocation(clients[0], instanceId);
+        SettlementClientFixture successor = EnterLocation(clients[1], instanceId);
+        string characterId = CreateRegisteredObject<CharacterObject>();
+
+        Agent ownedNpc = SpawnNpc(departedHost, characterId, new Vec3(2f, 3f, 0f), Vec2.Forward);
+        DrainNetwork();
+        Tick(0f);
+        MoveAgent(ownedNpc, new Vec3(3f, 3f, 0f), Vec2.Forward);
+        departedHost.Tick(0.1f);
+        DrainNetwork();
+        successor.Tick(0.1f);
+
+        CoopAgentInfo ownedInfo = GetAgentInfo(departedHost, ownedNpc);
+        Agent adopted = GetAgentInfo(successor, ownedInfo.AgentId).Agent;
+        MirrorAgent adoptedState = GetAgentState(adopted);
+        Assert.Equal(AgentMovementLockedState.FrameLocked, adoptedState.MovementLockedState);
+        if (sceneHorse)
+        {
+            adoptedState.IsMount = true;
+            adoptedState.IsHuman = false;
+        }
+
+        Disconnect(clients[0]);
+
+        Assert.Equal("B", GetAgentInfo(successor, adopted).CurrentAuthority);
+        return adopted;
+    }
+
     private static CoopAgentInfo GetAgentInfo(SettlementClientFixture fixture, Agent agent)
     {
         CoopAgentInfo info = null;

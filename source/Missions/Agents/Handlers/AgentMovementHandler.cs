@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.PacketHandlers;
 using Common.Util;
@@ -9,6 +9,7 @@ using GameInterface.Services.Locations;
 using GameInterface.Services.MapEvents;
 using LiteNetLib;
 using Missions.Agents;
+using Missions.Agents.Extensions;
 using Missions.Agents.Packets;
 using Missions.Battles;
 using Missions.Messages;
@@ -50,7 +51,8 @@ public interface IAgentMovementHandler : IPacketHandler, IDisposable
     /// <summary>Owned agents seated at a ship station send no world movement; null turns it off.</summary>
     void ConfigureStationSeats(IShipStationSeats seats);
 
-    /// <summary>[Game thread] Drops the puppet's buffered movement target, so a station or other driver owns its pose.</summary>
+    /// <summary>[Game thread] Drops the puppet's buffered movement target, so a station or other driver owns its pose. A
+    /// puppet running without its target frame has its movement input cleared, so call this before that driver writes input.</summary>
     void ForgetMovementTarget(Agent agent);
 
     /// <summary>[Game thread] The naval deck counters (diagnostics).</summary>
@@ -89,6 +91,9 @@ internal interface IAgentMovementDebugControl
         out string error);
 
     void ClearSyntheticReceivePressure();
+
+    /// <summary>Benchmark A/B switch for distance-banded send rates; on by default, per mission.</summary>
+    bool DistanceBandsEnabled { get; set; }
 }
 #endif
 
@@ -117,14 +122,15 @@ public partial class AgentMovementHandler : IAgentMovementHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetworkAgentRegistry agentRegistry;
     private readonly IControllerIdProvider controllerIdProvider;
-    private readonly IAgentEquipmentApplier equipmentApplier;
     private readonly IMovementBatchSender movementBatchSender;
     private readonly IPuppetMountStateRepairer puppetMountStateRepairer;
     private readonly IAgentVisualActionAccessor visualActionAccessor;
     private readonly IMovementRateController movementRateController;
     private readonly IMovementPriorityScheduler movementPriorityScheduler;
+    private readonly IMovementDistanceBands distanceBands;
     private readonly IMissionContext missionContext;
     private readonly ILocationNpcAuthorityState locationAuthorityState;
+    private readonly IOrderPresentationApplier orderPresentationApplier;
     private readonly IRelayNetwork relayNetwork;
     // A puppet's horse, remembered when its owner dismounts, so a later re-mount can put it back on the
     // same one. Touched only on the game thread (inside HandlePacket's apply), so no lock; per-mission
@@ -191,6 +197,8 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         public AgentMountData MountData;
         public bool IsMount;
         public float LastSentTime;
+        // The latest band for this recipient, reclassified on every check, not only on send.
+        public MovementDistanceBand DistanceBand;
     }
 
     private sealed class RecipientMovementState
@@ -315,6 +323,10 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         public readonly AgentMountData MountData;
         public readonly bool IsMount;
         public readonly bool IsPriority;
+
+        public float Speed => IsMount ? MountData.MountSpeed : AgentData.Speed;
+        // A loose horse's own stream, or a rider's, which carries the ridden horse's pose.
+        public bool CarriesHorse => IsMount || AgentData.MountData != null;
 
         public CapturedMovement(
             CoopAgentInfo agentInfo,
@@ -449,6 +461,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
     private double syntheticReceiveQueueMilliseconds;
     private double syntheticReceiveApplyMilliseconds;
     private int syntheticReceiveSnapshots;
+    private bool distanceBandsEnabled = true;
 #endif
 
     public AgentMovementHandler(
@@ -457,15 +470,16 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         IMessageBroker messageBroker,
         INetworkAgentRegistry agentRegistry,
         IControllerIdProvider controllerIdProvider,
-        IAgentEquipmentApplier equipmentApplier,
         IMovementBatchSender movementBatchSender,
         IPuppetMountStateRepairer puppetMountStateRepairer,
         IAgentVisualActionAccessor visualActionAccessor,
         IMovementRateController movementRateController,
         IMovementPriorityScheduler movementPriorityScheduler,
+        IMovementDistanceBands distanceBands,
         IMissionContext missionContext,
         INavalDeckMovementProbe deckMovementProbe,
         ILocationNpcAuthorityState locationAuthorityState,
+        IOrderPresentationApplier orderPresentationApplier,
         IRelayNetwork relayNetwork = null)
     {
         if (movementRateController == null) throw new ArgumentNullException(nameof(movementRateController));
@@ -479,18 +493,19 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         this.messageBroker = messageBroker;
         this.agentRegistry = agentRegistry;
         this.controllerIdProvider = controllerIdProvider;
-        this.equipmentApplier = equipmentApplier;
         this.movementBatchSender = movementBatchSender;
         this.puppetMountStateRepairer = puppetMountStateRepairer;
         this.visualActionAccessor = visualActionAccessor;
         this.movementRateController = movementRateController;
         this.movementPriorityScheduler = movementPriorityScheduler;
+        this.distanceBands = distanceBands;
         compareCaptureKeys = (left, right) =>
             movementPriorityScheduler.Compare(captureKeys[left], captureKeys[right]);
         this.missionContext = missionContext;
         DeckMovementProbe = deckMovementProbe;
         this.locationAuthorityState = locationAuthorityState;
         this.relayNetwork = relayNetwork;
+        this.orderPresentationApplier = orderPresentationApplier;
         _interpolator = new AgentPositionInterpolator(agentRegistry, locationAuthorityState);
         // Server-mediated membership. A peer entering is the cue to clear any STALE party it left behind
         // on a missed disconnect (so its rejoin re-spawns clean); a leave/disconnect releases its party.
@@ -499,7 +514,6 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         this.messageBroker.Subscribe<MissionPeerDisconnected>(Handle_PeerDisconnected);
 
         this.packetManager.RegisterPacketHandler(this);
-        this.packetManager.RegisterPacketHandler(equipmentApplier);
 
         _mountMovementApplier = new MountMovementApplier(
             agentRegistry,
@@ -546,7 +560,6 @@ public partial class AgentMovementHandler : IAgentMovementHandler
 
         packetManager.RemovePacketHandler(this);
         packetManager.RemovePacketHandler(_mountMovementApplier);
-        packetManager.RemovePacketHandler(equipmentApplier);
         messageBroker.Unsubscribe<NetworkMissionPeerEntered>(Handle_PeerEntered);
         messageBroker.Unsubscribe<MissionPeerLeft>(Handle_PeerLeft);
         messageBroker.Unsubscribe<MissionPeerDisconnected>(Handle_PeerDisconnected);
@@ -580,6 +593,12 @@ public partial class AgentMovementHandler : IAgentMovementHandler
 
 #if DEBUG
     int IAgentMovementDebugControl.InitialConfiguredBulkHz => initialConfiguredBulkHz;
+
+    bool IAgentMovementDebugControl.DistanceBandsEnabled
+    {
+        get => distanceBandsEnabled;
+        set => distanceBandsEnabled = value;
+    }
 
     bool IAgentMovementDebugControl.SyntheticReceivePressureActive =>
         syntheticReceivePressureRemainingSeconds > 0f;
@@ -903,21 +922,6 @@ public partial class AgentMovementHandler : IAgentMovementHandler
             return traffic;
         }
 
-        // Sharing snapshot encodings only pays off when two or more recipients send this capture's agents.
-        int sendingRecipients = includeAuthoritativeAgents ? 0 : recipientIds.Count;
-        if (includeAuthoritativeAgents)
-        {
-            foreach (string recipientId in recipientIds)
-            {
-                if (!recipientMovementStates.TryGetValue(recipientId, out RecipientMovementState state) ||
-                    IsBulkIntervalElapsed(state, movementRateController.GetReceiverCapHz(recipientId), out _))
-                {
-                    sendingRecipients++;
-                }
-            }
-        }
-        movementBatchSender.SetCaptureRecipients(sendingRecipients);
-
         int recipientOffset = includeAuthoritativeAgents
             ? bulkRecipientSendOffset
             : priorityRecipientSendOffset;
@@ -1086,6 +1090,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         mountMovement.Clear();
 
         Agent recipientFocus = null;
+        float focusSpeed = 0f;
         if (movementRateController.TryGetReceiverFocusAgentId(
                 controllerId,
                 out Guid focusAgentId) &&
@@ -1095,6 +1100,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
             focusInfo.Agent.IsActive())
         {
             recipientFocus = focusInfo.Agent;
+            focusSpeed = recipientFocus.GetRealGlobalVelocity().AsVec2.Length;
         }
 
         if (captureKeys.Length < capturedMovements.Count)
@@ -1111,21 +1117,25 @@ public partial class AgentMovementHandler : IAgentMovementHandler
 
             Guid agentId = captured.AgentInfo.AgentId;
             if (WithholdSeatedMovement(controllerId, recipient, captured)) continue;
+            recipient.LastSentMovement.TryGetValue(agentId, out LastSentMovementState lastState);
             bool shouldSend = captured.IsMount
-                ? ShouldSendMovement(recipient, agentId, captured.MountData)
-                : ShouldSendMovement(recipient, agentId, captured.AgentData);
+                ? ShouldSendMovement(lastState, captured.MountData)
+                : ShouldSendMovement(lastState, captured.AgentData);
             if (!shouldSend) continue;
 
-            MarkMovementPending(recipient, agentId);
-            recipient.MovementPendingSince.TryGetValue(agentId, out float pendingSince);
-            float? lastSuccessfulSendTime = recipient.LastSentMovement.TryGetValue(
-                agentId,
-                out LastSentMovementState lastState)
-                    ? lastState.LastSentTime
-                    : (float?)null;
             float? distance = recipientFocus == null
                 ? (float?)null
                 : captured.AgentInfo.Agent.Position.Distance(recipientFocus.Position);
+            if (CanHoldForDistance(lastState, captured))
+            {
+                lastState.DistanceBand = distanceBands.Classify(distance, captured.Speed, focusSpeed, lastState.DistanceBand);
+                float secondsSinceLastSend = totalSimulationTime - lastState.LastSentTime;
+                if (distanceBands.IsHeld(lastState.DistanceBand, captured.CarriesHorse, secondsSinceLastSend)) continue;
+            }
+
+            MarkMovementPending(recipient, agentId);
+            recipient.MovementPendingSince.TryGetValue(agentId, out float pendingSince);
+            float? lastSuccessfulSendTime = lastState?.LastSentTime;
             captureKeys[index] = movementPriorityScheduler.CreateKey(
                 captured.IsPriority,
                 distance,
@@ -1186,6 +1196,8 @@ public partial class AgentMovementHandler : IAgentMovementHandler
             (agentId, data) =>
             {
                 RecordSentMovement(recipient, agentId, data);
+                // Skips the AI registry lookup until an inspect starts recording.
+                if (!DeckMovementProbe.IsRecording) return;
                 bool ai = data.DeckShip != Guid.Empty && agentRegistry.TryGetAgentInfo(agentId, out var info)
                     && info.Agent.Controller == AgentControllerType.AI;
                 DeckMovementProbe.Record(controllerId, agentId, data, ai, totalSimulationTime);
@@ -1230,11 +1242,10 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         (Stopwatch.GetTimestamp() - startedAt) * 1000d / Stopwatch.Frequency;
 
     private bool ShouldSendMovement(
-        RecipientMovementState recipient,
-        Guid agentId,
+        LastSentMovementState lastState,
         AgentData current)
     {
-        if (!recipient.LastSentMovement.TryGetValue(agentId, out var lastState))
+        if (lastState == null)
             return true;
 
         if (lastState.IsMount ||
@@ -1246,11 +1257,10 @@ public partial class AgentMovementHandler : IAgentMovementHandler
     }
 
     private bool ShouldSendMovement(
-        RecipientMovementState recipient,
-        Guid agentId,
+        LastSentMovementState lastState,
         AgentMountData current)
     {
-        if (!recipient.LastSentMovement.TryGetValue(agentId, out var lastState))
+        if (lastState == null)
             return true;
 
         if (!lastState.IsMount ||
@@ -1313,6 +1323,22 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         foreach (float pendingSince in recipient.MovementPendingSince.Values)
             maximumAge = Math.Max(maximumAge, totalSimulationTime - pendingSince);
         return maximumAge;
+    }
+
+    // Whether this change may wait for its distance band. A held change still differs from the last sent state, so it
+    // goes out on a later tick; the priority agent, first sends, mount/dismount changes and deck poses never wait.
+    private bool CanHoldForDistance(LastSentMovementState last, in CapturedMovement captured)
+    {
+#if DEBUG
+        if (!distanceBandsEnabled) return false;
+#endif
+        if (captured.IsPriority) return false;
+        if (!captured.IsMount && captured.AgentData.HasDeckPose) return false;
+        if (last == null || last.IsMount != captured.IsMount) return false;
+        if (captured.IsMount) return true;
+        bool wasMounted = last.AgentData.MountData != null;
+        bool isMounted = captured.AgentData.MountData != null;
+        return wasMounted == isMounted;
     }
 
     private bool IsHeartbeatDue(LastSentMovementState state)
@@ -1686,49 +1712,6 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         puppetMountStateRepairer.PreserveRiderlessPuppet(mount);
     }
 
-    private static void AddToBatch<T>(
-        Dictionary<string, MovementBatch<T>> compactBatches,
-        ref MovementBatch<T> legacyBatch,
-        CoopAgentInfo agentInfo,
-        T data,
-        bool isPriority = false)
-    {
-        MovementBatch<T> batch;
-        if (agentInfo.MovementId == 0)
-        {
-            batch = legacyBatch ??= new MovementBatch<T>(null, isPriority);
-        }
-        else if (!compactBatches.TryGetValue(agentInfo.MovementScopeId, out batch))
-        {
-            batch = new MovementBatch<T>(agentInfo.MovementScopeId, isPriority);
-            compactBatches[agentInfo.MovementScopeId] = batch;
-        }
-
-        batch.Add(agentInfo, data);
-    }
-
-    private static void AddToBatch<T>(
-        Dictionary<string, MovementBatch<T>> compactBatches,
-        ref MovementBatch<T> legacyBatch,
-        CoopAgentInfo agentInfo,
-        T data,
-        MovementPriorityKey priority,
-        bool isPriority = false)
-    {
-        MovementBatch<T> batch;
-        if (agentInfo.MovementId == 0)
-        {
-            batch = legacyBatch ??= new MovementBatch<T>(null, isPriority);
-        }
-        else if (!compactBatches.TryGetValue(agentInfo.MovementScopeId, out batch))
-        {
-            batch = new MovementBatch<T>(agentInfo.MovementScopeId, isPriority);
-            compactBatches[agentInfo.MovementScopeId] = batch;
-        }
-
-        batch.Add(agentInfo, data, priority);
-    }
-
     // Stamp every candidate fragment with the current capture sequence.
     private IPacket CreateMovementPacket(
         string identityScopeId,
@@ -1937,8 +1920,17 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                     continue;
                 }
 
+                // The owner's applied seat owns the puppet's pose until its release applies here, so a sample in between, sent
+                // before the seat or racing the release on this unordered channel, is dropped.
+                if (stationSeats?.IsAppliedSeat(agentInfo.AgentId) == true)
+                {
+                    RecordMovementSequence(agentInfo, snapshot.SampleSequence);
+                    seatedIgnored++;
+                    continue;
+                }
+
                 // The interpolator owns a deck pose and its rebased directions every tick.
-                if (data.DeckShipIndex != 0)
+                if (data.HasDeckPose)
                 {
                     RecordMovementSequence(agentInfo, snapshot.SampleSequence);
                     ApplyDeckMovement(agentInfo.AgentId, agent, data);
@@ -1957,6 +1949,8 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                     SyncMountState(agent, riderScope, data);
                 if (!ReferenceEquals(previousMount, agent.MountAgent))
                 {
+                    // Same-drain mount changes can complete a pending order gesture before the next poll.
+                    orderPresentationApplier.RetryOrderPresentation(agentInfo);
                     if (previousMount != null)
                         UpdateRemoteSyntheticMountTurn(previousMount, null);
                     if (agent.MountAgent != null)
@@ -2066,7 +2060,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                 riderIdentityScopeId,
                 data.MountData);
             if (horse == null) _dismountedHorses.TryGetValue(agent, out horse);
-            if (horse != null && horse.IsActive() && horse.RiderAgent == null)
+            if (horse.IsLive() && horse.RiderAgent == null)
                 agent.MountAgent = horse;
             _dismountedHorses.Remove(agent);
             if (!agent.HasMount)
@@ -2157,8 +2151,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                 rider,
                 out ResolvedMountIdentity cached) &&
             cached.Identity.Equals(identity) &&
-            cached.Mount != null &&
-            cached.Mount.IsActive())
+            cached.Mount.IsLive())
         {
             return cached.Mount;
         }
@@ -2260,9 +2253,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         });
     }
 
-    // Despawn and deregister every agent of the controller's party/parties, then drop the parties. A
-    // self id is ignored (our own party is managed locally). No-ops when nothing is registered, and is
-    // idempotent — so the mesh NetworkLeaveMission path and this server-mediated path can both fire.
+    // A fresh join can also trigger cleanup if the previous departure was missed.
     private void RemoveControllerParty(string controllerId, string reason)
     {
         if (string.IsNullOrEmpty(controllerId)) return;
@@ -2287,10 +2278,10 @@ public partial class AgentMovementHandler : IAgentMovementHandler
             // often arrives mid-teardown with Mission.Current already null.
             if (sceneActive)
             {
-                Agent agent = agentInfo.Agent;
                 GameThread.RunSafe(() =>
                 {
                     if (Mission.Current == null) return;
+                    Agent agent = agentInfo.Agent;
                     if (agent != null && agent.IsActive() && agent.Health > 0)
                     {
                         bool hideMount = agent.HasMount && agent.MountAgent != null && agent.MountAgent.IsActive();
@@ -2299,7 +2290,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                 });
             }
 
-            agentRegistry.RemoveAgent(agentInfo.Agent);
+            agentRegistry.RemoveAgent(agentInfo.AgentId);
             removedAgentCount++;
         }
         Logger.Information("[LocationSync] {reason} {ControllerId}: removed {AgentCount} agents (fadedOut={fadedOut})",

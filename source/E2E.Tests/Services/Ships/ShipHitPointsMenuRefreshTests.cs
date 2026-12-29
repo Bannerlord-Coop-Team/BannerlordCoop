@@ -1,13 +1,11 @@
-﻿using Common.Util;
-using E2E.Tests.Environment;
+﻿using E2E.Tests.Environment;
+using E2E.Tests.Util;
 using GameInterface.Services.Ships.Patches;
 using Moq;
-using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Naval;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.Core;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -60,14 +58,7 @@ public class ShipHitPointsMenuRefreshTests : IDisposable
             Assert.True(client.ObjectManager.TryGetObject(shipId, out Ship ship));
             Assert.True(client.ObjectManager.TryGetObject(partyId, out MobileParty party));
             ship._owner = party.Party;
-            Campaign.Current.MainParty = party;
-
-            var states = Game.Current.GameStateManager;
-            var map = states.CreateState<MapState>();
-            states._gameStates.Add(map);
-            map._menuContext = Game.Current.ObjectManager.CreateObject<MenuContext>();
-            map._menuContext.GameMenu = ObjectHelper.SkipConstructor<GameMenu>();
-            map._menuContext.Handler = handler;
+            MainPartyMenu.Open(party, handler);
 
             ShipHitPointsPatches.HitPointsSetterPostfix(ship);
         });

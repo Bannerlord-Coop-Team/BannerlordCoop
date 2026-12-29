@@ -1,4 +1,4 @@
-﻿using Common.LogicStates;
+﻿using GameInterface.Services.Players.Data;
 using System;
 
 namespace Coop.Core.Server.Connections;
@@ -6,7 +6,7 @@ namespace Coop.Core.Server.Connections;
 /// <summary>
 /// Represents the state of a single connection
 /// </summary>
-public interface IConnectionState : IState, IDisposable
+public interface IConnectionState : IDisposable
 {
     /// <summary>
     /// Whether this connection is loading game state.
@@ -19,9 +19,9 @@ public interface IConnectionState : IState, IDisposable
     void CreateCharacter();
 
     /// <summary>
-    /// New character info is being transferred to server
+    /// Sends the join save for <paramref name="acknowledgedPlayer"/>, the registration the peer was just told it plays
     /// </summary>
-    void TransferSave();
+    void TransferSave(Player acknowledgedPlayer);
 
     /// <summary>
     /// Player loading server data as a whole

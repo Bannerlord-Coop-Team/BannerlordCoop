@@ -52,9 +52,10 @@ public interface ITournamentGameInterface : IGameAbstraction
     bool TryApplyLockedPrize(TournamentSessionSnapshot snapshot);
     bool TrySimulateCurrentMatchUnbiased(
         TournamentSessionSnapshot snapshot,
-        long sequence,
-        out TournamentMatchResultData result);
+        TournamentSimulationInput input,
+        out string[] winnerTeamIds);
     bool TryGetBetQuote(TournamentSessionSnapshot snapshot, Hero hero, string slotId, out TournamentBetQuote quote);
+    bool TryGetMainHeroCharacterId(out string characterId);
 }
 
 public sealed partial class TournamentGameInterface : ITournamentGameInterface
@@ -66,6 +67,13 @@ public sealed partial class TournamentGameInterface : ITournamentGameInterface
     {
         this.objectManager = objectManager;
         this.playerManager = playerManager;
+    }
+
+    public bool TryGetMainHeroCharacterId(out string characterId)
+    {
+        characterId = null;
+        return Hero.MainHero?.CharacterObject is { } character &&
+            objectManager.TryGetId(character, out characterId);
     }
 
     public bool TryFreezeTournament(Town town, FightTournamentGame tournamentGame, out TournamentSessionSeed seed)
@@ -510,7 +518,10 @@ public sealed partial class TournamentGameInterface : ITournamentGameInterface
             TournamentParticipant scoreHolder = teams[i].Participants.FirstOrDefault();
             if (scoreHolder == null)
                 return false;
-            scoreHolder.AddScore(score - teams[i].Score);
+            // result scores count from zero after native TournamentMatch.Start, so reset the whole team before crediting the first member
+            foreach (TournamentParticipant participant in teams[i].Participants)
+                participant.ResetScore();
+            scoreHolder.AddScore(score);
         }
         return true;
     }

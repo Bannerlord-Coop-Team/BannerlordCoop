@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.RomanceFlow;
@@ -77,6 +77,10 @@ internal class RomanceDebugCommand
                 $"{CommandNamespace}.start|compatible|agree|marry|divorce <player_hero_id> <npc_hero_id>; " +
                 $"{CommandNamespace}.fail_practicalities <first_hero_id> <second_hero_id>. " +
                 "Only start, compatible, fail_practicalities, agree, marry, and divorce require the server console. " +
+#if DEBUG
+                $"On the client, run {CommandNamespace}.barter_open <proposed_to> <proposer> then {CommandNamespace}.barter_submit <gold>. " +
+                $"On either side, run {CommandNamespace}.barter_state <hero>. " +
+#endif
                 "Divorce does not restore pre-marriage clan or party changes.");
         }
     }

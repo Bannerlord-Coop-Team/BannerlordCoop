@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using GameInterface.Tests.Utils.Commands;
 using GameInterface;
 using Serilog;
@@ -28,6 +29,7 @@ public class CharacterFactionCoopCommandTests
         "HeroConversationDebugCommand",
         "HeroDebugCommand",
         "KingdomDebugCommand",
+        "MarriageBarterDebugCommands",
         "RomanceDebugCommand",
         "DeletePlayerCommand",
         "PlayerDebugCommands",
@@ -39,9 +41,9 @@ public class CharacterFactionCoopCommandTests
         Type[] commandTypes = GetCommandTypes();
 
 #if DEBUG
-        Assert.Equal(144, commandTypes.Length);
+        Assert.Equal(152, commandTypes.Length);
 #else
-        Assert.Equal(138, commandTypes.Length);
+        Assert.Equal(142, commandTypes.Length);
 #endif
         Assert.All(commandTypes, type =>
         {

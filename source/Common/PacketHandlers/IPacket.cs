@@ -15,15 +15,13 @@ namespace Common.PacketHandlers
         RequestUpdatePartyBehavior,
         FieldAutoSync,
         PropertyAutoSync,
-        SaveData,
-        SaveDataChunk,
+        SaveDataChunk = 12, // 11 was the unchunked save packet.
         Relay,
         AgentAction,
         MountMovement,
         AggregateMessage,
         CampaignTime,
-        AgentEquipment,
-        CompressedMovement,
+        CompressedMovement = 19, // 18 was the standalone agent equipment packet.
         Voice
     }
 

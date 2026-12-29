@@ -185,6 +185,23 @@ public class ModuleValidatorTests : IDisposable
         Assert.Equal("DLC is not supported. Please disable the following module(s): 'NavalDLC'.", error);
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Validate_AcceptsClient_WhetherEitherSideHasBirthAndDeathEnabled(bool serverHasIt, bool clientHasIt)
+    {
+        var serverModules = new List<ModuleInfo> { Native() };
+        var clientModules = new List<ModuleInfo> { Native() };
+        if (serverHasIt) serverModules.Add(BirthAndDeath());
+        if (clientHasIt) clientModules.Add(BirthAndDeath());
+
+        var result = new ModuleValidator().Validate(serverModules, clientModules, out var error);
+
+        Assert.True(result);
+        Assert.Null(error);
+    }
+
     // Turns War Sails on for this test and returns a validator that reads it.
     private static ModuleValidator NavalBuildValidator()
     {
@@ -194,6 +211,10 @@ public class ModuleValidatorTests : IDisposable
 
     private static ModuleInfo Native() =>
         new ModuleInfo { Id = "Native", IsOfficial = true, Version = new ApplicationVersion(ApplicationVersionType.Release, 1, 0, 0, 352) };
+
+    // Birth and Aging Options ships as OfficialOptional, so the module provider reports it as DLC.
+    private static ModuleInfo BirthAndDeath() =>
+        new ModuleInfo { Id = "BirthAndDeath", IsOfficial = true, IsDlc = true, Version = new ApplicationVersion(ApplicationVersionType.Release, 1, 0, 0, 352) };
 
     private static ModuleInfo NavalDlc() =>
         new ModuleInfo { Id = "NavalDLC", IsOfficial = true, IsDlc = true, Version = new ApplicationVersion(ApplicationVersionType.Release, 1, 0, 0, 352) };

@@ -1,10 +1,11 @@
-﻿using Common.Commands;
+﻿using Coop.Api.Commands;
 using Autofac;
 using Common;
 using Common.Logging;
 using Common.Messaging;
 using GameInterface.Services.Armies.Patches;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MobileParties.Data;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
@@ -1206,7 +1207,7 @@ public class SiegeDebugCommand
                 var menu = Campaign.Current?.CurrentMenuContext?.GameMenu;
                 var joinOption = menu?.MenuOptions.FirstOrDefault(option => option.IdString == "join_encounter_help_attackers");
                 if (PlayerEncounter.Current == null || PlayerEncounter.EncounterSettlement != settlement ||
-                    PlayerEncounter.EncounteredBattle != mapEvent || PartyBase.MainParty.MapEvent != null ||
+                    PlayerEncounter.Current.GetEncounteredBattleOrNull() != mapEvent || PartyBase.MainParty.MapEvent != null ||
                     menu?.StringId != "join_encounter" || joinOption == null ||
                     !menu.GetMenuOptionConditionsHold(Game.Current, Campaign.Current.CurrentMenuContext,
                         menu.MenuOptions.ToList().IndexOf(joinOption)) || !joinOption.IsEnabled)
@@ -1854,219 +1855,15 @@ public class SiegeDebugCommand
         }
     }
 
-    public sealed class PrepareLaddersOnlyCoopCommand : ICoopCommand
-    {
-        private readonly ICommandObjectResolver resolver;
-
-        // Takes the resolver that turns name or id arguments into game objects.
-        public PrepareLaddersOnlyCoopCommand(ICommandObjectResolver resolver)
-        {
-            this.resolver = resolver;
-        }
-
-        public string Prefix => "coop.debug.siege";
-
-        public string Name => "prepare_ladders_only";
-
-        public string Description => "Prepares ladders only for co-op debugging.";
-
-        public CoopCommandSide Side => CoopCommandSide.Server;
-
-        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
-        {
-            new ExpectedArgs("settlementId", "Settlement name or id; quote names with spaces."),
-        };
-
-        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
-        {
-
-            if (ModInformation.IsClient)
-            {
-                return Failed("This command can only be used by the server");
-            }
-
-            if (!resolver.TryResolveSettlement(args[0], out var settlement, out var settlementError))
-            {
-                return Failed(settlementError);
-            }
-
-            var siegeEvent = settlement.SiegeEvent;
-            var attackerEngines = siegeEvent?.BesiegerCamp?.SiegeEngines;
-            var defenderEngines = settlement.SiegeEngines;
-            if (siegeEvent == null || attackerEngines == null || defenderEngines == null)
-            {
-                return Failed($"{settlement.Name} is not under siege");
-            }
-
-            ClearSiegeEngines(attackerEngines);
-            ClearSiegeEngines(defenderEngines);
-            if (attackerEngines.DeployedSiegeEngines.Count > 0
-                || attackerEngines.ReservedSiegeEngines.Count > 0
-                || defenderEngines.DeployedSiegeEngines.Count > 0
-                || defenderEngines.ReservedSiegeEngines.Count > 0)
-            {
-                return Failed($"Failed to remove the campaign siege engines from {settlement.Name}");
-            }
-
-            var preparations = attackerEngines.SiegePreparations;
-            if (!preparations.IsConstructed)
-            {
-                preparations.SetProgress(1f);
-                siegeEvent.CreateSiegeObject(preparations, siegeEvent.GetSiegeEventSide(BattleSideEnum.Attacker));
-            }
-
-            return Succeeded($"Prepared a ladder-only assault at {settlement.Name} ({settlement.StringId}): " +
-                $"preparation={preparations.Progress:0.00} attackerEngines=0 defenderEngines=0");
-
-        }
-    }
-
-    private static void ClearSiegeEngines(SiegeEnginesContainer siegeEngines)
-    {
-        for (int i = siegeEngines.DeployedRangedSiegeEngines.Length - 1; i >= 0; i--)
-        {
-            if (siegeEngines.DeployedRangedSiegeEngines[i] != null)
-            {
-                siegeEngines.RemoveDeployedSiegeEngine(i, isRanged: true, moveToReserve: false);
-            }
-        }
-
-        for (int i = siegeEngines.DeployedMeleeSiegeEngines.Length - 1; i >= 0; i--)
-        {
-            if (siegeEngines.DeployedMeleeSiegeEngines[i] != null)
-            {
-                siegeEngines.RemoveDeployedSiegeEngine(i, isRanged: false, moveToReserve: false);
-            }
-        }
-
-        while (siegeEngines.ReservedSiegeEngines.Count > 0)
-        {
-            var siegeEngine = siegeEngines.ReservedSiegeEngines[0];
-            if (!siegeEngines.RemovedSiegeEngineFromReservedSiegeEngines(siegeEngine))
-            {
-                break;
-            }
-        }
-    }
-
-    public sealed class StageMachinesCoopCommand : ICoopCommand
-    {
-        private readonly ICommandObjectResolver resolver;
-
-        // Takes the resolver that turns name or id arguments into game objects.
-        public StageMachinesCoopCommand(ICommandObjectResolver resolver)
-        {
-            this.resolver = resolver;
-        }
-
-        public string Prefix => "coop.debug.siege";
-
-        public string Name => "stage_machines";
-
-        public string Description => "Stages machines for co-op debugging.";
-
-        public CoopCommandSide Side => CoopCommandSide.Server;
-
-        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
-        {
-            new ExpectedArgs("settlementId", "Settlement name or id; quote names with spaces."),
-#if DEBUG
-            new ExpectedArgs("profile", "Optional defender_interactables profile.", isRequired: false),
-#endif
-        };
-
-        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
-        {
-
-            if (ModInformation.IsClient)
-            {
-                return Failed("This command can only be used by the server");
-            }
-
-#if DEBUG
-            if (args.Count > 1 && args[1] != "defender_interactables")
-                return Failed("Unknown siege machine staging profile.");
-#endif
-            if (!ContainerProvider.TryResolve<ISiegeEventInterface>(out var siegeEventInterface))
-            {
-                return Failed("Unable to resolve siege fixture services");
-            }
-
-            if (!resolver.TryResolveSettlement(args[0], out var settlement, out var settlementError))
-            {
-                return Failed(settlementError);
-            }
-
-            var siegeEvent = settlement.SiegeEvent;
-            if (siegeEvent?.BesiegerCamp == null)
-            {
-                return Failed($"{settlement.Name} is not under siege");
-            }
-
-            var attacker = siegeEvent.GetSiegeEventSide(BattleSideEnum.Attacker);
-            if (!attacker.SiegeEngines.SiegePreparations.IsConstructed)
-            {
-                attacker.SiegeEngines.SiegePreparations.SetProgress(1f);
-                siegeEvent.CreateSiegeObject(attacker.SiegeEngines.SiegePreparations, attacker);
-            }
-
-            var machines = new List<(BattleSideEnum Side, SiegeEngineType Type, int Index)>
-            {
-                (Side: BattleSideEnum.Attacker, Type: DefaultSiegeEngineTypes.Ram, Index: 0),
-                (Side: BattleSideEnum.Attacker, Type: DefaultSiegeEngineTypes.Onager, Index: 0),
-                (Side: BattleSideEnum.Defender, Type: DefaultSiegeEngineTypes.Ballista, Index: 0),
-            };
-#if DEBUG
-            if (args.Count > 1)
-                machines.Add((BattleSideEnum.Defender, DefaultSiegeEngineTypes.Catapult, 1));
-#endif
-            var staged = new List<string>();
-            foreach (var machine in machines)
-            {
-                siegeEventInterface.DeploySiegeEngine(siegeEvent, machine.Side, machine.Type, machine.Index);
-                var side = siegeEvent.GetSiegeEventSide(machine.Side);
-                var slots = machine.Type.IsRanged
-                    ? side.SiegeEngines.DeployedRangedSiegeEngines
-                    : side.SiegeEngines.DeployedMeleeSiegeEngines;
-                var progress = machine.Index < slots.Length ? slots[machine.Index] : null;
-                if (progress?.SiegeEngine != machine.Type)
-                {
-                    return Failed($"Failed to stage {machine.Type.StringId} for {machine.Side}");
-                }
-
-                bool needsSiegeObject = !progress.IsConstructed
-                    || (machine.Type.IsRanged && progress.RangedSiegeEngine == null);
-                if (!progress.IsConstructed)
-                {
-                    progress.SetProgress(1f);
-                }
-                if (progress.IsBeingRedeployed)
-                {
-                    progress.SetRedeploymentProgress(1f);
-                }
-                if (needsSiegeObject)
-                {
-                    siegeEvent.CreateSiegeObject(progress, side);
-                }
-                if (!progress.IsActive)
-                {
-                    return Failed($"Failed to activate {machine.Type.StringId} for {machine.Side}");
-                }
-
-                staged.Add($"{machine.Side}:{machine.Type.StringId}[{machine.Index}]");
-            }
-
-            return Succeeded($"Staged {staged.Count} constructed siege engines at {settlement.Name}: {string.Join(", ", staged)}");
-
-        }
-    }
-
     /// <summary>
     /// Starts the wall assault for an existing AI-led siege. Server only; the resulting map event uses the
-    /// same authoritative action as campaign AI.
+    /// same authoritative action as campaign AI, and the leader's AI is held while the assault resolves.
     /// </summary>
     public sealed class StartAssaultCoopCommand : ICoopCommand
     {
+        // Long enough for the battle simulation to decide the assault
+        private const int AssaultAiHoldHours = 24;
+
         private readonly ICommandObjectResolver resolver;
 
         // Takes the resolver that turns name or id arguments into game objects.
@@ -2135,8 +1932,13 @@ public class SiegeDebugCommand
                 return Failed($"Failed to start an AI siege assault against {settlement.Name}");
             }
 
+            // A besieger placed by coop.debug.siege.start never picked the siege itself, so its next hourly AI think would pick
+            // something else and AiPartyThinkBehavior would end the assault and the siege without a result
+            attacker.Ai.DisableForHours(AssaultAiHoldHours);
+
             var mapEventId = objectManager.TryGetId(mapEvent, out string id) ? id : mapEvent.StringId;
-            return Succeeded($"Started AI siege assault by {attacker.Name} against {settlement.Name} (MapEvent {mapEventId})" +
+            return Succeeded($"Started AI siege assault by {attacker.Name} against {settlement.Name} (MapEvent {mapEventId}), " +
+                $"holding its AI for {AssaultAiHoldHours} hours" +
                 Environment.NewLine + "LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new
                 {
                     settlementId = settlement.StringId,

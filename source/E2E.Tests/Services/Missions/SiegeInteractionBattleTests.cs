@@ -1,11 +1,13 @@
 ﻿using Autofac;
 using Common;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
+using GameInterface.Tests.Utils;
 using GameInterface;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
@@ -20,6 +22,7 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.SiegeEvents.Patches;
 using HarmonyLib;
+using GameInterface.Services.SiegeEvents;
 using Moq;
 using Missions.Battles;
 using Missions.Messages;
@@ -274,8 +277,8 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 new[] { 1f, 1f, 1f },
                 Array.Empty<SiegeEngineState>(),
                 Array.Empty<SiegeEngineState>(),
-                initiatingPartyId: null,
                 settlementId: "e2e-siege-settlement",
+                woundedEntryPartyId: null,
                 isSallyOut: isSallyOut);
         });
     }
@@ -318,7 +321,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 instance.Call(() =>
                 {
                     Assert.True(instance.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out var mapEvent));
-                    mapEvent._mapEventType = MapEvent.BattleTypes.SiegeOutside;
+                    mapEvent.SetBattleType(MapEvent.BattleTypes.SiegeOutside);
                 });
             }
         }
@@ -391,7 +394,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             settlement.Town = ObjectHelper.SkipConstructor<Town>();
             settlement.Town.Buildings = new MBList<Building>();
             settlement.SiegeEvent = siegeEvent;
-            mapEvent.MapEventSettlement = settlement;
+            mapEvent.SetMapEventSettlement(settlement);
         }
 
         return engine;
@@ -419,9 +422,9 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         EnterBattle(participants[0], battle.MapEventId);
         EnterBattle(participants[1], battle.MapEventId);
         Server.SimulateMessage(participants[0].NetPeer,
-            new NetworkMissionEntered("attacker", battle.MapEventId));
+            new NetworkMissionEntered("attacker", battle.MapEventId, 0));
         Server.SimulateMessage(participants[1].NetPeer,
-            new NetworkMissionEntered("defender", battle.MapEventId));
+            new NetworkMissionEntered("defender", battle.MapEventId, 0));
         BattleState? finalizedState = null;
         Server.Call(() => Server.Resolve<IMessageBroker>().Subscribe<MapEventFinalized>(
             payload => finalizedState = payload.What.MapEvent.BattleState));
@@ -454,9 +457,9 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         EnterBattle(participants[0], battle.MapEventId);
         EnterBattle(participants[1], battle.MapEventId);
         Server.SimulateMessage(participants[0].NetPeer,
-            new NetworkMissionEntered("attacker", battle.MapEventId));
+            new NetworkMissionEntered("attacker", battle.MapEventId, 0));
         Server.SimulateMessage(participants[1].NetPeer,
-            new NetworkMissionEntered("defender", battle.MapEventId));
+            new NetworkMissionEntered("defender", battle.MapEventId, 0));
         BattleState? finalizedState = null;
         Server.Call(() => Server.Resolve<IMessageBroker>().Subscribe<MapEventFinalized>(
             payload => finalizedState = payload.What.MapEvent.BattleState));
@@ -582,7 +585,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             var missionSettlement = CreateSettlementWithCenterScenes();
             if (!client.ObjectManager.TryGetId(missionSettlement, out var missionSettlementId))
                 Assert.True(client.ObjectManager.AddNewObject(missionSettlement, out missionSettlementId));
-            mapEvent.MapEventSettlement = null;
+            mapEvent.SetMapEventSettlement(null);
             var attackerEngineState = new SiegeEngineState("e2e_attacker_engine", 1, 50f, 100f);
             var defenderEngineState = new SiegeEngineState("e2e_defender_engine", 2, 75f, 125f);
             var snapshot = new NetworkStartSiegeMission(
@@ -591,8 +594,8 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 new[] { 1f, 0.5f, 0.25f },
                 new[] { attackerEngineState },
                 new[] { defenderEngineState },
-                battle.AttackerPlayerPartyId,
-                settlementId: missionSettlementId,
+                missionSettlementId,
+                woundedEntryPartyId: battle.AttackerPlayerPartyId,
                 isSallyOut: isSiegeAmbush);
             Assert.Same(attackerEngineState, Assert.Single(snapshot.AttackerEngines));
             Assert.Same(defenderEngineState, Assert.Single(snapshot.DefenderEngines));
@@ -606,7 +609,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 client.Resolve<INetwork>(),
                 client.Resolve<IMapEventLogger>(),
                 client.Resolve<IBattleMissionInitializerResolver>(),
-                null!, Mock.Of<IBattleHostRetentionPolicy>());
+                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
 
             try
             {
@@ -617,8 +620,8 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                     new[] { 1f, 0.5f, 0.25f },
                     Array.Empty<SiegeEngineState>(),
                     Array.Empty<SiegeEngineState>(),
-                    battle.AttackerPlayerPartyId,
-                    settlementId: missionSettlementId,
+                    missionSettlementId,
+                    woundedEntryPartyId: battle.AttackerPlayerPartyId,
                     isSallyOut: isSiegeAmbush));
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
 
@@ -634,7 +637,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             {
                 Campaign.Current.MainParty = previousMainParty;
                 Campaign.Current.Models.MilitaryPowerModel = previousMilitaryPowerModel;
-                mapEvent.MapEventSettlement = previousSettlement;
+                mapEvent.SetMapEventSettlement(previousSettlement);
                 ContainerProvider.SetContainer(client.Container);
                 BattleSpawnGate.EndBattle();
             }
@@ -710,8 +713,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
 
             // Non-field Initialize branches require a complete live siege/port graph. Build the synced graph
             // through the safe field path, then stamp the interaction identity on every replica below.
-            mapEvent.Initialize(parties[0].Party, parties[1].Party, fieldComponent,
-                MapEvent.BattleTypes.FieldBattle);
+            mapEvent.Initialize(parties[0].Party, parties[1].Party, fieldComponent);
 
             if (includeAiParties)
             {
@@ -719,9 +721,10 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 parties[3].Party.MapEventSide = mapEvent.DefenderSide;
             }
 
-            mapEvent.Component = isSiegeAmbush
-                ? new SiegeAmbushEventComponent(mapEvent)
-                : null;
+            // The battle type comes from the component, which can't be null: an ambush
+            // gets its real component here, every other interaction type is stamped on each replica below.
+            if (isSiegeAmbush)
+                mapEvent.Component = new SiegeAmbushEventComponent(mapEvent);
 
             mapEvent.MapEventVisual = null;
             if (!Campaign.Current.MapEventManager.MapEvents.Contains(mapEvent))
@@ -739,7 +742,8 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
             instance.Call(() =>
             {
                 Assert.True(instance.ObjectManager.TryGetObject<MapEvent>(mapEventId!, out var mapEvent));
-                mapEvent._mapEventType = eventType;
+                if (!isSiegeAmbush)
+                    mapEvent.SetBattleType(eventType);
                 mapEvent.Position = new CampaignVec2(default, isOnLand: true);
             });
         }
@@ -824,7 +828,8 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         instance.Call(() =>
         {
             Assert.True(instance.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out var mapEvent));
-            Assert.Equal(eventType, mapEvent.EventType);
+            // An ambush is its own battle type, not an untyped event with an ambush component.
+            Assert.Equal(isSiegeAmbush ? MapEvent.BattleTypes.SiegeAmbush : eventType, mapEvent.EventType);
             Assert.Equal(isSiegeAmbush, mapEvent.IsSiegeAmbush);
             Assert.Equal(AttackerPlayerTroops + AttackerAiTroops, mapEvent.AttackerSide.TroopCount);
             Assert.Equal(DefenderPlayerTroops + DefenderAiTroops, mapEvent.DefenderSide.TroopCount);
@@ -877,7 +882,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 client.Resolve<INetwork>(),
                 client.Resolve<IMapEventLogger>(),
                 resolver,
-                null!, Mock.Of<IBattleHostRetentionPolicy>());
+                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
 
             try
             {
@@ -885,7 +890,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 broker.Publish(this, new NetworkStartAttackMission(
                     battle.MapEventId,
                     new MissionInitializerRecord(expectedScene) { RandomTerrainSeed = 1234 },
-                    battle.AttackerPlayerPartyId));
+                    battle.AttackerPlayerPartyId, woundedEntryPartyId: battle.AttackerPlayerPartyId));
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
                 GameThread.Instance.Update(TimeSpan.FromMilliseconds(16));
 
@@ -916,13 +921,12 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         {
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
-            var interactionType = mapEvent._mapEventType;
+            // The battle type comes from the component, which can't be null, so the
+            // join runs through a temporary field battle component instead of a null component.
             var interactionComponent = mapEvent.Component;
-            mapEvent._mapEventType = MapEvent.BattleTypes.FieldBattle;
-            mapEvent.Component = null;
+            mapEvent.SetBattleType(MapEvent.BattleTypes.FieldBattle);
             party.Party.MapEventSide = mapEvent.GetMapEventSide(side);
-            mapEvent._mapEventType = interactionType;
-            mapEvent.Component = interactionComponent;
+            mapEvent.RestoreComponent(interactionComponent);
             var mapEventParty = mapEvent.GetMapEventSide(side).Parties.Last(value => value.Party == party.Party);
             Assert.True(Server.ObjectManager.TryGetId(mapEventParty, out mapEventPartyId));
         }, MapEventDisabledMethods);

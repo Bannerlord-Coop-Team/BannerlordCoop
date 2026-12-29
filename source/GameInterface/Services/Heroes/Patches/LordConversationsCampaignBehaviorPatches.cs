@@ -6,6 +6,8 @@ using Helpers;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.SceneInformationPopupTypes;
+using TaleWorlds.Core;
 
 namespace GameInterface.Services.Heroes.Patches;
 
@@ -68,6 +70,23 @@ internal class LordConversationsCampaignBehaviorPatches
         return false;
     }
 
+    // "Forget It" takes the lord prisoner through TakePrisonerAction, which only the server may run, so route it
+    // like the capture answer. Executing still goes through HeroExecutionScenePatch.
+    [HarmonyPatch(nameof(LordConversationsCampaignBehavior.conversation_talk_lord_defeat_to_lord_capture_and_kill_on_consequence))]
+    [HarmonyPrefix]
+    public static bool ConversationTalkLordDefeatToLordCaptureAndKillOnConsequencePrefix()
+    {
+        Hero victim = Hero.OneToOneConversationHero;
+        MBInformationManager.ShowSceneNotification(HeroExecutionSceneNotificationData.CreateForPlayerExecutingHero(
+            victim,
+            null,
+            SceneNotificationData.RelevantContextType.Any,
+            showNegativeOption: true,
+            () => MessageBroker.Instance.Publish(null, new TakeLordPrisoner(Campaign.Current.MainParty.Party, victim))));
+
+        return false;
+    }
+
     [HarmonyPatch(nameof(LordConversationsCampaignBehavior.conversation_talk_lord_defeat_to_lord_release_on_consequence))]
     [HarmonyPrefix]
     public static bool ConversationTalkLordDefeatToLordReleaseOnConsequencePrefix()
@@ -76,30 +95,6 @@ internal class LordConversationsCampaignBehaviorPatches
 
         var message = new LordDefeatToRelease(Hero.MainHero, Hero.OneToOneConversationHero);
         MessageBroker.Instance.Publish(null, message);
-
-        return false;
-    }
-
-    [HarmonyPatch(nameof(LordConversationsCampaignBehavior.conversation_talk_lord_freed_to_lord_capture_on_consequence))]
-    [HarmonyPrefix]
-    public static bool ConversationTalkLordFreedToLordCaptureOnConsequencePrefix()
-    {
-        Campaign.Current.CurrentConversationContext = ConversationContext.Default;
-
-        var message = new TakeLordPrisoner(Campaign.Current.MainParty.Party, Hero.OneToOneConversationHero);
-        MessageBroker.Instance.Publish(null, message);
-        MarkFreedLordConversationHandled(Hero.OneToOneConversationHero);
-
-        return false;
-    }
-
-    [HarmonyPatch(nameof(LordConversationsCampaignBehavior.conversation_talk_lord_freed_to_lord_release_on_consequence))]
-    [HarmonyPrefix]
-    public static bool ConversationTalkLordFreedToLordReleaseOnConsequencePrefix()
-    {
-        var message = new LordFreedToRelease(Hero.MainHero, Hero.OneToOneConversationHero);
-        MessageBroker.Instance.Publish(null, message);
-        MarkFreedLordConversationHandled(Hero.OneToOneConversationHero);
 
         return false;
     }

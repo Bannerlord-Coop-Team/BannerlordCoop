@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.MapEvents;
 using Missions.Agents.Handlers;
 using Missions.Agents;
@@ -29,11 +29,11 @@ public interface IMissileHandler : IHandler
     void DrainPendingShots();
     bool IsReconstructionPending(Guid agentId, long shotSequence);
     bool TryGetLocalShot(int missileIndex, out Guid agentId, out long shotSequence);
-    void RecordImpactHint(Guid attackerAgentId, long shotSequence, Guid victimAgentId,
-        bool isMountFallback, Vec3 impactVelocity);
+    void RecordImpactHint(NetworkMissileImpactHint hint);
     Guid PrepareCollision(Mission.Missile missile, ref Mission.MissileCollisionReaction reaction);
     void ReportCollision(Guid worldItemId, Mission.Missile missile, Mission.MissileCollisionReaction reaction,
         MatrixFrame frame, Agent victim, bool shield, sbyte boneIndex, MissionObject parent);
+    void ForgetDeletedAgent(Agent agent);
 }
 
 /// <inheritdoc/>
@@ -63,6 +63,7 @@ public partial class MissileHandler : IMissileHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetworkAgentRegistry networkAgentRegistry;
     private readonly IMissileOrientationCodec orientationCodec;
+    private readonly IAgentVisualActionAccessor agentVisualActionAccessor;
     private readonly ConcurrentQueue<(NetworkAgentShoot Shot, int Attempts)> pendingShots = new();
     private readonly ConcurrentDictionary<(Guid AgentId, long ShotSequence), byte> pendingReconstructions = new();
     private readonly ConcurrentDictionary<(Guid AgentId, long ShotSequence), ImpactHint> impactHints = new();
@@ -89,12 +90,14 @@ public partial class MissileHandler : IMissileHandler
     public MissileHandler(IBattleNetwork network, IMessageBroker messageBroker,
         INetworkAgentRegistry networkAgentRegistry, IMissileOrientationCodec orientationCodec,
         IWeaponDropWorldItemSpawner worldItemSpawner, INetworkWorldItemRegistry worldItemRegistry,
-        IMissionObjectPath objectPath, INavalShipEngine shipEngine = null)
+        IMissionObjectPath objectPath, IAgentVisualActionAccessor agentVisualActionAccessor,
+        INavalShipEngine shipEngine = null)
     {
         this.network = network;
         this.messageBroker = messageBroker;
         this.networkAgentRegistry = networkAgentRegistry;
         this.orientationCodec = orientationCodec;
+        this.agentVisualActionAccessor = agentVisualActionAccessor;
         this.worldItemSpawner = worldItemSpawner;
         this.worldItemRegistry = worldItemRegistry;
         this.shipEngine = shipEngine;
@@ -102,8 +105,10 @@ public partial class MissileHandler : IMissileHandler
         messageBroker.Subscribe<AgentShoot>(AgentShootSend);
         messageBroker.Subscribe<NetworkAgentShoot>(AgentShootReceive);
         messageBroker.Subscribe<MissileItemDropped>(Handle_MissileItemDropped);
+        messageBroker.Subscribe<MissileItemSpawnedOnCorpse>(Handle_MissileItemSpawnedOnCorpse);
         messageBroker.Subscribe<MissileRemoved>(Handle_MissileRemoved);
         messageBroker.Subscribe<NetworkMissileOutcome>(ReceiveOutcome);
+        messageBroker.Subscribe<NetworkMissileImpactHint>(Handle_NetworkMissileImpactHint);
         messageBroker.Subscribe<MissilePhysicsSettled>(HandlePhysicsSettled);
     }
 
@@ -118,8 +123,10 @@ public partial class MissileHandler : IMissileHandler
         messageBroker.Unsubscribe<AgentShoot>(AgentShootSend);
         messageBroker.Unsubscribe<NetworkAgentShoot>(AgentShootReceive);
         messageBroker.Unsubscribe<MissileItemDropped>(Handle_MissileItemDropped);
+        messageBroker.Unsubscribe<MissileItemSpawnedOnCorpse>(Handle_MissileItemSpawnedOnCorpse);
         messageBroker.Unsubscribe<MissileRemoved>(Handle_MissileRemoved);
         messageBroker.Unsubscribe<NetworkMissileOutcome>(ReceiveOutcome);
+        messageBroker.Unsubscribe<NetworkMissileImpactHint>(Handle_NetworkMissileImpactHint);
         messageBroker.Unsubscribe<MissilePhysicsSettled>(HandlePhysicsSettled);
         pendingReconstructions.Clear();
         impactHints.Clear();
@@ -130,6 +137,7 @@ public partial class MissileHandler : IMissileHandler
         completedOutcomeOrder.Clear();
         pendingOutcomes.Clear();
         bouncingItems.Clear();
+        bodyMissileItemIds.Clear();
         missingSceneParentIds.Clear();
         while (pendingShots.TryDequeue(out _)) { }
     }
@@ -198,7 +206,7 @@ public partial class MissileHandler : IMissileHandler
     public void DrainPendingShots()
     {
         if (replayOutcomes.Count > 0 || pendingOutcomes.Count > 0 || bouncingItems.Count > 0)
-            GameThread.RunSafe(() => PruneOutcomes(DateTime.UtcNow));
+            PruneOutcomes(DateTime.UtcNow);
         int count = pendingShots.Count;
         for (int i = 0; i < count && pendingShots.TryDequeue(out var pending); i++)
         {
@@ -277,6 +285,34 @@ public partial class MissileHandler : IMissileHandler
             CreateMissileItemId(shot.AgentId, shot.ShotSequence)));
     }
 
+    // [Game thread] Each client turns its own copy of a thrown weapon stuck in a body into a pickable item when the
+    // victim becomes a corpse, so the copies take the shot's id the same way a missile stuck in the ground does.
+    private void Handle_MissileItemSpawnedOnCorpse(MessagePayload<MissileItemSpawnedOnCorpse> payload)
+    {
+        MissileItemSpawnedOnCorpse spawned = payload.What;
+        if (disposed || !bodyMissileItemIds.TryGetValue(spawned.Agent, out var itemIds)
+            || !itemIds.TryGetValue(spawned.AttachedWeaponIndex, out Guid worldItemId)) return;
+
+        itemIds.Remove(spawned.AttachedWeaponIndex);
+        messageBroker.Publish(this, new MissileItemIdentified(spawned.Item, worldItemId));
+    }
+
+    // Vanilla's OnAgentAddedAsCorpse spawns only attachments that can be picked up from a corpse (never arrows or
+    // bolts), so only those need the shot's id.
+    private void RecordBodyMissile(Agent victim, Guid worldItemId)
+    {
+        int index = victim.GetAttachedWeaponsCount() - 1;
+        if (!victim.GetAttachedWeapon(index).Item.ItemFlags.HasAnyFlag(ItemFlags.CanBePickedUpFromCorpse)) return;
+
+        if (!bodyMissileItemIds.TryGetValue(victim, out var itemIds))
+            bodyMissileItemIds[victim] = itemIds = new Dictionary<int, Guid>();
+        itemIds[index] = worldItemId;
+    }
+
+    // [Game thread] Releases the ids kept for a deleted agent, including ones a late outcome added after its corpse
+    // spawn and ones for an agent that never became a corpse. Not on deregistration, which comes before the corpse spawn.
+    public void ForgetDeletedAgent(Agent agent) => bodyMissileItemIds.Remove(agent);
+
     // [Game thread] The engine removed a missile. Hits, vanished misses and drops all end here, so whatever is
     // still kept for this index belongs to a missile that no longer exists and must not outlive it.
     private void Handle_MissileRemoved(MessagePayload<MissileRemoved> payload)
@@ -300,17 +336,19 @@ public partial class MissileHandler : IMissileHandler
             return new Guid(md5.ComputeHash(input));
     }
 
-    public void RecordImpactHint(Guid attackerAgentId, long shotSequence, Guid victimAgentId,
-        bool isMountFallback, Vec3 impactVelocity)
+    private void Handle_NetworkMissileImpactHint(MessagePayload<NetworkMissileImpactHint> payload) =>
+        RecordImpactHint(payload.What);
+
+    public void RecordImpactHint(NetworkMissileImpactHint hint)
     {
-        var key = (attackerAgentId, shotSequence);
-        if (disposed || attackerAgentId == Guid.Empty || shotSequence == 0
+        var key = (hint.AttackerAgentId, hint.MissileShotSequence);
+        if (disposed || hint.AttackerAgentId == Guid.Empty || hint.MissileShotSequence == 0
             || !pendingReconstructions.ContainsKey(key))
         {
             return;
         }
 
-        impactHints.TryAdd(key, new ImpactHint(victimAgentId, isMountFallback, impactVelocity));
+        impactHints.TryAdd(key, new ImpactHint(hint.VictimAgentId, hint.IsMount, hint.ImpactVelocity));
         if (!pendingReconstructions.ContainsKey(key))
             impactHints.TryRemove(key, out _);
     }

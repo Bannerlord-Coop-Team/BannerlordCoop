@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.GameDebug.Messages;
 using Missions.Messages;
 using Missions.Services.Network;
@@ -10,6 +10,7 @@ using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.Localization;
 
 namespace Missions.Battles;
 
@@ -308,25 +309,29 @@ public class BattleShipCaptureReplicator : IBattleShipCaptureReplicator
         followsHost && promoted && sincePromotion < PromotionSettleSeconds;
 
     // Vanilla has no failed capture, so the player gets one line naming why.
-    private void TellPlayer(ShipCaptureRefusal reason) =>
-        messageBroker.Publish(this, new SendInformationMessage("The ship could not be captured: " + DescribeReason(reason) + "."));
+    private void TellPlayer(ShipCaptureRefusal reason)
+    {
+        var captureFailed = new TextObject("{=str_coop_battle_ship_capture_failed}The ship could not be captured: {REASON}.")
+            .SetTextVariable("REASON", DescribeReason(reason));
+        messageBroker.Publish(this, new ShowLocalizedInformation(captureFailed));
+    }
 
     /// <summary>The player-facing words for a capture refusal.</summary>
-    internal static string DescribeReason(ShipCaptureRefusal reason)
+    internal static TextObject DescribeReason(ShipCaptureRefusal reason)
     {
-        switch (reason)
+        return reason switch
         {
-            case ShipCaptureRefusal.NotVacant: return "its crew still holds it";
-            case ShipCaptureRefusal.Busy: return "it is changing hands, try again";
-            case ShipCaptureRefusal.AlreadyCaptured: return "someone captured it first";
-            case ShipCaptureRefusal.NotEnemy: return "it is not an enemy ship";
-            case ShipCaptureRefusal.CannotBeTakenOver: return "it can't be taken over";
-            case ShipCaptureRefusal.CaptorHullInvalid: return "your own ship can't take it";
-            case ShipCaptureRefusal.NoAnswer: return "nobody answered, try again";
-            case ShipCaptureRefusal.SwapUnavailable: return "the ships can't change hands here";
-            case ShipCaptureRefusal.NotAuthority: return "it changed hands, try again";
-            default: return "you are not in the battle";
-        }
+            ShipCaptureRefusal.NotVacant => new TextObject("{=str_coop_battle_ship_capture_not_vacant}its crew still holds it"),
+            ShipCaptureRefusal.Busy => new TextObject("{=str_coop_battle_ship_capture_busy}it is changing hands, try again"),
+            ShipCaptureRefusal.AlreadyCaptured => new TextObject("{=str_coop_battle_ship_capture_already_captured}someone captured it first"),
+            ShipCaptureRefusal.NotEnemy => new TextObject("{=str_coop_battle_ship_capture_not_enemy}it is not an enemy ship"),
+            ShipCaptureRefusal.CannotBeTakenOver => new TextObject("{=str_coop_battle_ship_capture_cannot_be_taken}it can't be taken over"),
+            ShipCaptureRefusal.CaptorHullInvalid => new TextObject("{=str_coop_battle_ship_capture_captor_hull_invalid}your own ship can't take it"),
+            ShipCaptureRefusal.NoAnswer => new TextObject("{=str_coop_battle_ship_capture_no_answer}nobody answered, try again"),
+            ShipCaptureRefusal.SwapUnavailable => new TextObject("{=str_coop_battle_ship_capture_swap_unavailable}the ships can't change hands here"),
+            ShipCaptureRefusal.NotAuthority => new TextObject("{=str_coop_battle_ship_capture_not_authority}it changed hands, try again"),
+            _ => new TextObject("{=str_coop_battle_ship_capture_not_in_battle}you are not in the battle")
+        };
     }
 
     // Whether this client simulates the hull now.

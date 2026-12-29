@@ -1,6 +1,6 @@
 ﻿#if DEBUG
 using System;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common;
 using Coop.Core.Client;
 using Coop.Core.Client.States;
@@ -62,7 +62,7 @@ public static class JoinDebugCommands
                     return Failed("Failed to get connection collection");
                 }
 
-                string connectionState = string.Join(" | ", connections.Select(connection =>
+                string connectionState = string.Join(" | ", connections.GetSnapshot().Select(connection =>
                 {
                     string state = connection.State?.GetType().Name ?? "none";
                     string details = connection.State is ServerLoadingState loading
@@ -358,6 +358,35 @@ public static class JoinDebugCommands
 
             clientLogic.Disconnect();
             return Succeeded("Client session is returning to the main menu.");
+        }
+    }
+
+    /// <summary>Simulates the campaign connection loss of a crashed client while leaving its mission open.</summary>
+    public sealed class DropTransportCoopCommand : ICoopCommand
+    {
+        private readonly IClientTransportDrop transportDrop;
+
+        public DropTransportCoopCommand(IClientTransportDrop transportDrop)
+        {
+            this.transportDrop = transportDrop;
+        }
+
+        public string Prefix => "coop.debug.connection";
+
+        public string Name => "drop_transport";
+
+        public string Description => "Drops the client transport while leaving the current mission open.";
+
+        public CoopCommandSide Side => CoopCommandSide.Client;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = Array.Empty<IExpectedArgs>();
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (!transportDrop.TryRequestTransportDrop())
+                return Failed("There is no active client connection to drop, or a drop is already pending.");
+
+            return Succeeded("Client transport drop requested.");
         }
     }
 

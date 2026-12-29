@@ -19,7 +19,7 @@ using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.LesserNobleRevolt;
 using GameInterface.Services.Issues.Quests.LesserNobleRevolt.Patches;
 using GameInterface.Registry.Messages;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using System;
 using System.Linq;
 using System.Reflection;
@@ -209,7 +209,7 @@ public sealed class LesserNobleRevoltTests : IDisposable
             Assert.True(server.ObjectManager.TryGetObject<MobileParty>(defenderPartyId, out var defender));
             var mapEvent = GameObjectCreator.CreateInitializedObject<MapEvent>();
             mapEvent.MapEventVisual = ObjectHelper.SkipConstructor<GauntletMapEventVisual>();
-            mapEvent.Initialize(attacker.Party, defender.Party, new FieldBattleEventComponent(mapEvent), MapEvent.BattleTypes.FieldBattle);
+            mapEvent.Initialize(attacker.Party, defender.Party, new FieldBattleEventComponent(mapEvent));
             mapEvent.MapEventVisual = null;
             if (!Campaign.Current.MapEventManager.MapEvents.Contains(mapEvent))
             {
@@ -359,11 +359,8 @@ public sealed class LesserNobleRevoltTests : IDisposable
                 owner.Call(() => ownerQuest.QuestFailedAfterTalkingWithLesserNobleParty());
                 break;
             case RevoltEnding.TimedOut:
-                owner.Call(() =>
-                {
-                    ownerQuest.QuestDueTime = new CampaignTime(CampaignTime.Now.NumTicks - 1);
-                    Campaign.Current.QuestManager.HourlyTick();
-                });
+                QuestScenario.ExpireQuest(server, owner, giverId);
+                owner.Call(() => Campaign.Current.QuestManager.HourlyTick());
                 break;
             case RevoltEnding.CanceledByWar:
                 // What OnClanChangedKingdom and QuestHelper.CheckWarDeclarationAndFailOrCancelTheQuest call when the realms go to war.
@@ -770,11 +767,8 @@ public sealed class LesserNobleRevoltTests : IDisposable
             Campaign.Current.QuestManager.HourlyTick();
         });
         Assert.Empty(server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        owner.Call(() =>
-        {
-            ownerQuest.QuestDueTime = new CampaignTime(CampaignTime.Now.NumTicks - 1);
-            Campaign.Current.QuestManager.HourlyTick();
-        });
+        QuestScenario.ExpireQuest(server, owner, giverId);
+        owner.Call(() => Campaign.Current.QuestManager.HourlyTick());
         owner.Call(() => Campaign.Current.QuestManager.HourlyTick());
         Assert.Equal(IssueOutcome.QuestTimeOut, Assert.Single(owner.NetworkSentMessages.GetMessages<RequestQuestOutcome>()).Outcome);
         Assert.Equal(1, traits.CountFor(server));

@@ -3,7 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using GameInterface.Services.Hideouts.Handlers;
 using GameInterface.Services.Hideouts.Messages;
-using GameInterface.Services.MapEvents.Initialization;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using HarmonyLib;
@@ -83,7 +83,7 @@ internal class HideoutCampaignBehaviorPatch
         campaignGameStarter.AddGameMenu(JoinMenu,
             "{=coop_hideout_started}{COOP_HIDEOUT_HERO} has started the hideout attack.", InitCoopMenu);
         foreach (var menu in new[] { "hideout_place", "hideout_after_wait", "join_encounter", JoinMenu })
-            campaignGameStarter.AddGameMenuOption(menu, "coop_join_hideout", "Join hideout attack",
+            campaignGameStarter.AddGameMenuOption(menu, "coop_join_hideout", "{=str_coop_hideout_join_attack}Join hideout attack",
                 CanJoinHideout, JoinHideout);
         foreach (var menu in new[] { WaitingMenu, JoinMenu })
             campaignGameStarter.AddGameMenuOption(menu, "leave", "{=3sRdGQou}Leave", args =>
@@ -116,7 +116,7 @@ internal class HideoutCampaignBehaviorPatch
         var encounter = PlayerEncounter.Current;
         if (encounter?._mapEvent?.IsHideoutBattle == true &&
             (encounter._mapEvent.BattleState != BattleState.None ||
-             MapEventInitializationBarrier.IsBattleResultEncounter(encounter))) return;
+             encounter.IsBattleResultEncounter())) return;
         var current = context.GameMenu?.StringId;
         if (current != "hideout_place" && current != "hideout_after_wait" && current != "hideout_wait" &&
             current != WaitingMenu && current != JoinMenu) return;
@@ -145,24 +145,17 @@ internal class HideoutCampaignBehaviorPatch
 
     private static bool CanJoinHideout(MenuCallbackArgs args)
     {
-        var battle = Settlement.CurrentSettlement?.Party.MapEvent ?? PlayerEncounter.EncounteredBattle;
+        var battle = Settlement.CurrentSettlement?.Party.MapEvent ?? PlayerEncounter.Current.GetEncounteredBattleOrNull();
         args.optionLeaveType = GameMenuOption.LeaveType.Mission;
         args.IsEnabled = Hero.MainHero?.IsWounded == false;
         return battle?.EventType == MapEvent.BattleTypes.Hideout && !battle.IsFinalized &&
-            battle.BattleState == BattleState.None && (battle.Component as HideoutEventComponent)?.IsSendTroops != true;
+            battle.BattleState == BattleState.None && !battle.IsSendTroopsHideout();
     }
 
     private static void JoinHideout(MenuCallbackArgs args)
     {
         if (ContainerProvider.TryResolve<HideoutRaidHandler>(out var coordinator))
             coordinator.OpenTroopSelection(args, isDirectAssault: true);
-    }
-
-    [HarmonyPatch("hideout_send_troops_result_failure_on_init")]
-    [HarmonyPrefix]
-    private static void HideoutSendTroopsResultFailureOnInit()
-    {
-        PublishConsequence(HideoutCampaignConsequence.SetAttackCooldown);
     }
 
     [HarmonyPatch("game_menu_hideout_place_on_init")]
@@ -175,19 +168,12 @@ internal class HideoutCampaignBehaviorPatch
 
         // The server already cleared the hideout; native init would enter it again before showing loot.
         if (ModInformation.IsClient && encounter._mapEvent?.IsHideoutBattle == true &&
-            MapEventInitializationBarrier.IsBattleResultEncounter(encounter)) return false;
+            encounter.IsBattleResultEncounter()) return false;
 
         var battle = PlayerEncounter.Battle;
         if (battle != null && battle.WinningSide == encounter.PlayerSide)
             PublishConsequence(HideoutCampaignConsequence.GrantClearRewards);
         return true;
-    }
-
-    [HarmonyPatch("hideout_send_troops_result_success_consequence")]
-    [HarmonyPrefix]
-    private static void HideoutSendTroopsResultSuccessConsequence()
-    {
-        PublishConsequence(HideoutCampaignConsequence.GrantClearRewards);
     }
 
     // Use coop re-implementation in handler that doesn't use Hero.MainHero
@@ -204,7 +190,7 @@ internal class HideoutCampaignBehaviorPatch
             return false;
         }
 
-        if (settlement.IsHideout && settlement.Hideout.IsInfested && !settlement.Hideout.IsSpotted)
+        if (settlement.IsHideout && settlement.Hideout.IsInfested && !settlement.IsVisible)
         {
             float hideoutSpottingDistance = Campaign.Current.Models.MapVisibilityModel.GetHideoutSpottingDistance();
 
@@ -220,9 +206,8 @@ internal class HideoutCampaignBehaviorPatch
                 {
                     float num = mobileParty.Position.DistanceSquared(settlement.Position);
                     float num2 = 1f - num / (hideoutSpottingDistance * hideoutSpottingDistance);
-                    if (num2 > 0f && settlement.Parties.Count > 0 && MBRandom.RandomFloat < num2 && !settlement.Hideout.IsSpotted)
+                    if (num2 > 0f && settlement.Parties.Count > 0 && MBRandom.RandomFloat < num2 && !settlement.IsVisible)
                     {
-                        settlement.Hideout.IsSpotted = true;
                         settlement.IsVisible = true;
                         CampaignEventDispatcher.Instance.OnHideoutSpotted(mobileParty.Party, settlement.Party);
                         break;
@@ -233,7 +218,7 @@ internal class HideoutCampaignBehaviorPatch
         return false;
     }
 
-    private static void PublishConsequence(HideoutCampaignConsequence consequence, Settlement settlement = null)
+    internal static void PublishConsequence(HideoutCampaignConsequence consequence, Settlement settlement = null)
     {
         if (!ModInformation.IsClient)
             return;
@@ -265,25 +250,4 @@ internal static class HideoutStartOptionsPatch
     }
 
     private static bool Prefix(ref bool __result) => HideoutCampaignBehaviorPatch.HideStartOptionsWhileWaiting(ref __result);
-}
-
-[HarmonyPatch]
-internal class HideoutJoinEncounterOptionsPatch
-{
-    private static IEnumerable<MethodBase> TargetMethods()
-    {
-        yield return AccessTools.Method(typeof(EncounterGameMenuBehavior), "game_menu_join_encounter_help_attackers_on_condition");
-        yield return AccessTools.Method(typeof(EncounterGameMenuBehavior), "game_menu_join_encounter_help_defenders_on_condition");
-    }
-
-    [HarmonyPrefix]
-    private static bool Prefix(ref bool __result)
-    {
-        if (ModInformation.IsServer || PlayerEncounter.EncounteredBattle?.IsHideoutBattle != true)
-            return true;
-
-        // Hideouts join through the shared troop selection.
-        __result = false;
-        return false;
-    }
 }

@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using Common.Util;
 using GameInterface.Services.MapEvents;
 using HarmonyLib;

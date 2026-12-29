@@ -1,6 +1,6 @@
 ﻿using System;
 using System.Linq;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment.Extensions;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
@@ -198,6 +198,22 @@ public sealed class NavalDeckMovementTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void FastDeckPuppet_KeepsItsTargetFrame()
+    {
+        using var fixture = new MissionEngineFixture();
+        WithReceiver(fixture, receiver =>
+        {
+            AgentData data = receiver.Data(false, Vec3.Zero);
+            OnDeck(ref data, receiver.HullId, Local, 5f);
+
+            receiver.Receive(data);
+            receiver.Tick();
+
+            Assert.Equal(AgentMovementLockedState.FrameLocked, receiver.Mirror.MovementLockedState);
+        });
+    }
+
+    [Fact]
     public void OrdinaryWorldPacket_KeepsWorldTargetWithoutNavalConfiguration()
     {
         using var fixture = new MissionEngineFixture();
@@ -331,6 +347,33 @@ public sealed class NavalDeckMovementTests : MissionTestEnvironment
             Assert.Equal(1, whileStill);
             Assert.Equal(2, network.NetworkSentPackets.GetPackets<MovementPacket>().Count());
             Assert.Equal(3, (long)JObject.FromObject(handler.InspectShipDecks())["stamped"]!);
+        });
+    }
+
+    // The owner's walking sample, sent before it seated its crew member, arrives after the seat, as movement and station uses
+    // travel on separate channels. The puppet stays with its station instead of walking or teleporting to the stale pose.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WalkingSampleArrivingAfterTheOwnersSeat_DoesNotMoveTheSeatedPuppet(bool onDeck)
+    {
+        using var fixture = new MissionEngineFixture();
+        WithReceiver(fixture, receiver =>
+        {
+            bool seated = false;
+            receiver.Handler.ConfigureStationSeats(new FakeShipStationSeats { IsApplied = id => seated && id == receiver.Id });
+            var walkingFrom = receiver.Hull.TransformToParent(Local);
+            receiver.Receive(receiver.Data(onDeck, walkingFrom));
+            Assert.True(receiver.HasTarget);
+
+            // The seat applies as the station replicator applies it: seated, with the buffered pose dropped.
+            seated = true;
+            receiver.Handler.ForgetMovementTarget(receiver.Puppet);
+            receiver.Receive(receiver.Data(onDeck, walkingFrom + new Vec3(20f, 0f, -5f)));
+            receiver.Tick();
+
+            Assert.False(receiver.HasTarget);
+            Assert.Equal(0, receiver.Mirror.TeleportToPositionCalls);
         });
     }
 

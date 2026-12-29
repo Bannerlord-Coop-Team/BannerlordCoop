@@ -6,5 +6,4 @@ internal enum GangLeaderNeedsToOffloadStolenGoodsBranch : byte
     SuccessByGivingGoodsBack = 2,
     BetrayalByKeepingGoods = 3,
     BetrayalByGivingGoodsBack = 4,
-    FailByLosingHideoutBattle = 5,
 }

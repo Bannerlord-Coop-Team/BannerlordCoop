@@ -2,6 +2,7 @@
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.Villages.Data;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -12,8 +13,13 @@ public interface IVillageHostileActionInterface : IGameAbstraction
 {
     void RequestHostileAction(VillageHostileAction action);
     void BeginHostileActionPresentation(VillageHostileAction action);
+
     bool CanStartHostileAction(MobileParty mobileParty, Settlement settlement, VillageHostileAction action, out VillageHostileActionDeniedReason reason);
     void ApplyHostileAction(MobileParty mobileParty, Settlement settlement, VillageHostileAction action);
+    bool WillVillageResist(MobileParty mobileParty, Settlement settlement);
+    void ApplyUnresistedForceAction(MobileParty mobileParty, Settlement settlement, VillageHostileAction action);
+    void ReturnToVillageMenu();
+    ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(MapEvent mapEvent, PartyBase requesterParty);
     void ResolveRaidDefenders(MapEvent mapEvent);
     void ApplyForceActionOutcome(MapEvent mapEvent, VillageHostileAction action);
     void ApproveMapEventStart(PartyBase attacker, Settlement settlement, VillageHostileAction action);
@@ -34,5 +40,9 @@ public interface IVillageHostileActionInterface : IGameAbstraction
     bool HasPendingForceTransferForParty(string partyId);
     void GrantForceTransferPool(MobileParty attacker, ForceTransferPoolData pool);
     bool IsForceTransferPoolValid(ForceTransferPoolData pool);
-    void OpenForceTransferLootScreen(ForceTransferPoolData pool);
+    /// <summary>
+    /// [Client, game thread] Opens immediately. Use <see cref="IClientDeferredForceTransferScreenTracker"/>
+    /// to wait for the current mission to end.
+    /// </summary>
+    void OpenForceTransferLootScreenNow(ForceTransferPoolData pool);
 }

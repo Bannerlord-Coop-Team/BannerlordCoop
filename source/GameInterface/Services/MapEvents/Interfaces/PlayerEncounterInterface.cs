@@ -1,12 +1,16 @@
 ﻿using Common;
 using Common.Logging;
 using GameInterface.Services.Heroes.Extensions;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.SiegeEvents.Interfaces;
 using Serilog;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.Conversation;
 using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.MapEvents.Interfaces;
@@ -24,6 +28,9 @@ public interface IPlayerEncounterInterface : IGameAbstraction
     /// false with the reason when no such conversation is open.
     /// </summary>
     public bool TryCompleteEncounterMeeting(out string failure);
+
+    /// <summary>[Game thread] Opens the owner's encounter meeting for a replicated map event.</summary>
+    public void OpenEncounterMeeting(MapEvent battle, PartyBase otherParty);
 }
 
 /// <summary>Runs vanilla <see cref="PlayerEncounter"/> steps on this machine for the co-op encounter flow.</summary>
@@ -35,10 +42,6 @@ public class PlayerEncounterInterface : IPlayerEncounterInterface
     private const string EncounterMeetingMenuId = "encounter_meeting";
 
     private readonly ISiegeEventInterface siegeEventInterface;
-
-    public PlayerEncounterInterface() : this(null)
-    {
-    }
 
     public PlayerEncounterInterface(ISiegeEventInterface siegeEventInterface)
     {
@@ -147,6 +150,27 @@ public class PlayerEncounterInterface : IPlayerEncounterInterface
         return true;
     }
 
+    public void OpenEncounterMeeting(MapEvent battle, PartyBase otherParty)
+    {
+        if (battle == null || battle.IsFinalized || MobileParty.MainParty.MapEvent != battle)
+        {
+            Logger.Warning("Cannot open encounter meeting for {party}: map event {battle} is missing, finalized or no longer contains the player party",
+                otherParty, battle);
+            return;
+        }
+
+        using (new Common.Util.AllowedThread())
+        {
+            PlayerEncounterExtensions.ReplaceEncounterFor(battle);
+            PlayerEncounter.Init();
+            var leader = ConversationHelper.GetConversationCharacterPartyLeader(otherParty);
+            var player = new ConversationCharacterData(CharacterObject.PlayerCharacter, PartyBase.MainParty, noHorse: true);
+            var other = new ConversationCharacterData(leader, otherParty, noHorse: true);
+            GameMenu.ActivateGameMenu(EncounterMeetingMenuId);
+            CampaignMapConversation.OpenConversation(player, other);
+        }
+    }
+
     internal static bool ShouldReleaseWithoutConversation(Hero hero, Clan localPlayerClan)
     {
         if (hero == null) return false;
@@ -160,7 +184,6 @@ public class PlayerEncounterInterface : IPlayerEncounterInterface
 
     private void EndPlayerEncounter(PlayerEncounter playerEncounter)
     {
-        //playerEncounter.DoEnd(); // Default implementation's function. Might have some logic we need later
         playerEncounter._stateHandled = true;
 
         // a won siege's leader gets the aftermath choice and an army member the leader's pick, like vanilla DoEnd

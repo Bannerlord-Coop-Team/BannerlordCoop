@@ -1,6 +1,6 @@
 ﻿using Common;
 using Autofac;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Serialization;
 using Common.Tests.Utils;
@@ -12,14 +12,13 @@ using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface;
 using GameInterface.Policies;
-using GameInterface.Services.Entity;
+using GameInterface.Services.Addons;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Tests.Services.Issues;
 using Missions;
 using Missions.Agents.Handlers;
 using Missions.Battles;
 using Missions.Services.Network;
-using System.Diagnostics;
 using Xunit.Abstractions;
 using MockServerTelemetryUploader = Coop.IntegrationTests.Environment.Mock.MockServerTelemetryUploader;
 
@@ -33,6 +32,9 @@ public class TestEnvironment
     public EnvironmentInstance Server { get; }
 
     public IEnumerable<EnvironmentInstance> Clients { get; }
+
+    // One per process, as in CoopartiveMultiplayerExperience
+    private static readonly CoopAddonHost AddonHost = new CoopAddonHost(new FixedCoopAddonLoader(new E2E.TestAddon.TestAddon()));
 
     private IContainer container;
     public IContainer Container => container;
@@ -140,6 +142,9 @@ public class TestEnvironment
         if (registerGameInterface)
         {
             builder.RegisterModule<GameInterfaceModule>();
+
+            // In every environment, because AutoSync builds its generated assembly once per process
+            builder.RegisterModule(new AddonAssemblyModule(AddonHost));
         }
 
         builder.RegisterInstance(TestQuestFeatureFlag.On).As<IQuestFeatureFlag>();
@@ -157,20 +162,6 @@ public class TestEnvironment
             .InstancePerDependency();
         builder.RegisterInstance(new FixedBattleSizeProvider(1000))
             .As<IBattleSizeProvider>();
-        // The wall-clock receiver-cap heartbeat sends from a timer thread into the single-threaded mesh scheduler, and
-        // deadlocks teardown: Dispose waits for that callback while holding the GameInstance lock it is blocked on.
-        builder.Register(context => new MovementRateController(
-                context.Resolve<IBattleNetwork>(),
-                context.Resolve<IMessageBroker>(),
-                context.Resolve<IControllerIdProvider>(),
-                context.Resolve<IMissionContext>(),
-                Stopwatch.GetTimestamp,
-                Stopwatch.Frequency,
-                MovementRateController.ReadFrameLimitHz,
-                enableHeartbeat: false,
-                context.Resolve<IMovementNetworkSettings>()))
-            .As<IMovementRateController>()
-            .InstancePerDependency();
 
         builder.RegisterType<TestMessageBroker>().AsSelf().As<IMessageBroker>().SingleInstance();
         builder.RegisterType<TestPolicy>().As<ISyncPolicy>().SingleInstance();

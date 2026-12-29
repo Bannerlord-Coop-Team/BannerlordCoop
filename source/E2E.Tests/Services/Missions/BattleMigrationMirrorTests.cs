@@ -1,6 +1,6 @@
 using System;
 using System.Linq;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -60,17 +60,14 @@ public class BattleMigrationMirrorTests : MissionTestEnvironment
             // Old host A departed; the server promoted us (B). Adopt A's agents.
             newHost.Resolve<IMessageBroker>().Publish(this, new BattleHostMigrated("mapEvent1", "A"));
 
-            // Adopted: authority moved to us, the inert puppet is now AI-controlled and placed in an
-            // AI-controlled formation. This is the migration "NPCs stand still" path — the harness proves the
-            // adoption + AI conversion + formation assignment + AI-control + authority transfer are all correct,
-            // which narrows any remaining live issue to the engine AI itself. The coop code's final step (issuing
-            // the formation a Charge order) can't be exercised headless — MovementOrder construction needs the
-            // live game (see MissionEngineFixture) — so it is the one part outside this test's reach.
+            // Adopted: authority moved to us, and the inert puppet is now AI-controlled in an AI-controlled formation.
+            // The Charge assert pins the order adoption always gives; deployment never activated, so no AI wake ran.
             Assert.True(AgentMirror.TryGet(npc, out var mirror));
             Assert.Equal(AgentControllerType.AI, mirror.Controller);
             Assert.NotNull(mirror.Formation);
             Assert.True(MockFormation.ForShell(mirror.Formation, out var formation));
             Assert.True(formation.IsAIControlled);
+            Assert.Equal(MovementOrder.MovementOrderEnum.Charge, formation.Order);
 
             Assert.True(registry.TryGetAgentInfo(npcId, out var info));
             Assert.Equal("B", info.CurrentAuthority);

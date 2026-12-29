@@ -1,5 +1,6 @@
 ﻿using Common.Logging;
 using Common.Network.Coalescing;
+using Common.Util;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players.Data;
 using Serilog;
@@ -14,7 +15,10 @@ namespace GameInterface.Services.Players;
 
 public interface IPlayerCreationRollback
 {
-    string[] CaptureRegistrationIds(Player player);
+    /// <summary>Removes a player graph locally before it was announced to clients.</summary>
+    void RollbackUnannounced(Player player);
+    /// <summary>Rolls back an announced player graph and returns the IDs clients must remove.</summary>
+    string[] RollbackAnnounced(Player player);
     void Rollback(Player player, string[] registrationIds);
 }
 
@@ -31,7 +35,26 @@ internal class PlayerCreationRollback : IPlayerCreationRollback
         this.coalescer = coalescer;
     }
 
-    public string[] CaptureRegistrationIds(Player player)
+    public void RollbackUnannounced(Player player)
+    {
+        // Clients never received this graph, so keep cleanup local without broadcasting destroy messages.
+        using (new AllowedThread())
+        {
+            RollbackGraph(player);
+        }
+    }
+
+    public string[] RollbackAnnounced(Player player) => RollbackGraph(player);
+
+    private string[] RollbackGraph(Player player)
+    {
+        var registrationIds = CaptureRegistrationIds(player);
+        // The clients still need the captured IDs if local removal fails.
+        TryStep("graph removal", () => Rollback(player, registrationIds));
+        return registrationIds;
+    }
+
+    private string[] CaptureRegistrationIds(Player player)
     {
         if (player == null) return Array.Empty<string>();
 
@@ -131,6 +154,10 @@ internal class PlayerCreationRollback : IPlayerCreationRollback
         CaptureIfPresent(registrations, "prison roster", () => party?.PrisonRoster);
         CaptureIfPresent(registrations, "party base", () => party?.Party);
         CaptureIfPresent(registrations, "hero developer", () => hero?.HeroDeveloper);
+        // Backing fields, because the public getters fall back to the campaign's shared dead and default equipment
+        CaptureIfPresent(registrations, "battle equipment", () => hero?._battleEquipment);
+        CaptureIfPresent(registrations, "civilian equipment", () => hero?._civilianEquipment);
+        CaptureIfPresent(registrations, "stealth equipment", () => hero?._stealthEquipment);
         AddIfPresent(registrations, characterObject);
         AddIfPresent(registrations, party);
         AddIfPresent(registrations, hero);

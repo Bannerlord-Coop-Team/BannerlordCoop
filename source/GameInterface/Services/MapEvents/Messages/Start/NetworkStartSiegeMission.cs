@@ -1,10 +1,10 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using ProtoBuf;
 
 namespace GameInterface.Services.MapEvents.Messages.Start;
 
 /// <summary>
-/// Opens a walls-assault or siege-ambush mission on an authoritative participant. Carries the server's siege inputs,
+/// Opens a walls-assault, keep or siege-ambush mission on an authoritative participant. Carries the server's siege inputs,
 /// rebuilt on each new mission claim and shared by every entrant of that mission so they load the same scene.
 /// </summary>
 [ProtoContract(SkipConstructor = true)]
@@ -20,25 +20,32 @@ internal record NetworkStartSiegeMission : ICommand
     public SiegeEngineState[] AttackerEngines { get; }
     [ProtoMember(5)]
     public SiegeEngineState[] DefenderEngines { get; }
-    [ProtoMember(6)]
-    public string InitiatingPartyId { get; }
+    // ProtoMember 6 previously carried the initiator and is reserved.
     [ProtoMember(7)]
     public bool IsSallyOut { get; }
     [ProtoMember(8)]
     public string SettlementId { get; }
+    /// <summary>The keep (lord's hall) battle after the walls, instead of the walls themselves.</summary>
+    [ProtoMember(9)]
+    public bool IsLordsHall { get; }
+
+    /// <summary>The party whose explicit start request allows it to enter while wounded.</summary>
+    [ProtoMember(10)]
+    public string WoundedEntryPartyId { get; }
 
     public NetworkStartSiegeMission(string mapEventId, int wallLevel, float[] wallHitPointRatios,
-        SiegeEngineState[] attackerEngines, SiegeEngineState[] defenderEngines, string initiatingPartyId,
-        string settlementId, bool isSallyOut = false)
+        SiegeEngineState[] attackerEngines, SiegeEngineState[] defenderEngines, string settlementId,
+        string woundedEntryPartyId, bool isSallyOut = false, bool isLordsHall = false)
     {
         MapEventId = mapEventId;
         WallLevel = wallLevel;
         WallHitPointRatios = wallHitPointRatios;
         AttackerEngines = attackerEngines;
         DefenderEngines = defenderEngines;
-        InitiatingPartyId = initiatingPartyId;
         SettlementId = settlementId;
         IsSallyOut = isSallyOut;
+        IsLordsHall = isLordsHall;
+        WoundedEntryPartyId = woundedEntryPartyId;
     }
 }
 

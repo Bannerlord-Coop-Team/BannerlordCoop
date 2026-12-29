@@ -29,6 +29,79 @@ public class GameThreadDrainBudgetTests : IDisposable
         Assert.Equal(new[] { 1, 2 }, applied);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DrainedActions_EachRunUnderTheirOwnSession_AndThePumpSessionIsRestored(bool limited)
+    {
+        var queue = new GameThread.QueueContext();
+        using var active = GameThread.ActivateQueue(queue);
+        GameThread.Instance.MarkGameThread();
+        using var budget = limited ? GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1)) : null;
+        using var ended = new CancellationTokenSource();
+        ended.Cancel();
+        using var otherSession = new CancellationTokenSource();
+        bool sameSessionActionRan = false;
+        bool otherSessionActionEntered = false;
+        bool otherSessionActionRan = false;
+        bool sessionRestoredActionRan = false;
+        bool pumpSessionRanAfterDrain = false;
+
+        // An inline Run drops its action once the ambient session has ended, which shows the session each action saw.
+        GameThread.EnqueueSafe(() => GameThread.Run(() => sameSessionActionRan = true));
+        using (GameThread.ActivateCancellation(otherSession.Token))
+        {
+            GameThread.EnqueueSafe(() =>
+            {
+                otherSessionActionEntered = true;
+                otherSession.Cancel();
+                GameThread.Run(() => otherSessionActionRan = true);
+            });
+        }
+        GameThread.EnqueueSafe(() => GameThread.Run(() => sessionRestoredActionRan = true));
+        using (GameThread.ActivateCancellation(ended.Token))
+        {
+            GameThread.Instance.Update(TimeSpan.Zero);
+            GameThread.Run(() => pumpSessionRanAfterDrain = true);
+        }
+
+        Assert.True(sameSessionActionRan);
+        Assert.True(otherSessionActionEntered);
+        Assert.False(otherSessionActionRan);
+        Assert.True(sessionRestoredActionRan);
+        Assert.False(pumpSessionRanAfterDrain);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BatchFromThePumpSession_RestoresThePumpSessionAfterAnotherSessionsAction(bool limited)
+    {
+        var queue = new GameThread.QueueContext();
+        using var active = GameThread.ActivateQueue(queue);
+        GameThread.Instance.MarkGameThread();
+        using var budget = limited ? GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1)) : null;
+        using var pumpSession = new CancellationTokenSource();
+        bool sessionlessActionRan = false;
+        bool pumpSessionRanAfterDrain = false;
+
+        // The first action matches the pump, so no batch scope opens and only the last action's own scope restores it.
+        using (GameThread.ActivateCancellation(pumpSession.Token))
+        {
+            GameThread.EnqueueSafe(() => { });
+        }
+        GameThread.EnqueueSafe(() => sessionlessActionRan = true);
+        using (GameThread.ActivateCancellation(pumpSession.Token))
+        {
+            GameThread.Instance.Update(TimeSpan.Zero);
+            pumpSession.Cancel();
+            GameThread.Run(() => pumpSessionRanAfterDrain = true);
+        }
+
+        Assert.True(sessionlessActionRan);
+        Assert.False(pumpSessionRanAfterDrain);
+    }
+
     [Fact]
     public void BudgetAndTimeoutBelongToTheirOriginalRuntime()
     {

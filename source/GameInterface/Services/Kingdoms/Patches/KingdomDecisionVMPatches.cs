@@ -1,7 +1,9 @@
 ﻿using Common.Logging;
+using Common;
 using GameInterface.Services.Clans.Handlers;
 using GameInterface.Services.Kingdoms.Extentions;
 using HarmonyLib;
+using SandBox.View.Map;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -16,10 +18,62 @@ using TaleWorlds.CampaignSystem.ViewModelCollection.KingdomManagement.Decisions;
 using TaleWorlds.CampaignSystem.ViewModelCollection.KingdomManagement.Decisions.ItemTypes;
 using TaleWorlds.CampaignSystem.ViewModelCollection.KingdomManagement.Diplomacy;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 using TaleWorlds.Localization;
+using TaleWorlds.MountAndBlade;
+using TaleWorlds.ScreenSystem;
 
 namespace GameInterface.Services.Kingdoms.Patches
 {
+    /// <summary>Preserves the pending critical decision while allowing other map views to tick.</summary>
+    [HarmonyPatch(typeof(MapScreen), "TaleWorlds.CampaignSystem.GameState.IMapStateHandler.Tick")]
+    internal class KingdomDecisionPopupTickPatch
+    {
+        [HarmonyPrefix]
+        private static void Prefix(MapScreen __instance, out bool __state)
+        {
+            // Hold the popup without skipping the map views that share its if/else.
+            __state = __instance._isKingdomDecisionsDirty && KingdomDecisionsVMPatches.IsMissionOrInquiryActive();
+            if (__state) __instance._isKingdomDecisionsDirty = false;
+        }
+
+        // A postfix is skipped when the tick throws, and the finalizer on Game.OnTick swallows that throw.
+        [HarmonyFinalizer]
+        private static void Finalizer(MapScreen __instance, bool __state)
+        {
+            if (__state) __instance._isKingdomDecisionsDirty = true;
+        }
+    }
+
+    /// <summary>Opens the kingdom screen when a fief result arrives while the player is on the map.</summary>
+    [HarmonyPatch(typeof(MapScreen), nameof(MapScreen.OnFrameTick))]
+    internal class SettlementDecisionResultMapPatch
+    {
+        private static void Postfix(MapScreen __instance)
+        {
+            if (ModInformation.IsServer || ScreenManager.TopScreen != __instance) return;
+            if (!KingdomDecisionsVMPatches.TryGetVoteManager(out var voteManager) ||
+                !voteManager.TryGetPendingSettlementDecisionResult(out _)) return;
+            if (!CanOpenKingdomScreen(__instance)) return;
+
+            __instance.OpenKingdom();
+        }
+
+        private static bool CanOpenKingdomScreen(MapScreen mapScreen)
+        {
+            // A pending fief result must wait for the mission or modal inquiry to finish.
+            if (KingdomDecisionsVMPatches.IsMissionOrInquiryActive()) return false;
+
+            // Match the native map conditions for opening the kingdom decision screen.
+            if (mapScreen.IsInMenu || mapScreen.IsInBattleSimulation || mapScreen.IsInArmyManagement) return false;
+            if (mapScreen.IsMarriageOfferPopupActive || mapScreen.IsHeirSelectionPopupActive) return false;
+            if (mapScreen.IsMapCheatsActive || mapScreen.IsMapIncidentActive || mapScreen.IsOverlayContextMenuEnabled ||
+                mapScreen.EncyclopediaScreenManager.IsEncyclopediaOpen) return false;
+
+            return CampaignUIHelper.GetMapScreenActionIsEnabledWithReason(out _);
+        }
+    }
+
     [HarmonyPatch(typeof(KingdomDecisionsVM))]
     internal class KingdomDecisionsVMPatches
     {
@@ -55,12 +109,28 @@ namespace GameInterface.Services.Kingdoms.Patches
             KingdomDecisionWaitingStatusWidgetPatch.EnsureAttached(__instance);
         }
 
-        // A submitted decision reopens only when clicked, so the automatic check skips it.
+        // Skip submitted ballots and show queued results before prompting for a new vote.
         [HarmonyPatch(nameof(KingdomDecisionsVM.OnFrameTick))]
         [HarmonyPrefix]
         private static void OnFrameTickPrefix(KingdomDecisionsVM __instance)
         {
             MarkSubmittedDecisionsExamined(__instance);
+            if (__instance.CurrentDecision != null || !__instance._shouldCheckForDecision) return;
+            if (!TryGetVoteManager(out var voteManager) || !voteManager.TryGetPendingSettlementDecisionResult(out var decision)) return;
+            if (InformationManager.IsAnyInquiryActive() || !CampaignUIHelper.GetMapScreenActionIsEnabledWithReason(out _)) return;
+
+            DecisionItemBaseVM item = __instance.GetDecisionItemBasedOnType(decision);
+            if (!voteManager.TryShowPendingSettlementDecisionResult(item))
+            {
+                // Vanilla ExecuteDone clears this listener, and OnFinalize leaves it registered.
+                CampaignEvents.KingdomDecisionConcluded.ClearListeners(item);
+                item.OnFinalize();
+                return;
+            }
+
+            item.SetDoneInputKey(__instance.DoneInputKey);
+            __instance._shouldCheckForDecision = false;
+            __instance.CurrentDecision = item;
         }
 
         // Vanilla prefers the last solved decision's follow-up without checking the examined list.
@@ -119,6 +189,12 @@ namespace GameInterface.Services.Kingdoms.Patches
             if (!TryGetVoteManager(out var voteManager)) return;
             DecisionItemBaseVM currentDecision = __instance.CurrentDecision;
             if (currentDecision == null) return;
+            if (voteManager.IsShowingSettlementDecisionResult(currentDecision))
+            {
+                // The result screen has no waiting status, so hide the overlay.
+                KingdomDecisionWaitingStatusWidgetPatch.Refresh(__instance, header: null, columns: null);
+                return;
+            }
 
             voteManager.RefreshDecisionTitle(currentDecision);
             string feedback = voteManager.RefreshDecisionWaitingStatus(currentDecision);
@@ -127,17 +203,27 @@ namespace GameInterface.Services.Kingdoms.Patches
             KingdomDecisionWaitingStatusWidgetPatch.Refresh(__instance, feedback, columns);
         }
 
+        internal static bool IsMissionOrInquiryActive()
+        {
+            return Mission.Current != null || InformationManager.IsAnyInquiryActive();
+        }
+
         internal static bool TryGetVoteManager(out IKingdomDecisionVoteManager voteManager)
         {
             return ContainerProvider.TryResolve(out voteManager);
         }
 
-        // Bypass vanilla's single-clan shortcut so the receiving player gets the normal peace decision UI and vote.
+        // Drops a suppressed decision and resumes the checks, otherwise bypasses vanilla's single-clan shortcut for a pending peace or alliance offer.
         [HarmonyPatch(typeof(KingdomDecisionsVM), nameof(KingdomDecisionsVM.RefreshWith))]
         [HarmonyPrefix]
         public static bool RefreshWithPrefix(KingdomDecisionsVM __instance, KingdomDecision decision)
         {
-            if (TryGetVoteManager(out var voteManager) && voteManager.ShouldSuppressLocalDecision(decision)) return false;
+            if (TryGetVoteManager(out var voteManager) && voteManager.ShouldSuppressLocalDecision(decision))
+            {
+                // Vanilla's resolve prompt stopped the checks, so resume them like its cancel button does.
+                __instance._shouldCheckForDecision = true;
+                return false;
+            }
 
             if ((CoopKingdomElection.IsPendingPlayerPeaceOffer(decision) || CoopKingdomElection.IsPendingPlayerAllianceOffer(decision)) && decision.IsSingleClanDecision())
             {
@@ -175,7 +261,8 @@ namespace GameInterface.Services.Kingdoms.Patches
     internal class DecisionItemBaseVMPatches
     {
         private static readonly TextObject SubmittedCloseHint =
-            new TextObject("Your vote is submitted. Close this screen; the result is announced when voting ends.");
+            new TextObject("{=str_coop_kingdom_vote_submitted_close_hint}" +
+                "Your vote is submitted. Close this screen; the result is announced when voting ends.");
 
         [HarmonyPatch("OnChangeVote")]
         [HarmonyPostfix]
@@ -191,6 +278,7 @@ namespace GameInterface.Services.Kingdoms.Patches
         private static bool ExecuteFinalSelectionPrefix(DecisionItemBaseVM __instance)
         {
             if (!KingdomDecisionsVMPatches.TryGetVoteManager(out var voteManager)) return true;
+            if (voteManager.IsShowingSettlementDecisionResult(__instance)) return false;
             if (voteManager.IsSubmittedDecision(__instance.KingdomDecisionMaker?._decision))
             {
                 voteManager.DismissSubmittedDecisionItem(__instance);
@@ -209,6 +297,7 @@ namespace GameInterface.Services.Kingdoms.Patches
         {
             if (!__instance._finalSelectionDone || !__instance.IsActive) return;
             if (!KingdomDecisionsVMPatches.TryGetVoteManager(out var voteManager)) return;
+            if (voteManager.IsShowingSettlementDecisionResult(__instance)) return;
             if (!voteManager.IsSubmittedDecision(__instance.KingdomDecisionMaker?._decision)) return;
 
             __instance.CanEndDecision = true;
@@ -349,7 +438,7 @@ namespace GameInterface.Services.Kingdoms.Patches
                 return true;
             }
             __result = false;
-            disabledReason = new TextObject("You have already offered peace to this kingdom.");
+            disabledReason = new TextObject("{=str_coop_kingdom_peace_already_offered}You have already offered peace to this kingdom.");
             return false;
         }
 
@@ -377,7 +466,7 @@ namespace GameInterface.Services.Kingdoms.Patches
                 return true;
             }
             __result = false;
-            disabledReason = new TextObject("You have already offered an alliance to this kingdom.");
+            disabledReason = new TextObject("{=str_coop_kingdom_alliance_already_offered}You have already offered an alliance to this kingdom.");
             return false;
         }
     }

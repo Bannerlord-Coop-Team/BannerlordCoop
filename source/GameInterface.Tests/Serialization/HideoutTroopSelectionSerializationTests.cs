@@ -1,5 +1,5 @@
-﻿using GameInterface.Services.Hideouts;
-using GameInterface.Services.Hideouts.Messages;
+﻿using GameInterface.Services.Hideouts.Messages;
+using GameInterface.Services.MapEvents.TroopSupply;
 using ProtoBuf;
 using System.IO;
 using Xunit;
@@ -33,8 +33,8 @@ public class HideoutTroopSelectionSerializationTests
     public void EntryRequest_RoundTripPreservesOrderedSelection()
     {
         var original = new NetworkHideoutRaidEntryRequest("request-1", "hideout-1", true, false,
-            new[] { new HideoutTroopSelectionEntry("player-hero", 1),
-                new HideoutTroopSelectionEntry("escort", 14) });
+            new[] { new TroopSelectionEntry("player-hero", 1),
+                new TroopSelectionEntry("escort", 14) });
         using var stream = new MemoryStream();
         Serializer.Serialize(stream, original);
         stream.Position = 0;

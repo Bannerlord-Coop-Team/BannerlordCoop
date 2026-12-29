@@ -1,4 +1,5 @@
 ﻿using Common;
+using GameInterface.Services.MapEvents.Extensions;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.Core;
@@ -24,16 +25,31 @@ internal class EncounterMenuConditionRefresher : IEncounterMenuConditionRefreshe
         if (ModInformation.IsServer || mapEvent == null)
             return;
 
+        var encounter = PlayerEncounter.Current;
         var menuContext = Campaign.Current?.CurrentMenuContext;
-        if (menuContext?.GameMenu?.StringId != "encounter")
+        var menuId = menuContext?.GameMenu?.StringId;
+        // VillageHostileActionJoinEncounterPatch holds the join menu until the server add gives the party a side.
+        var villageJoinerAttached = menuId == "join_encounter" && mapEvent.IsVillageHostileAction() &&
+            encounter.HasAttachedMainParty(mapEvent);
+        if (villageJoinerAttached)
+        {
+            GameMenu.SwitchToMenu("encounter");
             return;
+        }
+
+        if (menuId != "encounter")
+        {
+            // The attach can land while the joiner is still in join_encounter, where the menu re-init below never runs.
+            AdoptJoinedFieldBattleIfNeeded(mapEvent, encounter);
+            return;
+        }
 
         // The encounter can hold the event before the main party's own attach lands (and the other way round).
-        if (MobileParty.MainParty?.MapEvent != mapEvent && PlayerEncounter.Battle != mapEvent)
+        if (MobileParty.MainParty?.MapEvent != mapEvent && encounter?._mapEvent != mapEvent)
             return;
 
-        if (mapEvent.IsRaidHostileAction() && !mapEvent.IsFinalized && !mapEvent.HasWinner &&
-            PlayerEncounter.Battle == mapEvent && MobileParty.MainParty?.Party.MapEventSide == mapEvent.AttackerSide &&
+        if (mapEvent.IsLiveRaid() && !mapEvent.HasWinner &&
+            encounter?._mapEvent == mapEvent && MobileParty.MainParty?.Party.MapEventSide == mapEvent.AttackerSide &&
             mapEvent.DefenderSide.TroopCount == 0 && mapEvent.MapEventSettlement?.Militia == 0f &&
             Game.Current?.GameStateManager.ActiveState is MapState { MapConversationActive: false })
         {
@@ -44,11 +60,10 @@ internal class EncounterMenuConditionRefresher : IEncounterMenuConditionRefreshe
             return;
         }
 
-        if (NeedsEncounterMenuReinit(mapEvent))
+        if (IsMissingMainPartyBattle(mapEvent, encounter))
         {
-            // The menu opened after the client's battle request timed out, so it was built without a battle and
-            // its option conditions dereference PlayerEncounter.Battle. Re-entering it runs vanilla's
-            // game_menu_encounter_on_init, which adopts MainParty.MapEvent through PlayerEncounter.Init().
+            // The menu opened before the server's membership arrived, and its option conditions need PlayerEncounter.Battle.
+            // Re-entering runs vanilla's game_menu_encounter_on_init, which adopts MainParty.MapEvent through PlayerEncounter.Init().
             GameMenu.SwitchToMenu("encounter");
             return;
         }
@@ -69,9 +84,26 @@ internal class EncounterMenuConditionRefresher : IEncounterMenuConditionRefreshe
         Campaign.Current.GameMenuManager.RefreshMenuOptions(menuContext);
     }
 
-    internal static bool NeedsEncounterMenuReinit(MapEvent mapEvent)
-        => PlayerEncounter.Current != null &&
-           PlayerEncounter.Battle == null &&
+    private static void AdoptJoinedFieldBattleIfNeeded(MapEvent mapEvent, PlayerEncounter encounter)
+    {
+        if (!IsMissingMainPartyBattle(mapEvent, encounter))
+            return;
+
+        if (!encounter.IsJoinedBattle)
+            return;
+
+        // Siege joins waiting in join_siege_event resume through the scoped deferral on the involved-party snapshot.
+        if (!mapEvent.IsFieldBattle)
+            return;
+
+        // Live logs show join_encounter with no encounterBattleId after the client AddPartyInternal interception
+        // clears MainParty.MapEventSide; NetworkAddBattleParty is the authoritative add that follows.
+        encounter._mapEvent = mapEvent;
+    }
+
+    internal static bool IsMissingMainPartyBattle(MapEvent mapEvent, PlayerEncounter encounter)
+        => encounter != null &&
+           encounter._mapEvent == null &&
            MobileParty.MainParty?.MapEvent == mapEvent;
 
     public void RefreshForRoster(TroopRoster roster)

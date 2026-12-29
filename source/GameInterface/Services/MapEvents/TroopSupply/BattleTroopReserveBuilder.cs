@@ -10,6 +10,7 @@ using System.Linq;
 using GameInterface.Configuration;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Hideouts;
+using GameInterface.Services.SiegeEvents;
 using Helpers;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -71,6 +72,9 @@ public interface IBattleTroopReserveBuilder : IGameAbstraction
         IReadOnlyCollection<string> absentControllers = null,
         IReadOnlyCollection<string> presentControllers = null);
 
+    /// <summary>Whether either side has no troops in the authoritative reserve.</summary>
+    bool HasEmptySide(MapEvent mapEvent);
+
     /// <summary>Forget a controller's withdrawn parties: drop them from the ledger and the built-set so that,
     /// if it rejoins, its party is re-flattened fresh (supplied pointer reset) and re-spawns.</summary>
     void ForgetController(MapEvent mapEvent, string controllerId);
@@ -97,6 +101,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
     private readonly IHideoutTroopSelection hideoutSelection;
+    private readonly ISiegeKeepRoster keepRoster;
 
     // Parties already flattened into the ledger (by object-manager id). Per-PARTY, not per-map-event, so a
     // party that joins AFTER the battle started (a mid-battle joiner) gets flattened on demand the next time
@@ -110,12 +115,13 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
     private readonly object gate = new object();
 
     public BattleTroopReserveBuilder(IBattleTroopLedger ledger, IObjectManager objectManager, IPlayerManager playerManager,
-        IHideoutTroopSelection hideoutSelection = null)
+        ISiegeKeepRoster keepRoster, IHideoutTroopSelection hideoutSelection = null)
     {
         this.ledger = ledger;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.hideoutSelection = hideoutSelection;
+        this.keepRoster = keepRoster;
     }
 
     public void PrepareMissionReserves(MapEvent mapEvent, MobileParty initiatingParty)
@@ -157,31 +163,25 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
         int attackerPlayerParties = 0;
         int defenderPlayerParties = 0;
 
-        foreach (var party in EnumerateParties(mapEvent))
+        foreach (var (party, partySide, partyId, entries, supplied) in EnumeratePartyReserves(mapEvent, mapEventId))
         {
-            if (!objectManager.TryGetId(party, out var partyId))
-                continue;
-
-            // Who fields this party: its own player; or — for an AI party in a player-led army — that army
-            // leader (#3 "army leader deploys the army"); or, when no player does (including a player that
-            // DROPPED from this battle and hasn't returned), the host.
-            if (!ledger.TryGetReserve(mapEventId, partyId, out var entries, out var supplied))
-                continue;
-
             // Counted before ownership is considered: the totals describe the SIDE, and every client must
             // receive the same pair or their battle-size splits disagree.
             //
             // The running total before this party is added is also its OFFSET within the side. Because this
             // loop runs over every party in a fixed order on the server, those offsets partition the side
             // exactly once, which is what lets each owner take a slice that adds up (see PartyReserve).
-            var partySide = party.Party?.Side ?? BattleSideEnum.None;
             var partyOffset = partySide == BattleSideEnum.Attacker ? attackerTotal : defenderTotal;
             if (partySide == BattleSideEnum.Attacker) attackerTotal += entries.Count;
             else defenderTotal += entries.Count;
 
+            // Who fields this party: its own player; or — for an AI party in a player-led army on land — that army
+            // leader (#3 "army leader deploys the army"); or, when no player does (including a player that
+            // DROPPED from this battle and hasn't returned), the host.
             TryGetOwningPlayer(party, absentControllers, presentControllers, out var partyOwnerController);
             TryGetArmyLeaderPlayer(party, absentControllers, presentControllers, out var armyLeaderController);
-            var owningController = ResolveOwningController(partyOwnerController, armyLeaderController, absentControllers);
+            var owningController = ResolveOwningController(partyOwnerController, armyLeaderController, absentControllers,
+                atSea: mapEvent.IsNavalMapEvent);
 
             // Only a present player's own party reserves a player slot. Offline or absent registrations fall
             // to the host and must not reduce the allocation available to the players who entered this battle.
@@ -226,6 +226,40 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
             new SideReserve(BattleSideEnum.Attacker, attacker.ToArray(), attackerTotal, attackerPlayerParties),
             new SideReserve(BattleSideEnum.Defender, defender.ToArray(), defenderTotal, defenderPlayerParties),
         };
+    }
+
+    public bool HasEmptySide(MapEvent mapEvent)
+    {
+        if (mapEvent == null || !objectManager.TryGetId(mapEvent, out var mapEventId))
+            return false;
+
+        EnsureBuilt(mapEvent, mapEventId);
+        int attackerTotal = 0;
+        int defenderTotal = 0;
+        foreach (var partyReserve in EnumeratePartyReserves(mapEvent, mapEventId))
+        {
+            if (partyReserve.Side == BattleSideEnum.Attacker)
+                attackerTotal += partyReserve.Entries.Count;
+            else
+                defenderTotal += partyReserve.Entries.Count;
+        }
+
+        return attackerTotal == 0 || defenderTotal == 0;
+    }
+
+    private IEnumerable<(MapEventParty Party, BattleSideEnum Side, string PartyId,
+        IReadOnlyList<TroopReserveEntry> Entries, int Supplied)> EnumeratePartyReserves(
+        MapEvent mapEvent, string mapEventId)
+    {
+        foreach (var party in EnumerateParties(mapEvent))
+        {
+            if (!objectManager.TryGetIdWithLogging(party, out var partyId))
+                continue;
+            if (!ledger.TryGetReserve(mapEventId, partyId, out var entries, out var supplied))
+                continue;
+
+            yield return (party, party.Party?.Side ?? BattleSideEnum.None, partyId, entries, supplied);
+        }
     }
 
     public void ForgetController(MapEvent mapEvent, string controllerId)
@@ -380,6 +414,8 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                 var entries = FlattenParty(party, supplyOrders, ref nextAmbushSupplyOrder);
                 if (mapEvent.IsHideoutBattle && party.Party?.Side == BattleSideEnum.Attacker)
                     hideoutSelection.FilterReserve(mapEvent, party, entries);
+                // The keep fields only the seated players' chosen troops and vanilla's hall defenders.
+                keepRoster.FilterReserve(mapEvent, party, entries);
                 if (supplyOrders == null)
                     PlacePlayerHeroFirstInReserve(party, entries);
                 RestoreHealth(mapEventId, party.Party, entries);
@@ -627,14 +663,17 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
 
     /// <summary>
     /// The controller that owns a party's reserve, or null if no present player does (so the host fields it).
-    /// A party's own player wins; an AI party (no own player) in a player-led army falls to that army leader.
+    /// A party's own player wins. An AI party (no own player) in a player-led army falls to that army leader on land; when
+    /// <paramref name="atSea"/>, it falls to the host, which fields every AI party of a naval side on the ally team.
     /// An owner in <paramref name="absentControllers"/> (dropped from the battle, not yet returned) resolves
     /// to null: its parties fall to the host until it re-enters, at which point the caller re-issues both
     /// scopes (the returner's grant and the host's shrunk refresh).
     /// </summary>
     internal static string ResolveOwningController(string partyOwnerController, string armyLeaderController,
-        IReadOnlyCollection<string> absentControllers = null)
+        IReadOnlyCollection<string> absentControllers = null, bool atSea = false)
     {
+        if (atSea) armyLeaderController = null;
+
         var owner = partyOwnerController ?? armyLeaderController;
         if (owner != null && absentControllers != null && absentControllers.Contains(owner))
             return null;

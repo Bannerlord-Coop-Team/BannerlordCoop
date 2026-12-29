@@ -1,4 +1,5 @@
-﻿using Common.Util;
+﻿using Common.Tests.Utils;
+using Common.Util;
 using LiteNetLib;
 using System;
 using System.Net;
@@ -32,6 +33,13 @@ internal static class NetPeerExtensions
         // NetPeer inherits endpoint equality, so dictionary keys need distinct initialized endpoints.
         peer.Address = MockAddress;
         peer.Port = 1 + (int)(unchecked((uint)Interlocked.Increment(ref endpointSequence)) % 60000);
+        return peer;
+    }
+
+    public static NetPeer CreateConnectedPeer()
+    {
+        var peer = CreatePeer();
+        TestNetPeer.MarkConnected(peer);
         return peer;
     }
 

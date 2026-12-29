@@ -1,4 +1,5 @@
-﻿using Common.Messaging;
+﻿using E2E.Tests.Util;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment.Instance;
 using GameInterface.Configuration;
 using GameInterface.Services.MapEvents;
@@ -8,6 +9,7 @@ using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
+using GameInterface.Tests.Utils;
 using Missions.Battles;
 using Missions.Messages;
 using TaleWorlds.CampaignSystem;
@@ -145,7 +147,7 @@ public class PreferredBattleHostTests : MissionTestEnvironment, IDisposable
         SetPreferredHosts("ctrl-C");
         ConnectPeers(clients, "ctrl-A", "ctrl-B", "ctrl-C");
         if (hideout)
-            Server.Call(() => Server.GetRegisteredObject<MapEvent>(mapEventId)._mapEventType = MapEvent.BattleTypes.Hideout);
+            Server.Call(() => Server.GetRegisteredObject<MapEvent>(mapEventId).SetBattleType(MapEvent.BattleTypes.Hideout));
 
         EnterBattle(clients[2], mapEventId, missionReady: false);
         DepartBattle("ctrl-C", mapEventId, wasRetreat);
@@ -164,7 +166,7 @@ public class PreferredBattleHostTests : MissionTestEnvironment, IDisposable
         // The preferred host leads the assault, so the hold and the hideout leader wait both wait for it once re-entry clears its departure
         SetPreferredHosts("ctrl-A");
         ConnectPeers(clients, "ctrl-A", "ctrl-B", "ctrl-C");
-        Server.Call(() => Server.GetRegisteredObject<MapEvent>(mapEventId)._mapEventType = MapEvent.BattleTypes.Hideout);
+        Server.Call(() => Server.GetRegisteredObject<MapEvent>(mapEventId).SetBattleType(MapEvent.BattleTypes.Hideout));
 
         EnterBattle(clients[0], mapEventId, missionReady: false);
         DepartBattle("ctrl-A", mapEventId, wasRetreat: true);
@@ -188,7 +190,7 @@ public class PreferredBattleHostTests : MissionTestEnvironment, IDisposable
         var clients = Clients.ToArray();
         SetPreferredHosts("ctrl-C");
         ConnectPeers(clients, "ctrl-A", "ctrl-B", "ctrl-C");
-        Server.Call(() => Server.GetRegisteredObject<MapEvent>(mapEventId)._mapEventType = MapEvent.BattleTypes.Hideout);
+        Server.Call(() => Server.GetRegisteredObject<MapEvent>(mapEventId).SetBattleType(MapEvent.BattleTypes.Hideout));
 
         // The assault leader would host at once, so only the hold for the loading preferred host keeps the election open
         EnterBattle(clients[2], mapEventId, missionReady: false);
@@ -212,7 +214,7 @@ public class PreferredBattleHostTests : MissionTestEnvironment, IDisposable
         var clients = Clients.ToArray();
         SetPreferredHosts("ctrl-C");
         ConnectPeers(clients, "ctrl-A", "ctrl-B", "ctrl-C");
-        Server.Call(() => Server.GetRegisteredObject<MapEvent>(mapEventId)._mapEventType = MapEvent.BattleTypes.Hideout);
+        Server.Call(() => Server.GetRegisteredObject<MapEvent>(mapEventId).SetBattleType(MapEvent.BattleTypes.Hideout));
 
         // The ready preferred host waits for the assault leader, so the leader hosts as soon as it is ready
         EnterBattle(clients[2], mapEventId);
@@ -327,6 +329,36 @@ public class PreferredBattleHostTests : MissionTestEnvironment, IDisposable
     }
 
     [Fact]
+    public void HeldElection_DoesNotElectASecondPlayerAfterTheBattleFinalizes()
+    {
+        var (mapEventId, partyIds) = SetupCoopBattle("ctrl-A", "ctrl-B", "ctrl-C");
+        var clients = Clients.ToArray();
+        SetPreferredHosts("ctrl-C");
+        ConnectPeers(clients, "ctrl-A", "ctrl-B", "ctrl-C");
+        Server.Call(() => Server.Resolve<BattleHostHandler>().PreferredHostWait = TimeSpan.Zero);
+        GiveRoster(mapEventId, partyIds[0], 3);
+        GiveRoster(mapEventId, partyIds[1], 3);
+        GiveRoster(mapEventId, partyIds[2], 3);
+
+        EnterBattle(clients[0], mapEventId);
+        EnterBattle(clients[1], mapEventId);
+        AssertNoHost(mapEventId);
+
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
+            var party = mapEvent.DefenderSide.Parties.Single();
+            party.Party.MemberRoster.Clear();
+            party.Update();
+            Server.Resolve<IBattleTroopReserveBuilder>().ForgetParty(mapEvent, party);
+        }, MapEventDisabledMethods);
+        Tick();
+
+        AssertNoHost(mapEventId);
+        Server.Call(() => Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _)));
+    }
+
+    [Fact]
     public void DuplicateHeldRequest_KeepsItsMissionReadyPlace()
     {
         var (mapEventId, _) = SetupCoopBattle("ctrl-A", "ctrl-B", "ctrl-C");
@@ -396,7 +428,7 @@ public class PreferredBattleHostTests : MissionTestEnvironment, IDisposable
         {
             var playerManager = Server.Resolve<IPlayerManager>();
             for (int i = 0; i < controllerIds.Length; i++)
-                playerManager.SetPeer(controllerIds[i], clients[i].NetPeer);
+                playerManager.BindRegisteredPeer(controllerIds[i], clients[i].NetPeer);
         });
     }
 

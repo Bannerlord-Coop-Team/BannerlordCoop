@@ -1,6 +1,9 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Util;
+using GameInterface.Services.MapEvents.Extensions;
+using GameInterface.Services.MobileParties.Extensions;
+using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.SiegeEvents.Handlers;
 using GameInterface.Services.SiegeEvents.Patches;
 using Serilog;
@@ -115,6 +118,12 @@ public interface ISiegeEventInterface : IGameAbstraction
     /// </summary>
     void ApplySiegeAftermathChoice(MobileParty party, Settlement settlement, int aftermathType);
 
+    /// <summary>Enters the leader of a pending capture after the server finalizes the battle.</summary>
+    void EnterPendingCaptureLeader(MobileParty party, Settlement settlement);
+
+    /// <summary>Enters the AI besiegers of a settlement that changed hands after the server finalizes the battle.</summary>
+    void EnterAiCapturers(Settlement settlement, IFaction factionBeforeBattle, MobileParty[] besiegers);
+
     /// <summary>
     /// Returns a stable snapshot of valid server-owned aftermath prompts. Used to re-prompt a
     /// leader when that client enters the campaign after a reload or reconnect.
@@ -143,6 +152,12 @@ public interface ISiegeEventInterface : IGameAbstraction
         bool interruptedActiveAssault = false);
 
     /// <summary>
+    /// [Game thread] Shows the main party the vanilla "no longer enemies" menu after the server's continuity check
+    /// pulled it out of its own siege because it is no longer at war with <paramref name="faction"/>.
+    /// </summary>
+    void PromptSiegeLeftByDiplomacy(IFaction faction);
+
+    /// <summary>
     /// Whether a rendered mission still owns the screen while an interrupted assault is unwinding.
     /// </summary>
     bool IsCampaignMissionActive { get; }
@@ -168,9 +183,17 @@ public interface ISiegeEventInterface : IGameAbstraction
 
     /// <summary>
     /// Establishes the besieging player's encounter for a starting wall assault by adopting the replicated
-    /// assault map event, so it can then enter the mission.
+    /// assault map event. For the camp leader, an empty-defense assault, whether requested with Lead an assault
+    /// or Send troops, resumes vanilla's assault_town path and resolves without a mission. Other assaults
+    /// continue into the normal mission flow.
     /// </summary>
     void PromptSiegeAssault(MobileParty attackerParty, Settlement settlement);
+
+    /// <summary>
+    /// Establishes this player's encounter for a replicated sally-out its party is in, unless it leads the
+    /// sally-out. Other battles are ignored.
+    /// </summary>
+    void PromptSallyOut(MapEvent mapEvent);
 
     /// <summary>
     /// Records the aftermath the server applied so the local settlement-taken menus narrate it, and
@@ -226,6 +249,7 @@ public interface ISiegeEventInterface : IGameAbstraction
 internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
 {
     private static readonly ILogger Logger = LogManager.GetLogger<SiegeEventInterface>();
+    private readonly ISettlementInterface settlementInterface;
     private bool reloadRestorePending;
     private bool reloadRestoreSubscribed;
     private Settlement localAftermathChoiceSettlement;
@@ -234,6 +258,11 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
     // from the narration identity, which the applied-aftermath broadcast clears, often before that End.
     private MapEvent pendingAftermathSiege;
     private bool pendingAftermathAsArmyMember;
+
+    public SiegeEventInterface(ISettlementInterface settlementInterface)
+    {
+        this.settlementInterface = settlementInterface;
+    }
 
     public bool IsCampaignMissionActive =>
         TaleWorlds.MountAndBlade.MissionState.Current != null ||
@@ -409,7 +438,7 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
 
     public void ApplySiegeAftermathChoice(MobileParty party, Settlement settlement, int aftermathType)
     {
-        if (!Patches.SiegeAftermathPatches.PendingAftermaths.TryGetValue(settlement, out var pending))
+        if (!SiegeAftermathPatches.PendingAftermaths.TryGetValue(settlement, out var pending))
         {
             // Expected for a pick made after the server discarded the aftermath, before the release reached the client.
             Logger.Warning("No pending siege aftermath for {Settlement}", settlement.Name?.ToString());
@@ -425,20 +454,49 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
 
         if (!pending.MatchesCurrentCapture(settlement))
         {
-            Patches.SiegeAftermathPatches.DiscardPending(settlement);
+            SiegeAftermathPatches.DiscardPending(settlement);
             Logger.Warning("Rejected stale siege aftermath choice for {Settlement}: the capture owner or capturer changed",
                 settlement.Name?.ToString());
             return;
         }
 
-        Patches.SiegeAftermathPatches.PendingAftermaths.TryRemove(settlement, out _);
+        SiegeAftermathPatches.PendingAftermaths.TryRemove(settlement, out _);
 
         SiegeAftermathAction.ApplyAftermath(party, settlement, (SiegeAftermathAction.SiegeAftermath)aftermathType, pending.PreviousOwnerClan, pending.Contributions);
     }
 
+    public void EnterPendingCaptureLeader(MobileParty party, Settlement settlement)
+    {
+        if (!SiegeAftermathPatches.PendingAftermaths.TryGetValue(settlement, out var pending) ||
+            pending.LeaderParty != party || !pending.MatchesCurrentCapture(settlement))
+        {
+            Logger.Warning("Did not enter capture leader {Party} into {Settlement}: no matching pending aftermath",
+                party.StringId, settlement.StringId);
+            return;
+        }
+
+        // SiegeCompleted tries to enter before the battle detaches the capturer, so the entry patch refuses it.
+        settlementInterface.PartyEnterSettlement(party, settlement);
+    }
+
+    public void EnterAiCapturers(Settlement settlement, IFaction factionBeforeBattle, MobileParty[] besiegers)
+    {
+        if (settlement.MapFaction == factionBeforeBattle) return;
+
+        foreach (var party in besiegers)
+        {
+            if (!party.IsActive || party.IsPlayerParty()) continue;
+            // Vanilla leaves the player's army to the player's own encounter
+            if (party.Army != null && party.Army.Parties.Any(member => member.IsPlayerParty())) continue;
+
+            // SiegeCompleted tries to enter before the battle detaches the capturers, so the entry patch refuses it.
+            settlementInterface.PartyEnterSettlement(party, settlement);
+        }
+    }
+
     public PendingSiegeAftermathPrompt[] GetPendingSiegeAftermathPrompts()
     {
-        return Patches.SiegeAftermathPatches.PendingAftermaths
+        return SiegeAftermathPatches.PendingAftermaths
             .Where(pair => pair.Value.MatchesCurrentCapture(pair.Key))
             .Select(pair => new PendingSiegeAftermathPrompt(pair.Value.LeaderParty, pair.Key, pair.Value.PreviousOwnerClan))
             .ToArray();
@@ -461,6 +519,9 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         }
 
         ClearReloadedPlayerRestoreRetry();
+
+        // A captive's party can still be in the town that holds it, and its captivity menu must stay open
+        if (Hero.MainHero?.PartyBelongedToAsPrisoner != null) return;
 
         // Vanilla's generic-state menu ranks the besieger camp above settlement presence
         // (DefaultEncounterGameMenuModel.GetGenericStateMenu); the siege entry/join flows also
@@ -620,8 +681,10 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
 
             if (role == SiegeTerminationRole.Defender)
             {
+                bool isDefenderSiegeMenu = IsSiegePreparationMenu(currentMenu) ||
+                                           currentMenu == "request_meeting_with_besiegers";
                 if (MobileParty.MainParty.CurrentSettlement != settlement ||
-                    (!interruptedActiveAssault && !IsSiegePreparationMenu(currentMenu)))
+                    (!interruptedActiveAssault && !isDefenderSiegeMenu))
                     return;
 
                 SwitchOrActivateMenu(besiegerDefeated ? "siege_attacker_defeated" : "siege_attacker_left");
@@ -643,6 +706,18 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
 
             if (!interruptedActiveAssault)
                 GameMenu.ExitToLast();
+        }
+    }
+
+    public void PromptSiegeLeftByDiplomacy(IFaction faction)
+    {
+        // The menu's text names the faction vanilla's own continuity check would have recorded here.
+        Campaign.Current.GetCampaignBehavior<PartyDiplomaticHandlerCampaignBehavior>()
+            ._lastFactionMadePeaceWithCausedPlayerToLeaveEvent = faction;
+
+        using (new AllowedThread())
+        {
+            SwitchOrActivateMenu("hostile_action_end_by_peace");
         }
     }
 
@@ -793,26 +868,49 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
     {
         // The besieging player adopts the already-replicated assault map event as its player encounter. Mirrors
         // the attacker branch of vanilla StartSettlementEncounter, which never runs here because the server
-        // created and replicated the event. Only the parameterless PlayerEncounter.Init() adopts
-        // MainParty.MapEvent (via InitAux); the 3-arg overload the defender uses re-creates the siege event for
-        // an attacker (attacker == MainParty), which would desync it.
+        // created and replicated the event.
         if (MobileParty.MainParty?.BesiegedSettlement != settlement) return;
 
         var mapEvent = settlement.Party?.MapEvent;
         if (mapEvent == null || !mapEvent.IsSiegeAssault) return;
-        if (MobileParty.MainParty.MapEvent == null) return;
-        if (PlayerEncounter.Battle == mapEvent) return;
+        if (!AdoptMainPartyBattleAsEncounter(mapEvent)) return;
 
+        // assault_town's on-init runs vanilla's attack consequence, which wins an empty-defense assault without a mission.
+        bool leadsEmptyDefenseAssault = mapEvent.AttackerSide.LeaderParty == MobileParty.MainParty?.Party &&
+            mapEvent.IsRunningSiegeAssault() &&
+            mapEvent.HasEmptySiegeSide(settlement.SiegeEvent, BattleSideEnum.Defender);
+        SwitchOrActivateMenu(leadsEmptyDefenseAssault ? "assault_town" : "encounter");
+    }
+
+    public void PromptSallyOut(MapEvent mapEvent)
+    {
+        if (!mapEvent.IsSallyOut) return;
+
+        // The sally-out leader is still inside StartBattle here, which binds its own encounter.
+        var isSallyOutLeader = mapEvent.AttackerSide.LeaderParty == MobileParty.MainParty?.Party;
+        if (isSallyOutLeader) return;
+
+        if (AdoptMainPartyBattleAsEncounter(mapEvent))
+            SwitchOrActivateMenu("encounter");
+    }
+
+    // Binds the main party's replicated battle as its PlayerEncounter. Returns true only for a new bind, so callers
+    // open a menu once and an already-bound encounter keeps its menu.
+    private bool AdoptMainPartyBattleAsEncounter(MapEvent mapEvent)
+    {
+        if (MobileParty.MainParty?.MapEvent != mapEvent) return false;
+        if (PlayerEncounter.Battle == mapEvent) return false;
+
+        // A replicated battle gives the main party a MapEvent but no PlayerEncounter, and vanilla ignores map input until one is bound.
         using (new AllowedThread())
         {
-            if (PlayerEncounter.Current != null)
-            {
-                PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
-            }
-
-            PlayerEncounter.Start();
+            PlayerEncounterExtensions.ReplaceEncounterFor(mapEvent);
+            // Parameterless Init binds MainParty.MapEvent, which is mapEvent per the guard above. The 3-arg Init
+            // skips that bind when the main party is the attacker or defender passed to it.
             PlayerEncounter.Init();
         }
+
+        return true;
     }
 
     public void PromptLocalAftermathChoice(MobileParty leaderParty, Settlement settlement, Clan previousOwnerClan)
@@ -834,6 +932,14 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         // finish before replacing the encounter menu, otherwise the menu reopens or the loot is dropped.
         if (SiegeCaptureTransitionRetryHandler.IsBattleStillResolving())
         {
+            var encounter = PlayerEncounter.Current;
+            if (SiegeCaptureMenuHoldPatch.HoldsCaptureResult(encounter) &&
+                encounter._mapEvent.MapEventSettlement == settlement)
+            {
+                // The replicated destroy can arrive before the client dispatches OnMapEventEnded.
+                SetLocalAftermathNarrationContext(settlement, encounter._mapEvent);
+            }
+
             Logger.Information("Parked the capture aftermath menu for {Settlement} until the battle finishes resolving", settlement.StringId);
             SiegeCaptureTransitionRetryHandler.Arm(leaderParty, settlement);
             return;
@@ -891,6 +997,7 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
                 ?? aftermathBehavior._prevSettlementOwnerClan
                 ?? settlement.OwnerClan;
             aftermathBehavior._wasPlayerArmyMember = false;
+            aftermathBehavior._settlementProsperityCache = -1f;
         }
 
         using (new AllowedThread())

@@ -1,8 +1,9 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Util;
 using GameInterface.Services.Entity;
+using GameInterface.Services.GameMenus;
 using GameInterface.Services.MobileParties.Data;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Interfaces;
@@ -39,6 +40,8 @@ internal class MobilePartyBehaviorHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IMobilePartyBehaviorSnapshot mobilePartyBehaviorSnapshot;
     private readonly IPartyNavigationRepair partyNavigationRepair;
+    private readonly IMenuOptionsRefresher menuOptionsRefresher;
+    private readonly IPartyPositionAuthority positionAuthority;
 
     public MobilePartyBehaviorHandler(
         IMessageBroker messageBroker,
@@ -46,7 +49,9 @@ internal class MobilePartyBehaviorHandler : IHandler
         IMobilePartyInterface mobilePartyInterface,
         IObjectManager objectManager,
         IMobilePartyBehaviorSnapshot mobilePartyBehaviorSnapshot,
-        IPartyNavigationRepair partyNavigationRepair)
+        IPartyNavigationRepair partyNavigationRepair,
+        IMenuOptionsRefresher menuOptionsRefresher,
+        IPartyPositionAuthority positionAuthority)
     {
         this.partyNavigationRepair = partyNavigationRepair;
         this.messageBroker = messageBroker;
@@ -54,6 +59,8 @@ internal class MobilePartyBehaviorHandler : IHandler
         this.mobilePartyInterface = mobilePartyInterface;
         this.objectManager = objectManager;
         this.mobilePartyBehaviorSnapshot = mobilePartyBehaviorSnapshot;
+        this.menuOptionsRefresher = menuOptionsRefresher;
+        this.positionAuthority = positionAuthority;
 
         messageBroker.Subscribe<PartyBehaviorChangeAttempted>(Handle_PartyBehaviorChanged);
         messageBroker.Subscribe<UpdatePartyBehavior>(Handle_UpdatePartyBehavior);
@@ -102,6 +109,15 @@ internal class MobilePartyBehaviorHandler : IHandler
         {
             if (!objectManager.TryGetObjectWithLogging(data.MobilePartyId, out MobileParty party))
                 return;
+
+            // Vanilla ignores orders on a raft or ferry, so keep the server's move and resend it when the owner's order differs
+            if (ModInformation.IsServer && IsOwnerOrderDuringNavalAutoTravel(party.IsInNavalAutoTravel, data.OriginControllerId))
+            {
+                // No requester on the resend, otherwise the owner reads it as its own echo and keeps its stale order
+                if (OwnerOrderDiffers(data, party.DefaultBehavior, party.TargetPosition))
+                    PublishAuthoritativeBehavior(party, originControllerId: null, forcePosition: false, resetMovementToHold: false);
+                return;
+            }
 
             bool isSelfEcho = ModInformation.IsClient &&
                 party.IsControlledByThisInstance() &&
@@ -161,19 +177,21 @@ internal class MobilePartyBehaviorHandler : IHandler
                 if (ModInformation.IsClient)
                 {
                     // Moving parties already simulate the replicated target, so an in-flight snapshot is stale.
-                    if (!data.ForcePosition && ShouldApplyAuthoritativePosition(
-                            isSelfEcho,
-                            data.ForcePosition,
+                    if (!data.ForcePosition && !isSelfEcho && positionAuthority.TakesServerPosition(
                             party.PartyMoveMode == MoveModeType.Hold,
                             party.Position,
                             data.PartyPosition))
                         party.Position = data.PartyPosition;
                 }
+
+                // Menu options read the sea state and the anchor, so refresh after every forced position, not only a sea state flip
+                if (ModInformation.IsClient && data.ForcePosition && party == MobileParty.MainParty)
+                    menuOptionsRefresher.RefreshMenuOptions(Campaign.Current.CurrentMenuContext);
             }
 
             if (ModInformation.IsServer)
             {
-                PublishAuthoritativeBehavior(party, data);
+                PublishAuthoritativeBehavior(party, data.OriginControllerId, data.ForcePosition, data.ResetMovementToHold);
 
                 // A player order is the moment a frozen server copy shows: free it before it is ticked.
                 partyNavigationRepair.TryRepairForOrder(party);
@@ -182,7 +200,7 @@ internal class MobilePartyBehaviorHandler : IHandler
             if (attachedParties != null)
             {
                 foreach (var attachedParty in attachedParties)
-                    PublishForcedPosition(attachedParty);
+                    PublishAuthoritativeBehavior(attachedParty, originControllerId: null, forcePosition: true, resetMovementToHold: false);
             }
         };
 
@@ -192,29 +210,29 @@ internal class MobilePartyBehaviorHandler : IHandler
             GameThread.RunSafe(apply, context: nameof(MobilePartyBehaviorHandler));
     }
 
-    private void PublishForcedPosition(MobileParty party)
-    {
-        if (!mobilePartyBehaviorSnapshot.TryCreate(
-                party,
-                out PartyBehaviorUpdateData data))
-            return;
-
-        data.ForcePosition = true;
-        messageBroker.Publish(this, new PartyBehaviorUpdated(ref data));
-    }
-
-    private void PublishAuthoritativeBehavior(MobileParty party, PartyBehaviorUpdateData request)
+    private void PublishAuthoritativeBehavior(MobileParty party, string originControllerId, bool forcePosition, bool resetMovementToHold)
     {
         if (!mobilePartyBehaviorSnapshot.TryCreate(
                 party,
                 out PartyBehaviorUpdateData authoritativeData))
+        {
+            Logger.Warning("Failed to snapshot the authoritative behavior of {PartyId}, clients get no update", party.StringId);
             return;
+        }
 
-        authoritativeData.OriginControllerId = request.OriginControllerId;
-        authoritativeData.ForcePosition = request.ForcePosition;
-        authoritativeData.ResetMovementToHold = request.ResetMovementToHold;
+        authoritativeData.OriginControllerId = originControllerId;
+        authoritativeData.ForcePosition = forcePosition;
+        authoritativeData.ResetMovementToHold = resetMovementToHold;
         messageBroker.Publish(this, new PartyBehaviorUpdated(ref authoritativeData));
     }
+
+    // Server-authored updates such as debug teleports leave the origin null and apply as usual
+    internal static bool IsOwnerOrderDuringNavalAutoTravel(bool isInNavalAutoTravel, string originControllerId) =>
+        isInNavalAutoTravel && !string.IsNullOrEmpty(originControllerId);
+
+    // Whether the owner asked for a different behavior or target than the server's raft or ferry move
+    internal static bool OwnerOrderDiffers(PartyBehaviorUpdateData data, AiBehavior defaultBehavior, CampaignVec2 targetPosition) =>
+        data.DefaultBehavior != defaultBehavior || data.TargetPosition != targetPosition;
 
     internal static bool TrySelectBehaviorUpdate(
         bool isSelfEcho,
@@ -226,16 +244,5 @@ internal class MobilePartyBehaviorHandler : IHandler
 
         var partyId = Compact(data.MobilePartyId, typeof(MobileParty));
         return latestPredictions.TryGetValue(partyId, out data);
-    }
-
-    internal static bool ShouldApplyAuthoritativePosition(
-        bool isSelfEcho,
-        bool forcePosition,
-        bool isHolding,
-        CampaignVec2 currentPosition,
-        CampaignVec2 authoritativePosition)
-    {
-        return !isSelfEcho &&
-            (forcePosition || isHolding || currentPosition.IsOnLand != authoritativePosition.IsOnLand);
     }
 }

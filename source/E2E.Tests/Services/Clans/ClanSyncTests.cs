@@ -1,6 +1,9 @@
-﻿using Common.Messaging;
+﻿using Common.Commands;
+using Common.Messaging;
 using E2E.Tests.Util;
 using GameInterface.Services.Clans.Messages;
+using GameInterface.Services.GameDebug.Commands;
+using GameInterface.Utils.Commands;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
@@ -97,6 +100,39 @@ namespace E2E.Tests.Services.Clans
             {
                 Assert.True(client.ObjectManager.TryGetObject(ClanId, out Clan clan));
                 Assert.Equal(20f, clan.Renown);
+            }
+        }
+
+        [Fact]
+        public void SetTierCommand_LoweringAClan_LowersTierAndRenownOnClients()
+        {
+            Server.Call(() =>
+            {
+                Assert.True(Server.ObjectManager.TryGetObject(ClanId, out Clan clan));
+                clan.AddRenown(10000f, shouldNotify: false);
+                Assert.Equal(6, clan.Tier);
+            });
+            TestEnvironment.FlushCoalescer();
+            AssertClientClans(tier: 6, renown: 10000f);
+
+            Server.Call(() =>
+            {
+                var result = new ClanDebugCommands.ClanSetTierCoopCommand(Server.Resolve<ICommandObjectResolver>())
+                    .ProcessCommand(new CoopCommandArgsFactory().FromValues(new[] { ClanId, "3" }));
+                Assert.True(result.Succeeded, result.Output);
+            });
+            TestEnvironment.FlushCoalescer();
+            AssertClientClans(tier: 3, renown: 350f);
+        }
+
+        /// <summary>Asserts every client's copy of the clan has the given tier and renown.</summary>
+        private void AssertClientClans(int tier, float renown)
+        {
+            foreach (var client in Clients)
+            {
+                Assert.True(client.ObjectManager.TryGetObject(ClanId, out Clan clan));
+                Assert.Equal(tier, clan.Tier);
+                Assert.Equal(renown, clan.Renown);
             }
         }
     }

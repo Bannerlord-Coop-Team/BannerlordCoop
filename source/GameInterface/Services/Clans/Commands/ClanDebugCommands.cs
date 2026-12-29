@@ -1,9 +1,10 @@
 ﻿using Autofac;
 using Common;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common.Network;
 using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.Clans.Messages;
+using GameInterface.Services.Heroes;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Kingdoms;
@@ -334,10 +335,12 @@ namespace GameInterface.Services.GameDebug.Commands
             };
 
             private readonly ICommandObjectResolver resolver;
+            private readonly IRelativeCreator relativeCreator;
 
-            public ClanAddHeirsCoopCommand(ICommandObjectResolver resolver)
+            public ClanAddHeirsCoopCommand(ICommandObjectResolver resolver, IRelativeCreator relativeCreator)
             {
                 this.resolver = resolver;
+                this.relativeCreator = relativeCreator;
             }
 
             public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
@@ -365,16 +368,9 @@ namespace GameInterface.Services.GameDebug.Commands
                         return Failed(error);
                 }
 
-                // Culture lord templates are all male, so female heirs use the culture's female wanderer templates.
-                IEnumerable<CharacterObject> templateSource = isFemale
-                    ? CharacterObject.All.Where(character => character.IsTemplate && character.IsFemale &&
-                        character.Occupation == Occupation.Wanderer && character.Culture == playerHero.Culture)
-                    : playerHero.Culture?.LordTemplates;
-                var templates = templateSource?
-                    .Where(template => template != null)
-                    .ToList();
-                if (templates == null || templates.Count == 0)
-                    return Failed($"Player hero '{playerHero.StringId}' has no culture {(isFemale ? "female wanderer" : "lord")} templates.");
+                var templates = isFemale
+                    ? relativeCreator.GetFemaleWandererTemplates(playerHero.Culture)
+                    : relativeCreator.GetLordTemplates(playerHero.Culture);
 
                 int minimumAge = Campaign.Current.Models.AgeModel.HeroComesOfAge;
                 int maximumAge = Math.Max(minimumAge, 40);
@@ -383,14 +379,7 @@ namespace GameInterface.Services.GameDebug.Commands
                 for (int i = 0; i < count; i++)
                 {
                     int age = MBRandom.RandomInt(minimumAge, maximumAge + 1);
-                    var template = templates[MBRandom.RandomInt(templates.Count)];
-                    var relative = HeroCreator.CreateSpecialHero(
-                        template,
-                        playerHero.HomeSettlement ?? playerClan.HomeSettlement,
-                        playerClan,
-                        age: age);
-
-                    relative.SetNewOccupation(Occupation.Lord);
+                    var relative = relativeCreator.CreateRelative(playerHero, templates, age);
                     if (playerHero.IsFemale)
                     {
                         relative.Mother = playerHero;
@@ -830,6 +819,49 @@ namespace GameInterface.Services.GameDebug.Commands
         }
     }
 
+    /// <summary>Sets a clan's tier, up or down, by moving its renown to that tier's minimum.</summary>
+    public sealed class ClanSetTierCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.clan";
+
+        public string Name => "set_tier";
+
+        public string Description => "Raises or lowers a clan to a tier and sets its renown to that tier's minimum.";
+
+        public CoopCommandSide Side => CoopCommandSide.Server;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("clan_id", "The clan name or id; quote names with spaces."),
+            new ExpectedArgs("tier", "The whole-number clan tier to set."),
+        };
+
+        private readonly ICommandObjectResolver resolver;
+
+        public ClanSetTierCoopCommand(ICommandObjectResolver resolver)
+        {
+            this.resolver = resolver;
+        }
+
+        /// <summary>Validates the clan and tier, then applies the tier through the synced renown methods.</summary>
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (!resolver.TryResolveClan(args[0], out Clan clan, out var error)) return Failed(error);
+
+            var tierModel = Campaign.Current.Models.ClanTierModel;
+            if (!int.TryParse(args[1], out int tier) || tier < tierModel.MinClanTier || tier > tierModel.MaxClanTier)
+            {
+                return Failed($"Tier must be a whole number from {tierModel.MinClanTier} to {tierModel.MaxClanTier}.");
+            }
+
+            // AddRenown ignores negative amounts and never lowers the tier, so start again from zero.
+            clan.ResetClanRenown();
+            clan.AddRenown(tierModel.GetRequiredRenownForTier(tier), shouldNotify: false);
+
+            return Succeeded($"{clan.Name} is now tier {clan.Tier} with {clan.Renown} renown");
+        }
+    }
+
         // coop.debug.clan.economy
         /// <summary>
         /// Read-only: prints a clan's battle-economy values (renown, influence, leader-party morale, and
@@ -1187,5 +1219,6 @@ namespace GameInterface.Services.GameDebug.Commands
     }
 }
 //coop.debug.clan.add_renown Player 1000
+//coop.debug.clan.set_tier Player 3
 // coop.debug.clan.join_kingdom Player empire
 //coop.debug.clan.give_influence Player 500

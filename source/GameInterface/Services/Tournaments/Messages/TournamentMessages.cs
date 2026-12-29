@@ -1,4 +1,4 @@
-using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Services.Tournaments.Data;
 using ProtoBuf;
 
@@ -16,6 +16,19 @@ public readonly struct NetworkTournamentRequestRejected : ICommand
     {
         TownId = townId;
         Reason = reason;
+    }
+}
+
+/// <summary>Tells a player that their reserved entrant was eliminated while they were away.</summary>
+[ProtoContract(SkipConstructor = true)]
+public readonly struct NetworkTournamentDisconnectLoss : ICommand
+{
+    [ProtoMember(1)]
+    public readonly string TownId;
+
+    public NetworkTournamentDisconnectLoss(string townId)
+    {
+        TownId = townId;
     }
 }
 
@@ -151,6 +164,22 @@ public readonly struct NetworkRequestTournamentBet : ICommand
     }
 }
 
+/// <summary>Server debug request to stall AI in one live tournament match.</summary>
+[ProtoContract(SkipConstructor = true)]
+public readonly struct NetworkStallTournamentAi : ICommand
+{
+    [ProtoMember(1)]
+    public readonly string SessionId;
+    [ProtoMember(2)]
+    public readonly string MatchId;
+
+    public NetworkStallTournamentAi(string sessionId, string matchId)
+    {
+        SessionId = sessionId;
+        MatchId = matchId;
+    }
+}
+
 [ProtoContract(SkipConstructor = true)]
 public readonly struct NetworkSubmitTournamentSpawnManifest : ICommand
 {
@@ -270,6 +299,16 @@ public sealed class TournamentSessionUpdated : IEvent
     public TournamentSessionUpdated(TournamentSessionSnapshot snapshot)
     {
         Snapshot = snapshot;
+    }
+}
+
+public sealed class TournamentDisconnectLossRecorded : IEvent
+{
+    public string ControllerId { get; }
+
+    public TournamentDisconnectLossRecorded(string controllerId)
+    {
+        ControllerId = controllerId;
     }
 }
 

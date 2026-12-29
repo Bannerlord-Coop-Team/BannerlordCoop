@@ -1,10 +1,11 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.GameDebug.Messages;
 using Missions.Messages;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.Localization;
 
 namespace Missions.Battles;
 
@@ -44,7 +45,7 @@ public class BattleResultReadyLogic : MissionLogic
 
     public override void OnMissionResultReady(MissionResult missionResult)
     {
-        if (missionResult?.BattleResolved == true)
+        if (missionResult != null && BattleResultCommitter.EndsMission(missionResult))
         {
             hasResolvedMissionResult = true;
             siegeEngineStateReporter.ReportConcludedIfHost();
@@ -86,7 +87,9 @@ public class BattleResultReadyLogic : MissionLogic
 
         GameThread.RunSafe(() =>
         {
-            if (payload.What.MapEventId != session.InstanceId ||
+            // Mission is null once the finalized mission removed this behavior, which can happen before this action runs.
+            if (Mission == null ||
+                payload.What.MapEventId != session.InstanceId ||
                 Mission.CurrentState == Mission.State.EndingNextFrame ||
                 Mission.CurrentState == Mission.State.Over)
                 return;
@@ -113,7 +116,8 @@ public class BattleResultReadyLogic : MissionLogic
 
     private void EndBattleMission()
     {
-        messageBroker.Publish(this, new SendInformationMessage("This battle has ended. Returning to the map."));
+        var battleEnded = new TextObject("{=str_coop_battle_ended_returning_to_map}This battle has ended. Returning to the map.");
+        messageBroker.Publish(this, new ShowLocalizedInformation(battleEnded));
         Mission.EndMission();
     }
 

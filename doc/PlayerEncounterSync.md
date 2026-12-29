@@ -335,8 +335,14 @@ patch and no `PlayerLeaveBattle` message — both were removed):
 [Client] Handle_MapEventFinalizeAttempted → SendAll(NetworkMapEventFinalizeAttempted{mapEventId})  // → server
 
 [Server] Handle_NetworkMapEventFinalizeAttempted
+     if (a non-host sends it while the battle has a host) refuse, no reply
+                                                       // a side leader's refusal is kept and can finalize
+                                                       // the map event later (BR-017 exception)
      mapEvent.FinalizeEventAux()                       // authoritative finalize
-     Send(payload.Who, NetworkMapEventFinalized)       // back to the requesting client
+     if (player parties to close) PvpEncounterCloseSender.Send(...)
+                                                       // the battle's player parties, minus a capturing leader
+                                                       // and a winning inside defender
+     else Send(payload.Who, NetworkMapEventFinalized)  // back to the requesting client, if any
 
 [Requesting client] Handle_NetworkMapEventFinalized → GameMenu.ExitToLast()
 ```
@@ -346,10 +352,11 @@ Surrender keeps its own path: `PlayerEncounterPatches.PlayerSurrenderInternalPre
 local `taken_prisoner` menu) → `Handle_NetworkPlayerSurrendered` (`DoSurrender` + `FinalizeEvent`).
 `CheckNearbyPartiesToJoinPlayerMapEvent` is disabled outright (returns false).
 
-> Divergence / known gap: this path only acks the **requesting** client (`ExitToLast`) and
-> finalizes authoritatively on the server. Propagation of a finalize to **non‑requesting**
-> clients relies on `MapEvent` state sync + `MapEventManager.Tick` purging finalized events,
-> rather than an explicit broadcast — this is part of the "mostly working but with bugs" state.
+> Divergence / known gap: this path closes the encounter only for the battle's player parties
+> (or acks the requesting client when none is left to close after the exclusions) and finalizes
+> authoritatively on the server. Propagation of a finalize to **other** clients relies on
+> `MapEvent` state sync + `MapEventManager.Tick` purging finalized events, rather than an
+> explicit broadcast — this is part of the "mostly working but with bugs" state.
 > There is no separate "no‑MapEvent meeting finish" path; a neutral meeting ends through the
 > vanilla `LeaveEncounter` → `PlayerEncounter.Finish()` flow locally.
 
@@ -382,7 +389,9 @@ source/GameInterface/Services/MapEvents/
 │   │   ├── AttackMissionAttempted.cs / NetworkAttackMissionAttempted.cs / NetworkStartAttackMission.cs  // mission launch
 │   │   └── StartBattleAttempted.cs / NetworkRequestStartBattle.cs
 │   ├── Leave/
-│   │   ├── MapEventFinalizeAttempted.cs      // IEvent  (client-side, from FinalizeEventAux prefix)
+│   │   ├── MapEventFinalizeAttempted.cs      // IEvent  (client-side, from FinalizeEventAux prefix;
+│   │   │                                     //   server-local when applying a refused finalize, BR-017)
+│   │   ├── SideLeaderFinalizeRefused.cs      // IEvent  (server-local: a side leader's refused finalize, BR-017)
 │   │   ├── NetworkMapEventFinalizeAttempted.cs   // ICommand (client → server: finalize authoritatively)
 │   │   ├── NetworkMapEventFinalized.cs       // IEvent  (server → requesting client: ExitToLast)
 │   │   └── PlayerSurrendered.cs / NetworkPlayerSurrendered.cs
@@ -456,8 +465,9 @@ other's parties, which is not handled.
   for `raid_occupied` (`DisableVillageHostileActionCampaignBehavior`); same risk for Notables /
   CommonTownsfolk / CommonVillagers / Guards / HideoutConversations / Villager. Activating an
   unregistered menu yields a null `GameMenu` in `MenuContext.HandleStates()`.
-- **Finalize propagation.** The §5.5 finalize round‑trip only acks the **requesting** client
-  (`ExitToLast`) and finalizes on the server. Other clients rely on `MapEvent` state sync +
+- **Finalize propagation.** The §5.5 finalize round‑trip only closes the encounter for the
+  battle's player parties (or acks the requesting client when none is left to close after the
+  exclusions) and finalizes on the server. Other clients rely on `MapEvent` state sync +
   `MapEventManager.Tick` purging finalized events — not an explicit broadcast. Watch for
   lingering/desynced `MapEvent`s on non‑participating clients.
 - **Double‑drive of `MapEvent`s.** Because clients both replicate the encounter
@@ -487,8 +497,8 @@ end‑state; §5 is where the code is now):
      only the problematic event/AI handlers; or stop disabling `RegisterEvents` wholesale.
    - *Leaderless partner* — ensure `MobileParty.LeaderHero` syncs to clients, or gate the
      meeting/`DoMeeting` path so a party with no hero partner never opens a map conversation.
-2. **Harden finalize propagation.** Broadcast finalize to all participating clients (not just
-   the requester), and make sure server‑initiated finalizes reach clients.
+2. **Harden finalize propagation.** Make sure server‑initiated finalizes reach clients (the
+   encounter close already reaches the battle's player parties, see §5.5).
 3. **Reduce `MapEvent` double‑drive.** Decide whether clients replicate encounters locally
    *or* purely consume synced `MapEvent`s, and remove the contention (see §3, §7).
 4. **Time policy** — unchanged: meetings/menus never pause; battles pause via

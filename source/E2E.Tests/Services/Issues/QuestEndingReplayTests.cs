@@ -1,7 +1,7 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment;
 using GameInterface.Services.Issues.Framework.Finalization;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Issues.Framework.Interface;
 using TaleWorlds.CampaignSystem;
 using Xunit.Abstractions;

@@ -79,7 +79,8 @@ public class HeirSelectionIssueCancellationTests
             using var handler = new HeirSelectionHandler(broker, server.ObjectManager, server.Resolve<INetwork>(),
                 players, restorer.Object, Mock.Of<IApplyHeirSelectionActionInterface>(), behavior.Object,
                 Mock.Of<ICoopSessionMigrator>(), Mock.Of<ITraitLevelingHelperInterface>(),
-                Mock.Of<IStatisticsCampaignBehaviorInterface>(), server.Resolve<IIssueCancellationCoordinator>(), null, null);
+                Mock.Of<IStatisticsCampaignBehaviorInterface>(), server.Resolve<IIssueCancellationCoordinator>(), null, null,
+                server.Resolve<GameInterface.Services.Clans.IPartyConfigurationService>());
 
             broker.Publish(this, new ChangePlayerCharacterAfterHeirSelection(owner, heir));
 
@@ -92,6 +93,7 @@ public class HeirSelectionIssueCancellationTests
             Assert.Equal(1, inheritanceParty.ItemRoster.GetItemNumber(item));
             Assert.Equal(heirId, Assert.Single(players.Players.Where(player => player.ControllerId == QuestScenario.ControllerA)).HeroId);
         });
+        Assert.Single(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
         Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
         Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkChangePlayerCharacterAfterHeirSelection>());
     }

@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.MapEvents;
@@ -43,6 +43,7 @@ public class BattleDamageRouter : IBattleDamageRouter
     private readonly IAgentNativeMountState agentNativeMountState;
     private readonly IPuppetMountStateRepairer puppetMountStateRepairer;
     private readonly IBattleDamageDataMapper battleDamageDataMapper;
+    private readonly IPuppetVisibilityDiagnostics visibilityDiagnostics;
     private readonly Func<Agent, bool?> mountAuthorityProbe;
     private readonly object inboundDamageGate = new();
     private readonly ConcurrentQueue<NetworkApplyBattleDamage> inboundDamage = new();
@@ -112,7 +113,8 @@ public class BattleDamageRouter : IBattleDamageRouter
         public BattlePuppetHit Hit { get; }
         public Guid AttackerId { get; }
         public long ShotSequence { get; }
-        public WeaponComponentData AttackerWeapon { get; }
+        public string MissileItemId { get; }
+        public int MissileUsageIndex { get; }
         public long ReadyEpoch { get; }
         public long GuardCandidateId { get; }
 
@@ -120,14 +122,16 @@ public class BattleDamageRouter : IBattleDamageRouter
             BattlePuppetHit hit,
             Guid attackerId,
             long shotSequence,
-            WeaponComponentData attackerWeapon,
+            string missileItemId,
+            int missileUsageIndex,
             long readyEpoch,
             long guardCandidateId)
         {
             Hit = hit;
             AttackerId = attackerId;
             ShotSequence = shotSequence;
-            AttackerWeapon = attackerWeapon;
+            MissileItemId = missileItemId;
+            MissileUsageIndex = missileUsageIndex;
             ReadyEpoch = readyEpoch;
             GuardCandidateId = guardCandidateId;
         }
@@ -138,7 +142,8 @@ public class BattleDamageRouter : IBattleDamageRouter
         IGuardedHitWindow guardedHitWindow,
         IAgentNativeMountState agentNativeMountState,
         IPuppetMountStateRepairer puppetMountStateRepairer,
-        IBattleDamageDataMapper battleDamageDataMapper)
+        IBattleDamageDataMapper battleDamageDataMapper,
+        IPuppetVisibilityDiagnostics visibilityDiagnostics)
     {
         this.network = network;
         this.messageBroker = messageBroker;
@@ -148,6 +153,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         this.agentNativeMountState = agentNativeMountState;
         this.puppetMountStateRepairer = puppetMountStateRepairer;
         this.battleDamageDataMapper = battleDamageDataMapper;
+        this.visibilityDiagnostics = visibilityDiagnostics;
 
         messageBroker.Subscribe<BattlePuppetHit>(Handle_BattlePuppetHit);
         messageBroker.Subscribe<NetworkApplyBattleDamage>(Handle_NetworkApplyBattleDamage);
@@ -261,12 +267,13 @@ public class BattleDamageRouter : IBattleDamageRouter
         }
 
         long shotSequence = 0;
-        WeaponComponentData attackerWeapon = null;
+        string missileItemId = null;
+        int missileUsageIndex = 0;
         if (payload.What.Blow.IsMissile)
         {
             int missileIndex = payload.What.Blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex;
             if (Mission.Current?._missilesDictionary.TryGetValue(missileIndex, out var missile) == true)
-                attackerWeapon = missile.Weapon.CurrentUsageItem;
+                battleDamageDataMapper.PackMissileWeapon(missile.Weapon, out missileItemId, out missileUsageIndex);
             else
                 Logger.Error("Failed to resolve routed missile weapon at source index {MissileIndex}", missileIndex);
 
@@ -299,7 +306,8 @@ public class BattleDamageRouter : IBattleDamageRouter
             payload.What,
             attackerId,
             shotSequence,
-            attackerWeapon,
+            missileItemId,
+            missileUsageIndex,
             guardedHitWindow.Epoch + 1,
             guardCandidateId);
 
@@ -358,7 +366,7 @@ public class BattleDamageRouter : IBattleDamageRouter
                     hit.Blow.IsMissile,
                     pending.ShotSequence);
             }
-            network.SendAll(CreateNetworkDamage(
+            RouteNetworkDamage(victimInfo.CurrentAuthority, CreateNetworkDamage(
                 victimInfo.AgentId,
                 pending,
                 isMount: false));
@@ -387,7 +395,7 @@ public class BattleDamageRouter : IBattleDamageRouter
                     hit.Blow.IsMissile,
                     pending.ShotSequence);
             }
-            network.SendAll(CreateNetworkDamage(
+            RouteNetworkDamage(riderInfo.CurrentAuthority, CreateNetworkDamage(
                 riderInfo.AgentId,
                 pending,
                 isMount: true));
@@ -407,6 +415,28 @@ public class BattleDamageRouter : IBattleDamageRouter
             hit.Blow.IsMissile);
     }
 
+    // The blow goes to the victim's owner, the hint to every other peer; a victim that became ours during the
+    // guard epoch is queued locally.
+    private void RouteNetworkDamage(
+        string authorityControllerId,
+        NetworkApplyBattleDamage damage)
+    {
+        if (CarriesImpactHint(damage))
+            network.SendAllBut(authorityControllerId, CreateImpactHint(damage));
+
+        if (authorityControllerId == session.OwnControllerId)
+            QueueOwnedDamage(damage);
+        else
+            network.Send(authorityControllerId, damage);
+    }
+
+    // Our own hit already landed natively, so it skips the presentation wait; the next deferred pass applies it.
+    private void QueueOwnedDamage(NetworkApplyBattleDamage damage)
+    {
+        deferredDamage.Enqueue(new DeferredDamage(damage, needsPresentation: false,
+            presentationEpoch, presentationTime));
+    }
+
     private NetworkApplyBattleDamage CreateNetworkDamage(
         Guid victimId,
         PendingLocalDamage pending,
@@ -415,15 +445,18 @@ public class BattleDamageRouter : IBattleDamageRouter
         Blow blow = pending.Hit.Blow;
         AttackCollisionData collisionData = pending.Hit.CollisionData;
         BattleDamageData damageData = battleDamageDataMapper.Pack(in blow, in collisionData);
-        return new NetworkApplyBattleDamage(
+        var damage = new NetworkApplyBattleDamage(
             victimId,
             pending.AttackerId,
             damageData,
             blow.IsMissile,
             isMount,
             pending.ShotSequence,
-            pending.AttackerWeapon,
+            pending.MissileItemId,
+            pending.MissileUsageIndex,
             session.OwnControllerId);
+        damage.AttachDecodedData(blow, collisionData);
+        return damage;
     }
 
     private void Handle_NetworkApplyBattleDamage(MessagePayload<NetworkApplyBattleDamage> payload)
@@ -440,16 +473,8 @@ public class BattleDamageRouter : IBattleDamageRouter
             return;
         }
         damage.AttachDecodedData(blow, collisionData);
-
-        if (IsMissileDamage(damage) && damage.MissileShotSequence != 0)
-        {
-            Vec3 impactVelocity = damage.Blow.WeaponRecord.Velocity;
-            if (!MissileReplayPlanner.IsFinite(impactVelocity) || impactVelocity.LengthSquared <= 0.0001f)
-                impactVelocity = damage.CollisionData.MissileVelocity;
-
-            coopMissionComponent.MissileHandler.RecordImpactHint(damage.AttackerAgentId,
-                damage.MissileShotSequence, damage.VictimAgentId, damage.IsMount, impactVelocity);
-        }
+        if (CarriesImpactHint(damage))
+            coopMissionComponent.MissileHandler.RecordImpactHint(CreateImpactHint(damage));
 
         bool enqueued = false;
         lock (inboundDamageGate)
@@ -463,6 +488,16 @@ public class BattleDamageRouter : IBattleDamageRouter
 
         if (enqueued)
             GameThread.RunSafe(DrainInboundDamage);
+    }
+
+    private static NetworkMissileImpactHint CreateImpactHint(NetworkApplyBattleDamage damage)
+    {
+        Vec3 impactVelocity = damage.Blow.WeaponRecord.Velocity;
+        if (!MissileReplayPlanner.IsFinite(impactVelocity) || impactVelocity.LengthSquared <= 0.0001f)
+            impactVelocity = damage.CollisionData.MissileVelocity;
+
+        return new NetworkMissileImpactHint(damage.AttackerAgentId, damage.MissileShotSequence,
+            damage.VictimAgentId, damage.IsMount, impactVelocity);
     }
 
     private void DrainInboundDamage()
@@ -555,21 +590,54 @@ public class BattleDamageRouter : IBattleDamageRouter
     {
         if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(damage.VictimAgentId, out var info))
         {
-            Logger.Warning(
+            // A dead victim means the sender hit the puppet before this owner's death broadcast reached it.
+            var (level, reason) = ClassifyUnregisteredVictimDrop(damage, "unregistered-victim");
+            Logger.Write(
+                level,
                 "[BattleDamage] Dropping routed blow at receive: victimId={VictimId} attackerId={AttackerId} " +
                 "localController={LocalController} damage={Damage} riderKeyedMount={RiderKeyedMount} " +
-                "missile={Missile} " +
-                "reason=unregistered-victim",
+                "missile={Missile} reason={Reason}",
                 damage.VictimAgentId,
                 damage.AttackerAgentId,
                 session.OwnControllerId,
                 damage.Blow.InflictedDamage,
                 damage.IsMount,
-                IsMissileDamage(damage));
+                IsMissileDamage(damage),
+                reason);
             return false;
         }
 
-        return info.CurrentAuthority == session.OwnControllerId;
+        if (info.CurrentAuthority == session.OwnControllerId)
+            return true;
+
+        // Only a handoff race sends a blow to a non-owner.
+        if (Logger.IsEnabled(LogEventLevel.Debug))
+        {
+            Logger.Debug(
+                "[BattleDamage] Dropping routed blow at receive: victimId={VictimId} attackerId={AttackerId} " +
+                "localController={LocalController} currentAuthority={CurrentAuthority} damage={Damage} " +
+                "reason=not-authority-at-receive",
+                damage.VictimAgentId,
+                damage.AttackerAgentId,
+                session.OwnControllerId,
+                info.CurrentAuthority,
+                damage.Blow.InflictedDamage);
+        }
+        return false;
+    }
+
+    // Picks the log level and reason for an unregistered-victim drop, at Debug when the victim is already a corpse.
+    // Mounts are excluded because a mount blow is keyed by its rider's id, so a dead rider says nothing about the mount.
+    private (LogEventLevel Level, string Reason) ClassifyUnregisteredVictimDrop(
+        NetworkApplyBattleDamage damage,
+        string fallbackReason)
+    {
+        if (!damage.IsMount
+            && coopMissionComponent.AgentRegistry.TryGetCosmeticAgent(damage.VictimAgentId, out Agent corpse)
+            && !corpse.IsActive())
+            return (LogEventLevel.Debug, "victim-already-dead");
+
+        return (LogEventLevel.Warning, fallbackReason);
     }
 
     private void ApplyDeferredDamage(NetworkApplyBattleDamage damage)
@@ -596,6 +664,10 @@ public class BattleDamageRouter : IBattleDamageRouter
     private static bool IsMissileDamage(NetworkApplyBattleDamage damage) =>
         damage.IsMissile || damage.Blow.IsMissile;
 
+    // Every peer places its replay of a correlated missile shot from the hit; other blows matter only to the owner.
+    private static bool CarriesImpactHint(NetworkApplyBattleDamage damage) =>
+        IsMissileDamage(damage) && damage.MissileShotSequence != 0;
+
     private static double ElapsedSeconds(long timestamp) =>
         (Stopwatch.GetTimestamp() - timestamp) / (double)Stopwatch.Frequency;
 
@@ -608,13 +680,17 @@ public class BattleDamageRouter : IBattleDamageRouter
         {
             if (authorityWasVerified)
             {
-                Logger.Warning(
+                // An earlier queued blow can kill the victim after this one was accepted.
+                var (level, reason) = ClassifyUnregisteredVictimDrop(damage, "registry-lost-after-accept");
+                Logger.Write(
+                    level,
                     "[BattleDamage] Dropping routed blow at apply: victimId={VictimId} attackerId={AttackerId} " +
-                    "localController={LocalController} damage={Damage} reason=registry-lost-after-accept",
+                    "localController={LocalController} damage={Damage} reason={Reason}",
                     damage.VictimAgentId,
                     damage.AttackerAgentId,
                     session.OwnControllerId,
-                    damage.Blow.InflictedDamage);
+                    damage.Blow.InflictedDamage,
+                    reason);
             }
             return;
         }
@@ -673,20 +749,21 @@ public class BattleDamageRouter : IBattleDamageRouter
                 damage.AttackerAgentId);
         }
 
-        Agent attacker = null;
-        string attackerControllerId = null;
-        if (damage.AttackerAgentId != Guid.Empty &&
-            registry.TryGetAgentInfo(damage.AttackerAgentId, out var attackerInfo) &&
-            attackerInfo.Agent != null)
+        // The cosmetic identity outlives deregistration until native deletion, so this resolves a live attacker or its corpse.
+        Agent attacker = registry.TryGetCosmeticAgent(damage.AttackerAgentId, out Agent cosmeticAttacker) ? cosmeticAttacker : null;
+        // Vanilla HandleBlow calls IsEnemyOf on the blow owner for an AI victim in a formation, which throws without one.
+        if (attacker == null && victim.Controller == AgentControllerType.AI && victim.Formation != null)
         {
-            attacker = attackerInfo.Agent;
-            attackerControllerId = attackerInfo.CurrentAuthority;
-            blow.OwnerId = attacker.Index;
+            Logger.Warning(
+                "[BattleDamage] Dropping routed blow at apply: victimId={VictimId} attackerId={AttackerId} " +
+                "localController={LocalController} damage={Damage} reason=unresolved-attacker",
+                damage.VictimAgentId,
+                damage.AttackerAgentId,
+                session.OwnControllerId,
+                damage.Blow.InflictedDamage);
+            return;
         }
-        else
-        {
-            blow.OwnerId = -1;
-        }
+        blow.OwnerId = attacker?.Index ?? -1;
         int routedDamage = blow.InflictedDamage;
         // The source calculated this blow against a puppet, so vanilla could not apply its main-agent multiplier.
         ApplyPlayerReceivedDamageMultiplier(victim, ref blow, ref collisionData);
@@ -699,7 +776,7 @@ public class BattleDamageRouter : IBattleDamageRouter
             attacker,
             in blow,
             in collisionData,
-            attackerControllerId);
+            damage.SourceControllerId);
         if (wasMissile)
         {
             blow.WeaponRecord._isMissile = false;
@@ -711,9 +788,11 @@ public class BattleDamageRouter : IBattleDamageRouter
         bool disableDying = mission.DisableDying;
         MissionMode missionMode = mission.Mode;
         Agent mountBeforeBlow = victim.IsMount ? null : victim.MountAgent;
+        WeaponComponentData routedWeapon =
+            battleDamageDataMapper.ResolveMissileWeapon(damage.MissileItemId, damage.MissileUsageIndex);
         try
         {
-            BattleSpawnGate.RunWithRoutedBlow(damage.AttackerWeapon, damage.SourceControllerId,
+            BattleSpawnGate.RunWithRoutedBlow(routedWeapon, damage.SourceControllerId,
                 () => victim.RegisterBlow(blow, in collisionData));
         }
         finally
@@ -730,7 +809,7 @@ public class BattleDamageRouter : IBattleDamageRouter
             Logger.Debug(
                 "[BattleDamage] Applied routed blow: victimId={VictimId} victimAuthority={VictimAuthority} " +
                 "victimIndex={VictimIndex} victimName={VictimName} attackerId={AttackerId} " +
-                "attackerAuthority={AttackerAuthority} routedDamage={RoutedDamage} inputDamage={InputDamage} " +
+                "sourceController={SourceController} routedDamage={RoutedDamage} inputDamage={InputDamage} " +
                 "appliedDamage={AppliedDamage:0.0} " +
                 "victimIsMount={VictimIsMount} riderKeyedMount={RiderKeyedMount} missile={Missile} " +
                 "healthBefore={HealthBefore:0.0} healthAfter={HealthAfter:0.0} activeAfter={ActiveAfter} " +
@@ -741,7 +820,7 @@ public class BattleDamageRouter : IBattleDamageRouter
                 victim.Index,
                 victim.Name,
                 damage.AttackerAgentId,
-                attackerControllerId,
+                damage.SourceControllerId,
                 routedDamage,
                 inputDamage,
                 appliedDamage,
@@ -787,6 +866,16 @@ public class BattleDamageRouter : IBattleDamageRouter
             && character.HeroObject is Hero hero)
         {
             RequestSurvivingHeroHealth(hero, healthAfter);
+        }
+
+        // Last and caught here, so a diagnostic throw neither costs the blow nor reads as a failed apply in a #5218 log.
+        try
+        {
+            visibilityDiagnostics.CheckRoutedAttacker(damage.AttackerAgentId, attacker, victim, wasMissile);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "[PuppetVisibility] Routed attacker check failed after the blow landed");
         }
     }
 

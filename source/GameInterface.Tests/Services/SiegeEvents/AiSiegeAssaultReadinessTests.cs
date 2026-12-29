@@ -25,6 +25,25 @@ public class AiSiegeAssaultReadinessTests
         Assert.True(result.AssaultChance > 0f);
     }
 
+    [Theory]
+    [InlineData(0.5f, 0.02f)] // Penalty 1.25 caps at 1; uncapped, the chance is negative.
+    [InlineData(0.125f, 0.0465625f)] // Penalty 0.875 stays below the cap.
+    public void UnfinishedEngine_WithMissingSlots_CapsOnlyPenaltiesAboveOne(float equipmentProgress, float expectedAssaultChance)
+    {
+        var result = readiness.Evaluate(new AiSiegeAssaultReadinessInput(
+            attackerStrength: 200f,
+            defenderStrength: 100f,
+            settlementAdvantage: 1f,
+            siegeElapsedHours: 96f,
+            hasRam: true,
+            hasSiegeTower: false,
+            equipmentBuilt: 2,
+            maximumEquipmentProgress: equipmentProgress));
+
+        // The 2:1 power ratio is scaled by 2/3 for the built engines, then by 1 - 0.85 * penalty² and 0.1.
+        Assert.Equal(expectedAssaultChance, result.AssaultChance, precision: 5);
+    }
+
     [Fact]
     public void StrongAttack_WithoutBuiltEquipment_IsNotYetViable()
     {

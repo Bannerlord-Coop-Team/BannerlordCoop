@@ -2,7 +2,7 @@
 using System.Linq;
 using System.Threading;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
@@ -11,7 +11,6 @@ using HarmonyLib;
 using Missions;
 using Missions.Battles;
 using Missions.Messages;
-using Moq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
@@ -161,6 +160,8 @@ public class BattleActivationJoinTests : MissionTestEnvironment
 
         int spawnIndex = hostBattleNetwork.NetworkSentMessages.Messages.FindIndex(
             message => message is NetworkSpawnBattleAgents);
+        int joinInfoIndex = hostBattleNetwork.NetworkSentMessages.Messages.FindIndex(
+            message => message is NetworkMissionJoinInfo);
         int deploymentIndex = hostBattleNetwork.NetworkSentMessages.Messages.FindIndex(
             message => message is NetworkBattleDeploymentFinished);
         int activationIndex = hostBattleNetwork.NetworkSentMessages.Messages.FindIndex(
@@ -170,6 +171,7 @@ public class BattleActivationJoinTests : MissionTestEnvironment
             hostBattleNetwork.NetworkSentMessages.Messages[spawnIndex]);
         Assert.Equal(SpawnBatchPurpose.CatchUp, catchUp.Purpose);
         Assert.InRange(deploymentIndex, 0, int.MaxValue);
+        Assert.True(spawnIndex < joinInfoIndex);
         Assert.True(spawnIndex < activationIndex);
         Assert.True(deploymentIndex < activationIndex);
 
@@ -464,14 +466,8 @@ public class BattleActivationJoinTests : MissionTestEnvironment
         {
             var mock = CreateConnectedMission(fixture, joiner, mapEventId);
             mock.PlayerTeam = playerSide == BattleSideEnum.Attacker ? mock.AttackerTeam : mock.DefenderTeam;
-            var missionProperty = AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission));
-            var endLogic = new BattleEndLogic();
-            missionProperty.SetValue(endLogic, mock.Shell);
-            endLogic._missionAgentSpawnLogic = new Mock<IMissionAgentSpawnLogic>().Object;
-            mock.Shell.MissionBehaviors.Add(endLogic);
-
             var controller = joiner.Resolve<CoopBattleController>();
-            missionProperty.SetValue(controller, mock.Shell);
+            var endLogic = AttachBattleEndLogic(mock, controller);
             controller.Session.TryBegin(mapEventId);
             joiner.Resolve<IMessageBroker>().Publish(host, new NetworkBattleResultSnapshot(
                 mapEventId,

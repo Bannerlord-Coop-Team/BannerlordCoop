@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using GameInterface.Services.Bandits.Messages;
@@ -125,6 +125,7 @@ internal sealed class BanditBarterHandler : IHandler
                     playerParty,
                     protectionUntil);
                 protectedParty.SetMoveModeHold();
+                protectedParty.Ai.ForceDefaultBehaviorUpdate();
                 protectedParty.Ai.SetInitiative(0f, 0.8f, 8f);
             }
 

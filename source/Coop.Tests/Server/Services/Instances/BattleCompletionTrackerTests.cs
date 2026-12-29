@@ -79,7 +79,7 @@ public class BattleCompletionTrackerTests
 
         Assert.False(tracker.TryRecordResult(
             "battle", "successor", BattleState.AttackerVictory, 1, members, "host", 1, out _));
-        tracker.ResetMember("battle", "successor", isFirstMember: false);
+        tracker.ResetMember("battle", "successor", isFirstMember: false, startedAt: null);
         Assert.False(tracker.TryRecordResult(
             "battle", "host", BattleState.AttackerVictory, 1, members, "host", 1, out _));
     }
@@ -378,6 +378,48 @@ public class BattleCompletionTrackerTests
             "battle", out var state, out _, out var memberCount));
         Assert.Equal(BattleState.DefenderVictory, state);
         Assert.Equal(2, memberCount);
+    }
+
+    [Fact]
+    public void HostReport_HoldsTheRefusedFinalizeUntilTheHostChanges()
+    {
+        var tracker = CreateTracker();
+        tracker.RecordRefusedFinalize("battle", arrivedAt: 0);
+        Assert.False(tracker.TryRecordResult(
+            "battle", "host", BattleState.AttackerVictory, 1, new[] { "host", "peer" }, "host", 1, out _));
+
+        Assert.False(tracker.CanApplyRefusedFinalize("battle"));
+        tracker.HostAssigned("battle", "peer", 2);
+
+        Assert.True(tracker.CanApplyRefusedFinalize("battle"));
+    }
+
+    // A refusal that arrived before the current mission started is that earlier mission's Leave.
+    [Theory]
+    [InlineData(101, true)]
+    [InlineData(100, true)]
+    [InlineData(99, false)]
+    public void RefusedFinalize_IsKeptOnlyWhenItArrivedOnceTheMissionStarted(long arrivedAt, bool kept)
+    {
+        var tracker = CreateTracker();
+        tracker.ResetMember("battle", "host", isFirstMember: true, startedAt: 100);
+
+        tracker.RecordRefusedFinalize("battle", arrivedAt);
+
+        Assert.Equal(kept, tracker.CanApplyRefusedFinalize("battle"));
+    }
+
+    // A new mission of the battle starts its refused finalize attempts afresh.
+    [Fact]
+    public void RefusedFinalizeAttempts_RiseAndResetWhenANewMissionStarts()
+    {
+        var tracker = CreateTracker();
+        Assert.Equal(1, tracker.RecordRefusedFinalizeAttempt("battle"));
+        Assert.Equal(2, tracker.RecordRefusedFinalizeAttempt("battle"));
+
+        tracker.ResetMember("battle", "host", isFirstMember: true, startedAt: null);
+
+        Assert.Equal(1, tracker.RecordRefusedFinalizeAttempt("battle"));
     }
 
     // A tracker with no reports yet.

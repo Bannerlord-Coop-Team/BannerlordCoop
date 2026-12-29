@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using GameInterface.Services.MapEvents.TroopSupply;
 using HarmonyLib;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
@@ -22,13 +24,31 @@ namespace GameInterface.Services.MapEvents.Patches;
 internal class MissionSpawnCapacityPatch
 {
     [HarmonyPrefix]
-    private static void Prefix(MissionBattleSideSpawnContext __instance, ref int number)
+    private static void Prefix(MissionBattleSideSpawnContext __instance, ref int number, bool isReinforcement)
     {
         if (!BattleSpawnConfig.Enabled || !BattleSpawnGate.IsCoopBattleActive) return;
         if (!ContainerProvider.TryResolve<IBattleAgentBudget>(out var budget)) return;
 
-        number = ClampSpawnNumber(Mission.Current, budget, number,
+        var mission = Mission.Current;
+        if (isReinforcement && __instance._troopSupplier is CoopTroopSupplier supplier)
+            number = ClampReinforcements(mission, budget, supplier.BattleSize, number);
+
+        number = ClampSpawnNumber(mission, budget, number,
             __instance._reservedTroops, __instance.SpawnWithHorses, __instance.ForceSpawnPlayerMounted);
+    }
+
+    /// <summary>Limit a reinforcement drip to the slots left under <paramref name="battleSize"/> after
+    /// counting active humans on both sides. Mounts do not count toward this limit.</summary>
+    internal static int ClampReinforcements(Mission mission, IBattleAgentBudget budget, int battleSize, int number)
+    {
+        // 0 = no authoritative battle size yet, so leave the drip to the render clamp.
+        if (number <= 0 || battleSize <= 0) return number;
+
+        // Live agents include mounts and removed agents, so the count is an upper bound on active humans.
+        bool roomForAll = budget.CountLiveAgents(mission) <= battleSize - number;
+        if (roomForAll) return number;
+
+        return Math.Min(number, budget.RemainingBattleSizeSlots(mission, battleSize));
     }
 
     /// <summary>Clamp a native drip of <paramref name="number"/> troops to the mission's live remaining

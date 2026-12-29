@@ -1,5 +1,6 @@
 ﻿using Common.PacketHandlers;
 using GameInterface.Services.Alleys;
+using GameInterface.Services.BloodFeuds;
 using GameInterface.Services.CampaignService.Data;
 using GameInterface.Services.Caravans;
 using GameInterface.Services.Clans;
@@ -9,7 +10,6 @@ using GameInterface.Services.Inventory;
 using GameInterface.Services.Inventory.TradeSkills;
 using GameInterface.Services.MobileParties;
 using GameInterface.Services.NavalDLC;
-using GameInterface.Services.ObjectManager;
 using GameInterface.Services.OrderOfBattle;
 using GameInterface.Services.Smithing;
 using GameInterface.Services.ViewData;
@@ -80,7 +80,7 @@ public readonly struct GameSaveDataChunkPacket : IPacket
     public readonly AgingPlayerData AgingPlayerData;
 
     [ProtoMember(17)]
-    public readonly AttachmentIdMap AttachmentIdMap;
+    public readonly byte[] CompressedAttachmentIdMap;
 
     [ProtoMember(18)]
     public readonly ServerOptions ServerOptions;
@@ -97,6 +97,9 @@ public readonly struct GameSaveDataChunkPacket : IPacket
 
     [ProtoMember(23)]
     public readonly ViewDataPlayerData ViewDataPlayerData;
+
+    [ProtoMember(24)]
+    public readonly BloodFeudPlayerData BloodFeudPlayerData;
 
     public GameSaveDataChunkPacket(
         int transferId,
@@ -116,12 +119,13 @@ public readonly struct GameSaveDataChunkPacket : IPacket
         HeroMeetingData heroMeetingData,
         AgingPlayerData agingPlayerData,
         NavalPlayerData navalPlayerData,
-        AttachmentIdMap attachmentIdMap,
+        byte[] compressedAttachmentIdMap,
         ServerOptions serverOptions,
         Dictionary<string, ClanFinanceSettings> clanFinance = null,
         OrderOfBattlePlayerData orderOfBattlePlayerData = null,
         string[] heldLootShipIds = null,
-        ViewDataPlayerData viewDataPlayerData = null)
+        ViewDataPlayerData viewDataPlayerData = null,
+        BloodFeudPlayerData bloodFeudPlayerData = null)
     {
         TransferId = transferId;
         ChunkIndex = chunkIndex;
@@ -140,11 +144,12 @@ public readonly struct GameSaveDataChunkPacket : IPacket
         HeroMeetingData = heroMeetingData;
         AgingPlayerData = agingPlayerData;
         NavalPlayerData = navalPlayerData;
-        AttachmentIdMap = attachmentIdMap;
+        CompressedAttachmentIdMap = compressedAttachmentIdMap;
         ServerOptions = serverOptions;
         ClanFinance = clanFinance;
         OrderOfBattlePlayerData = orderOfBattlePlayerData;
         HeldLootShipIds = heldLootShipIds;
         ViewDataPlayerData = viewDataPlayerData;
+        BloodFeudPlayerData = bloodFeudPlayerData;
     }
 }

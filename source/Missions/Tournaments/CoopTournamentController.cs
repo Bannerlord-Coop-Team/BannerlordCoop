@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.Entity;
@@ -39,13 +39,14 @@ public class CoopTournamentController : CoopMissionController
     private static readonly ILogger Logger = LogManager.GetLogger<CoopTournamentController>();
     private readonly INetwork relayNetwork;
     private readonly INetworkWorldItemRegistry worldItemRegistry;
+    private readonly IMissionWeaponMatcher weaponMatcher;
     private readonly IGuardedHitWindow guardedHitWindow;
     private readonly TournamentMissionSession session;
     private readonly TournamentMatchLifecycle matchLifecycle;
     private readonly TournamentAgentSpawner agentSpawner;
     private readonly ITournamentSpectatorAgentManager spectatorAgentManager;
     private readonly TournamentSpawnManifestBuilder manifestBuilder;
-    private readonly IMissionContext missionContext;
+    private readonly IPuppetMountStateRepairer puppetMountStateRepairer;
     internal MissionMapTimeView MapTimeView { get; }
     internal PlayerNameplateMissionView PlayerNameplateView { get; }
     private TournamentSessionSnapshot snapshot;
@@ -149,9 +150,11 @@ public class CoopTournamentController : CoopMissionController
         IObjectManager objectManager,
         ICoopMissionComponent coopMissionComponent,
         INetworkWorldItemRegistry worldItemRegistry,
+        IMissionWeaponMatcher weaponMatcher,
         ITournamentSpectatorAgentManagerFactory spectatorAgentManagerFactory,
         IGuardedHitWindow guardedHitWindow,
         IMissionContext missionContext,
+        IPuppetMountStateRepairer puppetMountStateRepairer,
         MissionMapTimeView mapTimeView,
         PlayerNameplateMissionView playerNameplateView)
         : base(
@@ -159,6 +162,7 @@ public class CoopTournamentController : CoopMissionController
             messageBroker,
             objectManager,
             coopMissionComponent,
+            missionContext,
             Missions.Agents.Handlers.MovementCadenceProfile.Tournament)
     {
         MapTimeView = mapTimeView;
@@ -166,8 +170,9 @@ public class CoopTournamentController : CoopMissionController
 
         this.relayNetwork = relayNetwork;
         this.worldItemRegistry = worldItemRegistry;
+        this.weaponMatcher = weaponMatcher;
         this.guardedHitWindow = guardedHitWindow;
-        this.missionContext = missionContext;
+        this.puppetMountStateRepairer = puppetMountStateRepairer;
         spectatorAgentManager = spectatorAgentManagerFactory.Create(coopMissionComponent);
         session = new TournamentMissionSession(controllerIdProvider);
         coopMissionComponent.WeaponDropHandler.ConfigureLocalHostProvider(
@@ -179,6 +184,7 @@ public class CoopTournamentController : CoopMissionController
         messageBroker.Subscribe<TournamentSessionUpdated>(Handle_SessionUpdated);
         messageBroker.Subscribe<TournamentSpawnManifestUpdated>(Handle_ManifestUpdated);
         messageBroker.Subscribe<NetworkApplyTournamentDamage>(Handle_ApplyTournamentDamage);
+        messageBroker.Subscribe<NetworkStallTournamentAi>(Handle_StallAi);
         messageBroker.Subscribe<NetworkTournamentAgentKnockedOut>(Handle_AgentKnockedOut);
         messageBroker.Subscribe<NetworkTournamentRuntimeState>(Handle_RuntimeState);
         messageBroker.Subscribe<NetworkTournamentRoundEnded>(Handle_RoundEnded);
@@ -210,7 +216,8 @@ public class CoopTournamentController : CoopMissionController
         network.Start();
         network.ConnectToInstance(initialSnapshot.MissionInstanceId);
         coopMissionComponent.AgentRegistry.Clear();
-        relayNetwork.SendAll(new NetworkMissionEntered(session.OwnControllerId, initialSnapshot.MissionInstanceId));
+        relayNetwork.SendAll(new NetworkMissionEntered(
+            session.OwnControllerId, initialSnapshot.MissionInstanceId, missionContext.Generation));
         relayNetwork.SendAll(new NetworkTournamentMissionEntered(initialSnapshot.SessionId, initialSnapshot.Revision));
         DrainPendingTournamentPackets();
     }
@@ -270,6 +277,13 @@ public class CoopTournamentController : CoopMissionController
         TournamentSessionSnapshot previous,
         TournamentSessionSnapshot updated)
     {
+        if (TournamentMatchTransitionRules.CompletedByDisconnect(previous, updated))
+        {
+            // A final resolved on disconnect never ran the local fight's end-of-match cleanup.
+            matchLifecycle.Dispose();
+            return;
+        }
+
         if (string.IsNullOrEmpty(updated.CurrentMatchId) ||
             TournamentMatchTransitionRules.PreservesRunningMatch(previous, updated))
             return;
@@ -452,6 +466,36 @@ public class CoopTournamentController : CoopMissionController
         }
     }
 
+    private void Handle_StallAi(MessagePayload<NetworkStallTournamentAi> payload)
+    {
+        GameThread.RunSafe(() =>
+        {
+            if (!session.IsLocalHost || session.SessionId != payload.What.SessionId ||
+                session.CurrentMatchId != payload.What.MatchId)
+            {
+                Logger.Information(
+                    "[Tournament] Ignored AI stall for {RequestedSessionId}/{RequestedMatchId}: localSession={SessionId}, localMatch={MatchId}, isHost={IsHost}",
+                    payload.What.SessionId, payload.What.MatchId, session.SessionId, session.CurrentMatchId, session.IsLocalHost);
+                return;
+            }
+            if (!IsBoutSettled())
+            {
+                Logger.Information(
+                    "[Tournament] Ignored AI stall in {MatchId}: phase={Phase}, hasManifest={HasManifest}, pendingManifest={PendingManifest}",
+                    session.CurrentMatchId, snapshot?.Phase, latestManifest != null, pendingManifest != null);
+                return;
+            }
+
+            if (!fightController.TryStartAiStall(out int paused))
+            {
+                Logger.Information("[Tournament] Ignored AI stall in {MatchId}: bout is not being fought", session.CurrentMatchId);
+                return;
+            }
+
+            Logger.Information("[Tournament] Paused {Count} AI contestants in {MatchId}", paused, session.CurrentMatchId);
+        });
+    }
+
     private void Handle_RuntimeState(MessagePayload<NetworkTournamentRuntimeState> payload)
     {
         NetworkTournamentRuntimeState state = payload.What;
@@ -601,11 +645,7 @@ public class CoopTournamentController : CoopMissionController
         if (victim == null || !victim.IsActive() || victim.Health <= 0) return;
         Blow blow = message.Blow;
         AttackCollisionData collisionData = message.CollisionData;
-        if (message.AttackerAgentId != Guid.Empty &&
-            attackerInfo != null)
-            blow.OwnerId = attackerInfo.Agent.Index;
-        else
-            blow.OwnerId = -1;
+        blow.OwnerId = attackerInfo?.Agent?.Index ?? -1;
 
         if (blow.IsMissile)
         {
@@ -622,6 +662,7 @@ public class CoopTournamentController : CoopMissionController
         activeDamageWeaponIdentity = originWeaponIdentity;
         activeDamageShotDifficulty = originShotDifficulty;
         activeDamageFatal = victim.Health - blow.InflictedDamage < 1f;
+        Agent mountBeforeBlow = victim.MountAgent;
         try
         {
             RegisterBlowPatch.RunOriginalRegisterBlow(victim, blow, collisionData);
@@ -633,6 +674,17 @@ public class CoopTournamentController : CoopMissionController
             activeDamageShotDifficulty = previousDamageShotDifficulty;
             activeDamageFatal = previousDamageFatal;
             applyingDamage.Remove(message.VictimAgentId);
+
+            if (victim.IsActive())
+            {
+                // A rider who stays up may still have been unseated, so the horse keeps its puppet AI.
+                puppetMountStateRepairer.PreserveRiderlessPuppet(mountBeforeBlow);
+            }
+            else
+            {
+                // A knocked-out rider is already inactive, so FadeOutRemoteAgent won't reach the horse.
+                puppetMountStateRepairer.RepairAfterRiderDeath(mountBeforeBlow);
+            }
         }
 
         appliedDamageSequences.TryAccept(message.OriginControllerId, message.Sequence);
@@ -806,7 +858,7 @@ public class CoopTournamentController : CoopMissionController
             return;
         }
 
-        Logger.Information(
+        Logger.Debug(
             "[Tournament] Agent removed in {MatchId}: agent={AgentId}, authority={Authority}, local={LocalController}, host={IsHost}",
             snapshot.CurrentMatchId,
             agentId,
@@ -830,20 +882,12 @@ public class CoopTournamentController : CoopMissionController
                 damage?.Sequence ?? 0);
             receivedKnockoutSequences.TryAccept(session.OwnControllerId, sequence);
             network.SendAll(message);
-            RemoveOwnedKnockoutRegistration(agentId);
+            // Vanilla TournamentFightMissionController.OnAgentRemoved keeps the riderless horse.
+            coopMissionComponent.AgentRegistry.RemoveAgent(agentId);
         }
 
         if (session.IsLocalHost)
             PublishRuntimeState();
-    }
-
-    private void RemoveOwnedKnockoutRegistration(Guid agentId)
-    {
-        coopMissionComponent.AgentRegistry.RemoveAgent(agentId);
-        TournamentAgentSpawnData data = latestManifest?.Agents?
-            .FirstOrDefault(record => record.AgentId == agentId);
-        if (data != null && data.MountAgentId != Guid.Empty)
-            coopMissionComponent.AgentRegistry.RemoveAgent(data.MountAgentId);
     }
 
     private void Handle_AgentKnockedOut(MessagePayload<NetworkTournamentAgentKnockedOut> payload)
@@ -865,10 +909,10 @@ public class CoopTournamentController : CoopMissionController
             return;
         }
 
-        ApplyKnockout(message, data);
+        ApplyRemoteKnockout(message);
     }
 
-    private void ApplyKnockout(NetworkTournamentAgentKnockedOut message, TournamentAgentSpawnData data)
+    private void ApplyRemoteKnockout(NetworkTournamentAgentKnockedOut message)
     {
         var registry = coopMissionComponent.AgentRegistry;
         Agent agent;
@@ -887,19 +931,8 @@ public class CoopTournamentController : CoopMissionController
         applyingRuntimeState = true;
         try
         {
-            if (agent != null && agent.IsActive()) agent.FadeOut(false, true);
+            FadeOutRemoteAgent(agent);
             registry.RemoveAgent(message.AgentId);
-
-            if (data.MountAgentId != Guid.Empty)
-            {
-                Agent mount;
-                if (registry.TryGetAgentInfo(data.MountAgentId, out var mountInfo))
-                    mount = mountInfo.Agent;
-                else
-                    manifestAgentInstances.TryGetValue(data.MountAgentId, out mount);
-                if (mount != null && mount.IsActive()) mount.FadeOut(false, true);
-                registry.RemoveAgent(data.MountAgentId);
-            }
         }
         finally
         {
@@ -908,6 +941,19 @@ public class CoopTournamentController : CoopMissionController
 
         if (session.IsLocalHost)
             PublishRuntimeState();
+    }
+
+    private void FadeOutRemoteAgent(Agent agent)
+    {
+        if (agent == null || !agent.IsActive()) return;
+        // Native FadeOut keeps the horse linked to its rider, so the new host's AI couldn't move it.
+        Agent mount = agent.MountAgent;
+        if (mount != null)
+        {
+            agent.MountAgent = null;
+            puppetMountStateRepairer.RepairAfterRiderDeath(mount);
+        }
+        agent.FadeOut(hideInstantly: false, hideMount: false);
     }
 
     private bool ShouldDeferKnockout(NetworkTournamentAgentKnockedOut message) =>
@@ -1008,17 +1054,25 @@ public class CoopTournamentController : CoopMissionController
 
     private bool AreRuntimeStateAgentsResolved(NetworkTournamentRuntimeState state)
     {
+        var registry = coopMissionComponent.AgentRegistry;
         foreach (Guid agentId in TournamentRuntimeStateRules.GetAgents(state).Keys)
         {
-            bool belongsToManifest = latestManifest.Agents.Any(data =>
-                data.AgentId == agentId || data.MountAgentId == agentId);
-            if (!belongsToManifest ||
+            TournamentAgentSpawnData spawn = FindManifestAgent(agentId);
+            if (spawn == null ||
                 !TournamentRuntimeAuthority.ShouldApplyHostAggregate(
                     agentId,
                     latestManifest,
                     snapshot,
                     session.OwnControllerId)) continue;
-            if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agentId, out _)) return false;
+            if (registry.TryGetAgentInfo(agentId, out _)) continue;
+            if (!TournamentRuntimeAuthority.IsMountOfDepartedRider(
+                    spawn, agentId, id => registry.TryGetAgentInfo(id, out _))) return false;
+
+            Logger.Debug(
+                "[Tournament] Runtime state {Sequence} in {MatchId} skips horse {AgentId}, gone with its rider",
+                state.Sequence,
+                state.MatchId,
+                agentId);
         }
         return true;
     }
@@ -1179,6 +1233,7 @@ public class CoopTournamentController : CoopMissionController
 
         TryStartHostMatch();
         TrySubmitSpawnManifest();
+        TryReengageIdleContestants(dt);
         TrySubmitMatchResult(dt);
     }
 
@@ -1280,17 +1335,20 @@ public class CoopTournamentController : CoopMissionController
         tournamentBehavior.CurrentMatch.Start();
         Mission.Current.SetMissionMode(TaleWorlds.Core.MissionMode.Tournament, true);
         fightController.StartMatch(tournamentBehavior.CurrentMatch, isLastRound);
+
+        // Vanilla can spawn a contestant at zero campaign HP, which the spawn manifest validator rejects.
+        fightController.RaiseZeroHealthContestants();
+
         startedMatchId = snapshot.CurrentMatchId;
     }
 
-    private void TrySubmitSpawnManifest()
+    internal void TrySubmitSpawnManifest()
     {
         if (startedMatchId != snapshot.CurrentMatchId) return;
         if (submittedManifestMatchId == snapshot.CurrentMatchId) return;
-        if (TournamentManifestAuthority.CanResume(latestManifest, snapshot))
+        if (pendingManifest == null && TournamentManifestAuthority.CanResume(latestManifest, snapshot))
         {
             submittedManifestMatchId = snapshot.CurrentMatchId;
-            pendingManifest = null;
             return;
         }
 
@@ -1306,6 +1364,7 @@ public class CoopTournamentController : CoopMissionController
         }
         else
         {
+            // The server hasn't sent this manifest back. Resend it at the new revision after a spectator joins.
             manifest = new TournamentSpawnManifestData(
                 pendingManifest.SessionId,
                 pendingManifest.MatchId,
@@ -1321,6 +1380,16 @@ public class CoopTournamentController : CoopMissionController
         submittedManifestMatchId = snapshot.CurrentMatchId;
         pendingManifest = manifest;
         relayNetwork.SendAll(new NetworkSubmitTournamentSpawnManifest(manifest));
+    }
+
+    private bool IsBoutSettled() =>
+        snapshot?.Phase == TournamentSessionPhase.LiveMatch &&
+        latestManifest != null && pendingManifest == null;
+
+    internal void TryReengageIdleContestants(float dt)
+    {
+        if (startedMatchId != snapshot.CurrentMatchId || !IsBoutSettled()) return;
+        fightController.TickRecovery(dt);
     }
 
     private void TrySubmitMatchResult(float dt)
@@ -1607,7 +1676,7 @@ public class CoopTournamentController : CoopMissionController
             return;
         }
 
-        if (agent != null && agent.IsActive()) agent.FadeOut(false, true);
+        FadeOutRemoteAgent(agent);
         registry.RemoveAgent(agentId);
     }
 
@@ -1884,12 +1953,9 @@ public class CoopTournamentController : CoopMissionController
             out weapon);
     }
 
-    // Only a tableau item shows its banner, and replayed missiles arrive without one.
-    internal static bool RuntimeWeaponMatches(MissionWeapon current, MissionWeapon canonical) =>
-        current.Item == canonical.Item &&
-        current.ItemModifier == canonical.ItemModifier &&
+    private bool RuntimeWeaponMatches(MissionWeapon current, MissionWeapon canonical) =>
         current.RawDataForNetwork == canonical.RawDataForNetwork &&
-        (current.Item?.IsUsingTableau != true || current.Banner?.Serialize() == canonical.Banner?.Serialize());
+        weaponMatcher.MatchesIdentity(current, canonical);
 
     private void ApplyRuntimeTeamScores(NetworkTournamentRuntimeState state)
     {
@@ -1913,8 +1979,11 @@ public class CoopTournamentController : CoopMissionController
         {
             if (!scores.TryGetValue(match.Teams[i].TeamId, out var score)) continue;
             var participant = nativeTeams[i].Participants.FirstOrDefault();
-            if (participant != null && nativeTeams[i].Score != score.Score)
-                participant.AddScore(score.Score - nativeTeams[i].Score);
+            if (participant == null || nativeTeams[i].Score == score.Score) continue;
+            // host scores count from zero after native TournamentMatch.Start, so reset the whole team before crediting the first member
+            foreach (TournamentParticipant member in nativeTeams[i].Participants)
+                member.ResetScore();
+            participant.AddScore(score.Score);
         }
     }
 
@@ -1931,17 +2000,15 @@ public class CoopTournamentController : CoopMissionController
             ResumeHostFight();
     }
 
-    private void TransferPreviousHostAgents(string previousHost)
+    internal void TransferPreviousHostAgents(string previousHost)
     {
         var contestants = snapshot.Contestants.ToDictionary(contestant => contestant.SlotId);
         foreach (TournamentAgentSpawnData data in latestManifest.Agents)
         {
             if (!ShouldTransferAgent(data, previousHost, contestants)) continue;
-            if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(data.AgentId, out var info)) continue;
-            if (!coopMissionComponent.AgentRegistry.TryTransferAuthority(snapshot.HostControllerId, data.AgentId)) continue;
             if (data.MountAgentId != Guid.Empty)
-                coopMissionComponent.AgentRegistry.TryTransferAuthority(snapshot.HostControllerId, data.MountAgentId);
-            WakeTransferredAgent(info.Agent);
+                TransferHostAgent(data.MountAgentId);
+            TransferHostAgent(data.AgentId);
         }
     }
 
@@ -1956,17 +2023,18 @@ public class CoopTournamentController : CoopMissionController
             contestant.IsReplaced;
     }
 
-    private void WakeTransferredAgent(Agent agent)
+    private void TransferHostAgent(Guid agentId)
     {
-        if (agent == null || agent.IsMount || !agent.IsActive() || !session.IsLocalHost) return;
+        var registry = coopMissionComponent.AgentRegistry;
+        if (!registry.TryGetAgentInfo(agentId, out var info)) return;
+        if (!registry.TryTransferAuthority(snapshot.HostControllerId, agentId)) return;
 
-        coopMissionComponent.AgentMovementHandler.Interpolator.Forget(agent);
-        if (agent.MountAgent != null)
-        {
-            coopMissionComponent.AgentMovementHandler.Interpolator.Forget(agent.MountAgent);
-            agent.MountAgent.SetMaximumSpeedLimit(-1f, isMultiplier: false);
-            agent.MountAgent.Controller = AgentControllerType.AI;
-        }
+        Agent agent = info.Agent;
+        if (!session.IsLocalHost || agent == null || !agent.IsActive()) return;
+
+        coopMissionComponent.AgentMovementHandler.Interpolator.Release(agent);
+        // The next authoritative movement poll gives a mount its AI controller and speed.
+        if (agent.IsMount) return;
         agent.Controller = AgentControllerType.AI;
         AgentAiWaker.Wake(agent);
     }
@@ -2015,6 +2083,7 @@ public class CoopTournamentController : CoopMissionController
     {
         if (fightController == null) return;
 
+        fightController.ResetRecovery();
         fightController._match = null;
         fightController._currentTournamentAgents = new List<Agent>();
         fightController._currentTournamentMountAgents = new List<Agent>();
@@ -2150,6 +2219,14 @@ public class CoopTournamentController : CoopMissionController
 
     public bool IsSpectatorOrange(ItemObject item) => spectatorAgentManager.IsOrange(item);
 
+    protected override void LeaveAfterIncompleteUpdateStream()
+    {
+        if (snapshot.IsCompleted)
+            base.LeaveAfterIncompleteUpdateStream();
+        else
+            RequestAuthoritativeLeave();
+    }
+
     private void RequestAuthoritativeLeave()
     {
         leaveRequested = true;
@@ -2168,9 +2245,6 @@ public class CoopTournamentController : CoopMissionController
     protected override void OnLeaving()
     {
         ProcessPendingLocalDamage(force: true);
-
-        if (snapshot != null && !snapshot.IsCompleted && HasLocalMissionMember(snapshot) && !leaveRequested)
-            relayNetwork.SendAll(new NetworkRequestLeaveActiveTournament(snapshot.SessionId, snapshot.Revision));
 
         if (session.HasInstance)
             relayNetwork.SendAll(new NetworkMissionLeft(session.OwnControllerId, session.InstanceId));
@@ -2199,6 +2273,7 @@ public class CoopTournamentController : CoopMissionController
             () => messageBroker.Unsubscribe<TournamentSessionUpdated>(Handle_SessionUpdated),
             () => messageBroker.Unsubscribe<TournamentSpawnManifestUpdated>(Handle_ManifestUpdated),
             () => messageBroker.Unsubscribe<NetworkApplyTournamentDamage>(Handle_ApplyTournamentDamage),
+            () => messageBroker.Unsubscribe<NetworkStallTournamentAi>(Handle_StallAi),
             () => messageBroker.Unsubscribe<NetworkTournamentAgentKnockedOut>(Handle_AgentKnockedOut),
             () => messageBroker.Unsubscribe<NetworkTournamentRuntimeState>(Handle_RuntimeState),
             () => messageBroker.Unsubscribe<NetworkTournamentRoundEnded>(Handle_RoundEnded),

@@ -79,8 +79,8 @@ internal class MapEventRegistry : AutoRegistryBase<MapEvent>
 
         bool localBattleSimulationWasInvolved = PlayerEncounter.Current?.BattleSimulation?.MapEvent == obj;
         bool localPartyWasInvolved = IsLocalPartyInMapEvent(obj);
-        bool hasStagedResults = localPartyWasInvolved &&
-            StagedBattleResultUpdatePatch.HasStagedResults(PlayerEncounter.Current);
+        bool holdsBattleResultEncounter = localPartyWasInvolved &&
+            StagedBattleResultUpdatePatch.HoldsBattleResultEncounter(PlayerEncounter.Current);
         if (localPartyWasInvolved) CaptureMainPartyBattleRewards(obj);
         if (localPartyWasInvolved && obj.IsRaid)
             Campaign.Current.GetCampaignBehavior<ViewDataTrackerCampaignBehavior>()?._plunderItems.Clear();
@@ -95,9 +95,9 @@ internal class MapEventRegistry : AutoRegistryBase<MapEvent>
             return;
         }
 
-        // A hideout or siege assault defender who already left the mission still needs to collect the
-        // server's staged loot, which StagedBattleResultUpdatePatch resumes on the next map tick.
-        if (!hasStagedResults)
+        // A held battle result encounter (HoldsBattleResultEncounter) stays open for the server's staged loot, which
+        // StagedBattleResultUpdatePatch resumes, or for the send troops result menu.
+        if (!holdsBattleResultEncounter)
             CloseDestroyedMapEventEncounterIfNeeded(obj, id, localPartyWasInvolved);
     }
 
@@ -126,13 +126,7 @@ internal class MapEventRegistry : AutoRegistryBase<MapEvent>
         if (mainParty.MapEvent == mapEvent)
             return true;
 
-        var encounter = PlayerEncounter.Current;
-        var battle = GetPlayerEncounterBattle();
-        var encounteredBattle = GetPlayerEncounterEncounteredBattle();
-        if (encounter?._mapEvent == mapEvent ||
-            encounter?.BattleSimulation?.MapEvent == mapEvent ||
-            battle == mapEvent ||
-            encounteredBattle == mapEvent)
+        if (PlayerEncounter.Current.ReferencesMapEvent(mapEvent))
             return true;
 
         var party = mainParty.Party;
@@ -231,30 +225,6 @@ internal class MapEventRegistry : AutoRegistryBase<MapEvent>
                mapState?.AtMenu == true;
     }
 
-    private static MapEvent GetPlayerEncounterBattle()
-    {
-        try
-        {
-            return PlayerEncounter.Battle;
-        }
-        catch (NullReferenceException)
-        {
-            return null;
-        }
-    }
-
-    private static MapEvent GetPlayerEncounterEncounteredBattle()
-    {
-        try
-        {
-            return PlayerEncounter.EncounteredBattle;
-        }
-        catch (NullReferenceException)
-        {
-            return null;
-        }
-    }
-
     private void ForceCloseCurrentEncounterMenu()
     {
         var campaign = Campaign.Current;
@@ -303,6 +273,7 @@ internal class MapEventRegistry : AutoRegistryBase<MapEvent>
 
     public override void OnServerDestroyed(MapEvent obj, string id)
     {
+        ServerBattleModeArbiter.Release(id);
         initializationBarrier.DestroyGraph(obj);
     }
 }

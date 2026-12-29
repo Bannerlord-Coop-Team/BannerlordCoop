@@ -1,5 +1,6 @@
 ﻿using GameInterface.Services.MobileParties.Handlers;
 using ProtoBuf;
+using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 
@@ -70,6 +71,9 @@ public struct PartyBehaviorUpdateData
     [ProtoMember(19)]
     public bool ResetMovementToHold { get; set; }
 
+    [ProtoMember(20)]
+    public bool IsInteractableWreckage { get; set; }
+
     public PartyBehaviorUpdateData(
         string mobilePartyId,
         AiBehavior newAiBehavior,
@@ -99,11 +103,12 @@ public struct PartyBehaviorUpdateData
         IsInteractableAnchor = false;
         IsCurrentlyAtSea = false;
         ResetMovementToHold = false;
+        IsInteractableWreckage = false;
     }
 }
 
 [ProtoContract(SkipConstructor = true)]
-public struct NetworkPartyBehaviorUpdateData
+public struct NetworkPartyBehaviorUpdateData : IEquatable<NetworkPartyBehaviorUpdateData>
 {
     [ProtoMember(1)] public uint MobilePartyId { get; set; }
     [ProtoMember(2)] public AiBehavior NewAiBehavior { get; set; }
@@ -111,17 +116,47 @@ public struct NetworkPartyBehaviorUpdateData
     [ProtoMember(4)] public CampaignVec2 BestTargetPoint { get; set; }
     [ProtoMember(5)] public CampaignVec2 PartyPosition { get; set; }
     [ProtoMember(6)] public AiBehavior DefaultBehavior { get; set; }
-    [ProtoMember(7)] public CampaignVec2 TargetPosition { get; set; }
+    /// <summary>Null when it is the same point as <see cref="BestTargetPoint"/>.</summary>
+    [ProtoMember(7)] public CampaignVec2? TargetPosition { get; set; }
     [ProtoMember(8)] public MobileParty.NavigationType DesiredAiNavigationType { get; set; }
     [ProtoMember(9)] public string OriginControllerId { get; set; }
     [ProtoMember(10)] public bool ForcePosition { get; set; }
     [ProtoMember(11)] public uint TargetPartyId { get; set; }
     [ProtoMember(12)] public uint TargetSettlementId { get; set; }
-    [ProtoMember(13)] public CampaignVec2 MoveTargetPoint { get; set; }
+    /// <summary>Null when it is the same point as <see cref="BestTargetPoint"/>.</summary>
+    [ProtoMember(13)] public CampaignVec2? MoveTargetPoint { get; set; }
     [ProtoMember(14)] public bool IsTargetingPort { get; set; }
     [ProtoMember(15)] public MoveModeType PartyMoveMode { get; set; }
     [ProtoMember(16)] public uint MoveTargetPartyId { get; set; }
     [ProtoMember(17)] public bool IsInteractableAnchor { get; set; }
     [ProtoMember(18)] public bool IsCurrentlyAtSea { get; set; }
     [ProtoMember(19)] public bool ResetMovementToHold { get; set; }
+    [ProtoMember(20)] public bool IsInteractableWreckage { get; set; }
+
+    public bool Equals(NetworkPartyBehaviorUpdateData other) =>
+        MobilePartyId == other.MobilePartyId &&
+        NewAiBehavior == other.NewAiBehavior &&
+        InteractablePointId == other.InteractablePointId &&
+        BestTargetPoint == other.BestTargetPoint &&
+        PartyPosition == other.PartyPosition &&
+        DefaultBehavior == other.DefaultBehavior &&
+        TargetPosition == other.TargetPosition &&
+        DesiredAiNavigationType == other.DesiredAiNavigationType &&
+        OriginControllerId == other.OriginControllerId &&
+        ForcePosition == other.ForcePosition &&
+        TargetPartyId == other.TargetPartyId &&
+        TargetSettlementId == other.TargetSettlementId &&
+        MoveTargetPoint == other.MoveTargetPoint &&
+        IsTargetingPort == other.IsTargetingPort &&
+        PartyMoveMode == other.PartyMoveMode &&
+        MoveTargetPartyId == other.MoveTargetPartyId &&
+        IsInteractableAnchor == other.IsInteractableAnchor &&
+        IsCurrentlyAtSea == other.IsCurrentlyAtSea &&
+        ResetMovementToHold == other.ResetMovementToHold &&
+        IsInteractableWreckage == other.IsInteractableWreckage;
+
+    public override bool Equals(object obj) =>
+        obj is NetworkPartyBehaviorUpdateData data && Equals(data);
+
+    public override int GetHashCode() => MobilePartyId.GetHashCode();
 }

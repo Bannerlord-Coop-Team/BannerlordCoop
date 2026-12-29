@@ -1,20 +1,20 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using Common.Util;
-using Coop.Core.Server.Connections;
-using Coop.Core.Server.Connections.Messages;
-using Coop.Core.Server.Connections.States;
 using Coop.Core.Server.Services.Save;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
+using GameInterface.CoopSessionData.Save.Data;
 using GameInterface.Registry.Messages;
-using GameInterface.Services.Entity;
 using GameInterface.Services.Heroes.Messages;
+using GameInterface.Services.MobileParties.Patches;
+using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using HarmonyLib;
-using System.Net;
 using System.Reflection;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.SaveSystem;
@@ -22,12 +22,11 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Players;
 
-/// <summary>
-/// Regression for #3396: a dedicated-server restart must keep the controller to hero/party/clan mapping.
-/// </summary>
+/// <summary>Verifies a restart preserves player registrations (#3396), rejects shared heroes (#2400) and keeps a saved captive's army party through load (#4947).</summary>
 public class DedicatedServerRestartPlayerRestoreTests : IDisposable
 {
     private const string ControllerId = "PlayerOne";
+    private const string OtherControllerId = "PlayerTwo";
     private const string UserDirVariable = "BANNERLORD_USER_DIR";
 
     private readonly ITestOutputHelper output;
@@ -101,16 +100,141 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         });
 
         var client = environment.Clients.First();
-        ConnectReturningClient(server, client);
+        var validated = environment.ConnectReturningClient(client, ControllerId);
 
-        var validated = Assert.Single(server.NetworkSentImmediateMessages.GetMessages<NetworkClientValidated>());
-        Assert.True(validated.HeroExists, "The returning player was sent to character creation.");
         Assert.Equal(savedIds.HeroId, validated.Player.HeroId);
-
-        var connection = server.Resolve<ConnectionCollection>().ConnectionStates[client.NetPeer];
-        Assert.IsType<ResolveCharacterState>(connection.State);
         Assert.True(server.Resolve<IPlayerManager>().TryGetPeer(ControllerId, out var peer));
         Assert.Same(client.NetPeer, peer);
+    }
+
+    /// <summary>
+    /// Publishes GameLoaded before registration to reproduce server load ordering, then verifies vanilla removes an empty AI army party while the saved captive keeps its party.
+    /// </summary>
+    [Fact]
+    public void DedicatedServerRestart_CaptiveArmyMember_LeavesArmyWithoutLosingItsParty()
+    {
+        var server = StartServer().Server;
+        var (saved, party, aiParty) = CreateParkedCaptiveArmyMember(server);
+        SavePlayerRows(server, saved);
+
+        server.Call(() =>
+        {
+            // GameLoaded loads the session before the registry phase, which is the ordering used by a dedicated server restart.
+            server.Resolve<IMessageBroker>().Publish(this, new GameLoaded(saveName, campaignId: null));
+
+            Assert.False(server.Resolve<IPlayerManager>().TryGetPlayer(ControllerId, out _));
+            Assert.Contains(party, MobileParty.All);
+            Assert.Contains(aiParty, MobileParty.All);
+            new DisbandPartyCampaignBehavior().OnGameLoadFinished();
+
+            Assert.Contains(party, MobileParty.All);
+            Assert.Null(party.Army);
+            // Vanilla removes an empty non-player army member, so this confirms the campaign callback ran.
+            Assert.DoesNotContain(aiParty, MobileParty.All);
+        });
+    }
+
+    /// <summary>Creates a registered captive party whose saved row has a stale party id, plus an empty AI member.</summary>
+    private static (Player Saved, MobileParty Party, MobileParty EmptyAiMember) CreateParkedCaptiveArmyMember(
+        EnvironmentInstance server)
+    {
+        Player saved = null;
+        MobileParty party = null;
+        MobileParty emptyAiMember = null;
+        server.Call(() =>
+        {
+            var kingdom = Kingdom.CreateKingdom("army_kingdom");
+            var leader = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            var captor = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            party = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            emptyAiMember = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            var hero = party.LordPartyComponent.Owner;
+            Assert.True(server.ObjectManager.TryGetId(hero, out var heroId));
+            Assert.True(server.ObjectManager.TryGetId(hero.Clan, out var clanId));
+            Assert.True(server.ObjectManager.TryGetId(hero.CharacterObject, out var characterObjectId));
+            saved = new Player(ControllerId, heroId, "MobileParty_Stale", clanId, characterObjectId);
+
+            using (new AllowedThread())
+            {
+                party.Army = new Army(kingdom, leader, Army.ArmyTypes.Patrolling);
+                party.AttachedTo = leader;
+                hero.ChangeState(Hero.CharacterStates.Prisoner);
+                hero.PartyBelongedToAsPrisoner = captor.Party;
+                hero.PartyBelongedTo = null;
+                party.ChangePartyLeader(null);
+                party.MemberRoster.Clear();
+                party.IsActive = false;
+                emptyAiMember.Army = party.Army;
+                emptyAiMember.RemovePartyLeader();
+                emptyAiMember.MemberRoster.Clear();
+            }
+        });
+        return (saved, party, emptyAiMember);
+    }
+
+    /// <summary>
+    /// A session json naming one hero under two controllers restores neither, since it can't say which one owns it.
+    /// </summary>
+    [Fact]
+    public void DedicatedServerRestart_HeroClaimedByTwoControllers_RestoresNeither()
+    {
+        var environment = StartServer();
+        var server = environment.Server;
+        var claim = new Player(ControllerId, "Hero_Claimed", "Party_Claimed", "Clan_Claimed", "Character_Claimed");
+        var secondClaim = new Player(OtherControllerId, claim.HeroId, claim.MobilePartyId, claim.ClanId, claim.CharacterObjectId);
+        SavePlayerRows(server, claim, secondClaim);
+
+        RegisterRecreatedPlayerGraph(server, claim);
+        RestoreSavedPlayers(server);
+
+        server.Call(() =>
+        {
+            var playerManager = server.Resolve<IPlayerManager>();
+            Assert.False(playerManager.TryGetPlayer(ControllerId, out _));
+            Assert.False(playerManager.TryGetPlayer(OtherControllerId, out _));
+        });
+    }
+
+    /// <summary>Refused saved rows protect a party only until registration finishes.</summary>
+    [Fact]
+    public void DedicatedServerRestart_RefusedSavedRow_StopsProtectingItsPartyOnceRegistrationEnds()
+    {
+        var environment = StartServer();
+        var server = environment.Server;
+        var claim = new Player(ControllerId, "Hero_Claimed", "Party_Claimed", "Clan_Claimed", "Character_Claimed");
+        var secondClaim = new Player(OtherControllerId, claim.HeroId, claim.MobilePartyId, claim.ClanId, claim.CharacterObjectId);
+        SavePlayerRows(server, claim, secondClaim);
+
+        RegisterRecreatedPlayerGraph(server, claim);
+        server.Call(() =>
+        {
+            Assert.True(server.ObjectManager.TryGetObject<MobileParty>(claim.MobilePartyId, out var party));
+            var broker = server.Resolve<IMessageBroker>();
+            broker.Publish(this, new GameLoaded(saveName, campaignId: null));
+            Assert.False(DisbandPartyActionPatches.PrefixStartDisband(party));
+
+            broker.Publish(this, new AllGameObjectsRegistered());
+            Assert.True(DisbandPartyActionPatches.PrefixStartDisband(party));
+        });
+    }
+
+    /// <summary>Writes a session json holding only these player rows.</summary>
+    private void SavePlayerRows(EnvironmentInstance server, params Player[] players)
+    {
+        var empty = CoopSession.Empty;
+        server.Resolve<ICoopSaveManager>().SaveCoopSession(saveName, new CoopSession(
+            saveName,
+            players,
+            empty.CraftingPlayerData,
+            empty.WorkshopPlayerData,
+            empty.CaravansPlayerData,
+            empty.AlleyPlayerData,
+            empty.InteractionsPlayerData,
+            empty.TradePlayerData,
+            empty.InventoryPlayerData,
+            empty.HeroMeetingData,
+            empty.AgingPlayerData,
+            empty.NavalPlayerData));
     }
 
     /// <summary>
@@ -191,6 +315,8 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
             using (new AllowedThread())
             {
                 party = GameObjectCreator.CreateInitializedObject<MobileParty>();
+                // SavedPlayerPartyMatcher compares this StringId with the row's compacted HeroId.
+                party.LordPartyComponent.Owner.StringId = ObjectManager.Compact(savedIds.HeroId, typeof(Hero));
             }
 
             var hero = party.LordPartyComponent.Owner;
@@ -209,36 +335,8 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         server.Call(() =>
         {
             var messageBroker = server.Resolve<IMessageBroker>();
-            messageBroker.Publish(this, new GameLoaded(saveName));
+            messageBroker.Publish(this, new GameLoaded(saveName, campaignId: null));
             messageBroker.Publish(this, new AllGameObjectsRegistered());
         });
-    }
-
-    /// <summary>
-    /// Runs the returning client's connect and validate handshake against the restarted server.
-    /// </summary>
-    private void ConnectReturningClient(EnvironmentInstance server, EnvironmentInstance client)
-    {
-        var endPoint = (IPEndPoint)client.NetPeer;
-        if (endPoint.Address == null)
-        {
-            endPoint.Address = IPAddress.Loopback;
-            endPoint.Port = 4200;
-        }
-
-        client.Resolve<IControllerIdProvider>().SetControllerId(ControllerId);
-        server.NetworkSentImmediateMessages.Clear();
-
-        // The join save transfer after resolution needs a real SaveHandler, which the harness campaign lacks.
-        var disabledMethods = new MethodBase[]
-        {
-            AccessTools.Method(typeof(ResolveCharacterState), nameof(ResolveCharacterState.TransferSave)),
-        };
-
-        server.Call(() =>
-        {
-            server.SimulateMessage(this, new PlayerConnected(client.NetPeer));
-            server.SimulateMessage(client.NetPeer, new NetworkClientValidate(ControllerId));
-        }, disabledMethods);
     }
 }

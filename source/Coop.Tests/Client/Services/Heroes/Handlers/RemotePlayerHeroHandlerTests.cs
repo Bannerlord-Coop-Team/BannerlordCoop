@@ -7,6 +7,8 @@ using GameInterface.Services.MapTracking;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using Moq;
+using System.Runtime.Serialization;
+using TaleWorlds.CampaignSystem;
 using Xunit;
 
 namespace Coop.Tests.Client.Services.Heroes.Handlers;
@@ -55,7 +57,7 @@ public class RemotePlayerHeroHandlerTests
     {
         player = new Player("ctrl", "hero1", "party1", "clan1", "char1");
         heroData = new byte[] { 1, 2, 3 };
-        handles = new PlayerRegistrationHandles(1, 2, 3, 4, 5, 6, 7, 8, 9);
+        handles = new PlayerRegistrationHandles(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
         return new NetworkNewPlayerHeroCreated("ctrl", player, heroData, handles);
     }
 
@@ -63,6 +65,9 @@ public class RemotePlayerHeroHandlerTests
     public void NewPlayerHeroCreated_RegistersAndUnpacksImmediately()
     {
         var message = NewHeroMessage(out var player, out var heroData, out var handles);
+        heroInterface
+            .Setup(x => x.ClientUnpackHero(heroData, player, handles))
+            .Returns((Hero)FormatterServices.GetUninitializedObject(typeof(Hero)));
         playerManager.Setup(x => x.AddPlayer(player)).Returns(true);
 
         // No campaign-ready gate any more: the server queue already withheld this until the client is
@@ -71,6 +76,20 @@ public class RemotePlayerHeroHandlerTests
 
         playerManager.Verify(x => x.AddPlayer(player), Times.Once);
         heroInterface.Verify(x => x.ClientUnpackHero(heroData, player, handles), Times.Once);
+    }
+
+    [Fact]
+    public void NewPlayerHeroCreated_HeroUnpackFails_DoesNotRegister()
+    {
+        var message = NewHeroMessage(out var player, out var heroData, out var handles);
+        playerManager.Setup(x => x.AddPlayer(player)).Returns(true);
+
+        // The loose mock returns no hero, the same as a failed unpack.
+        messageBroker.Publish(this, message);
+
+        heroInterface.Verify(x => x.ClientUnpackHero(heroData, player, handles), Times.Once);
+        playerManager.Verify(x => x.AddPlayer(It.IsAny<Player>()), Times.Never);
+        mapTracking.Verify(x => x.RefreshTracker(It.IsAny<Player>()), Times.Never);
     }
 
     [Fact]

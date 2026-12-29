@@ -1,8 +1,9 @@
 using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Util;
+using GameInterface.Localization;
 using GameInterface.Registry.Messages;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.Messages.RomanceFlow;
@@ -19,6 +20,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 using Romance = TaleWorlds.CampaignSystem.Romance;
 
 namespace GameInterface.Services.Heroes.Handlers;
@@ -32,19 +34,22 @@ internal class RomanceHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
     private readonly IRomanceAuthority romanceAuthority;
+    private readonly IRomanceRetryCooldown retryCooldown;
 
     public RomanceHandler(
         IMessageBroker messageBroker,
         INetwork network,
         IObjectManager objectManager,
         IPlayerManager playerManager,
-        IRomanceAuthority romanceAuthority)
+        IRomanceAuthority romanceAuthority,
+        IRomanceRetryCooldown retryCooldown)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.romanceAuthority = romanceAuthority;
+        this.retryCooldown = retryCooldown;
 
         messageBroker.Subscribe<AllGameObjectsRegistered>(Handle_AllGameObjectsRegistered);
         messageBroker.Subscribe<RomanticStateChangeRequested>(Handle_RomanticStateChangeRequested);
@@ -125,11 +130,15 @@ internal class RomanceHandler : IHandler
                 return;
             }
 
+            var currentLevel = Romance.GetRomanticLevel(playerHero, targetHero);
             if (!TryApplyClientStateFields(playerHero, targetHero, request, out reason))
             {
                 Reject(peer, reason);
                 return;
             }
+
+            // Before the change, so the snapshot that the change sends carries the cooldown.
+            retryCooldown.OnStateChange(playerHero, targetHero, currentLevel, requestedLevel);
 
             ChangeRomanticStateAction.Apply(playerHero, targetHero, requestedLevel);
         }, context: nameof(Handle_NetworkRequestRomanceStateChange));
@@ -157,13 +166,10 @@ internal class RomanceHandler : IHandler
     {
         if (ModInformation.IsServer) return;
 
-        var reason = string.IsNullOrWhiteSpace(payload.What.Reason)
-            ? "The server rejected the romance request."
-            : payload.What.Reason;
+        string serverReason = payload.What.Reason;
 
-        GameThread.RunSafe(
-            () => InformationManager.DisplayMessage(new InformationMessage(reason)),
-            context: nameof(Handle_NetworkRomanceRequestRejected));
+        var fallback = new TextObject("{=str_coop_romance_server_rejected}The server rejected the romance request.");
+        InformationText.Show(LiteralText.OrFallback(serverReason, fallback));
     }
 
     private bool TryResolveRequester(object sender, out NetPeer peer, out Player player, out Hero playerHero)
@@ -248,7 +254,8 @@ internal class RomanceHandler : IHandler
                 state.Level,
                 state.ProgressToNextLevel,
                 state.LastVisit,
-                state.ScoreFromPersuasion));
+                state.ScoreFromPersuasion,
+                retryCooldown.FailureTicks(state.Person1, state.Person2, state.Level)));
         }
 
         return result.ToArray();
@@ -296,6 +303,7 @@ internal class RomanceHandler : IHandler
                 romanticState.ProgressToNextLevel = state.Data.ProgressToNextLevel;
                 romanticState.LastVisit = state.Data.LastVisit;
                 romanticState.ScoreFromPersuasion = state.Data.ScoreFromPersuasion;
+                retryCooldown.RestoreLocalFailure(state.Person1, state.Person2, romanticState.Level, state.Data.FailedAtTicks);
             }
         }
     }

@@ -1,6 +1,6 @@
 ﻿using Common;
 using Common.Logging;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Services.Instances;
@@ -14,9 +14,9 @@ using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
+using Coop.Core.Common.Network;
 
 namespace Coop.Core.Server.Services.Shutdown;
 
@@ -27,6 +27,9 @@ namespace Coop.Core.Server.Services.Shutdown;
 public interface IServerShutdownCoordinator : IDisposable
 {
     ServerShutdownPhase Phase { get; }
+
+    /// <summary>Whether a restart countdown, drain or save is under way.</summary>
+    bool IsRestartActive { get; }
 
     /// <summary>Schedules a restart in <paramref name="seconds"/>; an earlier one replaces a pending one.</summary>
     bool TrySchedule(int seconds, string saveName, out string result);
@@ -43,7 +46,6 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
     private static readonly ILogger Logger = LogManager.GetLogger<ServerShutdownCoordinator>();
 
     public const int MaxDelaySeconds = 3600;
-    internal const string DisconnectReason = "ServerRestarting";
     internal static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(1);
     internal static readonly TimeSpan JoinCloseLead = TimeSpan.FromSeconds(120);
     internal static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(15);
@@ -56,7 +58,7 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IConnectionCollection connections;
-    private readonly IJoinPeerTerminator peerTerminator;
+    private readonly IPeerTerminator peerTerminator;
     private readonly IServerJoinAdmission joinAdmission;
     private readonly ISaveInterface saveInterface;
     private readonly IMissionManager missionManager;
@@ -82,7 +84,7 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
         IMessageBroker messageBroker,
         INetwork network,
         IConnectionCollection connections,
-        IJoinPeerTerminator peerTerminator,
+        IPeerTerminator peerTerminator,
         IServerJoinAdmission joinAdmission,
         ISaveInterface saveInterface,
         IMissionManager missionManager)
@@ -104,7 +106,7 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
         IMessageBroker messageBroker,
         INetwork network,
         IConnectionCollection connections,
-        IJoinPeerTerminator peerTerminator,
+        IPeerTerminator peerTerminator,
         IServerJoinAdmission joinAdmission,
         ISaveInterface saveInterface,
         IMissionManager missionManager,
@@ -132,6 +134,8 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
 
     public ServerShutdownPhase Phase { get; private set; } = ServerShutdownPhase.Idle;
 
+    public bool IsRestartActive => Phase is ServerShutdownPhase.Countdown or ServerShutdownPhase.Draining or ServerShutdownPhase.Saving;
+
     public void Dispose()
     {
         disposed = true;
@@ -154,6 +158,11 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
         if (saveName != null && !SafeSaveName.IsMatch(saveName))
         {
             result = "Save name must contain 1 through 64 letters, digits, underscores, or hyphens.";
+            return false;
+        }
+        if (joinAdmission.IsEmptyStopPending)
+        {
+            result = "The server is already saving for an empty stop.";
             return false;
         }
         if (Phase == ServerShutdownPhase.Draining || Phase == ServerShutdownPhase.Saving)
@@ -247,9 +256,9 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
         switch (Phase)
         {
             case ServerShutdownPhase.Countdown:
-                return $"phase=Countdown remaining={SecondsLeft(now)}s save={saveName} joins={joins} connections={connections.Count()}";
+                return $"phase=Countdown remaining={SecondsLeft(now)}s save={saveName} joins={joins} connections={connections.GetSnapshot().Count}";
             case ServerShutdownPhase.Draining:
-                return $"phase=Draining save={saveName} joins={joins} connections={connections.Count()} saving={saveInterface.IsSaving}";
+                return $"phase=Draining save={saveName} joins={joins} connections={connections.GetSnapshot().Count} saving={saveInterface.IsSaving}";
             case ServerShutdownPhase.Saving:
                 return $"phase=Saving save={saveName} joins={joins} started={saveStarted} saveWritten={gameSaveWritten} sessionWritten={sessionWritten}";
             case ServerShutdownPhase.Completed:
@@ -297,7 +306,7 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
         }
 
         // Nobody to warn. While joins are open a player who dropped can still come back.
-        bool nobodyToWaitFor = !connections.Any() && (scheduling || remaining <= JoinCloseLead);
+        bool nobodyToWaitFor = connections.GetSnapshot().Count == 0 && (scheduling || remaining <= JoinCloseLead);
         if (remaining <= TimeSpan.Zero || nobodyToWaitFor)
         {
             BeginDrain(now);
@@ -329,7 +338,7 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
         DisconnectLateConnections();
 
         bool saving = saveInterface.IsSaving;
-        if (!saving && !connections.Any())
+        if (!saving && connections.GetSnapshot().Count == 0)
         {
             BeginSave(now);
             return;
@@ -344,7 +353,7 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
         }
 
         Logger.Warning("Server shutdown: {Connections} connection(s) still listed after 15 seconds; saving anyway",
-            connections.Count());
+            connections.GetSnapshot().Count);
         BeginSave(now);
     }
 
@@ -359,12 +368,12 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
     private int DisconnectRemainingPeers()
     {
         int disconnected = 0;
-        foreach (IConnectionLogic connection in connections.ToArray())
+        foreach (IConnectionLogic connection in connections.GetSnapshot())
         {
             NetPeer peer = connection.Peer;
             if (peer == null || !disconnectedPeers.Add(peer)) continue;
 
-            peerTerminator.Disconnect(peer, DisconnectReason);
+            peerTerminator.Disconnect(peer, DisconnectReasons.ServerRestarting);
             disconnected++;
         }
 

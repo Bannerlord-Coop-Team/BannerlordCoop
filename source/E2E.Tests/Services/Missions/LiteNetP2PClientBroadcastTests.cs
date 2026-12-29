@@ -1,5 +1,5 @@
 ﻿using Common.BattleBenchmark;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Data;
 using Common.Network.Session;
@@ -9,6 +9,7 @@ using GameInterface.Services.Entity;
 using GameInterface.Surrogates;
 using LiteNetLib;
 using Missions.Messages;
+using Missions.Agents.Packets;
 using Missions.Services.Network;
 using Moq;
 using TaleWorlds.MountAndBlade;
@@ -122,7 +123,7 @@ public class LiteNetP2PClientBroadcastTests
             Guid.Empty,
             inflictedDamage: value,
             BoneBodyPartType.Head,
-            deathAction: value);
+            hasKillFeedContext: true);
     }
 
     /// <summary>Counts <see cref="Serialize"/> calls and forwards everything to a real serializer.</summary>
@@ -179,7 +180,7 @@ public class LiteNetP2PClientBroadcastTests
                 Mock.Of<IMessagePacketHandler>(),
                 Mock.Of<IControllerIdProvider>(),
                 Mock.Of<ISteamMissionBridge>(),
-                new MovementPacketCompressor(CountingSerializer),
+                new MovementPacketCompressor(CountingSerializer, new MovementSnapshotCodec()),
                 new ReliableMessageBatcher<string>(PlainSerializer),
                 () => new Common.Logging.ReceivePathDiagnostics(),
                 battleBenchmark);

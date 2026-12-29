@@ -13,12 +13,11 @@ using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.Missions;
 using GameInterface.Services.MobileParties.Extensions;
-using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Ships;
-using GameInterface.Services.Players;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using Serilog;
+using Serilog.Events;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -75,12 +74,16 @@ internal class MapEventPatches
     [HarmonyPostfix]
     private static void Postfix_AddInvolvedPartyInternal(MapEvent __instance, MapEventParty mapEventParty)
     {
-        // Broadcast the involved parties to clients when a player joins, OR when an AI party joins as a
-        // reinforcement while the join window is still open (InteractionPatches.IsWithinAiJoinWindow). Parties
-        // not controlled by the server are player parties. The window is only ever populated on the server, so
-        // an AI join broadcast stays server-driven; AI joins after the window simply aren't propagated.
+        if (MapEventInitializationPatches.TryResolveServerBarrier(out var barrier))
+            barrier.TrackParty(__instance, mapEventParty);
+
+        // Broadcast when a player joins, or when an AI party joins a live player battle. IsClosedToAiJoins
+        // already enforces the join window at admission, so this sends whatever was admitted.
         bool isPlayerJoin = mapEventParty.Party.MobileParty?.IsPlayerParty() == true;
-        if (!isPlayerJoin && !InteractionPatches.IsWithinAiJoinWindow(__instance))
+        bool isLiveAiJoin = ModInformation.IsServer &&
+            __instance.ContainsPlayerParty() &&
+            !InteractionPatches.IsInitializingBattle(__instance);
+        if (!isPlayerJoin && !isLiveAiJoin)
             return;
 
         var message = new MapEventInvolvedPartiesAdded(
@@ -142,12 +145,13 @@ internal class MapEventPatches
             return false;
 
         // A receive callback's AllowedThread does not authorize ending a server-owned raid.
-        if (ModInformation.IsClient && __instance.IsRaidHostileAction() &&
+        if (ModInformation.IsClient && __instance.IsLiveRaid() &&
             AllowedThread.IsThisThreadAllowed() &&
             !CallOriginalPolicy.IsOriginalAllowedForOwnershipGate())
         {
-            Logger.Debug("Ignored received raid finalization for {MapEventId}. {StackTrace}",
-                __instance.StringId, System.Environment.StackTrace);
+            if (Logger.IsEnabled(LogEventLevel.Debug))
+                Logger.Debug("Ignored received raid finalization for {MapEventId}. {StackTrace}",
+                    __instance.StringId, Environment.StackTrace);
             return false;
         }
 
@@ -394,10 +398,15 @@ internal class MapEventPatches
             __instance._sides.Select(side => side?.RenownValue ?? 0f).ToArray(), 
             __instance._sides.Select(side => side?.InfluenceValue ?? 0f).ToArray());
 
-        foreach (RemovedMapEventParty removedParty in removedParties)
+        foreach (IGrouping<MapEventSide, RemovedMapEventParty> retreatedSide in removedParties.GroupBy(removedParty => removedParty.Side))
         {
-            int side = (int)removedParty.Side.MissionSide;
-            __instance.StrengthOfSide[side] -= removedParty.Party.Party.GetCustomStrength(removedParty.Side.MissionSide, __instance.SimulationContext);
+            MapEventSide side = retreatedSide.Key;
+            float retreatedStrength = retreatedSide.Sum(removedParty => removedParty.Party.Party.GetCustomStrength(side.MissionSide, __instance.SimulationContext));
+            float remainingStrength = side.RecalculateStrengthOfSide();
+            // A retreater can count for more than it added when it joined (its morale got back over 30), and a side below
+            // its remaining parties makes the winners' rewards negative, or NaN once it drops under 0 (#4999)
+            int index = (int)side.MissionSide;
+            __instance.StrengthOfSide[index] = Math.Max(__instance.StrengthOfSide[index] - retreatedStrength, remainingStrength);
         }
 
         foreach (MapEventSide side in __instance._sides)
@@ -497,19 +506,7 @@ internal class MapEventPatches
         if (ModInformation.IsClient)
             return CallOriginalPolicy.IsOriginalAllowed();
 
-        int removedPartyCount;
-        using (AllowedThread.Suspend())
-        {
-            removedPartyCount = CommitCalculatedMapEventResults(__instance, CommitResultPhases);
-        }
-        if (removedPartyCount > 0)
-        {
-            Logger.Error(
-                "Removed {PartyCount} map event parties without a Party from {MapEventId} before committing battle results",
-                removedPartyCount,
-                __instance.StringId);
-        }
-
+        CommitCalculatedMapEventResults(__instance, canCommitParty: null);
         return false;
     }
 
@@ -542,7 +539,20 @@ internal class MapEventPatches
 
     internal static int CommitCalculatedMapEventResults(MapEvent mapEvent, Func<MapEventParty, bool> canCommitParty)
     {
-        return CommitCalculatedMapEventResults(mapEvent, CommitResultPhases, canCommitParty);
+        int removedPartyCount;
+        using (AllowedThread.Suspend())
+        {
+            removedPartyCount = CommitCalculatedMapEventResults(mapEvent, CommitResultPhases, canCommitParty);
+        }
+        if (removedPartyCount > 0)
+        {
+            Logger.Error(
+                "Removed {PartyCount} map event parties without a Party from {MapEventId} before committing battle results",
+                removedPartyCount,
+                mapEvent.StringId);
+        }
+
+        return removedPartyCount;
     }
 
     [HarmonyPatch(nameof(MapEvent.Update))]
@@ -619,9 +629,14 @@ internal class MapEventPatches
             if (side._battleParties == null)
                 return false;
 
-            // Loaded events can retain a removed leader after their last party has gone.
+            // Loaded events can retain a removed leader after their last party has gone. While players are still in the
+            // mission, an emptied side is left alone: their results or their mission exit end it. Raids get here even
+            // then, because PrefixUpdate's waitsForPlayers return skips them (#5306).
             if (side._battleParties.Count == 0)
             {
+                if (HasOccupiedBattleMission(mapEvent))
+                    return false;
+
                 Logger.Warning("Finalizing map event {MapEventId} because {Side} side has no parties",
                     mapEvent.StringId, side.MissionSide);
                 mapEvent.FinalizeEvent();
@@ -699,13 +714,13 @@ internal class MapEventPatches
         ContainerProvider.TryResolve<IStalledMapEventResolver>(out var resolver) &&
         resolver.IsBattleModeBusy(mapEvent);
 
-    private static bool HasOccupiedBattleMission(MapEvent mapEvent) =>
+    internal static bool HasOccupiedBattleMission(MapEvent mapEvent) =>
         ContainerProvider.TryResolve<IStalledMapEventResolver>(out var resolver) &&
         resolver.HasOccupiedBattleMission(mapEvent);
 
     [HarmonyPrefix]
     [HarmonyPatch(nameof(MapEvent.Initialize))]
-    static bool PrefixInitialize(MapEvent __instance, PartyBase attackerParty, PartyBase defenderParty, MapEventComponent component, MapEvent.BattleTypes mapEventType)
+    static bool PrefixInitialize(MapEvent __instance, PartyBase attackerParty, PartyBase defenderParty, MapEventComponent component)
     {
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
 
@@ -726,7 +741,7 @@ internal class InteractionPatches
 
         public PlayerBattleWindows(int aiJoinWindowHours, int goldFoodConsumptionWindowHours = 24)
         {
-            aiJoinWindowEnabled = aiJoinWindowHours > 0;
+            aiJoinWindowEnabled = aiJoinWindowHours > ModOptionsData.DisabledAiJoinWindowHours;
             AiJoinWindowExpiresAt = CampaignTime.HoursFromNow(aiJoinWindowHours);
             GoldFoodConsumptionWindowExpiresAt = CampaignTime.HoursFromNow(goldFoodConsumptionWindowHours);
         }
@@ -835,6 +850,11 @@ internal class InteractionPatches
         if (!__result)
             return;
 
+        // After a war, peace or clan change the game asks again for every attacker already in the battle and removes the
+        // refused ones. The rules below only keep new AI parties out.
+        if (party?.MapEvent == __instance)
+            return;
+
         if (__instance.IsRaidAiInterventionSuppressed())
         {
             __result = false;
@@ -847,7 +867,8 @@ internal class InteractionPatches
 
     internal static bool IsClosedToAiJoins(MapEvent mapEvent)
     {
-        if (mapEvent.IsRaidHostileAction() && MapEventConfig.AllowRaidAiIntervention)
+        // A raid's looting phase stays open to AI defenders, while its battles respect the join window.
+        if (mapEvent.IsUnopposedVillageRaid() && MapEventConfig.AllowRaidAiIntervention)
             return false;
 
         return mapEvent.ContainsPlayerParty() && !IsInitializingBattle(mapEvent) && !IsWithinAiJoinWindow(mapEvent);

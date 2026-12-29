@@ -646,7 +646,7 @@ public class BattleBenchmarkRecorder : IBattleBenchmarkRecorder, IGameThreadFram
     }
 
     // Path.IsPathRooted also passes Windows drive-relative (C:bench) and root-relative (\bench) paths.
-    internal static bool IsFullyQualified(string path)
+    public static bool IsFullyQualified(string path)
     {
         if (Path.DirectorySeparatorChar == '/') return Path.IsPathRooted(path);
         if (path.Length >= 2 && path[0] is ('\\' or '/') && path[1] is ('\\' or '/')) return true;

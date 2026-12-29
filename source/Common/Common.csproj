@@ -32,6 +32,9 @@
 	  <_Parameter1>Common.Tests</_Parameter1>
 	</AssemblyAttribute>
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+	  <_Parameter1>Coop.Tests</_Parameter1>
+	</AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
 	  <_Parameter1>E2E.Tests</_Parameter1>
 	</AssemblyAttribute>
   </ItemGroup>
@@ -44,6 +47,10 @@
     <PackageReference Include="System.Reflection.Primitives" Version="4.3.0" />
     <PackageReference Include="System.Text.Json" Version="9.0.2" />
     <PackageReference Include="System.Threading.Channels" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Coop.Api\Coop.Api.csproj" />
   </ItemGroup>
 
 </Project>
