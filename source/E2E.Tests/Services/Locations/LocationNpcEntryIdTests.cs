@@ -4,6 +4,7 @@ using E2E.Tests.Util;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Messages;
 using GameInterface.Services.Locations.Patches;
+using GameInterface.Services.Players;
 using HarmonyLib;
 using Missions.Locations;
 using Missions.Messages;
@@ -155,6 +156,53 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             Assert.Contains(ambient, entries);
             Assert.Single(entries, entry => roster.GetEntryId(entry) == firstEntryId);
         });
+    }
+
+    [Fact]
+    public void GuestPlacement_HostSpawnsHero_GuestPuppetKeepsRequestedOrigin_UntilDeparture()
+    {
+        var (instanceId, _) = CreateSettlement("A", "B");
+        var (_, characterId) = CreateHeroCharacter();
+        var host = EnterLocation(Clients.First(), instanceId);
+        var guest = Clients.Last();
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer("B", guest.NetPeer));
+
+        host.Instance.Call(() =>
+        {
+            Campaign.Current.LocationEncounter = new TownEncounter(host.Settlement);
+            Mock.Get(host.Instance.CampaignMissionContext)
+                .Setup(mission => mission.OnCharacterLocationChanged(It.IsAny<LocationCharacter>(), null, host.Location))
+                .Callback<LocationCharacter, Location, Location>((entry, _, _) =>
+                    Mission.Current.SpawnAgent(entry.GetAgentBuildData()
+                        .Controller(AgentControllerType.AI).Team(host.Mission.DefenderTeam.Shell)));
+        });
+
+        LocationCharacter original = null!;
+        var visitor = EnterLocation(guest, instanceId, beforeMissionReady: _ =>
+        {
+            Campaign.Current.LocationEncounter = new TownEncounter(guest.GetRegisteredObject<Settlement>(instanceId.Split('|')[0]));
+            var location = guest.GetRegisteredObject<Location>(instanceId.Split('|')[1]);
+            original = LocationCharacterFactory.Create(guest.GetRegisteredObject<CharacterObject>(characterId),
+                null, null, "npc_common", null, null, (int)LocationCharacter.CharacterRelations.Neutral, true, true);
+            using (guest.Resolve<ILocationMissionCharacters>().Capture())
+                location.AddCharacter(original);
+            Assert.Empty(location.GetCharacterList());
+        });
+
+        host.Tick(0f);
+        DrainNetwork();
+        var serverLocation = Server.GetRegisteredObject<Location>(instanceId.Split('|')[1]);
+        Assert.Single(serverLocation.GetCharacterList());
+        Assert.Single(host.Location.GetCharacterList());
+        guest.Call(() =>
+        {
+            Assert.Same(original, Assert.Single(visitor.Location.GetCharacterList()));
+            Assert.Single(Mission.Current.Agents, agent => agent.Origin == original.AgentOrigin);
+        });
+
+        DepartBattle("B", instanceId);
+        Assert.Empty(serverLocation.GetCharacterList());
+        Assert.Empty(host.Location.GetCharacterList());
     }
 
     [Fact]

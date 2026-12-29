@@ -9,8 +9,8 @@ using TaleWorlds.CampaignSystem.Settlements.Locations;
 namespace GameInterface.Services.Locations;
 
 /// <summary>Gives each synced NPC a stable entry id, since entries can share a template and shift on removal.
-/// The server assigns ids when it first adds or snapshots an entry; heroes get none. Clients register received entries, heroes
-/// with a null id, and rebuilt puppet entries. Local ambience is never registered.</summary>
+/// The server assigns ids on add or snapshot. Ordinary heroes need none. A mission placement already has
+/// an id, so even its hero can match the original entry. Local ambience is never registered.</summary>
 public interface ILocationNpcRoster : IGameAbstraction
 {
     /// <summary>The server assigns an entry id on the first add or snapshot. Heroes already have their own id.</summary>

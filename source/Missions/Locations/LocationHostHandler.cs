@@ -127,7 +127,7 @@ internal class LocationHostHandler : IHandler
             if (string.IsNullOrEmpty(instanceId) || string.IsNullOrEmpty(requesterId))
                 return;
 
-            if (!IsRequesterInInstanceSettlement(instanceId, requesterId))
+            if (!IsRequesterInInstanceSettlement(instanceId, requesterId, out var settlement))
             {
                 Logger.Warning("[LocationHost] Ignoring host request for {InstanceId} from '{Requester}' (party not in the settlement)",
                     instanceId, requesterId);
@@ -140,11 +140,17 @@ internal class LocationHostHandler : IHandler
             if (entries != null && entries.Length > 0 &&
                 playerManager.TryGetCurrentController(requester, out var controllerId) && controllerId == requesterId &&
                 objectManager.TryGetObjectWithLogging(entries[0].LocationId, out Location location) &&
-                LocationInstanceId.TryGetSettlementId(instanceId, out var settlementId) &&
-                objectManager.TryGetObjectWithLogging(settlementId, out Settlement settlement) &&
                 LocationInstanceId.TryDerive(objectManager, settlement, location, out var requested) && requested == instanceId)
             {
-                missionCharacters.AddOnServer(instanceId, requesterId, location, entries);
+                try
+                {
+                    missionCharacters.AddOnServer(instanceId, requesterId, location, entries);
+                }
+                catch (Exception exception)
+                {
+                    // A failed placement must not leave the entire location waiting for its host.
+                    Logger.Error(exception, "[LocationHost] Could not place arriving characters in {InstanceId}", instanceId);
+                }
             }
 
             if (hostRegistry.TryGet(instanceId, out var existing))
@@ -307,12 +313,13 @@ internal class LocationHostHandler : IHandler
     // True if the requesting controller's player party is currently in the instance's settlement. The
     // server never opens location missions, so settlement membership (server-authoritative campaign
     // state) is the validation — the location analog of the battle election's party-in-map-event check.
-    private bool IsRequesterInInstanceSettlement(string instanceId, string requesterId)
+    private bool IsRequesterInInstanceSettlement(string instanceId, string requesterId, out Settlement settlement)
     {
+        settlement = null;
         if (!LocationInstanceId.TryGetSettlementId(instanceId, out var settlementId))
             return false;
 
-        if (!objectManager.TryGetObjectWithLogging<Settlement>(settlementId, out var settlement))
+        if (!objectManager.TryGetObjectWithLogging(settlementId, out settlement))
             return false;
 
         foreach (var player in playerManager.Players)

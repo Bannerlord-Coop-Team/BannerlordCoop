@@ -97,12 +97,11 @@ internal sealed class LocationMissionCharacters : ILocationMissionCharacters
     public void AddOnServer(string instanceId, string controllerId, Location location, LocationCharacterData[] entries)
     {
         var key = (instanceId, controllerId);
-        if (visits.ContainsKey(key)) return;
-
-        var placed = new List<(Location, LocationCharacter)>();
-        visits.Add(key, placed);
+        if (!visits.TryGetValue(key, out var placed))
+            visits.Add(key, placed = new List<(Location, LocationCharacter)>());
         foreach (var data in entries)
         {
+            if (placed.Any(item => roster.GetEntryId(item.Entry) == data.EntryId)) continue;
             if (!objectManager.TryGetObjectWithLogging(data.CharacterId, out CharacterObject character)) continue;
             if (character.IsHero && (character.HeroObject.IsPlayerHero() ||
                 location._ownerComplex?.GetLocationOfCharacter(character.HeroObject) != null)) continue;

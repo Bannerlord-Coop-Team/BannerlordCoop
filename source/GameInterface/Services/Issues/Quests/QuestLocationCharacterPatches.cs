@@ -1,11 +1,11 @@
 ﻿using Common;
 using GameInterface.Services.Locations;
 using HarmonyLib;
-using SandBox.Issues;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using Daughter = SandBox.Issues.NotableWantsDaughterFoundIssueBehavior.NotableWantsDaughterFoundIssueQuest;
 using Feud = SandBox.Issues.FamilyFeudIssueBehavior.FamilyFeudIssueQuest;
 using Son = SandBox.Issues.ProdigalSonIssueBehavior.ProdigalSonIssueQuest;
 
@@ -20,8 +20,7 @@ internal class QuestLocationCharacterPatches
     {
         yield return AccessTools.Method(typeof(Son), nameof(Son.BeforeMissionOpened));
         yield return AccessTools.Method(typeof(Feud), nameof(Feud.OnBeforeMissionOpened));
-        yield return AccessTools.Method(typeof(NotableWantsDaughterFoundIssueBehavior.NotableWantsDaughterFoundIssueQuest),
-            nameof(NotableWantsDaughterFoundIssueBehavior.NotableWantsDaughterFoundIssueQuest.OnBeforeMissionOpened));
+        yield return AccessTools.Method(typeof(Daughter), nameof(Daughter.OnBeforeMissionOpened));
     }
 
     private static void Prefix(object __instance, out IDisposable __state)
