@@ -158,6 +158,7 @@ internal abstract class TestComponentBase
         RegisterMock<IAutoRegistryFactory>(builder);
         RegisterMock<IBattleTroopReserveBuilder>(builder);
         RegisterMock<IMapEventInitializationBarrier>(builder);
+        builder.RegisterType<ScriptedBattleTracker>().As<IScriptedBattleTracker>().SingleInstance();
         RegisterMock<IConnectedPlayerCountService>(builder);
         RegisterMock<IChatService>(builder);
         RegisterMock<IPlayerListService>(builder);
