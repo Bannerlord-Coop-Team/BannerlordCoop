@@ -92,13 +92,10 @@ internal class PlayerStartCaptivityPatches
     }
 
     /// <summary>
-    /// Takes every defeated player hero prisoner, resolving the hero from the player registry. Must run
-    /// BEFORE the AI capture loop — the native one (via <see cref="Prefix_CaptureDefeatedPartyMembers"/>) or
-    /// the coop reimplementation (<c>MapEventResultsInterface.CaptureDefeatedPartyMembers</c>), which skips
-    /// player heroes and relies on this having already run — because <see cref="TakePrisonerAction.Apply"/>
-    /// clears the player party's roster on the server (PlayerCaptivityServerHandler), so the loop can no
-    /// longer re-process or scatter the captured hero's men.
+    /// Captures defeated players unless a quest vetoes captivity. Runs before either AI capture loop
+    /// because capturing the hero clears the player's roster, while a veto leaves it intact.
     /// </summary>
+    /// <returns>The defeated parties without protected players, for the AI capture loop that runs next.</returns>
     internal static MBReadOnlyList<MapEventParty> CaptureDefeatedPlayerHeroes(
         MBReadOnlyList<MapEventParty> winnerParties, MBReadOnlyList<MapEventParty> defeatedParties)
     {

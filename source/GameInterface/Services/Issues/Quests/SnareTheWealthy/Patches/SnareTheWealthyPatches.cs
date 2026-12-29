@@ -1,6 +1,4 @@
 ﻿using Common;
-using Common.Messaging;
-using GameInterface.Services.MobileParties.Messages.Behavior;
 using HarmonyLib;
 using System.Collections.Generic;
 using System.Reflection;
@@ -58,30 +56,14 @@ internal class SnareTheWealthyPatches
     [HarmonyPatch(typeof(Quest), nameof(Quest.StartEncounterDialogue))]
     [HarmonyPrefix]
     private static bool MeetGang(Quest __instance) =>
-        BeginConversation(__instance, SnareTheWealthyAction.MeetGang);
+        ModInformation.IsClient && ContainerProvider.TryResolve<SnareTheWealthyEncounterHandler>(out var encounters) &&
+        encounters.BeginConversation(__instance, SnareTheWealthyAction.MeetGang);
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.StartDialogueWithoutCaravan))]
     [HarmonyPrefix]
     private static bool VisitAlone(Quest __instance) =>
-        BeginConversation(__instance, SnareTheWealthyAction.VisitAlone);
-
-    private static bool BeginConversation(Quest quest, SnareTheWealthyAction action)
-    {
-        if (ModInformation.IsServer || MobileParty.MainParty?.CurrentSettlement != quest._targetSettlement ||
-            quest._gangParty?.IsActive != true || quest._caravanParty?.IsActive != true ||
-            quest._gangParty.MapEvent != null || quest._caravanParty.MapEvent != null) return false;
-
-        quest._canEncounterConversationStart = false;
-        if (!ContainerProvider.TryResolve<SnareTheWealthyEncounterHandler>(out var encounters) ||
-            !encounters.Request(quest, action)) return false;
-
-        // The menu opens inside the approved entry, where FinishPostfix doesn't hold the party. Still heading for the
-        // village, it would enter again every tick and reopen this conversation.
-        MobileParty.MainParty.SetMoveModeHold();
-        MobileParty.MainParty.SetNavigationModeHold();
-        MessageBroker.Instance.Publish(quest, new PartyBehaviorChangeAttempted(MobileParty.MainParty));
-        return true;
-    }
+        ModInformation.IsClient && ContainerProvider.TryResolve<SnareTheWealthyEncounterHandler>(out var encounters) &&
+        encounters.BeginConversation(__instance, SnareTheWealthyAction.VisitAlone);
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.StartBattle))]
     [HarmonyPrefix]

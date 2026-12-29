@@ -1,5 +1,7 @@
 ﻿using Coop.Api.Messaging;
 using ProtoBuf;
+using System;
+using Choice = SandBox.Issues.SnareTheWealthyIssueBehavior.SnareTheWealthyIssueQuest.SnareTheWealthyQuestChoice;
 
 namespace GameInterface.Services.Issues.Quests.SnareTheWealthy;
 
@@ -12,6 +14,26 @@ public enum SnareTheWealthyAction : byte
     SideWithGang,
     SideWithCaravan,
     BetrayBoth,
+}
+
+/// <summary>Converts between the owner's dialogue choice and the action sent to the server.</summary>
+internal static class SnareTheWealthyActionExtensions
+{
+    public static SnareTheWealthyAction ToAction(this Choice choice) => choice switch
+    {
+        Choice.SidedWithGang => SnareTheWealthyAction.SideWithGang,
+        Choice.SidedWithCaravan => SnareTheWealthyAction.SideWithCaravan,
+        Choice.BetrayedBoth => SnareTheWealthyAction.BetrayBoth,
+        _ => throw new ArgumentOutOfRangeException(nameof(choice), choice, null),
+    };
+
+    public static Choice ToChoice(this SnareTheWealthyAction action) => action switch
+    {
+        SnareTheWealthyAction.SideWithGang => Choice.SidedWithGang,
+        SnareTheWealthyAction.SideWithCaravan => Choice.SidedWithCaravan,
+        SnareTheWealthyAction.BetrayBoth => Choice.BetrayedBoth,
+        _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
+    };
 }
 
 /// <summary>Identifies the issue as well as the giver so a late reply cannot advance a later quest.</summary>

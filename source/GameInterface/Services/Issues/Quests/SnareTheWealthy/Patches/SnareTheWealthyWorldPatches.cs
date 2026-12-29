@@ -1,5 +1,4 @@
 ﻿using Common;
-using GameInterface.Services.MapEvents;
 using HarmonyLib;
 using System;
 using TaleWorlds.CampaignSystem;
@@ -39,36 +38,25 @@ internal class SnareTheWealthyWorldPatches
     [HarmonyPostfix]
     private static void Prisoner(Hero hero, ref bool result)
     {
-        if (result && ModInformation.IsServer && ContainerProvider.TryResolve<SnareTheWealthyWorldEventHandler>(out var events))
+        if (result && ModInformation.IsServer && ContainerProvider.TryResolve<ISnareTheWealthyWorldEventService>(out var events))
             events.CanBecomePrisoner(hero, ref result);
-    }
-
-    [HarmonyPatch(typeof(MapEventBattleFactory), nameof(MapEventBattleFactory.CreateMapEvent))]
-    [HarmonyPrefix]
-    private static bool Creating(PartyBase attacker, PartyBase defender,
-        out (SnareTheWealthyWorldEventHandler Events, SnareTheWealthyBattleSetup Setup) __state)
-    {
-        __state = default;
-        if (ModInformation.IsClient || !ContainerProvider.TryResolve(out __state.Events)) return true;
-        return __state.Events.BeginBattle(attacker, defender, out __state.Setup);
-    }
-
-    [HarmonyPatch(typeof(MapEventBattleFactory), nameof(MapEventBattleFactory.CreateMapEvent))]
-    [HarmonyFinalizer]
-    private static void Created(ref MapEvent __result, Exception __exception,
-        (SnareTheWealthyWorldEventHandler Events, SnareTheWealthyBattleSetup Setup) __state)
-    {
-        if (__state.Setup != null && !__state.Events.FinishBattleCreation(__state.Setup, __exception == null ? __result : null))
-            __result = null;
     }
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnMapEventStarted))]
     [HarmonyPostfix]
-    private static void Started(MapEvent mapEvent) => Run(events => events.BattleStarted(mapEvent));
+    private static void Started(MapEvent mapEvent)
+    {
+        if (ModInformation.IsServer && ContainerProvider.TryResolve<ISnareTheWealthyBattleService>(out var battles))
+            battles.BattleStarted(mapEvent);
+    }
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnMapEventEnded))]
     [HarmonyPostfix]
-    private static void Ended(MapEvent mapEvent) => Run(events => events.BattleEnded(mapEvent));
+    private static void Ended(MapEvent mapEvent)
+    {
+        if (ModInformation.IsServer && ContainerProvider.TryResolve<ISnareTheWealthyBattleService>(out var battles))
+            battles.BattleEnded(mapEvent);
+    }
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnFinalize))]
     [HarmonyPrefix]
@@ -89,9 +77,9 @@ internal class SnareTheWealthyWorldPatches
         }
     }
 
-    private static void Run(Action<SnareTheWealthyWorldEventHandler> action)
+    private static void Run(Action<ISnareTheWealthyWorldEventService> action)
     {
-        if (ModInformation.IsServer && ContainerProvider.TryResolve<SnareTheWealthyWorldEventHandler>(out var events))
+        if (ModInformation.IsServer && ContainerProvider.TryResolve<ISnareTheWealthyWorldEventService>(out var events))
             action(events);
     }
 }

@@ -18,6 +18,7 @@ using GameInterface.Services.Issues.Quests.LandlordNeedsAccessToVillageCommons;
 using GameInterface.Services.Issues.Quests.MerchantNeedsHelpWithOutlaws;
 using GameInterface.Services.Issues.Quests.RaidAnEnemyTerritory;
 using GameInterface.Services.Issues.Quests.LesserNobleRevolt;
+using GameInterface.Services.Issues.Quests.SnareTheWealthy;
 using GameInterface.Services.Issues.Quests.TheConquestOfSettlement;
 using GameInterface.Services.Issues.Quests.GangLeaderNeedsToOffloadStolenGoods;
 using GameInterface.Services.Issues.Quests.VillageNeedsTools;
@@ -64,6 +65,8 @@ internal class IssuesModule : Module
         builder.RegisterType<CaravanAmbushWorldEventService>().As<ICaravanAmbushWorldEventService>().InstancePerLifetimeScope();
         builder.RegisterType<VillageCommonsParties>().As<IVillageCommonsParties>().InstancePerDependency();
         builder.Register(context => context.Resolve<VillageCommonsWorldEventService>()).As<IVillageCommonsWorldEventService>();
+        builder.Register(context => context.Resolve<SnareTheWealthyWorldEventService>()).As<ISnareTheWealthyWorldEventService>();
+        builder.Register(context => context.Resolve<SnareTheWealthyBattleService>()).As<ISnareTheWealthyBattleService>();
         builder.RegisterType<HeadmanHerdCleanup>().As<IHeadmanHerdCleanup>().SingleInstance();
         builder.RegisterType<IssueCancellationCoordinator>().As<IIssueCancellationCoordinator>().InstancePerLifetimeScope();
         builder.RegisterType<IssueConversationTracker>().As<IIssueConversationTracker>().SingleInstance();

@@ -1,7 +1,12 @@
-﻿using GameInterface.Services.MapEventSides.Patches;
+﻿using Common.Logging;
+using GameInterface.Services.MapEventSides.Patches;
+using Helpers;
+using Serilog;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Core;
 using Quest = SandBox.Issues.SnareTheWealthyIssueBehavior.SnareTheWealthyIssueQuest;
 using Choice = SandBox.Issues.SnareTheWealthyIssueBehavior.SnareTheWealthyIssueQuest.SnareTheWealthyQuestChoice;
 
@@ -10,6 +15,7 @@ namespace GameInterface.Services.Issues.Quests.SnareTheWealthy;
 /// <summary>Applies the dialogue choice before the sides cache their factions, and unwinds a refused start.</summary>
 internal sealed class SnareTheWealthyBattleSetup
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<SnareTheWealthyBattleSetup>();
     private readonly Quest quest;
     private readonly Hero hero;
     private readonly MobileParty owner;
@@ -31,22 +37,54 @@ internal sealed class SnareTheWealthyBattleSetup
         originalCaravanClan = caravan.ActualClan;
     }
 
-    public MobileParty Attacker => choice == Choice.SidedWithGang ? caravan : gang;
+    public MobileParty Attacker => AttackerFor(quest, choice);
     public PartyBase Defender => owner.Party;
     public Quest Escort => quest;
 
+    internal static (BattleSideEnum Caravan, BattleSideEnum Gang) SidesFor(Choice choice) => choice switch
+    {
+        Choice.SidedWithGang => (BattleSideEnum.Attacker, BattleSideEnum.Defender),
+        Choice.SidedWithCaravan => (BattleSideEnum.Defender, BattleSideEnum.Attacker),
+        Choice.BetrayedBoth => (BattleSideEnum.Attacker, BattleSideEnum.Attacker),
+        _ => (BattleSideEnum.None, BattleSideEnum.None),
+    };
+
+    // The gang leads when both attack.
+    public static MobileParty AttackerFor(Quest quest, Choice choice) =>
+        SidesFor(choice).Gang == BattleSideEnum.Attacker ? quest._gangParty : quest._caravanParty;
+
+    public static bool ArePartiesFree(Quest quest) =>
+        quest._gangParty?.IsActive == true && quest._caravanParty?.IsActive == true &&
+        quest._gangParty.MapEvent == null && quest._caravanParty.MapEvent == null;
+
+    public static Clan FindBanditClan(MobileParty owner)
+    {
+        var hideout = SettlementHelper.FindNearestHideoutToMobileParty(owner, MobileParty.NavigationType.Default,
+            settlement => settlement.IsActive);
+        return hideout == null ? null : Clan.BanditFactions.FirstOrDefault(clan => clan.Culture == hideout.Settlement.Culture);
+    }
+
     public bool Begin()
     {
-        if (hero.PartyBelongedTo != owner || !quest.IsOngoing || !owner.IsActive || !caravan.IsActive || !gang.IsActive ||
-            owner.MapEvent != null || caravan.MapEvent != null || gang.MapEvent != null) return false;
+        if (!quest.IsOngoing || hero.PartyBelongedTo != owner || !owner.IsActive || owner.MapEvent != null)
+            return Refused("quest or owner no longer available");
+        if (!ArePartiesFree(quest)) return Refused("caravan or gang no longer available");
 
-        var bandits = SnareTheWealthyEncounterHandler.FindBanditClan(owner);
-        if (bandits == null) return false;
+        var bandits = FindBanditClan(owner);
+        if (bandits == null) return Refused("no nearby bandit clan");
 
         quest._playerChoice = choice;
-        caravan.ActualClan = choice == Choice.SidedWithCaravan ? caravan.Owner.SupporterOf : bandits;
-        gang.ActualClan = choice == Choice.SidedWithGang ? quest.QuestGiver.SupporterOf : bandits;
+        var sides = SidesFor(choice);
+        caravan.ActualClan = sides.Caravan == BattleSideEnum.Defender ? caravan.Owner.SupporterOf : bandits;
+        gang.ActualClan = sides.Gang == BattleSideEnum.Defender ? quest.QuestGiver.SupporterOf : bandits;
         return true;
+    }
+
+    private bool Refused(string reason)
+    {
+        Logger.Warning("Refused Snare the Wealthy {Action} for {IssueId} because {Reason}",
+            choice.ToAction(), quest.QuestGiver.Issue?.StringId, reason);
+        return false;
     }
 
     public void RollBack()
@@ -61,11 +99,13 @@ internal sealed class SnareTheWealthyBattleSetup
     {
         var choice = quest._playerChoice;
         if (choice == Choice.None || owner?.MapEventSide != battle.DefenderSide) return;
-        var attacker = choice == Choice.SidedWithGang ? quest._caravanParty : quest._gangParty;
+        var attacker = AttackerFor(quest, choice);
         if (attacker?.MapEventSide != battle.AttackerSide) return;
 
-        var third = choice == Choice.SidedWithGang ? quest._gangParty : quest._caravanParty;
-        var side = choice == Choice.BetrayedBoth ? battle.AttackerSide : battle.DefenderSide;
+        var sides = SidesFor(choice);
+        var gangAttacks = attacker == quest._gangParty;
+        var third = gangAttacks ? quest._caravanParty : quest._gangParty;
+        var side = battle.GetMapEventSide(gangAttacks ? sides.Caravan : sides.Gang);
         if (third?.IsActive == true && third.MapEvent == null)
             MapEventSidePatches.JoinWithPlayer(third.Party, side);
     }

@@ -1,12 +1,14 @@
 ﻿using Common;
+using Common.Logging;
 using Common.Network;
 using Coop.Api.Messaging;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
-using Helpers;
 using LiteNetLib;
+using Serilog;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -21,6 +23,7 @@ namespace GameInterface.Services.Issues.Quests.SnareTheWealthy;
 /// <summary>Runs the owner's dialogue consequences on the server and leaves the conversation mission local.</summary>
 internal class SnareTheWealthyEncounterHandler : IHandler
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<SnareTheWealthyEncounterHandler>();
     private readonly IMessageBroker broker;
     private readonly INetwork network;
     private readonly IObjectManager objects;
@@ -29,12 +32,13 @@ internal class SnareTheWealthyEncounterHandler : IHandler
     private readonly IIssueConversationGuard conversations;
     private readonly IQuestSolutionAcceptCoordinator accepts;
     private readonly IOwnerQuestJournalReplayer journals;
-    private readonly SnareTheWealthyWorldEventHandler events;
+    private readonly ISnareTheWealthyWorldEventService events;
+    private readonly ISnareTheWealthyBattleService battles;
 
     public SnareTheWealthyEncounterHandler(IMessageBroker broker, INetwork network, IObjectManager objects,
         IIssueResolver issues, IIssueOwnerResolver owners, IIssueConversationGuard conversations,
         IQuestSolutionAcceptCoordinator accepts, IOwnerQuestJournalReplayer journals,
-        SnareTheWealthyWorldEventHandler events, IQuestFeatureFlag feature)
+        ISnareTheWealthyWorldEventService events, ISnareTheWealthyBattleService battles, IQuestFeatureFlag feature)
     {
         this.broker = broker;
         this.network = network;
@@ -45,6 +49,7 @@ internal class SnareTheWealthyEncounterHandler : IHandler
         this.accepts = accepts;
         this.journals = journals;
         this.events = events;
+        this.battles = battles;
         if (!feature.IsEnabled) return;
         broker.Subscribe<RequestSnareTheWealthyAction>(Requested);
         broker.Subscribe<NetworkSnareTheWealthyParties>(Created);
@@ -63,7 +68,7 @@ internal class SnareTheWealthyEncounterHandler : IHandler
             accepts.RunWhenAccepted(issue, () => Request(quest, SnareTheWealthyAction.HireEscort));
     }
 
-    public bool Request(Quest quest, SnareTheWealthyAction action)
+    private bool Request(Quest quest, SnareTheWealthyAction action)
     {
         var issue = IssueManager.GetIssueOfQuest(quest);
         if (!quest.IsOngoing || issue == null || !owners.IsLocalOwner(issue) ||
@@ -73,22 +78,33 @@ internal class SnareTheWealthyEncounterHandler : IHandler
         return true;
     }
 
+    public bool BeginConversation(Quest quest, SnareTheWealthyAction action)
+    {
+        var owner = MobileParty.MainParty;
+        if (owner == null || owner.CurrentSettlement != quest._targetSettlement) return false;
+        if (!SnareTheWealthyBattleSetup.ArePartiesFree(quest)) return false;
+
+        quest._canEncounterConversationStart = false;
+        if (!Request(quest, action)) return false;
+
+        // Otherwise the party enters the village again and reopens the conversation every tick.
+        owner.SetMoveModeHold();
+        // MobilePartyMovementStatePatches skips this during approved entry, leaving the followed party set.
+        owner.SetNavigationModeHold();
+        broker.Publish(quest, new PartyBehaviorChangeAttempted(owner));
+        return true;
+    }
+
     public void StartBattle(Quest quest, Choice choice)
     {
         var owner = Hero.MainHero.PartyBelongedTo;
-        if (owner == null || owner.MapEvent != null || quest._playerChoice != Choice.None ||
-            quest._gangParty?.IsActive != true || quest._caravanParty?.IsActive != true ||
-            quest._gangParty.MapEvent != null || quest._caravanParty.MapEvent != null) return;
+        if (owner == null || owner.MapEvent != null) return;
+        if (quest._playerChoice != Choice.None) return;
+        if (!SnareTheWealthyBattleSetup.ArePartiesFree(quest)) return;
 
-        var action = choice switch
-        {
-            Choice.SidedWithGang => SnareTheWealthyAction.SideWithGang,
-            Choice.SidedWithCaravan => SnareTheWealthyAction.SideWithCaravan,
-            _ => SnareTheWealthyAction.BetrayBoth,
-        };
         // Both requests use the reliable ordered channel. The server consumes this choice during creation.
-        if (!Request(quest, action)) return;
-        var attacker = choice == Choice.SidedWithGang ? quest._caravanParty : quest._gangParty;
+        if (!Request(quest, choice.ToAction())) return;
+        var attacker = SnareTheWealthyBattleSetup.AttackerFor(quest, choice);
         PlayerEncounter.Start();
         PlayerEncounter.Current.SetupFields(attacker.Party, owner.Party);
         quest._playerChoice = choice;
@@ -113,37 +129,56 @@ internal class SnareTheWealthyEncounterHandler : IHandler
         GameThread.RunSafe(() =>
         {
             if (!issues.TryResolve(request.IssueOwnerId, request.IssueId, out _, out var issue, out _) ||
-                !(issue.IssueQuest is Quest quest) || !quest.IsOngoing ||
-                !owners.TryResolveRequestingOwner(issue, peer, out _, out var hero, out var party) ||
-                hero.PartyBelongedTo != party || party.MapEvent != null) return;
+                !(issue.IssueQuest is Quest quest) || !quest.IsOngoing)
+            {
+                Refused(request, "quest is no longer active");
+                return;
+            }
+            if (!owners.TryResolveRequestingOwner(issue, peer, out _, out var hero, out var party) ||
+                hero.PartyBelongedTo != party || party.MapEvent != null)
+            {
+                Refused(request, "owner is unavailable, away from their party or in battle");
+                return;
+            }
 
             using (new MainHeroSubstitutionScope(hero, party))
             {
-                if (request.Action == SnareTheWealthyAction.HireEscort)
+                if (request.Action != SnareTheWealthyAction.HireEscort && !SnareTheWealthyBattleSetup.ArePartiesFree(quest))
                 {
-                    Spawn(quest, party, peer, request);
+                    Refused(request, "caravan or gang is missing or in battle");
                     return;
                 }
 
-                var gang = quest._gangParty;
-                if (gang?.IsActive != true || quest._caravanParty?.IsActive != true ||
-                    gang.MapEvent != null || quest._caravanParty.MapEvent != null) return;
-
-                if (request.Action == SnareTheWealthyAction.VisitAlone || request.Action == SnareTheWealthyAction.MeetGang)
+                switch (request.Action)
                 {
-                    if (party.CurrentSettlement != quest._targetSettlement) return;
-                    quest._canEncounterConversationStart = request.Action == SnareTheWealthyAction.MeetGang;
-                    if (quest._canEncounterConversationStart && gang.CurrentSettlement != null)
-                        LeaveSettlementAction.ApplyForParty(gang);
-                    // PlayerEncounter.Finish alone cannot leave a settlement on a client.
-                    LeaveSettlementAction.ApplyForParty(party);
-                    return;
+                    case SnareTheWealthyAction.HireEscort:
+                        Spawn(quest, party, peer, request);
+                        break;
+                    case SnareTheWealthyAction.VisitAlone:
+                    case SnareTheWealthyAction.MeetGang:
+                        if (party.CurrentSettlement != quest._targetSettlement)
+                            Refused(request, "owner is outside the ambush village");
+                        else
+                            LeaveForConversation(quest, party, request.Action == SnareTheWealthyAction.MeetGang);
+                        break;
+                    default:
+                        if (!quest._canEncounterConversationStart || quest._playerChoice != Choice.None)
+                            Refused(request, "ambush conversation has not started or a side was already chosen");
+                        else
+                            battles.PrepareBattle(peer, quest, hero, party, request.Action.ToChoice());
+                        break;
                 }
-
-                if (!quest._canEncounterConversationStart || quest._playerChoice != Choice.None) return;
-                events.PrepareBattle(quest, hero, party, request.Action);
             }
         }, context: nameof(SnareTheWealthyEncounterHandler));
+    }
+
+    private static void LeaveForConversation(Quest quest, MobileParty party, bool meetGang)
+    {
+        quest._canEncounterConversationStart = meetGang;
+        if (meetGang && quest._gangParty.CurrentSettlement != null)
+            LeaveSettlementAction.ApplyForParty(quest._gangParty);
+        // PlayerEncounter.Finish alone cannot leave a settlement on a client.
+        LeaveSettlementAction.ApplyForParty(party);
     }
 
     private void Spawn(Quest quest, MobileParty party, NetPeer peer, RequestSnareTheWealthyAction request)
@@ -151,7 +186,16 @@ internal class SnareTheWealthyEncounterHandler : IHandler
         if (quest._caravanParty == null)
         {
             var town = quest._targetMerchantCharacter.HeroObject.CurrentSettlement;
-            if (town == null || party.CurrentSettlement != town || FindBanditClan(party) == null) return;
+            if (town == null || party.CurrentSettlement != town)
+            {
+                Refused(request, "owner is outside the merchant's town");
+                return;
+            }
+            if (SnareTheWealthyBattleSetup.FindBanditClan(party) == null)
+            {
+                Refused(request, "no nearby bandit clan");
+                return;
+            }
             try
             {
                 quest.SpawnQuestParties();
@@ -171,12 +215,9 @@ internal class SnareTheWealthyEncounterHandler : IHandler
             gangId, quest.JournalEntries.Select(log => new IssueJournalEntry(log)).ToArray()));
     }
 
-    internal static Clan FindBanditClan(MobileParty owner)
-    {
-        var hideout = SettlementHelper.FindNearestHideoutToMobileParty(owner, MobileParty.NavigationType.Default,
-            settlement => settlement.IsActive);
-        return hideout == null ? null : Clan.BanditFactions.FirstOrDefault(clan => clan.Culture == hideout.Settlement.Culture);
-    }
+    private static void Refused(RequestSnareTheWealthyAction request, string reason) =>
+        Logger.Information("Refused Snare the Wealthy {Action} for {IssueId} because {Reason}",
+            request.Action, request.IssueId, reason);
 
     private void Created(MessagePayload<NetworkSnareTheWealthyParties> payload)
     {
