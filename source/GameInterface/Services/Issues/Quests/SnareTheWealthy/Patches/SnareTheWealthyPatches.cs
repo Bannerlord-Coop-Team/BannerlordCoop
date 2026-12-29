@@ -78,6 +78,7 @@ internal class SnareTheWealthyPatches
         // The menu opens inside the approved entry, where FinishPostfix doesn't hold the party. Still heading for the
         // village, it would enter again every tick and reopen this conversation.
         MobileParty.MainParty.SetMoveModeHold();
+        MobileParty.MainParty.SetNavigationModeHold();
         MessageBroker.Instance.Publish(quest, new PartyBehaviorChangeAttempted(MobileParty.MainParty));
         return true;
     }
