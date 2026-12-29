@@ -412,7 +412,7 @@ public class BattleTroopReserveBuilder : IBattleTroopReserveBuilder
                     ? defenderSupplyOrders
                     : null;
                 bool heroesFirst = TryGetPlayerCharacterId(party, out var playerCharacterId) &&
-                    !mapEvent.IsNavalMapEvent && (mapEvent.IsFieldBattle || mapEvent.IsSiegeAssault);
+                    !mapEvent.IsNavalMapEvent && (mapEvent.IsFieldBattle || mapEvent.IsSiegeAssault || mapEvent.IsSiegeOutside);
                 var entries = FlattenParty(party, supplyOrders, ref nextAmbushSupplyOrder, heroesFirst);
                 if (mapEvent.IsHideoutBattle && party.Party?.Side == BattleSideEnum.Attacker)
                     hideoutSelection.FilterReserve(mapEvent, party, entries);

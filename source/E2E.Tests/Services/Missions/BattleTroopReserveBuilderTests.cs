@@ -4,6 +4,7 @@ using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using GameInterface.Tests.Utils;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -119,8 +120,11 @@ public class BattleTroopReserveBuilderTests : MissionTestEnvironment
         });
     }
 
-    [Fact]
-    public void GetOwnedReserves_PlayerAndCompanionComeFirstAndOwnersShareSideTotals()
+    [Theory]
+    [InlineData(MapEvent.BattleTypes.FieldBattle)]
+    [InlineData(MapEvent.BattleTypes.Siege)]
+    [InlineData(MapEvent.BattleTypes.SiegeOutside)]
+    public void GetOwnedReserves_PlayerAndCompanionComeFirstAndOwnersShareSideTotals(MapEvent.BattleTypes battleType)
     {
         var (mapEventId, _) = SetupCoopBattle("attacker", "defender");
         var companionId = CreateRegisteredObject<Hero>();
@@ -150,6 +154,7 @@ public class BattleTroopReserveBuilderTests : MissionTestEnvironment
             attackerParty.Party.MemberRoster.AddToCounts(companion.CharacterObject, 1);
             attackerParty.Party.MemberRoster.AddToCounts(attackerHero.CharacterObject, 1);
             attackerParty.Update();
+            mapEvent.SetBattleType(battleType);
 
             var builder = Server.Resolve<IBattleTroopReserveBuilder>();
             var attackerView = builder.GetOwnedReserves(mapEvent, "attacker", isHost: false);
