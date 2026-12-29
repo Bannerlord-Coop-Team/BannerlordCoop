@@ -19,8 +19,13 @@ internal class IssueDismisser : IIssueDismisser
     private static readonly ILogger Logger = LogManager.GetLogger<IssueDismisser>();
 
     private readonly IIssueResolver issues;
+    private readonly IQuestTypeRegistry registry;
 
-    public IssueDismisser(IIssueResolver issues) => this.issues = issues;
+    public IssueDismisser(IIssueResolver issues, IQuestTypeRegistry registry)
+    {
+        this.issues = issues;
+        this.registry = registry;
+    }
 
     public void Dismiss(IssueBase issue)
     {
@@ -44,8 +49,10 @@ internal class IssueDismisser : IIssueDismisser
         var quest = issue.IssueQuest;
         issue.IssueFinalized();
 
-        // With quests disabled the finalization patches are off, but a started quest still travels in the join save.
-        if (quest != null && Campaign.Current.QuestManager.Quests.Contains(quest)) DiscardQuest(quest);
+        // With quests disabled the finalization patches are off. Even unstarted copies can be saved through trackers.
+        if (quest == null) return;
+        if (Campaign.Current.QuestManager.Quests.Contains(quest)) DiscardQuest(quest);
+        else if (!registry.IsRegistered(issue.GetType())) quest.RemoveAllTrackedObjects();
     }
 
     public void DiscardQuest(QuestBase quest)

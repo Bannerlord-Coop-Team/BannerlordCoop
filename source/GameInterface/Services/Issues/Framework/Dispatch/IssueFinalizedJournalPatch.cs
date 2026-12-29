@@ -24,8 +24,13 @@ internal class IssueFinalizedJournalPatch
 
         // Old saves can contain started quests. Other mirrors may need their own owner-specific cleanup.
         var quest = __instance.IssueQuest;
-        if (quest?.IsOngoing != true || (descriptor is not IFinalizeQuestOnIssueEndDescriptor &&
-            !Campaign.Current.QuestManager.Quests.Contains(quest))) return;
+        if (quest?.IsOngoing != true) return;
+        if (descriptor is not IFinalizeQuestOnIssueEndDescriptor && !Campaign.Current.QuestManager.Quests.Contains(quest))
+        {
+            // Some constructors track the giver or a settlement before the quest starts.
+            quest.RemoveAllTrackedObjects();
+            return;
+        }
 
         // CompleteQuestWithCancel would dispatch OnQuestCompleted and end the issue a second time.
         quest.FinalizeQuest();
