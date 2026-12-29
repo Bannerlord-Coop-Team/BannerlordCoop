@@ -9,6 +9,8 @@ using Serilog;
 using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Settlements;
 
 namespace GameInterface.AutoSync;
 
@@ -18,7 +20,7 @@ namespace GameInterface.AutoSync;
 public interface IAutoSyncPatcher
 {
     /// <summary>
-    /// Detours every synced property setter, so that no method patched afterwards has one inlined into it.
+    /// Detours synced property setters and small field writers before patched callers can inline them.
     /// </summary>
     void DetourSetters();
 
@@ -89,6 +91,11 @@ public class AutoSyncPatcher : IAutoSyncPatcher
             // Harmony only stops the JIT from inlining a method once it detours it, and a detour doesn't need a patch.
             harmony.Patch(AccessTools.DeclaredPropertySetter(property.Value.DeclaringType, property.Value.Name));
         }
+
+        // These sync through fields, so the property loop misses them when the kingdom actions and quest branches are patched.
+        harmony.Patch(AccessTools.DeclaredMethod(typeof(Kingdom), nameof(Kingdom.DeactivateKingdom)));
+        harmony.Patch(AccessTools.DeclaredPropertySetter(typeof(Clan), nameof(Clan.DebtToKingdom)));
+        harmony.Patch(AccessTools.DeclaredPropertySetter(typeof(Town), nameof(Town.Prosperity)));
     }
 
     public void PatchAll()
