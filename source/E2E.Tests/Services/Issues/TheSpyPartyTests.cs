@@ -194,11 +194,20 @@ public class TheSpyPartyTests : IDisposable
             quest._startFightWithSpy = true;
             Campaign.Current.GameMenuManager.NextLocation = arena;
             quest.CompleteQuestWithTimeOut();
+        });
+        environment.FlushCoalescer();
+
+        // Owner.Call flushes the timeout request and the server's reply after the callback returns.
+        Assert.Equal(IssueOutcome.QuestTimeOut,
+            Assert.Single(Owner.NetworkSentMessages.GetMessages<RequestQuestOutcome>()).Outcome);
+        Assert.Equal(IssueOutcome.QuestTimeOut,
+            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        Owner.Call(() =>
+        {
             Assert.True(quest.IsFinalized);
             Assert.Null(Campaign.Current.GameMenuManager.NextLocation);
             Assert.Equal("0dlDkkJV", quest.JournalEntries.Last().LogText.GetID());
         });
-        environment.FlushCoalescer();
         foreach (var instance in Instances)
             instance.Call(() => Assert.Equal(40f, instance.GetRegisteredObject<Town>(townId).Security));
     }
