@@ -9,6 +9,7 @@ using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using GameInterface.Services.ObjectManager;
@@ -67,6 +68,7 @@ internal class BattleHostHandler : IHandler
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
+    private readonly IRetreatedMapEventPartyTracker retreatedPartyTracker;
     private readonly IBattleHostRegistry hostRegistry;
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly IBattleTroopReserveBuilder reserveBuilder;
@@ -243,6 +245,7 @@ internal class BattleHostHandler : IHandler
         INetwork network,
         IObjectManager objectManager,
         IPlayerManager playerManager,
+        IRetreatedMapEventPartyTracker retreatedPartyTracker,
         IBattleHostRegistry hostRegistry,
         IControllerIdProvider controllerIdProvider,
         IBattleTroopReserveBuilder reserveBuilder,
@@ -257,6 +260,7 @@ internal class BattleHostHandler : IHandler
         this.network = network;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
+        this.retreatedPartyTracker = retreatedPartyTracker;
         this.hostRegistry = hostRegistry;
         this.controllerIdProvider = controllerIdProvider;
         this.reserveBuilder = reserveBuilder;
@@ -691,6 +695,8 @@ internal class BattleHostHandler : IHandler
         if (mapEvent.IsHideoutBattle) return;
         var state = GetOrCreateRuntimeState(mapEventId);
         if (!state.WithdrawnControllers.Add(controllerId)) return;
+        // A withdrawal can create the instance state before the first reserve request.
+        state.AbsentControllers.Remove(controllerId);
         if (state.HealthWithdrawals.Any(value => value.ControllerId == controllerId)) return;
         var pending = new PendingHealthWithdrawal { ControllerId = controllerId };
         foreach (var party in mapEvent.AttackerSide.Parties.Concat(mapEvent.DefenderSide.Parties))
@@ -1439,6 +1445,17 @@ internal class BattleHostHandler : IHandler
             return runtimeState;
 
         runtimeState = new BattleRuntimeState();
+        // On a fresh assault the host fields the parties of players who stayed at the encounter menu.
+        if (objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
+        {
+            foreach (var player in playerManager.Players)
+            {
+                if (objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party) &&
+                    retreatedPartyTracker.IsRetreated(mapEvent, party.Party))
+                    runtimeState.AbsentControllers.Add(player.ControllerId);
+            }
+        }
+
         battleRuntimeStates[mapEventId] = runtimeState;
         return runtimeState;
     }

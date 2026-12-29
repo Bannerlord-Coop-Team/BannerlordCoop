@@ -9,6 +9,7 @@ using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Tests.Utils;
 using GameInterface;
+using GameInterface.Configuration;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Handlers;
@@ -374,6 +375,47 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         Assert.Empty(defender.InternalMessages.GetMessages<NetworkStartSiegeMission>());
         var mode = Assert.Single(defender.InternalMessages.GetMessages<NetworkBattleModeSet>());
         Assert.Equal((int)BattleStartMode.Mission, mode.Mode);
+
+        var previousOptions = ModConfigProvider.ModOptions;
+        try
+        {
+            ModConfigProvider.LoadModConfig(new ModOptionsData { PreferredBattleHosts = new List<string> { "defender" } });
+            Server.SimulateMessage(attacker.NetPeer, new NetworkMissionEntered("attacker", battle.MapEventId, 1));
+            EnterBattle(attacker, battle.MapEventId);
+            AssertHost(Server, battle.MapEventId, "attacker");
+
+            // The only defenders belong to the player still at the menu.
+            var reserves = LatestReserveSnapshot(attacker, battle.MapEventId);
+            var defenders = Assert.Single(reserves, reserve => reserve.Side == (int)BattleSideEnum.Defender);
+            var adopted = Assert.Single(defenders.Parties);
+            Assert.Equal(DefenderPlayerTroops, adopted.Entries.Length - adopted.SuppliedCount);
+            Assert.False(adopted.IsReceiverPlayerParty);
+
+            const int supplied = 2;
+            Server.SimulateMessage(attacker.NetPeer, new NetworkBattleSupplyProgress(battle.MapEventId,
+                new[] { new SupplyProgressEntry(adopted.PartyId, supplied) }));
+            Server.SimulateMessage(attacker.NetPeer, new NetworkRequestBattleCasualty(
+                adopted.PartyId, adopted.Entries[0].CharacterId, wounded: false));
+
+            defender.Call(() => defender.Resolve<INetwork>().SendAll(new NetworkBattleStartRequest(
+                Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, battle.MapEventId,
+                battle.DefenderPlayerPartyId)), MapEventDisabledMethods);
+            Assert.Single(defender.InternalMessages.GetMessages<NetworkStartSiegeMission>());
+            Server.SimulateMessage(defender.NetPeer, new NetworkMissionEntered("defender", battle.MapEventId, 1));
+            EnterBattle(defender, battle.MapEventId);
+
+            var refreshed = LatestReserveSnapshot(attacker, battle.MapEventId);
+            Assert.Empty(Assert.Single(refreshed, reserve => reserve.Side == (int)BattleSideEnum.Defender).Parties);
+            AssertReserveParty(LatestReserveSnapshot(defender, battle.MapEventId), adopted.PartyId,
+                BattleSideEnum.Defender, DefenderPlayerTroops - supplied);
+            Server.Call(() => Assert.Equal(DefenderPlayerTroops - 1,
+                Server.GetRegisteredObject<MobileParty>(battle.DefenderPlayerPartyId).MemberRoster.TotalManCount));
+        }
+        finally
+        {
+            ModConfigProvider.ModOptions = previousOptions;
+            CoopTroopSupplierRegistry.ClearBattle(battle.MapEventId);
+        }
     }
 
     [Fact]
