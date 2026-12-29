@@ -96,7 +96,8 @@ public class CreateCharacterStateRollbackTests
                 server.Resolve<IPlayerManager>(),
                 server.Resolve<IPlayerCreationRollback>(),
                 Mock.Of<IExistingPlayerSender>(),
-                Mock.Of<IAdvancedStartInterface>());
+                Mock.Of<IAdvancedStartInterface>(),
+                Mock.Of<IPlayerAccessControl>());
 
             state.Handle_NetworkTransferNewHero(new MessagePayload<NetworkTransferNewHero>(
                 duplicatePeer, new NetworkTransferNewHero(controllerId, Array.Empty<byte>())));
@@ -277,7 +278,8 @@ public class CreateCharacterStateRollbackTests
                 playerManager.Object,
                 Rollback.Object,
                 Mock.Of<IExistingPlayerSender>(),
-                Mock.Of<IAdvancedStartInterface>());
+                Mock.Of<IAdvancedStartInterface>(),
+                Mock.Of<IPlayerAccessControl>());
         }
 
         /// <summary>Delivers the joiner's hero on a worker inside the session, as the network poller does.</summary>
