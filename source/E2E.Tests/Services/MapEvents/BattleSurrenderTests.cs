@@ -396,6 +396,64 @@ public class BattleSurrenderTests : MapEventTestBase
             Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkStartAttackMission>());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SurrenderChecksTheOwnersPrisonerVetoBeforeLeavingTheBattle(bool hasHealthyAlly)
+    {
+        var setup = SetupTwoOpposingPlayersInBattle();
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        SeedPartyTroopOnAll(setup.recipientPartyId, troopId, 3);
+        if (hasHealthyAlly)
+        {
+            Server.Call(() => InteractionPatches.OpenAiJoinWindowAndPublish(
+                Server.GetRegisteredObject<MapEvent>(setup.ctx.MapEventId), () => { }));
+            var ally = JoinNewServerPartyToSide(setup.ctx.MapEventId, BattleSideEnum.Defender);
+            SeedPartyTroopOnAll(ally, troopId, 3);
+        }
+
+        var checkedAsOwner = false;
+        Server.Call(() =>
+        {
+            var owner = Server.GetRegisteredObject<Hero>(setup.recipientHeroId);
+            var party = Server.GetRegisteredObject<MobileParty>(setup.recipientPartyId);
+            var battle = Server.GetRegisteredObject<MapEvent>(setup.ctx.MapEventId);
+            CampaignEvents.CanHeroBecomePrisonerEvent.AddNonSerializedListener(this, (Hero hero, ref bool result) =>
+            {
+                if (hero != owner) return;
+                checkedAsOwner = Hero.MainHero == owner && MobileParty.MainParty == party && party.MapEvent == battle;
+                result = false;
+            });
+        });
+
+        var count = GetPartyManCount(Server, setup.recipientPartyId);
+        var clientCounts = Clients.ToDictionary(client => client, client => GetPartyManCount(client, setup.recipientPartyId));
+        try
+        {
+            PublishRecipientSurrender(setup);
+            TestEnvironment.FlushCoalescer();
+        }
+        finally
+        {
+            Server.Call(() => CampaignEventDispatcher.Instance.RemoveListeners(this));
+        }
+
+        Assert.True(checkedAsOwner);
+        AssertCaptivity(Server, setup.recipientHeroId, null);
+        AssertPartyManCount(Server, setup.recipientPartyId, count);
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(setup.recipientPartyId);
+            Assert.True(party.IsActive);
+            Assert.Null(party.MapEvent);
+        });
+        foreach (var client in Clients)
+        {
+            AssertCaptivity(client, setup.recipientHeroId, null);
+            AssertPartyManCount(client, setup.recipientPartyId, clientCounts[client]);
+        }
+    }
+
     /// <summary>
     /// Partial surrender: while a healthy ally still fights on the surrenderer's side, the surrender must
     /// capture ONLY the surrendering party — a whole-side <c>DoSurrender</c> would mark the side

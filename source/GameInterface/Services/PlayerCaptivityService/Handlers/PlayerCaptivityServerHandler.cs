@@ -16,6 +16,7 @@ using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PartyVisuals.Interfaces;
 using GameInterface.Services.PlayerCaptivityService.Messages;
+using GameInterface.Services.PlayerCaptivityService.Patches;
 using GameInterface.Services.Players;
 using GameInterface.Services.TroopRosters.Messages;
 using Helpers;
@@ -387,11 +388,13 @@ internal class PlayerCaptivityServerHandler : IHandler
         Logger.Information("Applying partial surrender: party={PartyId} captor={CaptorId} — healthy allies keep fighting the battle",
             surrenderedPartyId, captorParty.MobileParty?.StringId ?? "<settlement>");
 
-        // Out of the battle first, so the capture below is a plain out-of-battle capture.
+        // Ask while the player still belongs to this battle. Even a protected player leaves
+        // on surrender, otherwise their client would wait for the encounter to close.
+        var canCapture = PlayerStartCaptivityPatches.CanCapturePlayer(playerHero, playerParty);
         playerParty.Party.MapEventSide = null;
         network.SendAll(new NetworkPartyLeftBattle(surrenderedPartyId, false));
 
-        TakePrisonerAction.Apply(captorParty, playerHero);
+        if (canCapture) TakePrisonerAction.Apply(captorParty, playerHero);
     }
 
     /// <summary>

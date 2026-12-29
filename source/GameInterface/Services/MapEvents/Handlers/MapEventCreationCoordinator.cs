@@ -2,6 +2,7 @@
 using Common.Logging;
 using Coop.Api.Messaging;
 using Common.Network;
+using GameInterface.Services.Issues.Quests.SnareTheWealthy;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MobileParties.Extensions;
@@ -61,6 +62,7 @@ internal class MapEventCreationCoordinator : IHandler
     private readonly IPlayerManager playerManager;
     private readonly INetworkConfig configuration;
     private readonly IVillageHostileActionInterface villageHostileActionInterface;
+    private readonly ISnareTheWealthyBattleService snareBattles;
     private readonly ConcurrentDictionary<string, PendingRequest> pendingRequests = new ConcurrentDictionary<string, PendingRequest>();
 
     public MapEventCreationCoordinator(
@@ -69,7 +71,8 @@ internal class MapEventCreationCoordinator : IHandler
         IObjectManager objectManager,
         IPlayerManager playerManager,
         INetworkConfig configuration,
-        IVillageHostileActionInterface villageHostileActionInterface)
+        IVillageHostileActionInterface villageHostileActionInterface,
+        ISnareTheWealthyBattleService snareBattles)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -77,6 +80,7 @@ internal class MapEventCreationCoordinator : IHandler
         this.playerManager = playerManager;
         this.configuration = configuration;
         this.villageHostileActionInterface = villageHostileActionInterface;
+        this.snareBattles = snareBattles;
 
         Instance = this;
 
@@ -234,6 +238,8 @@ internal class MapEventCreationCoordinator : IHandler
         if (!TryGetRequestingPeer(payload, request, out var requestingPeer))
             return false;
 
+        // The choice precedes this request on the same channel. Consume it even if validation rejects the start.
+        var ambush = snareBattles.TakePending(requestingPeer);
         if (!TryResolveRequestParties(request, out var attacker, out var defender))
         {
             SendCreatedReply(requestingPeer, request, MapEventCreationOutcome.Rejected, null);
@@ -290,7 +296,7 @@ internal class MapEventCreationCoordinator : IHandler
             return false;
         }
 
-        var creationResult = CreateMapEvent(request, attacker, defender);
+        var creationResult = CreateMapEvent(request, attacker, defender, ambush);
         SendCreatedReply(requestingPeer, request, creationResult.Outcome, creationResult.MapEventId);
         return false;
     }
@@ -451,12 +457,25 @@ internal class MapEventCreationCoordinator : IHandler
     private (MapEventCreationOutcome Outcome, string MapEventId) CreateMapEvent(
         NetworkRequestCreateMapEvent request,
         PartyBase attacker,
-        PartyBase defender)
+        PartyBase defender,
+        SnareTheWealthyBattleSetup ambush)
     {
         string mapEventId = null;
 
         var parties = GetMapEventParties(attacker, defender);
-        var mapEvent = MapEventBattleFactory.CreateMapEvent(parties.Attacker, parties.Defender, request.Flags);
+        if (ambush != null && (ambush.Attacker.Party != parties.Attacker || ambush.Defender != parties.Defender))
+            ambush = null;
+
+        MapEvent mapEvent = null;
+        try
+        {
+            if (ambush == null || ambush.Begin())
+                mapEvent = MapEventBattleFactory.CreateMapEvent(parties.Attacker, parties.Defender, request.Flags);
+        }
+        finally
+        {
+            if (ambush != null && !snareBattles.FinishBattleCreation(ambush, mapEvent)) mapEvent = null;
+        }
         if (mapEvent == null) return (MapEventCreationOutcome.Rejected, null);
 
         if (mapEvent.IsVillageHostileAction())
